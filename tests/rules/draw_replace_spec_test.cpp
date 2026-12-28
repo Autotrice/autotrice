@@ -90,7 +90,7 @@ TEST(DrawReplaceSpecTest, UnsupportedDrawVariantsStayUnsupported)
 {
     const QMap<QString, QString> drawTwo = {
         {QStringLiteral("DrawTwo"), QStringLiteral("DB$ Draw | Defined$ You | NumCards$ 2")}};
-    // Opponent-scoped, optional, DrawCards, dynamic NumCards, FirstExtraCardDrawnThisTurn, or non-Draw body stay
+    // Opponent-scoped, optional, DrawCards, dynamic NumCards, or non-Draw body stay
     // manual.
     EXPECT_EQ(
         parseDrawSpec("Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ DrawTwo", drawTwo)
@@ -103,12 +103,6 @@ TEST(DrawReplaceSpecTest, UnsupportedDrawVariantsStayUnsupported)
               ReplacementSpec::Unsupported);
     EXPECT_EQ(
         parseDrawSpec("Event$ Draw | ActiveZones$ Command | ValidPlayer$ You | ReplaceWith$ DrawTwo", drawTwo).kind,
-        ReplacementSpec::Unsupported);
-    EXPECT_EQ(
-        parseDrawSpec("Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | FirstExtraCardDrawnThisTurn$ True | "
-                      "ReplaceWith$ DrawTwo",
-                      drawTwo)
-            .kind,
         ReplacementSpec::Unsupported);
     EXPECT_EQ(
         parseDrawSpec("Event$ DrawCards | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DrawTwo", drawTwo)

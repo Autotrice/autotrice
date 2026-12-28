@@ -437,7 +437,7 @@ TEST(T8556GraveyardKeywordGrantSupport, PumpGrantingHarmonizeOrJumpStartIsSuppor
     EXPECT_TRUE(pump(base + "Harmonize:CardManaCost").isEmpty());
     EXPECT_TRUE(pump(base + "Jump-start").isEmpty());
     // Another graveyard keyword with no reader keeps its refusal.
-    EXPECT_TRUE(pump(base + "Encore:2 R").contains(QStringLiteral("param:Pump.PumpZone")));
+    EXPECT_TRUE(pump(base + "Scavenge:2 R").contains(QStringLiteral("param:Pump.PumpZone")));
 }
 
 TEST_F(T8556JumpStartAndHarmonizeGrantedToATest, PumpGrantsHarmonizeWithTheCardsOwnCost)

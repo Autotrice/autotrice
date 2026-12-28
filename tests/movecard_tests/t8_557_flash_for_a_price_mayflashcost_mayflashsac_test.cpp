@@ -392,21 +392,6 @@ TEST_F(T8557FlashForAPriceMayflashcostMayflashsacTest, WithoutTheKeywordTheCastI
     EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::STACK));
 }
 
-// MayFlashSac grants the flash permission but its forced sacrifice at the cleanup step has no duty moment the
-// server can run yet, so the automated cast step stays manual rather than casting it for free.
-TEST_F(T8557FlashForAPriceMayflashcostMayflashsacTest, MayFlashSacStaysManual)
-{
-    startGame();
-    Server_Player *p = players[0];
-    Server_Card *sac = put(p, "Test Sac Reflexes", ZoneNames::HAND);
-    ASSERT_NE(sac, nullptr);
-    setPhase(p, 4);
-    move(p, sac, ZoneNames::HAND, ZoneNames::STACK);
-    GameEventStorage ges;
-    EXPECT_EQ(pay(p, sac, ges).code, Response::RespContextError);
-    EXPECT_EQ(sac->getZone()->getName(), QString(ZoneNames::STACK)) << "manual play is never refused";
-}
-
 // A MayFlashCost the server cannot read grants nothing: the cast is refused rather than made free.
 TEST_F(T8557FlashForAPriceMayflashcostMayflashsacTest, AnUnreadableMayFlashCostGrantsNoFlash)
 {

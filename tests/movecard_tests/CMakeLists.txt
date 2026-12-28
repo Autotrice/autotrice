@@ -1,11 +1,34 @@
-include(${CMAKE_CURRENT_LIST_DIR}/test-list.cmake)
+if(COCKATRICE_TEST_PRECOMPILE_HEADERS)
+  cockatrice_add_test_pch(
+    cockatrice_pch_movecard_tests
+    HEADERS
+    "${CMAKE_SOURCE_DIR}/cmake/pch/movecard_test_pch.h"
+    LIBS
+    libcockatrice_network_server_remote
+    libcockatrice_rng
+    libcockatrice_server_dev
+    ${TEST_QT_MODULES}
+  )
+endif()
+
+# Every *_test.cpp here is a test named after its file, with the standard server libs: to add one, just add the file.
+# A test with non-standard sources/libs/properties gets an explicit cockatrice_add_test block below, and its name
+# goes in the REMOVE_ITEM line.
+file(GLOB movecard_test_sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*_test.cpp)
+set(MOVECARD_STANDARD_TESTS)
+foreach(movecard_test_source IN LISTS movecard_test_sources)
+  get_filename_component(movecard_test ${movecard_test_source} NAME_WE)
+  list(APPEND MOVECARD_STANDARD_TESTS ${movecard_test})
+endforeach()
+list(REMOVE_ITEM MOVECARD_STANDARD_TESTS gap_queue_test rules_recompute_perf_test t8_850_connive_multi_subject_test)
 include(${CMAKE_CURRENT_LIST_DIR}/grouped-tests.cmake)
 
-# gap_guard_test and replacement_gate_retire_test scan the sources; give them the tree root so they work from any
-# working directory (a relative __FILE__ would resolve against ctest's cwd, build/tests/movecard_tests).
+# These tests read the sources; give them the tree root so they work from any working directory (a relative __FILE__
+# would resolve against ctest's cwd, build/tests/movecard_tests).
 set_source_files_properties(
-  gap_guard_test.cpp replacement_gate_retire_test.cpp PROPERTIES COMPILE_DEFINITIONS
-                                                                 "COCKATRICE_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
+  direction_seat_order_test.cpp gap_guard_test.cpp replacement_gate_retire_test.cpp
+  t8_951_manifest_targeted_players_choose_from_hand_test.cpp
+  PROPERTIES COMPILE_DEFINITIONS "COCKATRICE_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
 )
 
 foreach(movecard_test IN LISTS MOVECARD_STANDARD_TESTS)
@@ -30,6 +53,50 @@ endforeach()
 add_library(movecard_rng_obj OBJECT ${CMAKE_CURRENT_SOURCE_DIR}/movecard_rng.cpp)
 target_link_libraries(movecard_rng_obj PRIVATE libcockatrice_rng)
 set_target_properties(movecard_rng_obj PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+
+# Its own program: it checks time limits, so it is compiled and run on its own (see cockatrice_add_test).
+cockatrice_add_test(
+  NAME
+  rules_recompute_perf_test
+  SOURCES
+  rules_recompute_perf_test.cpp
+  $<TARGET_OBJECTS:movecard_rng_obj>
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+# Defines no `rng` of its own: it takes the shared object, so it is not one of the standard tests above.
+cockatrice_add_test(
+  NAME
+  t8_832_gainlife_cause_test
+  SOURCES
+  t8_832_gainlife_cause_test.cpp
+  $<TARGET_OBJECTS:movecard_rng_obj>
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
+  t8_850_connive_multi_subject_test
+  SOURCES
+  t8_850_connive_multi_subject_test.cpp
+  $<TARGET_OBJECTS:movecard_rng_obj>
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
 
 cockatrice_add_grouped_tests(
   PREFIX

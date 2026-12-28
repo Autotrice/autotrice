@@ -42,6 +42,17 @@ public:
     }
 };
 
+/// Each roll is the next number of the range, so two rolls of one value differ.
+class ClimbingRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int max) override
+    {
+        return static_cast<unsigned int>(min + rolls++ % (max - min + 1));
+    }
+    int rolls = 0;
+};
+
 class QuietUserInterface : public Server_AbstractUserInterface
 {
 public:
@@ -98,6 +109,9 @@ const char *kScripts[][2] = {
     {"number", "Name:Test Random Number\nManaCost:B\nTypes:Sorcery\n"
                "A:SP$ ChooseNumber | Min$ 2 | Max$ 4 | Random$ True | SubAbility$ DBGain\n"
                "SVar:DBGain:DB$ GainLife | LifeAmount$ Count$ChosenNumber\n"},
+    {"zombie", "Name:Test Random Zombie\nManaCost:B\nTypes:Sorcery\n"
+               "A:SP$ Token | TokenScript$ b_x_x_zombie | TokenPower$ X | TokenToughness$ X\n"
+               "SVar:X:Count$Random.2.6\n"},
     {"sacrandom", "Name:Test Sacrifice Random\nManaCost:B\nTypes:Sorcery\n"
                   "A:SP$ Sacrifice | SacValid$ Creature | Amount$ 1 | Random$ True\n"},
 };
@@ -106,7 +120,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Pick Player", "Test Random Charm", "Test Random Choice", "Test Random Number",
-                             "Test Sacrifice Random"}) {
+                             "Test Random Zombie", "Test Sacrifice Random"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -135,6 +149,8 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript("b_x_x_zombie", "Name:Zombie Token\nManaCost:no cost\nColors:black\n"
+                                                      "Types:Creature Zombie\nPT:*/*\nOracle:\n");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -298,6 +314,24 @@ TEST_F(RandomPicksTest, ChooseNumberDrawsItsValueWithoutAsking)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr) << "nobody is asked";
     EXPECT_EQ(players[0]->getLifeTotal(), 42); // LowestRng draws Min$ 2
+}
+
+TEST_F(RandomPicksTest, ARandomXXTokenRollsXOnce)
+{
+    startGame();
+    ClimbingRng climbing;
+    CAST(spell, "Test Random Zombie", players[0]);
+    rng = &climbing;
+    GameEventStorage ges;
+    const Response::ResponseCode code = resolve(players[0], spell, ges);
+    rng = &testRng;
+    ASSERT_EQ(code, Response::RespOk);
+    QStringList pts;
+    for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        pts.append(card->getPT());
+    }
+    EXPECT_EQ(pts, QStringList{QStringLiteral("2/2")});
+    EXPECT_EQ(climbing.rolls, 1);
 }
 
 } // namespace

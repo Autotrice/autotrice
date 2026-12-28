@@ -95,6 +95,8 @@ const char *kScripts[][2] = {
     {"saps2", "Name:Test Two Saprolings\nManaCost:2 G\nTypes:Sorcery\nA:SP$ Token | TokenScript$ g_1_1_saproling | "
               "TokenAmount$ 2\n"},
     {"invest", "Name:Test Investigate\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Investigate\n"},
+    {"mostinvest", "Name:Test Most Investigate\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Investigate | Defined$ "
+                   "Player.withMostTypeCreature\n"},
     {"fang", "Name:Test Fang\nManaCost:2 G\nTypes:Creature Elf\nPT:3/3\nR:Event$ CreateToken | ActiveZones$ "
              "Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ Add\nSVar:Add:DB$ ReplaceToken | Type$ AddToken | "
              "TokenScript$ g_1_1_saproling\n"},
@@ -122,8 +124,9 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Two Clues", "Test Sixty Clues", "Test Two Saprolings", "Test Investigate", "Test Fang", "Test Fang",
-          "Test Helm", "Test Missing", "Test Three Saprolings", "Test Halving", "Test Visitation", "Test Doubler"}) {
+         {"Test Two Clues", "Test Sixty Clues", "Test Two Saprolings", "Test Investigate", "Test Most Investigate",
+          "Test Most Investigate", "Test Fang", "Test Fang", "Test Helm", "Test Missing", "Test Three Saprolings",
+          "Test Halving", "Test Visitation", "Test Doubler"}) {
         deck.addCard(name, "main");
     }
     // Two of each real replacer, so one can sit on each side of the table.
@@ -391,9 +394,9 @@ TEST(DoubleTokenParse, HalfAndOpponentCounterShapesAreApplied)
         parse(line, "DB$ ReplaceCounter | ValidSource$ Opponent | Amount$ Y", "Y", "ReplaceCount$CounterNum/HalfDown");
     EXPECT_EQ(half.kind, ReplacementSpec::CounterAmountLine);
     EXPECT_EQ(half.counterAmount.mode, ReplacementSpec::CounterAmount::HalfDown);
-    EXPECT_TRUE(half.counterAmount.sourceOpponent);
-    EXPECT_TRUE(half.counterAmount.playerAny);
-    EXPECT_TRUE(half.counterAmount.cards);
+    EXPECT_EQ(half.filters.sources, QStringList{"Opponent"});
+    EXPECT_EQ(half.filters.players, QStringList{"Player"});
+    EXPECT_TRUE(half.filters.cards);
     EXPECT_EQ(half.counterAmount.apply(5), 2); // rounded down
     // A source filter the body repeats must be the line's.
     EXPECT_EQ(
@@ -450,6 +453,15 @@ TEST_F(DoubleTokenTest, ADoublerMakesTwiceAsManyAndUndoRemovesEveryOne)
     EXPECT_EQ(table->getCards().size(), before);
 }
 
+// #3913: the token half of a phased-out Doubling Season.
+TEST_F(DoubleTokenTest, APhasedOutDoublerDoublesNothing)
+{
+    startGame();
+    put(players[0], "Test Doubler", ZoneNames::TABLE)->setPhasedOut(true);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Two Saprolings", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0], "g_1_1_saproling"), 2);
+}
+
 TEST_F(DoubleTokenTest, TwoDoublersStackToFourTimes)
 {
     NEED_REAL_SCRIPTS();
@@ -500,6 +512,27 @@ TEST_F(DoubleTokenTest, InvestigateIsDoubledToo)
     EXPECT_EQ(tokenCount(players[0]), 2);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(tokenCount(players[0]), 0);
+}
+
+// `Defined$ Player.withMostTypeCreature`: only the player with the most creatures investigates; a tie gives every tied
+// player a Clue, and one undo takes them all back.
+TEST_F(DoubleTokenTest, InvestigateForThePlayersWithTheMostCreatures)
+{
+    NEED_REAL_SCRIPTS();
+    startGame();
+    put(players[1], "Test Fang", ZoneNames::TABLE);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Most Investigate", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0]), 0);
+    EXPECT_EQ(tokenCount(players[1]), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[1]), 0);
+    put(players[0], "Test Fang", ZoneNames::TABLE);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Most Investigate", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0]), 1);
+    EXPECT_EQ(tokenCount(players[1]), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0]), 0);
+    EXPECT_EQ(tokenCount(players[1]), 0);
 }
 
 TEST_F(DoubleTokenTest, TheTokenCapCountsTheDoubledAmount)

@@ -5,6 +5,7 @@
 
 #include "card_script.h"
 #include "count_expr.h"
+#include "static_condition.h"
 
 #include <QMap>
 #include <QStringList>
@@ -20,9 +21,10 @@ namespace rules
  *
  * A dynamic amount (`SetMaxHandSize$ X` with `SVar:X:Count$...`) is read when the face's svars
  * resolve it to a supported count expression; the server evaluates it with the static's own card as
- * the source. Lines with conditions (`Condition$`, `IsPresent$`, `CheckSVar$`), amounts that need a
- * target or the library, unsupported `Affected$` selectors, or extra continuous
- * effects on the same line remain unsupported and keep vetoing the card.
+ * the source. A `Condition$` / `IsPresent$` / `CheckSVar$` gate that
+ * StaticCondition reads and can measure from the board is judged by the server each time the limit is read. Other
+ * gates, amounts that need a target or the library, unsupported `Affected$` selectors, or extra continuous effects on
+ * the same line remain unsupported and keep vetoing the card.
  */
 struct HandSizeStatic
 {
@@ -49,6 +51,7 @@ struct HandSizeStatic
     /// SetFixed / Raise: the amount when the script gives a count expression (`SetMaxHandSize$ X`)
     /// instead of an integer. Evaluated by the server against a board with the static's card as source.
     std::optional<CountExpr> amount;
+    StaticCondition condition; ///< the line's gate; `conditional` is false for a plain line
     QStringList reasons;
 
     [[nodiscard]] bool isSupported() const

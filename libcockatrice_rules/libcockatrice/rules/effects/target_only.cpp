@@ -147,7 +147,8 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen, con
     // The imprinted set holds cards only: a player target (or a bare `You`) has none to keep.
     const QString imprints = ability.param(QStringLiteral("ImprintCards")).trimmed();
     if (ability.has(QStringLiteral("ImprintCards")) &&
-        ((imprints != QLatin1String("Targeted") && imprints != QLatin1String("ThisTargetedCard")) ||
+        ((imprints != QLatin1String("Targeted") && imprints != QLatin1String("ThisTargetedCard") &&
+          !(imprints == QLatin1String("TargetedSource") && ability.has(QStringLiteral("ValidTgts")))) ||
          targetsAnyPlayer(ability.param(QStringLiteral("ValidTgts"))) ||
          (!ability.has(QStringLiteral("ValidTgts")) &&
           PlayerSpec::parse(ability.param(QStringLiteral("Defined")).trimmed()).kind == PlayerSpec::Kind::You))) {

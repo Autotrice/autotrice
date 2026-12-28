@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -106,12 +107,27 @@ const char *kScripts[][2] = {
              "SVar:ChangeZone:DB$ ChangeZone | Hidden$ True | Mandatory$ True | ChangeType$ Card | ChangeNum$ X | "
              "DefinedPlayer$ ReplacedTarget | Origin$ Graveyard | Destination$ Exile\n"
              "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"flare", "Name:Test Flare\nManaCost:R\nTypes:Sorcery\nA:SP$ DealDamage | Defined$ Opponent | NumDmg$ 2\n"},
+    // t8-963: Nefarious Lich's damage half: exile that many from the graveyard, else lose the game.
+    {"lich", "Name:Test Lich\nManaCost:3 B B\nTypes:Enchantment\n"
+             "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ ExileCards\n"
+             "SVar:ExileCards:DB$ ChangeZone | Hidden$ True | Mandatory$ True | ChangeType$ Card | ChangeNum$ X | "
+             "DefinedPlayer$ ReplacedTarget | Origin$ Graveyard | Destination$ Exile | ConditionCheckSVar$ CheckYard | "
+             "ConditionSVarCompare$ GEX | SubAbility$ DBLose | RememberChanged$ True\n"
+             "SVar:DBLose:DB$ LosesGame | Defined$ You | ConditionCheckSVar$ CheckExile | ConditionSVarCompare$ LTX | "
+             "SubAbility$ DBCleanup\n"
+             "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+             "SVar:CheckYard:Count$ValidGraveyard Card.YouOwn\n"
+             "SVar:CheckExile:Count$ValidExile Card.IsRemembered\n"
+             "SVar:X:ReplaceCount$DamageAmount\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Coil", "main");
+    deck.addCard("Test Lich", "main");
+    deck.addCard("Test Flare", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -331,18 +347,36 @@ TEST(DamageBodyChainSpec, ChangeZoneNamedByTheDamagedPlayerIsApplied)
     EXPECT_TRUE(bodySupported(line, body));
 }
 
-TEST(DamageBodyChainSpec, ChangeZoneWithAConditionStaysManual)
+TEST(DamageBodyChainSpec, NefariousLichGatedExileAndLossIsApplied)
 {
-    // Nefarious Lich: the move is gated and followed by losing the game.
+    // Nefarious Lich: the move is gated on the graveyard size and followed by losing the game.
     const QString line = QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | "
                                         "ReplaceWith$ ExileCards");
-    const QString body = QStringLiteral("SVar:ExileCards:DB$ ChangeZone | Hidden$ True | ChangeType$ Card | "
-                                        "ChangeNum$ X | DefinedPlayer$ ReplacedTarget | Origin$ Graveyard | "
-                                        "Destination$ Exile | ConditionCheckSVar$ CheckYard | "
-                                        "ConditionSVarCompare$ GEX | SubAbility$ DBLose\n"
+    const QString body = QStringLiteral("SVar:ExileCards:DB$ ChangeZone | Hidden$ True | Mandatory$ True | "
+                                        "ChangeType$ Card | ChangeNum$ X | DefinedPlayer$ ReplacedTarget | "
+                                        "Origin$ Graveyard | Destination$ Exile | ConditionCheckSVar$ CheckYard | "
+                                        "ConditionSVarCompare$ GEX | SubAbility$ DBLose | RememberChanged$ True\n"
+                                        "SVar:DBLose:DB$ LosesGame | Defined$ You | ConditionCheckSVar$ CheckExile | "
+                                        "ConditionSVarCompare$ LTX | SubAbility$ DBCleanup\n"
+                                        "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                                        "SVar:CheckYard:Count$ValidGraveyard Card.YouOwn\n"
+                                        "SVar:CheckExile:Count$ValidExile Card.IsRemembered\n"
                                         "SVar:X:ReplaceCount$DamageAmount");
-    EXPECT_EQ(parseLine(line, body).kind, rules::ReplacementSpec::Unsupported);
-    EXPECT_FALSE(bodySupported(line, body));
+    EXPECT_EQ(parseLine(line, body).kind, rules::ReplacementSpec::DamageBodyLine);
+    EXPECT_TRUE(bodySupported(line, body));
+    // A loss gated on something else, or with no gate, stays manual.
+    QString other = body;
+    other.replace(QStringLiteral("LTX"), QStringLiteral("GEX"));
+    EXPECT_EQ(parseLine(line, other).kind, rules::ReplacementSpec::Unsupported);
+    other = body;
+    other.replace(QStringLiteral("CheckYard:Count$ValidGraveyard Card.YouOwn"),
+                  QStringLiteral("CheckYard:Count$ValidGraveyard Card"));
+    EXPECT_EQ(parseLine(line, other).kind, rules::ReplacementSpec::Unsupported);
+    // A gated exile with no loss behind it would replace the damage with nothing when the graveyard is short.
+    other = body;
+    other.replace(QStringLiteral(" | SubAbility$ DBLose"), QString());
+    EXPECT_EQ(parseLine(line, other).kind, rules::ReplacementSpec::Unsupported);
+    EXPECT_FALSE(bodySupported(line, other));
 }
 
 TEST(DamageBodyChainSpec, ACounterBodyOnACreatureIsRead)
@@ -382,4 +416,82 @@ TEST_F(DamageBodyChainTest, ChangeZoneLinkExilesFromTheDamagedPlayersGraveyardAn
     ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
     EXPECT_EQ(size(players[1], ZoneNames::GRAVE), grave1);
     EXPECT_EQ(size(players[1], ZoneNames::EXILE), exile1);
+}
+
+namespace
+{
+bool anyPrompt(const GameEventStorage &ges)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        if (item->getGameEvent().HasExtension(Event_PromptRequest::ext)) {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
+TEST_F(DamageBodyChainTest, LichExilesThatManyFromTheGraveyardAndDealsNoDamage)
+{
+    startGame();
+    put(players[1], "Test Lich");
+    put(players[1], "Test Bear", ZoneNames::GRAVE);
+    put(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *bear = put(players[0], "Test Bear");
+    bear->setPT("2/2");
+    const int grave1 = size(players[1], ZoneNames::GRAVE);
+    const int exile1 = size(players[1], ZoneNames::EXILE);
+    const int life1 = lifeOf(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(fight(game, players[0], players[1], {bear}, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(lifeOf(players[1]), life1);
+    EXPECT_EQ(size(players[1], ZoneNames::GRAVE), grave1 - 2);
+    EXPECT_EQ(size(players[1], ZoneNames::EXILE), exile1 + 2);
+    EXPECT_FALSE(anyPrompt(ges)) << "no loss is offered when the graveyard covered the damage";
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(size(players[1], ZoneNames::GRAVE), grave1);
+    EXPECT_EQ(size(players[1], ZoneNames::EXILE), exile1);
+}
+
+TEST_F(DamageBodyChainTest, LichWithTooFewCardsLosesTheGame)
+{
+    startGame();
+    put(players[1], "Test Lich");
+    put(players[1], "Test Bear", ZoneNames::GRAVE);
+    const int life1 = lifeOf(players[1]);
+    const int grave1 = size(players[1], ZoneNames::GRAVE);
+    Server_Card *flare = put(players[0], "Test Flare", ZoneNames::STACK);
+    ResponseContainer rc(0);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(flare->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(lifeOf(players[1]), life1); // the damage is still replaced
+    EXPECT_EQ(size(players[1], ZoneNames::GRAVE), grave1) << "nothing is exiled when the graveyard is too small";
+    // "If you can't, you lose the game": the loss is not offered, so it cannot be declined.
+    EXPECT_FALSE(anyPrompt(ges)) << "the loss is mandatory, not offered";
+    bool lossNotice = false;
+    for (const auto *item : ges.getGameEventList()) {
+        if (item->getGameEvent().HasExtension(Event_GameLogNotice::ext) &&
+            item->getGameEvent().GetExtension(Event_GameLogNotice::ext).notice_type() ==
+                Event_GameLogNotice::GAME_END_EFFECT) {
+            lossNotice = true;
+        }
+    }
+    EXPECT_TRUE(lossNotice) << "the holder is told they lose the game";
+}
+
+TEST_F(DamageBodyChainTest, LichInCombatWithTooFewCardsReplacesTheDamageAndTheLossNeedsNoAnswer)
+{
+    startGame();
+    put(players[1], "Test Lich");
+    Server_Card *bear = put(players[0], "Test Bear");
+    bear->setPT("2/2");
+    const int life1 = lifeOf(players[1]);
+    GameEventStorage ges;
+    // The loss is mandatory, so combat needs no answer to a concede offer.
+    EXPECT_EQ(fight(game, players[0], players[1], {bear}, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(lifeOf(players[1]), life1);
+    EXPECT_FALSE(anyPrompt(ges));
 }

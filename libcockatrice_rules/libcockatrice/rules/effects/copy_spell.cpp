@@ -12,8 +12,10 @@
 // trigger's activator or spell controller, the seat to your left, the players beside the trigger's controller), read
 // here while CopySpec refuses every Controller$ on this API. `NonLegendary$ True` is read too: the copy of a legendary
 // permanent spell isn't legendary (the copy token's mods carry it). Everything else CopySpec refuses (other Controller$
-// values, RememberNewCard$, ChooseOnlyOne$, UseOriginalHost$, CantCopy$, numTargets type
+// values, RememberNewCard$, ChooseOnlyOne$, UseOriginalHost$, numTargets type
 // filters, several targets, ...) stays manual.
+//
+// `CantCopy$ True` on a line (Gogo): a copy effect leaves that ability out (server_cant_actions canBeCopied).
 //
 // COPY-FOR-EACH (`CopyForEachCanTarget$ <selector>`): of the triggering spell (`Defined$ TriggeredSpellAbility`), one
 // copy for each other battlefield object the selector names that the spell could target, each copy aimed at that one
@@ -100,6 +102,12 @@ QStringList checkCopySpell(const ScriptAbility &ability, bool playerChosen, cons
             spec.rememberCopies) {
             reasons.append(QStringLiteral("param:CopySpellAbility.CopyForEachCanTarget"));
         }
+    }
+    if (spec.definedTargetSelf &&
+        (targeted || spec.defined != QLatin1String("TriggeredSpellAbility") || !spec.copyForEachCanTarget.isEmpty() ||
+         spec.mayChooseTarget || spec.numCopiesIsExpr || spec.numCopies != 1)) {
+        // The copy is aimed at the source of the trigger: only one plain copy of the triggering spell is read.
+        reasons.append(QStringLiteral("param:CopySpellAbility.DefinedTarget"));
     }
     reasons.removeDuplicates();
     return reasons;

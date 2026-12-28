@@ -69,8 +69,9 @@ TEST(ReplacementUntapRememberedSpecTest, UnreadFiltersOfTheLineKeepItManual)
     // (effectsupport untap holds, gateConditionHolds).
     EXPECT_TRUE(
         supported(kHold + QStringLiteral("Duration$ Permanent"), kYou + QStringLiteral(" | IsPresent$ Card.Self")));
-    EXPECT_FALSE(supported(kHold + QStringLiteral("Duration$ Permanent"),
-                           QStringLiteral("Event$ Untap | ValidCard$ Card.IsRemembered | Layer$ CantHappen")));
+    // A line that names no step holds the remembered cards at all times (Spider-Woman, #3087).
+    EXPECT_TRUE(supported(kHold + QStringLiteral("Duration$ Permanent"),
+                          QStringLiteral("Event$ Untap | ValidCard$ Card.IsRemembered | Layer$ CantHappen")));
     EXPECT_FALSE(supported(kHold + QStringLiteral("Duration$ Permanent"),
                            QStringLiteral("Event$ Untap | ValidCard$ Card.IsRemembered | ValidStepTurnToController$ "
                                           "Opponent | Layer$ CantHappen")));

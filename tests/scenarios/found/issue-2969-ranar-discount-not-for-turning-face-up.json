@@ -1,0 +1,80 @@
+{
+  "name": "issue-2969-ranar-discount-not-for-turning-face-up",
+  "origin": "#2969: Ranar the Ever-Watchful (first foretell each turn costs {0}) must not cheapen turning a face-down morph face up: Battering Craghorn's morph {1}{R}{R} takes all three Mountains",
+  "cards": [
+    {
+      "name": "Ranar the Ever-Watchful",
+      "file": "r/ranar_the_ever_watchful.txt"
+    },
+    "Battering Craghorn",
+    "Mountain"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Battering Craghorn"
+      ],
+      "battlefield": [
+        "Ranar the Ever-Watchful",
+        "Mountain",
+        "Mountain",
+        "Mountain"
+      ]
+    },
+    "B": {
+      "battlefield": []
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Battering Craghorn",
+      "from": "hand",
+      "to": "battlefield",
+      "face_down": true,
+      "ui": "play it face down (morph)"
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Mountain",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Mountain",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Mountain",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "flip",
+      "card": "Battering Craghorn",
+      "ui": "turn it face up (morph cost {1}{R}{R} from the pool)",
+      "expect": {
+        "accepted": true,
+        "mana_pool": {
+          "A": {
+            "r": 0
+          }
+        },
+        "cards": [
+          {
+            "name": "Battering Craghorn",
+            "zone": "battlefield",
+            "pt": "3/1"
+          }
+        ]
+      }
+    }
+  ]
+}

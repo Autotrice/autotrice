@@ -101,7 +101,10 @@ TEST(FightKeywordsSpecTest, UnreadableExcessFormsStayRefused)
 TEST(FightKeywordsSpecTest, OutOfScopeFightParamsStayRefused)
 {
     EXPECT_FALSE(supported("Types:Sorcery\n", "SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | "
-                                              "ReplaceDyingDefined$ Targeted"));
+                                              "ReplaceDyingDefined$ Self"));
+    // The fight's own targets are exiled instead of dying since #3273.
+    EXPECT_TRUE(supported("Types:Sorcery\n", "SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | "
+                                             "ReplaceDyingDefined$ Targeted"));
     EXPECT_TRUE(supported("Types:Sorcery\n", "SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | "
                                              "TargetsAtRandom$ True"));
 }

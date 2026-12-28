@@ -1,0 +1,96 @@
+{
+    "cards": [
+        "Plains",
+        "Island",
+        "Absolving Lammasu"
+    ],
+    "name": "absolving-lammasu-support-mismatch-3fb0f45c",
+    "origin": "Found by sim_runner --probe-card \"Absolving Lammasu\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Absolving Lammasu code 11: this change is done by hand); repaired to cast and resolve the creature.",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island"
+            ],
+            "hand": [
+                "Absolving Lammasu"
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Plains",
+                "Island",
+                "Plains",
+                "Island",
+                "Plains"
+            ]
+        },
+        "B": {
+            "battlefield": [],
+            "hand": [],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Plains",
+                "Island",
+                "Plains",
+                "Island",
+                "Plains"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "steps": [
+        {
+            "card": "Absolving Lammasu",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Absolving Lammasu",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "w": 4,
+                "u": 1
+            }
+        },
+        {
+            "card": "Absolving Lammasu",
+            "do": "resolve",
+            "expect": {
+                "accepted": true
+            }
+        }
+    ]
+}

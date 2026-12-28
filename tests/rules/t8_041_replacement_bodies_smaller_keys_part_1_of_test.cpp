@@ -45,7 +45,7 @@ TEST(T8_041ReplacementBodiesSmallerKeys, AddCounterAmountKeepsItsCounterType)
         QStringLiteral("SVar:AddOneMoreCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | ChooseCounter$ True | "
                        "Amount$ Y\nSVar:Y:ReplaceCount$CounterNum/Plus.1"));
     EXPECT_EQ(spec.kind, ReplacementSpec::CounterAmountLine);
-    EXPECT_EQ(spec.counterAmount.counterType, QStringLiteral("P1P1"));
+    EXPECT_EQ(spec.filters.counterType, QStringLiteral("P1P1"));
 }
 
 TEST(T8_041ReplacementBodiesSmallerKeys, BeginTurnExtraTurnSkipIsRead)

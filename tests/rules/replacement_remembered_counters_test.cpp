@@ -84,6 +84,21 @@ TEST(ReplacementRememberedCounters, VariableCounterNumStaysManual)
     EXPECT_FALSE(s.isApplied());
 }
 
+/// The same `CastSA>Returned$CardManaCost` amount on the card's own line (web-slinging, Scarlet Spider style) is the
+/// card's own cast, which the server records: that line is applied.
+TEST(ReplacementRememberedCounters, ReturnedManaValueIsReadOnTheCardsOwnLine)
+{
+    CardFace f;
+    f.replacements.append(ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self+webSlinged+wasCast | "
+                                               "Destination$ Battlefield | ReplacementResult$ Updated | "
+                                               "ReplaceWith$ Boon"));
+    f.svars.insert("Boon", "DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ P1P1 | CounterNum$ X");
+    f.svars.insert("X", "CastSA>Returned$CardManaCost");
+    const ReplacementSpec s = parse(f);
+    EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersWithCounters);
+    EXPECT_TRUE(s.rememberedCounters.counterReturnedMv);
+}
+
 /// A bare `ValidCard$ Remembered` (no type word, no `.IsRemembered` suffix) is Forge's shorthand for
 /// `Card.IsRemembered`: the entering card is one the Effect remembered (Ainok Wayfarer, Airlift Chaplain).
 TEST(ReplacementRememberedCounters, BareRememberedWordIsTheRememberedSet)

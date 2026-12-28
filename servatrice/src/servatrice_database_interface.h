@@ -343,6 +343,7 @@ public:
     bool doesForgotPasswordExist(const QString &user) override;
     bool userTokenMatches(const QString &userName, const QString &token) override;
     bool userEmailMatches(const QString &userName, const QString &email) override;
+    QString getUserEmail(const QString &userName) override;
     bool updateUserToken(const QString &token, const QString &user);
     QStringList getInactiveUserNamesByEmail(const QString &email) override;
     QString getInactiveUserName(const QString &user) override;

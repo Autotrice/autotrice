@@ -560,7 +560,7 @@ TEST_F(T8560RequiredExtraCostAskWhichCostAtTest, ManaOptionIsChargedWithThePrint
     const Event_PromptRequest ask = requestOf(castGes);
     ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_MODE);
     ASSERT_EQ(ask.prompt().options_size(), 2);
-    EXPECT_EQ(QString::fromStdString(ask.prompt().options(1).label()), "3");
+    EXPECT_EQ(QString::fromStdString(ask.prompt().options(1).label()), "Pay {3}");
     GameEventStorage ansGes;
     ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {1}, ansGes), Response::RespOk);
     EXPECT_EQ(spell->getExtraCostChoice(), 1);
@@ -588,7 +588,7 @@ TEST_F(T8560RequiredExtraCostAskWhichCostAtTest, ThreeOptionsAndTheLifeOptionIsC
     ASSERT_EQ(ask.prompt().options_size(), 3);
     EXPECT_TRUE(QString::fromStdString(ask.prompt().options(0).label()).contains("Sac"));
     EXPECT_TRUE(QString::fromStdString(ask.prompt().options(1).label()).contains("Discard"));
-    EXPECT_TRUE(QString::fromStdString(ask.prompt().options(2).label()).contains("PayLife"));
+    EXPECT_TRUE(QString::fromStdString(ask.prompt().options(2).label()).startsWith("Pay "));
     GameEventStorage ansGes;
     ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {2}, ansGes), Response::RespOk);
 

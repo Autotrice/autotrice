@@ -132,6 +132,10 @@ const char *kScripts[][2] = {
     {"wolfwatch", "Name:Test Wolf Watcher\nManaCost:2\nTypes:Artifact\n"
                   "T:Mode$ Transformed | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | "
                   "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"modal", "Name:Test Modal Human\nManaCost:2 G\nTypes:Creature Human\nPT:2/2\n"
+              "A:AB$ SetState | Cost$ 0 | Defined$ Self | Mode$ Transform\n"
+              "AlternateMode:Modal\n\nALTERNATE\n\nName:Test Modal Spider\nManaCost:\n"
+              "Types:Creature Spider\nPT:4/3\n"},
     {"room", "Name:Test Lobby\nManaCost:1 W\nTypes:Enchantment Room\n"
              "T:Mode$ Transformed | ValidCard$ Card.Self | Execute$ TrigLife\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
@@ -176,6 +180,13 @@ const char *kScripts[][2] = {
     {"shuffler", "Name:Test Shuffler\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ Shuffled | ValidPlayer$ You | Execute$ TrigLife | TriggerZones$ Battlefield\n"
                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    // Selfless Squire's shape: damage to you is prevented (a permanent's line) and the prevention is a trigger.
+    {"squire", "Name:Test Squire\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
+               "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | Prevent$ True\n"
+               "T:Mode$ DamagePreventedOnce | ValidTarget$ You | TriggerZones$ Battlefield | Execute$ TrigPut\n"
+               "SVar:TrigPut:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
+               "SVar:X:TriggerCount$DamageAmount\n"},
+    {"selfburn", "Name:Test Self Burn\nManaCost:R\nTypes:Sorcery\nA:SP$ DealDamage | Defined$ You | NumDmg$ 3\n"},
     {"reshuffle", "Name:Test Reshuffle\nManaCost:1\nTypes:Sorcery\nA:SP$ Shuffle | Defined$ You\n"},
     {"daywatch", "Name:Test Daywatch\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ DayTimeChanges | NewDayTime$ Day | Execute$ TrigLife | TriggerZones$ Battlefield\n"
@@ -221,12 +232,13 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Wolf",          "Test Wolf Watcher", "Test Lobby",           "Test Grower",
-                             "Test Planner",       "Test Sourced",      "Test Oddsourced",      "Test Sprouter",
-                             "Test Bear",          "Test Granter",      "Blightreaper Thallid", "Test Dawn",
-                             "Test Dawn You",      "Test Dawn Opp",     "Test Shuffler",        "Test Daywatch",
-                             "Test Watched",       "Test Stealer",      "Test Loser",           "Test Dilemma",
-                             "Test Dilemma Watch", "Test Reshuffle"}) {
+    for (const char *name :
+         {"Test Wolf",     "Test Wolf Watcher",    "Test Lobby",     "Test Grower",      "Test Planner",
+          "Test Sourced",  "Test Oddsourced",      "Test Sprouter",  "Test Modal Human", "Test Bear",
+          "Test Granter",  "Blightreaper Thallid", "Test Dawn",      "Test Dawn You",    "Test Dawn Opp",
+          "Test Shuffler", "Test Daywatch",        "Test Watched",   "Test Stealer",     "Test Loser",
+          "Test Dilemma",  "Test Dilemma Watch",   "Test Reshuffle", "Test Squire",      "Test Self Burn",
+          "Test Self Burn"}) {
         deck.addCard(name, "main");
     }
     deck.addCard("Test Daybreak", "main"); // a second copy proves an unchanged day offers nothing again
@@ -563,6 +575,28 @@ TEST_F(TriggerModes5Test, FlippingTheFaceByHandOffersTheTrigger)
     EXPECT_EQ(offers(players[0]).size(), 1) << "the same face again is no transform";
 }
 
+TEST_F(TriggerModes5Test, FlippingAModalCardByHandDoesNotOfferTransformTriggers)
+{
+    startGame();
+    Server_Card *modal = place(players[0], "Test Modal Human", ZoneNames::TABLE);
+    place(players[0], "Test Wolf Watcher", ZoneNames::TABLE);
+    ASSERT_NE(modal, nullptr);
+    ASSERT_EQ(setFace(players[0], modal, "Test Modal Spider"), Response::RespOk);
+    EXPECT_EQ(modal->getActiveFace(), "Test Modal Spider");
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(TriggerModes5Test, ATransformEffectOnAModalCardOffersTransformTriggers)
+{
+    startGame();
+    Server_Card *modal = place(players[0], "Test Modal Human", ZoneNames::TABLE);
+    place(players[0], "Test Wolf Watcher", ZoneNames::TABLE);
+    ASSERT_NE(modal, nullptr);
+    activateAndResolve(players[0], modal, 0);
+    EXPECT_EQ(modal->getActiveFace(), "Test Modal Spider");
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
 TEST_F(TriggerModes5Test, AWatcherSeesAnotherPermanentTransform)
 {
     startGame();
@@ -817,6 +851,56 @@ TEST_F(TriggerModes5Test, FacesDilemmaOffersWhenAModeIsChosen)
     ASSERT_NE(promptId, 0u) << "the choice asks for a mode";
     ASSERT_EQ(answerPrompt(players[0], promptId, 1), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+// t8-949: Mode$ DamagePreventedOnce is supported (Selfless Squire's shape), not refused as an unknown mode.
+TEST_F(TriggerModes5Test, DamagePreventedOnceTriggerIsSupported)
+{
+    const rules::CardScript script = rules::CardScript::parse(
+        QString::fromLatin1("Name:Test Squire\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
+                            "T:Mode$ DamagePreventedOnce | ValidTarget$ You | TriggerZones$ Battlefield | "
+                            "Execute$ TrigPut\n"
+                            "SVar:TrigPut:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
+                            "SVar:X:TriggerCount$DamageAmount\n"));
+    const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
+    bool found = false;
+    for (const rules::AbilitySupport &ability : support.abilities) {
+        if (ability.source.startsWith(QLatin1String("T:"))) {
+            found = true;
+            EXPECT_TRUE(ability.supported) << ability.reasons.join(",").toStdString();
+        }
+    }
+    EXPECT_TRUE(found);
+}
+
+// t8-949: a prevented burn at its controller puts that many counters on the Squire, once per damage event.
+TEST_F(TriggerModes5Test, PreventedDamageToYouPutsThatManyCountersAndAgainOnTheNextEvent)
+{
+    startGame();
+    Server_Card *squire = place(players[0], "Test Squire", ZoneNames::TABLE);
+    ASSERT_NE(squire, nullptr);
+    const int life = players[0]->getCounters().value(0)->getCount();
+    for (int round = 1; round <= 2; ++round) {
+        Server_Card *burn = place(players[0], "Test Self Burn", ZoneNames::STACK);
+        ASSERT_NE(burn, nullptr);
+        ASSERT_EQ(resolveCmd(players[0], burn), Response::RespOk);
+        ASSERT_EQ(offers(players[0]).size(), 1) << "round " << round;
+        ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+        EXPECT_EQ(squire->getCounter(Server_Card::canonicalCounterId("+1/+1")), 3 * round);
+    }
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life) << "the damage was prevented";
+}
+
+// t8-949: with nothing preventing the damage, or no Squire on the battlefield, nothing triggers.
+TEST_F(TriggerModes5Test, DamageThatIsNotPreventedOffersNoDamagePreventedTrigger)
+{
+    startGame();
+    Server_Card *squire = place(players[0], "Test Squire", ZoneNames::HAND);
+    ASSERT_NE(squire, nullptr);
+    Server_Card *burn = place(players[0], "Test Self Burn", ZoneNames::STACK);
+    ASSERT_NE(burn, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], burn), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
 } // namespace

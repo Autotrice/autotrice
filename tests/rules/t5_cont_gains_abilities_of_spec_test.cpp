@@ -85,7 +85,6 @@ TEST(T5ContGainsAbilitiesOfTest, EveryOtherFormStaysManual)
          {"GainsAbilitiesOf$ Creature | GainsValidAbilities$ Triggered",
           "GainsAbilitiesOf$ Creature | GainsValidAbilities$ Activated.Something",
           "GainsAbilitiesOf$ Creature | GainsValidAbilities$ Activated.",
-          "GainsAbilitiesOf$ Creature | GainsAbilitiesLimitPerTurn$ 1",
           "GainsAbilitiesOf$ Creature | GainTextOf$ TopOfGraveyard.Creature",
           "GainsAbilitiesOf$ Creature | GainTextOf$ TopOfGraveyard.Creature | GainTextAbilities$ X",
           "GainsAbilitiesOfDefined$ RememberedLKI", "GainsAbilitiesOfDefined$ ExiledWith",
@@ -111,11 +110,16 @@ TEST(T5ContGainsAbilitiesOfTest, GainsTriggerAbsOfIsRead)
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }
 
-TEST(T5ContGainsAbilitiesOfTest, AFilterDoesNotRescueAnotherUnreadKey)
+TEST(T5ContGainsAbilitiesOfTest, ALimitIsReadBesideTheFilter)
 {
+    // GainsAbilitiesLimitPerTurn$ N is the gain's own key: the activate path counts N uses per turn.
+    const GainedAbilities gains = gainsOf(
+        QStringLiteral("GainsAbilitiesOf$ Creature | GainsValidAbilities$ Activated | GainsAbilitiesLimitPerTurn$ 1"));
+    EXPECT_EQ(gains.limitPerTurn, 1);
+    EXPECT_TRUE(gains.unsupported.isEmpty()) << gains.unsupported.join(',').toStdString();
+    // A limit the server can't count keeps the key named.
     const QStringList reasons =
-        reasonsOf(kGains + QStringLiteral("GainsAbilitiesOf$ Creature | GainsValidAbilities$ Activated | "
-                                          "GainsAbilitiesLimitPerTurn$ 1"));
-    EXPECT_TRUE(reasons.contains(QStringLiteral("static-param:Continuous.GainsAbilitiesLimitPerTurn")))
+        reasonsOf(kGains + QStringLiteral("GainsAbilitiesOf$ Creature | GainsAbilitiesLimitPerTurn$ X"));
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:Continuous.GainsAbilitiesLimitPerTurn")))
         << reasons.join(',').toStdString();
 }

@@ -82,6 +82,31 @@ namespace
 
 const QString kFamily = QStringLiteral("GainControl");
 
+/// Tells the players why an exchange that was legal when planned did nothing (CR 701.12b: the targets no longer
+/// share a card type or fail the related-property test). It changes nothing and writes no undo entry.
+class ExchangeMismatchNoticeEffect : public PlannedEffect
+{
+public:
+    ExchangeMismatchNoticeEffect(Server_Game *_game, int _playerId, QString _cardName, QString _reason)
+        : game(_game), playerId(_playerId), cardName(std::move(_cardName)), reason(std::move(_reason))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
+    {
+        gaplog::noteResolveGap(game, QStringLiteral("partial:step-skipped"), cardName, {},
+                               QStringLiteral("ExchangeControl"), reason, QStringLiteral("resolve"));
+        effecthandlers::notice(ges, playerId, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, cardName,
+                               QStringLiteral("nothing was exchanged: %1").arg(reason));
+    }
+
+private:
+    Server_Game *game;
+    int playerId;
+    QString cardName;
+    QString reason;
+};
+
 /// The player who takes the card, or null with @p why set when the script's NewController$ can't be read.
 Server_Player *newControllerOf(const QString &who, const EffectPlanContext &ctx, QString &why)
 {
@@ -227,7 +252,9 @@ public:
         ce.controllerId = takerId;
         ce.kind = ControlEffect::Kind::Resolution;
         ce.baselineControllerId = holderId;
-        if (untilEndOfTurn) {
+        if (untilEndOfCombat) {
+            ce.duration = serverrules::Duration::endOfCombat();
+        } else if (untilEndOfTurn) {
             ce.duration = endsAtPlayerTurn >= 0
                               ? serverrules::Duration::untilEndOfTurnOf(endsAtPlayerTurn, game->getTurnNumber())
                               : serverrules::Duration();
@@ -309,6 +336,10 @@ public:
     {
         endsAtPlayerTurn = playerId;
     }
+    void setUntilEndOfCombat()
+    {
+        untilEndOfCombat = true;
+    }
     void setWhileSource(const WhileSource &value)
     {
         whileSource = value;
@@ -318,6 +349,7 @@ private:
     bool reattached = false;
     QVariantList reattachedChildren;
     int endsAtPlayerTurn = -1;
+    bool untilEndOfCombat = false;
     std::optional<WhileSource> whileSource;
     Server_Game *game;
     Server_Player *taker;
@@ -489,6 +521,12 @@ public:
         }
         const rules::ControlSpec spec = rules::ControlSpec::parse(link);
         QList<EffectTarget> subjects;
+        if (spec.defined == QLatin1String("Self") &&
+            (!ctx.sourcePermanent || !ctx.sourcePermanent->getZone() ||
+             ctx.sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
+             (ctx.isLeaving && ctx.isLeaving(ctx.sourcePermanent)))) {
+            return {}; // the source has left the battlefield: nothing is exchanged (CR 701.12a)
+        }
         if (!spec.defined.isEmpty()) {
             if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx,
                                                                      ZoneNames::TABLE, subjects);
@@ -496,7 +534,8 @@ public:
                 return reason;
             }
         }
-        if (ctx.targeted) {
+        // A Remembered pair with no ValidTgts$ of its own ignores what an earlier link of the chain targeted.
+        if (ctx.targeted && !spec.validTgts.isEmpty()) {
             subjects.append(ctx.targets);
         }
         if (!ctx.caster) {
@@ -508,7 +547,7 @@ public:
         Server_Card *cards[2] = {subjects[0].card, subjects[1].card};
         Server_Player *holders[2] = {subjects[0].controller, subjects[1].controller};
         for (int i = 0; i < 2; ++i) {
-            if (!holders[i] || cards[i]->getParentCard() || cards[i]->isOfferedTrigger()) {
+            if (!holders[i] || cards[i]->isOfferedTrigger()) {
                 return {};
             }
             Server_CardZone *table = tableOf(holders[i]);
@@ -529,6 +568,18 @@ public:
             first = serverrules::factsOf(*ctx.library, cards[0], holders[0] == ctx.caster);
             second = serverrules::factsOf(*ctx.library, cards[1], holders[1] == ctx.caster);
         }
+        const auto noExchange = [&](const QString &why) -> QString {
+            // RememberExchanged$ still records a known, empty memory when the exchange does not happen, so a later
+            // link reading Card.IsRemembered sees no cards rather than an unknown memory.
+            if (spec.rememberExchanged && ctx.remembered) {
+                ctx.remembered->produced = true;
+            }
+            if (ctx.game && ctx.caster && ctx.spell) {
+                out.effects.append(std::make_shared<ExchangeMismatchNoticeEffect>(ctx.game, ctx.caster->getPlayerId(),
+                                                                                  nameOf(ctx.spell), why));
+            }
+            return {};
+        };
         if (anySharedType) {
             static const QStringList kinds = {QStringLiteral("Artifact"),     QStringLiteral("Creature"),
                                               QStringLiteral("Enchantment"),  QStringLiteral("Land"),
@@ -543,7 +594,8 @@ public:
                 shared = shared || (first.types.contains(kind) && second.types.contains(kind));
             }
             if (!shared) {
-                return QStringLiteral("these permanents must share a card type; exchange them by hand");
+                // CR 701.12b: targets that share no named card type: nothing is exchanged.
+                return noExchange(QStringLiteral("the permanents do not share a card type"));
             }
         }
         if (!spec.relatedProperty.isEmpty()) {
@@ -552,21 +604,28 @@ public:
                     return QStringLiteral("can't compare the permanents' powers; exchange them by hand");
                 }
                 if (second.power > first.power) {
-                    return QStringLiteral("the target's power must be less than or equal to the parent target's; "
-                                          "exchange them by hand");
+                    return noExchange(QStringLiteral("the target's power is greater than the parent target's"));
                 }
             } else if (!first.cmcKnown || !second.cmcKnown) {
                 return QStringLiteral("can't compare the permanents' mana values; exchange them by hand");
             } else if (second.cmc > first.cmc) {
-                return QStringLiteral("the target's mana value must be less than or equal to the parent target's; "
-                                      "exchange them by hand");
+                return noExchange(QStringLiteral("the target's mana value is greater than the parent target's"));
             }
         }
-        const QString sourceName = ctx.spell ? ctx.spell->getName() : QString();
-        out.effects.append(std::make_shared<GainControlEffect>(ctx.game, holders[1], holders[0], cards[0], false, false,
-                                                               QStringList(), sourceName));
-        out.effects.append(std::make_shared<GainControlEffect>(ctx.game, holders[0], holders[1], cards[1], false, false,
-                                                               QStringList(), sourceName));
+        const QString sourceName = ctx.sourceLabel();
+        // An attached Aura / Equipment changes hands with its permanent unattached (CR 303.4e, 301.5d); undo is refused
+        // only once the attachments differ from those recorded here, as in the single-card take.
+        for (int i = 0; i < 2; ++i) {
+            auto effect = std::make_shared<GainControlEffect>(ctx.game, holders[1 - i], holders[i], cards[i], false,
+                                                              false, QStringList(), sourceName);
+            if (cards[i]->getParentCard()) {
+                effect->setReattached();
+            }
+            for (Server_Card *child : cards[i]->getAttachedCards()) {
+                effect->addReattachedChild(reinterpret_cast<quintptr>(child));
+            }
+            out.effects.append(effect);
+        }
         if (spec.rememberExchanged && ctx.remembered) {
             // RememberExchanged$: both permanents that swapped controllers are the chain's Remembered cards.
             ctx.remembered->produced = true;
@@ -581,7 +640,8 @@ public:
 
     /// GAINCONTROL-DIRECTION: every matching permanent goes to the player whose next player (in the chosen direction)
     /// controls it. GAINCONTROL-OWNER: it goes to its owner. All of them are picked from the board as it is now, so
-    /// the changes happen as one. Seats go left in player id order (the unreversed turn order).
+    /// the changes happen as one. For a direction the seats go left (the unreversed turn order), and a
+    /// player who has left the game is skipped.
     QString planAll(const rules::ControlSpec &spec, const EffectPlanContext &ctx, EffectPlan &out) const
     {
         if (!ctx.library || !ctx.caster) {
@@ -595,9 +655,9 @@ public:
             targetedPlayer = ctx.targeted && ctx.targets.size() <= 1 ? ctx.targetPlayer : nullptr;
             if (!targetedPlayer || targetedPlayer->getConceded() ||
                 (spec.opponentOnly && targetedPlayer == ctx.caster)) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
-                                  QStringLiteral("GainControl"), QStringLiteral("no usable target player"),
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
+                                       QStringLiteral("GainControl"), QStringLiteral("no usable target player"),
+                                       QStringLiteral("resolve"));
                 return QStringLiteral("this effect needs a player as its target");
             }
         } else if (massTake && (ctx.targets.size() > 0 || ctx.caster->getConceded())) {
@@ -633,9 +693,8 @@ public:
                 (ctx.isLeaving && ctx.isLeaving(whileSourceCard))) {
                 return {};
             }
-            if (spec.loseControlCondition &&
-                (!ctx.caster || !whileSourceCard->getZone()->getPlayer() ||
-                 whileSourceCard->getZone()->getPlayer() != ctx.caster)) {
+            if (spec.loseControlCondition && (!ctx.caster || !whileSourceCard->getZone()->getPlayer() ||
+                                              whileSourceCard->getZone()->getPlayer() != ctx.caster)) {
                 return {};
             }
             if (spec.untapCondition && !whileSourceCard->getTapped()) {
@@ -658,12 +717,29 @@ public:
         if (!massTake && !spec.toOwner && !spec.randomPlayer && (!ctx.remembered || !ctx.remembered->chosenRight)) {
             return QStringLiteral("no direction was chosen here; change control by hand");
         }
-        QList<Server_Player *> seats = ctx.players;
-        std::sort(seats.begin(), seats.end(),
-                  [](const Server_Player *a, const Server_Player *b) { return a->getPlayerId() < b->getPlayerId(); });
-        const int towardTaker = massTake || spec.randomPlayer                   ? 0
-                                : !spec.toOwner && *ctx.remembered->chosenRight ? 1
-                                                                                : int(seats.size()) - 1;
+        const QList<int> seatIds = ctx.game ? ctx.game->liveSeatOrder() : QList<int>();
+        if (seatIds.isEmpty()) {
+            return QStringLiteral("can't read the seat order; change control by hand");
+        }
+        QList<Server_Player *> seats;
+        seats.reserve(seatIds.size());
+        for (int id : seatIds) {
+            for (Server_Player *player : ctx.players) {
+                if (player && player->getPlayerId() == id) {
+                    seats.append(player);
+                    break;
+                }
+            }
+        }
+        // The taker sits on the side opposite the chosen direction: Left (step +1) takes from the seat before the
+        // holder, Right (step -1) from the seat after it (ControlGainVariantEffect). `size - step` is that seat offset.
+        int chosenStep = Server_Game::SEAT_STEP_LEFT;
+        if (!massTake && !spec.toOwner && !spec.randomPlayer) {
+            chosenStep = *ctx.remembered->chosenRight ? Server_Game::SEAT_STEP_RIGHT : Server_Game::SEAT_STEP_LEFT;
+        }
+        const int towardTaker = massTake || spec.randomPlayer ? 0
+                                : !spec.toOwner               ? int(seats.size()) - chosenStep
+                                                              : int(seats.size()) - 1;
         // `ChangeController$ Random`: the draw is among the players still in the game.
         QList<Server_Player *> randomSeats;
         for (Server_Player *seat : seats) {
@@ -674,7 +750,7 @@ public:
         if (spec.randomPlayer && (randomSeats.isEmpty() || !rng)) {
             return QStringLiteral("no player can be drawn at random here; change control by hand");
         }
-        const QString sourceName = ctx.spell ? ctx.spell->getName() : QString();
+        const QString sourceName = ctx.sourceLabel();
         QList<std::shared_ptr<GainControlEffect>> changes;
         QList<const Server_Card *> changed;
         QList<std::shared_ptr<PlannedEffect>> own; // the taker's own matches: untap / keywords only
@@ -711,6 +787,8 @@ public:
                     facts.ownedBy.triggeredTarget = event.damagedPlayer;
                     facts.ownedBy.triggeredDefender = event.defendingPlayer;
                 }
+                // `Artifact.ControlledBy TriggeredTarget`: whose battlefield the card is on, read off the offer.
+                effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, holder->getPlayerId());
                 // COMBAT-REFS: the mass scan judges every battlefield permanent, so its combat relations are filled
                 // like the other group scans do (Card.blockingSource for The Wretched's end-of-combat take).
                 serverrules::fillCombatRelations(facts, card, source, nullptr, ctx.game->getCombat(), ctx.caster,
@@ -819,7 +897,7 @@ public:
         } else if (spec.defined == QLatin1String("TriggeredSpellAbility")) {
             addSpell(ctx.triggeredSpell);
             if (spells.isEmpty()) {
-                return QStringLiteral("the spell is no longer on the stack; take control of it by hand");
+                return {}; // CR 608.2b: the triggering spell has left the stack: nothing to take control of
             }
         } else if (spec.defined == QLatin1String("Targeted")) {
             for (const EffectTarget &each : ctx.targeted ? ctx.targets : ctx.parentTargets) {
@@ -847,7 +925,7 @@ public:
             Server_Player *holder = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
             if (!stack || stack->getName() != QLatin1String(ZoneNames::STACK) ||
                 stack->getCard(spell->getId()) != spell || !holder) {
-                return QStringLiteral("%1 is no longer on the stack; take control of it by hand").arg(nameOf(spell));
+                continue; // CR 608.2b: the spell has left the stack: nothing to take control of
             }
             if (spell == ctx.spell || spell->isOfferedTrigger() || spell->isOfferedAbility()) {
                 return QStringLiteral("%1 is not a spell whose controller can change; do it by hand")
@@ -871,8 +949,8 @@ public:
                 QString why;
                 taker = newControllerOf(spec.newController, ctx, why);
                 if (!taker) {
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
-                                      QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                           why, QStringLiteral("resolve"));
                     return why;
                 }
             }
@@ -922,7 +1000,7 @@ public:
                  .isEmpty()) {
             return QStringLiteral("this change of control is done by hand");
         }
-        const rules::ControlSpec spec = rules::ControlSpec::parse(link);
+        const rules::ControlSpec spec = rules::ControlSpec::parse(link, false, ctx.svars);
         if (!spec.allValid.isEmpty()) {
             return planAll(spec, ctx, out);
         }
@@ -940,12 +1018,13 @@ public:
             return QStringLiteral("this effect needs a player as its target");
         }
         if (!taker) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                                   QStringLiteral("resolve"));
             return why;
         }
         const bool untilNextTurnEnd = spec.duration == rules::ControlSpec::Duration::UntilYourNextTurnEnd;
         const bool untilEndOfTurn = spec.duration == rules::ControlSpec::Duration::UntilEndOfTurn || untilNextTurnEnd;
+        const bool untilEndOfCombat = spec.duration == rules::ControlSpec::Duration::UntilEndOfCombat;
         const bool whileSource = spec.duration == rules::ControlSpec::Duration::WhileSource;
         Server_Card *source = ctx.sourcePermanent;
         if (whileSource) {
@@ -1000,7 +1079,7 @@ public:
             bool entryTurnBound = false;
             if (subject.controller != taker && subject.controller &&
                 hasTimedOrWhileSourceResolution(ctx.game, card, &entryIsWhileSource, &entryTurnBound) &&
-                (entryTurnBound || untilNextTurnEnd ||
+                (entryTurnBound || untilNextTurnEnd || untilEndOfCombat ||
                  (whileSource ? !entryIsWhileSource : (untilEndOfTurn && entryIsWhileSource)))) {
                 return QStringLiteral("%1 is already under another change of control; take it by hand")
                     .arg(nameOf(card));
@@ -1009,8 +1088,10 @@ public:
                 return QStringLiteral("%1 would take control of itself; take it by hand").arg(nameOf(card));
             }
             auto effect = std::make_shared<GainControlEffect>(ctx.game, taker, subject.controller, card, spec.untap,
-                                                              untilEndOfTurn, spec.addKeywords,
-                                                              ctx.spell ? ctx.spell->getName() : QString());
+                                                              untilEndOfTurn, spec.addKeywords, ctx.sourceLabel());
+            if (untilEndOfCombat) {
+                effect->setUntilEndOfCombat(); // dropped by Server_Game::sweepDurations as the combat phase ends
+            }
             if (untilNextTurnEnd) {
                 if (!ctx.caster) {
                     return QStringLiteral("the player whose turn ends this is not known here; change control by hand");

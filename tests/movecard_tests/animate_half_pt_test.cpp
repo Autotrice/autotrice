@@ -39,6 +39,7 @@
 #include <libcockatrice/utility/zone_names.h>
 
 
+// The RNG_Abstract *rng global comes from the grouped movecard test binary, not from this file.
 namespace
 {
 
@@ -97,13 +98,18 @@ const char *kScripts[][2] = {
     {"meadow", "Name:Test Meadow\nTypes:Land\n"},
     {"permtough", "Name:Test Permtough\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Creature | Toughness$ 7 | Duration$ Permanent\n"},
     {"star", "Name:Test Star\nManaCost:1 G\nTypes:Creature Bear\nPT:*/3\n"},
+    {"sita",
+     "Name:Test Sita\nManaCost:1 G\nTypes:Creature Bear\nPT:1/1\n"
+     "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 2 | SubAbility$ DBAnimateAll\n"
+     "SVar:DBAnimateAll:DB$ Animate | Power$ Y | Toughness$ Y | Defined$ Valid Creature.YouCtrl+Other\n"
+     "SVar:Y:Count$CardPower\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Powup", "Test Toughup", "Test Landpow", "Test Permtough", "Test Star", "Test Bear", "Test Meadow"}) {
+    for (const char *name : {"Test Powup", "Test Toughup", "Test Landpow", "Test Permtough", "Test Sita", "Test Star", "Test Bear", "Test Meadow"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -305,6 +311,22 @@ TEST_F(AnimateHalfPtTest, PowerAloneLeavesToughnessAndUndoTakesItBack)
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QString("2/2"));
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+// The source's own +1/+1 counters an earlier link plans are in the power a later Animate reads (Sita Varma).
+TEST_F(AnimateHalfPtTest, AnAnimateAfterPlannedCountersReadsTheSourcesRaisedPower)
+{
+    startGame();
+    Server_Card *sita = put(players[0], "Test Sita", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(players[0], sita, 0, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    game->recomputeStatics(ges);
+    EXPECT_EQ(bear->getPT(), QString("2/2"));
+    ASSERT_EQ(activateAndResolve(players[0], sita, 0, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    game->recomputeStatics(ges);
+    EXPECT_EQ(bear->getPT(), QString("3/3"));
 }
 
 TEST_F(AnimateHalfPtTest, ToughnessAloneLeavesPowerAndLapsesAtEndOfTurn)

@@ -121,7 +121,8 @@ bool anyContains(const QStringList &lines, int from, int to, const QStringList &
 
 const QString kGameDir = QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game");
 const QString kRulesDir = QStringLiteral("libcockatrice_rules/libcockatrice/rules");
-const QStringList kRecorderCalls{QStringLiteral("recordGap"), QStringLiteral("reportGap")};
+const QStringList kRecorderCalls{QStringLiteral("noteResolveGap"), QStringLiteral("noteResolveGaps"),
+                                 QStringLiteral("recordGap"), QStringLiteral("reportGap")};
 
 } // namespace guard
 
@@ -132,6 +133,10 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
 {
     const QMap<QString, QString> allowed = {
         // Rules outcomes, not automation gaps (the engine did what the rules say):
+        {QStringLiteral(
+             "server_mana.cpp|notice.set_reason(QStringLiteral(\"no mana; another card still makes this free "
+             "spell cost {%1}: pay it by hand\")"),
+         QStringLiteral("a rules outcome: a free spell still owes a cost another card adds; the cost isn't a gap")},
         {QStringLiteral("server_card_effects.cpp|dropNotice.set_reason(QStringLiteral(\"%1: %2\")"),
          QStringLiteral("fizzle / illegal-target / lapsed-condition notice is a rules outcome")},
         // A static offer's chain resolved with a warning (the resolve wrapper already records refused:static when
@@ -143,6 +148,9 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
         // ones with reason codes.
         {QStringLiteral("server_player.cpp|event.set_reason(partialWarning.toStdString());"),
          QStringLiteral("partial resolve warning already recorded by resolve wrapper codes")},
+        {QStringLiteral("server_player.cpp|event.set_reason(reason.toStdString());"),
+         QStringLiteral("a refusal the resolve wrapper already recorded at its one recording point; this notice "
+                        "only shows it to the player")},
         {QStringLiteral("server_trigger_offers.cpp|notice.set_reason(warning.toStdString());"),
          QStringLiteral("the partial-resolve warning repeats the skipped links' codes, each already recorded by the "
                         "resolve wrapper")},
@@ -164,11 +172,24 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
                         "%1\").arg(reason).toStdString());"),
          QStringLiteral(
              "608.3b: the Aura fizzles and is binned by the server; the rule is applied, nothing is left by hand")},
+        {QStringLiteral("zone_handler.cpp|notice.set_reason(kSourceGone);"),
+         QStringLiteral("CR 400.7: the ability's source has left, so its move does nothing; nothing is left by hand")},
+        {QStringLiteral(
+             "server_player.cpp|notice.set_reason(\"companion action already used this game; nothing was paid "
+             "for this move\");"),
+         QStringLiteral("the companion action is once per game (CR 116.2g): a rules outcome, not a gap")},
         {QStringLiteral("server_player.cpp|notice.set_reason(refusal.toStdString());"),
          QStringLiteral("chosen crew is illegal or too weak (#427); the question stays open, not a gap")},
         {QStringLiteral("server_morph.cpp|event.set_reason(why.join(QStringLiteral(\"; \")).toStdString());"),
          QStringLiteral("the turn-face-up payment failed (short pool or an unpayable cost part): the plan's issues "
                         "are shown to the player, not an automation gap")},
+        {QStringLiteral("server_player.cpp|event.set_reason(why.toStdString());"),
+         QStringLiteral(
+             "ROOM-UNLOCK: not the sender's Room, no such or an unlocked door, bad timing or a short pool: a "
+             "refused player action; a Room the server can't read records its own gap")},
+        {QStringLiteral("server_ignore_effect.cpp|event.set_reason(why.toStdString());"),
+         QStringLiteral("T8-616: no ignorable effect on the permanent, already ignored, or the pool cannot pay: a "
+                        "refused player action, not an automation gap")},
     };
     QStringList bad;
     for (const QString &path : guard::sourcesUnder(guard::kGameDir)) {
@@ -225,6 +246,8 @@ TEST(GapGuardTest, RefusalHelpersLiveOnlyWhereTheWrappersRecord)
          QStringLiteral("damageRedirect records refused:damage-redirect before it sets the refusal")},
         {QStringLiteral("replacement_body.cpp"),
          QStringLiteral("planReplacementBody records refused:resolve before it sets the refusal")},
+        {QStringLiteral("draw_handler.cpp"),
+         QStringLiteral("DrawState::refuse records refused:resolve before it returns the reason")},
         {QStringLiteral("server_combat.cpp"),
          QStringLiteral("deal() records the redirect-with-counter-removal refusal; damageRedirect records the rest")},
     };
@@ -258,6 +281,28 @@ TEST(GapGuardTest, RefusalHelpersLiveOnlyWhereTheWrappersRecord)
                          QStringLiteral("mana-restriction:unknown")));
 }
 
+// Handlers never write gap records themselves: they note a refusal for the one recording point, and only
+// server_gap_recorder.cpp calls the low-level recorder.
+TEST(GapGuardTest, HandlersDoNotWriteGapRecordsDirectly)
+{
+    QStringList bad;
+    for (const QString &path : guard::sourcesUnder(guard::kGameDir)) {
+        const QString name = QFileInfo(path).fileName();
+        if (name == QLatin1String("server_gap_recorder.cpp") || name == QLatin1String("server_gap_recorder.h")) {
+            continue;
+        }
+        const QStringList lines = guard::linesOf(path);
+        for (int i = 0; i < lines.size(); ++i) {
+            if (lines[i].contains(QLatin1String("recordGap(")) || lines[i].contains(QLatin1String("recordGaps("))) {
+                bad << name + QLatin1Char('|') + lines[i].trimmed();
+            }
+        }
+    }
+    EXPECT_TRUE(bad.isEmpty())
+        << "handlers must go through the shared point (noteResolveGap / brokers) instead of recordGap:\n"
+        << bad.join(QLatin1Char('\n')).toStdString();
+}
+
 // A producer of Match::Unknown outside the selector's central exit must report it itself.
 TEST(GapGuardTest, MatchUnknownProducersReport)
 {
@@ -266,6 +311,9 @@ TEST(GapGuardTest, MatchUnknownProducersReport)
         // entry uncertain and records the tapped-unknown gap when the line stays manual.
         {QStringLiteral("replacement_spec.cpp|return Match::Unknown;"),
          QStringLiteral("matchEnterCause: the server records the tapped-unknown gap")},
+        // LineFilters judges one event for a line; counterBlocker turns an Unknown into a refusal, which is recorded.
+        {QStringLiteral("line_filters.cpp|return Match::Unknown;"),
+         QStringLiteral("LineFilters: the gate that asked records the refusal")},
     };
     QStringList bad;
     for (const QString &dir : {guard::kRulesDir, guard::kGameDir}) {

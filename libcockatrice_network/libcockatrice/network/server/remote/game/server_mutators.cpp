@@ -13,11 +13,13 @@
 #include "server_life_statics.h"
 #include "server_player.h"
 
+#include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <limits>
 
 namespace mutators
 {
@@ -206,8 +208,14 @@ void changeLife(Server_Player *player, GameEventStorage &ges, int delta, Resolve
             }
             const Server_Card *unreadable = nullptr;
             const bool gain = delta > 0;
+            int drawInstead = 0;
             if (gain) {
-                delta = effectsupport::replacedLifeGain(*library, all, delta, player, &unreadable);
+                delta = effectsupport::replacedLifeGain(*library, all, delta, player, &unreadable,
+                                                        game->lifeLossCauseController, &drawInstead);
+                if (drawInstead > 0) {
+                    // Nefarious Lich: no life is gained; the player draws that many cards instead.
+                    player->drawCards(ges, drawInstead);
+                }
                 if (delta < 0) {
                     // A GainLife line replaced the gain with a loss (Plague Drone, Tainted Remedy): the loss's own
                     // lines apply to it, and it can be locked like any loss.
@@ -221,10 +229,11 @@ void changeLife(Server_Player *player, GameEventStorage &ges, int delta, Resolve
             if (unreadable) {
                 // A line the server can't apply may change this change (combat lifelink never checked): say so.
                 const QString what = gain ? QStringLiteral("gained") : QStringLiteral("lost");
-                gaplog::recordGap(game, QStringLiteral("partial:life-replacement"), unreadable->getName(), {},
-                                  gain ? QStringLiteral("GainLife") : QStringLiteral("LifeReduced"),
-                                  QStringLiteral("a life replacement the server can't apply may change this change"),
-                                  QStringLiteral("changeLife"));
+                gaplog::noteResolveGap(
+                    game, QStringLiteral("partial:life-replacement"), unreadable->getName(), {},
+                    gain ? QStringLiteral("GainLife") : QStringLiteral("LifeReduced"),
+                    QStringLiteral("a life replacement the server can't apply may change this change"),
+                    QStringLiteral("changeLife"));
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
                 notice.set_card_id(unreadable->getId());
@@ -241,7 +250,20 @@ void changeLife(Server_Player *player, GameEventStorage &ges, int delta, Resolve
         undo->playerId = player->getPlayerId();
         undo->lifeDelta = delta;
     }
-    player->changeLife(delta, ges);
+    // A forward gain (after replacements; damage is never one) offers LifeGained triggers once, however large (CR
+    // 603.2, 119.9). Noted before the change so FirstTime$ sees the turn's earlier gains; the event also records the
+    // history. Undo calls Server_Player::changeLife directly and offers nothing.
+    // Only a gain that really lands counts: no life counter, or a counter already at its limit, gains nothing.
+    int actualGain = 0;
+    if (delta > 0 && !isDamage && game && player->hasLifeCounter()) {
+        actualGain =
+            int(std::min<long long>(delta, (long long)std::numeric_limits<int>::max() - player->getLifeTotal()));
+    }
+    const bool offersGain = actualGain > 0;
+    if (offersGain) {
+        game->notePlayerEvent(rules::TriggerSpec::Event::LifeGained, player->getPlayerId(), actualGain);
+    }
+    player->changeLife(delta, ges, !offersGain);
     if (delta != 0) {
         serverrules::invalidateActiveEvalCache(game);
     }

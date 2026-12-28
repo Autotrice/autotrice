@@ -333,9 +333,10 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
             }
         }
     }
-    // #2793 added PayCumulativeUpkeep. #2496 added Foretell and PayLife. #2138 added Destroyed, ManifestDread and
-    // SearchedLibrary, and the AttackerUnblockedOnce, BlockersDeclared, ManaAdded and SpellAbilityCopy spellings of
-    // existing modes.
+    // #4282 added Championed, #4297 the ExcessDamage spelling of DamageDone.
+    // #4136 added DamagePreventedOnce. #3436 added Vote. #3460 added BecomesPlotted. #2793 added PayCumulativeUpkeep.
+    // #2496 added Foretell and PayLife. #2138 added Destroyed, ManifestDread and SearchedLibrary, and the
+    // AttackerUnblockedOnce, BlockersDeclared, ManaAdded and SpellAbilityCopy spellings of existing modes.
     EXPECT_EQ(lines(names), lines(QSet<QString>{"AbilityCast",
                                                 "Adapt",
                                                 "Always",
@@ -350,9 +351,11 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                 "BecomeMonstrous",
                                                 "BecomeRenowned",
                                                 "BecomesCrewed",
+                                                "BecomesPlotted",
                                                 "BecomesSaddled",
                                                 "BecomesTarget",
                                                 "Blocks",
+                                                "Championed",
                                                 "ChangesController",
                                                 "ChangesZone",
                                                 "ChangesZoneAll",
@@ -369,6 +372,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                 "Crewed",
                                                 "Cycled",
                                                 "DamageDone",
+                                                "DamagePreventedOnce",
                                                 "DayTimeChanges",
                                                 "Destroyed",
                                                 "Devoured",
@@ -427,7 +431,8 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                 "TurnFaceUp",
                                                 "Unattached",
                                                 "UnlockDoor",
-                                                "Untaps"}));
+                                                "Untaps",
+                                                "Vote"}));
     EXPECT_EQ(lines(apis), lines(QSet<QString>{"AbilityCast",
                                                "AbilityResolves",
                                                "AbilityTriggered",
@@ -446,11 +451,13 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                "BecomeMonstrous",
                                                "BecomeRenowned",
                                                "BecomesCrewed",
+                                               "BecomesPlotted",
                                                "BecomesSaddled",
                                                "BecomesTarget",
                                                "BecomesTargetOnce",
                                                "BlockersDeclared",
                                                "Blocks",
+                                               "Championed",
                                                "ChangesController",
                                                "ChangesZone",
                                                "ChangesZoneAll",
@@ -472,6 +479,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                "DamageDealtOnce",
                                                "DamageDone",
                                                "DamageDoneOnce",
+                                               "DamagePreventedOnce",
                                                "DayTimeChanges",
                                                "Destroyed",
                                                "Devoured",
@@ -480,6 +488,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                "Discover",
                                                "Drawn",
                                                "DungeonCompleted",
+                                               "ExcessDamage",
                                                "Exerted",
                                                "Exiled",
                                                "Exploited",
@@ -539,7 +548,8 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                                "Unattached",
                                                "UnlockDoor",
                                                "UntapAll",
-                                               "Untaps"}));
+                                               "Untaps",
+                                               "Vote"}));
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Attached), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::TokenCreated), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::TokenCreatedOnce), nullptr);
@@ -782,7 +792,8 @@ TEST(TriggerModeTable, ScryLandPlayedAndCounterAddedOnceReadTheirParameters)
     EXPECT_EQ(scry.player, TriggerSpec::PlayerFilter::You);
     EXPECT_TRUE(scry.unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ Surveil | ValidPlayer$ Opponent | Execute$ X").event, TriggerSpec::Event::Surveil);
-    EXPECT_FALSE(specOf("Mode$ Scry | ValidPlayer$ You | ToBottom$ True | Execute$ X").unsupported.isEmpty());
+    EXPECT_TRUE(specOf("Mode$ Scry | ValidPlayer$ You | ToBottom$ True | Execute$ X").unsupported.isEmpty());
+    EXPECT_FALSE(specOf("Mode$ Scry | ValidPlayer$ You | ToBottom$ Bogus | Execute$ X").unsupported.isEmpty());
 
     const TriggerSpec land = specOf("Mode$ LandPlayed | ValidCard$ Land.YouCtrl | Origin$ Exile | Execute$ X");
     EXPECT_EQ(land.event, TriggerSpec::Event::LandPlayed);

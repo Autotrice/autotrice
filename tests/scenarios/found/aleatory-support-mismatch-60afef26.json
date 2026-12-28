@@ -1,0 +1,148 @@
+{
+    "cards": [
+        "Mountain",
+        "Swamp",
+        "Plains",
+        "Island",
+        "Grizzly Bears",
+        "Forest",
+        "Aleatory"
+    ],
+    "name": "aleatory-support-mismatch-60afef26",
+    "origin": "found by sim_runner --probe-card \"Aleatory\" --policy first --seed 1: support_mismatch (unpaid: PAY_REFUSED: Aleatory code 11 )",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Grizzly Bears"
+            ],
+            "hand": [
+                "Aleatory"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Forest",
+                "Island",
+                "Plains",
+                "Plains",
+                "Island",
+                "Mountain",
+                "Plains"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 55,
+        "steps": 12
+    },
+    "steps": [
+        {
+            "card": "Aleatory",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Aleatory",
+            "do": "create_arrow",
+            "from": "stack",
+            "target": {
+                "card": "Grizzly Bears",
+                "player": "A",
+                "zone": "battlefield"
+            }
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Aleatory",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 1,
+                "w": 1
+            }
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        }
+    ],
+    "xfail": "60afef26 support_mismatch (Aleatory): unpaid: PAY_REFUSED: Aleatory code"
+}

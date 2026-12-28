@@ -3,8 +3,10 @@
 
 #include "server_combat.h"
 
+#include <QHash>
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 class Server_Game;
 class Server_Card;
@@ -31,6 +33,24 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                                            const rules::CardScriptLibrary &library,
                                            const QList<CombatAttack> &attacks,
                                            bool blockersDeclared);
+
+/// ATTACK-REQ (#4306): only the attack requirements the current @p attacks leave unmet (goaded creatures, MustAttack
+/// statics, PlayerMustAttack statics and MustAttackPlayer$ buffs), with or without declared attacks. Read by the same
+/// pass where combatRestrictionIssues() reads them, including the "check by hand" warning when able-ness is unknown.
+QList<CombatIssue>
+attackRequirementIssues(Server_Game *game, const rules::CardScriptLibrary &library, const QList<CombatAttack> &attacks);
+
+/// ATTACK-REQ (#4306): the marker a client shows on one permanent for its attack requirements.
+struct AttackRequirementMarker
+{
+    QStringList goadedBy;    ///< names of the players goading it, in seat order
+    bool mustAttack = false; ///< a MustAttack static, a MustAttackPlayer$ buff or a goad applies
+};
+
+/// ATTACK-REQ (#4306): attack-requirement markers for every face-up permanent on the battlefield, keyed by the card.
+/// Computed in one pass over the goad buffs and Goad statics and the MustAttack / PlayerMustAttack statics.
+QHash<const Server_Card *, AttackRequirementMarker> attackRequirementMarkers(Server_Game *game,
+                                                                             const rules::CardScriptLibrary &library);
 
 /// ILLEGAL-BLOCKS: whether @p blocker may block @p attacker. Illegal only when the server is certain (a static can't
 /// block / can't be blocked by it could read in full, flying, protection, shadow, landwalk), with the reason; Unknown
@@ -72,7 +92,32 @@ int declarationController(Server_Game *game, const rules::CardScriptLibrary &lib
 bool combatIgnoresDefender(Server_Game *game,
                            const rules::CardScriptLibrary &library,
                            const Server_Card *attacker,
-                           int attackerPlayerId);
+                           int attackerPlayerId,
+                           int defenderPlayerId = -1);
+
+/// Whether a `Mode$ CanAttackIfHaste` static lets summoning-sick @p attacker attack @p defenderPlayerId (-1: unknown,
+/// so a static that names opponents does not count). @p defenderCardId is the permanent of theirs being attacked (-1:
+/// the player); such a static covers their planeswalkers, not their battles.
+bool combatAttacksAsThoughHaste(Server_Game *game,
+                                const rules::CardScriptLibrary &library,
+                                const Server_Card *attacker,
+                                int attackerPlayerId,
+                                int defenderPlayerId,
+                                int defenderCardId = -1);
+
+/// Whether a `Mode$ BlockTapped` static lets tapped @p blocker block.
+bool combatBlocksAsThoughUntapped(Server_Game *game,
+                                  const rules::CardScriptLibrary &library,
+                                  const Server_Card *blocker,
+                                  int blockerPlayerId);
+
+/// Whether a `Mode$ CanBlockIfReach` static lets @p blocker block flying @p attacker.
+bool combatBlocksAsThoughReach(Server_Game *game,
+                               const rules::CardScriptLibrary &library,
+                               const Server_Card *attacker,
+                               int attackerPlayerId,
+                               const Server_Card *blocker,
+                               int blockerPlayerId);
 
 /// Whether a `Mode$ CombatDamageToughness` static (printed or from an Effect) makes @p card, controlled by
 /// @p playerId, assign combat damage equal to its toughness rather than its power.
@@ -80,6 +125,13 @@ bool combatAssignsToughness(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             const Server_Card *card,
                             int playerId);
+
+/// Whether a `Mode$ CombatDamageNegatePower` static makes @p card assign combat damage as though its negative power
+/// were positive.
+bool combatAssignsNegativePowerAsPositive(Server_Game *game,
+                                          const rules::CardScriptLibrary &library,
+                                          const Server_Card *card,
+                                          int playerId);
 
 /// Whether a `Mode$ AssignNoCombatDamage` static (printed or from an Effect) makes @p card, controlled by
 /// @p playerId, assign no combat damage.

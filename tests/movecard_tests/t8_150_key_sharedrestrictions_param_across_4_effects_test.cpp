@@ -469,9 +469,10 @@ TEST_F(SharedKeywordPumpTest, TheKeyPairIsReadForPumpAndPumpAllAndRefusedWhenUnr
     EXPECT_TRUE(reasons("A:SP$ Pump | Defined$ Self | KW$ Flying & Haste | SharedKeywordsZone$ Battlefield | "
                         "SharedRestrictions$ Creature.YouCtrl\n")
                     .isEmpty());
-    // The library is hidden; a missing restriction or a lone restriction is unreadable.
+    // The library is hidden (only a restriction naming one card reads it: t8-826d); a missing restriction or a lone
+    // restriction is unreadable.
     EXPECT_TRUE(reasons("A:SP$ Pump | Defined$ Self | KW$ Flying | SharedKeywordsZone$ Library | "
-                        "SharedRestrictions$ Card.IsRemembered\n")
+                        "SharedRestrictions$ Creature.YouCtrl\n")
                     .contains("param:Pump.SharedKeywordsZone"));
     EXPECT_TRUE(reasons("A:SP$ PumpAll | ValidCards$ Creature | KW$ Flying | SharedKeywordsZone$ Battlefield\n")
                     .contains("param:PumpAll.SharedRestrictions"));

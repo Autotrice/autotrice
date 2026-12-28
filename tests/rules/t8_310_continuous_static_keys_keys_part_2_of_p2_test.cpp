@@ -56,21 +56,22 @@ TEST(T8_310ContinuousStaticKeysPart2, AGrantedMillManaLineStaysManual)
         << mana.unsupported.join(',').toStdString();
 }
 
-TEST(T8_310ContinuousStaticKeysPart2, AGrantedManaRiderStaysManual)
+TEST(T8_310ContinuousStaticKeysPart2, AGrantedManaRiderIsReadFromTheGrantor)
 {
-    // Under-Construction Skyscraper: a rider's SVar lives on the grantor's face while the mana path
-    // reads the receiver's.
+    // Under-Construction Skyscraper: a rider's SVar lives on the grantor's face, so the rider names it.
     const ScriptAbility granted =
         ScriptAbility::parse(QStringLiteral("AB$ Mana | Cost$ T | Produced$ Combo W B G C | SubAbility$ Rider"));
     const ManaAbility mana = parseGrantedMana(grantorFace(), granted, QStringLiteral("G:0:0:Rider"));
-    EXPECT_TRUE(mana.unsupported.contains(QStringLiteral("grant:Mana.rider")))
+    EXPECT_FALSE(mana.unsupported.contains(QStringLiteral("grant:Mana.rider")))
         << mana.unsupported.join(',').toStdString();
+    EXPECT_EQ(mana.riderFace, QStringLiteral("Test"));
+    EXPECT_TRUE(mana.riderAsks);
 }
 
-TEST(T8_310ContinuousStaticKeysPart2, AGrantedManaLineWithATargetStaysManual)
+TEST(T8_310ContinuousStaticKeysPart2, AGrantedManaLineWithATargetRunsOnTheStack)
 {
-    // Bigger on the Inside: the granted ability targets a player, and a granted mana line is one tap
-    // with no targeting step to answer it.
+    // A granted mana line is one tap with no targeting step to answer it; one that targets goes to the stack path
+    // (Bigger on the Inside).
     const ScriptAbility targeted =
         ScriptAbility::parse(QStringLiteral("AB$ Mana | Cost$ T | Defined$ Targeted | Produced$ Any"));
     const ManaAbility mana = parseGrantedMana(grantorFace(), targeted, QStringLiteral("G:0:0:Targeted"));
@@ -85,7 +86,8 @@ TEST(T8_310ContinuousStaticKeysPart2, AGrantedManaLineWithATargetStaysManual)
         QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Permanent | AddAbility$ ABMana"),
         QStringLiteral("SVar:ABMana:AB$ Mana | Cost$ T | Defined$ Targeted | ValidTgts$ Player | Produced$ Any | "
                        "Amount$ 2\n")));
-    EXPECT_FALSE(veto.isEmpty()) << veto.join(',').toStdString();
+    // It is no mana ability (CR 605.1a): the stack path runs it, giving the mana to the target player.
+    EXPECT_TRUE(veto.isEmpty()) << veto.join(',').toStdString();
 }
 
 // --- AddAbility: a granted activated ability the activation path runs ---------------------------
@@ -119,7 +121,8 @@ TEST(T8_310ContinuousStaticKeysPart2, GrantedUntapAbilityWithCounterCostStaysMan
 TEST(T8_310ContinuousStaticKeysPart2, GrantedCounterCostIsNotPayable)
 {
     EXPECT_FALSE(grantedCostPayable(QStringLiteral("1 T AddCounter<1/M1M1>")));
-    EXPECT_FALSE(grantedCostPayable(QStringLiteral("T SubCounter<2/AIM>")));
+    // Taking a fixed number of its own counters is paid on the receiver.
+    EXPECT_TRUE(grantedCostPayable(QStringLiteral("T SubCounter<2/AIM>")));
     EXPECT_FALSE(grantedCostPayable(QStringLiteral("T SubCounter<X/AIM>")));
     EXPECT_FALSE(grantedCostPayable(QStringLiteral("T SubCounter<All/AIM/OriginalHost/Hankyu>")));
 }
@@ -156,22 +159,22 @@ TEST(T8_310ContinuousStaticKeysPart2, GrantedManaOfAnyColourIsRead)
     EXPECT_TRUE(veto.isEmpty()) << veto.join(',').toStdString();
 }
 
-TEST(T8_310ContinuousStaticKeysPart2, GrantedManaWithRiderStaysManual)
+TEST(T8_310ContinuousStaticKeysPart2, GrantedManaWithAScryRiderRuns)
 {
-    // Under-Construction Skyscraper: the rider's SVar lives on the grantor, so the mana path cannot resolve it.
+    // Under-Construction Skyscraper: the rider's SVar lives on the grantor, and the mana path resolves it there.
     const QStringList veto = vetoOfLine(granted(QStringLiteral("AB$ Mana | Cost$ T | Produced$ Combo W B G C | "
                                                                "SubAbility$ DBScry"),
                                                 QStringLiteral("SVar:DBScry:DB$ Scry | ScryNum$ 1\n")));
-    EXPECT_TRUE(veto.contains(QStringLiteral("static-param:Continuous.AddAbility.Mana")))
+    EXPECT_FALSE(veto.contains(QStringLiteral("static-param:Continuous.AddAbility.Mana")))
         << veto.join(',').toStdString();
 }
 
-TEST(T8_310ContinuousStaticKeysPart2, GrantedLoyaltyManaStaysManual)
+TEST(T8_310ContinuousStaticKeysPart2, GrantedLoyaltyManaRunsAsALoyaltyAbility)
 {
-    // Way of the Pyromancer: "[+1]: Add {R}." on a granted line; the server reads loyalty costs from a printed cost.
+    // Way of the Pyromancer: "[+1]: Add {R}." on a granted line is no mana ability (CR 605.1a).
     const QStringList veto = vetoOfLine(
         granted(QStringLiteral("AB$ Mana | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | Produced$ R")));
-    EXPECT_TRUE(veto.contains(QStringLiteral("static-param:Continuous.AddAbility.Mana")))
+    EXPECT_TRUE(veto.isEmpty())
         << veto.join(',').toStdString();
 }
 

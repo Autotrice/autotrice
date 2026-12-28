@@ -62,7 +62,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -338,16 +337,18 @@ TEST_F(GoadStaticTest, GoadEndsWhenTheAuraLeaves)
     EXPECT_FALSE(issuesOf(game, server.library, bear, other, -1).contains("goaded"));
 }
 
-TEST_F(GoadStaticTest, TwoGoadersAreBothChecked)
+TEST_F(GoadStaticTest, TwoGoadersCoveringEveryOpponentAllowEither)
 {
     startGame();
     Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = place(players[1], "Test Bear", ZoneNames::TABLE);
     attach(players[0], place(players[0], "Test Goad Aura", ZoneNames::TABLE), bear);
     attach(players[2], place(players[2], "Test Goad Aura", ZoneNames::TABLE), bear);
     game->setActivePlayer(1);
-    // Each goader's seat is a seat the creature may not attack while another opponent is left.
-    EXPECT_TRUE(issuesOf(game, server.library, bear, nullptr, 0).contains("other than its goader"));
-    EXPECT_TRUE(issuesOf(game, server.library, bear, nullptr, 2).contains("other than its goader"));
+    EXPECT_TRUE(issuesOf(game, server.library, bear, other, -1).contains("goaded and must attack if able"));
+    // Both opponents goaded it, so there is no non-goader left to attack instead: either goader is allowed.
+    EXPECT_FALSE(issuesOf(game, server.library, bear, nullptr, 0).contains("other than its goader"));
+    EXPECT_FALSE(issuesOf(game, server.library, bear, nullptr, 2).contains("other than its goader"));
 }
 
 TEST_F(GoadStaticTest, ALineTheServerCannotReadGoadsNothing)

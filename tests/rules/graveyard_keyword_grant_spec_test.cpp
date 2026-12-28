@@ -67,11 +67,16 @@ TEST(GraveyardKeywordGrantSpecTest, OtherKeywordsStayManualWithAReason)
     }
 }
 
-TEST(GraveyardKeywordGrantSpecTest, GatesAndOtherHostZonesStayManual)
+TEST(GraveyardKeywordGrantSpecTest, AReadableGateIsReadAndOtherHostZonesStayManual)
 {
-    EXPECT_FALSE(
+    // The gate is measured where the grant is collected (#3756); one that can't be read stays manual.
+    EXPECT_TRUE(
         grant("Mode$ Continuous | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | AddKeyword$ Unearth:2 | "
               "Condition$ PlayerTurn")
+            .supported());
+    EXPECT_FALSE(
+        grant("Mode$ Continuous | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | AddKeyword$ Unearth:2 | "
+              "Condition$ Bogus")
             .supported());
     // EffectZone$ is where the line is hosted: an emblem in the command zone may grant unearth from there.
     EXPECT_TRUE(grant("Mode$ Continuous | EffectZone$ Command | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | "
@@ -81,8 +86,11 @@ TEST(GraveyardKeywordGrantSpecTest, GatesAndOtherHostZonesStayManual)
     EXPECT_FALSE(grant("Mode$ Continuous | EffectZone$ Hand | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | "
                        "AddKeyword$ Unearth:CardManaCost")
                      .supported());
+    EXPECT_TRUE(reasonsFor("Mode$ Continuous | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | "
+                           "AddKeyword$ Unearth:2 | Condition$ PlayerTurn")
+                    .isEmpty());
     EXPECT_FALSE(reasonsFor("Mode$ Continuous | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | "
-                            "AddKeyword$ Unearth:2 | Condition$ PlayerTurn")
+                            "AddKeyword$ Unearth:2 | Condition$ Bogus")
                      .isEmpty());
     EXPECT_FALSE(reasonsFor("Mode$ Continuous | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | "
                             "AddKeyword$ Embalm:CardManaCost")

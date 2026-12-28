@@ -242,7 +242,7 @@ protected:
     }
 };
 
-TEST(EffectMayLookParser, ReadsAPrivateLookAndRefusesAHandReveal)
+TEST(EffectMayLookParser, ReadsAPrivateLookAndAHandRevealToEveryone)
 {
     const rules::CardScript script = rules::CardScript::parse(
         QStringLiteral("Name:Test Scepter\nTypes:Artifact\n"
@@ -261,11 +261,10 @@ TEST(EffectMayLookParser, ReadsAPrivateLookAndRefusesAHandReveal)
     const rules::EffectStaticSpec look = specOf(QStringLiteral("DBEffect"));
     EXPECT_TRUE(look.statics.contains(QStringLiteral("STLook")));
     EXPECT_TRUE(look.reasons.isEmpty()) << look.reasons.join(',').toStdString();
-    // A hand is never sent to anyone but its owner, so a hand reveal keeps its own reason (it is not renamed into
-    // an unread Continuous).
+    // A hand shown to every player is read since #3221.
     const rules::EffectStaticSpec reveal = specOf(QStringLiteral("DBReveal"));
-    EXPECT_TRUE(reveal.reasons.contains(QStringLiteral("static:MayLookAt:maylookat:zone.Hand")))
-        << reveal.reasons.join(',').toStdString();
+    EXPECT_TRUE(reveal.statics.contains(QStringLiteral("STReveal")));
+    EXPECT_TRUE(reveal.reasons.isEmpty()) << reveal.reasons.join(',').toStdString();
 }
 
 TEST_F(T8279EffectMayLookTest, AnEffectLookAtRememberedExiledCardsIsPrivateToItsController)

@@ -111,13 +111,92 @@ DrawFromBottomStatic DrawFromBottomStatic::parse(const ScriptAbility &ability)
     return out;
 }
 
-CantSacrificeStatic CantSacrificeStatic::parse(const ScriptAbility &ability)
+CantBecomeMonarchStatic CantBecomeMonarchStatic::parse(const ScriptAbility &ability)
 {
-    CantSacrificeStatic out;
-    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("CantSacrifice")) {
+    CantBecomeMonarchStatic out;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") ||
+        ability.api != QLatin1String("CantBecomeMonarch")) {
         return out;
     }
     out.present = true;
+    static const QSet<QString> allowed = {"ValidPlayer"};
+    noteUnknownParams(ability, allowed, out.reasons);
+    const QString who = ability.param(QStringLiteral("ValidPlayer"), QStringLiteral("Player")).trimmed();
+    out.who = ValidSelector::parsePlayerWord(who);
+    if (out.who == ValidSelector::PlayerWord::None) {
+        out.reasons.append(QStringLiteral("valid:") + who);
+        out.who = ValidSelector::PlayerWord::Player;
+    }
+    out.condition = StaticCondition::parseParams(ability);
+    out.reasons.append(out.condition.reasons);
+    out.reasons.removeDuplicates();
+    return out;
+}
+
+CantBeCopiedStatic CantBeCopiedStatic::parse(const ScriptAbility &ability)
+{
+    CantBeCopiedStatic out;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("CantBeCopied")) {
+        return out;
+    }
+    out.present = true;
+    static const QSet<QString> allowed = {"ValidCard", "EffectZone"};
+    noteUnknownParams(ability, allowed, out.reasons);
+    // Only "this spell can't be copied" (Card.Self, from the stack) is read.
+    if (ability.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
+        out.reasons.append(QStringLiteral("valid:") + ability.param(QStringLiteral("ValidCard")).trimmed());
+    }
+    if (ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Stack")) {
+        out.reasons.append(QStringLiteral("zone:") + ability.param(QStringLiteral("EffectZone")).trimmed());
+    }
+    out.condition = StaticCondition::parseParams(ability);
+    out.reasons.append(out.condition.reasons);
+    out.reasons.removeDuplicates();
+    return out;
+}
+
+CantDiscardStatic CantDiscardStatic::parse(const ScriptAbility &ability)
+{
+    CantDiscardStatic out;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("CantDiscard")) {
+        return out;
+    }
+    out.present = true;
+    static const QSet<QString> allowed = {"ValidPlayer", "ValidCause", "ForCost"};
+    noteUnknownParams(ability, allowed, out.reasons);
+    const QString who = ability.param(QStringLiteral("ValidPlayer"), QStringLiteral("Player")).trimmed();
+    out.who = ValidSelector::parsePlayerWord(who);
+    if (out.who == ValidSelector::PlayerWord::None) {
+        out.reasons.append(QStringLiteral("valid:") + who);
+        out.who = ValidSelector::PlayerWord::Player;
+    }
+    // The server stops an effect's discard only, so the static must say it leaves costs alone.
+    if (ability.param(QStringLiteral("ForCost")).trimmed().compare(QLatin1String("False"), Qt::CaseInsensitive) != 0) {
+        out.reasons.append(QStringLiteral("param:ForCost"));
+    }
+    if (ability.has(QStringLiteral("ValidCause"))) {
+        const QString cause = ability.param(QStringLiteral("ValidCause")).trimmed();
+        if (cause == QLatin1String("SpellAbility.OppCtrl")) {
+            out.causeOpponent = true;
+        } else {
+            out.reasons.append(QStringLiteral("cause:") + cause);
+        }
+    }
+    out.condition = StaticCondition::parseParams(ability);
+    out.reasons.append(out.condition.reasons);
+    out.reasons.removeDuplicates();
+    return out;
+}
+
+CantSacrificeStatic CantSacrificeStatic::parse(const ScriptAbility &ability)
+{
+    CantSacrificeStatic out;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") ||
+        (ability.api != QLatin1String("CantSacrifice") && ability.api != QLatin1String("CantExile"))) {
+        return out;
+    }
+    out.present = true;
+    out.exile = ability.api == QLatin1String("CantExile");
     static const QSet<QString> allowed = {"ValidCard", "ValidCause", "ForCost", "ActiveZones"};
     noteUnknownParams(ability, allowed, out.reasons);
 
@@ -158,6 +237,9 @@ CantSacrificeStatic CantSacrificeStatic::parse(const ScriptAbility &ability)
                 if (out.cause == Cause::Any) {
                     out.cause = Cause::ForCost;
                 }
+            } else if (cause == QLatin1String("Triggered.YouCtrl")) {
+                // A triggered ability its controller controls: judged against the causing ability, never a cost.
+                out.causeTriggered = true;
             } else if (cause == QLatin1String("SpellAbility.OppCtrl")) {
                 // Only a spell or ability an opponent controls: judged against the causing player, not a cost kind.
                 out.causeOpponent = true;
@@ -165,6 +247,17 @@ CantSacrificeStatic CantSacrificeStatic::parse(const ScriptAbility &ability)
                 out.reasons.append(QStringLiteral("cause:") + cause);
             }
         }
+    }
+    if (out.causeTriggered && (out.cause == Cause::ForCost || out.causeOpponent)) {
+        out.reasons.append(QStringLiteral("cause:Triggered.YouCtrl+cost")); // a trigger never pays a cost
+    }
+    // The triggered-ability form is read only with ForCost$ False (the server asks it before an effect moves).
+    if (out.causeTriggered && out.cause != Cause::NotCost) {
+        out.reasons.append(QStringLiteral("cause:Triggered.YouCtrl+ForCost"));
+    }
+    // CantExile is read only as the triggered-ability form: a permanent exiled by any other cause is not checked.
+    if (out.exile && !out.causeTriggered) {
+        out.reasons.append(QStringLiteral("cause:CantExile"));
     }
 
     out.condition = StaticCondition::parseParams(ability);

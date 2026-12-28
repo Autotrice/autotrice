@@ -80,10 +80,10 @@ TEST(T6GateActivationRestrictionsB, ChainedLinksIgnoreActivationOnlyKeys)
     expectSupported("A:SP$ Draw | NumCards$ 1 | SubAbility$ DBDraw\n"
                     "SVar:DBDraw:DB$ Draw | NumCards$ 1 | PlayerTurn$ True");
     // #2464: AlterAttribute's `Activate$` is not an activation key: it is the effect (False un-suspects), which the
-    // handler leaves to the player, so the chain stays manual.
-    EXPECT_FALSE(reasonsOf("A:SP$ Draw | NumCards$ 1 | SubAbility$ DBAlter\n"
-                           "SVar:DBAlter:DB$ AlterAttribute | Defined$ Self | Attributes$ Suspected | Activate$ False")
-                     .isEmpty());
+    // handler now runs, so the chain is supported.
+    EXPECT_TRUE(reasonsOf("A:SP$ Draw | NumCards$ 1 | SubAbility$ DBAlter\n"
+                          "SVar:DBAlter:DB$ AlterAttribute | Defined$ Self | Attributes$ Suspected | Activate$ False")
+                    .isEmpty());
 }
 
 TEST(T6GateActivationRestrictionsB, RegisteredFamiliesAcceptInterpretedActivationKeys)
@@ -110,10 +110,11 @@ TEST(T6GateActivationRestrictionsB, UninterpretedActivationValuesStayManual)
                     "SVar:X:Count$Valid Creature.YouCtrl");
     expectReason("A:AB$ DamageAll | Cost$ B | NumDmg$ 1 | ValidCards$ Creature | ActivationLimit$ X",
                  "param:DamageAll.ActivationLimit");
-    // Player.EnchantedController is the host's controller (t8-370); Player.Owner needs a fact the server lacks.
+    // Player.EnchantedController is the host's controller (t8-370); Player.Owner is the owner (t8-372).
     expectSupported("A:AB$ RemoveCounter | Cost$ 1 | CounterType$ P1P1 | CounterNum$ 1 | "
                     "Activator$ Player.EnchantedController");
-    expectReason("A:AB$ RemoveCounter | Cost$ 1 | CounterType$ P1P1 | CounterNum$ 1 | Activator$ Player.Owner",
+    expectSupported("A:AB$ RemoveCounter | Cost$ 1 | CounterType$ P1P1 | CounterNum$ 1 | Activator$ Player.Owner");
+    expectReason("A:AB$ RemoveCounter | Cost$ 1 | CounterType$ P1P1 | CounterNum$ 1 | Activator$ Player.Nobody",
                  "param:RemoveCounter.Activator");
     // A Case's solved designation is read (#2684); a word nothing reads is not.
     expectSupported("A:AB$ ChangeZone | Cost$ 1 | Defined$ Self | Origin$ Battlefield | Destination$ Hand | "

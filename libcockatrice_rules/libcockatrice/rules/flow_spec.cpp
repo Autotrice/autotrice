@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "flow_spec.h"
 
+#include "script_support.h"
+
 #include <QRegularExpression>
 
 namespace rules
@@ -28,11 +30,6 @@ const ApiEntry kApis[] = {
 QString p(const ScriptAbility &a, const char *key)
 {
     return a.param(QString::fromLatin1(key)).trimmed();
-}
-
-bool isTrue(const ScriptAbility &a, const char *key)
-{
-    return p(a, key).compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
 }
 
 FlowSpec::SubRef resolve(const CardFace &face, const QString &name, QStringList &reasons)

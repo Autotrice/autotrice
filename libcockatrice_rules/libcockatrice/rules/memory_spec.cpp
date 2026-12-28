@@ -3,6 +3,7 @@
 #include "memory_spec.h"
 
 #include "defined_spec.h"
+#include "effect_registry.h"
 #include "player_spec.h"
 #include "script_support.h"
 
@@ -66,7 +67,7 @@ bool startsAnObject(const ScriptAbility &link)
 
 struct Root
 {
-    QString source; ///< `A:0`, `T:1`, or empty for statics, replacements and chapters.
+    QString source; ///< `A:0`, `T:1`, `K:0`, `R:0`, `Chapter:<SVar>`, or empty for statics.
     bool remembers = false;
     bool readsFirst = false;   ///< reads Remembered before any link of its chain remembers.
     bool readsCarried = false; ///< reads Remembered after an Effect / DelayedTrigger link made a new object.
@@ -123,19 +124,31 @@ MemoryUse compute(const CardFace &face)
     for (const ScriptAbility &line : face.statics) {
         roots.append(classify(face, line, {}));
     }
-    for (const ScriptAbility &line : face.replacements) {
-        roots.append(classify(face, line, {}));
+    for (int i = 0; i < face.replacements.size(); ++i) {
+        roots.append(classify(face, face.replacements[i], QStringLiteral("R:%1").arg(i)));
     }
-    for (const QString &keyword : face.keywords) {
+    for (int k = 0; k < face.keywords.size(); ++k) {
+        const QString &keyword = face.keywords[k];
         // `K:Chapter:3:DBOne,DBTwo,DBThree`: each SVar is the first link of one chapter.
         const QStringList parts = keyword.split(QLatin1Char(':'));
+        // ETB-REPLACEMENT-MEMORY: `K:ETBReplacement:<Type>:<SVar>` runs its SVar as the permanent enters, and what it
+        // remembers stays on the permanent for later abilities (the server keeps that memory), so it is a producer
+        // root like a chapter. Only when the keyword line is one the support check reads and its SVar chain is
+        // supported (judged with the other writers below, by the `K:<i>` source).
+        if (parts.size() >= 3 && parts[0] == QLatin1String("ETBReplacement")) {
+            const ScriptAbility entering = ScriptAbility::parse(face.svars.value(parts[2].trimmed()));
+            if (entering.isValid()) {
+                roots.append(classify(face, entering, QStringLiteral("K:%1").arg(k)));
+            }
+            continue;
+        }
         if (parts.size() < 3 || parts[0] != QLatin1String("Chapter")) {
             continue;
         }
         for (const QString &name : parts[2].split(QLatin1Char(','), Qt::SkipEmptyParts)) {
             const ScriptAbility chapter = ScriptAbility::parse(face.svars.value(name.trimmed()));
             if (chapter.isValid()) {
-                roots.append(classify(face, chapter, {}));
+                roots.append(classify(face, chapter, QStringLiteral("Chapter:") + name.trimmed()));
             }
         }
     }
@@ -161,8 +174,50 @@ MemoryUse compute(const CardFace &face)
             if (!root.remembers || root.source.isEmpty()) {
                 continue;
             }
+            if (root.source.startsWith(QLatin1String("R:"))) {
+                // A replacement body never stores what it remembers on the permanent, automated or not.
+                use.writerUnsupported = true;
+                continue;
+            }
+            if (root.source.startsWith(QLatin1String("Chapter:"))) {
+                // Judged with a remembered set in hand: a chapter that also reads the memory is not manual for that.
+                // The probe keeps the check from asking for this very answer.
+                const ScriptAbility chapter =
+                    ScriptAbility::parse(face.svars.value(root.source.section(QLatin1Char(':'), 1)));
+                probing = true;
+                const bool manual = !checkAbilityChain(face, chapter, true).isEmpty();
+                probing = false;
+                use.writerUnsupported = use.writerUnsupported || manual;
+                continue;
+            }
+            if (root.source.startsWith(QLatin1String("K:"))) {
+                use.writesAsItEnters = true;
+                // An ETB-replacement producer: its keyword line must be a shape the support check reads, and the
+                // SVar it runs a chain the resolver supports.
+                const QStringList kparts = face.keywords[root.source.mid(2).toInt()].split(QLatin1Char(':'));
+                bool keywordOk = false;
+                for (const KeywordSupport &line : support.keywordLines) {
+                    if (line.source == root.source) {
+                        keywordOk = line.recognised && line.reasons.isEmpty();
+                    }
+                }
+                const ScriptAbility entering = ScriptAbility::parse(face.svars.value(kparts.value(2).trimmed()));
+                probing = true;
+                const bool manual = kparts.size() != 3 || !checkAbilityChain(face, entering).isEmpty();
+                probing = false;
+                if (!keywordOk || manual) {
+                    use.writerUnsupported = true;
+                }
+                continue;
+            }
             for (const AbilitySupport &ability : support.abilities) {
-                if (ability.source == root.source && !ability.supported) {
+                // A writer that also reads its own memory raises `condition:Remembered-without-producer` only because
+                // this very answer is not known yet (the probe above answers "no stored memory"). That reason alone
+                // does not make the writer one a player has to resolve by hand.
+                const bool onlyOwnRead =
+                    ability.reasons.size() == 1 &&
+                    ability.reasons.first() == QLatin1String("condition:Remembered-without-producer");
+                if (ability.source == root.source && !ability.supported && !onlyOwnRead) {
                     use.writerUnsupported = true;
                 }
             }
@@ -206,6 +261,11 @@ QList<RememberObjectPart> rememberObjectParts(const QString &value)
         part.form = raw.trimmed();
         if (part.form.isEmpty()) {
             continue;
+        }
+        if (part.form == QLatin1String("Caster")) {
+            // An Effect's `Caster` is the player who cast the spell that made it: the Effect's controller. The word
+            // means something else elsewhere (a cast restriction's `Caster$`), so only this reader folds it to `You`.
+            part.form = QStringLiteral("You");
         }
         if (DefinedSpec::parse(part.form).isSupported()) {
             part.supported = true; // a card form the shared Defined reader names

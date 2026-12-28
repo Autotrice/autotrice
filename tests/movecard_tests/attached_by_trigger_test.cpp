@@ -19,41 +19,42 @@
 #include <QFile>
 #include <QList>
 #include <QProcessEnvironment>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
@@ -127,6 +128,10 @@ const char *kScripts[][2] = {
               "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"aura", "Name:Test Aura\nManaCost:G\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
              "A:SP$ Attach | Cost$ G | ValidTgts$ Creature\n"},
+    // Saw: the cost can be neither the attacker nor the Saw itself.
+    {"saw", "Name:Test Saw\nManaCost:2\nTypes:Artifact Equipment\n"
+            "T:Mode$ Attacks | ValidCard$ Card.EquippedBy | Execute$ TrigDraw\n"
+            "SVar:TrigDraw:AB$ Draw | Cost$ Sac<1/Permanent.Other+NotDefinedTriggeredAttacker/another permanent>\n"},
     // A host whose Attached trigger compares the host with the source: not read yet, so it stays manual.
     {"oddhost", "Name:Test Odd Host\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                 "T:Mode$ Attached | ValidSource$ Aura | ValidTarget$ Card.Self | "
@@ -148,7 +153,7 @@ std::string makeDeck()
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Host", "Test Blade", "Test Aura", "Test Odd Host"}) {
+    for (const char *name : {"Test Host", "Test Blade", "Test Aura", "Test Odd Host", "Test Saw"}) {
         deck.addCard(name, "main");
     }
     if (!realScript("d/drossclaw.txt").isEmpty()) {
@@ -444,6 +449,40 @@ TEST_F(AttachedByTest, EquippedCreatureAttacksOffersTheEquipmentsTrigger)
     const QList<Server_Card *> mine = offers(players[0]);
     ASSERT_EQ(mine.size(), 1);
     EXPECT_EQ(mine[0]->getName(), "Drossclaw");
+}
+
+/// `Permanent.Other+NotDefinedTriggeredAttacker` as a trigger's cost: with only the attacker and the Equipment there is
+/// nothing to sacrifice; a third permanent pays for the card.
+TEST_F(AttachedByTest, ASacrificeCostLeavesOutTheAttackerAndTheSource)
+{
+    for (const bool withThird : {false, true}) {
+        SCOPED_TRACE(withThird);
+        delete game;
+        game = nullptr;
+        startGame();
+        Server_Card *saw = place(players[0], "Test Saw", ZoneNames::TABLE);
+        Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+        Server_Card *third = withThird ? place(players[0], "Test Bear", ZoneNames::TABLE) : nullptr;
+        ASSERT_EQ(attach(players[0], saw, bear), Response::RespOk);
+        game->setActivePhase(kDeclareAttackers);
+        ASSERT_EQ(declare(players[0], bear, 1), Response::RespOk);
+        ASSERT_EQ(confirm(players[0]), Response::RespOk);
+        const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+        ASSERT_NE(resolveOffer(players[0]), nullptr);
+        EXPECT_EQ(game->getPendingResolve() != nullptr, withThird);
+        for (int guard = 0; guard < 4 && game->getPendingResolve(); ++guard) {
+            Command_PromptResponse answer;
+            answer.set_prompt_id(game->getPendingResolve()->promptId);
+            answer.add_option(0);
+            GameEventStorage ges;
+            ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, ges), Response::RespOk);
+        }
+        const QList<Server_Card *> table = zone(players[0], ZoneNames::TABLE)->getCards();
+        EXPECT_TRUE(table.contains(saw));
+        EXPECT_TRUE(table.contains(bear));
+        EXPECT_FALSE(table.contains(third));
+        EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand + (withThird ? 1 : 0));
+    }
 }
 
 TEST_F(AttachedByTest, AnUnequippedCreatureAttackingOffersNothing)

@@ -1,5 +1,6 @@
 /** @file train_t8_558_spell_copy_and_cast_triggers_demonstrate_grave_test.cpp
  *  @brief KW-GRAVESTORM (CR 702.69a): one copy per permanent put into a graveyard from the battlefield this turn.
+ *         KW-DEMONSTRATE (CR 702.144a): you may copy it; if you do, an opponent of your choice also copies it.
  *  @ingroup Tests
  */
 
@@ -34,6 +35,7 @@
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
@@ -42,6 +44,7 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -117,6 +120,8 @@ public:
 const char *kScripts[][2] = {
     {"gravebolt",
      "Name:Test Grave Bolt\nManaCost:R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\nK:Gravestorm\n"},
+    {"demo",
+     "Name:Test Demo\nManaCost:R\nTypes:Sorcery\nK:Demonstrate\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 2\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -126,6 +131,9 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 2; ++i) {
         deck.addCard("Test Grave Bolt", "main");
+    }
+    for (int i = 0; i < 2; ++i) {
+        deck.addCard("Test Demo", "main");
     }
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bolt", "main");
@@ -171,13 +179,13 @@ protected:
         rng = nullptr;
     }
 
-    void startGame(bool automate = true)
+    void startGame(bool automate = true, int count = 3)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
                           .description = QString(),
                           .password = QString(),
-                          .maxPlayers = 3,
+                          .maxPlayers = count,
                           .gameTypes = QList<int>(),
                           .onlyBuddies = false,
                           .onlyRegistered = false,
@@ -191,11 +199,11 @@ protected:
                           .commanderRules = false,
                           .automateCardEffects = automate};
         game = new Server_Game(config, &room);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        for (int i = 0; i < count; ++i) {
+            game->addPlayer(uis[i], rc, GameRoleInfo{}, false);
         }
         const auto all = game->getPlayers();
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < count; ++i) {
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
@@ -382,7 +390,50 @@ protected:
         }
         return result;
     }
+
+    /// The prompt (to its responder) a command left in @p ges, or an empty one.
+    static Event_PromptRequest promptOf(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_PromptRequest::ext) &&
+                !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+                return event.GetExtension(Event_PromptRequest::ext);
+            }
+        }
+        return {};
+    }
+
+    /// Resolves @p card as @p player and returns what it asked.
+    Event_PromptRequest resolveAsking(Server_Player *player, Server_Card *card)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        GameCommand command;
+        *command.MutableExtension(Command_ResolveCard::ext) = cmd;
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        return promptOf(ges);
+    }
+
+    /// Answers prompt @p promptId with option @p index; returns the next question, if any.
+    Event_PromptRequest answer(Server_Player *player, const Event_PromptRequest &req, unsigned index)
+    {
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(req.prompt().prompt_id());
+        cmd.add_option(index);
+        GameEventStorage ges;
+        const auto code = player->cmdPromptResponse(cmd, rc, ges);
+        EXPECT_EQ(code, Response::RespOk);
+        return promptOf(ges);
+    }
 };
+
+#define CAST_DEMO(var)                                                                                                 \
+    Server_Card *var = place(players[0], "Test Demo", ZoneNames::HAND);                                                \
+    ASSERT_NE(var, nullptr);                                                                                           \
+    ASSERT_EQ(moveCmd(players[0], {var}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);                        \
+    ASSERT_EQ(arrowTo(players[0], var, players[1], nullptr), Response::RespOk)
 
 #define CAST_GRAVE(var)                                                                                                \
     Server_Card *var = place(players[0], "Test Grave Bolt", ZoneNames::HAND);                                          \
@@ -456,6 +507,104 @@ TEST_F(GravestormTest, UndoTakesBackAllTheCopies)
     ASSERT_EQ(copiesOn(players[0]).size(), 1);
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_TRUE(copiesOn(players[0]).isEmpty());
+    (void)spell;
+}
+
+const char *kCreativeTechnique =
+    "Name:Creative Technique\nManaCost:4 R\nTypes:Sorcery\nK:Demonstrate\n"
+    "A:SP$ Shuffle | SubAbility$ DBDigUntil | SpellDescription$ Shuffle your library,\n"
+    "SVar:DBDigUntil:DB$ DigUntil | Defined$ You | Valid$ Card.nonLand | FoundDestination$ Exile | "
+    "RevealedDestination$ Library | RevealedLibraryPosition$ -1 | RevealRandomOrder$ True | RememberFound$ True | "
+    "SubAbility$ DBPlay\n"
+    "SVar:DBPlay:DB$ Play | Defined$ Remembered | ValidSA$ Spell | WithoutManaCost$ True | Optional$ True | "
+    "SubAbility$ DBCleanup\n"
+    "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
+
+TEST(DemonstrateScript, ExpandsToASupportedSelfTrigger)
+{
+    for (const char *text : {kCreativeTechnique, kScripts[1][1]}) {
+        const rules::CardScript script = rules::CardScript::parse(QString::fromUtf8(text));
+        ASSERT_EQ(script.faces.size(), 1);
+        EXPECT_EQ(script.faces[0].triggers.size(), 1);
+        const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
+        for (const auto &a : support.abilities) {
+            EXPECT_TRUE(a.reasons.isEmpty()) << a.source.toStdString() << ": " << a.reasons.join(",").toStdString();
+        }
+        for (const auto &k : support.keywordLines) {
+            EXPECT_TRUE(k.parsed) << k.reasons.join(",").toStdString();
+        }
+    }
+}
+
+TEST_F(GravestormTest, DemonstrateDeclinedMakesNoCopy)
+{
+    startGame(true, 2);
+    CAST_DEMO(spell);
+    const QList<Server_Card *> trigger = offers(players[0]);
+    ASSERT_EQ(trigger.size(), 1);
+    const Event_PromptRequest ask = resolveAsking(players[0], trigger[0]);
+    ASSERT_TRUE(ask.has_prompt());
+    const Event_PromptRequest next = answer(players[0], ask, 1); // no
+    EXPECT_FALSE(next.has_prompt());
+    EXPECT_TRUE(copiesOn(players[0]).isEmpty());
+    EXPECT_TRUE(copiesOn(players[1]).isEmpty());
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 38);
+}
+
+TEST_F(GravestormTest, DemonstrateTwoPlayersCopiesForCasterAndOpponent)
+{
+    startGame(true, 2);
+    CAST_DEMO(spell);
+    const QList<Server_Card *> trigger = offers(players[0]);
+    ASSERT_EQ(trigger.size(), 1);
+    const Event_PromptRequest ask = resolveAsking(players[0], trigger[0]);
+    ASSERT_TRUE(ask.has_prompt());
+    const Event_PromptRequest next = answer(players[0], ask, 0); // yes
+    EXPECT_FALSE(next.has_prompt()) << "the only opponent is not asked";
+    ASSERT_EQ(copiesOn(players[0]).size(), 1);
+    ASSERT_EQ(copiesOn(players[1]).size(), 1) << "the opponent controls their own copy";
+    Server_Card *mine = copiesOn(players[0]).first();
+    Server_Card *theirs = copiesOn(players[1]).first();
+    EXPECT_EQ(arrowsFrom(players[0], mine).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], mine), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[1], theirs), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 34) << "the original and both copies each dealt 2";
+}
+
+TEST_F(GravestormTest, DemonstrateThreePlayersAsksWhichOpponent)
+{
+    startGame(true, 3);
+    CAST_DEMO(spell);
+    const QList<Server_Card *> trigger = offers(players[0]);
+    ASSERT_EQ(trigger.size(), 1);
+    const Event_PromptRequest ask = resolveAsking(players[0], trigger[0]);
+    ASSERT_TRUE(ask.has_prompt());
+    const Event_PromptRequest which = answer(players[0], ask, 0); // yes
+    ASSERT_TRUE(which.has_prompt()) << "the caster picks the opponent";
+    EXPECT_EQ(which.prompt().responder_player_id(), players[0]->getPlayerId());
+    EXPECT_EQ(which.prompt().options_size(), 2);
+    EXPECT_FALSE(answer(players[0], which, 1).has_prompt()); // the second opponent
+    EXPECT_EQ(copiesOn(players[0]).size(), 1);
+    EXPECT_TRUE(copiesOn(players[1]).isEmpty());
+    EXPECT_EQ(copiesOn(players[2]).size(), 1);
+    (void)spell;
+}
+
+TEST_F(GravestormTest, DemonstrateUndoTakesBackBothCopies)
+{
+    startGame(true, 2);
+    CAST_DEMO(spell);
+    const QList<Server_Card *> trigger = offers(players[0]);
+    ASSERT_EQ(trigger.size(), 1);
+    const Event_PromptRequest ask = resolveAsking(players[0], trigger[0]);
+    ASSERT_TRUE(ask.has_prompt());
+    answer(players[0], ask, 0);
+    ASSERT_EQ(copiesOn(players[0]).size() + copiesOn(players[1]).size(), 2);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_TRUE(copiesOn(players[0]).isEmpty());
+    EXPECT_TRUE(copiesOn(players[1]).isEmpty());
     (void)spell;
 }
 

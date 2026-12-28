@@ -1,6 +1,7 @@
 /** @file sacrificed_link_gate_test.cpp
- *  @brief ConditionDefined$ Sacrificed on a later link of an activated ability reads the facts recorded when its
- *         cost sacrificed a card; missing facts leave the link manual, never false. Scripts are made-up cards.
+ *  @brief ConditionDefined$ Sacrificed / Discarded on a later link of an activated ability reads the facts recorded
+ *         when its cost sacrificed or discarded a card; missing facts leave the link manual, never false. Scripts are
+ *         made-up cards.
  *  @ingroup Tests
  */
 
@@ -104,6 +105,11 @@ const char *kScripts[][2] = {
                   "A:AB$ GainLife | Cost$ Sac<1/CARDNAME> | Defined$ You | LifeAmount$ 1 | SubAbility$ DBBonus\n"
                   "SVar:DBBonus:DB$ GainLife | Defined$ You | LifeAmount$ 5 | ConditionDefined$ Sacrificed | "
                   "ConditionPresent$ Card.Green\n"},
+    // Discards a card, draws one, then gains 5 more if the discarded card was a creature card.
+    {"rummager", "Name:Test Rummager\nManaCost:2\nTypes:Artifact\n"
+                 "A:AB$ Draw | Cost$ T Discard<1/Card> | NumCards$ 1 | SubAbility$ DBBonus\n"
+                 "SVar:DBBonus:DB$ GainLife | Defined$ You | LifeAmount$ 5 | ConditionDefined$ Discarded | "
+                 "ConditionPresent$ Card.Creature\n"},
     {"devourer",
      "Name:Test Devourer\nManaCost:2\nTypes:Artifact\n"
      "T:Mode$ Sacrificed | ValidCard$ Creature.!token+Other | ValidPlayer$ You | TriggerZones$ Battlefield | "
@@ -116,8 +122,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Altar", "Test Token Altar", "Test Self Altar", "Test Brute", "Test Imp", "Test Devourer"}) {
+    for (const char *name : {"Test Altar", "Test Token Altar", "Test Self Altar", "Test Brute", "Test Imp",
+                             "Test Devourer", "Test Rummager"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -503,6 +509,61 @@ TEST_F(SacrificedLinkGateTest, UndoClearsTheFactsAndRestoresTheCard)
     ASSERT_EQ(undoMana(p, undoEvents), Response::RespOk);
     EXPECT_FALSE(token->getPaidSacrificed().has_value());
     EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 2);
+}
+
+TEST_F(SacrificedLinkGateTest, DiscardedCreatureCardRunsTheGatedLink)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *rummager = put(p, "Test Rummager");
+    Server_Card *discarded = put(p, "Test Brute", ZoneNames::HAND);
+    ASSERT_NE(rummager, nullptr);
+    ASSERT_NE(discarded, nullptr);
+    Server_Card *token = sacrificeFor(p, rummager, discarded); // the same pick, for a discard cost
+    ASSERT_NE(token, nullptr);
+    const int before = life(p);
+    const int hand = handSize(p);
+    GameEventStorage resolveEvents;
+    ASSERT_EQ(resolve(p, token, resolveEvents), Response::RespOk);
+    EXPECT_EQ(handSize(p), hand + 1) << "the draw happens";
+    EXPECT_EQ(life(p), before + 5);
+}
+
+TEST_F(SacrificedLinkGateTest, DiscardedNonCreatureCardSkipsTheGatedLink)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *rummager = put(p, "Test Rummager");
+    Server_Card *discarded = put(p, "Forest", ZoneNames::HAND);
+    ASSERT_NE(rummager, nullptr);
+    ASSERT_NE(discarded, nullptr);
+    Server_Card *token = sacrificeFor(p, rummager, discarded); // the same pick, for a discard cost
+    ASSERT_NE(token, nullptr);
+    const int before = life(p);
+    const int hand = handSize(p);
+    GameEventStorage resolveEvents;
+    ASSERT_EQ(resolve(p, token, resolveEvents), Response::RespOk);
+    EXPECT_EQ(handSize(p), hand + 1) << "the draw happens";
+    EXPECT_EQ(life(p), before + 0);
+}
+
+TEST_F(SacrificedLinkGateTest, MissingDiscardFactsLeaveTheLinkManual)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *rummager = put(p, "Test Rummager");
+    Server_Card *brute = put(p, "Test Brute", ZoneNames::HAND);
+    ASSERT_NE(rummager, nullptr);
+    ASSERT_NE(brute, nullptr);
+    Server_Card *token = sacrificeFor(p, rummager, brute);
+    ASSERT_NE(token, nullptr);
+    token->setPaidCards(std::nullopt, std::nullopt);
+    const int before = life(p);
+    const int hand = handSize(p);
+    GameEventStorage resolveEvents;
+    EXPECT_NE(resolve(p, token, resolveEvents), Response::RespOk);
+    EXPECT_EQ(life(p), before);
+    EXPECT_EQ(handSize(p), hand) << "a refusal changes nothing";
 }
 
 // DR2a: Defined$ TriggeredCard on a Sacrificed trigger is the card in the graveyard it was sacrificed to.

@@ -190,19 +190,18 @@ TEST(T8_220ConditionGates, PheliaCountsTheImprintedCard)
         << reasonsFor(card("Phelia, Exuberant Shepherd")).join(' ').toStdString();
 }
 
-// Still manual: the gate follows two ChangeZones and the link after it (a same-zone ChangeZoneAll) can't be
-// guarded, so skipping the gated move could leave it working from a result that never happened.
-TEST(T8_220ConditionGates, PlanarGenesisStaysManualForItsLaterChangeZoneAll)
+// The gate follows an optional move of the same chosen card; it is read once that move has run (#3841).
+TEST(T8_220ConditionGates, PlanarGenesisReadsTheChosenCardAfterItsOptionalMove)
 {
-    EXPECT_TRUE(has(reasonsFor(card("Planar Genesis")), QStringLiteral("condition:after-changezone")))
+    EXPECT_FALSE(afterReason(reasonsFor(card("Planar Genesis"))))
         << reasonsFor(card("Planar Genesis")).join(' ').toStdString();
 }
 
-// Still manual: the gate reads the chain's target after it left the battlefield (ChangeZone exile, then return),
-// and a state selector can't be read as the target was (CR 608.2h).
-TEST(T8_220ConditionGates, UnyieldingGatekeeperStaysManualForItsMovedTarget)
+// The gate reads the chain's target after it left the battlefield (ChangeZone exile, then return): it is read from
+// the target's last-known facts (CR 608.2h).
+TEST(T8_220ConditionGates, UnyieldingGatekeeperReadsItsMovedTarget)
 {
-    EXPECT_TRUE(has(reasonsFor(card("Unyielding Gatekeeper")), QStringLiteral("condition:after-changezone")))
+    EXPECT_FALSE(has(reasonsFor(card("Unyielding Gatekeeper")), QStringLiteral("condition:after-changezone")))
         << reasonsFor(card("Unyielding Gatekeeper")).join(' ').toStdString();
 }
 

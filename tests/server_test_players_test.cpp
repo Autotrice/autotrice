@@ -6,7 +6,11 @@
 
 #include "game/server_abstract_participant.h"
 #include "game/server_abstract_player.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_player.h"
 #include "libcockatrice/protocol/pb/response.pb.h"
 #include "libcockatrice/protocol/pb/server_message.pb.h"
 #include "libcockatrice/server/dev/servatrice_in_memory_database_interface.h"
@@ -19,15 +23,25 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_leave_game.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_mulligan.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_ready_start.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_test_player.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/event_draw_cards.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_join.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event.pb.h>
@@ -38,7 +52,10 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/protocol/pb/session_commands.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/zone_names.h>
 #include <string>
+#include <utility>
 #include <vector>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
@@ -51,6 +68,7 @@ constexpr int kPlainId = 2;
 constexpr int kOtherAdminId = 3;
 constexpr int kJudgeId = 4;
 constexpr int kAdminDeckId = 7;
+constexpr int kGiselaDeckId = 8;
 
 QString deckText()
 {
@@ -61,7 +79,21 @@ QString deckText()
     return deck.writeToString_Native();
 }
 
-/// The admin owns saved deck 7; every other (deck, user) pair is refused the way the SQL database refuses it.
+/// The cards of both seats in the Gisela game below.
+QString giselaDeckText()
+{
+    DeckList deck;
+    for (const char *name : {"Gisela, Blade of Goldnight", "Test Obeka", "Test Adventurer", "Test Prophet",
+                             "Test Squire", "Test Bear", "Test Assassin"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 33; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    return deck.writeToString_Native();
+}
+
+/// The admin owns saved decks 7 and 8; every other (deck, user) pair is refused the way the SQL database refuses it.
 class DeckDatabase : public Servatrice_InMemoryDatabaseInterface
 {
 public:
@@ -77,10 +109,10 @@ public:
     DeckList *getDeckFromDatabase(int deckId, int userId) override
     {
         deckOwnersAsked.append(userId);
-        if (deckId != kAdminDeckId || userId != kAdminId) {
+        if ((deckId != kAdminDeckId && deckId != kGiselaDeckId) || userId != kAdminId) {
             throw Response::RespNameNotFound;
         }
-        return new DeckList(deckText());
+        return new DeckList(deckId == kGiselaDeckId ? giselaDeckText() : deckText());
     }
 
     void storeGameInformation(const QString & /*roomName*/,
@@ -120,6 +152,12 @@ public:
         return allowTestPlayers;
     }
     bool allowTestPlayers = true;
+    rules::CardScriptLibrary library;
+    bool hasLibrary = false;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return hasLibrary ? &library : nullptr;
+    }
 };
 
 class TestHandler : public Server_ProtocolHandler
@@ -212,7 +250,7 @@ protected:
         ASSERT_EQ(send(h, joinRoom), Response::RespOk);
     }
 
-    Server_Game *createGame(TestHandler &h, int maxPlayers)
+    Server_Game *createGame(TestHandler &h, int maxPlayers, bool automated = false)
     {
         CommandContainer cont;
         cont.set_cmd_id(nextCmdId++);
@@ -221,6 +259,10 @@ protected:
         cmd.set_description("g");
         cmd.set_max_players(maxPlayers);
         cmd.set_spectators_allowed(true);
+        if (automated) {
+            cmd.set_automate_card_effects(true);
+            cmd.set_starting_life_total(40);
+        }
         cont.add_room_command()->MutableExtension(Command_CreateGame::ext)->CopyFrom(cmd);
         if (send(h, cont) != Response::RespOk) {
             return nullptr;
@@ -510,15 +552,19 @@ TEST_F(TestPlayersTest, ThreePlayerGameWithTwoTestPlayersReachesTurnTwo)
     GameCommand ready;
     ready.MutableExtension(Command_ReadyStart::ext)->set_ready(true);
     ASSERT_EQ(gameCommand(admin, game, ready), Response::RespOk);
+    admin.gameEvents.clear();
+    plain.gameEvents.clear();
     startGame(game);
     ASSERT_TRUE(game->getGameStarted());
 
-    // The admin draws for a test player and sees the card; the spectator sees only that a card was drawn.
-    admin.gameEvents.clear();
-    plain.gameEvents.clear();
-    GameCommand draw;
-    draw.MutableExtension(Command_DrawCards::ext)->set_number(1);
-    ASSERT_EQ(gameCommand(admin, game, draw, firstTest), Response::RespOk);
+    // The test players start with an opening hand (#2584); the admin draws their own. The admin sees the test player's
+    // cards; the spectator sees only how many were drawn.
+    for (const int testSeat : {firstTest, secondTest}) {
+        EXPECT_EQ(game->getPlayer(testSeat)->getZones().value(ZoneNames::HAND)->getCards().size(), 7);
+        EXPECT_EQ(game->getPlayer(testSeat)->getZones().value(ZoneNames::DECK)->getCards().size(), 33);
+    }
+    EXPECT_TRUE(game->getPlayer(adminSeat)->getZones().value(ZoneNames::HAND)->getCards().isEmpty());
+    EXPECT_FALSE(game->hasUndoEntries()) << "the opening hands are part of the start, nothing to undo";
     auto drawnCardsSeen = [firstTest](const TestHandler &h) {
         int seen = -1;
         for (const GameEventContainer &cont : h.gameEvents) {
@@ -530,8 +576,23 @@ TEST_F(TestPlayersTest, ThreePlayerGameWithTwoTestPlayersReachesTurnTwo)
         }
         return seen;
     };
+    EXPECT_EQ(drawnCardsSeen(admin), 7);
+    EXPECT_EQ(drawnCardsSeen(plain), 0);
+
+    // The admin draws for a test player and sees the card; the spectator sees only that a card was drawn.
+    admin.gameEvents.clear();
+    plain.gameEvents.clear();
+    GameCommand draw;
+    draw.MutableExtension(Command_DrawCards::ext)->set_number(1);
+    ASSERT_EQ(gameCommand(admin, game, draw, firstTest), Response::RespOk);
     EXPECT_EQ(drawnCardsSeen(admin), 1);
     EXPECT_EQ(drawnCardsSeen(plain), 0);
+
+    // An opening hand can still be mulliganed.
+    GameCommand mulligan;
+    mulligan.MutableExtension(Command_Mulligan::ext)->set_number(6);
+    ASSERT_EQ(gameCommand(admin, game, mulligan, firstTest), Response::RespOk);
+    EXPECT_EQ(game->getPlayer(firstTest)->getZones().value(ZoneNames::HAND)->getCards().size(), 6);
 
     // Pass turns, each by the seat whose turn it is, until turn 2.
     for (int guard = 0; guard < 10 && game->getTurnNumber() < 2; ++guard) {
@@ -596,3 +657,222 @@ TEST_F(TestPlayersTest, AdminLeavingOnTheTestPlayersTurnPassesTheTurnOn)
 }
 
 } // namespace
+
+// #4188: Gisela, played by hand from the stack for a test player's seat, doubles and halves combat damage. The commands
+// are those of the reported game; the creatures around her have no abilities of their own and their final P/T.
+TEST_F(TestPlayersTest, GiselaChangesCombatDamageForATestPlayersSeat)
+{
+    server.hasLibrary = true;
+    server.library.addScript(
+        "gisela", "Name:Gisela, Blade of Goldnight\nManaCost:4 R W W\nTypes:Legendary Creature Angel\nPT:5/5\n"
+                  "K:Flying\nK:First Strike\n"
+                  "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ Card,Emblem | ValidTarget$ "
+                  "Opponent,Permanent.OppCtrl | ReplaceWith$ DmgTwice | Description$ double\n"
+                  "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
+                  "SVar:X:ReplaceCount$DamageAmount/Twice\n"
+                  "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You,Permanent.YouCtrl | ReplaceWith$ "
+                  "DBReplace | PreventionEffect$ True | Description$ half\n"
+                  "SVar:DBReplace:DB$ ReplaceDamage | Amount$ ShieldAmount\n"
+                  "SVar:ShieldAmount:ReplaceCount$DamageAmount/HalfUp\n");
+    server.library.addScript("obeka", "Name:Test Obeka\nManaCost:1\nTypes:Creature Ogre\nPT:4/7\nK:Menace\n");
+    server.library.addScript("adventurer", "Name:Test Adventurer\nManaCost:1\nTypes:Creature Elf\nPT:4/4\n");
+    server.library.addScript("prophet", "Name:Test Prophet\nManaCost:1\nTypes:Creature Vampire\nPT:5/7\nK:Flying\n");
+    server.library.addScript("squire", "Name:Test Squire\nManaCost:1\nTypes:Creature Human\nPT:5/5\n");
+    server.library.addScript("bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n");
+    server.library.addScript(
+        "assassin", "Name:Test Assassin\nManaCost:1\nTypes:Creature Assassin\nPT:1/1\nK:Deathtouch\nK:Haste\n");
+
+    login(admin, "admin");
+    Server_Game *game = createGame(admin, 2, true);
+    ASSERT_NE(game, nullptr);
+    const int me = ownPlayerId(game, "admin");
+    GameCommand select;
+    select.MutableExtension(Command_DeckSelect::ext)->set_deck_id(kGiselaDeckId);
+    ASSERT_EQ(gameCommand(admin, game, select), Response::RespOk);
+    ASSERT_EQ(addTestPlayer(admin, game, kGiselaDeckId, "Marchy March"), Response::RespOk);
+    const int test = addedPlayerId(admin);
+    GameCommand ready;
+    ready.MutableExtension(Command_ReadyStart::ext)->set_ready(true);
+    ASSERT_EQ(gameCommand(admin, game, ready), Response::RespOk);
+    startGame(game);
+    ASSERT_TRUE(game->getGameStarted());
+
+    const auto seat = [&](int id) { return qobject_cast<Server_Player *>(game->getPlayer(id)); };
+    ASSERT_NE(seat(me), nullptr);
+    ASSERT_NE(seat(test), nullptr);
+    const auto life = [&](int id) { return seat(id)->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(); };
+    const auto zoneOf = [](const Server_Card *card) { return card->getZone()->getName().toStdString(); };
+    // From the library, or from the opening hand when the card was dealt there.
+    const auto put = [&](int id, const QString &name, const char *zone) -> Server_Card * {
+        Server_CardZone *target = seat(id)->getZones().value(zone);
+        for (const char *from : {ZoneNames::DECK, ZoneNames::HAND}) {
+            Server_CardZone *start = seat(id)->getZones().value(from);
+            const QList<Server_Card *> cards = start->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                Server_Card *card = cards[i];
+                if (card->getName() != name) {
+                    continue;
+                }
+                if (start != target) {
+                    CardToMove move;
+                    move.set_card_id(start->getName() == ZoneNames::DECK ? i : card->getId()); // a library: by position
+                    GameEventStorage ges;
+                    EXPECT_EQ(seat(id)->moveCard(ges, start, {&move}, target, 0, 0), Response::RespOk);
+                }
+                return card;
+            }
+        }
+        return nullptr;
+    };
+    const auto move = [&](int id, const Server_Card *card, const char *from, const char *to, const char *pt) {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(id);
+        cmd->set_start_zone(from);
+        auto *moved = cmd->mutable_cards_to_move()->add_card();
+        moved->set_card_id(card->getId());
+        if (pt) {
+            moved->set_pt(pt);
+        }
+        cmd->set_target_player_id(id);
+        cmd->set_target_zone(to);
+        cmd->set_x(-1);
+        cmd->set_y(0);
+        cmd->set_is_reversed(false);
+        return gameCommand(admin, game, command, id);
+    };
+    const auto phase = [&](int id, int number) {
+        GameCommand command;
+        command.MutableExtension(Command_SetActivePhase::ext)->set_phase(number);
+        return gameCommand(admin, game, command, id);
+    };
+    const auto nextTurn = [&]() {
+        GameCommand command;
+        command.MutableExtension(Command_NextTurn::ext);
+        return gameCommand(admin, game, command, game->getActivePlayer());
+    };
+    const auto attack = [&](int id, const Server_Card *card, int defender) {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_DeclareAttacker::ext);
+        cmd->set_card_id(card->getId());
+        cmd->set_defender_player_id(defender);
+        cmd->set_defender_card_id(-1);
+        cmd->set_force(false);
+        return gameCommand(admin, game, command, id);
+    };
+    const auto block = [&](int id, const Server_Card *card, int attacker, const Server_Card *attacking) {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_DeclareBlocker::ext);
+        cmd->set_card_id(card->getId());
+        cmd->set_attacker_player_id(attacker);
+        cmd->set_attacker_card_id(attacking->getId());
+        cmd->set_force(false);
+        return gameCommand(admin, game, command, id);
+    };
+    const auto confirm = [&](int id, Command_ConfirmCombat::Step step) {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_ConfirmCombat::ext);
+        cmd->set_step(step);
+        cmd->set_unconfirm(false);
+        return gameCommand(admin, game, command, id);
+    };
+    const auto deal = [&](int id, bool preview) {
+        GameCommand command;
+        command.MutableExtension(Command_DealCombatDamage::ext)->set_preview(preview);
+        return gameCommand(admin, game, command, id);
+    };
+    const auto lastNotice = [&]() {
+        std::string text;
+        for (const GameEventContainer &cont : admin.gameEvents) {
+            for (const GameEvent &event : cont.event_list()) {
+                if (event.HasExtension(Event_GameLogNotice::ext)) {
+                    text = event.GetExtension(Event_GameLogNotice::ext).reason();
+                }
+            }
+        }
+        return text;
+    };
+
+    Server_Card *obeka = put(me, "Test Obeka", ZoneNames::TABLE);
+    Server_Card *adventurer = put(me, "Test Adventurer", ZoneNames::TABLE);
+    Server_Card *prophet = put(me, "Test Prophet", ZoneNames::TABLE);
+    Server_Card *squire = put(test, "Test Squire", ZoneNames::TABLE);
+    Server_Card *bear = put(test, "Test Bear", ZoneNames::TABLE);
+    Server_Card *assassin = put(test, "Test Assassin", ZoneNames::TABLE);
+    Server_Card *gisela = put(test, "Gisela, Blade of Goldnight", ZoneNames::HAND);
+    for (const Server_Card *card : {obeka, adventurer, prophet, squire, bear, assassin, gisela}) {
+        ASSERT_NE(card, nullptr);
+    }
+    // On to a turn of the test player's that starts with the creatures already there.
+    ASSERT_EQ(nextTurn(), Response::RespOk);
+    ASSERT_EQ(nextTurn(), Response::RespOk);
+    if (game->getActivePlayer() != test) {
+        ASSERT_EQ(nextTurn(), Response::RespOk);
+    }
+    ASSERT_EQ(game->getActivePlayer(), test);
+
+    // 21:02:23: hand -> stack, paid for, stack -> battlefield with her P/T; never resolved.
+    ASSERT_EQ(phase(test, 3), Response::RespOk);
+    for (const auto &[counter, amount] : {std::pair{1, 2}, std::pair{4, 5}}) { // {W}{W} and five {R}
+        GameCommand mana;
+        mana.MutableExtension(Command_IncCounter::ext)->set_counter_id(counter);
+        mana.MutableExtension(Command_IncCounter::ext)->set_delta(amount);
+        ASSERT_EQ(gameCommand(admin, game, mana, test), Response::RespOk);
+    }
+    ASSERT_EQ(move(test, gisela, ZoneNames::HAND, ZoneNames::STACK, nullptr), Response::RespOk);
+    GameCommand pay;
+    pay.MutableExtension(Command_PayCost::ext)->set_card_id(gisela->getId());
+    pay.MutableExtension(Command_PayCost::ext)->set_understands_restriction_refusal(true);
+    ASSERT_EQ(gameCommand(admin, game, pay, test), Response::RespOk) << lastNotice();
+    ASSERT_EQ(move(test, gisela, ZoneNames::STACK, ZoneNames::TABLE, "5/5"), Response::RespOk);
+    ASSERT_EQ(zoneOf(gisela), ZoneNames::TABLE);
+
+    // 21:02:47: her controller attacks with three others; the 5/5 is blocked by a 4/4.
+    ASSERT_EQ(phase(test, 4), Response::RespOk);
+    ASSERT_EQ(phase(test, 5), Response::RespOk);
+    for (const Server_Card *card : {bear, squire, assassin}) {
+        ASSERT_EQ(attack(test, card, me), Response::RespOk) << lastNotice();
+        ASSERT_EQ(attack(test, card, me), Response::RespOk) << lastNotice();
+    }
+    ASSERT_EQ(confirm(test, Command_ConfirmCombat::ATTACKERS), Response::RespOk) << lastNotice();
+    ASSERT_EQ(block(me, adventurer, test, squire), Response::RespOk) << lastNotice();
+    ASSERT_EQ(block(me, adventurer, test, squire), Response::RespOk) << lastNotice();
+    ASSERT_EQ(confirm(me, Command_ConfirmCombat::BLOCKERS), Response::RespOk) << lastNotice();
+    ASSERT_EQ(deal(test, true), Response::RespOk);
+    ASSERT_EQ(deal(test, false), Response::RespOk) << lastNotice();
+    EXPECT_EQ(life(me), 40 - 2 * (2 + 1)) << lastNotice();
+    EXPECT_EQ(zoneOf(adventurer), ZoneNames::GRAVE) << lastNotice();
+    EXPECT_EQ(zoneOf(squire), ZoneNames::TABLE) << lastNotice();
+    EXPECT_EQ(squire->getDamage(), 2) << lastNotice();
+
+    // 21:07: back to hand (Cyclonic Rift in the game, by hand here). 21:11:24: played again without paying.
+    ASSERT_EQ(nextTurn(), Response::RespOk);
+    ASSERT_EQ(move(test, gisela, ZoneNames::TABLE, ZoneNames::HAND, nullptr), Response::RespOk);
+    ASSERT_EQ(nextTurn(), Response::RespOk);
+    ASSERT_EQ(game->getActivePlayer(), test);
+    ASSERT_EQ(phase(test, 3), Response::RespOk);
+    ASSERT_EQ(move(test, gisela, ZoneNames::HAND, ZoneNames::STACK, nullptr), Response::RespOk);
+    ASSERT_EQ(move(test, gisela, ZoneNames::STACK, ZoneNames::TABLE, "5/5"), Response::RespOk);
+    ASSERT_EQ(nextTurn(), Response::RespOk);
+    ASSERT_EQ(game->getActivePlayer(), me);
+
+    // 21:12:05: the other player attacks with the 4/7 and the flier, which Gisela blocks.
+    ASSERT_EQ(phase(me, 4), Response::RespOk);
+    ASSERT_EQ(phase(me, 5), Response::RespOk);
+    ASSERT_EQ(attack(me, obeka, test), Response::RespOk) << lastNotice();
+    ASSERT_EQ(attack(me, prophet, test), Response::RespOk) << lastNotice();
+    ASSERT_EQ(confirm(me, Command_ConfirmCombat::ATTACKERS), Response::RespOk) << lastNotice();
+    ASSERT_EQ(block(test, gisela, me, prophet), Response::RespOk) << lastNotice();
+    ASSERT_EQ(block(test, gisela, me, prophet), Response::RespOk) << lastNotice();
+    ASSERT_EQ(confirm(test, Command_ConfirmCombat::BLOCKERS), Response::RespOk) << lastNotice();
+    ASSERT_EQ(deal(me, true), Response::RespOk);
+    ASSERT_EQ(deal(me, false), Response::RespOk) << lastNotice();
+    // Only her first-strike damage so far, where the reported game stopped: 10 kills the 5/7.
+    EXPECT_EQ(zoneOf(prophet), ZoneNames::GRAVE) << lastNotice();
+    EXPECT_EQ(zoneOf(gisela), ZoneNames::TABLE) << lastNotice();
+    EXPECT_EQ(life(test), 40);
+    // The regular damage: the 4/7's 4 is halved.
+    ASSERT_EQ(deal(me, false), Response::RespOk) << lastNotice();
+    EXPECT_EQ(life(test), 38) << lastNotice();
+    EXPECT_EQ(gisela->getDamage(), 0);
+}

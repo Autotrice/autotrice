@@ -11,6 +11,7 @@
 
 #include "server_card_state.h"
 
+#include <algorithm>
 #include <concepts>
 #include <libcockatrice/rules/mana_provenance.h>
 #include <optional>
@@ -121,38 +122,47 @@ inline bool same(const rules::SpentProvenance &a, const rules::SpentProvenance &
     return true;
 }
 
-/// RestrictedMana: equal only while both hold no lots and no provenance; otherwise "different" (see the file comment).
+/// RestrictedMana: the lots and the provenance, in order, each by kind and count.
 inline bool same(const rules::RestrictedMana &a, const rules::RestrictedMana &b)
 {
-    return a.lots().isEmpty() && b.lots().isEmpty() && a.provenance().isEmpty() && b.provenance().isEmpty();
+    const auto sameLot = [](const auto &x, const auto &y) { return x.count == y.count && x.sameKind(y); };
+    return std::equal(a.lots().cbegin(), a.lots().cend(), b.lots().cbegin(), b.lots().cend(), sameLot) &&
+           std::equal(a.provenance().cbegin(), a.provenance().cend(), b.provenance().cbegin(), b.provenance().cend(),
+                      sameLot);
 }
 
 inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b)
 {
     return same(a.player, b.player) && same(a.cmc, b.cmc) && same(a.owner, b.owner) && same(a.amount, b.amount) &&
-           same(a.rememberedAmount, b.rememberedAmount) && same(a.opponentsAttacked, b.opponentsAttacked) &&
-           same(a.attackers, b.attackers) && same(a.card, b.card) && same(a.spell, b.spell) &&
+           same(a.addedCounterType, b.addedCounterType) && same(a.rollHighest, b.rollHighest) &&
+           same(a.scryBottom, b.scryBottom) && same(a.rememberedAmount, b.rememberedAmount) &&
+           same(a.opponentsAttacked, b.opponentsAttacked) && same(a.attackers, b.attackers) &&
+           same(a.matchedAttackers, b.matchedAttackers) && same(a.card, b.card) && same(a.spell, b.spell) &&
            same(a.sourceSa, b.sourceSa) && same(a.activator, b.activator) && same(a.cardController, b.cardController) &&
            same(a.defendingPlayer, b.defendingPlayer) && same(a.attackerController, b.attackerController) &&
            same(a.damagedPlayer, b.damagedPlayer) && same(a.damagedCard, b.damagedCard) &&
            same(a.damagedCardZoneChanges, b.damagedCardZoneChanges) && same(a.cardLki, b.cardLki) &&
-           same(a.cardLkiController, b.cardLkiController) && same(a.cardZoneChanges, b.cardZoneChanges) &&
-           same(a.newCard, b.newCard) && same(a.newCardZoneChanges, b.newCardZoneChanges) &&
-           same(a.attacker, b.attacker) && same(a.attackerZoneChanges, b.attackerZoneChanges) &&
-           same(a.blocker, b.blocker) && same(a.blockerZoneChanges, b.blockerZoneChanges) &&
-           same(a.blockerController, b.blockerController) && same(a.damageSource, b.damageSource) &&
-           same(a.damageSourceZoneChanges, b.damageSourceZoneChanges) &&
+           same(a.cardIsSource, b.cardIsSource) && same(a.cardLkiController, b.cardLkiController) &&
+           same(a.cardZoneChanges, b.cardZoneChanges) && same(a.newCard, b.newCard) &&
+           same(a.newCardZoneChanges, b.newCardZoneChanges) && same(a.attacker, b.attacker) &&
+           same(a.attackerZoneChanges, b.attackerZoneChanges) && same(a.blocker, b.blocker) &&
+           same(a.blockerZoneChanges, b.blockerZoneChanges) && same(a.blockerController, b.blockerController) &&
+           same(a.damageSource, b.damageSource) && same(a.damageSourceZoneChanges, b.damageSourceZoneChanges) &&
            same(a.damageSourceController, b.damageSourceController) && same(a.causeController, b.causeController) &&
            same(a.batch, b.batch) && same(a.batchZoneChanges, b.batchZoneChanges) &&
            same(a.eventAttackers, b.eventAttackers) && same(a.eventAttackerZoneChanges, b.eventAttackerZoneChanges) &&
            same(a.eventBlockers, b.eventBlockers) && same(a.eventBlockerZoneChanges, b.eventBlockerZoneChanges) &&
            same(a.eventSources, b.eventSources) && same(a.eventSourceZoneChanges, b.eventSourceZoneChanges) &&
            same(a.eventTargets, b.eventTargets) && same(a.eventTargetZoneChanges, b.eventTargetZoneChanges) &&
-           same(a.eventTargetPlayers, b.eventTargetPlayers);
+           same(a.eventTargetPlayers, b.eventTargetPlayers) && same(a.produced, b.produced) &&
+           same(a.producedKnown, b.producedKnown) && same(a.votedSame, b.votedSame) && same(a.votedDiff, b.votedDiff);
 }
 
 inline bool same(const CardRulesState &a, const CardRulesState &b)
 {
+    // eotBuffsReported, grantedKeywordsReported and the attack-requirement markers (shown and reported) are left out on
+    // purpose: they only say what clients were told, and a card that differs in nothing else must not become part of an
+    // undo entry.
     if (!same(a.chosenNames, b.chosenNames)) { // EXCLUDE-CHOSEN: the names a permanent has chosen
         return false;
     }
@@ -167,8 +177,11 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.tempBeforeNote, b.tempBeforeNote) && same(a.tempBeforeMods, b.tempBeforeMods) &&
            same(a.etbReplacementApplied, b.etbReplacementApplied) && same(a.etbCountersApplied, b.etbCountersApplied) &&
            same(a.enteredWith, b.enteredWith) && same(a.monstrous, b.monstrous) && same(a.ringBearer, b.ringBearer) &&
-           same(a.chosenType, b.chosenType) && same(a.chosenColor, b.chosenColor) && same(a.chosenName, b.chosenName) &&
+           same(a.chosenType, b.chosenType) && same(a.chosenColor, b.chosenColor) && same(a.notedMana, b.notedMana) &&
+           same(a.chosenName, b.chosenName) && a.chosenNameSecret == b.chosenNameSecret &&
            same(a.chosenMode, b.chosenMode) && same(a.chosenPlayerId, b.chosenPlayerId) &&
+           a.chosenNumber == b.chosenNumber && same(a.chosenNumberSecret, b.chosenNumberSecret) &&
+           same(a.chosenParity, b.chosenParity) && a.chosenParitySequence == b.chosenParitySequence &&
            same(a.pairedWith, b.pairedWith) && same(a.charmPicks, b.charmPicks) && same(a.chosenCards, b.chosenCards) &&
            same(a.imprintedCards, b.imprintedCards) && same(a.rememberedCards, b.rememberedCards) &&
            same(a.rememberedPlayers, b.rememberedPlayers) && same(a.rememberedKnown, b.rememberedKnown) &&
@@ -178,19 +191,32 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.madness, b.madness) && same(a.foretoldEpoch, b.foretoldEpoch) &&
            same(a.foretoldGrantedCost, b.foretoldGrantedCost) && same(a.plottedEpoch, b.plottedEpoch) &&
            same(a.cloaked, b.cloaked) && same(a.suspendCastBy, b.suspendCastBy) &&
-           same(a.exileInsteadOfGrave, b.exileInsteadOfGrave) && same(a.enteredCastFrom, b.enteredCastFrom) &&
+           same(a.exileInsteadOfGrave, b.exileInsteadOfGrave) && same(a.escapeCast, b.escapeCast) &&
+           same(a.enteredCastFrom, b.enteredCastFrom) && same(a.enteredAnnouncedCounts, b.enteredAnnouncedCounts) &&
            same(a.castModes, b.castModes) && same(a.castModesChosen, b.castModesChosen) &&
-           same(a.extraCostChoice, b.extraCostChoice) && same(a.splicedCardIds, b.splicedCardIds) &&
-           same(a.spliceChosen, b.spliceChosen) && same(a.unearthed, b.unearthed) && same(a.xPaid, b.xPaid) &&
-           same(a.manaSpent, b.manaSpent) && same(a.spentFrom, b.spentFrom) && same(a.altCostPaid, b.altCostPaid) &&
-           same(a.timesKicked, b.timesKicked) && same(a.optionalCostPaid, b.optionalCostPaid) &&
-           same(a.bargained, b.bargained) && same(a.teamwork, b.teamwork) && same(a.giftPromisedTo, b.giftPromisedTo) &&
-           same(a.rolledResults, b.rolledResults) && same(a.randomChoiceOffers, b.randomChoiceOffers) &&
-           same(a.vanishedTargets, b.vanishedTargets) && same(a.buybackPaid, b.buybackPaid) &&
+           same(a.extraCostChoice, b.extraCostChoice) && same(a.announcedNumber, b.announcedNumber) &&
+           same(a.announcedCounts, b.announcedCounts) && same(a.splicedCardIds, b.splicedCardIds) &&
+           same(a.splicedCardNames, b.splicedCardNames) && same(a.spliceChosen, b.spliceChosen) &&
+           same(a.unearthed, b.unearthed) && same(a.xPaid, b.xPaid) && same(a.manaSpent, b.manaSpent) &&
+           same(a.convoked, b.convoked) && same(a.convokedObjects, b.convokedObjects) &&
+           same(a.spentFrom, b.spentFrom) && same(a.altCostPaid, b.altCostPaid) && same(a.cleaveCast, b.cleaveCast) &&
+           same(a.altCostKind, b.altCostKind) && same(a.timesKicked, b.timesKicked) &&
+           same(a.timesReplicated, b.timesReplicated) && same(a.timesCostRepeated, b.timesCostRepeated) &&
+           same(a.optionalCostPaid, b.optionalCostPaid) && same(a.bargained, b.bargained) &&
+           same(a.teamwork, b.teamwork) && same(a.giftPromisedTo, b.giftPromisedTo) &&
+           same(a.rolledResults, b.rolledResults) && same(a.storedDice, b.storedDice) &&
+           same(a.randomChoiceOffers, b.randomChoiceOffers) && same(a.vanishedTargets, b.vanishedTargets) &&
+           same(a.vanishedFacts, b.vanishedFacts) && same(a.buybackPaid, b.buybackPaid) &&
+           same(a.exiledByPlayerId, b.exiledByPlayerId) && same(a.surveilledEpoch, b.surveilledEpoch) &&
            same(a.evoked, b.evoked) && same(a.surged, b.surged) && same(a.blitzed, b.blitzed) &&
-           same(a.dashed, b.dashed) && same(a.overloaded, b.overloaded) && same(a.paidSacrificed, b.paidSacrificed) &&
+           same(a.mayFlashSacrificed, b.mayFlashSacrificed) && same(a.dashed, b.dashed) &&
+           same(a.impended, b.impended) && same(a.bestowed, b.bestowed) && same(a.prototyped, b.prototyped) &&
+           same(a.warped, b.warped) && same(a.webSlinged, b.webSlinged) && same(a.overloaded, b.overloaded) &&
+           same(a.mutateCast, b.mutateCast) && same(a.paidSacrificed, b.paidSacrificed) &&
            same(a.paidDiscarded, b.paidDiscarded) && same(a.paidExiled, b.paidExiled) &&
-           same(a.paidReturned, b.paidReturned) && same(a.paidSacrificedObjects, b.paidSacrificedObjects) &&
+           same(a.paidRevealed, b.paidRevealed) && same(a.paidReturned, b.paidReturned) &&
+           same(a.paidTapped, b.paidTapped) && same(a.devoured, b.devoured) &&
+           same(a.paidTappedObjects, b.paidTappedObjects) && same(a.paidSacrificedObjects, b.paidSacrificedObjects) &&
            same(a.paidDiscardedObjects, b.paidDiscardedObjects) && same(a.paidExiledObjects, b.paidExiledObjects) &&
            same(a.loyaltyPaidEpoch, b.loyaltyPaidEpoch) && same(a.loyaltyPaidCount, b.loyaltyPaidCount) &&
            same(a.activationEpoch, b.activationEpoch) && same(a.activationCounts, b.activationCounts) &&
@@ -198,28 +224,33 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.activationCountedEpoch, b.activationCountedEpoch) && same(a.activationCounted, b.activationCounted) &&
            same(a.activationCountedEffectKey, b.activationCountedEffectKey) && same(a.resolving, b.resolving) &&
            same(a.phasedOut, b.phasedOut) && same(a.phasedOutIndirectly, b.phasedOutIndirectly) &&
-           same(a.doesntUntapOnce, b.doesntUntapOnce) && same(a.exerted, b.exerted) && same(a.renowned, b.renowned) &&
-           same(a.enterHaste, b.enterHaste) && same(a.saddledEpoch, b.saddledEpoch) &&
-           same(a.crewedEpoch, b.crewedEpoch) && same(a.pendingCrewCount, b.pendingCrewCount) &&
-           same(a.suspected, b.suspected) && same(a.prepared, b.prepared) && same(a.unlockedDoors, b.unlockedDoors) &&
+           same(a.doesntUntapOnce, b.doesntUntapOnce) && same(a.exerted, b.exerted) &&
+           same(a.returnAtUntap, b.returnAtUntap) && same(a.renowned, b.renowned) && same(a.enterHaste, b.enterHaste) &&
+           same(a.saddledEpoch, b.saddledEpoch) && same(a.saddlerEpoch, b.saddlerEpoch) &&
+           same(a.saddledMountIds, b.saddledMountIds) && same(a.crewedEpoch, b.crewedEpoch) &&
+           same(a.pendingCrewCount, b.pendingCrewCount) && same(a.suspected, b.suspected) &&
+           same(a.prepared, b.prepared) && same(a.unlockedDoors, b.unlockedDoors) &&
            same(a.zoneChanges, b.zoneChanges) && same(a.timestamp, b.timestamp) &&
            same(a.defaultControllerId, b.defaultControllerId) && same(a.exhausted, b.exhausted) &&
            same(a.exhaustKey, b.exhaustKey) && same(a.exhaustSourceZoneChanges, b.exhaustSourceZoneChanges) &&
+           same(a.offeredSourceZoneChanges, b.offeredSourceZoneChanges) &&
+           same(a.offeredChosenNumber, b.offeredChosenNumber) && same(a.offeredSourceFacts, b.offeredSourceFacts) &&
            same(a.mayLookFaceDownPlayers, b.mayLookFaceDownPlayers);
 }
 
 inline bool same(const OfferedMember &a, const OfferedMember &b)
 {
-    return same(a.event, b.event) && same(a.source, b.source) && same(a.xPaid, b.xPaid) && same(a.originId, b.originId);
+    return same(a.event, b.event) && same(a.source, b.source) && same(a.xPaid, b.xPaid) &&
+           same(a.originId, b.originId) && same(a.chosenPlayerId, b.chosenPlayerId);
 }
 
 inline bool same(const CardRulesState::CopyMods &a, const CardRulesState::CopyMods &b)
 {
     return same(a.addTypes, b.addTypes) && same(a.addKeywords, b.addKeywords) && same(a.setsColor, b.setsColor) &&
-           same(a.colors, b.colors) && same(a.addColors, b.addColors) && same(a.removeCardTypes, b.removeCardTypes) &&
-           same(a.removeSubTypes, b.removeSubTypes) && same(a.setsCreatureTypes, b.setsCreatureTypes) &&
-           same(a.creatureTypes, b.creatureTypes) && same(a.setsPower, b.setsPower) &&
-           same(a.setsToughness, b.setsToughness) && same(a.newName, b.newName) &&
+           same(a.colors, b.colors) && same(a.noManaCost, b.noManaCost) && same(a.addColors, b.addColors) &&
+           same(a.removeCardTypes, b.removeCardTypes) && same(a.removeSubTypes, b.removeSubTypes) &&
+           same(a.setsCreatureTypes, b.setsCreatureTypes) && same(a.creatureTypes, b.creatureTypes) &&
+           same(a.setsPower, b.setsPower) && same(a.setsToughness, b.setsToughness) && same(a.newName, b.newName) &&
            same(a.nonLegendary, b.nonLegendary) && same(a.power, b.power) && same(a.toughness, b.toughness) &&
            same(a.grantedAbility, b.grantedAbility);
 }

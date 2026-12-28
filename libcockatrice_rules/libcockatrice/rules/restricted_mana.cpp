@@ -53,14 +53,6 @@ bool isTypeOnly(const QString &prop, bool negated, const QString &word)
     return probe(prop, {word}) == Match::Yes && probe(prop, {}) == Match::No;
 }
 
-Match both(Match a, Match b)
-{
-    if (a == Match::No || b == Match::No) {
-        return Match::No;
-    }
-    return (a == Match::Unknown || b == Match::Unknown) ? Match::Unknown : Match::Yes;
-}
-
 Match extraTypeMatch(const CardFacts &facts, const QString &word)
 {
     if (facts.typesMutable || facts.changeling) {
@@ -89,11 +81,6 @@ Match castFrom(const CardFacts &facts, const char *zone)
         return Match::Unknown;
     }
     return facts.castFromZone == QLatin1String(zone) ? Match::Yes : Match::No;
-}
-
-Match flipped(Match m)
-{
-    return m == Match::Yes ? Match::No : m == Match::No ? Match::Yes : Match::Unknown;
 }
 
 /// MANA-FACTS: a spell fact. No only when sure: a keyword the card was granted, a cost nobody parsed, an origin the
@@ -140,7 +127,7 @@ Match factMatch(const ManaRestriction::Prop &prop, const SpendPurpose &purpose)
                                                                        : Match::No;
             break;
     }
-    return prop.negated ? flipped(m) : m;
+    return prop.negated ? negateMatch(m) : m;
 }
 
 Match propMatch(const ManaRestriction::Prop &prop, const SpendPurpose &purpose)
@@ -195,7 +182,7 @@ Match bareMatch(ManaRestriction::Bare bare, const SpendPurpose &purpose)
         case ManaRestriction::CostContainsC:
             return !purpose.costColorlessKnown ? Match::Unknown : purpose.costHasColorless ? Match::Yes : Match::No;
         case ManaRestriction::CantCastSpellFromHand:
-            return isSpell ? flipped(castFrom(facts, "hand")) : Match::Yes;
+            return isSpell ? negateMatch(castFrom(facts, "hand")) : Match::Yes;
         case ManaRestriction::CantCastNonArtifactSpells:
             // Everything but a nonartifact spell: an artifact spell and any ability are fine.
             return isSpell ? ValidSelector::parse(QStringLiteral("Card.Artifact")).matches(facts) : Match::Yes;
@@ -742,12 +729,12 @@ void widen(SpentProvenance &out, const QList<ProvenanceLot> &lots, int used, int
     for (const ProvenanceLot &lot : lots) {
         SpentProvenance::Source *entry = nullptr;
         for (SpentProvenance::Source &have : out.sources) {
-            if (have.id == lot.sourceId && have.zoneChanges == lot.sourceZoneChanges) {
+            if (have.id == lot.sourceId && have.zoneChanges == lot.sourceZoneChanges && have.spentSvar == lot.spentSvar) {
                 entry = &have;
             }
         }
         if (!entry) {
-            out.sources.append({lot.sourceId, lot.sourceZoneChanges, 0, 0});
+            out.sources.append({lot.sourceId, lot.sourceZoneChanges, 0, 0, lot.spentSvar});
             entry = &out.sources.last();
         }
         entry->low += qMax(0, used - (pool - lot.count));
@@ -760,7 +747,8 @@ void widen(SpentProvenance &out, const QList<ProvenanceLot> &lots, int used, int
 QList<ProvenanceLot> RestrictedMana::takeProvenance(const ManaPool &spend,
                                                     const ManaPool &counters,
                                                     const QList<ProvenanceLot> &tapped,
-                                                    SpentProvenance &out)
+                                                    SpentProvenance &out,
+                                                    const std::function<bool(const ProvenanceLot &)> &allowed)
 {
     out = SpentProvenance();
     out.known = true;
@@ -802,12 +790,12 @@ QList<ProvenanceLot> RestrictedMana::takeProvenance(const ManaPool &spend,
             }
             SpentProvenance::Source *entry = nullptr;
             for (SpentProvenance::Source &have : out.sources) {
-                if (have.id == t.sourceId && have.zoneChanges == t.sourceZoneChanges) {
+                if (have.id == t.sourceId && have.zoneChanges == t.sourceZoneChanges && have.spentSvar == t.spentSvar) {
                     entry = &have;
                 }
             }
             if (!entry) {
-                out.sources.append({t.sourceId, t.sourceZoneChanges, 0, 0});
+                out.sources.append({t.sourceId, t.sourceZoneChanges, 0, 0, t.spentSvar});
                 entry = &out.sources.last();
             }
             entry->low += cut;
@@ -824,21 +812,23 @@ QList<ProvenanceLot> RestrictedMana::takeProvenance(const ManaPool &spend,
         int exactSpent = spend.at(i) - need;
         int listed = 0;
         for (const ProvenanceLot &lot : origins) {
-            listed += lot.type == i ? lot.count : 0;
+            listed += lot.type == i && (!allowed || allowed(lot)) ? lot.count : 0;
         }
-        const int pool = qMax(0, counters.at(i) - exactSpent);
-        const int unknown = qMax(0, pool - listed);
+        // With a source filter only the allowed lots may pay: the mana was validated against them, so it is theirs.
+        const int pool = allowed ? listed : qMax(0, counters.at(i) - exactSpent);
+        const int unknown = allowed ? 0 : qMax(0, pool - listed);
         QList<ProvenanceLot> before;
         for (const ProvenanceLot &lot : origins) {
-            if (lot.type == i) {
+            if (lot.type == i && (!allowed || allowed(lot))) {
                 before.append(lot);
             }
         }
         widen(out, before, need, qMax(pool, listed), unknown, i);
-        // The ledger shrinks in a fixed order: unknown-origin mana first, then the oldest lots.
+        // The ledger shrinks in a fixed order: unknown-origin mana first, then the oldest lots (allowed ones only
+        // under a source filter).
         int fromLots = qMax(0, need - unknown);
         for (int j = 0; j < origins.size() && fromLots > 0; ++j) {
-            if (origins[j].type != i) {
+            if (origins[j].type != i || (allowed && !allowed(origins[j]))) {
                 continue;
             }
             const int cut = qMin(fromLots, origins[j].count);

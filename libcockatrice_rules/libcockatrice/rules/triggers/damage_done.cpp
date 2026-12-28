@@ -34,6 +34,9 @@ bool DamageParty::acceptsPlayer(const DamagePlayerFacts &facts) const
     if (isRemembered && facts.isRemembered) {
         hit = true;
     }
+    if (originalHostRemembered && facts.originalHostRemembered) {
+        hit = true;
+    }
     if (moreLandsThanYou && facts.moreLandsThanYou) {
         hit = true;
     }
@@ -93,6 +96,12 @@ PlayerSpec playerForm(const QString &term)
 /// False when the term names one no fact answers (the caller keeps its reason).
 bool readPlayerTerm(const QString &term, DamageParty &out)
 {
+    // The remembered players of the card that granted this trigger (Hellish Rebuke: the player who cast it): the
+    // shared player reader has no word for it, so it is read here.
+    if (term.trimmed() == QLatin1String("Player.OriginalHostRemembered")) {
+        out.originalHostRemembered = true;
+        return true;
+    }
     const PlayerSpec who = playerForm(term);
     switch (who.kind) {
         case PlayerSpec::Kind::TriggeredDefendingPlayer:
@@ -199,7 +208,7 @@ QStringList parseParty(const QString &text, DamageParty &out, bool allowAttacked
         // had-to-attack) keeps its reason, as on every trigger selector (#2426).
         out.card = ValidSelector::parse(joined, false, false, true, false, true);
         unreadable.append(out.card.unsupported);
-        for (const QString &prop : eventparams::unfilledCombatProps(out.card)) {
+        for (const QString &prop : eventparams::unfilledCombatProps(out.card, true)) {
             if (!unreadable.contains(prop)) {
                 unreadable.append(prop);
             }
@@ -215,12 +224,14 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
     DamageDoneSpec spec;
     spec.once = trigger.api == QLatin1String("DamageDoneOnce");
     spec.dealtOnce = trigger.api == QLatin1String("DamageDealtOnce");
+    spec.excess = trigger.api == QLatin1String("ExcessDamage");
     spec.all = trigger.api == QLatin1String("DamageAll");
     const QString prefix = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.');
 
-    static const QSet<QString> known = {"Execute",           "TriggerZones",    "ValidSource", "ValidTarget",
-                                        "CombatDamage",      "PlayerTurn",      "OpponentTurn", "DamageAmount",
-                                        "AtLeastOneInstance", "TriggerController", "ActiveZones"};
+    static const QSet<QString> known = {"Execute",           "TriggerZones", "ValidSource",
+                                        "ValidTarget",       "CombatDamage", "PlayerTurn",
+                                        "OpponentTurn",      "DamageAmount", "AtLeastOneInstance",
+                                        "TriggerController", "ActiveZones",  "TargetRelativeToSource"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || key == QLatin1String("Mode") ||
@@ -230,6 +241,13 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
         spec.unsupported.append(prefix + key);
     }
 
+    if (trigger.has(QStringLiteral("TargetRelativeToSource"))) {
+        if (trigger.param(QStringLiteral("TargetRelativeToSource")).trimmed() == QLatin1String("Player.CardOwner")) {
+            spec.targetIsSourceOwner = true;
+        } else {
+            spec.unsupported.append(prefix + QStringLiteral("TargetRelativeToSource"));
+        }
+    }
     const QString source = trigger.param(QStringLiteral("ValidSource")).trimmed();
     for (const QString &term : parseParty(source, spec.source, false)) {
         spec.unsupported.append(QStringLiteral("trigger-valid:ValidSource.") + term);
@@ -237,6 +255,22 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
     const QString target = trigger.param(QStringLiteral("ValidTarget")).trimmed();
     for (const QString &term : parseParty(target, spec.target, true, true)) {
         spec.unsupported.append(QStringLiteral("trigger-valid:ValidTarget.") + term);
+    }
+    // CR 120.3c: a planeswalker (or battle) loses loyalty (defense) rather than marking damage, and the excess is
+    // only modelled against a creature's marked damage. Any target that is not written as a creature stays manual
+    // rather than silently never firing. A DamagedBy term needs damaged-by facts the offer never fills in, so it
+    // could never match either.
+    if (spec.excess) {
+        for (const QString &raw : target.split(QLatin1Char(','))) {
+            const QString term = raw.trimmed();
+            if (!term.isEmpty() &&
+                (!term.startsWith(QLatin1String("Creature")) || term.contains(QLatin1String("DamagedBy")))) {
+                spec.unsupported.append(QStringLiteral("trigger-valid:ValidTarget.") + term);
+            }
+        }
+        if (target.isEmpty()) {
+            spec.unsupported.append(QStringLiteral("trigger-valid:ValidTarget.") + QStringLiteral("(any)"));
+        }
     }
     // TriggerController$ TriggeredSourceController: the trigger belongs to the damage source's controller. When the
     // source is the watcher itself that is the watcher's controller, so the ordinary offer already is that one; any
@@ -330,12 +364,19 @@ bool damageMatches(const TriggerSpec &spec, const TriggerContext &context)
         (d.combat == DamageDoneSpec::Combat::NonCombat && context.damageCombat)) {
         return false;
     }
+    // The excess events and the hit events are separate: each watcher sees only its own kind.
+    if (d.excess != context.damageExcess) {
+        return false;
+    }
     // DamageDoneOnce's DamageAmount is the batch's total: the server checks it when the offer is complete.
     if (!d.amountJudgedOnTotal() && !d.amountMatches(context.damageAmount, &context.damageTarget)) {
         return false;
     }
     if (!d.source.any && (!d.source.cards || d.source.card.matches(context.facts) != Match::Yes)) {
         return false; // a player is not a source of damage; only cards are judged
+    }
+    if (d.targetIsSourceOwner && (!context.damageToPlayer || !context.damageTargetIsSourceOwner)) {
+        return false;
     }
     if (d.target.any) {
         return true;
@@ -348,6 +389,7 @@ bool damageMatches(const TriggerSpec &spec, const TriggerContext &context)
         facts.attackedYouLastTurn = context.damageTargetAttackedYouLastTurn;
         facts.enchantedByWatcher = context.damageTargetEnchantedBy;
         facts.isRemembered = context.damageTargetIsRemembered;
+        facts.originalHostRemembered = context.damageTargetIsOriginalHostRemembered;
         facts.moreLandsThanYou = context.damageTargetMoreLandsThanYou;
         if (context.damageTargetCountersKnown && d.target.hasCounterCompare) {
             facts.counterCountKnown = true;
@@ -365,7 +407,7 @@ void registerDamageDoneTrigger(TriggerModeRegistry &registry)
     TriggerMode mode;
     mode.name = QStringLiteral("DamageDone");
     mode.apis = {QStringLiteral("DamageDone"), QStringLiteral("DamageDoneOnce"), QStringLiteral("DamageDealtOnce"),
-                 QStringLiteral("DamageAll")};
+                 QStringLiteral("DamageAll"), QStringLiteral("ExcessDamage")};
     mode.parse = parseDamageDone;
     mode.checksChain = true;
 

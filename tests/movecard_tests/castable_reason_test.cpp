@@ -91,14 +91,21 @@ const char *kScripts[][2] = {
     {"flasher", "Name:Flash Bear\nManaCost:3\nTypes:Creature Bear\nPT:2/2\nK:Flashback:1 R\n"},
     {"escaper", "Name:Escape Bear\nManaCost:3\nTypes:Creature Bear\nPT:2/2\n"
                 "K:Escape:R ExileFromGrave<2/Card.Other>\n"},
+    {"retracer", "Name:Retrace Bear\nManaCost:R\nTypes:Instant\nK:Retrace\n"},
+    {"jumper", "Name:Jump Bear\nManaCost:R\nTypes:Sorcery\nK:Jump-start\n"},
+    {"harmonizer", "Name:Harmonize Bear\nManaCost:3 G\nTypes:Sorcery\nK:Harmonize:3 G\n"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Plain Bear", "Plain Bear", "Plain Bear", "Fore Bear", "Plot Bear", "Flash Bear", "Escape Bear"}) {
+    for (const char *name : {"Plain Bear", "Plain Bear", "Plain Bear", "Fore Bear", "Plot Bear", "Flash Bear",
+                             "Escape Bear", "Retrace Bear", "Jump Bear", "Harmonize Bear"}) {
         deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 4; ++i) {
+        deck.addCard("Forest", "main");
     }
     for (int i = 0; i < 12; ++i) {
         deck.addCard("Plain Bear", "main");
@@ -335,6 +342,30 @@ TEST_F(CastableReasonTest, EscapeNeedsEnoughOtherCardsInTheGraveyard)
     EXPECT_EQ(reasonOf(p, escape, ZoneNames::GRAVE), 0); // one other card, two to exile
     place(p, "Plain Bear", ZoneNames::DECK, ZoneNames::GRAVE);
     EXPECT_EQ(reasonOf(p, escape, ZoneNames::GRAVE), ServerInfo_PlayPermission::ESCAPE);
+}
+
+TEST_F(CastableReasonTest, RetraceIsListedWhetherOrNotALandIsInHandForEveryPlayer)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Player *other = players[1 - p->getPlayerId()];
+    Server_Card *retrace = place(p, "Retrace Bear", ZoneNames::DECK, ZoneNames::GRAVE);
+    // The opponent's copy must not reveal whether the owner holds a land.
+    EXPECT_EQ(reasonOf(p, retrace, ZoneNames::GRAVE), ServerInfo_PlayPermission::RETRACE);
+    EXPECT_EQ(reasonOf(other, retrace, ZoneNames::GRAVE), ServerInfo_PlayPermission::RETRACE);
+    place(p, "Forest", ZoneNames::DECK, ZoneNames::HAND);
+    EXPECT_EQ(reasonOf(p, retrace, ZoneNames::GRAVE), ServerInfo_PlayPermission::RETRACE);
+    EXPECT_EQ(reasonOf(other, retrace, ZoneNames::GRAVE), ServerInfo_PlayPermission::RETRACE);
+}
+
+TEST_F(CastableReasonTest, JumpStartAndHarmonizeAreListedInTheGraveyard)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *jump = place(p, "Jump Bear", ZoneNames::DECK, ZoneNames::GRAVE);
+    Server_Card *harmonize = place(p, "Harmonize Bear", ZoneNames::DECK, ZoneNames::GRAVE);
+    EXPECT_EQ(reasonOf(p, jump, ZoneNames::GRAVE), ServerInfo_PlayPermission::JUMP_START);
+    EXPECT_EQ(reasonOf(p, harmonize, ZoneNames::GRAVE), ServerInfo_PlayPermission::HARMONIZE);
 }
 
 } // namespace

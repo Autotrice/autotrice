@@ -67,27 +67,25 @@ TEST(T5EffectStaticContinuous, PlayerKeywordStaticsAreSupported)
 {
     // server_cant_target.cpp playerKeywordRefusal reads these from an Effect's statics.
     for (const char *keyword : {"Hexproof", "Shroud", "Protection:Card.Black:black", "Protection:Creature:creatures",
-                                "Protection:Player.Opponent:opponents"}) {
+                                "Protection:Player.Opponent:opponents", "Protection from everything"}) {
         const EffectStaticSpec spec =
             parseOne(QStringLiteral("Mode$ Continuous | Affected$ You | AddKeyword$ ") + QString::fromLatin1(keyword));
         EXPECT_TRUE(spec.supported()) << keyword << ' ' << joined(spec).toStdString();
     }
 }
 
-TEST(T5EffectStaticContinuous, ProtectionFormsThePlayerReaderCannotTakeStayManual)
+TEST(T5EffectStaticContinuous, AProtectionThePlayerReaderCannotTakeStaysManual)
 {
-    for (const char *keyword : {"Protection from everything", "Protection:Card.ChosenColor:chosen color"}) {
-        const EffectStaticSpec spec =
-            parseOne(QStringLiteral("Mode$ Continuous | Affected$ You | AddKeyword$ ") + QString::fromLatin1(keyword));
-        EXPECT_FALSE(spec.supported()) << keyword;
-        EXPECT_TRUE(hasPrefix(spec.reasons, QStringLiteral("static:keyword"))) << joined(spec).toStdString();
-    }
+    const EffectStaticSpec spec = parseOne(
+        QStringLiteral("Mode$ Continuous | Affected$ You | AddKeyword$ Protection:Card.ChosenColor:chosen color"));
+    EXPECT_FALSE(spec.supported());
+    EXPECT_TRUE(hasPrefix(spec.reasons, QStringLiteral("static:keyword"))) << joined(spec).toStdString();
 }
 
 TEST(T5EffectStaticContinuous, KeywordsWithNoEffectReaderStayManual)
 {
-    // UntapAdjust is read from a permanent's static, not from an Effect's; Piracy and CantSearchLibrary have no
-    // server reader at all.
+    // EffectStaticSpec refuses UntapAdjust and CantSearchLibrary on an Effect's line (the search restriction is read
+    // elsewhere); Piracy has no server reader at all.
     for (const char *keyword : {"UntapAdjust:Permanent:2", "Piracy", "CantSearchLibrary"}) {
         const EffectStaticSpec spec =
             parseOne(QStringLiteral("Mode$ Continuous | Affected$ You | AddKeyword$ ") + QString::fromLatin1(keyword));
@@ -234,7 +232,7 @@ TEST(T5EffectStaticContinuous, AContinuousLineWithNothingToRunIsANoOp)
         parseOne(QStringLiteral("Mode$ Continuous | Affected$ You | Description$ You get 20% cooler."));
     EXPECT_TRUE(spec.supported()) << joined(spec).toStdString();
     // An unknown key is never a no-op.
-    const EffectStaticSpec unknown = parseOne(QStringLiteral("Mode$ Continuous | Affected$ You | ControlVote$ True"));
+    const EffectStaticSpec unknown = parseOne(QStringLiteral("Mode$ Continuous | Affected$ You | NoSuchKey$ True"));
     EXPECT_FALSE(unknown.supported());
     EXPECT_TRUE(unknown.reasons.contains(QStringLiteral("static:mode.Continuous"))) << joined(unknown).toStdString();
 }
@@ -245,5 +243,6 @@ TEST(T5EffectStaticContinuous, ContinuousWithNoServerConsumerStaysManual)
     const EffectStaticSpec spec =
         parseOne(QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | GainControl$ You"));
     EXPECT_FALSE(spec.supported());
-    EXPECT_TRUE(spec.reasons.contains(QStringLiteral("static:mode.Continuous"))) << joined(spec).toStdString();
+    // Only the monarch-gated Effect form is run (#3763); every other GainControl line names itself.
+    EXPECT_TRUE(spec.reasons.contains(QStringLiteral("static:gain-control"))) << joined(spec).toStdString();
 }

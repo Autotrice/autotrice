@@ -1,7 +1,7 @@
 /** @file t8_523_cast_and_damage_triggers_ingest_extort_increme_test.cpp
  *  @brief t8-523 Ingest / Extort / Increment: `K:Ingest` exiles the damaged player's top card after combat damage,
- *         `K:Increment` counters the source when a spell cost more than its power, and `K:Extort` stays manual
- *         because the gain-life amount Forge writes has no server reader. Uses made-up scripts only.
+ *         `K:Increment` counters the source when a spell cost more than its power, and `K:Extort` is
+ *         covered in t8_carry_extort_lifelost_test. Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -427,17 +427,4 @@ TEST_F(CastAndDamageKeywordsTest, IncrementPutsNoCounterWhenTheSpellCostNoMore)
         ASSERT_EQ(resolve(offer, asked), Response::RespOk);
     }
     EXPECT_EQ(countOf(incrementer, "+1/+1"), 0) << "1 mana is not greater than the 1/1's power";
-}
-
-// Extort is recognised but not expanded: the drain's matching gain reads the life the drain took (AFLifeLost),
-// which no server reader fills, so the keyword stays manual rather than draining without the gain.
-TEST_F(CastAndDamageKeywordsTest, ExtortIsRecognisedButStaysManual)
-{
-    const auto lookup = server.library.find("Test Extorter");
-    ASSERT_TRUE(lookup);
-    const QList<rules::KeywordSupport> lines = rules::checkSupport(lookup.script->faces[lookup.face]).keywordLines;
-    ASSERT_EQ(lines.size(), 1);
-    EXPECT_TRUE(lines[0].recognised);
-    EXPECT_FALSE(lines[0].parsed);
-    EXPECT_TRUE(lines[0].reasons.contains("keyword:Extort.aflifelost")) << lines[0].reasons.join(",").toStdString();
 }

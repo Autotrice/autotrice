@@ -36,7 +36,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// Standalone test (test-list.cmake only): it defines the `rng` the server library references.
+// Standalone test (not in grouped-tests.cmake): it defines the `rng` the server library references.
 RNG_Abstract *rng = nullptr;
 
 namespace

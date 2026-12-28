@@ -7,6 +7,7 @@
 
 #include <QList>
 #include <QMap>
+#include <memory>
 #include <qtmetamacros.h>
 
 struct PendingResolve;
@@ -29,20 +30,26 @@ class Server_Game;
 namespace gamestate
 {
 struct Access;
-}
+struct GameStateSnapshot;
+} // namespace gamestate
 
 class Server_Player : public Server_AbstractPlayer
 {
     Q_OBJECT
     friend struct gamestate::Access; // game_state_snapshot.cpp: whole-state capture and restore
 private:
+    int resolvePressedBy = -1; ///< see setResolvePressedBy
     QMap<int, Server_Counter *> counters;
     QList<int> lastDrawList;
     /// Offers the draw of each card in lastDrawList made, by card id: an undo draw withdraws exactly its card's.
     QMap<int, QList<QPair<int, int>>> drawOffers;
     /// Mana actions this player can undo, oldest first. Per player, not per game (plan-mana-costs.md decision 10).
     QList<ManaRecord> manaHistory;
+    /// The game when Undo mana was last refused. Only compared, so whatever changes the game makes it count no more.
+    std::shared_ptr<const gamestate::GameStateSnapshot> refusedManaUndo;
     int manaActionsRecorded = 0;
+    /// COMPANION (CR 702.139): the once-per-game special action has been taken; Undo mana gives it back.
+    bool companionActionUsed = false;
     /// F4-S3: the floating mana that may be spent only as a restriction allows (a subset of the pool counters).
     rules::RestrictedMana restrictedLots;
     /// PersistentMana$ True: floating mana that stays across step/phase transitions until end of turn.
@@ -64,17 +71,18 @@ private:
         const Server_Card *spell = nullptr;
         int zoneChanges = -1;
         QString keyword;
+        bool operator==(const MiracleCast &) const = default;
     };
     QList<MiracleCast> miracleCasts;
     /// KW-MIRACLE: offers waiting for the current resolve or question to finish (a draw during a resolve).
     struct DeferredMiracle
     {
         int cardId;
-        QString keyword;
+        QString keyword; ///< empty: only the notice that the server can't tell (tellUnsureMiracle)
     };
     QList<DeferredMiracle> deferredMiracles;
     /// KW-MIRACLE: the `Miracle:<cost>` keyword @p card has in hand (printed first, then granted), or empty; @p unsure
-    /// is set when a grant the server can't decide might give it one.
+    /// is set when it has one whose cost the server can't read, or a grant it can't decide might give it one.
     QString miracleKeywordInHand(const Server_Card *card, bool &unsure) const;
 
     // Commander rules bookkeeping. Server_Card objects persist across zone changes, so card pointers
@@ -104,6 +112,8 @@ private:
     void onCounterChanged(int counterId, int oldValue, int newValue, GameEventStorage &ges, bool mirrorLife = true);
     void checkLossThresholds(int counterId, int oldValue, int newValue, GameEventStorage &ges);
     void notifyCommanderZoneChange(const Server_Card *card, Server_CardZone *targetzone, GameEventStorage &ges) const;
+    /// Hidden agenda / Double agenda: moves such conspiracies from the deck to the command zone with a secret name.
+    void seedHiddenAgendas(Server_CardZone *deckZone, Server_CardZone *sbZone, Server_CardZone *commandZone);
     void seedCommanderFromDeck(Server_CardZone *deckZone,
                                Server_CardZone *sbZone,
                                Server_CardZone *commandZone,
@@ -115,6 +125,14 @@ protected:
     void getPlayerProperties(ServerInfo_PlayerProperties &result) override;
 
 public:
+    bool isCompanionActionUsed() const
+    {
+        return companionActionUsed;
+    }
+    void setCompanionActionUsed(bool used)
+    {
+        companionActionUsed = used;
+    }
     static constexpr int LIFE_COUNTER_ID = 0;
     static constexpr int COMMANDER_TAX_PER_CAST = 2;
     /// Set while an ability (commander ninjutsu) moves this player's commander out of the command zone: the move is
@@ -188,6 +206,11 @@ public:
      * Passing a null ges creates counters silently (only valid before the game state is sent).
      */
     void registerCommander(Server_Card *card, GameEventStorage *ges, bool linkOpponents);
+    /// Takes back registerCommander (the undo of an AlterAttribute that made @p card a commander): clears the
+    /// designation, deletes its tax counter and every opponent's damage counter for it.
+    void unregisterCommander(Server_Card *card, GameEventStorage *ges);
+    /// Deletes the counter @p counterId and forgets every commander link to it (what cmdDelCounter does).
+    void removeCounterById(int counterId, GameEventStorage *ges);
     void noticeCommanderPairing(const Server_Card *first, const Server_Card *second, GameEventStorage &ges);
     void addCommanderDamageCounter(const Server_Card *commander, const Server_Player *owner, GameEventStorage *ges);
     const QList<const Server_Card *> &getCommanders() const
@@ -240,6 +263,10 @@ public:
     void noteDrawEvents(int drawn, GameEventStorage *miracleGes = nullptr);
     /// Command_ActivateAbility with `cycle`: pay a plain Cycling cost, discard the card from hand, draw.
     Response::ResponseCode cycleFromHand(const Command_ActivateAbility &cmd, GameEventStorage &ges);
+    /// `Command_ActivateAbility.ignore_effect`: pays a static's `IgnoreEffectCost$` (server_ignore_effect.cpp).
+    Response::ResponseCode payToIgnoreEffect(const Command_ActivateAbility &cmd, GameEventStorage &ges);
+    /// ROOM-UNLOCK (CR 709.5, 116.2): Command_ActivateAbility.unlock_door.
+    Response::ResponseCode unlockRoomDoor(const Command_ActivateAbility &cmd, GameEventStorage &ges);
     /// Command_ActivateAbility with `unearth` (ALT-S2): pay the Unearth cost, return the card from the graveyard to the
     /// battlefield with haste; it is exiled at the end step or if it would leave (Server_Game::exileUnearthed).
     Response::ResponseCode unearthFromGrave(const Command_ActivateAbility &cmd, GameEventStorage &ges);
@@ -262,7 +289,10 @@ public:
     /// Drops every kept draw offer: another command made them stale.
     void clearDrawOffers();
     /// Adds @p delta to the life counter, with the same events and loss checks as a manual change.
-    void changeLife(int delta, GameEventStorage &ges);
+    /// `recordGainHistory` false: the caller notes the gain itself (a LifeGained event records the turn history).
+    /// `undo` true: this reverts an earlier change, so it notes no LifeLost/LifeGained event and no history (the
+    /// resolve record restores the turn history).
+    void changeLife(int delta, GameEventStorage &ges, bool recordGainHistory = true, bool undo = false);
     /// Adds @p delta to the counter with the same events and checks as a manual change (commander damage
     /// counters mirror onto life unless @p mirrorLife is false: infect damage from a commander changes the counter
     /// but not the life total). Returns false when the counter doesn't exist.
@@ -336,6 +366,25 @@ public:
     cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
     cmdUndoMana(const Command_UndoMana &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
+    /// Whether the newest mana action came after number @p serial and Undo mana would take it back now. What a mana
+    /// ability did besides the mana isn't checked, but a refusal counts while the game is as it was then (#3695).
+    [[nodiscard]] bool canUndoManaSince(int serial);
+    /// Whether a payment for the spell or ability @p spellId is in the mana history.
+    [[nodiscard]] bool hasPaymentFor(int spellId) const;
+    /// Whether a payment for @p spell itself, as it is on the stack now, is in the mana history.
+    [[nodiscard]] bool isPaidFor(const Server_Card *spell) const;
+    /// Why the payment for @p spells can't be taken back yet: another mana action is newer. Empty when none is.
+    [[nodiscard]] QString newerManaThanPaymentsFor(const QList<Server_Card *> &spells) const;
+    /// Takes back every payment for @p spells, which are on this player's stack. Only the newest mana action can be
+    /// taken back: one that is newer than such a payment goes too with @p newerToo, else it is refused. Empty on
+    /// success, else why not: some mana may be taken back already, so the caller has to restore the game then.
+    QString takeBackPaymentsFor(const QList<Server_Card *> &spells, bool newerToo, GameEventStorage &ges);
+    [[nodiscard]] bool hasManaHistory() const
+    {
+        return !manaHistory.isEmpty();
+    }
+    /// Takes the newest mana action back. Empty on success, else why not.
+    QString undoNewestMana(GameEventStorage &ges);
     int getManaActionsRecorded() const override
     {
         return manaActionsRecorded;
@@ -350,6 +399,8 @@ public:
     cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     /// Records a made payment in the mana history and logs it.
     void recordPayment(Server_Card *spell, const CostPayResult &result, GameEventStorage &ges);
+    /// Asks an optional additional cost again when the payment was refused because nothing is left to pay it with.
+    void reaskOptionalCost(Server_Card *spell, const CostPayResult &result, GameEventStorage &ges);
     /// Opens the prompt a PayCost result asks for (an alternative-cost pick, or the convoke creatures); false when another question is open.
     bool openCostPrompt(Server_Card *spell, const CostPayResult &result, CostPayRequest request, GameEventStorage &ges);
     /// ALT-COST-PICK: the answer to the pick prompt of a spell's alternative cost: pays the cost with it.
@@ -361,7 +412,10 @@ public:
     /// KW-MIRACLE (CR 702.94): the first card this player drew this turn, still in hand, asks them to reveal it and
     /// cast it for @p keyword (`Miracle:<cost>`, printed or granted in hand). False when the question can't be asked.
     bool openMiraclePrompt(Server_Card *card, const QString &keyword, GameEventStorage &ges);
-    /// KW-MIRACLE: keeps an offer for the drawn card until the current resolve or question is done.
+    /// KW-MIRACLE: tells this player, and nobody else, that the card they drew may have miracle, to cast by hand.
+    void tellUnsureMiracle(const Server_Card *card, GameEventStorage &ges) const;
+    /// KW-MIRACLE: keeps an offer (or, without a @p keyword, the notice above) for the drawn card until the current
+    /// resolve or question is done.
     void deferMiracle(Server_Card *card, const QString &keyword);
     /// KW-MIRACLE: opens the oldest deferred offer when nothing else is pending.
     void openDeferredMiraclePrompt(GameEventStorage &ges);
@@ -397,13 +451,20 @@ public:
     Response::ResponseCode
     cmdDealCombatDamage(const Command_DealCombatDamage &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
 
+    /// Records on the mana action whose waiting rider is @p tokenId whether that rider's question has been asked.
+    void markRiderAsked(int tokenId, bool asked);
+    /// No static line read the cards tapped to pay for the ability @p tokenId, so none has to be undone before that
+    /// payment, the newest one for it.
+    void clearTappedNote(int tokenId);
     /// Plans (and, once every choice is answered, executes) the resolve of @p card with the
     /// @p answers given so far. Asks the next question when one is missing. No prompt may be open.
+    /// @p resolvedById: the opponent who pressed Resolve (OPPONENT-RESOLVES), -1 when this player did.
     Response::ResponseCode advanceResolve(Server_Card *card,
                                           Server_CardZone *stack,
                                           const QList<QStringList> &answers,
                                           GameEventStorage &ges,
-                                          const QString &faceName = {});
+                                          const QString &faceName = {},
+                                          int resolvedById = -1);
     /// #1748: merges the other offers of @p card's trigger on this player's stack into its group.
     Response::ResponseCode
     mergeOfferGroup(Server_Card *card, const rules::CardScriptLibrary &library, GameEventStorage &ges);
@@ -412,10 +473,22 @@ public:
     /// MODES-AT-CAST: asks the caster of @p spell (just put on the stack) for the modes a Charm spell takes, as part of
     /// casting it (CR 601.2b). Opens nothing unless the spell is a Charm that needs the choice and no other prompt is open.
     void openCastChoice(Server_Card *spell, GameEventStorage &ges);
+    /// ANNOUNCED-NUMBER / ANNOUNCED-COST: true while @p spell still has a number its caster must announce.
+    bool castNumberUnanswered(const Server_Card *spell) const;
+    /// KW-CHORUS: @p spell is a creature spell with a Chorus permanent on the battlefield (or was already announced
+    /// that way): its caster may pay {1} any number of times, announced after the spell's own announced costs.
+    bool chorusApplies(const Server_Card *spell) const;
+    /// Asks the next of those numbers (CR 601.2b); false when there is none to ask.
+    bool openCastNumber(Server_Card *spell, GameEventStorage &ges);
     Response::ResponseCode answerCastChoice(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     /// SPLICE: records the chosen cards on the spell and reveals them, and only them, to the table.
     Response::ResponseCode answerSpliceOffer(const PendingResolve &offer, const QStringList &keys, GameEventStorage &ges);
     void drawThenManual(const PendingResolve &pending, const QString &why, GameEventStorage &ges);
+    /// OPPONENT-RESOLVES: the opponent whose click the next cmdResolveCard of this player carries out (-1: their own).
+    void setResolvePressedBy(int id)
+    {
+        resolvePressedBy = id;
+    }
     Response::ResponseCode cmdChangeZoneProperties(const Command_ChangeZoneProperties &cmd,
                                                    ResponseContainer &rc,
                                                    GameEventStorage &ges) override;

@@ -114,8 +114,8 @@ TEST(T8_129ManaActivationGates, PlayerTurnFalseStaysManual)
     EXPECT_TRUE(r.reasons.contains(QStringLiteral("param:Mana.PlayerTurn"))) << r.reasons.join(",").toStdString();
 }
 
-// The zones the Spirit Guides and Jack-o'-Lantern use stay manual: the server does not offer a mana ability
-// from a card in the hand or graveyard yet.
+// A hand or graveyard zone stays manual unless the cost exiles the card from that zone (ExileFromHand or
+// ExileFromGrave, as the Spirit Guides and Jack-o'-Lantern write it).
 TEST(T8_129ManaActivationGates, ActivationZoneStaysManual)
 {
     for (const char *zone : {"Hand", "Graveyard"}) {

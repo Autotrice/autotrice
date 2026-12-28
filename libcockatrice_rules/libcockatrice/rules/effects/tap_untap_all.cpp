@@ -27,8 +27,8 @@ QStringList
 checkTapUntapAll(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
 {
     const bool tapOrUntapAll = isTapOrUntapAll(ability.api);
-    static const QSet<QString> tapAllowed = {"ValidCards", "ValidTgts", "RememberTapped", "RememberUntapped",
-                                             "ControllerUntaps"};
+    static const QSet<QString> tapAllowed = {"ValidCards",       "ValidTgts",        "RememberTapped",
+                                             "RememberUntapped", "ControllerUntaps", "TapperController"};
     static const QSet<QString> tapOrUntapAllowed = {"ValidCards", "ValidTgts", "ValidMessage"};
     // SELX: @p svars is the face's SVar map, so a `cmcLEX` / `powerLTY` stat test in ValidCards$ is judged like the
     // built-in table's Valid group (the handler binds the variable before matching).
@@ -42,6 +42,13 @@ checkTapUntapAll(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
         if (!playerTarget || ability.param(QStringLiteral("ControllerUntaps")).trimmed() != QLatin1String("True")) {
             reasons.append(QStringLiteral("param:%1.ControllerUntaps").arg(ability.api));
         }
+    }
+    // TapperController$ True: the link's controller is the one who taps, whoever's permanents are swept (Power Sink,
+    // Sands of Time). The server's sweep taps as the controller already, so the flag changes nothing for TapAll.
+    if (ability.has(QStringLiteral("TapperController")) &&
+        (ability.api != QLatin1String("TapAll") ||
+         ability.param(QStringLiteral("TapperController")).trimmed() != QLatin1String("True"))) {
+        reasons.append(QStringLiteral("param:%1.TapperController").arg(ability.api));
     }
     for (const char *key : {"RememberTapped", "RememberUntapped"}) {
         const bool own =

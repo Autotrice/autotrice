@@ -97,6 +97,11 @@ const char *kScripts[][2] = {
     {"gift", "Name:Test Gift\nManaCost:1 U\nTypes:Sorcery\n"
              "A:SP$ GainControl | ValidTgts$ Opponent | AllValid$ Creature | NewController$ TargetedPlayer | "
              "Untap$ True | AddKWs$ Haste | LoseControl$ EOT\n"},
+    {"tyrant", "Name:Test Tyrant\nTypes:Enchantment\n"
+               "T:Mode$ DamageDone | ValidTarget$ Player | TriggerZones$ Battlefield | Execute$ TrigTake\n"
+               "SVar:TrigTake:DB$ GainControl | AllValid$ Artifact.ControlledBy TriggeredTarget | NewController$ You\n"},
+    {"ping", "Name:Test Ping\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Player | NumDmg$ 1\n"},
+    {"relic", "Name:Test Relic\nManaCost:1\nTypes:Artifact\n"},
     {"bear", "Name:Test Bear\nManaCost:1 U\nTypes:Creature Bear\nPT:2/2\n"},
     {"field", "Name:Test Field\nManaCost:1 U\nTypes:Land\n"},
 };
@@ -105,7 +110,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 8; ++i) {
-        for (const char *name : {"Test Seize", "Test Threaten All", "Test Gift", "Test Bear", "Test Field"}) {
+        for (const char *name : {"Test Seize", "Test Threaten All", "Test Gift", "Test Bear", "Test Field", "Test Tyrant",
+                                 "Test Ping", "Test Relic"}) {
             deck.addCard(name, "main");
         }
     }
@@ -449,6 +455,33 @@ TEST_F(GainControlMassTest, NewControllerTargetedPlayerUntapsAndHastesItsOwnCard
     EXPECT_TRUE(game->eotKeywordsOf(1, targets->getId()).isEmpty());
     EXPECT_TRUE(game->eotKeywordsOf(1, mine->getId()).isEmpty());
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(GainControlMassTest, ControlledByTriggeredTargetTakesOnlyTheDamagedPlayersArtifacts)
+{
+    startGame();
+    put(players[0], "Test Tyrant", ZoneNames::TABLE);
+    Server_Card *hit = put(players[1], "Test Relic", ZoneNames::TABLE);
+    Server_Card *spared = put(players[2], "Test Relic", ZoneNames::TABLE);
+    Server_Card *ping = put(players[0], "Test Ping", ZoneNames::STACK);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(ping->getId());
+    arrow.set_target_player_id(players[1]->getPlayerId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], ping, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        offer = card->isOfferedTrigger() ? card : offer;
+    }
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage taken;
+    ASSERT_EQ(resolve(players[0], offer, taken), Response::RespOk) << refusalOf(taken).toStdString();
+    EXPECT_TRUE(controls(players[0], hit));
+    EXPECT_TRUE(controls(players[2], spared));
 }
 
 } // namespace

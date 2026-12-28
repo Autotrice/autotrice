@@ -1,0 +1,210 @@
+{
+  "name": "issue-2725-doomsday-excruciator-full-libraries",
+  "origin": "#2725: Doomsday Excruciator is cast with 30 cards in each library: each player exiles all but the bottom six (24 cards each)",
+  "cards": [
+    "Doomsday Excruciator",
+    "Swamp",
+    "Forest"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Doomsday Excruciator"
+      ],
+      "battlefield": [
+        "Swamp",
+        "Swamp",
+        "Swamp",
+        "Swamp",
+        "Swamp",
+        "Swamp"
+      ],
+      "library_top": [
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest"
+      ]
+    },
+    "B": {
+      "battlefield": [],
+      "library_top": [
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest",
+        "Forest"
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Doomsday Excruciator",
+      "from": "hand",
+      "to": "stack"
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Swamp",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Swamp",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Swamp",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Swamp",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Swamp",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "tap_for_mana",
+      "card": "Swamp",
+      "choice": []
+    },
+    {
+      "by": "A",
+      "do": "pay_cost",
+      "card": "Doomsday Excruciator",
+      "from": "stack",
+      "payment": {
+        "b": 6
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve",
+      "card": "Doomsday Excruciator",
+      "expect": {
+        "accepted": true,
+        "zones": {
+          "A.exile": [
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest"
+          ],
+          "B.exile": [
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest",
+            "Forest"
+          ]
+        }
+      }
+    }
+  ],
+  "xfail": "#2725 (differs): with a correct cast (hand to stack, pay {B}x6, resolve) the 'if it was cast' ETB trigger is never offered (no offer, nothing exiled) with 30 or 10 cards in each library and also with SkipReorder$ True added, so the >20 refusal (library_look_handler kMaxLook) in the issue is not reached"
+}

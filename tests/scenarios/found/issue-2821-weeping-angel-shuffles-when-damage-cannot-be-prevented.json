@@ -1,0 +1,87 @@
+{
+  "name": "issue-2821-weeping-angel-shuffles-when-damage-cannot-be-prevented",
+  "origin": "#2821: Weeping Angel deals combat damage to a blocker while its controller has Questing Beast (damage can't be prevented, CR 615.12): the damage is dealt and the creature is still shuffled into its owner's library",
+  "cards": [
+    "Weeping Angel",
+    "Questing Beast",
+    "Air Elemental"
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "battlefield": [
+        {
+          "name": "Weeping Angel",
+          "ready": true
+        },
+        "Questing Beast"
+      ]
+    },
+    "B": {
+      "battlefield": [
+        {
+          "name": "Air Elemental",
+          "ready": true
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "declare_attackers"
+    },
+    {
+      "by": "A",
+      "do": "declare_attacker",
+      "card": "Weeping Angel",
+      "defender": {
+        "player": "B"
+      }
+    },
+    {
+      "by": "A",
+      "do": "confirm_combat"
+    },
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "declare_blockers"
+    },
+    {
+      "by": "B",
+      "do": "declare_blocker",
+      "card": "Air Elemental",
+      "attacker": "Weeping Angel",
+      "attacker_owner": "A"
+    },
+    {
+      "by": "B",
+      "do": "confirm_blockers"
+    },
+    {
+      "by": "A",
+      "do": "set_phase",
+      "phase": "combat_damage"
+    },
+    {
+      "by": "A",
+      "do": "deal_combat_damage",
+      "expect": {
+        "zones": {
+          "B.battlefield": [],
+          "B.graveyard": []
+        },
+        "cards": [
+          {
+            "name": "Air Elemental",
+            "owner": "B",
+            "zone": "library"
+          }
+        ]
+      }
+    }
+  ]
+}

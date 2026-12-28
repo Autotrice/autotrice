@@ -75,9 +75,15 @@ TEST(T6ChooserPlayerParamsB, EffectOwnerRememberedNeedsAProducer)
     EXPECT_FALSE(
         chainReasons(QString::fromLatin1(kRememberProducer)).contains(QStringLiteral("param:Effect.EffectOwner")));
     EXPECT_TRUE(chainReasons(QString::fromLatin1(kNoProducer)).contains(QStringLiteral("param:Effect.EffectOwner")));
-    // `RememberedOwner.Opponent` is not a player form PlayerSpec parses (the server cannot name it either).
-    EXPECT_TRUE(parse("DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ RememberedOwner.Opponent")
-                    .reasons.contains(QStringLiteral("param:Effect.EffectOwner")));
+    // `RememberedOwner.Opponent` is read since #4107: the opponents among the players an earlier link remembered. A
+    // chain that remembers cards, or nobody, stays manual.
+    EXPECT_FALSE(ownerRefused("DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ RememberedOwner.Opponent"));
+    for (const char *chain : {kRememberProducer, kNoProducer}) {
+        const QString opponents = QString::fromLatin1(chain).replace(
+            QStringLiteral("EffectOwner$ RememberedOwner"), QStringLiteral("EffectOwner$ RememberedOwner.Opponent"));
+        EXPECT_TRUE(chainReasons(opponents).contains(QStringLiteral("param:Effect.EffectOwner")))
+            << opponents.toStdString();
+    }
 }
 
 TEST(T6ChooserPlayerParamsB, CopyPermanentReadsTheRememberedCardsController)
@@ -115,11 +121,23 @@ TEST(T6ChooserPlayerParamsB, CopyPermanentReadsTheIterationCardsController)
 TEST(T6ChooserPlayerParamsB, EffectOwnerKeepsUnreadableFormsManual)
 {
     for (const char *link :
-         {"DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ ImprintedOwner",
-          "DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ Nonsense",
-          "DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ Player.IsRemembered",
-          "DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ TargetedPlayer",
+         {"DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ Nonsense",
           "DB$ Effect | StaticAbilities$ Cheaper | RememberObjects$ Remembered | EffectOwner$ Player.Opponent"}) {
         EXPECT_TRUE(ownerRefused(QString::fromLatin1(link))) << link;
     }
+    // The owner of the imprinted cards is read since #4107, in a chain that imprints some.
+    EXPECT_FALSE(ownerRefused(QStringLiteral("DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ ImprintedOwner")));
+    EXPECT_TRUE(chainReasons(QStringLiteral("A:SP$ Effect | StaticAbilities$ Cheaper | EffectOwner$ ImprintedOwner\n"
+                                            "SVar:Cheaper:Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | "
+                                            "Activator$ You | Amount$ 1\n"))
+                    .contains(QStringLiteral("param:Effect.EffectOwner")));
+    // The player an earlier link targeted (Moonhold) or remembered (Chandra, Roaring Flame) is read ...
+    EXPECT_FALSE(ownerRefused(QStringLiteral("DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ TargetedPlayer")));
+    EXPECT_FALSE(
+        ownerRefused(QStringLiteral("DB$ Effect | StaticAbilities$ Cheaper | EffectOwner$ Player.IsRemembered")));
+    // ... and a chain that remembers nobody stays manual.
+    EXPECT_TRUE(chainReasons(QStringLiteral("A:SP$ Effect | StaticAbilities$ Cheaper | EffectOwner$ "
+                                            "Player.IsRemembered\nSVar:Cheaper:Mode$ ReduceCost | ValidCard$ Card | "
+                                            "Type$ Spell | Activator$ You | Amount$ 1\n"))
+                    .contains(QStringLiteral("param:Effect.EffectOwner")));
 }

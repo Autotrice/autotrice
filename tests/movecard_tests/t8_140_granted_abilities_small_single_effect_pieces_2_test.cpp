@@ -76,15 +76,14 @@ TEST(T8_140GrantedAbilitiesTest, GrantedManaReflectedRestrictionIsRead)
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }
 
-// Way of the Pyromancer: a granted mana ability with a loyalty cost. The mana path reads loyalty costs from a
-// printed `A:` line only, so the granted one stays manual (a planeswalker activation limit and timing would have
-// to be paid through the granted key).
-TEST(T8_140GrantedAbilitiesTest, GrantedManaWithLoyaltyCostStaysManual)
+// Way of the Pyromancer: a granted loyalty ability that adds mana is no mana ability (CR 605.1a), so it is granted as a
+// loyalty ability, with the planeswalker's one a turn.
+TEST(T8_140GrantedAbilitiesTest, GrantedManaWithLoyaltyCostIsAGrantedLoyaltyAbility)
 {
     const QStringList reasons =
         reasonsOf("Mode$ Continuous | Affected$ Planeswalker.YouCtrl | AddAbility$ PWPyro\n"
                   "SVar:PWPyro:AB$ Mana | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | Produced$ R");
-    EXPECT_TRUE(names(reasons, "granted:grant:Mana.cost")) << reasons.join(',').toStdString();
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }
 
 // Starfleet Communicator: `AttachedByValid <selector>` is the attached-card list matched against a nested selector,

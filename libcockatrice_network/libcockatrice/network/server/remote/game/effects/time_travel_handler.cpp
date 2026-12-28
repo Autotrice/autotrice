@@ -65,7 +65,7 @@ public:
         Server_Player *holder; ///< whose zone the card is in
         QString zoneName;
         int cardId;
-        int delta; ///< +1 or -1
+        int delta; ///< -1, or how many counters land when one is added
     };
 
     TimeTravelEffect(QList<Change> _changes, Server_Player *_caster) : changes(std::move(_changes)), caster(_caster)
@@ -142,8 +142,8 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const auto refuse = [&](const QString &reason) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         };
         if (ctx.targeted) {
@@ -178,6 +178,9 @@ public:
             // Permanents the caster controls with a time counter, then suspended cards they own (face-up in exile).
             if (Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE)) {
                 for (Server_Card *card : table->getCards()) {
+                    if (!serverrules::exists(card)) {
+                        continue;
+                    }
                     if (countersNow(card) > 0) {
                         objects.append({ctx.caster, ZoneNames::TABLE, card});
                     }
@@ -226,7 +229,27 @@ public:
                 }
                 const QString key = keys.value(0);
                 if (key == kAdd || key == kRemove) {
-                    const int delta = key == kAdd ? 1 : -1;
+                    int delta = -1;
+                    if (key == kAdd) {
+                        delta = 1;
+                        if (object.zoneName == QLatin1String(ZoneNames::TABLE)) {
+                            // The board's counter lines say how many land. They are about permanents, so a suspended
+                            // card always gets one.
+                            const effectsupport::EventGateResult gate = effectsupport::counterGate(
+                                ctx.game, *ctx.library, ctx.players,
+                                effectsupport::CounterPlacement::onCard(object.card, object.holder, kTime, ctx.caster,
+                                                                        ctx.spell),
+                                nameOf(ctx.spell), link.api);
+                            if (!gate.allowed()) {
+                                return gate.reason;
+                            }
+                            delta = effectsupport::replacedCounterCount(*ctx.library, ctx.players, object.card,
+                                                                        object.holder, kTime, 1, ctx.caster);
+                        }
+                    }
+                    if (delta == 0) {
+                        continue; // no counter lands
+                    }
                     plannedDelta[object.card] += delta;
                     changes.append({object.holder, object.zoneName, object.card->getId(), delta});
                 }

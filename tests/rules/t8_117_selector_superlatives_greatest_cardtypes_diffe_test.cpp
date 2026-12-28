@@ -235,8 +235,8 @@ TEST(T8SelectorSuperlatives, UnknownZonesStayManual)
     // The command zone is carried since t8-004, so the greatest over battlefield and command zone is read.
     const CountExpr command = parse("Count$ValidBattlefield,Command Card.IsCommander+YouOwn$GreatestCardManaCost");
     EXPECT_TRUE(command.isSupported()) << command.unsupported.join(';').toStdString();
-    // The sideboard is not carried.
-    const CountExpr sideboard = parse("Count$ValidSideboard Card.YouOwn$GreatestCardManaCost");
+    // Another player's sideboard is not carried (t8-748 lists the controller's own).
+    const CountExpr sideboard = parse("Count$ValidSideboard Card.OppOwn$GreatestCardManaCost");
     EXPECT_FALSE(sideboard.isSupported());
     EXPECT_TRUE(sideboard.unsupported.contains("count:ValidSideboard"))
         << sideboard.unsupported.join(';').toStdString();

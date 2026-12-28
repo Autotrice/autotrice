@@ -97,6 +97,10 @@ const char *kScripts[][2] = {
                "AddKeyword$ Infect\n"},
     {"snake", "Name:Test Snake\nManaCost:1 B\nTypes:Creature Snake\nPT:2/2\nK:Toxic:1\n"},
     // #2992: Melira, the Living Cure's line, which the server can't apply.
+    {"oddity", "Name:Test Oddity\nManaCost:G\nTypes:Enchantment\n"
+               "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl | "
+               "ReplaceWith$ Mystery | Description$ something odd\n"
+               "SVar:Mystery:DB$ Draw | NumCards$ 1\n"},
     {"cure", "Name:Test Cure\nManaCost:G W\nTypes:Creature Human\nPT:3/3\n"
              "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ You | ValidCounterType$ POISON | "
              "ReplaceWith$ OnlyOnePoison | Description$ only one\n"
@@ -135,8 +139,8 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Plague Rat", "main");
         deck.addCard("Test Banner", "main");
-        for (const char *name :
-             {"Test Snake", "Test Cure", "Test Outcast", "Test Winder", "Test Ram", "Test Guard", "Test Backfire"}) {
+        for (const char *name : {"Test Snake", "Test Cure", "Test Oddity", "Test Outcast", "Test Winder", "Test Ram",
+                                 "Test Guard", "Test Backfire"}) {
             deck.addCard(name, "main");
         }
     }
@@ -480,12 +484,14 @@ TEST_F(InfectkwTest, RedirectedWitherCombatDamageChecksCounterLinesWhereItLands)
         Server_Card *guard = put(players[1], "Test Guard");
         guard->setPT("2/6");
         if (unread) {
-            table(players[1], "Test Cure");
+            table(players[1], "Test Oddity");
+        } else {
+            table(players[1], "Test Cure"); // about poison only
         }
         attack(table(players[0], "Test Ram"));
         GameEventStorage ges;
         EXPECT_EQ(deal(ges), unread ? Response::RespContextError : Response::RespOk);
-        EXPECT_EQ(noticeOf(ges).contains("Test Cure changes how counters are put"), unread)
+        EXPECT_EQ(noticeOf(ges).contains("Test Oddity changes how counters are put"), unread)
             << noticeOf(ges).toStdString();
         EXPECT_EQ(guard->getCounter(guard->counterIdForType("M1M1")), unread ? 0 : 2);
         EXPECT_EQ(players[1]->getLifeTotal(), 40);
@@ -516,6 +522,100 @@ TEST_F(InfectkwTest, RedirectedToxicCombatDamageChecksCounterLinesWhereItLands)
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
     EXPECT_EQ(snake->getDamage(), 0);
     EXPECT_EQ(bear->getDamage(), 0);
+}
+
+/// #3019: a blocked infect creature's damage sent to its controller poisons them instead of costing life.
+TEST_F(InfectkwTest, RedirectedInfectCombatDamagePoisonsInsteadOfCostingLife)
+{
+    for (const bool granted : {false, true}) {
+        SCOPED_TRACE(granted);
+        startGame(true);
+        if (granted) {
+            table(players[0], "Test Banner");
+        }
+        Server_Card *attacker = table(players[0], granted ? "Test Bear" : "Test Plague Rat");
+        Server_Card *bear = table(players[1], "Test Bear");
+        Server_Card *spell = put(players[0], "Test Backfire", ZoneNames::STACK);
+        GameEventStorage cast;
+        ASSERT_EQ(resolve(players[0], spell, cast), Response::RespOk);
+        attack(attacker, bear);
+        GameEventStorage ges;
+        ASSERT_EQ(deal(ges), Response::RespOk);
+        EXPECT_EQ(poisonOf(players[0]), 2);
+        EXPECT_EQ(players[0]->getLifeTotal(), 40);
+        EXPECT_EQ(players[1]->getLifeTotal(), 40);
+        EXPECT_EQ(bear->getCounter(bear->counterIdForType("M1M1")), 0);
+        EXPECT_EQ(bear->getDamage(), 0);
+        EXPECT_TRUE(noticeOf(ges).contains("gets 2 poison")) << noticeOf(ges).toStdString();
+        GameEventStorage undo;
+        ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+        EXPECT_EQ(poisonOf(players[0]), 0);
+        EXPECT_EQ(players[0]->getLifeTotal(), 40);
+        delete game;
+        game = nullptr;
+        for (int i = 0; i < 3; ++i) {
+            delete uis[i];
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+}
+
+/// #3019 / #2992: a blocked infect creature's damage redirected to its controller checks counter lines there.
+TEST_F(InfectkwTest, RedirectedInfectCombatDamageChecksCounterLinesWhereItLands)
+{
+    startGame(true);
+    table(players[0], "Test Cure");
+    Server_Card *rat = table(players[0], "Test Plague Rat");
+    Server_Card *bear = table(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Backfire", ZoneNames::STACK);
+    GameEventStorage cast;
+    ASSERT_EQ(resolve(players[0], spell, cast), Response::RespOk);
+    attack(rat, bear);
+    GameEventStorage ges;
+    EXPECT_EQ(deal(ges), Response::RespContextError);
+    EXPECT_TRUE(noticeOf(ges).contains("Test Cure changes how counters are put")) << noticeOf(ges).toStdString();
+    EXPECT_EQ(poisonOf(players[0]), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType("M1M1")), 0);
+}
+
+/// #3019: hand-sent assignments redirected to a player keep the poison flag the player chose.
+TEST_F(InfectkwTest, RedirectedHandSentInfectDamageKeepsChosenPoison)
+{
+    struct Case {
+        bool blocked;
+        bool poison;
+    };
+    for (const Case &c : {Case{false, false}, Case{false, true}, Case{true, false}}) {
+        SCOPED_TRACE(c.blocked);
+        SCOPED_TRACE(c.poison);
+        startGame(true);
+        Server_Card *rat = table(players[0], "Test Plague Rat");
+        Server_Card *bear = c.blocked ? table(players[1], "Test Bear") : nullptr;
+        Server_Card *spell = put(players[0], "Test Backfire", ZoneNames::STACK);
+        GameEventStorage cast;
+        ASSERT_EQ(resolve(players[0], spell, cast), Response::RespOk);
+        attack(rat, bear);
+        Command_DealCombatDamage cmd;
+        auto *a = cmd.add_assignments();
+        a->set_source_player_id(0);
+        a->set_source_card_id(rat->getId());
+        a->set_target_player_id(1);
+        a->set_target_card_id(bear ? bear->getId() : -1);
+        a->set_amount(2);
+        a->set_poison(c.poison);
+        GameEventStorage ges;
+        ResponseContainer rc(0);
+        ASSERT_EQ(players[0]->cmdDealCombatDamage(cmd, rc, ges), Response::RespOk);
+        EXPECT_EQ(poisonOf(players[0]), c.poison ? 2 : 0);
+        EXPECT_EQ(players[0]->getLifeTotal(), c.poison ? 40 : 38);
+        delete game;
+        game = nullptr;
+        for (int i = 0; i < 3; ++i) {
+            delete uis[i];
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
 }
 
 } // namespace

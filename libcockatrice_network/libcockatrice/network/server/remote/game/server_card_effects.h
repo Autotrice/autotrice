@@ -2,6 +2,7 @@
 #define SERVER_CARD_EFFECTS_H
 
 #include "effect_duration.h"
+#include "remembered_object.h"
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_prompt.h"
@@ -27,10 +28,12 @@ struct GameStateDelta;
 namespace rules
 {
 class CountExpr;
+struct CardFacts;
 }
 
 class CombatState;
 struct CombatAdvance;
+struct CombatPlace;
 class GameEventStorage;
 class Server_Card;
 class Server_CardZone;
@@ -43,6 +46,10 @@ namespace rules
 class CardScriptLibrary;
 }
 
+struct ControlEffect;
+struct EffectStatic;
+struct LeftEffects;
+
 /// Snapshot of a card's battlefield or stack state captured before a resolve moves/destroys it.
 struct ResolveSnapshotCard
 {
@@ -53,6 +60,8 @@ struct ResolveSnapshotCard
     QString destinationZone;
     int destinationX = 0; ///< library position (0 = top, -1 = bottom) when destinationZone is deck
     bool wasToken = false;
+    /// A token's object, gone once it left: only compared, to find what still names it when undo makes it again.
+    const Server_Card *tokenObject = nullptr;
     /// An offered trigger token (see Server_Card::isOfferedTrigger): its index in the source face's triggers, the
     /// source's id and the player whose battlefield it was on, so undo can restore the marker.
     int offeredTrigger = -1;
@@ -63,7 +72,8 @@ struct ResolveSnapshotCard
     /// undo with the rest of the offer.
     TriggerEventRecord spawnerEvent;
     bool spawnerEventSet = false;
-    int offeredAbility = -1; ///< an activated-ability token: the `A:` index on the source face (see Server_Card)
+    bool offeredCantCopy = false; ///< CR 113.7a: the token's CantCopy$ latch
+    int offeredAbility = -1;      ///< an activated-ability token: the `A:` index on the source face (see Server_Card)
     int offeredTriggerSourceId = -1;
     int offeredTriggerSourcePlayerId = -1;
     /// KW-SUSPEND: the zone the offer's source sat in (empty: the battlefield). A source outside the battlefield (a
@@ -98,6 +108,13 @@ struct ResolveSnapshotCard
     int attachPlayerId = -1;
     QString attachZone;
     int attachCardId = -1;
+    /// #3012: the control effects on the permanent when it left the battlefield, put back on the returned card.
+    std::shared_ptr<const QList<ControlEffect>> controlEffects;
+    int controlNextMoment = 0; ///< Server_Game::controlNextMoment then
+    /// #3617: the combat the permanent was in when it left the battlefield (null: none), for combat::putBack.
+    std::shared_ptr<const CombatPlace> combatPlace;
+    /// #3563: the temporary effects and duties that go with it (left_effects.h).
+    std::shared_ptr<const LeftEffects> leftEffects;
 };
 
 /// A power/toughness change and keywords that a Pump or PumpAll gave one permanent until end of turn.
@@ -112,11 +129,16 @@ struct EndOfTurnBuff
     /// battlefield the same object is on now, or ends it when the object is gone or changed zones (CR 400.7).
     QPointer<QObject> targetCard;
     int targetZoneChanges = -1;
+    /// The buff describes the face-down permanent only (`FaceDownSetType$`): it ends when it is turned face up.
+    bool whileFaceDown = false;
     /// KEPT-IN-EXILE (t8-507): a buff on a card kept outside the battlefield (exile) holds the card's zone-change
     /// count here, and @ref targetCard holds the card itself; Server_Game::recomputeStatics keeps the buff while it is
     /// the same object and ends it when it next changes zones (CR 400.7). -1: the buff is not kept that way (a
     /// battlefield or perpetual one).
     int keptOnZoneChanges = -1;
+    /// True when the buff started on a spell on the stack. It goes with the spell onto the battlefield (CR 400.7a,
+    /// keptOnZoneChanges then -1) and back if that resolve is undone; stays true there (Server_Game::holdStackBuffs).
+    bool keptFromStack = false;
     /// S5-1: where the permanent was before it first changed hands under this buff, which is how the undo step of the
     /// effect names it (-1: it never did).
     int recordedPlayerId = -1;
@@ -124,9 +146,14 @@ struct EndOfTurnBuff
     int addPower = 0;
     int addToughness = 0;
     QStringList addKeywords;
+    /// Keywords that count only on the holder's controller's turn (`Condition$ PlayerTurn`); read by eotKeywordsOf.
+    QStringList controllerTurnKeywords;
     /// API-SMALL-1: Debuff. Keywords the permanent loses (combatKeywordsOf drops them after every grant); lapses with
     /// the buff (end of turn, or the `duration`).
     QStringList removeKeywords;
+    /// `AnimateAll | CantHaveKeyword$`: keywords the permanent can't have while the buff stands; they go after every
+    /// grant whatever its timestamp (also listed in removeKeywords).
+    QStringList cantHaveKeywords;
     /// `Animate | RemoveAllAbilities$ True`: the permanent has no abilities while the buff stands (abilityLossOf reads
     /// it like a `RemoveAllAbilities$` static stamped with `timestamp`).
     bool removeAllAbilities = false;
@@ -138,6 +165,8 @@ struct EndOfTurnBuff
     QString revertCost;
     /// M5c: an Animate's `Keywords$ Enchant:<selector>`: the enchant restriction the animated Aura attaches by.
     QStringList enchantKeywords;
+    /// An Animate's `RemoveKeywords$ Enchant:<selector>`: printed enchant restrictions the animated Aura loses.
+    QStringList removeEnchantKeywords;
     /// API-SMALL-1: Goad. The player who goaded the permanent (-1: not a goad). It must attack each combat if able and
     /// attack a player other than this one if able; the buff lapses when that player's next turn begins
     /// (`duration` ends with that player's turn).
@@ -145,6 +174,9 @@ struct EndOfTurnBuff
     /// API-SMALL-4: Detain. The player who detained the permanent (-1: not a detain). It can't attack or block and its
     /// activated abilities can't be activated until that player's next turn (`duration` ends with that player's turn).
     int detainedBy = -1;
+    /// Encore: the permanent attacks this player this turn if able (-1: not a must-attack-player buff). Advisory like
+    /// goad: combatRestrictionIssues reports an attack on anyone else, or none. Lapses with the buff (end of turn).
+    int mustAttackPlayerId = -1;
     /// COMBAT-REQS: MustBlock. The permanent blocks this attacker (player id, card id) this turn if able; -1: not a
     /// must-block buff. Advisory like goad: combatRestrictionIssues reports a blocker that doesn't meet it.
     int mustBlockAttackerPlayerId = -1;
@@ -175,6 +207,8 @@ struct EndOfTurnBuff
     int preventSourceZoneChanges = -1;
     /// CHOOSESOURCE-PREVENT: the shield ends after it prevented one damage event, whatever its amount.
     bool preventOnce = false;
+    /// `CombatDamage$ True`: the shield stops combat damage only (Server_Game::combatDamageStep).
+    bool preventCombatOnly = false;
     /// CHOOSESOURCE-PREVENT: the shield stops the chosen source's damage to any victim, not only to the permanent or
     /// player it was keyed to (a line with no `ValidTarget$`). The key fields still say who made it, for undo/display.
     bool preventAnyVictim = false;
@@ -183,6 +217,8 @@ struct EndOfTurnBuff
     bool preventSpent = false;
     /// RX2: "you gain life equal to the damage prevented this way": the player who gains it (-1: nobody).
     int preventGainLifePlayerId = -1;
+    /// Deflecting Palm: the damage the shield prevents is dealt to the controller of the damage's source instead.
+    bool preventReflect = false;
     /// S5a: a `PreventionSubAbility$` the shield runs once it actually prevented damage, with `PreventedDamage` as
     /// its amount. The player the follow-up works for (life gain), or -1 for none.
     int preventFollowUpPlayerId = -1;
@@ -200,6 +236,12 @@ struct EndOfTurnBuff
     /// If the permanent would leave the battlefield by an automated move, it is exiled instead
     /// (effectsupport::exiledIfLeaves). Set by a ChangeZone StaticEffect$'s granted replacement.
     bool exileIfLeaves = false;
+    /// An Animate-granted "doesn't untap during your untap step while it has a <type> counter" line (Glyph of
+    /// Delusion): the counter type that holds the permanent through its controller's untap step. Empty: none.
+    QString untapHeldCounter;
+    /// An Animate-granted can't-lose / can't-win shield (The Book of Exalted Deeds): the permanent's controller can't
+    /// lose the game and their opponents can't win it while the buff lasts.
+    bool cantLoseShield = false;
     bool regenShield = false; ///< a regeneration shield: the next destruction this turn is replaced (MASS-S5)
     /// t8-488: a shield from `Regenerate | RegenerationAbility$ <SVar>`: the follow-up's SVar name, the face it is
     /// read from, the player it works for and the card that holds the script (the source permanent, or the spell's
@@ -268,6 +310,10 @@ struct EndOfTurnBuff
     /// `sourceName`) of the statics the permanent has until the buff ends. The combat readers take them through
     /// StaticGrants::of, so undoing the resolve (which removes the buff) removes them too.
     QStringList addStatics;
+    /// An Animate's `Replacements$` DamageDone line (Sokrates): the SVars (held by the face named `sourceName`) of the
+    /// "prevent this creature's combat damage to a player and run a body" lines the permanent has until the buff ends.
+    /// effectsupport::damageBody offers each as the permanent's own DamageBodyLine.
+    QStringList addDamageLines;
     QString grantProviderId;
     /// TIMESTAMPS (CR 613.7): game timestamp when this buff was created (excluded from operator== so undo removes
     /// buffs by value).
@@ -297,18 +343,21 @@ struct EndOfTurnBuff
     bool operator==(const EndOfTurnBuff &o) const
     {
         return sameSubjectAs(o) && addPower == o.addPower && addToughness == o.addToughness &&
-               addKeywords == o.addKeywords && removeKeywords == o.removeKeywords &&
+               addKeywords == o.addKeywords && controllerTurnKeywords == o.controllerTurnKeywords &&
+               removeKeywords == o.removeKeywords && cantHaveKeywords == o.cantHaveKeywords &&
                removeAllAbilities == o.removeAllAbilities && goadedBy == o.goadedBy && detainedBy == o.detainedBy &&
-               sameAttackerAs(o) && canBlockAny == o.canBlockAny && canBlockExtra == o.canBlockExtra &&
-               combatFog == o.combatFog && sourceName == o.sourceName && regenShield == o.regenShield &&
-               exileIfDies == o.exileIfDies && regenFollowUpSvar == o.regenFollowUpSvar &&
-               regenFollowUpFace == o.regenFollowUpFace && regenFollowUpCasterId == o.regenFollowUpCasterId &&
-               regenFollowUpSource == o.regenFollowUpSource && exileIfLeaves == o.exileIfLeaves &&
-               preventAmount == o.preventAmount && preventSourcePlayerId == o.preventSourcePlayerId &&
-               preventSourceCardId == o.preventSourceCardId && preventSourceZoneChanges == o.preventSourceZoneChanges &&
-               preventOnce == o.preventOnce && preventAnyVictim == o.preventAnyVictim &&
+               mustAttackPlayerId == o.mustAttackPlayerId && sameAttackerAs(o) && canBlockAny == o.canBlockAny &&
+               canBlockExtra == o.canBlockExtra && combatFog == o.combatFog && sourceName == o.sourceName &&
+               regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
+               regenFollowUpSvar == o.regenFollowUpSvar && regenFollowUpFace == o.regenFollowUpFace &&
+               regenFollowUpCasterId == o.regenFollowUpCasterId && regenFollowUpSource == o.regenFollowUpSource &&
+               exileIfLeaves == o.exileIfLeaves && untapHeldCounter == o.untapHeldCounter &&
+               cantLoseShield == o.cantLoseShield && preventAmount == o.preventAmount &&
+               preventSourcePlayerId == o.preventSourcePlayerId && preventSourceCardId == o.preventSourceCardId &&
+               preventSourceZoneChanges == o.preventSourceZoneChanges && preventOnce == o.preventOnce &&
+               preventCombatOnly == o.preventCombatOnly && preventAnyVictim == o.preventAnyVictim &&
                preventSpent == o.preventSpent && preventGainLifePlayerId == o.preventGainLifePlayerId &&
-               preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
+               preventReflect == o.preventReflect && preventFollowUpPlayerId == o.preventFollowUpPlayerId &&
                preventFollowUpGainLife == o.preventFollowUpGainLife &&
                preventFollowUpCounterType == o.preventFollowUpCounterType && setsPT == o.setsPT &&
                setsPower == o.setsPower && setsToughness == o.setsToughness && setPower == o.setPower &&
@@ -317,13 +366,16 @@ struct EndOfTurnBuff
                liveAddToughnessExpr == o.liveAddToughnessExpr && livePowerExpr == o.livePowerExpr &&
                liveToughnessExpr == o.liveToughnessExpr && addTypes == o.addTypes && duration == o.duration &&
                addTriggers == o.addTriggers && addAbilities == o.addAbilities && addStatics == o.addStatics &&
-               grantProviderId == o.grantProviderId && removeCardTypes == o.removeCardTypes &&
-               removeSubTypes == o.removeSubTypes && removeCreatureTypes == o.removeCreatureTypes &&
-               removeLandTypes == o.removeLandTypes && removeTypes == o.removeTypes &&
-               allCreatureTypes == o.allCreatureTypes && removedAbilityIndex == o.removedAbilityIndex &&
-               revertCost == o.revertCost && enchantKeywords == o.enchantKeywords && changesColors == o.changesColors &&
-               overwriteColors == o.overwriteColors && colors == o.colors && newName == o.newName &&
-               keptOnZoneChanges == o.keptOnZoneChanges;
+               addDamageLines == o.addDamageLines && grantProviderId == o.grantProviderId &&
+               removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
+               removeCreatureTypes == o.removeCreatureTypes && removeLandTypes == o.removeLandTypes &&
+               removeTypes == o.removeTypes && allCreatureTypes == o.allCreatureTypes &&
+               removedAbilityIndex == o.removedAbilityIndex && revertCost == o.revertCost &&
+               enchantKeywords == o.enchantKeywords && removeEnchantKeywords == o.removeEnchantKeywords &&
+               changesColors == o.changesColors && overwriteColors == o.overwriteColors && colors == o.colors &&
+               newName == o.newName && whileFaceDown == o.whileFaceDown &&
+               // A spell's buff is kept or not as the card moves: the undo step must still name it.
+               keptFromStack == o.keptFromStack && (keptFromStack || keptOnZoneChanges == o.keptOnZoneChanges);
     }
 };
 
@@ -339,6 +391,7 @@ struct ResolveDetachedAttachment
     int attachedCardId = -1;
     int parentPlayerId = -1;
     int parentCardId = -1;
+    bool bestowed = false; ///< KW-BESTOW: unattaching ends the bestow; undo marks it again
 };
 
 /// An arrow the caster drew from a spell, kept so undo can draw it again when the spell comes back to the stack.
@@ -402,6 +455,7 @@ struct ResolveUndoStep
     QList<int> createdTokenIds;      ///< CreateTokens: ids on the caster's battlefield
     QList<int> discardedCardIds;     ///< Discard: ids in the graveyard, in the order they were discarded
     QList<EndOfTurnBuff> addedBuffs; ///< EotBuff: the exact buffs this resolve added
+    QList<EndOfTurnBuff> endedBuffs; ///< Handler "SetState": the face-down types that ended as it turned face up
     /// CounterSpell: the countered card as it was on playerId's stack (destinationZone says where it went), its
     /// slot in that stack and in the game-wide stack order, so undo can put it back where it was.
     ResolveSnapshotCard countered;
@@ -416,6 +470,9 @@ struct ResolveUndoStep
     QVariantMap data;
     std::shared_ptr<CombatState>
         combatBefore; ///< Handler "Regenerate": the combat as it was before the creature left it
+    /// CreateTokens: trigger offers (player id, card id of the stack token) made by the tokens' blocks; undo
+    /// removes the ones still on a stack.
+    QList<QPair<int, int>> blockOffers;
 };
 
 /// Where a permanent sat on a battlefield. Cards that stay on the battlefield slide to fill the gap a leaving card
@@ -453,6 +510,14 @@ struct RegenFollowUp
     QString svar;       ///< the SVar holding the follow-up script
 };
 
+/// #3541: a card a running effect stopped remembering, and its place in the effect's remembered set.
+struct DroppedObject
+{
+    int effectId = -1;
+    int index = 0;
+    RememberedObject object;
+};
+
 /// Complete record of a single resolved spell so Command_UndoResolve can reverse it as a unit.
 /// A CombatDamage record is the same kind of unit for one combat damage deal: casterPlayerId is the active
 /// player (who may undo it), spellName is "Combat damage", and the steps are Life, Counter, Damage and (for the
@@ -484,12 +549,14 @@ struct ResolveRecord
     bool step = false;
     int activePlayerId = -1; ///< whose turn it was when the entry was made
     int casterPlayerId = -1;
-    int id = -1;    ///< stable id from the game's counter, set when pushed (Server_Game::pushResolveRecord)
-    int turn = 0;   ///< turn number when it resolved
-    int phase = -1; ///< phase when it resolved
+    int resolvedById = -1; ///< OPPONENT-RESOLVES: who pressed Resolve when it wasn't the caster
+    int id = -1;           ///< stable id from the game's counter, set when pushed (Server_Game::pushResolveRecord)
+    int turn = 0;          ///< turn number when it resolved
+    int phase = -1;        ///< phase when it resolved
     /// A state-based action the server did (zero toughness): there is no spell on the stack to put back, and
     /// casterPlayerId is the controller of the first creature moved.
     bool noSpell = false;
+    QString undoBlockedBy; ///< non-empty: it can't be undone exactly, so undo is refused with this reason
     int spellCardId = -1;
     QString spellName;
     /// The spell was face down when it resolved, so spellName is its real name and is shown only to its controller
@@ -520,11 +587,24 @@ struct ResolveRecord
     OfferedMember groupMember;
     QList<ResolveTableSlot> tableSlots; ///< every battlefield slot before the command, put back by undo
     int spellVanishedTargets = 0; ///< targets that left while the spell waited (FIZZLE-SINGLE-TARGET), put back by undo
-    QList<ResolveArrowSnapshot> spellArrows; ///< the targeting arrows the spell had on the stack, drawn again by undo
+    QList<VanishedTarget> spellVanishedFacts; ///< what each of them was, put back with the count
+    bool spellBestowed = false;               ///< KW-BESTOW: the spell was bestowed; undo marks it again
+    QList<ResolveArrowSnapshot> spellArrows;  ///< the targeting arrows the spell had on the stack, drawn again by undo
     QList<ResolveUndoStep> steps;
     /// t8-488: the shield follow-ups queued while the steps ran, drained once they finish (not kept for undo: their
     /// own undo steps are in `steps`).
     QList<RegenFollowUp> regenFollowUps;
+    /// #3076: effects that ended because this resolve moved a card they watch (`ExileOnMoved$`); undo puts them back on
+    /// the returned card.
+    struct EndedEffect
+    {
+        std::shared_ptr<const EffectStatic> effect;
+        int nextMoment = 0; ///< Server_Game::effectsNextMoment then
+    };
+    std::vector<EndedEffect> endedEffects;
+    /// #3541: cards that effects dropped because of this resolve while they went on without them, in the order they
+    /// were dropped; undo puts each back into its effect, if that still runs.
+    QList<DroppedObject> droppedObjects;
     QList<ResolvedLimitUse> resolvedLimitUses; ///< ResolvedLimit$ counts this resolve added, taken back by undo
     /// DamageDone trigger offers (player id, card id of the stack token) this deal or resolve made; undo removes
     /// the ones still on a stack.
@@ -550,11 +630,11 @@ struct ResolveRecord
  * the same way, from the Execute$ chain of the trigger it stands for.
  *
  * Supported today: spells with exactly one spell ability whose chain uses only Draw, GainLife,
- * LoseLife, Mill (fixed count), BecomeMonarch and TakeInitiative (Commander games), Tap and Untap
- * of the one targeted permanent, DestroyAll, Destroy, ChangeZone (battlefield to graveyard, exile,
- * hand or library), Counter (a spell on any stack), DealDamage to a player and Cleanup, with no choices. At most one
- * link may have a target, which comes from the one arrow the caster drew from the spell. Everything is checked before
- * anything changes, so a refused resolve (or refused undo) leaves the game as it was. Effects run through the ordinary
+ * LoseLife, Mill (fixed count), (BecomeMonarch and TakeInitiative run through the Venture handler family), Tap and
+ * Untap of the one targeted permanent, DestroyAll, Destroy, ChangeZone (battlefield to graveyard, exile, hand or
+ * library), Counter (a spell on any stack), DealDamage to a player and Cleanup, with no choices. At most one link may
+ * have a target, which comes from the one arrow the caster drew from the spell. Everything is checked before anything
+ * changes, so a refused resolve (or refused undo) leaves the game as it was. Effects run through the ordinary
  * primitives (draw, set counter, move card), so clients see normal events.
  */
 class CardEffectResolver
@@ -622,6 +702,9 @@ class Server_AbstractPlayer;
 /// FIZZLE-SINGLE-TARGET: whether pointing the arrow @p startCard -> @p target would be a legal target for the spell or
 /// ability on the stack, read from its script, as of now (the arrow is being drawn). Unknown for anything the server
 /// can't read here (triggers, modal spells, split cards, unsupported links).
+/// KW-BESTOW: paying the bestow cost (or undoing it) changes what the spell is: judge its arrows again.
+void rejudgeArrows(Server_Game *game, Server_Player *caster, Server_Card *spell);
+
 Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
                                                 Server_AbstractPlayer *startPlayer,
                                                 Server_Card *startCard,
@@ -641,6 +724,36 @@ void restore(Server_Game *game, const QList<ResolveTableSlot> &tableSlots, GameE
 
 /// Damage marked on creatures, shared by spells (CardEffectResolver) and combat damage (CombatResolver):
 /// the lethal-damage pass and the undo of what it records (docs/forge-rules.md, "Damage").
+namespace serverrules
+{
+/// The permanents whose memory is unknown once a player does the offered trigger or ability @p card by hand: the
+/// source of the offer first, then those of the members merged into it. Empty when the offer's chain remembers nothing
+/// that another ability reads; an entry is null when that permanent left the battlefield. With @p takenOff the offer
+/// was moved off the stack without a refused resolve: for an optional trigger that is how its player says no (the
+/// Decline button does it), so nothing was remembered and the answer is empty.
+QList<QPointer<Server_Card>> memoryKeepersOf(Server_Game *game,
+                                             const rules::CardScriptLibrary &library,
+                                             const Server_Card *card,
+                                             const QString &faceName = {},
+                                             bool takenOff = false);
+
+/// OPPONENT-RESOLVES: the one opponent of @p controller that the trigger offer @p offer on their stack is about, who
+/// may resolve it as well as they can; -1 when there is none or the server can't tell. This is the only place that
+/// decides it, for the resolve command and for what clients are told (StackEntry.resolver_player_id).
+///
+/// Only the top object of the whole stack has one: nobody but the controller resolves a trigger from under a response.
+///
+/// The player is read from the trigger's event (a `Triggered*` player word), never from the board or the card's name:
+/// whoever decides something first (`OptionalDecider$`, or the first link's `UnlessPayer$` or `Chooser$`), else the
+/// player the first link acts on (`DefinedPlayer$` / `Defined$`). Every one of those words must name that same player.
+/// A chain that takes a target stays the controller's, because they have to choose it. So does a trigger the server
+/// builds from something other than a printed or granted trigger line (Ward, Sagas, reflexive and delayed ones).
+int opponentWhoMayResolve(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const Server_Player *controller,
+                          Server_Card *offer);
+} // namespace serverrules
+
 namespace creaturedamage
 {
 /// A creature an automated action has just marked damage on (the damage is already on the card).
@@ -654,6 +767,56 @@ struct Damaged
 
 /// The creature's toughness from its displayed P/T, else its script; false when unknown.
 bool toughnessOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &toughness);
+
+/// What lethalLeft() could read about a permanent.
+enum class LethalLeftStatus
+{
+    Known,     ///< left is the damage still needed to be lethal (0 when it already has lethal damage)
+    Unknown,   ///< its type or toughness could not be read; reason says why
+    NotTracked ///< not a creature, planeswalker or battle (no lethal threshold this helper tracks)
+};
+
+/// The result of lethalLeft(): how much more damage is needed for lethal (CR 120.4a, 702.2c, 704.5g, 704.5i, 704.5v).
+struct LethalLeft
+{
+    LethalLeftStatus status = LethalLeftStatus::NotTracked;
+    int left = 0;      ///< damage still needed to be lethal (0 when lethal already)
+    QString reason;    ///< when Unknown: the refusal to show ("...; resolve it by hand")
+};
+
+/// The damage still needed to be lethal to @p card after @p damageAlready (default: the damage marked on it), with
+/// @p toughnessDelta the toughness change planned earlier in this resolve. A creature needs its toughness left, or
+/// one point from a source with @p deathtouchSource while it has taken no lethal damage yet; a planeswalker or
+/// battle needs its loyalty or defense counters left. @p alreadyLethal is for a damage batch whose earlier hits
+/// already dealt lethal damage (a deathtouch hit, say): every further point is excess. When @p facts are given and
+/// know its P/T, their toughness is used instead of reading the live card (damage offers run after the victim may
+/// have died and lost its counters).
+LethalLeft lethalLeft(const rules::CardScriptLibrary &library,
+                      const Server_Card *card,
+                      bool deathtouchSource,
+                      int damageAlready = -1,
+                      int toughnessDelta = 0,
+                      bool alreadyLethal = false,
+                      const rules::CardFacts *facts = nullptr);
+
+/// What the lethal-damage decision says about one creature.
+enum class LethalVerdict
+{
+    Survives,         ///< the damage is not lethal
+    Lethal,           ///< the creature is destroyed by it
+    SingleSourceShort ///< lethal in total, but a creature that needs one source's lethal damage got less from any one
+};
+
+/// The one lethal-damage decision of the resolver ladder and applyLethal: lethal when @p deathtouch damage was dealt
+/// (CR 702.2b, even as -1/-1 counters), else when @p damage reaches @p toughness. A creature that can't be destroyed
+/// by lethal damage unless a single source marked it is SingleSourceShort when @p largestSingle (the most one source
+/// marked) is below @p toughness; what to do about damage of unknown source is left to the caller.
+LethalVerdict lethalVerdict(const rules::CardScriptLibrary &library,
+                            const Server_Card *creature,
+                            int damage,
+                            int toughness,
+                            int largestSingle,
+                            bool deathtouch);
 
 /// The lethal-damage pass. Creatures whose marked damage reaches their toughness, or that took deathtouch
 /// damage, go to their owners' graveyards as one LeaveBattlefield step appended to @p record; the others get a
@@ -692,6 +855,11 @@ QList<ZeroToughnessMove> moveZeroToughness(Server_Game *game,
 /// Undo halves for a LeaveBattlefield step: the check (empty when fine) and the move back. The latter
 /// returns the new id of every restored card, keyed by (controller id, card id before it left).
 QString checkLeaveStep(Server_Game *game, const ResolveUndoStep &step);
+
+/// The LeaveBattlefield step @p at of @p steps without the cards a later shuffle step of the same record mixed into
+/// their library: undoing that shuffle first puts them back where the move left them, so checkLeaveStep must not look
+/// for them there yet.
+ResolveUndoStep withoutShuffledAway(const QList<ResolveUndoStep> &steps, int at);
 QMap<QPair<int, int>, int> undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
 /// Takes a Damage step's damage back off the card; damage that is gone already is skipped.
 void undoDamageStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
@@ -704,6 +872,21 @@ enum class DutyMoment
     TurnEnded,   ///< the turn ended without its end step (it was skipped): what the end step would have done
     EndOfCombat, ///< the beginning of the end of combat step (or the combat phase left without reaching it)
     Upkeep,      ///< the beginning of an upkeep step
+};
+
+/// A moment the game has come to at which duties are done or durations end (RulesState::passedMoments). What is kept to
+/// be given back by an undo is checked against those that came since, by the rule for what stayed on the battlefield.
+struct PassedMoment
+{
+    int id = 0;          ///< goes up by one each time and never comes again, not even after a rewind
+    bool isDuty = false; ///< @ref kind is a DutyMoment, otherwise a serverrules::DurationMoment::Kind
+    int kind = 0;
+    int playerId = -1;      ///< whose turn or step it was
+    int turn = -1;          ///< for a duration
+    bool again = false;     ///< an end step right after another: what was made in that one is due now
+    bool takenBack = false; ///< an undo took the game back to before it
+
+    bool operator==(const PassedMoment &) const = default;
 };
 
 /// TOKEN-ATEOT: what is due at @p moment. Exiles, sacrifices or destroys the permanents the effects with `AtEOT$` made

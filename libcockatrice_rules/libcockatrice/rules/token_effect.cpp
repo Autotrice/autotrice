@@ -2,15 +2,18 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "token_effect.h"
 
+#include "cost.h"
 #include "count_expr.h"
 #include "defined_spec.h"
 #include "repeat_each.h"
 #include "script_support.h"
 #include "static_condition.h"
+#include "target_spec.h"
 
 #include <QHash>
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 
 namespace rules
 {
@@ -130,6 +133,23 @@ bool readsTokensAfterPause(const ScriptAbility &link)
 
 } // namespace
 
+TokenEffect::EndStepCondition TokenEffect::endStepConditionFromSVar(const QString &name,
+                                                                    const QMap<QString, QString> *svars)
+{
+    if (!svars || !svars->contains(name)) {
+        return EndStepCondition::Unsupported;
+    }
+    const QString text = svars->value(name).trimmed();
+    if (text == QLatin1String("Count$Blessing.0.1")) {
+        return EndStepCondition::NoCitysBlessing;
+    }
+    if (text == QLatin1String("Count$Compare X EQ0.1.0") &&
+        svars->value(QStringLiteral("X")).trimmed() == QLatin1String("Count$Valid Card.Self+IsRingbearer")) {
+        return EndStepCondition::SourceNotRingBearer;
+    }
+    return EndStepCondition::Unsupported;
+}
+
 TokenEffect::EndStep TokenEffect::endStepFromName(const QString &name)
 {
     const QString v = name.trimmed();
@@ -201,6 +221,25 @@ bool tokenSharesParam(const QString &key)
            key == QLatin1String("TargetMax") || key == QLatin1String("XMin") || key == QLatin1String("XMax");
 }
 
+bool readCostExilePart(const CostPart &part, AltCostPick &pick)
+{
+    if (part.kind != QLatin1String("Exile") || part.amountText.trimmed() != QLatin1String("1")) {
+        return false;
+    }
+    if (part.targetsSelf()) {
+        pick = AltCostPick();
+        pick.kind = AltCostPick::ReturnToHand;
+        pick.self = true;
+        pick.raw = part.raw;
+        return true;
+    }
+    CostPart battlefield = part;
+    battlefield.kind = QStringLiteral("Return");
+    pick = AltCostPick();
+    QStringList reasons;
+    return AltCostPick::fromAbilityCostPart(battlefield, pick, reasons);
+}
+
 TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
     static const QRegularExpression nameRegex{QStringLiteral("^[A-Za-z0-9_]+$")};
@@ -230,6 +269,17 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             // server applies no token-substitution replacement (the amount replacements change the count, never
             // the script), so there is nothing to skip: accepted as a no-op. Revisit if a substitution is added.
             if (value != QLatin1String("True") && value != QLatin1String("False")) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
+        } else if (key == QLatin1String("AddTriggersFrom")) {
+            const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")));
+            effect.addTriggersFromExiled = ability.kind == QLatin1String("AB") &&
+                                           value == QLatin1String("ExiledCards") && !cost.parts.isEmpty() &&
+                                           std::all_of(cost.parts.begin(), cost.parts.end(), [](const CostPart &part) {
+                                               AltCostPick pick;
+                                               return readCostExilePart(part, pick);
+                                           });
+            if (!effect.addTriggersFromExiled) {
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("TokenScript")) {
@@ -325,6 +375,12 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             if (effect.atEot == TokenEffect::EndStep::None) {
                 refuse(QStringLiteral("token-param:") + key);
             }
+        } else if (key == QLatin1String("AtEOTCondition")) {
+            // A Token link has no source permanent the duty could read, so the Ring-bearer shape stays manual here.
+            effect.endStepCondition = TokenEffect::endStepConditionFromSVar(value, svars);
+            if (effect.endStepCondition != TokenEffect::EndStepCondition::NoCitysBlessing) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
         } else if (key == QLatin1String("RememberTokens") || key == QLatin1String("RememberOriginalTokens")) {
             if (value == QLatin1String("True")) {
                 // RememberOriginalTokens$ remembers the tokens before a replacement swaps them. This server applies
@@ -379,6 +435,14 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             } else if (value != QLatin1String("False")) {
                 refuse(QStringLiteral("token-param:") + key);
             }
+        } else if (key == QLatin1String("TokenTypes") || key == QLatin1String("TokenColors")) {
+            // Only the host's own choice: a named type or colour list stays manual.
+            const bool types = key == QLatin1String("TokenTypes");
+            if (value == (types ? QLatin1String("ChosenType") : QLatin1String("ChosenColor"))) {
+                (types ? effect.chosenType : effect.chosenColor) = true;
+            } else {
+                refuse(QStringLiteral("token-param:") + key);
+            }
         } else if (key == QLatin1String("RememberSource")) {
             // TOKEN-REMEMBER-SOURCE: the token remembers the permanent that made it, so its own static
             // (`Remembered$CardCounters.<KIND>`) reads that card's counters. The memory is written on the
@@ -386,6 +450,49 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             if (value == QLatin1String("True")) {
                 effect.rememberSource = true;
             } else if (value != QLatin1String("False")) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
+        } else if (key == QLatin1String("TokenRemembered")) {
+            // The server reads the exiled cards from the cost's ExileAnyGrave payment, which runs before this link
+            // when the ability is a trigger's root `AB$` (the trigger checker hands this reader that link without its
+            // Cost$; a plain activated ability still shows its own Cost$). With no payment the server refuses at
+            // resolve (nothing was exiled to remember). Accepted only when no later link reads `Remembered`: the
+            // resolve's own memory is not the token's.
+            const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")));
+            const bool exilesFromGrave = !ability.has(QStringLiteral("Cost")) ||
+                                         std::any_of(cost.parts.begin(), cost.parts.end(), [](const CostPart &part) {
+                                             return part.kind == QLatin1String("ExileAnyGrave");
+                                         });
+            bool chainReadable = true;
+            QString next = ability.param(QStringLiteral("SubAbility")).trimmed();
+            QSet<QString> visited;
+            while (!next.isEmpty() && !visited.contains(next)) {
+                visited.insert(next);
+                const QString text = svars ? svars->value(next) : QString();
+                if (text.isEmpty()) {
+                    chainReadable = false;
+                    break;
+                }
+                const ScriptAbility later = ScriptAbility::parse(text);
+                // An `Animate | Defined$ Imprinted` after an imprinting Token link reads the tokens themselves (each
+                // one's own memory is the exiled card), which is how a granted trigger reaches it.
+                const bool readsTokens =
+                    ability.param(QStringLiteral("ImprintTokens")).trimmed() == QLatin1String("True") &&
+                    later.api == QLatin1String("Animate") &&
+                    later.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Imprinted");
+                for (const auto &pair : later.params) {
+                    const bool tokenRead = readsTokens && pair.first == QLatin1String("Defined");
+                    if (!tokenRead && (pair.second.contains(QLatin1String("Remembered")) ||
+                                       pair.second.contains(QLatin1String("Imprinted")))) {
+                        chainReadable = false;
+                    }
+                }
+                next = later.param(QStringLiteral("SubAbility")).trimmed();
+            }
+            if (value == QLatin1String("ExiledCards") && ability.kind == QLatin1String("AB") && exilesFromGrave &&
+                chainReadable) {
+                effect.rememberExiled = true;
+            } else {
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("ImprintTokens")) {
@@ -401,6 +508,13 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             // host is resolved through the shared Defined resolver when the token is made, so any form it reads (and
             // that names cards, not only players) is accepted; a form with several hosts is refused at resolve.
             const QString form = value == QLatin1String("ThisTargetedCard") ? QStringLiteral("Targeted") : value;
+            // t8-683: a Curse token enters attached to the player an attack is aimed at (`TriggeredDefendingPlayer`).
+            // The player is the one host; the server checks the token enchants a player when it is made.
+            if (PlayerSpec::parse(form).kind == PlayerSpec::Kind::TriggeredDefendingPlayer) {
+                effect.attachedTo = form;
+                effect.attachedToPlayer = true;
+                continue;
+            }
             const DefinedSpec spec = DefinedSpec::parse(form);
             using Kind = DefinedSpec::Kind;
             const bool namesOne = spec.kind == Kind::Self || spec.kind == Kind::Targeted ||
@@ -463,6 +577,18 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
     if (!sawScript) {
         refuse(QStringLiteral("token-script:"));
     }
+    // "Target (opponent|player) creates a token": a players-only ValidTgts on a link whose owner is the default `You`
+    // (no TokenOwner) or the bare `Opponent` form names the targeted player as the owner, as `TokenOwner$ Targeted`
+    // does.
+    if (sawValidTgts && !readsTargetExpr && effect.attachedTo.isEmpty() &&
+        (!ability.has(QStringLiteral("TokenOwner")) || effect.owner.kind == PlayerSpec::Kind::Opponents)) {
+        const TargetSpec tgts = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        if (tgts.players != TargetSpec::None && !tgts.hasCards) {
+            const QString form = effect.owner.form;
+            effect.owner = PlayerSpec::parse(QStringLiteral("Targeted"));
+            effect.owner.form = form.isEmpty() ? QStringLiteral("Targeted") : form;
+        }
+    }
     if (sawValidTgts && effect.attachedTo != QLatin1String("Targeted") &&
         effect.owner.kind != PlayerSpec::Kind::TargetedPlayer &&
         effect.owner.kind != PlayerSpec::Kind::TargetedAndYou &&
@@ -484,9 +610,8 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
         effect.owner.kind != PlayerSpec::Kind::You) {
         refuse(QStringLiteral("token-param:AtEOT"));
     }
-    if (!effect.attachedTo.isEmpty() &&
-        (effect.rememberTokens || effect.imprintTokens || effect.atEot != EndStep::None ||
-         effect.attacking != Attacking::None || effect.tapped)) {
+    if (!effect.attachedTo.isEmpty() && (effect.imprintTokens || effect.atEot != EndStep::None ||
+                                         effect.attacking != Attacking::None || effect.tapped)) {
         refuse(QStringLiteral("token-param:AttachedTo")); // an attached token is made alone: nothing else reads it
     }
     // `TokenPower$ X` alone (an X/1 token): the other side stays what the token script prints; the server reads it

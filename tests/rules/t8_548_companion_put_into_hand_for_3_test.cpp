@@ -1,7 +1,6 @@
-// COMPANION (CR 702.139): `K:Companion:<condition>[:<text>]` is a deck-building keyword. The "pay {3}: put
-// your companion into your hand as a sorcery, once per game" special action needs a sideboard companion
-// designation at game start and a server command, and the server has neither, so the keyword is recognised
-// but stays manual, naming the missing part.
+// COMPANION (CR 702.139): `K:Companion:<condition>[:<text>]` is a deck-building keyword. The server runs
+// the "pay {3}: put your companion into your hand as a sorcery, once per game" special action when the card is moved
+// from the sideboard to its owner's hand, so a line with a condition is read. The condition itself is not enforced.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -30,14 +29,14 @@ const KeywordSupport *companionLine(const FaceSupport &s)
 }
 } // namespace
 
-TEST(T8_548CompanionPutIntoHandFor3, AConditionStaysManualNamingTheSpecialAction)
+TEST(T8_548CompanionPutIntoHandFor3, AConditionIsSupportedTheSpecialActionBeingTheServers)
 {
     const FaceSupport s = support("K:Companion:YourStartingDeckContainsOnlyPermanentCardsWithManaValueThreeOrLess");
     const KeywordSupport *line = companionLine(s);
     ASSERT_NE(line, nullptr);
     EXPECT_TRUE(line->recognised);
-    EXPECT_FALSE(line->parsed);
-    EXPECT_EQ(line->reasons, QStringList{QStringLiteral("keyword:Companion.specialaction")});
+    EXPECT_TRUE(line->parsed);
+    EXPECT_TRUE(line->reasons.isEmpty()) << line->reasons.join(", ").toStdString();
 }
 
 TEST(T8_548CompanionPutIntoHandFor3, AReminderTextAfterTheConditionIsStillTheSameLine)
@@ -48,19 +47,18 @@ TEST(T8_548CompanionPutIntoHandFor3, AReminderTextAfterTheConditionIsStillTheSam
     const KeywordSupport *line = companionLine(s);
     ASSERT_NE(line, nullptr);
     EXPECT_TRUE(line->recognised);
-    EXPECT_FALSE(line->parsed);
-    EXPECT_EQ(line->reasons, QStringList{QStringLiteral("keyword:Companion.specialaction")});
+    EXPECT_TRUE(line->parsed);
+    EXPECT_TRUE(line->reasons.isEmpty()) << line->reasons.join(", ").toStdString();
 }
 
-TEST(T8_548CompanionPutIntoHandFor3, AConditionlessLineAlsoNamesItsShape)
+TEST(T8_548CompanionPutIntoHandFor3, AConditionlessLineStillNamesItsShape)
 {
     const FaceSupport s = support("K:Companion");
     const KeywordSupport *line = companionLine(s);
     ASSERT_NE(line, nullptr);
     EXPECT_TRUE(line->recognised);
     EXPECT_FALSE(line->parsed);
-    EXPECT_EQ(line->reasons, (QStringList{QStringLiteral("keyword:Companion.shape"),
-                                          QStringLiteral("keyword:Companion.specialaction")}));
+    EXPECT_EQ(line->reasons, QStringList{QStringLiteral("keyword:Companion.shape")});
 }
 
 TEST(T8_548CompanionPutIntoHandFor3, TheCompanionLineDoesNotStopTheRestOfTheCard)

@@ -191,6 +191,11 @@ message Event_GameLogNotice {
         // Commander rules (HAND-SIZE-HOLD): the held player chose to keep a hand over their limit instead of discarding
         // (Command_KeepHandSize); value is the hand size, limit the maximum. The turn then goes on.
         HAND_SIZE_KEPT = 77;
+        // CR 722 (ControlPlayer): another player starts controlling the turn of the player the event is for; value is
+        // the controller's seat.
+        TURN_CONTROL_STARTED = 78;
+        // That turn ended, and with it the control; value is the controller's seat.
+        TURN_CONTROL_ENDED = 79;
     }
 
     extend GameEvent {
@@ -214,4 +219,9 @@ message Event_GameLogNotice {
     // HAND_SIZE_EXCEEDED / HAND_SIZE_KEPT (HAND-SIZE-HOLD): the player's maximum hand size. HAND_SIZE_EXCEEDED also
     // means the server holds the turn at cleanup until the hand is within it (discard) or Command_KeepHandSize.
     optional sint32 limit = 10;
+    // OPPONENT-RESOLVES: CARD_RESOLVED, CARD_PARTIALLY_RESOLVED, RESOLVE_REFUSED and OFFER_GROUP_STOPPED of a trigger
+    // offer that another player than its controller resolved (StackEntry.resolver_player_id): that player, whom the log
+    // names as the one who did it. The event's player stays the controller, whose resolve and undo entry it is. Absent
+    // when the controller resolved it themselves.
+    optional sint32 resolved_by_player_id = 11 [default = -1];
 }

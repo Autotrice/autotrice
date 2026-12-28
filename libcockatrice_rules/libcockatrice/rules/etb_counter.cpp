@@ -101,7 +101,7 @@ EtbCounter EtbCounter::parse(const QString &keyword, const QMap<QString, QString
                 for (const QString &prop : props) {
                     const QString name = prop.startsWith(QLatin1Char('!')) ? prop.mid(1) : prop;
                     if (name != QLatin1String("wasCastByYou") && name != QLatin1String("wasCastFromYourHandByYou") &&
-                        name != QLatin1String("escaped")) {
+                        name != QLatin1String("escaped") && name != QLatin1String("impended")) {
                         understood = false;
                     }
                     selfProps.append(prop);

@@ -110,12 +110,15 @@ const char *kBothPilot = "Name:Test Both Pilot\nManaCost:1\nTypes:Creature Pilot
                          "Card.Self | Value$ 2\n";
 const char *kOx = "Name:Test Ox\nManaCost:2\nTypes:Creature Ox\nPT:0/4\n"
                   "S:Mode$ TapPowerValue | ValidSA$ Activated.Crew+Vehicle | ValidCard$ Card.Self | Value$ Toughness\n";
+const char *kCaptain =
+    "Name:Test Captain\nManaCost:1\nTypes:Creature Pilot\nPT:1/1\n"
+    "S:Mode$ TapPowerValue | ValidSA$ Activated.Crew+Vehicle | ValidCard$ Creature.YouCtrl | Value$ 2\n";
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Rover", "Test Mount", "Test Bear", "Test Crew Pilot", "Test Saddle Pilot",
-                             "Test Both Pilot", "Test Ox"}) {
+                             "Test Both Pilot", "Test Ox", "Test Captain"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -152,6 +155,7 @@ protected:
         server.library.addScript("saddlepilot", kSaddlePilot);
         server.library.addScript("bothpilot", kBothPilot);
         server.library.addScript("ox", kOx);
+        server.library.addScript("captain", kCaptain);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -366,6 +370,34 @@ TEST_F(TapPowerValueTest, IntegerBonusLetsAOnePowerCreatureCrewAlone)
     EXPECT_TRUE(pilot->getTapped());
 }
 
+// `ValidCard$ Creature.YouCtrl`: another creature of the same player crews with the bonus, an opponent's does not.
+TEST_F(TapPowerValueTest, ACreatureYouControlCrewsWithTheBonusOfAnother)
+{
+    startGame();
+    Server_Card *rover = put(players[0], "Test Rover", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(rover && bear && put(players[1], "Test Captain", ZoneNames::TABLE));
+    QList<CrewCandidate> out;
+    EXPECT_NE(crewCandidates(players[0], server.library, rover, 3, out), QString()) << "the captain is an opponent's";
+    ASSERT_TRUE(put(players[0], "Test Captain", ZoneNames::TABLE));
+    out.clear();
+    EXPECT_EQ(crewCandidates(players[0], server.library, rover, 3, out), QString());
+    EXPECT_EQ(powerOf(out, bear), 3);
+    int bearOption = -1;
+    for (int i = 0; i < out.size(); ++i) {
+        if (out[i].card == bear) {
+            bearOption = i;
+        }
+    }
+    ASSERT_GE(bearOption, 0);
+    GameEventStorage act;
+    ASSERT_EQ(activate(players[0], rover, 0, act), Response::RespOk);
+    const Event_PromptRequest prompt = requestOf(act);
+    GameEventStorage paid;
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {unsigned(bearOption)}, paid), Response::RespOk);
+    EXPECT_TRUE(bear->getTapped());
+}
+
 TEST_F(TapPowerValueTest, ToughnessReplacesPower)
 {
     startGame();
@@ -426,6 +458,9 @@ TEST_F(TapPowerValueTest, OnlyTheReadFormsAreSupported)
                   head + QStringLiteral(
                              "ValidSA$ Activated.Crew+Vehicle,Activated.Station | ValidCard$ Card.Self | Value$ 2\n")),
               QString());
+    EXPECT_EQ(supportReasons(
+                  head + QStringLiteral("ValidSA$ Activated.Crew+Vehicle | ValidCard$ Creature.YouCtrl | Value$ 2\n")),
+              QString());
     // The Station term is read, but `Value$ X` is not.
     EXPECT_NE(
         supportReasons(
@@ -434,7 +469,7 @@ TEST_F(TapPowerValueTest, OnlyTheReadFormsAreSupported)
                 "ValidSA$ Activated.Station+Spacecraft,Activated.Crew+Vehicle | ValidCard$ Card.Self | Value$ X\n")),
         QString());
     EXPECT_NE(supportReasons(
-                  head + QStringLiteral("ValidSA$ Activated.Crew+Vehicle | ValidCard$ Creature.YouCtrl | Value$ 2\n")),
+                  head + QStringLiteral("ValidSA$ Activated.Crew+Vehicle | ValidCard$ Creature.OppCtrl | Value$ 2\n")),
               QString());
     EXPECT_NE(
         supportReasons(head +

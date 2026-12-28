@@ -33,15 +33,6 @@ namespace
 
 const QString kFamily = QStringLiteral("TapUntap");
 
-bool untapBound(const QString &op, int value, int n)
-{
-    return op == QLatin1String("LE")   ? value <= n
-           : op == QLatin1String("LT") ? value < n
-           : op == QLatin1String("GE") ? value >= n
-           : op == QLatin1String("GT") ? value > n
-                                       : value == n;
-}
-
 } // namespace
 
 namespace effectsupport
@@ -92,7 +83,7 @@ bool untapEffectBlocked(Server_Game *game,
                             present += spec.untapBlock.present.matches(facts) == rules::Match::Yes ? 1 : 0;
                         }
                     }
-                    if (!untapBound(spec.untapBlock.presentOp, present, spec.untapBlock.presentN)) {
+                    if (!valueInBound(spec.untapBlock.presentOp, present, spec.untapBlock.presentN)) {
                         continue;
                     }
                 }
@@ -722,7 +713,9 @@ public:
         // The player who picks and taps is the link's Defined player when it names one (an unless cost's payer),
         // the caster otherwise. `YouCtrl` in the selector is judged against that player.
         Server_Player *picker = ctx.caster;
-        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        // Tapper$ names the same player (a RepeatEach pass's player); the support check keeps it equal to Defined$.
+        const QString defined = link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined")).trimmed()
+                                                                    : link.param(QStringLiteral("Tapper")).trimmed();
         if (!defined.isEmpty()) {
             QList<Server_Player *> named;
             if (const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(defined), ctx, named);

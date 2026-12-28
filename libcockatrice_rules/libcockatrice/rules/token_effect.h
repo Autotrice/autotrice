@@ -3,6 +3,7 @@
 #ifndef COCKATRICE_RULES_TOKEN_EFFECT_H
 #define COCKATRICE_RULES_TOKEN_EFFECT_H
 
+#include "alt_cast_spec.h"
 #include "card_script.h"
 #include "player_spec.h"
 
@@ -12,6 +13,10 @@
 
 namespace rules
 {
+
+/// One battlefield `Exile<1/CARDNAME>` (pick.self) or `Exile<1/Valid>` part of an activated ability's cost into
+/// @p pick (its kind is ReturnToHand, the battlefield move it shares, sent to exile instead). False otherwise.
+bool readCostExilePart(const CostPart &part, AltCostPick &pick);
 
 /**
  * The part of a Forge `Token` effect the server can run (docs/forge-rules.md, build order 7b):
@@ -41,12 +46,32 @@ struct TokenEffect
         YourExile,
         YourSacrificeUpkeep,
         YourExileUpkeep,
-        ReturnToHand,   ///< `Hand`: the permanent goes to its owner's hand at the beginning of the next end step.
-        SacrificeUpkeep ///< `SacrificeUpkeep`: sacrificed at the beginning of the next upkeep (any player's).
+        ReturnToHand,    ///< `Hand`: the permanent goes to its owner's hand at the beginning of the next end step.
+        SacrificeUpkeep, ///< `SacrificeUpkeep`: sacrificed at the beginning of the next upkeep (any player's).
+        /// `PutCounter` with `RemovePhase$ End of Turn`: at the beginning of the next end step the permanent loses as
+        /// many counters of that kind as the put gave it (at most what it has). The count rides in the duty's
+        /// conditionSourceZoneChanges. Never named by an `AtEOT$` value, so endStepFromName does not return them.
+        RemoveP1P1Counters,
+        RemoveM1M1Counters,
+        /// Sacrificed at the beginning of the cleanup step (the turn ending), not the end step (K:MayFlashSac). Never
+        /// named by an `AtEOT$` value.
+        SacrificeCleanup
     } atEot = EndStep::None;
     /// The action an `AtEOT$` value names (`SacrificeCtrl` reads as Sacrifice), or None for one no part of the
     /// server runs (Hand, Library, ...). Shared by every parser that reads the key.
     static EndStep endStepFromName(const QString &name);
+    /// `AtEOTCondition$ <SVar>`: the end-step action is done only while this holds when the step begins (the card
+    /// text's "unless ..."). Only the two SVar shapes below are read; any other stays manual.
+    enum class EndStepCondition
+    {
+        None,
+        NoCitysBlessing,     ///< `Count$Blessing.0.1`: only if the duty's player lacks the city's blessing
+        SourceNotRingBearer, ///< `Count$Compare X EQ0.1.0` with `X=Count$Valid Card.Self+IsRingbearer`
+        Unsupported
+    } endStepCondition = EndStepCondition::None;
+    /// Reads the condition SVar @p name from @p svars (Unsupported when @p svars is null or the text is not one of
+    /// the shapes above). Shared by every parser that reads the key.
+    static EndStepCondition endStepConditionFromSVar(const QString &name, const QMap<QString, QString> *svars);
     /// `RememberTokens$ True` (or `RememberOriginalTokens$ True`: this server applies no token-substitution
     /// replacement, so the original token is the token made): later links of the chain read the new tokens as
     /// `Defined$ Remembered`. Parsing accepts it only when every later link that reads them is one the server can run
@@ -55,24 +80,36 @@ struct TokenEffect
     /// `ImprintTokens$ True`: the new tokens are imprinted on the source permanent, where later links read them as
     /// `Defined$ Imprinted` (the resolve pauses and plans those on the real board).
     bool imprintTokens = false;
+    /// `TokenRemembered$ ExiledCards`: each new token remembers the cards the ability's own cost exiled earlier in
+    /// the same resolve (a trigger's `Cost$ ... ExileAnyGrave<..>`). The memory sits on the token (as
+    /// RememberSource does), not in the resolve's remembered set; it goes with the token when it leaves play.
+    bool rememberExiled = false;
+    /// `AddTriggersFrom$ ExiledCards`: each new token also has the triggered abilities of the cards the ability's
+    /// cost exiled. Read only on an activated ability whose cost parts are all `Exile<1/..>` (readCostExilePart),
+    /// so the server pays it and knows which cards they are.
+    bool addTriggersFromExiled = false;
     /// `RememberSource$ True`: each new token remembers the permanent that made it, so the token's own static can
     /// read that card (`Remembered$CardCounters.<KIND>`). The memory is written on the token when it enters, not
     /// merged into the resolve's remembered set; the server supports a source permanent on the battlefield.
     bool rememberSource = false;
+    /// `TokenTypes$ ChosenType` / `TokenColors$ ChosenColor`: each new token is the creature type / colour the source
+    /// permanent chose (ChooseType / ChooseColor as it entered). The server reads the choice when the token is made.
+    bool chosenType = false;
+    bool chosenColor = false;
     /// TOKEN-TAIL: a later link attaches the remembered token (Equipment/Aura to it, or it to this permanent).
     bool attachesRemembered = false;
     /// `TokenAttacking$`: the tokens enter attacking (rule 508.4) when made during combat.
     enum class Attacking
     {
         None,
-        Source,           ///< `True`: whoever the source attacks, else the only opponent, else asked
-        Player,           ///< `Remembered` / `RememberedPlayer` inside a RepeatEach: attackPlayerId (or its planeswalkers)
+        Source, ///< `True`: whoever the source attacks, else the only opponent, else asked
+        Player, ///< `Remembered` / `RememberedPlayer` inside a RepeatEach: attackPlayerId (or its planeswalkers)
         TriggeredTarget,  ///< `TriggeredAttackedTarget`: what the triggering attacker attacks
         TriggeredDefender ///< `TriggeredDefender`: the player the triggering attacker attacks
     } attacking = Attacking::None;
     /// `TokenBlocking$ TriggeredAttacker`: the tokens enter blocking the attacker of the trigger's event (Brimaz).
     bool blockingTriggeredAttacker = false;
-    int attackPlayerId = -1;       ///< Attacking::Player: the remembered player (-1 until a RepeatEach fills it in)
+    int attackPlayerId = -1;          ///< Attacking::Player: the remembered player (-1 until a RepeatEach fills it in)
     bool attackPlaneswalkers = false; ///< "...that player or a planeswalker they control"
     PlayerSpec owner{PlayerSpec::Kind::You, QStringLiteral("You"), -1}; ///< `TokenOwner$` player specification.
     /// Non-empty when `TokenAmount$` is an expression the server computes at resolve time (the text as written);
@@ -96,6 +133,8 @@ struct TokenEffect
     /// TOKEN-ATTACHED: `AttachedTo$` as DefinedSpec reads it (`Self`, `Targeted`, `TriggeredCard...`, `ChosenCard`; the
     /// `ThisTargetedCard` spelling is stored as `Targeted`). Empty when the token is not made attached.
     QString attachedTo;
+    /// t8-683: `attachedTo` names one player (a Curse enters enchanting that player), not a permanent.
+    bool attachedToPlayer = false;
     QStringList unsupported;
 
     /// @p svars lets `TokenAmount$` name an SVar or `Count$...` expression CountExpr can read; without it only
@@ -118,7 +157,7 @@ bool tokenSharesParam(const QString &key);
 struct TokenAppearance
 {
     QString name;
-    QString color;      ///< w/u/b/r/g, `m` for two or more colours, empty for colourless.
+    QString color; ///< w/u/b/r/g, `m` for two or more colours, empty for colourless.
     QString pt;
     QString annotation; ///< Keywords, then the oracle text.
     QString types;      ///< The face's type line as one string, the format parseTypeLine reads.

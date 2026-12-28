@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/trigger_spec.h>
 
 using namespace rules;
@@ -134,7 +135,9 @@ TEST(TriggerAttacks, UnsupportedShapesNameTheirReason)
                     .isEmpty());
     EXPECT_EQ(reasons("Mode$ AttackersDeclared | AttackingPlayer$ Creature.YouCtrl | Execute$ X"),
               QStringList{"trigger-param:AttackersDeclared.AttackingPlayer"});
-    EXPECT_EQ(reasons("Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent.lifeGTX | Execute$ X"),
+    // t8-947 (#4342): an AttackedTarget$ life comparison against an SVar is answered by the server; EQ stays manual.
+    EXPECT_TRUE(reasons("Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent.lifeGTX | Execute$ X").isEmpty());
+    EXPECT_EQ(reasons("Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent.lifeEQX | Execute$ X"),
               QStringList{"trigger-param:AttackersDeclaredOneTarget.AttackedTarget"});
 }
 
@@ -192,4 +195,51 @@ TEST(TriggerAttacks, SelfStateIsLiftedOutOfASingleAlternative)
     EXPECT_TRUE(cast.matches(facts));
     facts.youControl = false;
     EXPECT_FALSE(cast.matches(facts));
+}
+
+// G2: every life comparison reads through LifeComparison. The general reader takes all six operators and any operand;
+// AttackedTarget$ keeps today's narrower set (an ordering against an SVar name), and the server's answer compares the
+// attacked player's life the same way the count tests do.
+TEST(TriggerAttacks, LifeComparisonIsOneSharedReader)
+{
+    const std::optional<LifeComparison> gt = LifeComparison::parse(QStringLiteral("lifeGTX"));
+    ASSERT_TRUE(gt.has_value());
+    EXPECT_EQ(gt->op, QStringLiteral("GT"));
+    EXPECT_EQ(gt->operand, QStringLiteral("X"));
+    const std::optional<LifeComparison> eq = LifeComparison::parse(QStringLiteral("lifeEQ13"));
+    ASSERT_TRUE(eq.has_value());
+    EXPECT_EQ(eq->op, QStringLiteral("EQ"));
+    EXPECT_EQ(eq->operand, QStringLiteral("13"));
+    EXPECT_FALSE(LifeComparison::parse(QStringLiteral("lifeGT")).has_value());
+    EXPECT_FALSE(LifeComparison::parse(QStringLiteral("lifeXX3")).has_value());
+    EXPECT_FALSE(LifeComparison::parse(QStringLiteral("isMonarch")).has_value());
+
+    const auto holds = [](const char *op, int life, int against) {
+        return LifeComparison{QString::fromLatin1(op), QStringLiteral("X")}.holds(life, against);
+    };
+    EXPECT_TRUE(holds("GT", 11, 10));
+    EXPECT_FALSE(holds("GT", 10, 10));
+    EXPECT_TRUE(holds("GE", 10, 10));
+    EXPECT_FALSE(holds("GE", 9, 10));
+    EXPECT_TRUE(holds("LT", 9, 10));
+    EXPECT_FALSE(holds("LT", 10, 10));
+    EXPECT_TRUE(holds("LE", 10, 10));
+    EXPECT_FALSE(holds("LE", 11, 10));
+    EXPECT_TRUE(holds("EQ", 10, 10));
+    EXPECT_FALSE(holds("EQ", 9, 10));
+    EXPECT_TRUE(holds("NE", 9, 10));
+    EXPECT_FALSE(holds("NE", 10, 10));
+
+    // Today's AttackedTarget$ set, pinned: the orderings against an SVar name, nothing else.
+    for (const char *prop : {"lifeGTX", "lifeGEX", "lifeLTX", "lifeLEX", "lifeGT_Low2"}) {
+        EXPECT_TRUE(AttackTargets::isLifeProp(QString::fromLatin1(prop))) << prop;
+    }
+    for (const char *prop : {"lifeEQX", "lifeNEX", "lifeGT3", "lifeLE3", "lifeGTCount$YourLifeTotal", "lifeGT"}) {
+        EXPECT_FALSE(AttackTargets::isLifeProp(QString::fromLatin1(prop))) << prop;
+    }
+    EXPECT_EQ(specOf("Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent.lifeGTX | Execute$ X")
+                  .attacks.attacked.lifeProps(),
+              QStringList{QStringLiteral("lifeGTX")});
+    EXPECT_FALSE(specOf("Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent.lifeEQX | Execute$ X")
+                     .attacks.unsupported.isEmpty());
 }

@@ -51,8 +51,13 @@ struct Pick
 class BalanceEffect : public PlannedEffect
 {
 public:
-    BalanceEffect(Server_Game *_game, const rules::CardScriptLibrary *_library, QList<Pick> _picks)
-        : game(_game), library(_library), picks(std::move(_picks))
+    BalanceEffect(Server_Game *_game,
+                  const rules::CardScriptLibrary *_library,
+                  QList<Pick> _picks,
+                  QString _spellName,
+                  int _casterId = -1)
+        : game(_game), library(_library), picks(std::move(_picks)), spellName(std::move(_spellName)),
+          casterId(_casterId)
     {
     }
 
@@ -78,7 +83,7 @@ public:
             step.cards = sacrificed;
             QList<Event_GameLogNotice> notices;
             resolvearms::runLeaveStep(
-                game, *library, step, kFamily, [](Server_Card *) { return 0; }, ges, undoSteps, notices);
+                game, *library, step, spellName, [](Server_Card *) { return 0; }, ges, undoSteps, notices);
             for (const Event_GameLogNotice &notice : notices) {
                 ges.enqueueGameEvent(notice, picks.first().holder->getPlayerId());
             }
@@ -86,6 +91,7 @@ public:
         for (Server_Player *p : discarders) {
             resolvearms::Step step{resolvearms::Step::Discard, {p}, 0};
             step.discarded = discarded.value(p);
+            step.causeControllerId = casterId;
             resolvearms::executeDiscardStep(game, step, ges, undoSteps);
         }
     }
@@ -94,6 +100,8 @@ private:
     Server_Game *game;
     const rules::CardScriptLibrary *library;
     QList<Pick> picks;
+    QString spellName; ///< the card resolved, named in the gap log and the notices
+    int casterId;      ///< the player whose spell or ability causes the discards
 };
 
 class BalanceHandler : public EffectHandler
@@ -113,8 +121,9 @@ public:
     {
         auto refuse = [&](const QString &why) -> QString {
             if (!why.isEmpty()) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), ctx.spell ? ctx.spell->getName() : QStringLiteral("Balance"), {}, link.api, why,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"),
+                                       ctx.spell ? ctx.spell->getName() : QStringLiteral("Balance"), {}, link.api, why,
+                                       QStringLiteral("resolve"));
             }
             return why;
         };
@@ -188,6 +197,11 @@ public:
             if (excess <= 0) {
                 continue;
             }
+            // CANT-ACTION: a `Mode$ CantDiscard` static names this player against the caster's effect: nothing is
+            // discarded from them (their hand still counted toward the minimum).
+            if (fromHand && !serverrules::canDiscard(p, ctx.caster)) {
+                continue;
+            }
             // Whoever can't give up the excess leaves the whole Balance to the players: taking fewer would leave
             // the board wrong, and the count itself already includes what can't be sacrificed.
             QList<Server_Card *> pickable;
@@ -246,6 +260,14 @@ public:
                 ctx.remembered->balanceLeaving.insert(card);
                 Server_Player *owner = p;
                 if (fromHand) {
+                    // A discard-to-battlefield replacement (Dodecapod) the server can't apply: leave it to the player.
+                    const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+                        *ctx.library, ctx.players, card, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
+                        effectsupport::DiscardCause::Effect, false, {}, ctx.caster ? ctx.caster->getPlayerId() : -1);
+                    if (verdict.blocker) {
+                        return refuse(QStringLiteral("%1 changes where a discarded card goes; resolve it by hand")
+                                          .arg(nameOf(verdict.blocker)));
+                    }
                     picks.append({p, owner, card, true});
                     continue;
                 }
@@ -265,7 +287,9 @@ public:
             }
         }
         if (!picks.isEmpty()) {
-            out.effects.append(std::make_shared<BalanceEffect>(ctx.game, ctx.library, picks));
+            out.effects.append(std::make_shared<BalanceEffect>(ctx.game, ctx.library, picks,
+                                                               ctx.spell ? nameOf(ctx.spell) : QString(kFamily),
+                                                               ctx.caster ? ctx.caster->getPlayerId() : -1));
         }
         return {};
     }

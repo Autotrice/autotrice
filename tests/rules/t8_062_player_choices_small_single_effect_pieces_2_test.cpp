@@ -81,16 +81,18 @@ TEST(T8PlayerChoicesPieces2, RepeatEachOptionalPerPlayerIsRead)
               QString());
 }
 
-TEST(T8PlayerChoicesPieces2, PreventDamageRandomRecipientStaysManual)
+TEST(T8PlayerChoicesPieces2, PreventDamageRandomRecipientIsRead)
 {
     EXPECT_TRUE(linkReasons("SP$ PreventDamage | Amount$ 3 | Random$ True | CardChoices$ Creature | "
                             "PlayerChoices$ Player")
+                    .isEmpty());
+    EXPECT_TRUE(linkReasons("SP$ PreventDamage | Amount$ 3 | Random$ True | CardChoices$ Creature")
                     .contains("param:PreventDamage.Random"));
 }
 
 TEST(T8PlayerChoicesPieces2, ChangeZoneAnyNumberStaysManual)
 {
-    EXPECT_TRUE(linkReasons("SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Card.YouOwn | "
+    EXPECT_TRUE(linkReasons("SP$ ChangeZone | Origin$ Exile | Destination$ Hand | ChangeType$ Card.YouOwn | "
                             "AnyNumber$ True")
                     .contains("param:ChangeZone.AnyNumber"));
 }

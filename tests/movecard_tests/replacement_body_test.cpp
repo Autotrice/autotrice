@@ -113,6 +113,9 @@ const char *kScripts[][2] = {
     {"bodya", "Name:Test Body A\nManaCost:1 U\nTypes:Enchantment\n"
               "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body\n"
               "SVar:Body:DB$ BodyProbe\n"},
+    {"unreadbody", "Name:Test Unread Body\nManaCost:1 U\nTypes:Enchantment\n"
+                   "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body\n"
+                   "SVar:Body:DB$ BodyUnread\n"},
     {"bodyb", "Name:Test Body B\nManaCost:1 U\nTypes:Enchantment\n"
               "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Body\n"
               "SVar:Body:DB$ BodyProbe\n"},
@@ -183,7 +186,8 @@ std::string makeDeck()
          {"Test Body A",        "Test Body B",          "Test Empty Body",     "Test Doubler",       "Test Dig Body",
           "Test Optional Dig",  "Test Optional Other",  "Test Optional Cards", "Test Choice Body",   "Test Seq Shuffle",
           "Test Seq Life",      "Test Thief",           "Test Sharer",         "Test Riddler",       "Test Learn Spell",
-          "Test Remember Draw", "Test Learn Then Draw", "Test Draw Each",      "Test Remember Life", "Test Anchor"}) {
+          "Test Remember Draw", "Test Learn Then Draw", "Test Draw Each",      "Test Remember Life", "Test Anchor",
+          "Test Unread Body"}) {
         deck.addCard(name, "main");
     }
     deck.addCard("Test Lesson", "side");
@@ -336,7 +340,12 @@ public:
     }
     QStringList apis() const override
     {
-        return {QStringLiteral("BodyProbe"), QStringLiteral("BodyPlaces"), QStringLiteral("BodyAsk")};
+        return {QStringLiteral("BodyProbe"), QStringLiteral("BodyPlaces"), QStringLiteral("BodyAsk"),
+                QStringLiteral("BodyUnread")};
+    }
+    bool leavesLibrariesAlone(const rules::ScriptAbility &link) const override
+    {
+        return link.api != QLatin1String("BodyUnread"); // the one API whose libraries the server can't tell
     }
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
@@ -393,6 +402,8 @@ protected:
         startGame();
         playerList = {players[0], players[1], players[2]};
         source = put(players[0], "Test Bear");
+        spec.event = QStringLiteral("Draw"); // the bodies here replace a draw, as the allow-list wants
+        spec.events = rules::ReplacementSpec::DrawEvent;
         outer.game = game;
         outer.caster = players[1];
         outer.library = &server.library;
@@ -1704,6 +1715,30 @@ TEST_F(DrawCallerTest, SeveralDrawersWithOneReplacedDrawRunTheBodyAndTheOthersDr
     EXPECT_EQ(handOf(2), hand2 + 1);
     EXPECT_EQ(libraryIds(), before);
     ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(handOf(1), hand1);
+    EXPECT_EQ(handOf(2), hand2);
+}
+
+// #4441: a body whose libraries the server can't tell counts as using all of them, so the next remembered draw is
+// refused.
+TEST_F(DrawCallerTest, ABodyTheServerCantReadBlocksTheOtherRememberedDraws)
+{
+    put(players[0], "Test Unread Body");
+    const auto handOf = [&](int i) { return zone(players[i], ZoneNames::HAND)->getCards().size(); };
+    // On its own the body runs.
+    Server_Card *alone = put(players[0], "Test Remember Draw", ZoneNames::STACK);
+    ASSERT_NE(alone, nullptr);
+    GameEventStorage first;
+    ASSERT_EQ(resolveSpell(alone, first), Response::RespOk);
+    EXPECT_EQ(probeLog.executed, 1);
+
+    Server_Card *spell = put(players[0], "Test Draw Each", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int hand1 = handOf(1);
+    const int hand2 = handOf(2);
+    GameEventStorage ges;
+    EXPECT_NE(resolveSpell(spell, ges), Response::RespOk);
+    EXPECT_EQ(probeLog.executed, 1);
     EXPECT_EQ(handOf(1), hand1);
     EXPECT_EQ(handOf(2), hand2);
 }

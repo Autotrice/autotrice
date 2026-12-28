@@ -204,6 +204,12 @@ TargetSpec parseTargets(const QString &text,
             for (const char *type : {"Creature", "Planeswalker", "Battle"}) {
                 cardParts << QString::fromLatin1(type) + QLatin1Char('.') + part.mid(4);
             }
+        } else if (part == QLatin1String("Player.wasDealtDamageThisTurnBySource") ||
+                   part == QLatin1String("Player.wasDealtCombatDamageThisTurnBySource")) {
+            spec.dealtDamageBySource = true;
+            spec.dealtDamageBySourceCombat = part.contains(QLatin1String("Combat"));
+            anyTurnPlayerTerm = true;
+            spec.players = TargetSpec::Any;
         } else if (part == QLatin1String("Player.attackedWithCreaturesThisTurn") ||
                    part == QLatin1String("Opponent.attackedWithCreaturesThisTurn")) {
             // The targeted player must have attacked with a creature this turn. Like withMoreLandsThanYou, a plain
@@ -234,6 +240,8 @@ TargetSpec parseTargets(const QString &text,
     spec.attackedWithCreaturesThisTurn = spec.attackedWithCreaturesThisTurn && !anyPlainPlayerTerm;
     spec.lostLifeThisTurn = spec.lostLifeThisTurn && !anyPlainPlayerTerm;
     spec.wasDealtDamageThisTurn = spec.wasDealtDamageThisTurn && !anyPlainPlayerTerm;
+    spec.dealtDamageBySource = spec.dealtDamageBySource && !anyPlainPlayerTerm;
+    spec.dealtDamageBySourceCombat = spec.dealtDamageBySourceCombat && spec.dealtDamageBySource;
     if (!cardParts.isEmpty()) {
         spec.hasCards = true;
         // T5A-SEL-SPELL-BASE: a `ValidTgts$` names what a link may target, and a link's target may be a spell or
@@ -421,6 +429,8 @@ StackTargetKinds StackTargetKinds::parse(const QString &text, const Options &opt
             } else if (options.singleTarget &&
                        (limit == QLatin1String("singleTarget") || limit == QLatin1String("numTargets EQ1"))) {
                 term.singleTarget = true;
+            } else if (options.minTargets && limit == QLatin1String("numTargets GE1")) {
+                term.minTargets = 1;
             } else if (term.kind == Kind::Spell && !limit.isEmpty()) {
                 cardWords.append(limit);
             } else {
@@ -480,6 +490,9 @@ bool targetTypeMatches(const StackTargetKinds &spec, const StackTargetFacts &fac
             continue;
         }
         if (term.singleTarget && facts.targetCount != 1) {
+            continue;
+        }
+        if (facts.targetCount < term.minTargets) {
             continue;
         }
         const bool targetsOk = (term.targeting != StackTargetKinds::Targeting::Self || facts.targetsSelf) &&
@@ -599,6 +612,9 @@ QStringList targetZoneRoute(const QString &api)
         {QStringLiteral("RepeatEach"), {QStringLiteral("Battlefield"), QStringLiteral("Stack")}},
         // A vote names the spell it votes on, which is on the stack (Split Decision).
         {QStringLiteral("Vote"), {QStringLiteral("Stack")}},
+        // An Aura spell targets what its Enchant ability says (CR 303.4a); `Enchant:Creature.inZoneGraveyard`
+        // (Animate Dead) picks a card in a graveyard (effecthandlers::auraSpellLink writes TgtZone$ then).
+        {QStringLiteral("Attach"), {QStringLiteral("Battlefield"), QStringLiteral("Graveyard")}},
         // A graveyard choice names the cards it picks there (Command the Dreadhorde); the battlefield stays for
         // the ordinary "choose a permanent" form.
         {QStringLiteral("ChooseCard"), {QStringLiteral("Battlefield"), QStringLiteral("Graveyard")}},

@@ -95,6 +95,20 @@ public:
 
 const char *kRaise = "Name:Test Raise\nManaCost:1 B\nTypes:Sorcery\n"
                      "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature | TgtPrompt$ x\n";
+// T8-442: the SVar picks hand or battlefield for a targeted return (Zuko's Conviction shape).
+const char *kRaiseAlt =
+    "Name:Test Raise Alt\nManaCost:1 B\nTypes:Sorcery\n"
+    "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | DestinationAlternative$ Battlefield | "
+    "DestAltSVar$ MANDATORY X | ValidTgts$ Creature | Tapped$ True\n"
+    "SVar:X:Count$Valid Creature.YouCtrl\n";
+// T8-442: the Emeria Shepherd shape: the triggering land picks hand or battlefield, and the mover may decline.
+const char *kShepherd =
+    "Name:Test Shepherd\nManaCost:5 W W\nTypes:Creature Angel\nPT:4/4\n"
+    "T:Mode$ ChangesZone | TriggerZones$ Battlefield | Origin$ Any | Destination$ Battlefield | ValidCard$ "
+    "Land.YouCtrl | Execute$ TrigChangeHand | OptionalDecider$ You\n"
+    "SVar:TrigChangeHand:DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | DestinationAlternative$ "
+    "Battlefield | DestAltSVar$ TriggeredCard$Valid Plains | TgtPrompt$ Select target nonland permanent | "
+    "ValidTgts$ Permanent.YouOwn+nonLand\n";
 const char *kReanimate = "Name:Test Reanimate\nManaCost:1 B\nTypes:Sorcery\n"
                          "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature\n";
 const char *kHate = "Name:Test Hate\nManaCost:B\nTypes:Instant\n"
@@ -222,6 +236,13 @@ const char *kAetherGust =
     "or "
     "bottom of their library.\n";
 
+// T8-953: Endless Detour's shape: a spell, a nonland permanent or a graveyard card; its owner picks top or bottom.
+const char *kEndlessDetour =
+    "Name:Test Instant Detour\nManaCost:2 U\nTypes:Instant\n"
+    "A:SP$ ChangeZone | ValidTgts$ Card.inZoneStack,Permanent.nonLand,Card.inZoneGraveyard | TgtZone$ "
+    "Battlefield,Stack,Graveyard | AlternativeDecider$ TargetedOwner | Origin$ Battlefield,Stack,Graveyard | "
+    "Destination$ Library | DestinationAlternative$ Library | LibraryPositionAlternative$ -1\n";
+
 // CHANGEZONE-V3: Arc Blade (a self-exile with counters) and Deem Inferior (second from the top or the bottom).
 const char *kArcBlade =
     "Name:Test Sorcery Delta\nManaCost:2 R R\nTypes:Sorcery\n"
@@ -241,6 +262,9 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Raise",
+                             "Test Raise Alt",
+                             "Test Raise Alt",
+                             "Test Shepherd",
                              "Test Reanimate",
                              "Test Hate",
                              "Test Hate Zone",
@@ -268,9 +292,13 @@ std::string makeDeck()
                              "Test Pick Forced",
                              "Test Bear",
                              "Test Bear",
+                             "Test Bear",
                              "Test Sorcery Alpha",
                              "Test Sorcery Bravo",
                              "Test Instant Charlie",
+                             "Test Instant Detour",
+                             "Test Instant Detour",
+                             "Test Instant Detour",
                              "Test Sorcery Delta",
                              "Test Instant Echo",
                              "Test Reanimate Any",
@@ -279,6 +307,9 @@ std::string makeDeck()
     }
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Forest", "main");
+    }
+    for (int i = 0; i < 4; ++i) {
+        deck.addCard("Plains", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -298,6 +329,9 @@ protected:
     {
         rng = &testRng;
         server.library.addScript("raise", kRaise);
+        server.library.addScript("raisealt", kRaiseAlt);
+        server.library.addScript("shepherd", kShepherd);
+        server.library.addScript("plains", "Name:Plains\nTypes:Basic Land Plains\n");
         server.library.addScript("reanimate", kReanimate);
         server.library.addScript("hate", kHate);
         server.library.addScript("hatezone", kHateZone);
@@ -332,6 +366,7 @@ protected:
         server.library.addScript("persist", kPersist);
         server.library.addScript("evilreawakened", kEvilReawakened);
         server.library.addScript("aethergust", kAetherGust);
+        server.library.addScript("endlessdetour", kEndlessDetour);
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -473,6 +508,35 @@ protected:
         return player->cmdCreateArrow(cmd, rc, ges);
     }
 
+    /// A client's move of @p card from hand to the battlefield (offers the Entered triggers).
+    Response::ResponseCode enter(Server_Player *player, Server_Card *card)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
+    static Server_Card *offeredTrigger(Server_Player *player)
+    {
+        for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card)
     {
         Command_ResolveCard cmd;
@@ -550,6 +614,71 @@ TEST_F(ZoneEffectTest, RegrowthReturnsAGraveyardCardToHandAndUndoes)
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().last()->getName(), QStringLiteral("Test Bear"));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
+}
+
+TEST_F(ZoneEffectTest, DestAltSVarSendsATargetedReturnToHandOrBattlefieldTapped)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Test Raise Alt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().last()->getName(), QStringLiteral("Test Bear"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+
+    put(players[0], "Test Bear", ZoneNames::TABLE); // X is now 1: the alternative destination
+    Server_Card *spell2 = put(players[0], "Test Raise Alt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell2, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell2), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().last()->getTapped());
+}
+
+// Emeria Shepherd: a Plains entering offers the battlefield (the mover is asked); any other land returns to hand.
+TEST_F(ZoneEffectTest, TriggeredLandPicksTheDestinationAndThePlainsCaseAsksTheMover)
+{
+    struct Case
+    {
+        const char *land;
+        int answer; // -1: no question expected; 0 = yes, 1 = no
+        bool onBattlefield;
+    };
+    for (const Case &c : {Case{"Plains", 0, true}, Case{"Plains", 1, false}, Case{"Forest", -1, false}}) {
+        SCOPED_TRACE(QString("%1 answer %2").arg(c.land).arg(c.answer).toStdString());
+        delete game;
+        startGame();
+        put(players[0], "Test Shepherd", ZoneNames::TABLE);
+        Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+        Server_Card *land = put(players[0], c.land, ZoneNames::HAND);
+        ASSERT_TRUE(bear && land);
+        ASSERT_EQ(enter(players[0], land), Response::RespOk);
+        Server_Card *trigger = offeredTrigger(players[0]);
+        ASSERT_NE(trigger, nullptr);
+        ASSERT_EQ(arrow(players[0], trigger, bear), Response::RespOk);
+        GameEventStorage ges;
+        ASSERT_EQ(resolveWith(players[0], trigger, ges), Response::RespOk);
+        if (c.answer >= 0) {
+            const Event_PromptRequest asked = requestOf(ges);
+            ASSERT_EQ(asked.prompt().kind(), ServerInfo_Prompt::PICK_MODE);
+            EXPECT_EQ(asked.prompt().responder_player_id(), players[0]->getPlayerId());
+            EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1); // nothing moved yet
+            GameEventStorage done;
+            ASSERT_EQ(answer(players[0], asked.prompt().prompt_id(), {unsigned(c.answer)}, done), Response::RespOk);
+        } else {
+            EXPECT_EQ(requestOf(ges).prompt().prompt_id(), 0u); // nothing to ask
+        }
+        EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
+        Server_CardZone *where = zone(players[0], c.onBattlefield ? ZoneNames::TABLE : ZoneNames::HAND);
+        EXPECT_EQ(where->getCards().isEmpty() ? QString() : where->getCards().last()->getName(),
+                  QStringLiteral("Test Bear"));
+        // A card put onto the battlefield enters untapped (the script has no Tapped$), and the move undoes.
+        if (c.onBattlefield) {
+            EXPECT_FALSE(where->getCards().last()->getTapped());
+        }
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+    }
 }
 
 TEST_F(ZoneEffectTest, UndoIsRefusedOnceTheCardHasMoved)
@@ -1678,6 +1807,74 @@ TEST_F(ZoneEffectTest, GraveyardToBattlefieldManualCardEntersAndEmitsPartialNoti
     EXPECT_TRUE(foundNotice);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
+}
+
+// T8-953: Endless Detour on a spell, a nonland permanent and a graveyard card: the OWNER picks top or bottom.
+TEST_F(ZoneEffectTest, EndlessDetourOwnerPlacesEachKindOfTarget)
+{
+    startGame();
+    struct Case
+    {
+        const char *from;
+        unsigned answer;
+    };
+    for (const Case &c : {Case{ZoneNames::STACK, 0}, Case{ZoneNames::TABLE, 1}, Case{ZoneNames::GRAVE, 1}}) {
+        Server_Card *victim = put(players[1], "Test Bear", c.from);
+        Server_Card *spell = put(players[0], "Test Instant Detour", ZoneNames::STACK);
+        ASSERT_TRUE(victim && spell);
+        const int library = int(zone(players[1], ZoneNames::DECK)->getCards().size());
+        ASSERT_EQ(arrow(players[0], spell, victim), Response::RespOk) << c.from;
+        GameEventStorage ges;
+        ASSERT_EQ(resolveWith(players[0], spell, ges), Response::RespOk) << c.from;
+        const Event_PromptRequest request = requestOf(ges);
+        EXPECT_EQ(request.prompt().responder_player_id(), players[1]->getPlayerId()) << c.from;
+        EXPECT_EQ(zone(players[1], c.from)->getCards().size(), 1) << "nothing moves before the answer";
+        GameEventStorage done;
+        ASSERT_EQ(answer(players[1], request.prompt().prompt_id(), {c.answer}, done), Response::RespOk) << c.from;
+        EXPECT_EQ(zone(players[1], c.from)->getCards().size(), 0) << c.from;
+        ASSERT_EQ(int(zone(players[1], ZoneNames::DECK)->getCards().size()), library + 1) << c.from;
+        const QList<Server_Card *> deck = zone(players[1], ZoneNames::DECK)->getCards();
+        EXPECT_EQ((c.answer == 0 ? deck.first() : deck.last())->getName(), QStringLiteral("Test Bear")) << c.from;
+
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk) << c.from;
+        EXPECT_EQ(zone(players[1], c.from)->getCards().size(), 1) << c.from;
+        EXPECT_EQ(int(zone(players[1], ZoneNames::DECK)->getCards().size()), library) << c.from;
+        // clear for the next round
+        for (Server_Player *p : {players[0], players[1]}) {
+            for (const char *z : {ZoneNames::STACK, ZoneNames::TABLE, ZoneNames::GRAVE}) {
+                Server_CardZone *from = zone(p, z);
+                while (!from->getCards().isEmpty()) {
+                    CardToMove move;
+                    move.set_card_id(from->getCards().first()->getId());
+                    GameEventStorage clear;
+                    p->moveCard(clear, from, {&move}, zone(p, ZoneNames::EXILE), 0, 0);
+                }
+            }
+        }
+    }
+}
+
+TEST_F(ZoneEffectTest, EndlessDetourRefusesALandPermanent)
+{
+    startGame();
+    Server_Card *forest = put(players[1], "Forest", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Instant Detour", ZoneNames::STACK);
+    ASSERT_TRUE(forest && spell);
+    arrow(players[0], spell, forest);
+    GameEventStorage ges;
+    resolveWith(players[0], spell, ges);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().last()->getName() == QStringLiteral("Forest"), false);
+}
+
+TEST_F(ZoneEffectTest, EndlessDetourSupportCheckNoLongerReportsTheGraveyardOrigin)
+{
+    using rules::ScriptAbility;
+    const QStringList reasons = rules::checkAbilityLink(ScriptAbility::parse(
+        "SP$ ChangeZone | ValidTgts$ Card.inZoneStack,Permanent.nonLand,Card.inZoneGraveyard | TgtZone$ "
+        "Battlefield,Stack,Graveyard | AlternativeDecider$ TargetedOwner | Origin$ Battlefield,Stack,Graveyard | "
+        "Destination$ Library | DestinationAlternative$ Library | LibraryPositionAlternative$ -1"));
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(", ").toStdString();
 }
 
 } // namespace

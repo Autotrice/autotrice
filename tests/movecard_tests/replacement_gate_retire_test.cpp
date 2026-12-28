@@ -26,6 +26,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QList>
+#include <QMap>
+#include <QRegularExpression>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -148,6 +150,41 @@ const char *kScripts[][2] = {
               "SVar:LoseCtr:DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"counterspell", "Name:Test Counterspell\nManaCost:U U\nTypes:Instant\n"
                      "A:SP$ Counter | ValidTgts$ Card | TargetType$ Spell\n"},
+    // #4372: the replacement lines of real cards, each about one player, one step or some cards only.
+    {"necropotence", "Name:Necropotence\nManaCost:B B B\nTypes:Enchantment\n"
+                     "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Draw | Skip$ True\n"},
+    {"time_vault", "Name:Time Vault\nManaCost:2\nTypes:Artifact\n"
+                   "R:Event$ BeginTurn | ActiveZones$ Battlefield | ValidPlayer$ You | IsPresent$ Card.Self+tapped | "
+                   "Optional$ True | ReplaceWith$ DBUntap\nSVar:DBUntap:DB$ Untap | Defined$ Self\n"},
+    {"enduring_angel",
+     "Name:Enduring Angel\nManaCost:2 W W W\nTypes:Creature Angel\nPT:3/3\n"
+     "R:Event$ LifeReduced | ActiveZones$ Battlefield | ValidPlayer$ You | Result$ LE0 | ReplaceWith$ Transform\n"
+     "SVar:Transform:DB$ SetState | Defined$ Self | Mode$ Transform\n"},
+    {"dr_mccoy", "Name:Dr. McCoy, Surly Surgeon\nManaCost:2 W W\nTypes:Legendary Creature Human Doctor\nPT:2/2\n"
+                 "R:Event$ Destroy | ValidCard$ Creature.Other+YouCtrl+counters_GE1_P1P1 | ReplaceWith$ "
+                 "DBRemoveCounter | ActiveZones$ Battlefield\n"
+                 "SVar:DBRemoveCounter:DB$ RemoveCounter | Defined$ ReplacedCard | CounterType$ P1P1 | CounterNum$ "
+                 "All | SubAbility$ DBHeal\nSVar:DBHeal:DB$ HealDamage | Defined$ ReplacedCard\n"},
+    {"etching", "Name:Etching of Kumano\nManaCost:R\nTypes:Enchantment Creature Human Shaman\nPT:2/2\n"
+                "R:Event$ Moved | ValidLKI$ Creature.DamagedByCard.YouCtrl;Emblem.YouCtrl | Destination$ Graveyard | "
+                "ReplaceWith$ DBExile | ActiveZones$ Battlefield\n"
+                "SVar:DBExile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Battlefield | Destination$ Exile\n"},
+    {"kira", "Name:Kira Nerys, Firebrand\nManaCost:1 R W\nTypes:Legendary Creature Bajoran Soldier\nPT:4/3\n"
+             "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
+             "ReplaceWith$ MoveToBattlefield | IsPresent$ Creature.attacking+YouCtrl\n"
+             "SVar:MoveToBattlefield:DB$ ChangeZone | Origin$ All | Destination$ Battlefield | Defined$ ReplacedCard "
+             "| Tapped$ True | Attacking$ True\n"},
+    {"kunoros", "Name:Kunoros, Hound of Athreos\nManaCost:1 W B\nTypes:Legendary Creature Dog\nPT:3/3\n"
+                "R:Event$ Moved | ActiveZones$ Battlefield | Origin$ Graveyard | Destination$ Battlefield | ValidLKI$ "
+                "Creature.Other | Prevent$ True | Layer$ CantHappen\n"},
+    {"rock", "Name:Test Rock\nManaCost:2\nTypes:Artifact\n"},
+    {"beginning", "Name:Test Beginning\nManaCost:3 R\nTypes:Sorcery\nA:SP$ AddPhase | ExtraPhase$ Beginning\n"},
+    {"drain", "Name:Test Drain\nManaCost:B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ You | LifeAmount$ 2\n"},
+    {"kill", "Name:Test Kill\nManaCost:B\nTypes:Sorcery\nA:SP$ Destroy | ValidTgts$ Permanent\n"},
+    {"banish", "Name:Test Banish\nManaCost:W\nTypes:Sorcery\n"
+               "A:SP$ ChangeZone | ValidTgts$ Permanent | Origin$ Battlefield | Destination$ Exile\n"},
+    {"rebuild", "Name:Test Rebuild\nManaCost:W\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Card | TgtZone$ "
+                "Graveyard | Origin$ Graveyard | Destination$ Battlefield\n"},
     {"add_phase", "Name:Test Add Phase\nManaCost:3 R\nTypes:Sorcery\n"
                   "A:SP$ AddPhase | ExtraPhase$ Combat\n"},
     {"skip_phase", "Name:Test Skip Phase\nManaCost:2 W\nTypes:Instant\n"
@@ -300,6 +337,18 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    /// Puts @p name on the stack, aims it at @p target if there is one, and resolves it.
+    static Response::ResponseCode
+    resolveNamed(Server_Player *player, const QString &name, Server_Card *target = nullptr)
+    {
+        Server_Card *spell = put(player, name, ZoneNames::STACK);
+        if (target) {
+            EXPECT_EQ(aim(player, spell, target), Response::RespOk);
+        }
+        GameEventStorage ges;
+        return resolve(player, spell, ges);
     }
 
     static Response::ResponseCode incCounter(Server_Player *player, const QString &name, int delta)
@@ -663,6 +712,111 @@ TEST_F(ReplacementGateRetireTest, AutomatedPhaseAndTurnHandlersRefuseAndRecordGa
     EXPECT_TRUE(hasReplacementGap(QStringLiteral("BeginTurn")));
 }
 
+// #4372: a line about one player or one step leaves the others alone. Each test uses a real card's own line.
+TEST_F(ReplacementGateRetireTest, ASkippedDrawStepLeavesExtraCombatsAlone)
+{
+    startGame();
+    Server_Player *active = game->getActivePlayer() == players[0]->getPlayerId() ? players[0] : players[1];
+    Server_Player *other = active == players[0] ? players[1] : players[0];
+    put(other, QStringLiteral("Necropotence"), ZoneNames::TABLE);
+    put(active, QStringLiteral("Necropotence"), ZoneNames::TABLE);
+    EXPECT_EQ(resolveNamed(active, QStringLiteral("Test Add Phase")), Response::RespOk);
+    EXPECT_EQ(game->getExtraPhaseQueueSize(), 1);
+    // An extra beginning phase does contain a draw step.
+    EXPECT_NE(resolveNamed(active, QStringLiteral("Test Beginning")), Response::RespOk);
+    EXPECT_EQ(game->getExtraPhaseQueueSize(), 1);
+    EXPECT_NE(resolveNamed(active, QStringLiteral("Test Skip Phase")), Response::RespOk);
+}
+
+TEST_F(ReplacementGateRetireTest, AnotherPlayersSkippedDrawStepIsNotYours)
+{
+    startGame();
+    Server_Player *active = game->getActivePlayer() == players[0]->getPlayerId() ? players[0] : players[1];
+    put(active == players[0] ? players[1] : players[0], QStringLiteral("Necropotence"), ZoneNames::TABLE);
+    EXPECT_EQ(resolveNamed(active, QStringLiteral("Test Beginning")), Response::RespOk);
+    EXPECT_EQ(game->getExtraPhaseQueueSize(), 1);
+    EXPECT_EQ(resolveNamed(active, QStringLiteral("Test Skip Phase")), Response::RespOk);
+}
+
+TEST_F(ReplacementGateRetireTest, ATimeVaultOnlyTouchesItsControllersTurns)
+{
+    startGame();
+    put(players[0], QStringLiteral("Time Vault"), ZoneNames::TABLE);
+    EXPECT_NE(resolveNamed(players[0], QStringLiteral("Test Add Turn")), Response::RespOk);
+    EXPECT_TRUE(game->getExtraTurnQueue().isEmpty());
+    EXPECT_EQ(resolveNamed(players[1], QStringLiteral("Test Add Turn")), Response::RespOk);
+    EXPECT_EQ(game->getExtraTurnQueue(), QList<int>{players[1]->getPlayerId()});
+    game->nextTurn();
+    EXPECT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    EXPECT_TRUE(game->getExtraTurnQueue().isEmpty()) << "the other player's extra turn is taken";
+    // The extra turn of Time Vault's controller waits: they may skip it.
+    game->addExtraTurns(players[0]->getPlayerId(), 1);
+    game->nextTurn();
+    EXPECT_EQ(game->getExtraTurnQueue().size(), 1);
+}
+
+TEST_F(ReplacementGateRetireTest, AnEnduringAngelOnlyGuardsItsControllersLife)
+{
+    startGame();
+    put(players[0], QStringLiteral("Enduring Angel"), ZoneNames::TABLE);
+    const int mine = pool(players[0], QStringLiteral("life"));
+    const int theirs = pool(players[1], QStringLiteral("life"));
+    EXPECT_NE(resolveNamed(players[0], QStringLiteral("Test Drain")), Response::RespOk);
+    EXPECT_EQ(pool(players[0], QStringLiteral("life")), mine);
+    EXPECT_EQ(resolveNamed(players[1], QStringLiteral("Test Drain")), Response::RespOk);
+    EXPECT_EQ(pool(players[1], QStringLiteral("life")), theirs - 2);
+    GameEventStorage ges;
+    EXPECT_EQ(undo(players[1], ges), Response::RespOk);
+    EXPECT_EQ(pool(players[1], QStringLiteral("life")), theirs);
+}
+
+TEST_F(ReplacementGateRetireTest, ADestroyLineLeavesOtherMovesAndOtherCreaturesAlone)
+{
+    startGame();
+    const auto plus = [](Server_Card *card) { EXPECT_TRUE(card->setCounterByType(QStringLiteral("P1P1"), 1)); };
+    put(players[0], QStringLiteral("Dr. McCoy, Surly Surgeon"), ZoneNames::TABLE);
+    Server_Card *guarded = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    Server_Card *plain = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    plus(guarded);
+    plus(theirs);
+    EXPECT_NE(resolveNamed(players[1], QStringLiteral("Test Kill"), guarded), Response::RespOk);
+    EXPECT_EQ(resolveNamed(players[1], QStringLiteral("Test Kill"), plain), Response::RespOk);
+    EXPECT_EQ(resolveNamed(players[0], QStringLiteral("Test Kill"), theirs), Response::RespOk);
+    EXPECT_EQ(resolveNamed(players[1], QStringLiteral("Test Banish"), guarded), Response::RespOk);
+}
+
+TEST_F(ReplacementGateRetireTest, AMoveLineOnlyTouchesTheCardsItNames)
+{
+    startGame();
+    put(players[0], QStringLiteral("Etching of Kumano"), ZoneNames::TABLE);
+    Server_Card *rock = put(players[1], QStringLiteral("Test Rock"), ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    EXPECT_EQ(resolveNamed(players[0], QStringLiteral("Test Kill"), rock), Response::RespOk);
+    EXPECT_NE(resolveNamed(players[0], QStringLiteral("Test Kill"), bear), Response::RespOk)
+        << "whether this creature was dealt damage by your source isn't known here";
+}
+
+TEST_F(ReplacementGateRetireTest, AnEnterLineOnlyTouchesTheCardsItNames)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    Server_Card *rock = put(players[0], QStringLiteral("Test Rock"), ZoneNames::GRAVE);
+    put(players[0], QStringLiteral("Kira Nerys, Firebrand"), ZoneNames::TABLE);
+    EXPECT_EQ(resolveNamed(players[0], QStringLiteral("Test Rebuild"), rock), Response::RespOk);
+    EXPECT_NE(resolveNamed(players[0], QStringLiteral("Test Rebuild"), bear), Response::RespOk);
+}
+
+TEST_F(ReplacementGateRetireTest, ACantEnterLineOnlyTouchesTheCardsItNames)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    Server_Card *rock = put(players[0], QStringLiteral("Test Rock"), ZoneNames::GRAVE);
+    put(players[1], QStringLiteral("Kunoros, Hound of Athreos"), ZoneNames::TABLE);
+    EXPECT_EQ(resolveNamed(players[0], QStringLiteral("Test Rebuild"), rock), Response::RespOk);
+    EXPECT_NE(resolveNamed(players[0], QStringLiteral("Test Rebuild"), bear), Response::RespOk);
+}
+
 TEST_F(ReplacementGateRetireTest, ExtraTurnSkipLineDropsTheExtraTurn)
 {
     // BEGIN-TURN-SKIP: "if a player would begin an extra turn, that player skips that turn instead" is applied by
@@ -706,39 +860,328 @@ TEST_F(ReplacementGateRetireTest, BattlefieldCounterAmountEffectAppliesAndUndoes
     game->removeEffectStaticById(effectId);
 }
 
-TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
+/// The signature of the function whose body opens on line @p open of @p lines.
+QString signatureAbove(const QStringList &lines, int open)
 {
-    // S1-I source guard: any handler under effects/ that applies replacedCounterCount or
-    // replacedPlayerCounterCount must also consult the replacement gate (blockingReplacer / eventGate)
-    // for AddCounterEvent, and mana_handler.cpp must consult producingReplacer.
-    const QDir effectsDir(
-        QDir(repoRoot())
-            .filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game/effects")));
-    QDirIterator it(effectsDir.absolutePath(), QStringList() << QStringLiteral("*.cpp"), QDir::Files);
-    QStringList scanned;
-    QStringList missing;
-    while (it.hasNext()) {
-        const QString path = it.next();
-        scanned << path;
-        QFile f(path);
-        ASSERT_TRUE(f.open(QIODevice::ReadOnly)) << path.toStdString();
-        const QString text = QString::fromUtf8(f.readAll());
-        const QString name = QFileInfo(path).fileName();
-        if (text.contains(QLatin1String("replacedCounterCount(")) ||
-            text.contains(QLatin1String("replacedPlayerCounterCount("))) {
-            const bool hasGate =
-                (text.contains(QLatin1String("blockingReplacer(")) || text.contains(QLatin1String("eventGate("))) &&
-                text.contains(QLatin1String("AddCounterEvent"));
-            if (!hasGate) {
-                missing << name + QStringLiteral(" (AddCounterEvent gate missing)");
+    const auto startsAfter = [](const QString &line) {
+        return line.trimmed().isEmpty() || line.endsWith(QLatin1Char(';')) || line.endsWith(QLatin1Char('}')) ||
+               line.endsWith(QLatin1Char('{')) || line.endsWith(QLatin1Char(':')) ||
+               line.trimmed().startsWith(QLatin1String("//"));
+    };
+    int first = open - 1;
+    while (first > 0 && !startsAfter(lines[first - 1])) {
+        --first;
+    }
+    return lines.mid(first, open - first).join(QLatin1Char(' '));
+}
+
+/// The calls that work out how many counters land without a gate of their own, per function ("file|function"). A gate
+/// is counterBlocker, counterGate, one of the two helpers around them, or addCounters or applyTurnFaceUpCounters, which
+/// ask before they put them; each one answers for one call in its function.
+QMap<QString, int> ungatedCounterCalls(const QString &name, const QStringList &lines)
+{
+    static const QRegularExpression count(QStringLiteral("\\breplaced(Player)?CounterCount\\("));
+    static const QRegularExpression gate(
+        QStringLiteral("\\b(counterBlocker|counterGate|combatCounterRefusal|counterRefusal|effecthandlers::addCounters|"
+                       "effectsupport::applyTurnFaceUpCounters)\\("));
+    static const QRegularExpression functionName(QStringLiteral("([\\w:~]+)\\s*\\("));
+    const auto endsStatement = [](const QString &line) {
+        return line.endsWith(QLatin1Char(';')) || line.endsWith(QLatin1Char('}')) || line.endsWith(QLatin1Char('{'));
+    };
+    QMap<QString, int> out;
+    QString function;
+    int counts = 0;
+    int gates = 0;
+    const auto close = [&]() {
+        if (counts > gates) {
+            out[name + QLatin1Char('|') + function] += counts - gates;
+        }
+        counts = gates = 0;
+    };
+    for (int i = 0; i < lines.size(); ++i) {
+        const QString &line = lines[i];
+        // A function's body opens on a line of its own, below its signature.
+        if ((line == QLatin1String("{") || line == QLatin1String("    {")) && i > 0 && !endsStatement(lines[i - 1])) {
+            const auto named = functionName.match(signatureAbove(lines, i));
+            if (named.hasMatch()) {
+                close();
+                function = named.captured(1);
             }
         }
-        if (name == QLatin1String("mana_handler.cpp") && !text.contains(QLatin1String("producingReplacer"))) {
+        if (line.startsWith(QLatin1String("int ")) || line.trimmed().startsWith(QLatin1String("//"))) {
+            continue; // the definition itself, or a comment
+        }
+        counts += line.count(count);
+        gates += line.count(gate);
+    }
+    close();
+    return out;
+}
+
+/// The direct writes of a card's counters (mutators::setCardCounter / setCardCounterByType, a call of
+/// cmdSetCardCounter / cmdIncCardCounter, or the card's own setters) that may raise them, per function
+/// ("file|function"). A write whose new number is only worked out with a minus takes counters away, unless what is
+/// subtracted can be negative: a recorded change (`delta`), a number read back from a step, or a negated one.
+QMap<QString, int> raisingCounterWrites(const QString &name, const QStringList &lines)
+{
+    static const QRegularExpression write(
+        QStringLiteral("\\bmutators::setCardCounter(ByType)?\\(|(->|\\.)(cmd(Set|Inc)CardCounter|setCounter(ByType|"
+                       "WithType)?|incrementCounter)\\("));
+    static const QRegularExpression functionName(QStringLiteral("([\\w:~]+)\\s*\\("));
+    static const QRegularExpression signedPart(QStringLiteral(" - (-|\\(-|[^,;]*(\\bdelta\\b|\\btoInt\\())"));
+    const auto endsStatement = [](const QString &line) {
+        return line.endsWith(QLatin1Char(';')) || line.endsWith(QLatin1Char('}')) || line.endsWith(QLatin1Char('{'));
+    };
+    const auto callFrom = [&lines](int i, qsizetype start) {
+        QString call = lines[i].mid(start);
+        for (int k = i + 1; k < lines.size() && call.count(QLatin1Char('(')) > call.count(QLatin1Char(')')); ++k) {
+            call += QLatin1Char(' ') + lines[k].trimmed();
+        }
+        return call;
+    };
+    QMap<QString, int> out;
+    QString function;
+    QString commandValue; // the number the command being filled in asks for
+    for (int i = 0; i < lines.size(); ++i) {
+        const QString &line = lines[i];
+        if ((line == QLatin1String("{") || line == QLatin1String("    {")) && i > 0 && !endsStatement(lines[i - 1])) {
+            const auto named = functionName.match(signatureAbove(lines, i));
+            if (named.hasMatch()) { // else a block inside a function
+                function = named.captured(1);
+                commandValue.clear();
+            }
+        }
+        if (const qsizetype value = line.indexOf(QLatin1String("set_counter_value(")); value >= 0) {
+            commandValue = callFrom(i, value);
+        }
+        const auto found = write.match(line);
+        if (!found.hasMatch() || line.trimmed().startsWith(QLatin1String("//"))) {
+            continue;
+        }
+        const QString call =
+            found.captured(3).startsWith(QLatin1String("cmd")) ? commandValue : callFrom(i, found.capturedStart());
+        if (!call.contains(QLatin1String(" - ")) || call.contains(QLatin1String(" + ")) || call.contains(signedPart)) {
+            ++out[name + QLatin1Char('|') + function];
+        }
+    }
+    return out;
+}
+
+TEST_F(ReplacementGateRetireTest, EveryCounterCallNeedsItsOwnGate)
+{
+    const QString text =
+        QStringLiteral("void Handler::execute()\n{\n    if (counterBlocker(a)) {\n        return;\n    }\n"
+                       "    n = replacedCounterCount(a);\n%1}\n");
+    EXPECT_TRUE(ungatedCounterCalls(QStringLiteral("x.cpp"), text.arg(QString()).split(QLatin1Char('\n'))).isEmpty());
+    const QMap<QString, int> second =
+        ungatedCounterCalls(QStringLiteral("x.cpp"),
+                            text.arg(QStringLiteral("    m = replacedCounterCount(b);\n")).split(QLatin1Char('\n')));
+    EXPECT_EQ(second, (QMap<QString, int>{{QStringLiteral("x.cpp|Handler::execute"), 1}}));
+}
+
+TEST_F(ReplacementGateRetireTest, ACounterWriteIsJudgedByItsOwnFunction)
+{
+    const auto writes = [](const QByteArray &text) {
+        return raisingCounterWrites(QStringLiteral("x.cpp"), QString::fromLatin1(text).split(QLatin1Char('\n')));
+    };
+    const QByteArray lowers = "void Pay::execute()\n{\n    cmd.set_counter_value(before - paid);\n"
+                              "    p->cmdSetCardCounter(cmd, rc, ges);\n}\n";
+    EXPECT_TRUE(writes(lowers).isEmpty());
+    // The next function hands on a command it got: what that asks for isn't known, so it counts.
+    EXPECT_EQ(writes(lowers + "void Other::execute()\n{\n    p->cmdSetCardCounter(cmd, rc, ges);\n}\n"),
+              (QMap<QString, int>{{QStringLiteral("x.cpp|Other::execute"), 1}}));
+    // Taking away a number that may be negative may raise the counter.
+    for (const char *value : {"now - step.delta", "now - steps[i + 3].toInt()", "now - -n", "-delta"}) {
+        const QByteArray text = QByteArray("void Undo::undo()\n{\n    card->setCounter(id, ") + value + ");\n}\n";
+        EXPECT_EQ(writes(text).size(), 1) << value;
+    }
+}
+
+TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
+{
+    // S1-I source guard, #4372: one function answers which counter lines touch a placement. Every call that works out
+    // how many counters land has a gate in its own function, or is listed here with the place that asks for it. Nothing
+    // but effect_support.cpp asks the general gate about counters or reads a counter line itself.
+    // mana_handler.cpp must consult producingReplacer.
+    struct Exception
+    {
+        int calls;
+        const char *reason;
+    };
+    const QMap<QString, Exception> exceptions = {
+        {"effect_support.cpp|replacedCounterCount", {1, "one form of it calls the other"}},
+        {"effect_support.cpp|turnFaceUpCounters", {1, "applyTurnFaceUpCounters puts them with addCounters"}},
+        {"amass_handler.cpp|execute", {2, "plan() asks for the new and for the picked Army"}},
+        {"connive_handler.cpp|planDrawStage", {1, "plan() asks before the first stage"}},
+        {"connive_handler.cpp|planDiscardStage", {1, "plan() asks before the first stage"}},
+        {"copy_permanent_handler.cpp|execute", {1, "plan() asks"}},
+        {"damage_planner.cpp|DamagePlanner::applyCombatAssignment", {2, "CombatResolver::plan() asks"}},
+        {"each_damage_handler.cpp|plan", {1, "one gate asks for the creature or for the player"}},
+        {"empower_handler.cpp|execute", {1, "plan() asks"}},
+        {"library_look_handler.cpp|execute", {1, "plan() asks"}},
+        {"manifest_handler.cpp|execute", {1, "plan() asks"}},
+        {"multiply_counter_handler.cpp|execute", {1, "plan() asks for every kind"}},
+        {"proliferate_handler.cpp|addedCounters", {1, "plan() asks for every counter"}},
+        {"proliferate_handler.cpp|execute", {1, "plan() asks for every player counter"}},
+        {"replacement_body.cpp|execute", {2, "counterRefusal() asks when the damage is planned"}},
+        {"zone_handler.cpp|effecthandlers::enterCounterCount", {1, "enterCountersRefusal() asks at plan time"}},
+        {"server_card_effects.cpp|expandLink", {1, "only foresees energy for a payment and puts none"}},
+        {"server_card_effects.cpp|runResolveSegment", {1, "the token link asks at plan time"}},
+        {"server_combat.cpp|CombatResolver::deal", {2, "plan() and planCombatCountersInstead() ask for each hit"}},
+    };
+    const QString game =
+        QDir(repoRoot()).filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"));
+    QDirIterator it(game, {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);
+    int scanned = 0;
+    QStringList missing;
+    QMap<QString, int> ungated;
+    while (it.hasNext()) {
+        QFile f(it.next());
+        ASSERT_TRUE(f.open(QIODevice::ReadOnly)) << f.fileName().toStdString();
+        const QString text = QString::fromUtf8(f.readAll());
+        const QString name = QFileInfo(f.fileName()).fileName();
+        ++scanned;
+        const auto uses = [&text](const char *what) { return text.contains(QLatin1String(what)); };
+        ungated.insert(ungatedCounterCalls(name, text.split(QLatin1Char('\n'))));
+        if (name != QLatin1String("effect_support.cpp") && (uses("AddCounterEvent") || uses("CounterAmountLine"))) {
+            missing << name + QStringLiteral(": reads counter lines itself instead of counterBlocker");
+        }
+        if (name == QLatin1String("mana_handler.cpp") && !uses("producingReplacer")) {
             missing << name + QStringLiteral(" (manareplace::producingReplacer gate missing)");
         }
     }
-    EXPECT_FALSE(scanned.isEmpty());
+    for (auto call = ungated.cbegin(); call != ungated.cend(); ++call) {
+        if (call.value() != exceptions.value(call.key(), {0, ""}).calls) {
+            missing << QStringLiteral("%1: %2 call(s) without counterBlocker / counterGate / addCounters")
+                           .arg(call.key())
+                           .arg(call.value());
+        }
+    }
+    for (auto known = exceptions.cbegin(); known != exceptions.cend(); ++known) {
+        if (!ungated.contains(known.key())) {
+            missing << known.key() + QStringLiteral(": listed as an exception, but every call has a gate now");
+        }
+    }
+    EXPECT_GT(scanned, 100);
     EXPECT_TRUE(missing.isEmpty()) << missing.join(QLatin1Char('\n')).toStdString();
+}
+
+TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
+{
+    // #4451: a step that puts counters asks counterBlocker and replacedCounterCount, or calls addCounters. A direct
+    // write that may raise a number is listed here with why that is right.
+    struct Reason
+    {
+        int writes;
+        const char *reason;
+    };
+    const char *counted = "writes what replacedCounterCount made of it";
+    const char *planned = "plan() works out what lands";
+    const char *undo = "puts back the number from before";
+    const char *offBoard = "the card isn't on the battlefield, and counter lines are about permanents and players";
+    const char *marker = "a marker of the server's own, not a counter a line is about";
+    const char *byHand = "counters a player sets by hand stay as typed";
+    const char *cost = "a loyalty cost, or a cost that takes every counter off";
+    const QMap<QString, Reason> reasons = {
+        {"effect_support.cpp|addCounters", {2, "the shared path itself"}},
+        {"effect_support.cpp|putMinusOneCounters", {1, "callers pass what replacedCounterCount made of it"}},
+        {"effect_support.cpp|restoreCardState", {2, undo}},
+        {"effect_support.cpp|undoTurnFaceUpCounters", {1, undo}},
+        {"amass_handler.cpp|execute", {2, counted}},
+        {"connive_handler.cpp|execute", {1, "the stages before it work out what lands"}},
+        {"copy_permanent_handler.cpp|execute", {1, counted}},
+        {"counter_defined_handler.cpp|execute", {1, planned}},
+        {"counter_pick_handler.cpp|changeCounter", {2, "the callers work out what lands"}},
+        {"damage_planner.cpp|DamagePlanner::applyCombatAssignment", {1, counted}},
+        {"designation_handler.cpp|execute", {1, marker}},
+        {"designation_handler.cpp|undo", {2, undo}},
+        {"empower_handler.cpp|execute", {1, counted}},
+        {"endure_handler.cpp|execute", {1, planned}},
+        {"explore_handler.cpp|execute", {1, planned}},
+        {"fight_handler.cpp|putCounters", {1, planned}},
+        {"library_look_handler.cpp|execute", {2, "one is counted, the other is for cards in exile"}},
+        {"library_look_handler.cpp|undo", {1, undo}},
+        {"library_search_handler.cpp|execute", {1, counted}},
+        {"manifest_handler.cpp|execute", {1, counted}},
+        {"multiply_counter_handler.cpp|execute", {1, counted}},
+        {"proliferate_handler.cpp|execute", {1, counted}},
+        {"proliferate_handler.cpp|undo", {1, undo}},
+        {"replacement_body.cpp|execute", {2, "one is counted, the other is part of a move to exile"}},
+        {"ring_tempts_handler.cpp|execute", {1, marker}},
+        {"ring_tempts_handler.cpp|undo", {1, undo}},
+        {"time_travel_handler.cpp|execute", {1, planned}},
+        {"time_travel_handler.cpp|undo", {1, undo}},
+        {"zone_handler.cpp|execute", {1, "for a card in exile"}},
+        {"zone_handler.cpp|putZoneCounters", {1, offBoard}},
+        {"server_abstract_player.cpp|Server_AbstractPlayer::cmdCreateToken", {1, byHand}},
+        {"server_abstract_player.cpp|Server_AbstractPlayer::cmdSetCardCounter", {2, byHand}},
+        {"server_abstract_player.cpp|Server_AbstractPlayer::cmdIncCardCounter", {1, byHand}},
+        {"server_abstract_player.cpp|Server_AbstractPlayer::processMoveCard",
+         {2, "keeps the counters a card moves with"}},
+        {"server_card_effects.cpp|moveSpellOffStack", {1, offBoard}},
+        {"server_card_effects.cpp|runResolveSegment",
+         {4, "three are counted when planned, one is for a card in another zone"}},
+        {"server_card_effects.cpp|CardEffectResolver::undo", {2, undo}},
+        {"server_combat.cpp|CombatResolver::deal", {4, counted}},
+        {"server_combat.cpp|CombatResolver::undo", {1, undo}},
+        {"server_etb_counters.cpp|applyEtbCounters", {1, "Phyrexian mana lowers the loyalty"}},
+        {"server_game.cpp|Server_Game::answerOpeningHand", {1, "before the first turn no counter line is in play"}},
+        {"server_mana.cpp|CostPayer::pay", {2, cost}},
+        {"server_mana.cpp|ManaTapper::apply", {1, cost}},
+        {"server_mana.cpp|ManaTapper::undo", {4, undo}},
+        {"server_mutators.cpp|setCardCounter", {2, "the write every mutator call ends in"}},
+    };
+    const QString game =
+        QDir(repoRoot()).filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"));
+    QDirIterator it(game, {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);
+    QMap<QString, int> writes;
+    while (it.hasNext()) {
+        QFile f(it.next());
+        ASSERT_TRUE(f.open(QIODevice::ReadOnly)) << f.fileName().toStdString();
+        writes.insert(raisingCounterWrites(QFileInfo(f.fileName()).fileName(),
+                                           QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'))));
+    }
+    QStringList wrong;
+    for (auto write = writes.cbegin(); write != writes.cend(); ++write) {
+        if (write.value() != reasons.value(write.key(), {0, ""}).writes) {
+            wrong << QStringLiteral("%1: %2 direct write(s) that may raise a counter")
+                         .arg(write.key())
+                         .arg(write.value());
+        }
+    }
+    for (auto known = reasons.cbegin(); known != reasons.cend(); ++known) {
+        if (!writes.contains(known.key())) {
+            wrong << known.key() + QStringLiteral(": listed, but it writes no counter any more");
+        }
+    }
+    EXPECT_TRUE(wrong.isEmpty()) << wrong.join(QLatin1Char('\n')).toStdString();
+}
+
+TEST_F(ReplacementGateRetireTest, OnlyTheMatcherReadsWhereAStaticWorks)
+{
+    // #4372: `EffectZone$` can be a list or `All`. rules::effectZoneNames and LineFilters::staticWorksIn read it. A
+    // server file that reads the words itself is listed here with how often and why.
+    const QMap<QString, int> reasons = {
+        // An optional cost without the word works everywhere when it is the spell's own; a mana restriction hands the
+        // word to SpendSourceRule, which judges it.
+        {"server_mana.cpp", 2},
+    };
+    const QString game =
+        QDir(repoRoot()).filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"));
+    static const QRegularExpression read(QStringLiteral("\\bparam\\(\\s*QStringLiteral\\(\"EffectZone\"\\)"));
+    QDirIterator it(game, {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);
+    QMap<QString, int> reads;
+    while (it.hasNext()) {
+        QFile f(it.next());
+        ASSERT_TRUE(f.open(QIODevice::ReadOnly)) << f.fileName().toStdString();
+        if (const int n = int(QString::fromUtf8(f.readAll()).count(read)); n > 0) {
+            reads.insert(QFileInfo(f.fileName()).fileName(), n);
+        }
+    }
+    for (auto file = reads.cbegin(); file != reads.cend(); ++file) {
+        EXPECT_EQ(file.value(), reasons.value(file.key())) << file.key().toStdString();
+    }
+    EXPECT_EQ(reads.keys(), reasons.keys());
 }
 
 } // namespace

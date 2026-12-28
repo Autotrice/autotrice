@@ -394,7 +394,7 @@ TEST(ChampionParse, ExpandsToTheEntersAndLeavesTriggersAndPassesTheSupportCheck)
     const rules::ScriptAbility exile =
         rules::ScriptAbility::parse(face.svars.value(face.triggers[0].param(QStringLiteral("Execute"))));
     EXPECT_EQ(exile.param(QStringLiteral("ChangeType")),
-              QStringLiteral("Creature.Kithkin+Other+YouCtrl,Creature.Elf+Other+YouCtrl"));
+              QStringLiteral("Permanent.Kithkin+Other+YouCtrl,Permanent.Elf+Other+YouCtrl"));
     const rules::FaceSupport support = rules::checkSupport(face);
     ASSERT_EQ(support.keywordLines.size(), 1);
     EXPECT_TRUE(support.keywordLines[0].parsed) << support.keywordLines[0].reasons.join(",").toStdString();

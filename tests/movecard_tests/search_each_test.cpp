@@ -100,6 +100,9 @@ const char *kScripts[][2] = {
                "SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"regrow", "Name:Test Regrow\nManaCost:2\nTypes:Sorcery\nA:SP$ ChangeZone | Hidden$ True | Origin$ Graveyard | "
                "Destination$ Hand | ChangeType$ EACH Forest.YouOwn & Plains.YouOwn\n"},
+    {"decision", "Name:Test Decision\nManaCost:2\nTypes:Sorcery\nA:SP$ ChangeZone | Hidden$ True | Origin$ Hand | "
+                 "Destination$ Battlefield | ChangeType$ EACH Creature.YouOwn & Land.YouOwn | Optional$ True\n"},
+    {"dryad", "Name:Test Dryad\nManaCost:no cost\nTypes:Land Creature Dryad\nPT:1/1\n"},
     {"forest", "Name:Test Forest\nManaCost:no cost\nTypes:Land Forest\n"},
     {"savannah", "Name:Test Savannah\nManaCost:no cost\nTypes:Land Forest Plains\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -108,7 +111,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Verge", "Test Armory", "Test Dredge", "Test Regrow", "Test Forest", "Test Savannah", "Test Savannah"}) {
+    for (const char *name : {"Test Verge", "Test Armory", "Test Dredge", "Test Regrow", "Test Decision", "Test Dryad", "Test Forest", "Test Savannah", "Test Savannah"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -142,6 +145,7 @@ Event_PromptRequest requestOf(const GameEventStorage &ges, bool toOthers = false
     return {};
 }
 
+// `RNG_Abstract *rng` itself is defined once for the grouped movecard tests; SetUp points it at testRng.
 class SearchEachTest : public ::testing::Test
 {
 protected:
@@ -320,9 +324,84 @@ TEST_F(SearchEachTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Graveyard,Exile | "
                                                        "Destination$ Hand | ChangeType$ EACH Creature & Land"))
                      .isEmpty()); // across both zones only the remembered cards
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | "
-                                                       "ChangeType$ EACH Creature & Land"))
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Hand | Destination$ "
+                                                    "Battlefield | ChangeType$ EACH Creature & Land | Optional$ True")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Hand | Destination$ "
+                                                       "Battlefield | ChangeType$ EACH Creature & Land | ChangeNum$ 2"))
                      .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Hand | Destination$ "
+                                                       "Exile | ChangeType$ EACH Creature & Land"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Hidden$ True | Origin$ Hand | Destination$ "
+                                                       "Battlefield | ChangeType$ EACH Creature & "))
+                     .isEmpty());
+}
+
+TEST_F(SearchEachTest, HandPickOneCreatureAndOneLand)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Decision");
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
+    Server_Card *forest = place(players[0], "Test Forest", ZoneNames::HAND);
+    place(players[0], "Test Savannah", ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest creature = requestOf(ges);
+    ASSERT_EQ(creature.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    EXPECT_EQ(creature.prompt().min(), 0u);
+    EXPECT_EQ(creature.prompt().max(), 1u);
+    GameEventStorage second;
+    unsigned pick = 0;
+    for (int i = 0; i < creature.prompt().options_size(); ++i) {
+        pick = creature.prompt().options(i).card_id() == bear->getId() ? unsigned(i) : pick;
+    }
+    ASSERT_EQ(answer(players[0], creature.prompt().prompt_id(), {pick}, second), Response::RespOk);
+    const Event_PromptRequest land = requestOf(second);
+    ASSERT_EQ(land.prompt().options_size(), 2);
+    unsigned landPick = 0;
+    for (int i = 0; i < land.prompt().options_size(); ++i) {
+        landPick = land.prompt().options(i).card_id() == forest->getId() ? unsigned(i) : landPick;
+    }
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], land.prompt().prompt_id(), {landPick}, done), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Forest"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Savannah"), 1);
+}
+
+TEST_F(SearchEachTest, HandPickCanDeclineEitherType)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Decision");
+    place(players[0], "Test Bear", ZoneNames::HAND);
+    place(players[0], "Test Forest", ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {}, second), Response::RespOk);
+    const Event_PromptRequest land = requestOf(second);
+    ASSERT_EQ(land.prompt().options_size(), 1);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], land.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Forest"), 1);
+}
+
+TEST_F(SearchEachTest, HandCardOfBothTypesFillsOneSlot)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Decision");
+    Server_Card *both = place(players[0], "Test Dryad", ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest creature = requestOf(ges);
+    ASSERT_EQ(creature.prompt().options_size(), 1);
+    EXPECT_EQ(creature.prompt().options(0).card_id(), both->getId());
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], creature.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u); // the land slot has nothing else to offer
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Dryad"), 1);
 }
 
 TEST_F(SearchEachTest, OnePickPerTypeAndACardCountsOnce)

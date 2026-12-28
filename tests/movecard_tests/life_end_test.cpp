@@ -343,6 +343,16 @@ TEST_F(LifeEndTest, ACantLosePermanentTakesTheLossAway)
     EXPECT_FALSE(players[0]->getConceded());
 }
 
+// #3913: while it is phased out, it shields nobody: the loss asks its player as usual.
+TEST_F(LifeEndTest, APhasedOutCantLosePermanentShieldsNobody)
+{
+    startGame();
+    put(players[0], "Test CantLose", ZoneNames::TABLE)->setPhasedOut(true);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Lose", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_TRUE(requestOf(ges).has_prompt());
+}
+
 TEST_F(LifeEndTest, AnOpponentsCantLoseLineShieldsTheOtherPlayer)
 {
     startGame();

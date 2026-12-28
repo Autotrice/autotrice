@@ -4,4 +4,6 @@ message Command_NextTurn {
     extend GameCommand {
         optional Command_NextTurn ext = 1022;
     }
+    // ATTACK-REQ: pass even though an able creature still has an unmet attack requirement (goad / must attack).
+    optional bool force = 1;
 }

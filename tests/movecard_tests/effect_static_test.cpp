@@ -1394,10 +1394,12 @@ TEST_F(EffectStaticTest, EffectOwnerSupportCheck)
     const char *owned = "SP$ Effect | ValidTgts$ Opponent | EffectOwner$ Targeted | StaticAbilities$ Pump";
     EXPECT_TRUE(parse(owned).supported());
     EXPECT_TRUE(parse(owned).ownedByTarget);
-    for (const char *text : {"SP$ Effect | ValidTgts$ Creature | EffectOwner$ Targeted | StaticAbilities$ Pump",
-                             "SP$ Effect | EffectOwner$ Targeted | StaticAbilities$ Pump"}) {
-        EXPECT_TRUE(parse(text).reasons.contains("param:Effect.EffectOwner")) << text;
-    }
+    EXPECT_TRUE(parse("SP$ Effect | ValidTgts$ Creature | EffectOwner$ Targeted | StaticAbilities$ Pump")
+                    .reasons.contains("param:Effect.EffectOwner"));
+    // With no target of its own the link names the player an earlier link targeted (Moonhold's second Effect).
+    const char *earlier = "DB$ Effect | EffectOwner$ Targeted | StaticAbilities$ Pump";
+    EXPECT_TRUE(parse(earlier).supported());
+    EXPECT_FALSE(parse(earlier).ownedByTarget);
     // Duration$ is judged by the Effect family, not the owner word.
     EXPECT_TRUE(parse("SP$ Effect | ValidTgts$ Player | EffectOwner$ Targeted | Duration$ UntilEndOfCombat | "
                       "StaticAbilities$ Pump")
@@ -1430,7 +1432,8 @@ TEST(EffectStaticRememberForms, ParentTargetAndTriggeredAttackerLKICopyParse)
     EXPECT_TRUE(parent.remembersParentTarget);
     // With a target of its own the link's target is not the parent's; automated by #1941: the shared Defined reader
     // names the parent link's target (ctx.parentTargets), so it is no longer refused.
-    const auto ownTarget = parse("DB$ Effect | ValidTgts$ Creature | RememberObjects$ ParentTarget | StaticAbilities$ Big");
+    const auto ownTarget =
+        parse("DB$ Effect | ValidTgts$ Creature | RememberObjects$ ParentTarget | StaticAbilities$ Big");
     EXPECT_FALSE(ownTarget.reasons.contains("param:Effect.RememberObjects.ParentTarget"));
     EXPECT_FALSE(ownTarget.remembersParentTarget);
     const auto attacker = parse("DB$ Effect | RememberObjects$ TriggeredAttackerLKICopy | StaticAbilities$ Big");
@@ -1543,14 +1546,18 @@ TEST(EffectStaticImprintForms, ParseSupportsTheBoundedFormsAndRefusesTheRest)
         parse("SP$ Effect | ValidTgts$ Creature | ImprintCards$ ThisTargetedCard | StaticAbilities$ Big").supported());
     EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Imprinted | StaticAbilities$ Big").supported());
     EXPECT_TRUE(parse("SP$ Effect | ImprintCards$ Self | Triggers$ Trig").supported());
+    // The card the source is attached to is read from the effect's own context.
+    const auto enchanted = parse("DB$ Effect | ImprintCards$ Enchanted | StaticAbilities$ Big");
+    EXPECT_TRUE(enchanted.supported()) << enchanted.reasons.join(",").toStdString();
+    EXPECT_EQ(enchanted.imprintObjects, QString("Enchanted"));
     // Other forms, a second memory on the same link, and readers of an imprint the link never made stay manual.
-    EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Enchanted | StaticAbilities$ Big")
-                    .reasons.contains("param:Effect.ImprintCards.Enchanted"));
+    EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ NoSuchForm | StaticAbilities$ Big")
+                    .reasons.contains("param:Effect.ImprintCards.NoSuchForm"));
     // CE5: Self/Targeted imprints beside a remembered set are supported now; an imprint read from an earlier link
     // beside a remembered set still is not.
     EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Self | RememberObjects$ Self | StaticAbilities$ Big").supported());
-    EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Imprinted | RememberObjects$ Self | StaticAbilities$ Big")
-                    .reasons.contains("param:Effect.ImprintCards.remembers"));
+    EXPECT_TRUE(
+        parse("DB$ Effect | ImprintCards$ Imprinted | RememberObjects$ Self | StaticAbilities$ Big").supported());
     EXPECT_TRUE(parse("DB$ Effect | StaticAbilities$ Big").reasons.contains("static:imprinted"));
     EXPECT_TRUE(parse("DB$ Effect | ImprintCards$ Self | StaticAbilities$ Rem").reasons.contains("static:remembered"));
     // CE5: a `Prevent$ True` line reading `IsImprinted` runs now, but only on a link that keeps an imprinted set.

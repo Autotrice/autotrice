@@ -25,6 +25,7 @@
 #include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -34,11 +35,14 @@
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -49,6 +53,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -162,6 +167,44 @@ const char *kScripts[][2] = {
     {"gold", "Name:Test Gold\nManaCost:R G\nTypes:Creature Elemental\nPT:2/2\n"},
     {"devoid", "Name:Test Devoid\nManaCost:3 U\nColors:colorless\nTypes:Creature Eldrazi\nPT:3/3\n"},
     {"growth", "Name:Test Growth\nManaCost:G\nTypes:Instant\n"},
+    // MANA-SPENT-TRIGGER: mana tagged with `TriggersWhenSpent$`; the made-up spells are paid by Command_PayCost.
+    {"spentdraw", "Name:Test Spent Draw\nManaCost:2 G\nTypes:Legendary Creature Elf Druid\nPT:1/2\n"
+                  "A:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ TrigSpent\n"
+                  "SVar:TrigSpent:Mode$ SpellCast | ValidCard$ Card.cmcGE6 | ValidActivatingPlayer$ You | "
+                  "Execute$ TrigDraw | TriggerDescription$ When you spend this mana, draw a card.\n"
+                  "SVar:TrigDraw:DB$ Draw\n"},
+    {"spentlife", "Name:Test Spent Life\nManaCost:2 G\nTypes:Creature Dragon\nPT:1/2\n"
+                  "A:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ TrigSpent\n"
+                  "SVar:TrigSpent:Mode$ SpellCast | ValidCard$ Creature.Dragon | ValidActivatingPlayer$ You | "
+                  "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 2\n"},
+    {"spentscry", "Name:Test Spent Scry\nManaCost:2\nTypes:Artifact\n"
+                  "A:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ TrigSpent\n"
+                  "SVar:TrigSpent:Mode$ SpellCast | ValidCard$ Creature.Dragon | ValidActivatingPlayer$ You | "
+                  "Execute$ TrigScry\nSVar:TrigScry:DB$ Scry | ScryNum$ 2\n"},
+    // t8-1005: mana whose line is SpellAbilityCast (Sunken Palace), copying the spell or ability it was spent on.
+    {"palace", "Name:Test Palace\nTypes:Land Cave\n"
+               "A:AB$ Mana | Cost$ T | Produced$ R | TriggersWhenSpent$ TrigCopy\n"
+               "SVar:TrigCopy:Mode$ SpellAbilityCast | ValidSA$ Spell,Activated | ValidActivatingPlayer$ You | "
+               "Execute$ TrigCopyMain\n"
+               "SVar:TrigCopyMain:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | MayChooseTarget$ True\n"},
+    {"pinger", "Name:Test Pinger\nManaCost:2\nTypes:Artifact\nA:AB$ GainLife | Cost$ 1 | LifeAmount$ 1\n"},
+    {"filter", "Name:Test Filter\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ 1 | Produced$ G\n"},
+    // t8-1004: the Animate (Andrios) and Token (The Unluckiest Planeswalker) spent-mana bodies.
+    {"spentanimate", "Name:Test Spent Animate\nManaCost:2 G\nTypes:Legendary Artifact Creature Wizard\nPT:4/3\n"
+                     "A:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ TrigChange\n"
+                     "SVar:TrigChange:Mode$ SpellCast | ValidCard$ Creature | ValidActivatingPlayer$ You | "
+                     "Execute$ TrigAnimate\n"
+                     "SVar:TrigAnimate:DB$ Animate | Defined$ TriggeredCard | Duration$ Permanent | Power$ 4 | "
+                     "Toughness$ 3\n"},
+    {"spenttoken", "Name:Test Spent Token\nManaCost:2 R\nTypes:Legendary Planeswalker\nLoyalty:4\n"
+                   "A:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ TrigToken\n"
+                   "SVar:TrigToken:Mode$ SpellCast | ValidCard$ Aura | Execute$ TrigTokenMain\n"
+                   "SVar:TrigTokenMain:DB$ Token | TokenScript$ r_1_1_gremlin | TokenOwner$ You\n"},
+    {"auraspell", "Name:Test Aura Spell\nManaCost:1 G\nTypes:Enchantment Aura\nK:Enchant creature\n"
+                  "A:SP$ Attach | Cost$ 1 G | ValidTgts$ Creature | AILogic$ Pump\n"},
+    {"bigspell", "Name:Test Big Spell\nManaCost:5 G\nTypes:Sorcery\n"},
+    {"midspell", "Name:Test Mid Spell\nManaCost:4 G\nTypes:Sorcery\n"},
+    {"dragon", "Name:Test Dragon\nManaCost:1 G\nTypes:Creature Dragon\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"second",
      "Name:Test Second Bell\nManaCost:2\nTypes:Artifact\n"
@@ -226,7 +269,19 @@ std::string makeDeck()
                              "Test Questing Knight",
                              "Test Cast Or Copy Watcher",
                              "Test Copy Spell",
-                             "Test Spell Copy Watcher"}) {
+                             "Test Spell Copy Watcher",
+                             "Test Spent Draw",
+                             "Test Spent Life",
+                             "Test Spent Scry",
+                             "Test Spent Animate",
+                             "Test Spent Token",
+                             "Test Aura Spell",
+                             "Test Big Spell",
+                             "Test Mid Spell",
+                             "Test Palace",
+                             "Test Pinger",
+                             "Test Filter",
+                             "Test Dragon"}) {
         deck.addCard(name, "main");
     }
     deck.addCard("Decimator of the Provinces", "main"); // SPELLCAST-SELF: a real "when you cast this spell" card
@@ -283,6 +338,8 @@ protected:
             haveDecimator = true;
         }
         server.library.addScript("swarm", QString::fromStdString(kSwarm));
+        server.library.addTokenScript("r_1_1_gremlin", "Name:Gremlin Token\nManaCost:no cost\nColors:red\n"
+                                                       "Types:Creature Gremlin\nPT:1/1\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -417,11 +474,78 @@ protected:
         return card ? moveCmd(player, card, ZoneNames::HAND, ZoneNames::STACK, faceDown) : Response::RespNameNotFound;
     }
 
+    /// A client's Command_PayCost of @p spell with the given mana sources tapped.
+    Response::ResponseCode payWith(Server_Player *player, Server_Card *spell, const QList<Server_Card *> &sources)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PayCost::ext);
+        cmd->set_card_id(spell->getId());
+        for (Server_Card *source : sources) {
+            cmd->add_sources()->set_card_id(source->getId());
+        }
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    Server_Card *onStack(Server_Player *player, const QString &name)
+    {
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->getName() == name && !card->isOfferedTrigger()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    /// Casts @p spellName, then pays it with @p source and as many Forests as the rest of its cost needs.
+    Server_Card *castAndPay(const QString &spellName, Server_Card *source, int forests)
+    {
+        EXPECT_EQ(cast(players[0], spellName), Response::RespOk);
+        Server_Card *spell = onStack(players[0], spellName);
+        if (!spell) {
+            ADD_FAILURE() << "not cast";
+            return nullptr;
+        }
+        QList<Server_Card *> sources{source};
+        for (int i = 0; i < forests; ++i) {
+            sources.append(place(players[0], "Forest", ZoneNames::TABLE));
+        }
+        EXPECT_EQ(payWith(players[0], spell, sources), Response::RespOk) << "pay";
+        return spell;
+    }
+
+    /// A client's Command_ActivateAbility of ability @p index of @p card, the cost left unpaid.
+    Response::ResponseCode activateCmd(Server_Player *player, Server_Card *card, int index)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(index);
+        cmd.set_pay_cost(false);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->cmdActivateAbility(cmd, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    /// The activated abilities of @p name on @p player's stack (an ability copy included).
+    static QList<Server_Card *> abilitiesOnStack(Server_Player *player, const QString &name)
+    {
+        QList<Server_Card *> result;
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedAbility() && card->getName() == name) {
+                result.append(card);
+            }
+        }
+        return result;
+    }
+
     static QList<Server_Card *> offers(Server_Player *player)
     {
         QList<Server_Card *> result;
         for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
-            if (card->isOfferedTrigger()) {
+            if (card->isOfferedTrigger() && !card->isOfferedAbility()) {
                 result.append(card);
             }
         }
@@ -904,4 +1028,337 @@ TEST_F(SpellCastTriggersTest, SpellCastOrCopyMatchesACopiedSpell)
     }
     EXPECT_EQ(castWatchers, 2) << "a copy is not cast";
     EXPECT_EQ(castOrCopyWatchers, 3) << "SpellCastOrCopy sees the copied spell";
+}
+
+// ---- MANA-SPENT-TRIGGER (t8-1001): mana tagged with `TriggersWhenSpent$` raises its SpellCast line when spent ----
+
+TEST_F(SpellCastTriggersTest, SpentManaOfAMana6SpellOffersTheDrawTriggerAboveTheSpellAndDrawsACard)
+{
+    startGame();
+    game->setActivePhase(3); // first main phase: sorcery-speed spells may be cast
+    Server_Card *source = place(players[0], "Test Spent Draw", ZoneNames::TABLE);
+    ASSERT_NE(source, nullptr);
+    Server_Card *spell = castAndPay("Test Big Spell", source, 5);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_TRUE(source->getTapped());
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1) << "one trigger for the one mana spent";
+    const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
+    EXPECT_GT(stack.indexOf(mine[0]), stack.indexOf(spell)) << "above the spell";
+    EXPECT_EQ(mine[0]->getName(), "Test Spent Draw");
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    ASSERT_EQ(resolveCmd(players[0], mine[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
+}
+
+TEST_F(SpellCastTriggersTest, SpentManaOfAMana5SpellOffersNothing)
+{
+    startGame();
+    game->setActivePhase(3); // first main phase: sorcery-speed spells may be cast
+    Server_Card *source = place(players[0], "Test Spent Draw", ZoneNames::TABLE);
+    ASSERT_NE(castAndPay("Test Mid Spell", source, 4), nullptr);
+    EXPECT_TRUE(source->getTapped());
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(SpellCastTriggersTest, SpentManaOfADragonSpellGainsLifeAndANonDragonOffersNothing)
+{
+    startGame();
+    game->setActivePhase(3); // first main phase: sorcery-speed spells may be cast
+    Server_Card *source = place(players[0], "Test Spent Life", ZoneNames::TABLE);
+    ASSERT_NE(castAndPay("Test Dragon", source, 1), nullptr);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    const int lifeBefore = players[0]->getLifeTotal();
+    ASSERT_EQ(resolveCmd(players[0], mine[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore + 2);
+}
+
+TEST_F(SpellCastTriggersTest, SpentManaOfANonDragonSpellOffersNothing)
+{
+    startGame();
+    game->setActivePhase(3); // first main phase: sorcery-speed spells may be cast
+    Server_Card *source = place(players[0], "Test Spent Life", ZoneNames::TABLE);
+    ASSERT_NE(castAndPay("Test Bear", source, 1), nullptr);
+    EXPECT_TRUE(source->getTapped());
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "a Bear is not a Dragon";
+}
+
+TEST_F(SpellCastTriggersTest, SpentManaOfADragonSpellOffersTheScryTrigger)
+{
+    startGame();
+    game->setActivePhase(3); // first main phase: sorcery-speed spells may be cast
+    Server_Card *source = place(players[0], "Test Spent Scry", ZoneNames::TABLE);
+    ASSERT_NE(castAndPay("Test Dragon", source, 1), nullptr);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(SpellCastTriggersTest, TwoTaggedSourcesOfOneSpellOfferTwoTriggers)
+{
+    startGame();
+    game->setActivePhase(3); // first main phase: sorcery-speed spells may be cast
+    Server_Card *first = place(players[0], "Test Spent Life", ZoneNames::TABLE);
+    Server_Card *second = place(players[0], "Test Spent Scry", ZoneNames::TABLE);
+    ASSERT_EQ(cast(players[0], "Test Dragon"), Response::RespOk);
+    Server_Card *spell = onStack(players[0], "Test Dragon");
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(payWith(players[0], spell, {first, second}), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 2);
+}
+
+TEST_F(SpellCastTriggersTest, ManaSpentByHandOnACastSpellOffersNothing)
+{
+    startGame();
+    game->setActivePhase(3); // first main phase: sorcery-speed spells may be cast
+    place(players[0], "Test Spent Draw", ZoneNames::TABLE);
+    ASSERT_EQ(cast(players[0], "Test Big Spell"), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST(SpentTriggerCoverage, TheRunnableSpellCastShapesAreSupportedAndAnUnrunnableOneStaysRefused)
+{
+    const auto reasons = [](const char *trigger, const char *body) {
+        const QString text =
+            QStringLiteral("Name:T\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ "
+                           "TrigSpent\nSVar:TrigSpent:%1\nSVar:TrigBody:%2\n")
+                .arg(QString::fromLatin1(trigger), QString::fromLatin1(body));
+        const rules::FaceSupport support = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+        QStringList out = support.vetoReasons;
+        for (const rules::AbilitySupport &a : support.abilities) {
+            out << a.reasons;
+        }
+        return out;
+    };
+    EXPECT_FALSE(reasons("Mode$ SpellCast | ValidCard$ Creature.Dragon | ValidActivatingPlayer$ You | Execute$ "
+                         "TrigBody",
+                         "DB$ Scry | ScryNum$ 2")
+                     .contains(QStringLiteral("param:Mana.TriggersWhenSpent")));
+    EXPECT_TRUE(reasons("Mode$ SpellCast | ValidCard$ Creature.Dragon | ValidActivatingPlayer$ You | Execute$ "
+                        "TrigBody",
+                        "DB$ Animate | Defined$ TriggeredCard | Power$ 4")
+                    .contains(QStringLiteral("param:Mana.TriggersWhenSpent")));
+    EXPECT_TRUE(reasons("Mode$ SpellCast | ValidCard$ Creature | ValidActivatingPlayer$ Opponent | Execute$ TrigBody",
+                        "DB$ Draw")
+                    .contains(QStringLiteral("param:Mana.TriggersWhenSpent")));
+}
+
+// ---- t8-1005: a SpellAbilityCast spent-mana line (Sunken Palace) also fires for an activated ability ----
+
+TEST_F(SpellCastTriggersTest, SpentManaOfAPalaceOnAnInstantOffersACopyTriggerAndResolvingCopiesIt)
+{
+    startGame();
+    Server_Card *palace = place(players[0], "Test Palace", ZoneNames::TABLE);
+    ASSERT_NE(palace, nullptr);
+    Server_Card *spell = castAndPay("Test Bolt", palace, 0);
+    ASSERT_NE(spell, nullptr);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine[0]->getName(), "Test Palace");
+    ASSERT_EQ(resolveCmd(players[0], mine[0]), Response::RespOk);
+    int copies = 0;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        copies += card->getName() == "Test Bolt" ? 1 : 0;
+    }
+    EXPECT_EQ(copies, 2) << "the spell and its copy";
+}
+
+TEST_F(SpellCastTriggersTest, SpentManaOfAPalaceOnAnActivatedAbilityOffersACopyOfTheAbility)
+{
+    startGame();
+    Server_Card *palace = place(players[0], "Test Palace", ZoneNames::TABLE);
+    Server_Card *pinger = place(players[0], "Test Pinger", ZoneNames::TABLE);
+    ASSERT_NE(palace, nullptr);
+    ASSERT_NE(pinger, nullptr);
+    ASSERT_EQ(activateCmd(players[0], pinger, 0), Response::RespOk);
+    const QList<Server_Card *> abilities = abilitiesOnStack(players[0], "Test Pinger");
+    ASSERT_EQ(abilities.size(), 1);
+    ASSERT_TRUE(offers(players[0]).isEmpty()) << "nothing is spent before the cost is paid";
+    ASSERT_EQ(payWith(players[0], abilities[0], {palace}), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine[0]->getName(), "Test Palace");
+    ASSERT_EQ(resolveCmd(players[0], mine[0]), Response::RespOk);
+    const QList<Server_Card *> after = abilitiesOnStack(players[0], "Test Pinger");
+    EXPECT_EQ(after.size(), 2) << "the ability and its copy";
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "a copy is not activated, so nothing retriggers";
+}
+
+TEST_F(SpellCastTriggersTest, SpentManaOfAPalaceOnAManaAbilityOffersNothing)
+{
+    startGame();
+    Server_Card *palace = place(players[0], "Test Palace", ZoneNames::TABLE);
+    Server_Card *filter = place(players[0], "Test Filter", ZoneNames::TABLE);
+    ASSERT_NE(palace, nullptr);
+    ASSERT_NE(filter, nullptr);
+    // Palace mana goes into the pool, then is spent paying the cost of a mana ability (CR 605.3b: never a stack
+    // object).
+    const auto tapForMana = [&](Server_Card *card) {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_TapForMana::ext);
+        cmd->set_card_id(card->getId());
+        cmd->set_ability_index(0);
+        GameEventStorage ges;
+        const Response::ResponseCode response = players[0]->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    };
+    ASSERT_EQ(tapForMana(palace), Response::RespOk);
+    ASSERT_TRUE(palace->getTapped());
+    ASSERT_EQ(tapForMana(filter), Response::RespOk) << "the Filter's {1} cost is paid with the Palace's mana";
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        EXPECT_FALSE(card->isOfferedAbility())
+            << "a mana ability left a stack object: " << card->getName().toStdString();
+    }
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "mana spent on a mana ability raises no Palace copy trigger";
+}
+
+TEST_F(SpellCastTriggersTest, TakingBackThePaymentOfAnAbilityTakesBackThePalaceTrigger)
+{
+    startGame();
+    Server_Card *palace = place(players[0], "Test Palace", ZoneNames::TABLE);
+    Server_Card *pinger = place(players[0], "Test Pinger", ZoneNames::TABLE);
+    ASSERT_EQ(activateCmd(players[0], pinger, 0), Response::RespOk);
+    Server_Card *ability = abilitiesOnStack(players[0], "Test Pinger").value(0);
+    ASSERT_NE(ability, nullptr);
+    ASSERT_EQ(payWith(players[0], ability, {palace}), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_TRUE(palace->getTapped());
+    Command_UndoMana undo;
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdUndoMana(undo, rc, ges), Response::RespOk);
+    ges.sendToGame(game);
+    EXPECT_FALSE(palace->getTapped()) << "the payment is taken back";
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "and so is the trigger its mana raised";
+    ASSERT_EQ(abilitiesOnStack(players[0], "Test Pinger").size(), 1);
+    // Paying again offers it again: nothing was left half undone.
+    ASSERT_EQ(payWith(players[0], abilitiesOnStack(players[0], "Test Pinger")[0], {palace}), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST(SpentTriggerCoverage, ASpellAbilityCastLineIsSupportedOnlyForSpellsAndActivatedAbilities)
+{
+    const auto reasons = [](const char *trigger) {
+        const QString text =
+            QStringLiteral("Name:T\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ U | TriggersWhenSpent$ "
+                           "TrigSpent\nSVar:TrigSpent:%1\nSVar:TrigBody:DB$ CopySpellAbility | Defined$ "
+                           "TriggeredSpellAbility | MayChooseTarget$ True\n")
+                .arg(QString::fromLatin1(trigger));
+        const rules::FaceSupport support = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+        QStringList out = support.vetoReasons;
+        for (const rules::AbilitySupport &a : support.abilities) {
+            out << a.reasons;
+        }
+        return out;
+    };
+    EXPECT_FALSE(reasons("Mode$ SpellAbilityCast | ValidSA$ Spell,Activated | ValidActivatingPlayer$ You | Execute$ "
+                         "TrigBody")
+                     .contains(QStringLiteral("param:Mana.TriggersWhenSpent")));
+    EXPECT_TRUE(reasons("Mode$ SpellAbilityCast | ValidSA$ Activated.Loyalty | ValidActivatingPlayer$ You | Execute$ "
+                        "TrigBody")
+                    .contains(QStringLiteral("param:Mana.TriggersWhenSpent")));
+    EXPECT_TRUE(reasons("Mode$ SpellAbilityCast | ValidSA$ Spell,Activated | ValidActivatingPlayer$ Opponent | "
+                        "Execute$ TrigBody")
+                    .contains(QStringLiteral("param:Mana.TriggersWhenSpent")));
+}
+
+TEST(SpentTriggerCoverage, SunkenPalaceNoLongerReportsTheSpentTriggerTag)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    QFile file(folder + "/s/sunken_palace.txt");
+    if (folder.isEmpty() || !file.open(QIODevice::ReadOnly)) {
+        GTEST_SKIP() << "no Forge cardsfolder";
+    }
+    const rules::FaceSupport support =
+        rules::checkSupport(rules::CardScript::parse(QString::fromUtf8(file.readAll())).faces[0]);
+    QStringList out = support.vetoReasons;
+    for (const rules::AbilitySupport &a : support.abilities) {
+        out << a.reasons;
+    }
+    EXPECT_FALSE(out.contains(QStringLiteral("param:Mana.TriggersWhenSpent")));
+}
+
+// ---- t8-1004: the spent-mana trigger's Animate and Token bodies ----
+
+TEST_F(SpellCastTriggersTest, SpentManaOnACreatureSpellAnimatesItToABase4By3)
+{
+    startGame();
+    game->setActivePhase(3); // first main phase
+    Server_Card *source = place(players[0], "Test Spent Animate", ZoneNames::TABLE);
+    ASSERT_NE(source, nullptr);
+    Server_Card *spell = castAndPay("Test Bear", source, 1);
+    ASSERT_NE(spell, nullptr);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], mine[0]), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    Server_Card *bear = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QLatin1String("Test Bear")) {
+            bear = card;
+        }
+    }
+    ASSERT_NE(bear, nullptr) << "the spell resolved onto the battlefield";
+    EXPECT_EQ(bear->getPT(), "4/3");
+}
+
+TEST_F(SpellCastTriggersTest, SpentManaOnANoncreatureSpellOffersNoAnimate)
+{
+    startGame();
+    game->setActivePhase(3);
+    Server_Card *source = place(players[0], "Test Spent Animate", ZoneNames::TABLE);
+    ASSERT_NE(castAndPay("Test Rock", source, 1), nullptr);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(SpellCastTriggersTest, SpentManaOnAnAuraSpellCreatesAGremlinAndANonAuraOffersNothing)
+{
+    startGame();
+    game->setActivePhase(3);
+    Server_Card *source = place(players[0], "Test Spent Token", ZoneNames::TABLE);
+    ASSERT_NE(castAndPay("Test Aura Spell", source, 1), nullptr);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], mine[0]), Response::RespOk);
+    int gremlins = 0;
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QLatin1String("Gremlin Token")) {
+            ++gremlins;
+            EXPECT_EQ(card->getPT(), "1/1");
+        }
+    }
+    EXPECT_EQ(gremlins, 1);
+}
+
+TEST_F(SpellCastTriggersTest, SpentManaOnANonAuraSpellOffersNoGremlin)
+{
+    startGame();
+    game->setActivePhase(3);
+    Server_Card *source = place(players[0], "Test Spent Token", ZoneNames::TABLE);
+    ASSERT_NE(castAndPay("Test Bear", source, 1), nullptr);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "a Bear is not an Aura";
+}
+
+TEST(SpentTriggerCoverage, AnimateAndTokenBodiesAreRunnableOnlyInTheirNarrowShapes)
+{
+    const auto vetoed = [](const char *trigger, const char *body) {
+        const QString text =
+            QStringLiteral("Name:T\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ "
+                           "TrigSpent\nSVar:TrigSpent:%1\nSVar:TrigBody:%2\n")
+                .arg(QString::fromLatin1(trigger), QString::fromLatin1(body));
+        const rules::FaceSupport support = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+        QStringList out = support.vetoReasons;
+        for (const rules::AbilitySupport &a : support.abilities) {
+            out << a.reasons;
+        }
+        return out.contains(QStringLiteral("param:Mana.TriggersWhenSpent"));
+    };
+    const char *creature = "Mode$ SpellCast | ValidCard$ Creature | ValidActivatingPlayer$ You | Execute$ TrigBody";
+    EXPECT_FALSE(
+        vetoed(creature, "DB$ Animate | Defined$ TriggeredCard | Duration$ Permanent | Power$ 4 | Toughness$ 3"));
+    EXPECT_TRUE(vetoed(creature, "DB$ Animate | Defined$ TriggeredCard | Power$ 4 | Toughness$ 3"));
+    EXPECT_TRUE(vetoed(creature, "DB$ Animate | Defined$ Self | Duration$ Permanent | Power$ 4 | Toughness$ 3"));
+    EXPECT_FALSE(vetoed("Mode$ SpellCast | ValidCard$ Aura | Execute$ TrigBody",
+                        "DB$ Token | TokenScript$ r_1_1_gremlin | TokenOwner$ You"));
+    EXPECT_TRUE(vetoed("Mode$ SpellCast | ValidCard$ Aura | Execute$ TrigBody",
+                       "DB$ Token | TokenScript$ r_1_1_gremlin | TokenOwner$ Opponent"));
 }

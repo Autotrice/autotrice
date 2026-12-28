@@ -120,6 +120,31 @@ const char *kScripts[][2] = {
     {"morphaid", "Name:Test Morph Aid\nManaCost:2\nTypes:Artifact\n"
                  "S:Mode$ ReduceCost | ValidCard$ Creature.faceDown | ValidSpell$ Static.MorphUp | Activator$ You | "
                  "Amount$ 1\n"},
+    {"hardened_scales",
+     "Name:Hardened Scales\nManaCost:G\nTypes:Enchantment\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl+inZoneBattlefield | "
+     "ValidCounterType$ P1P1 | ReplaceWith$ AddOneMoreCounters\n"
+     "SVar:AddOneMoreCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | ChooseCounter$ True | Amount$ X\n"
+     "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
+    {"doubling_season",
+     "Name:Doubling Season\nManaCost:4 G\nTypes:Enchantment\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield | "
+     "EffectOnly$ True | ReplaceWith$ DoubleCounters\n"
+     "SVar:DoubleCounters:DB$ ReplaceCounter | Amount$ Y\nSVar:Y:ReplaceCount$CounterNum/Twice\n"},
+    {"vorinclex",
+     "Name:Vorinclex, Monstrous Raider\nManaCost:4 G G\nTypes:Legendary Creature Phyrexian Praetor\nPT:6/6\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ You | ValidObject$ "
+     "Permanent.inZoneBattlefield,Player | ReplaceWith$ DoubleCounters\n"
+     "SVar:DoubleCounters:DB$ ReplaceCounter | ValidSource$ You | Amount$ X\n"
+     "SVar:X:ReplaceCount$CounterNum/Twice\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Opponent | ValidObject$ "
+     "Permanent.inZoneBattlefield,Player | ReplaceWith$ HalfCounters\n"
+     "SVar:HalfCounters:DB$ ReplaceCounter | ValidSource$ Opponent | Amount$ Y\n"
+     "SVar:Y:ReplaceCount$CounterNum/HalfDown\n"},
+    // A line the server can't apply: the cause is one it can't read.
+    {"oddline", "Name:Test Odd Line\nManaCost:2\nTypes:Artifact\n"
+                "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield | "
+                "ReplaceWith$ Odd\nSVar:Odd:DB$ RollDice | Sides$ 6\n"},
 };
 
 /// The real script of @p file ("f/fierce_guardianship.txt"), or an empty string.
@@ -140,7 +165,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Life Morph", "Test Mega Morph", "Test Discard Morph", "Exalted Angel",
                              "Alley Assailant", "Test Disguise", "Test Morph Tax", "Test Morph Tax", "Test Morph Aid",
-                             "Test Spell Lender", "Test Morph Lender", "Test Unscripted"}) {
+                             "Test Spell Lender", "Test Morph Lender", "Test Unscripted", "Hardened Scales",
+                             "Doubling Season", "Vorinclex, Monstrous Raider", "Test Odd Line"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -600,10 +626,13 @@ TEST_F(MorphTest, TurnFaceUpPaysMorphCostAndUndoes)
     EXPECT_EQ(pool(p, "w"), 0);
     EXPECT_EQ(pool(p, "x"), 0);
     EXPECT_EQ(angel->getPT(), QStringLiteral("4/5"));
+    const auto turnedKey = qMakePair(quintptr(angel), angel->getZoneChanges());
+    ASSERT_TRUE(game->getTurnHistory() && game->getTurnHistory()->turnedFaceUp.contains(turnedKey));
 
     GameEventStorage ges;
     EXPECT_EQ(undoMana(p, ges), Response::RespOk);
     EXPECT_TRUE(angel->getFaceDown());
+    EXPECT_FALSE(game->getTurnHistory()->turnedFaceUp.contains(turnedKey)) << "turned back down: not turned up";
     EXPECT_EQ(pool(p, "w"), 2);
     EXPECT_EQ(pool(p, "x"), 2);
 }
@@ -688,6 +717,39 @@ TEST_F(MorphTest, MegamorphTurnUpPutsCounterAndUndoRemovesIt)
     EXPECT_EQ(beast->getCounter(beast->counterIdForType(QStringLiteral("+1/+1"))), 0);
     EXPECT_EQ(pool(p, "g"), 1);
     EXPECT_EQ(pool(p, "x"), 1);
+}
+
+// #4451: the counter is put like any other, so the lines on the board change how many land, and undo takes exactly
+// those off again.
+TEST_F(MorphTest, CounterLinesChangeTheMegamorphCounter)
+{
+    startGame();
+    Server_Player *p = players[0];
+    struct Case
+    {
+        const char *card;
+        int holder;
+        int landing;
+    };
+    MORPH_ONTO_TABLE(beast, "Test Mega Morph", p);
+    const auto plusOne = [&]() { return beast->getCounter(beast->counterIdForType(QStringLiteral("+1/+1"))); };
+    for (const Case &each : {Case{"Hardened Scales", 0, 2}, Case{"Doubling Season", 0, 2},
+                             Case{"Vorinclex, Monstrous Raider", 1, 0}, Case{"Test Odd Line", 0, 0}}) {
+        SCOPED_TRACE(each.card);
+        Server_Card *line = put(players[each.holder], each.card);
+        ASSERT_NE(line, nullptr);
+        setPool(p, "g", 1);
+        setPool(p, "x", 1);
+        QStringList said;
+        ASSERT_EQ(turnFaceUp(p, beast, true, &said), Response::RespOk);
+        EXPECT_FALSE(beast->getFaceDown());
+        EXPECT_EQ(plusOne(), each.landing);
+        GameEventStorage ges;
+        ASSERT_EQ(undoMana(p, ges), Response::RespOk);
+        EXPECT_TRUE(beast->getFaceDown());
+        EXPECT_EQ(plusOne(), 0);
+        move(players[each.holder], line, ZoneNames::TABLE, ZoneNames::GRAVE);
+    }
 }
 
 // A refused Megamorph turn-up (no mana) puts no counter.

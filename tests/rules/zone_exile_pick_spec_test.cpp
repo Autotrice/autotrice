@@ -48,10 +48,13 @@ TEST(ZoneExilePick, OtherShapesStayManual)
     EXPECT_FALSE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.IsRemembered | Origin$ Exile | "
                             "Destination$ Battlefield | Chooser$ Player")
                      .isEmpty());
-    // an unread entering state
-    EXPECT_FALSE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.IsRemembered | Origin$ Exile | "
+    // control of a picked card, unless the pick is limited to the remembered cards (Rona, read since #4315)
+    EXPECT_FALSE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.YouOwn | Origin$ Exile | "
                             "Destination$ Battlefield | GainControl$ True")
                      .isEmpty());
+    EXPECT_TRUE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.IsRemembered | Origin$ Exile | "
+                           "Destination$ Battlefield | GainControl$ True")
+                    .isEmpty());
     // a destination the pick doesn't read (the graveyard is read since #2215)
     EXPECT_TRUE(reasonsFor("SP$ ChangeZone | Hidden$ True | ChangeType$ Land.IsRemembered | Origin$ Exile | "
                            "Destination$ Graveyard")

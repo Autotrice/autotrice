@@ -37,7 +37,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -125,6 +124,13 @@ const char *kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigToken | "
      "TriggerDescription$ When CARDNAME enters, create a Monster Role token attached to it.\n"
      "SVar:TrigToken:DB$ Token | TokenScript$ role_monster | AttachedTo$ Self\n"},
+    {"rememberrole",
+     "Name:Test Remembered Role\nManaCost:1 B\nTypes:Sorcery\n"
+     "A:SP$ Token | TokenScript$ role_wicked | TokenOwner$ You | AttachedTo$ Targeted | ValidTgts$ Creature | "
+     "RememberTokens$ True | SubAbility$ DBGain\n"
+     "SVar:DBGain:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 2 | "
+     "SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"livingweapon", "Name:Test Living Weapon\nManaCost:2\nTypes:Artifact Equipment\nK:Living Weapon\nK:Equip:1\n"
                      "S:Mode$ Continuous | Affected$ Creature.EquippedBy | AddPower$ 1 | AddToughness$ 1\n"},
@@ -143,9 +149,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Wicked Spell", "Test Optional Role", "Test Land Role", "Test Troll", "Test Bear", "Test Monster Spell",
-          "Test Hammer", "Test Squire", "Test Remember Role", "Test Valid Role", "Test Living Weapon", "Test Steal"}) {
+    for (const char *name : {"Test Wicked Spell", "Test Remembered Role", "Test Optional Role", "Test Land Role",
+                             "Test Troll", "Test Bear", "Test Monster Spell", "Test Hammer", "Test Squire",
+                             "Test Remember Role", "Test Valid Role", "Test Living Weapon", "Test Steal"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -421,6 +427,22 @@ TEST_F(TokenAttachedTest, ASpellMakesTheRoleAttachedToItsTargetAndUndoRemovesIt)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(roles(players[0]).isEmpty());
     EXPECT_TRUE(bear->getAttachedCards().isEmpty());
+}
+
+TEST_F(TokenAttachedTest, ARememberedAttachedTokenIsReadByTheNextLink)
+{
+    EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse(
+                  "DB$ Token | TokenScript$ role_monster | AttachedTo$ Targeted | ValidTgts$ Creature.YouCtrl | "
+                  "RememberTokens$ True")),
+              QStringList{});
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(castAt(players[0], "Test Remembered Role", bear), Response::RespOk);
+    const QList<Server_Card *> made = roles(players[0]);
+    ASSERT_EQ(made.size(), 1);
+    EXPECT_EQ(made.first()->getParentCard(), bear);
+    EXPECT_EQ(made.first()->getCounter(made.first()->counterIdForType("+1/+1")), 2)
+        << "the next link finds the remembered token";
 }
 
 TEST_F(TokenAttachedTest, TheAttachmentIsWhatAReconnectingClientIsTold)

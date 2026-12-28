@@ -228,6 +228,9 @@ protected:
                               Response::RespOk);
                     for (Server_Card *moved : zone(player, to)->getCards()) {
                         if (!before.contains(moved)) {
+                            // A permanent a test puts onto the battlefield counts as having been there since the turn
+                            // began.
+                            moved->setSummoningSick(false);
                             return moved;
                         }
                     }

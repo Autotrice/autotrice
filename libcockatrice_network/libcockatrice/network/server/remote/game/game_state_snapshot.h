@@ -43,6 +43,7 @@ struct CounterValue;
 struct AbstractPlayerScalars;
 struct PlayerScalars;
 struct ManaState;
+struct PlayerDelta;
 struct PlayerState;
 struct Access
 {
@@ -53,8 +54,9 @@ struct Access
     static PlayerState capturePlayer(const Server_AbstractPlayer &player);
     static void restoreScalars(Server_AbstractPlayer &player, const AbstractPlayerScalars &state);
     static void restoreArrows(Server_AbstractPlayer &player, const QList<ArrowValue> &arrows);
+    static void dropArrowsOf(Server_AbstractPlayer &player, const QList<Server_Card *> &cards);
     static void restoreScalars(Server_Player &player, const PlayerScalars &state);
-    static void restoreCounters(Server_Player &player, const QList<CounterValue> &counters);
+    static void restoreCounters(Server_Player &player, const PlayerDelta &delta);
     static void restoreMana(Server_Player &player, const ManaState &state);
     static Server_Card *stashOf(const Server_Card *card);
     /// Cuts @p card's own links; with @p neighboursLive also the neighbours' links to it (what its destructor does).
@@ -65,6 +67,7 @@ struct Access
 bool sameCard(const Server_CardState &a, const Server_CardState &b);
 
 using ZoneKey = QPair<int, QString>; ///< owner player id, zone name
+inline const ZoneKey NO_PLACE{-1, QString()};
 
 /// One zone: the order of its cards and the grid bookkeeping, as value.
 struct CardZoneState
@@ -87,6 +90,8 @@ struct ArrowValue
     int id = -1;
     Server_Card *startCard = nullptr;
     Server_ArrowTarget *targetItem = nullptr;
+    /// targetItem when it is a card. A concession deletes cards that a saved arrow names, so never cast or read either.
+    Server_Card *targetCard = nullptr;
     color arrowColor;
     int phaseCreated = 0;
     int phaseDeleted = 0;
@@ -147,6 +152,9 @@ struct ManaState
     rules::ManaPool persistent;
     /// The CombatMana$ True part of @p persistent, which ends with the combat phase.
     rules::ManaPool combat;
+    /// Server_Player::companionActionUsed. Here, not with the scalars: its payment is in the history, makes no entry
+    /// and must come and go with the flag.
+    bool companionActionUsed = false;
     /// The history is compared by its length and the count of actions ever recorded (every push bumps the count).
     bool operator==(const ManaState &other) const;
 };
@@ -168,7 +176,13 @@ struct PlayerDelta
     std::optional<AbstractPlayerScalars> ap;
     std::optional<QList<ArrowValue>> arrows;
     std::optional<PlayerScalars> ps;
+    /// Only the counters that changed or went away: the mana pool is made of counters too, and mana makes no entry, so
+    /// the others can have moved on since (#3849). All of them when the mana history comes back too, which fits only
+    /// the old values, and for a whole player (GameStateSnapshot::restore).
     std::optional<QList<CounterValue>> counters;
+    /// What the changed and new counters were in the after state, by id. The new ones go; the changed ones move by the
+    /// difference, so what a mana action did since (life paid, mana made) stays. Unset when counters has them all.
+    std::optional<QMap<int, int>> countersAfter;
     std::optional<ManaState> mana;
     [[nodiscard]] bool isEmpty() const
     {
@@ -184,7 +198,9 @@ struct GameScalars
     int serverUntapTurn = -1;
     QSet<int> serverUntapKeptTapped;
     int turnNumber = 0;
-    int dayTime = 0; ///< Server_Game::DayTime
+    int dayTime = 0;                   ///< Server_Game::DayTime
+    QSet<int> enduringStory;           ///< Storied latch
+    bool enduringStoryTracked = false; ///< whether the game tracks the latch
     int startingPlayerId = -1;
     QHash<int, int> turnsTaken;
     int rolledFirstPlayer = -1;
@@ -195,7 +211,7 @@ struct GameScalars
     bool operator==(const GameScalars &other) const;
 };
 
-/// The game-wide rules state (Server_Game::RulesState) in five groups, defined in game_state_rules.h. A snapshot holds
+/// The game-wide rules state (Server_Game::RulesState) in seven groups, defined in game_state_rules.h. A snapshot holds
 /// every group, a delta only the groups that changed. Opaque here so this header stays light.
 struct RulesCapture;
 [[nodiscard]] GameScalars captureGameScalars(const Server_Game *game);
@@ -203,8 +219,10 @@ void restoreGameScalars(Server_Game *game, const GameScalars &state);
 [[nodiscard]] std::shared_ptr<const RulesCapture> captureRules(const Server_Game *game);
 /// Every group of both equal.
 [[nodiscard]] bool sameRules(const RulesCapture &a, const RulesCapture &b);
-/// The groups of @p before that differ from @p after (null when none does).
-[[nodiscard]] std::shared_ptr<const RulesCapture> diffRules(const RulesCapture &before, const RulesCapture &after);
+/// The groups of @p before that differ from @p after (null when none does). With @p turnMoved also the effects and the
+/// passed moments, for when the turn went on from @p after without an entry (see RulesCapture::TurnBack).
+[[nodiscard]] std::shared_ptr<const RulesCapture>
+diffRules(const RulesCapture &before, const RulesCapture &after, bool turnMoved);
 /// Puts back the groups @p state holds, in place: no events, no triggers.
 void restoreRules(Server_Game *game, const RulesCapture &state);
 /// Names of the groups that differ, for test messages ("stack, effects").
@@ -237,15 +255,19 @@ struct GameStateDelta
     QList<Server_Card *> added;                   ///< cards that exist only in the after state (apply retires them)
     QMap<ZoneKey, CardZoneState> zones;           ///< zones whose order or grid changed
     QMap<int, PlayerDelta> players;
+    QHash<const Server_Card *, ZoneKey> places; ///< where the attached cards and arrow ends named above were
+    QHash<const Server_Card *, ZoneKey> placesAfter; ///< where the changed and added cards were in the after state
     std::optional<GameScalars> game;           ///< the before-values when they changed
     std::shared_ptr<const RulesCapture> rules; ///< only the rule groups that changed (null: none did)
+    int payerId = -1;                          ///< undoentries::keepEntry: the player whose payment this takes back
+    int payerSerial = -1;                      ///< and the number of that mana action (ManaRecord::serial)
 
     /// What went from @p before to @p after, as the values to put back. Compares captured values only.
     [[nodiscard]] static GameStateDelta diff(const GameStateSnapshot &before, const GameStateSnapshot &after);
     [[nodiscard]] bool isEmpty() const;
     [[nodiscard]] QSet<const Server_Card *> referencedCards() const;
     /// Turns the "after" state back into the "before" state in place. Only valid while the game is in the "after"
-    /// state this delta was diffed against. False, changing nothing, when a card it needs is gone.
+    /// state this delta was diffed against. False, changing nothing, when a card it names is gone or has moved since.
     bool apply(Server_Game *game) const;
 };
 

@@ -64,8 +64,8 @@ TEST(T8_454AttackerAndBlockerRelationWords, CanAttackDefenderReadsScriedOrSurvei
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(", ").toStdString();
 }
 
-// Weathered Sentinels is the same mode with `ValidAttacked$ Player.attackedYouTheirLastTurn`: the defence is
-// per defender, which the combat restriction reader has no judge for. It stays manual (named in the PR).
+// Weathered Sentinels is the same mode with `ValidAttacked$ Player.attackedYouTheirLastTurn`, judged per defender;
+// its parse and server tests are in train_t8_718_combat_statics_test.cpp.
 
 // Oviya, Automech Artisan / Blast-Furnace Hellkite: "Each creature that's attacking one of your opponents has
 // trample / double strike." The keyword walk reads the attack's recorded defender against the source's controller.

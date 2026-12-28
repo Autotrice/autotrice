@@ -547,9 +547,9 @@ TEST_F(AmplifyStackTest, CardsEnteringTogetherDoNotRevealEachOther)
     EXPECT_NE(named(players[0], ZoneNames::HAND, "Canopy Crawler"), nullptr);
 }
 
-/// Type lines that work in every zone (AffectedZone$ All) aren't read for a card about to enter, so its creature types
-/// are not known and the player is told. After a move by hand they are read, and the question is asked.
-TEST_F(AmplifyStackTest, ATypeGivenInEveryZoneLeavesItToThePlayerWithANotice)
+/// Type lines that work in every zone (AffectedZone$ All) are read for a card about to enter, so the question is asked
+/// with the types they give, from the stack as after a move by hand.
+TEST_F(AmplifyStackTest, ATypeGivenInEveryZoneIsReadForTheQuestion)
 {
     for (const char *changer : {"Arcane Adaptation", "Conspiracy", "Maskwood Nexus"}) {
         for (const bool fromStack : {true, false}) {
@@ -561,14 +561,11 @@ TEST_F(AmplifyStackTest, ATypeGivenInEveryZoneLeavesItToThePlayerWithANotice)
             Server_Card *crawler = toHand(players[0], "Canopy Crawler");
             toHand(players[0], "Test Soldier");
             Server_Card *moved = move(players[0], crawler, fromStack ? ZoneNames::STACK : ZoneNames::TABLE);
-            if (!fromStack) {
-                expectRevealOffer(players[0], {"Test Soldier"});
-                continue;
+            if (fromStack) {
+                ASSERT_EQ(resolve(players[0], moved), Response::RespOk);
             }
-            ASSERT_EQ(resolve(players[0], moved), Response::RespOk);
-            EXPECT_EQ(game->getPendingResolve(), nullptr);
-            EXPECT_EQ(refusals(), "amplifies by hand: its creature types are not known");
-            EXPECT_EQ(p1p1(named(players[0], ZoneNames::TABLE, "Canopy Crawler")), 0);
+            expectRevealOffer(players[0], {"Test Soldier"});
+            EXPECT_EQ(refusals(), "");
         }
     }
 }

@@ -548,8 +548,9 @@ TEST(OptionalUntapParser, TheSentenceAndSplitSecondAreRecognisedKeywordsWithNoVe
         EXPECT_TRUE(support.vetoReasons.isEmpty()) << support.vetoReasons.join(',').toStdString();
         ASSERT_EQ(support.keywordLines.size(), 1);
         EXPECT_TRUE(support.keywordLines[0].recognised);
-        EXPECT_TRUE(support.keywordLines[0].reasons.isEmpty())
-            << support.keywordLines[0].reasons.join(',').toStdString();
+        // The server asks about the optional untap itself, so nothing is reported manual.
+        const QStringList reasons = support.keywordLines[0].reasons;
+        EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
     }
 }
 

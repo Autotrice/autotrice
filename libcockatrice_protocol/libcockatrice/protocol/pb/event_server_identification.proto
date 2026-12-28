@@ -39,4 +39,6 @@ message Event_ServerIdentification {
     // True when admins may add test players to games ([game] allow_test_players, #2325): Command_AddTestPlayer,
     // Command_RemoveTestPlayer and CommandContainer.acting_player_id. Clients show the UI only to admins.
     optional bool supports_test_players = 13;
+    // The release's codename, a flower (docs/releasing.md). Absent when the server isn't built from a release tag.
+    optional string server_codename = 14;
 }

@@ -779,6 +779,11 @@ public:
     {
         return false;
     }
+    /** @brief The account's stored email address, or an empty string when none is set. */
+    virtual QString getUserEmail(const QString & /* userName */)
+    {
+        return {};
+    }
     virtual qint64 startSession(const QString & /* userName */,
                                 const QString & /* address */,
                                 const QString & /* clientId */,

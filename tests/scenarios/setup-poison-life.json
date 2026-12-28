@@ -1,0 +1,14 @@
+{
+  "name": "setup-poison-life",
+  "origin": "harness: setup poison and life per seat; expect poison and life",
+  "cards": ["Grizzly Bears"],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {"poison": 3, "life": 12},
+    "B": {"poison": 9}
+  },
+  "steps": [
+    {"by": "A", "do": "snapshot", "name": "start", "expect": {"poison": {"A": 3, "B": 9}, "life": {"A": 12, "B": 40}}}
+  ]
+}

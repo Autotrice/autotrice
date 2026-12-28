@@ -81,10 +81,10 @@ TEST(T5ReplMovedChains, ExileThenEffectRunsTheFollowUp)
     EXPECT_EQ(s.moveBody.followUpSvar, "DBEffect");
 }
 
-TEST(T5ReplMovedChains, SearchOnlyLineStaysManual)
+TEST(T5ReplMovedChains, SearchOnlyLineIsReadAsAFoundCardLine)
 {
-    // Opposition Agent's line is about a card found while searching. The move verdict does not carry whether the
-    // move came from a search, so the line must stay unsupported rather than match every library move.
+    // Opposition Agent's line is about a card found while searching. The move verdict is told when a move is a
+    // search's, so the line is read and carries the flag (it never matches a move whose caller did not set it).
     const ReplacementSpec s = parseLine(
         "Event$ Moved | ValidCard$ Card.OppOwn | FoundSearchingLibrary$ True | Origin$ Library | ReplaceWith$ "
         "RepExile | ActiveZones$ Battlefield",
@@ -94,7 +94,34 @@ TEST(T5ReplMovedChains, SearchOnlyLineStaysManual)
                       "ForgetOnMoved$ Exile"},
          {"MayPlay", "Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | "
                      "MayPlayIgnoreColor$ True"}});
-    EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << why(s).toStdString();
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << why(s).toStdString();
+    EXPECT_TRUE(s.moveBody.foundSearching);
+    EXPECT_TRUE(s.moveBody.ownerFilterOpponent);
+}
+
+TEST(T5ReplMovedChains, LineWithoutTheFlagIsNotAFoundCardLine)
+{
+    const ReplacementSpec s = parseLine(
+        "Event$ Moved | ValidCard$ Card.OppOwn | Origin$ Library | ReplaceWith$ RepExile | ActiveZones$ Battlefield",
+        "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard");
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << why(s).toStdString();
+    EXPECT_FALSE(s.moveBody.foundSearching);
+}
+
+TEST(T5ReplMovedChains, UnreadFoundFlagValuesStayManual)
+{
+    const char *body = "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard";
+    EXPECT_EQ(parseLine("Event$ Moved | ValidCard$ Card.OppOwn | FoundSearchingLibrary$ False | Origin$ Library | "
+                        "ReplaceWith$ RepExile | ActiveZones$ Battlefield",
+                        body)
+                  .kind,
+              ReplacementSpec::Unsupported);
+    // The flag only means something for a card leaving a library.
+    EXPECT_EQ(parseLine("Event$ Moved | ValidCard$ Card.OppOwn | FoundSearchingLibrary$ True | Origin$ Graveyard | "
+                        "ReplaceWith$ RepExile | ActiveZones$ Battlefield",
+                        body)
+                  .kind,
+              ReplacementSpec::Unsupported);
 }
 
 TEST(T5ReplMovedChains, ExileThenDelayedTriggerRunsTheFollowUp)
@@ -178,13 +205,17 @@ TEST(T5ReplMovedChains, GainLifeFollowUpWithAnUnreadAmountStaysManual)
     EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << why(s).toStdString();
 }
 
-TEST(T5ReplMovedChains, SpellCastThroughTheSourceStaysManual)
+TEST(T5ReplMovedChains, SpellCastThroughTheSourceIsRead)
 {
-    // Eelectrocute / Glimpse the Cosmos: `Card.CastSa Spell.MayPlaySource` needs the record of which permission
-    // cast the spell, which the server does not keep at a move.
+    // Eelectrocute / Glimpse the Cosmos: `Card.CastSa Spell.MayPlaySource` names a spell cast through this
+    // card's own play permission. The server keeps which permissions let a spell be cast and compares them at the move
+    // (#3006).
     const ReplacementSpec s =
         parseLine("Event$ Moved | ValidLKI$ Card.CastSa Spell.MayPlaySource | Origin$ Stack | Destination$ Graveyard | "
                   "ReplaceWith$ MoveExile",
                   "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile");
-    EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << why(s).toStdString();
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << why(s).toStdString();
+    EXPECT_TRUE(s.moveBody.supported()) << why(s).toStdString();
+    EXPECT_TRUE(s.moveBody.castMayPlay);
+    EXPECT_EQ(s.moveBody.newDestination, QLatin1String("Exile"));
 }

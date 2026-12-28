@@ -101,7 +101,30 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
             if (sameControllerAsHost) {
                 choices.chop(sharesControllerWithHost.size());
             }
-            if (!rules::ValidSelector::parse(choices).unsupported.isEmpty()) {
+            // ATTACH-CHOICES: `<sel>.sharesCardTypeWith AttachedBy Targeted.<Type>` alternatives (Enchantment
+            // Alteration): the Attach handler judges the host-type reference; each selector part is checked here.
+            // ATTACH-CHOICES: `<sel>.sharesControllerWith Targeted` moves everything `Object$ Valid ... Targeted`
+            // names off the target onto a permanent with the target's controller (Glamer Spinners).
+            static const QString sharesControllerWithTarget = QStringLiteral(".sharesControllerWith Targeted");
+            if (choices.endsWith(sharesControllerWithTarget)) {
+                choices.chop(sharesControllerWithTarget.size());
+                if (!ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) ||
+                    ability.param(QStringLiteral("Object")).trimmed() !=
+                        QLatin1String("Valid Aura.AttachedTo Targeted")) {
+                    reasons.append(QStringLiteral("attach:choices"));
+                }
+            }
+            const QList<SharesTypeWithHostChoice> sameTypeAsHost = parseSharesTypeWithHostChoices(choices);
+            if (!sameTypeAsHost.isEmpty()) {
+                for (const SharesTypeWithHostChoice &alt : sameTypeAsHost) {
+                    if (!rules::ValidSelector::parse(alt.selector).unsupported.isEmpty()) {
+                        reasons.append(QStringLiteral("attach:choices"));
+                    }
+                }
+                if (ability.has(QStringLiteral("Defined")) || ability.has(QStringLiteral("Optional"))) {
+                    reasons.append(QStringLiteral("attach:choices"));
+                }
+            } else if (!rules::ValidSelector::parse(choices).unsupported.isEmpty()) {
                 reasons.append(QStringLiteral("attach:choices"));
             }
             if (TargetSpec::parse(choices).players != TargetSpec::None) {
@@ -120,11 +143,6 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
                 PlayerSpec::Kind::Unsupported) {
                 reasons.append(QStringLiteral("attach:player-choices"));
             }
-        }
-        // The object an earlier link targeted may be moved by that link (Aura Graft's GainControl moves the Aura to
-        // the caster's side): the planned attach then no longer finds it and silently does nothing. Not automated.
-        if (ability.param(QStringLiteral("Object")).trimmed() == QLatin1String("ParentTarget")) {
-            reasons.append(QStringLiteral("attach:choices-parent-target"));
         }
     }
     const QString valid = ability.param(QStringLiteral("ValidTgts")).trimmed();
@@ -203,7 +221,8 @@ QStringList checkAttach(const ScriptAbility &ability, bool playerChosen)
         return checkAttachStep(ability, playerChosen);
     }
     // ATTACH-PARAMS: `TargetMin$ 0` / `TargetMax$ 1` is "up to one target", which the handler reads.
-    static const QSet<QString> allowed = {"ValidTgts", "SorcerySpeed", "ActivationLimit", "TargetMin", "TargetMax"};
+    static const QSet<QString> allowed = {"ValidTgts", "SorcerySpeed", "ActivationLimit",
+                                          "TargetMin", "TargetMax",    "TgtZone"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.kind != QLatin1String("SP") && ability.kind != QLatin1String("AB")) {
         reasons.append(QStringLiteral("attach:not-a-spell"));
@@ -230,8 +249,15 @@ QStringList checkAttach(const ScriptAbility &ability, bool playerChosen)
         // enchants one) is not known here. IsCurse$ alone is only an AI hint, so a card host clears it.
         reasons.append(QStringLiteral("attach:curse"));
     }
-    if (valid.contains(QLatin1String("inZone"))) {
+    // GRAVE-HOST: the Aura's synthetic `TgtZone$ Graveyard` link (effecthandlers::auraSpellLink) attaches to a card in
+    // a graveyard (AttachToGraveCardEffect); any other zone, or a TgtZone without that selector, stays manual.
+    const bool graveHost = ability.param(QStringLiteral("TgtZone")).trimmed() == QLatin1String("Graveyard") &&
+                           valid.contains(QLatin1String("inZoneGraveyard")) &&
+                           valid.count(QLatin1String("inZone")) == 1;
+    if (valid.contains(QLatin1String("inZone")) && !graveHost) {
         reasons.append(QStringLiteral("attach:zone")); // enchant a card in a graveyard or another zone
+    } else if (ability.has(QStringLiteral("TgtZone")) && !graveHost) {
+        reasons.append(QStringLiteral("attach:zone"));
     }
     if (reasons.isEmpty() && !parsed.isSimple()) {
         reasons.append(QStringLiteral("attach:shape"));

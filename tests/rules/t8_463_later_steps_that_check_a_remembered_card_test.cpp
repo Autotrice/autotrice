@@ -69,10 +69,9 @@ TEST(T8_463LaterStepsRemembered, SignalTheClansIsSupported)
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }
 
-// Whirlpool Whelm: Clash, a win branch that remembers the target, then a size gate on Remembered$Amount. The guard
-// reads a snapshot of the remembered set taken when the gated link is planned, and the set comes from a branch that
-// may not have run, so it stays manual until the guard can read the live set.
-TEST(T8_463LaterStepsRemembered, WhirlpoolWhelmStaysManualUntilTheGuardReadsTheLiveSet)
+// Whirlpool Whelm: Clash, a win branch that remembers the target, then a size gate on Remembered$Amount. The branch is
+// spliced in ahead of the gate, and a lost clash leaves a known empty set (T8-675).
+TEST(T8_463LaterStepsRemembered, WhirlpoolWhelmReadsWhatTheClashBranchRemembered)
 {
     const QStringList reasons =
         reasonsOf("Name:Whirlpool Whelm\nManaCost:1 U\nTypes:Instant\n"
@@ -84,7 +83,7 @@ TEST(T8_463LaterStepsRemembered, WhirlpoolWhelmStaysManualUntilTheGuardReadsTheL
                   "ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0 | SubAbility$ DBCleanup\n"
                   "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
                   "SVar:X:Remembered$Amount\n");
-    EXPECT_TRUE(has(reasons, "condition:Remembered")) << reasons.join(',').toStdString();
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }
 
 TEST(T8_463LaterStepsRemembered, ATailThatReadsTheStepStaysManual)

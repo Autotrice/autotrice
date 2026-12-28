@@ -82,11 +82,14 @@ TEST(T5ContConditionsTest, AGateTheConditionCannotMeasureKeepsItsReason)
 }
 
 // No reader on the line evaluates the gate, so it stays a blocker even though the condition itself is readable.
-// RaiseMaxHandSize$ is a hand-size reader that refuses conditions itself, rather than reading the gate.
+// The hand-size reader reads the gate of a line it can run (#3756), but it refuses this line for its player.
 TEST(T5ContConditionsTest, AGateNoReaderEvaluatesStaysManual)
 {
-    const QStringList reasons =
+    const QStringList read =
         reasonsOf("S:Mode$ Continuous | Affected$ You | RaiseMaxHandSize$ 1 | Condition$ PlayerTurn\n");
+    EXPECT_TRUE(read.isEmpty()) << read.join(',').toStdString();
+    const QStringList reasons =
+        reasonsOf("S:Mode$ Continuous | Affected$ Creature | RaiseMaxHandSize$ 1 | Condition$ PlayerTurn\n");
     EXPECT_TRUE(names(reasons, "static-param:Continuous.Condition")) << reasons.join(',').toStdString();
 }
 

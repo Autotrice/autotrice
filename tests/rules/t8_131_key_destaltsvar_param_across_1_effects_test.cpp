@@ -56,16 +56,19 @@ TEST(T8_131KeyDestaltsvarParam, LibrarySearchReadsTheAlternative)
                   "SVar:X:Count$xPaid\n"));
 }
 
-TEST(T8_131KeyDestaltsvarParam, TargetedReturnStaysManual)
+TEST(T8_131KeyDestaltsvarParam, TargetedReturnFromAGraveyardIsRead)
 {
-    // A targeted return's destination choice is planned in the zone handler, which this slice doesn't own.
-    EXPECT_TRUE(hasReason("SP$ ChangeZone | ValidTgts$ Creature.YouOwn | Origin$ Graveyard | Destination$ Hand | "
-                          "DestinationAlternative$ Battlefield | DestAltSVar$ MANDATORY X | Tapped$ True",
+    // T8-442: the zone handler picks the destination of a targeted return while planning.
+    EXPECT_FALSE(hasReason("SP$ ChangeZone | ValidTgts$ Creature.YouOwn | Origin$ Graveyard | Destination$ Hand | "
+                           "DestinationAlternative$ Battlefield | DestAltSVar$ MANDATORY X | Tapped$ True",
+                           "param:ChangeZone.DestAltSVar", "SVar:X:Count$Kicked.1.0\n"));
+}
+
+TEST(T8_131KeyDestaltsvarParam, ReturnFromAnotherZoneStaysManual)
+{
+    EXPECT_TRUE(hasReason("SP$ ChangeZone | ValidTgts$ Creature.YouOwn | Origin$ Exile | Destination$ Hand | "
+                          "DestinationAlternative$ Battlefield | DestAltSVar$ MANDATORY X",
                           "param:ChangeZone.DestAltSVar", "SVar:X:Count$Kicked.1.0\n"));
-    EXPECT_TRUE(hasReason("DB$ ChangeZone | ValidTgts$ Permanent.YouOwn+nonLand | Origin$ Graveyard | "
-                          "Destination$ Hand | DestinationAlternative$ Battlefield | "
-                          "DestAltSVar$ TriggeredCard$Valid Plains",
-                          "param:ChangeZone.DestAltSVar"));
 }
 
 TEST(T8_131KeyDestaltsvarParam, UnreadableSVarStaysManual)
