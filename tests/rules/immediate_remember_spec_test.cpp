@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
@@ -61,6 +62,56 @@ TEST(ImmediateRememberSpecTest, RememberedManaValueIsAllowedRead)
     const QMap<QString, QString> svars{{"Go", "DB$ DealDamage | ValidTgts$ Any | NumDmg$ X"},
                                        {"X", "TriggerRemembered$CardManaCost"}};
     EXPECT_FALSE(reasonsFor(line, &svars).contains(kKey));
+}
+
+// The shared predicate walks only the Execute$ chain and the SVars it names: an unrelated SVar on the face that
+// mentions Remembered is not a carried read.
+TEST(ImmediateRememberSpecTest, SharedPredicateIgnoresUnrelatedSVar)
+{
+    const QMap<QString, QString> uncarried{{"Go", "DB$ GainLife | LifeAmount$ 2"},
+                                           {"Unrelated", "DB$ GainLife | LifeAmount$ X"},
+                                           {"X", "Remembered$CardPower"}};
+    const ImmediateExecuteReads none = immediateExecuteReads("Go", uncarried);
+    EXPECT_FALSE(none.carried);
+    EXPECT_FALSE(none.cards);
+    EXPECT_FALSE(
+        reasonsFor("DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ TriggeredCard", &uncarried).contains(kKey));
+
+    const QMap<QString, QString> carried{{"Go", "DB$ GainLife | LifeAmount$ X"},
+                                         {"X", "Remembered$CardPower"},
+                                         {"Unrelated", "DB$ GainLife | LifeAmount$ 1"}};
+    const ImmediateExecuteReads reads = immediateExecuteReads("Go", carried);
+    EXPECT_TRUE(reads.carried);
+    EXPECT_TRUE(reads.cards);
+    EXPECT_TRUE(
+        reasonsFor("DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ TriggeredCard", &carried).contains(kKey));
+}
+
+// A chain that reaches a DelayedTrigger (and its Execute$ SVar) that reads DelayTriggerRememberedLKI is a carried
+// read; a DelayedTrigger whose chain does not read the carried objects is not, even with an unrelated Remembered SVar
+// on the face.
+TEST(ImmediateRememberSpecTest, SharedPredicateFollowsDelayTriggerRememberedRead)
+{
+    const QMap<QString, QString> carried{
+        {"Go", "DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ TrigReturn"},
+        {"TrigReturn", "DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard | Destination$ Hand"},
+        {"Unrelated", "DB$ GainLife | LifeAmount$ X"},
+        {"X", "Remembered$CardPower"}};
+    const ImmediateExecuteReads reads = immediateExecuteReads("Go", carried);
+    EXPECT_TRUE(reads.carried);
+    EXPECT_TRUE(reads.delayTrigger);
+    EXPECT_TRUE(reads.cards);
+    EXPECT_TRUE(
+        reasonsFor("DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ TriggeredCard", &carried).contains(kKey));
+
+    const QMap<QString, QString> uncarried{
+        {"Go", "DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ TrigLife"},
+        {"TrigLife", "DB$ GainLife | LifeAmount$ 1"},
+        {"Unrelated", "DB$ GainLife | LifeAmount$ X"},
+        {"X", "Remembered$CardPower"}};
+    EXPECT_FALSE(immediateExecuteReads("Go", uncarried).carried);
+    EXPECT_FALSE(
+        reasonsFor("DB$ ImmediateTrigger | Execute$ Go | RememberObjects$ TriggeredCard", &uncarried).contains(kKey));
 }
 
 TEST(ImmediateRememberSpecTest, TopLevelImmediateTriggerRefusesTriggeredCardLKICopy)

@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 
@@ -577,4 +578,44 @@ TEST(G9EnterFollowUps, LkiControllerInExecuteChainRefusesTheEnter)
     EXPECT_FALSE(readAsEnteringCounters(s));
     EXPECT_EQ(reasonOf(s),
               QStringLiteral("enterFollowUp.ImmediateTrigger.Execute.Draw(defined:Draw.RememberedLKIController)"));
+}
+
+// The shared predicate and the enter gate agree: an unrelated SVar on the face that reads Remembered does not make
+// an Execute$ chain read the carried objects, while a Remembered read through a chain SVar does.
+TEST(G9EnterFollowUps, SharedPredicateAgreesWithEnterGateOnUnrelatedRememberedSVar)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ Go");
+    svars.insert("Go", "DB$ GainLife | LifeAmount$ 1");
+    svars.insert("Unrelated", "DB$ GainLife | LifeAmount$ X");
+    svars.insert("X", "Remembered$CardPower");
+    const ImmediateExecuteReads none = immediateExecuteReads("Go", svars);
+    EXPECT_FALSE(none.carried);
+    const ReplacementSpec uncarried = parse(face(kSelfMoved, svars));
+    EXPECT_TRUE(readAsEnteringCounters(uncarried)) << reasonOf(uncarried).toStdString();
+    EXPECT_EQ(reasonOf(uncarried), QString());
+
+    svars.insert("Go", "DB$ GainLife | LifeAmount$ X");
+    const ImmediateExecuteReads reads = immediateExecuteReads("Go", svars);
+    EXPECT_TRUE(reads.carried);
+    EXPECT_TRUE(reads.cards);
+    const ReplacementSpec carried = parse(face(kSelfMoved, svars));
+    EXPECT_FALSE(readAsEnteringCounters(carried));
+    EXPECT_EQ(reasonOf(carried), QStringLiteral("enterFollowUp.ImmediateTrigger.Remembered"));
+}
+
+// A chain reaching `DelayTriggerRememberedLKI` reads the carried objects too: on enter it needs
+// `RememberObjects$ Remembered`.
+TEST(G9EnterFollowUps, DelayTriggerReadInExecuteChainNeedsRememberObject)
+{
+    QMap<QString, QString> svars = reflexBody("DB$ ImmediateTrigger | Execute$ DBDelay");
+    svars.insert("DBDelay",
+                 "DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard | Destination$ Hand");
+    const ReplacementSpec without = parse(face(kSelfMoved, svars));
+    EXPECT_FALSE(readAsEnteringCounters(without));
+    EXPECT_EQ(reasonOf(without), QStringLiteral("enterFollowUp.ImmediateTrigger.Remembered"));
+
+    svars.insert("DBTrigger", "DB$ ImmediateTrigger | Execute$ DBDelay | RememberObjects$ Remembered");
+    const ReplacementSpec with = parse(face(kSelfMoved, svars));
+    EXPECT_TRUE(readAsEnteringCounters(with)) << reasonOf(with).toStdString();
+    EXPECT_EQ(reasonOf(with), QString());
 }
