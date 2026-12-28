@@ -251,6 +251,11 @@ inline bool unpromptedPick(const ScriptAbility &ability)
         if (common.contains(pair.first)) {
             continue;
         }
+        // A Branch arm link carries its gate (`ConditionCheckSVar$` / `ConditionSVarCompare$`) and a side
+        // description; neither asks anyone anything.
+        if (pair.first.startsWith(QLatin1String("Condition")) || pair.first.endsWith(QLatin1String("Description"))) {
+            continue;
+        }
         const QString value = pair.second.trimmed();
         if (ability.api == QLatin1String("Sacrifice")) {
             // T6: a gate is read by the resolver when the step runs (LinkGate), and wording or display

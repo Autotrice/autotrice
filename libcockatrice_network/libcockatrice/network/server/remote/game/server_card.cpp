@@ -279,6 +279,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         spentFrom = {};
         altCostPaid = -1;
         cleaveCast = false;
+        altCostKind.clear();
         timesKicked = -1;
         timesReplicated = -1;
         timesCostRepeated = -1;
@@ -302,6 +303,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         paidSacrificed.reset();
         paidDiscarded.reset();
         paidExiled.reset();
+        paidRevealed.reset();
         paidReturned.reset();
         paidTapped.reset();
         paidTappedObjects.clear();
@@ -340,6 +342,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         spentFrom = {};
         altCostPaid = -1;
         cleaveCast = false;
+        altCostKind.clear();
         timesKicked = -1;
         timesReplicated = -1;
         timesCostRepeated = -1;
@@ -363,6 +366,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         paidSacrificed.reset();
         paidDiscarded.reset();
         paidExiled.reset();
+        paidRevealed.reset();
         paidReturned.reset();
         paidTapped.reset();
         paidTappedObjects.clear();

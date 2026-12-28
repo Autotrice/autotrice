@@ -613,6 +613,9 @@ struct CardRulesState
     /// CLEAVE, server-only: CostPayer charged this spell's cleave cost (the second `SP$` line), not another
     /// alternative cost such as a granted Harmonize. Z, R, U as altCostPaid.
     bool cleaveCast = false;
+    /// The alternative-cost kind CostPayer charged (`Prowl`, `Sneak`, `Spectacle`, `Mayhem`, ...), empty for the
+    /// printed cost or when no payment was recorded. Z, R, U as altCostPaid.
+    QString altCostKind;
     /// ALT-S3, server-only: times CostPayer charged the kicker (-1: unknown) and whether it charged Buyback. Z, R, U
     /// as xPaid.
     int timesKicked = -1;
@@ -707,6 +710,9 @@ struct CardRulesState
     /// The cards an ExileFromGrave cost exiled from a graveyard (`Exiled$CardManaCost`), as they were when paid. Z, R,
     /// U: as paidSacrificed.
     std::optional<QList<rules::CardFacts>> paidExiled;
+    /// The cards a `Reveal<N/...>` cost revealed from hand (`Revealed$CardPower`), as they were when paid. Z, R, U: as
+    /// paidSacrificed.
+    std::optional<QList<rules::CardFacts>> paidRevealed;
     /// The creatures this permanent devoured as it entered (`Count$Devoured`), as they were. Z: cleared when it leaves
     /// the battlefield; R: no (server-only); U: yes (whole-struct snapshot).
     std::optional<QList<rules::CardFacts>> devoured;
@@ -1659,6 +1665,14 @@ public:
     {
         rules.cleaveCast = value;
     }
+    const QString &getAltCostKind() const
+    {
+        return rules.altCostKind;
+    }
+    void setAltCostKind(const QString &value)
+    {
+        rules.altCostKind = value;
+    }
     int getLoyaltyPaidEpoch() const
     {
         return rules.loyaltyPaidEpoch;
@@ -1933,6 +1947,14 @@ public:
     const std::optional<QList<rules::CardFacts>> &getPaidReturned() const
     {
         return rules.paidReturned;
+    }
+    const std::optional<QList<rules::CardFacts>> &getPaidRevealed() const
+    {
+        return rules.paidRevealed;
+    }
+    void setPaidRevealed(std::optional<QList<rules::CardFacts>> revealed)
+    {
+        rules.paidRevealed = std::move(revealed);
     }
     const std::optional<QList<rules::CardFacts>> &getPaidTapped() const
     {

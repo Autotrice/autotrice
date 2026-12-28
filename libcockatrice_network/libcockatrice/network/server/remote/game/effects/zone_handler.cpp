@@ -2453,8 +2453,10 @@ public:
             spec.unsupported.removeAll(QStringLiteral("zone-param:TargetUnique"));
         }
         // t8-777: `TargetsWithDifferentControllers$` is enforced for every API where the targets are read, too.
+        // `TargetsWithSameController$` is judged by the same shared reader.
         if (link.has(QStringLiteral("ValidTgts"))) {
             spec.unsupported.removeAll(QStringLiteral("zone-param:TargetsWithDifferentControllers"));
+            spec.unsupported.removeAll(QStringLiteral("zone-param:TargetsWithSameController"));
         }
         // CHANGEZONE-V8: `LibraryPosition$ X` (an amount: the paid X, a board count) is worked out once, here, so
         // every path below reads it as a plain number. A position that can't be worked out stays manual.
@@ -5138,8 +5140,7 @@ private:
             facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
             facts.controlledByTarget = ctx.targetPlayer != nullptr && holderOf(card) == ctx.targetPlayer;
             // T8-675: `Card.targetedBy` is the card the spell targeted (Whirlpool Whelm's clash branch moves it).
-            facts.targetedCardKnown = ctx.targetCard != nullptr;
-            facts.isTargetedCard = ctx.targetCard && card == ctx.targetCard;
+            effectsupport::applyEffectTargetFacts(facts, ctx, card);
             facts.exiledWithSourceKnown = readsExiledWithSource;
             facts.exiledWithSource = exiledWithSource.contains(card);
             facts.offBattlefield = originOf(card) != QLatin1String(ZoneNames::TABLE); // `Permanent`: no instants
@@ -5918,6 +5919,9 @@ private:
                     *ctx.library, card, p == chooser, ctx.sourcePermanent && card == ctx.sourcePermanent,
                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
                 fillOwnedByIds(facts, ctx);
+                facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
+                facts.controlledByTarget = ctx.targetPlayer != nullptr && p == ctx.targetPlayer;
+                facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
                 // W21-9 ZONE-CHOOSER: the trigger's players, so a ChangeType$ naming them (ControlledBy
                 // TriggeredTarget / TriggeredCardController) can be read from the permanents.
                 effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, p->getPlayerId());
@@ -5925,8 +5929,7 @@ private:
                 facts.selectorRefs = selectorRefs.selectorRefs;
                 effectsupport::applySpellChosenType(facts, ctx.remembered);
                 // T8-675: `Card.targetedBy` is the card the spell targeted (Whirlpool Whelm's clash branch moves it).
-                facts.targetedCardKnown = ctx.targetCard != nullptr;
-                facts.isTargetedCard = ctx.targetCard && card == ctx.targetCard;
+                effectsupport::applyEffectTargetFacts(facts, ctx, card);
                 const rules::Match m = selector.matches(facts);
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")

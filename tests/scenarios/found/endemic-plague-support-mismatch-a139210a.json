@@ -1,165 +1,30 @@
 {
-    "cards": [
-        "Plains",
-        "Forest",
-        "Grizzly Bears",
-        "Mountain",
-        "Swamp",
-        "Endemic Plague",
-        "Island"
-    ],
     "name": "endemic-plague-support-mismatch-a139210a",
-    "origin": "found by sim_runner --probe-card \"Endemic Plague\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Endemic Plague code 11: can't tell whether Grizzly Bears is Creature.sharesCreatureTypeWith Sacrificed; resolve it by hand)",
+    "origin": "#4240 Endemic Plague: DestroyAll reads Creature.sharesCreatureTypeWith Sacrificed from the card sacrificed for its cost",
+    "cards": ["Endemic Plague", "Grizzly Bears", "Llanowar Elves", "Swamp", "Plains", "Forest"],
     "setup": {
-        "A": {
-            "battlefield": [
-                "Plains",
-                "Plains",
-                "Plains",
-                "Plains",
-                "Island",
-                "Island",
-                "Island",
-                "Island",
-                "Swamp",
-                "Swamp",
-                "Swamp",
-                "Swamp",
-                "Mountain",
-                "Mountain",
-                "Mountain",
-                "Mountain",
-                "Forest",
-                "Forest",
-                "Forest",
-                "Forest",
-                "Grizzly Bears"
-            ],
-            "hand": [
-                "Endemic Plague"
-            ],
-            "library_top": [
-                "Forest",
-                "Island",
-                "Island",
-                "Forest",
-                "Swamp",
-                "Forest",
-                "Island",
-                "Plains",
-                "Plains",
-                "Island",
-                "Mountain",
-                "Plains"
-            ]
-        },
-        "B": {
-            "battlefield": [
-            ],
-            "hand": [
-            ],
-            "library_top": [
-                "Island",
-                "Plains",
-                "Mountain",
-                "Forest",
-                "Forest",
-                "Island",
-                "Swamp",
-                "Mountain",
-                "Swamp",
-                "Plains",
-                "Plains",
-                "Mountain"
-            ]
-        },
         "active": "A",
-        "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 7,
-        "setup": 56,
-        "steps": 15
+        "phase": "main1",
+        "A": {
+            "battlefield": ["Swamp", "Plains", "Plains", "Plains", "Grizzly Bears", "Llanowar Elves"],
+            "hand": ["Endemic Plague"],
+            "library_top": ["Forest", "Forest", "Forest"]
+        },
+        "B": {"battlefield": ["Grizzly Bears", "Llanowar Elves"], "library_top": ["Forest", "Forest", "Forest"]}
     },
     "steps": [
-        {
-            "card": "Endemic Plague",
-            "do": "move",
-            "from": "hand",
-            "to": "stack"
-        },
-        {
-            "card": "Swamp",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Swamp",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Plains",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Plains#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#3",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Plains#3",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Endemic Plague",
-            "do": "pay_cost",
-            "from": "stack",
-            "payment": {
-                "b": 1,
-                "w": 3
-            }
-        },
-        {
-            "card": "Endemic Plague",
-            "do": "resolve",
-            "expect": {
-                "accepted": true
-            }
-        }
-    ],
-    "xfail": "a139210a support_mismatch (Endemic Plague): RESOLVE_REFUSED: Endemic Plague code : can't tell whether Endemic Plague is Creature.sharesCreatureTypeWith Sacrificed; resolve it by hand"
+        {"by": "A", "card": "Endemic Plague", "do": "move", "from": "hand", "to": "stack"},
+        {"by": "A", "card": "Swamp", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Plains", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Plains", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Plains", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Endemic Plague", "do": "pay_cost", "from": "stack", "payment": {"b": 1, "w": 3}},
+        {"by": "A", "do": "answer_prompt", "pick": ["Grizzly Bears"]},
+        {"by": "A", "card": "Endemic Plague", "do": "resolve", "expect": {"accepted": true, "cards": [
+            {"name": "Grizzly Bears", "zone": "graveyard", "owner": "A"},
+            {"name": "Grizzly Bears", "zone": "graveyard", "owner": "B"},
+            {"name": "Llanowar Elves", "zone": "battlefield", "owner": "A"},
+            {"name": "Llanowar Elves", "zone": "battlefield", "owner": "B"}
+        ]}}
+    ]
 }

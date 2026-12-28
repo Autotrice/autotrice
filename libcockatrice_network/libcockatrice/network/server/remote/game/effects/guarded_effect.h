@@ -666,6 +666,8 @@ inline EffectPlanContext freshContext(const EffectPlanContext &planning)
     fresh.targetCard = planning.targetCard;
     fresh.targetController = planning.targetController;
     fresh.targets = planning.targets;
+    fresh.targetsKnown = planning.targetsKnown;
+    fresh.chainTargets = planning.chainTargets;
     fresh.targetZone = planning.targetZone;
     fresh.parentTargetCard = planning.parentTargetCard;
     fresh.parentTargetController = planning.parentTargetController;

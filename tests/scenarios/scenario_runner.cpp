@@ -867,6 +867,12 @@ private:
             auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
             cmd->set_prompt_id(lastPrompt.prompt().prompt_id());
             cmd->set_cancel(s["cancel"].toBool(false));
+            if (s.contains("text")) {
+                cmd->set_text(s["text"].toString().toStdString());
+            }
+            for (const QJsonValue &v : s["amounts"].toArray()) {
+                cmd->add_amount(v.toInt());
+            }
             QSet<int> used;
             for (const QJsonValue &v : s["pick"].toArray()) {
                 bool found = false;
@@ -907,6 +913,12 @@ private:
             cmd->set_preview(s["preview"].toBool(false));
             if (s.contains("x")) {
                 cmd->set_x(s["x"].toInt());
+            }
+            if (s.contains("kicks")) {
+                cmd->set_kicks(s["kicks"].toInt());
+            }
+            if (s.contains("buyback")) {
+                cmd->set_buyback(s["buyback"].toBool());
             }
             if (s.contains("payment")) {
                 const QJsonObject pay = s["payment"].toObject();

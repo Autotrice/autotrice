@@ -671,8 +671,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         if (prompts.truncated) {
             break; // the rest of the picks is left for the players (a discard that depends on a draw)
         }
-        if (picksSources) {
-            // t8-763: CR 603.10, read before it leaves.
+        if (picksSources || (!discard && link.param(QStringLiteral("PayerIsYou")).trimmed() == QLatin1String("True"))) {
+            // t8-763 / COST-PAID-LKI: CR 603.10, read before it leaves. A trigger cost's own `Sac<...>` is paid by an
+            // unless payment link (`PayerIsYou$`), and a later `Sacrificed$CardPower` amount reads these facts.
             for (Server_Card *c : chosen) {
                 remembered.paymentSacrificed.append(
                     factsOf(library, c, yours, sourcePermanent && c == sourcePermanent));
