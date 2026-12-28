@@ -343,6 +343,11 @@ struct CardRulesState
         /// "except it has this ability" (Clone GainThisAbility$, activated form): the host's ability line as written,
         /// added to the copy's face (printedFaceOf). Empty = none.
         QString grantedAbility;
+        /// The copied base face is a token script (`copyTokenScript` key) rather than a card script (CR 707.2: a
+        /// token's copiable values come from its token script). `copyFace` is the face name shown within that token
+        /// script (empty = front face). Neither is a copy exception, so isEmpty() ignores them.
+        QString copyTokenScript;
+        QString copyFace;
         [[nodiscard]] bool isEmpty() const
         {
             return grantedAbility.isEmpty() && addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower &&
