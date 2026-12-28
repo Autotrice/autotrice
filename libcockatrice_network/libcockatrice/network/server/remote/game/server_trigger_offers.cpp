@@ -564,9 +564,9 @@ namespace
 /// MANA-SPENT-TRIGGER (CR 106.6, 603.2, 605.1a): a spell paid with mana its source tagged with `TriggersWhenSpent$`
 /// raises that source's SpellCast line once per mana spent, controlled by the caster, when the line's `ValidCard$` and
 /// `ValidActivatingPlayer$` accept the spell. The offer is a granted-trigger token named for the source (the face
-/// holding the SVars). A source is counted only when it is certain its tagged mana was spent (low > 0): mana tapped for
-/// this payment, or floating mana that was all spent. A mixed pool that can't tell which mana went, and a payment made
-/// by hand, offer nothing.
+/// holding the SVars). A source is offered only when it is certain its tagged mana was spent (low > 0): mana tapped
+/// for this payment, or floating mana that was all spent. A mixed pool that can't tell which mana went gets a notice
+/// naming the source so the player can resolve the trigger by hand; a payment made by hand offers nothing.
 void offerSpentManaTriggers(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             const QList<TriggerEvent> &events,
@@ -587,7 +587,10 @@ void offerSpentManaTriggers(Server_Game *game,
             continue;
         }
         for (const rules::SpentProvenance::Source &source : event.spell.spentFrom.sources) {
-            Server_Card *host = source.spentSvar.isEmpty() || source.low <= 0 ? nullptr : table->getCard(source.id);
+            if (source.spentSvar.isEmpty() || (source.low <= 0 && source.high <= 0)) {
+                continue;
+            }
+            Server_Card *host = table->getCard(source.id);
             if (!host || host->getZoneChanges() != source.zoneChanges || host->getFaceDown()) {
                 continue;
             }
@@ -613,6 +616,19 @@ void offerSpentManaTriggers(Server_Game *game,
             // An activated ability: the line is `ValidSA$ Spell,Activated` for You (mana_ability.cpp), already
             // checked against AbilityActivated above, and the caster is the activator.
             if (!event.abilityPaidEvent && !rule->matches(spec, context)) {
+                continue;
+            }
+            if (source.low <= 0) {
+                // A mixed pool could have spent this tagged mana (high > 0) or not (low == 0): the server can't tell,
+                // so it cannot offer the trigger; tell the caster to resolve it by hand if it was theirs.
+                Event_GameLogNotice notice;
+                notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+                notice.set_card_name(host->getName().toStdString());
+                notice.set_reason(QStringLiteral("%1 may have had its \"when you spend this mana\" trigger missed: the "
+                                                 "pool had other mana of the same colour; resolve the trigger by hand")
+                                      .arg(host->getName())
+                                      .toStdString());
+                ges.enqueueGameEvent(notice, caster->getPlayerId());
                 continue;
             }
             for (int n = 0; n < source.low; ++n) {
