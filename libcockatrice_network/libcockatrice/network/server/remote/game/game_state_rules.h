@@ -326,7 +326,8 @@ inline bool rsame(const PromptOption &a, const PromptOption &b)
 
 inline bool rsame(const PromptSpec &a, const PromptSpec &b)
 {
-    return a.kind == b.kind && a.responderId == b.responderId && a.valid == b.valid && a.text == b.text &&
+    return a.kind == b.kind && a.responderId == b.responderId && a.searchSearcherId == b.searchSearcherId &&
+           a.valid == b.valid && a.text == b.text &&
            a.min == b.min && a.max == b.max && a.total == b.total && a.step == b.step && a.charmMode == b.charmMode &&
            a.repeatable == b.repeatable && a.budget == b.budget && a.budgeted == b.budgeted &&
            a.nameFilter == b.nameFilter && a.declinesOffer == b.declinesOffer && a.shownHandOf == b.shownHandOf &&

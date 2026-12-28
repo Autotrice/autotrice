@@ -375,6 +375,7 @@ void Server_Game::pingClockTimeout()
             allPlayersInactive = false;
         }
     }
+    flushRewindResync(ges); // a timed-out search question ends its CR 722.2 view with the commandless tick
     ges.sendToGame(this);
 
     const int maxTime = room->getServer()->getMaxGameInactivityTime();
@@ -491,6 +492,9 @@ void Server_Game::openPrompt(const PendingResolve &pending, GameEventStorage &ge
         rules->optionalUntapAsk.prepend(rules->pendingResolve->cardId);
     }
     rules->pendingResolve = pending;
+    if (pending.spec.searchSearcherId >= 0) {
+        markRewindResync(); // CR 722.2: the controller's view of the searcher's hidden cards changed
+    }
     // The hand goes out before the question, so the chooser has seen every card (not only the legal picks).
     if (auto *owner = getPlayers().value(pending.spec.shownHandOf, nullptr)) {
         if (Server_CardZone *hand = owner->getZones().value(ZoneNames::HAND)) {
@@ -502,7 +506,12 @@ void Server_Game::openPrompt(const PendingResolve &pending, GameEventStorage &ge
     fillPrompt(full.mutable_prompt(), pending, true);
     Event_PromptRequest stripped;
     fillPrompt(stripped.mutable_prompt(), pending, false);
-    ges.enqueueGameEvent(full, pending.casterId, GameEventStorageItem::SendToPrivate, pending.responderId);
+    // CR 722.2: on a controlled search the full question goes to everyone who may see private events of the searcher
+    // OR the responder (the responder, its turn/test controller included). Keying it to the searcher reaches both
+    // through canSeePrivateEventsFor/controlsSearchOf; everyone else gets the stripped prompt.
+    const int promptPrivateId =
+        pending.spec.searchSearcherId >= 0 ? pending.spec.searchSearcherId : pending.responderId;
+    ges.enqueueGameEvent(full, pending.casterId, GameEventStorageItem::SendToPrivate, promptPrivateId);
     ges.enqueueGameEvent(stripped, pending.casterId, GameEventStorageItem::SendToOthers);
 }
 
@@ -720,6 +729,9 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
     }
     const PendingResolve pending = *rules->pendingResolve;
     rules->pendingResolve.reset();
+    if (pending.spec.searchSearcherId >= 0) {
+        markRewindResync(); // CR 722.2: an ended search control no longer shows the searcher's hidden cards
+    }
     const GameEventStorage::ResolvedByScope resolvedBy(ges, pending.casterId, pending.resolvedById);
     Event_PromptClosed closed;
     closed.set_prompt_id(pending.promptId);
@@ -890,7 +902,11 @@ void Server_Game::syncSpliceOffers(GameEventStorage &ges)
         if (covered) {
             Event_PromptRequest request;
             fillPrompt(request.mutable_prompt(), pending, true);
-            ges.enqueuePrivateAside(request, pending.casterId, pending.responderId);
+            // CR 722.2: as openPrompt, the searcher's private audience includes the responder and whoever acts for
+            // the responder on a controlled search.
+            const int promptPrivateId =
+                pending.spec.searchSearcherId >= 0 ? pending.spec.searchSearcherId : pending.responderId;
+            ges.enqueuePrivateAside(request, pending.casterId, promptPrivateId);
         }
     } else if (rules->spliceOfferHidden) {
         QMap<int, int> newest; // responder -> index
@@ -1160,10 +1176,14 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
     }
     fillResolveHistoryEntries(rules->resolveHistory, event.mutable_resolve_history(), viewerId, viewerSeesEverything);
     if (rules->pendingResolve) {
-        fillPrompt(event.mutable_pending_prompt(), *rules->pendingResolve,
-                   omniscient || (recipient && (recipient->getPlayerId() == rules->pendingResolve->responderId ||
-                                                controlsTestPlayer(recipient, rules->pendingResolve->responderId) ||
-                                                controlsTurnOf(recipient, rules->pendingResolve->responderId))));
+        const PendingResolve &pending = *rules->pendingResolve;
+        const int promptPrivateId =
+            pending.spec.searchSearcherId >= 0 ? pending.spec.searchSearcherId : pending.responderId;
+        const bool fullPrompt =
+            recipient && (canSeePrivateEventsFor(recipient, promptPrivateId) ||
+                          (pending.spec.searchSearcherId >= 0 &&
+                           canSeePrivateEventsFor(recipient, pending.responderId)));
+        fillPrompt(event.mutable_pending_prompt(), pending, omniscient || fullPrompt);
     } else {
         // A splice offer is in the state of those who may know of it, and in nobody else's (not even stripped).
         for (auto it = rules->spliceOffers.crbegin(); it != rules->spliceOffers.crend(); ++it) {
@@ -2196,6 +2216,31 @@ bool Server_Game::controlsTurnOf(const Server_AbstractParticipant *viewer, int p
 int Server_Game::turnControlledBy(const Server_AbstractParticipant *viewer) const
 {
     return viewer && controlsTurnOf(viewer, rules->turnControlledId) ? rules->turnControlledId : -1;
+}
+
+bool Server_Game::controlsSearchOf(const Server_AbstractParticipant *viewer, int playerId) const
+{
+    if (!gameStarted || !viewer || viewer->isSpectator() || viewer->getPlayerId() == playerId ||
+        !rules->pendingResolve || rules->pendingResolve->spec.searchSearcherId != playerId) {
+        return false;
+    }
+    const int responderId = rules->pendingResolve->responderId;
+    return viewer->getPlayerId() == responderId || controlsTurnOf(viewer, responderId) ||
+           controlsTestPlayer(viewer, responderId);
+}
+
+int Server_Game::searchControlledBy(const Server_AbstractParticipant *viewer) const
+{
+    if (!gameStarted || !viewer || viewer->isSpectator() || !rules->pendingResolve ||
+        rules->pendingResolve->spec.searchSearcherId < 0) {
+        return -1;
+    }
+    const PendingResolve &pending = *rules->pendingResolve;
+    const int responderId = pending.responderId;
+    return viewer->getPlayerId() == responderId || controlsTurnOf(viewer, responderId) ||
+                   controlsTestPlayer(viewer, responderId)
+               ? pending.spec.searchSearcherId
+               : -1;
 }
 
 Server_AbstractParticipant *Server_Game::turnControlledSeat(const Server_AbstractParticipant *controller,
@@ -9496,6 +9541,7 @@ bool Server_Game::canSeePrivateEventsFor(const Server_AbstractParticipant *parti
            || participant->isJudge()                                  // judges see everything
            || (participant->isSpectator() && spectatorsSeeEverything) // spectators see everything
            || controlsTurnOf(participant, privatePlayerId)            // CR 722
+           || controlsSearchOf(participant, privatePlayerId)          // CR 722.2: controller of a search
            || controlsTestPlayer(participant, privatePlayerId);       // #2325: the admin controlling a test player
 }
 

@@ -1258,6 +1258,12 @@ public:
     bool controlsTurnOf(const Server_AbstractParticipant *viewer, int playerId) const;
     /// CR 722.2: the player whose turn @p viewer controls right now (whose view @p viewer also gets), or -1.
     int turnControlledBy(const Server_AbstractParticipant *viewer) const;
+    /// CR 722.2: true while @p viewer controls @p playerId during an open search question (Opposition Agent), or
+    /// acts for the search responder (turn/test control), so @p viewer also sees what @p playerId can see.
+    bool controlsSearchOf(const Server_AbstractParticipant *viewer, int playerId) const;
+    /// CR 722.2: the player whose search @p viewer controls right now (whose view @p viewer also gets), or -1. Includes
+    /// whoever controls the search responder's turn or test seat.
+    int searchControlledBy(const Server_AbstractParticipant *viewer) const;
     /// The seat @p controller may act for because it controls that player's turn, else null.
     Server_AbstractParticipant *turnControlledSeat(const Server_AbstractParticipant *controller, int playerId) const;
     /// CR 722: @p controllerId controls @p playerId's next turn. Returns the entry's serial.
