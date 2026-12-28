@@ -6,6 +6,7 @@
 /// Aliases so the field list below has no commas inside a type (it is a macro argument).
 using CardCounterMap = QMap<int, int>;
 using CardCounterTypeMap = QMap<int, QString>;
+using CardIdByPlayer = QMap<int, int>;
 using CardPtrList = QList<Server_Card *>;
 using ArrowTargetPtr = QPointer<Server_ArrowTarget>;
 
@@ -19,6 +20,7 @@ using ArrowTargetPtr = QPointer<Server_ArrowTarget>;
     X(int, ownerPlayerId)                                                                                              \
     X(bool, hostLeftBattlefield)                                                                                       \
     X(int, id)                                                                                                         \
+    X(CardIdByPlayer, previousCardIds)                                                                                  \
     X(int, coord_x)                                                                                                    \
     X(int, coord_y)                                                                                                    \
     X(int, freeX)                                                                                                      \

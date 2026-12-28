@@ -500,18 +500,21 @@ TEST_F(CounterRemoveUpToTest, NOfOneStillAsksAndZeroIsAllowed)
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
 }
 
-TEST_F(CounterRemoveUpToTest, WithoutUpToAFixedKindIsNotAskedAboutAndAnyStillNeedsEnough)
+TEST_F(CounterRemoveUpToTest, WithoutUpToAFixedAnyTakesWhatIsThereAndUndoes)
 {
     startGame();
     Server_Card *hexer = put(players[0], "Test Hexer", ZoneNames::TABLE);
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     setCounter(players[1], bear, "P1P1", 1);
-    // Any with a fixed number and too few counters is still refused by this family.
+    // Any with a fixed number and fewer counters than the amount takes the one that is there.
     Server_Card *any = activate(players[0], hexer, 3);
     ASSERT_EQ(arrow(players[0], any, bear), Response::RespOk);
     GameEventStorage ges;
-    EXPECT_NE(resolve(players[0], any, ges), Response::RespOk); // refused: one counter, not two
+    ASSERT_EQ(resolve(players[0], any, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(refusalOf(ges), QString());
     EXPECT_EQ(pendingId(), 0u);
+    EXPECT_EQ(countOf(bear, "P1P1"), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countOf(bear, "P1P1"), 1);
 }
 

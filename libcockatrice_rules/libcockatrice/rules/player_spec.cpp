@@ -517,7 +517,7 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.rememberedId = rememberedPlayerId(f);
     } else if (f == QLatin1String("Remembered")) {
         spec.kind = K::RememberedPlayers;
-    } else if (f == QLatin1String("You")) {
+    } else if (f == QLatin1String("You") || f == QLatin1String("Player.You")) {
         spec.kind = K::You;
     } else if (f == QLatin1String("Player")) {
         spec.kind = K::Each;

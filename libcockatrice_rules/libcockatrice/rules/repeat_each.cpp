@@ -1600,7 +1600,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         }
     } else if (players == QLatin1String("Player")) {
         plan.who = Who::Players;
-    } else if (players == QLatin1String("Opponent") || players == QLatin1String("Player.Opponent")) {
+    } else if (PlayerSpec::parse(players).isOpponentsOnly()) {
         plan.who = Who::Opponents;
     } else if (players == QLatin1String("You") || players == QLatin1String("Player.YourTeam") ||
                players == QLatin1String("NonOpponent")) {
@@ -1651,8 +1651,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         (!plan.clearRememberedBeforeLoop || plan.over != Over::Players ||
          (link.kind == QLatin1String("DB") && !plan.fromNoted && !plan.fromImprintedOwners) ||
          (!plan.fromNoted && !plan.fromImprintedOwners && players != QLatin1String("Player") &&
-          players != QLatin1String("Opponent") && players != QLatin1String("Player.Opponent") &&
-          players != QLatin1String("OppNonDefendingPlayer")))) {
+          !PlayerSpec::parse(players).isOpponentsOnly() && players != QLatin1String("OppNonDefendingPlayer")))) {
         // A pass over players frames its own player as the remembered one, so clearing the set first changes
         // nothing the body reads; over cards or a remembered group the set is the loop's input. The server does not
         // clear the set, so only the head of a chain (SP/AB: nothing remembered yet) may carry it.

@@ -1,6 +1,7 @@
 /** @file evoke_test.cpp
  *  @brief Tests for KW-EVOKE: `K:Evoke:<cost>` is an alternative cost the payer picks with alt_cost; the card
- *         remembers it was evoked and its enters trigger sacrifices it. Real Forge scripts are read from FORGE_CARDSFOLDER.
+ *         remembers it was evoked and its enters trigger sacrifices it. Real Forge scripts are read from
+ * FORGE_CARDSFOLDER.
  *  @ingroup Tests
  */
 
@@ -25,12 +26,12 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -42,7 +43,6 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -256,6 +256,16 @@ protected:
             const QList<Server_Card *> cards = zone(player, from)->getCards();
             for (int i = 0; i < cards.size(); ++i) {
                 if (cards[i]->getName() == name) {
+                    if (qstrcmp(to, ZoneNames::STACK) == 0 && qstrcmp(from, ZoneNames::DECK) == 0) {
+                        // A card cast in these tests starts from the hand, not straight from the library.
+                        CardToMove toHand;
+                        toHand.set_card_id(i);
+                        GameEventStorage handGes;
+                        EXPECT_EQ(player->moveCard(handGes, zone(player, from), {&toHand},
+                                                   zone(player, ZoneNames::HAND), 0, 0),
+                                  Response::RespOk);
+                        return put(player, name, to);
+                    }
                     const QList<Server_Card *> before = zone(player, to)->getCards();
                     CardToMove move;
                     move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
@@ -401,13 +411,14 @@ protected:
 };
 
 #define NEED_SCRIPTS()                                                                                                 \
-    if (realScript("m/mulldrifter.txt").isEmpty()) {                                                          \
+    if (realScript("m/mulldrifter.txt").isEmpty()) {                                                                   \
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                   \
     }
 
 /// Casts @p name onto the stack and returns the spell.
-#define CAST(spell, name, p) Server_Card *spell = put(p, name, ZoneNames::STACK); ASSERT_NE(spell, nullptr)
-
+#define CAST(spell, name, p)                                                                                           \
+    Server_Card *spell = put(p, name, ZoneNames::STACK);                                                               \
+    ASSERT_NE(spell, nullptr)
 
 /// Moves the spell onto the battlefield as a client's Command_MoveCard would, which is what makes enters offers.
 static void enterByCommand(Server_Player *p, Server_Card *card)

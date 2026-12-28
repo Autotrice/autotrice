@@ -3,6 +3,7 @@
 #include "alt_cast_spec.h"
 
 #include "gap_report.h"
+#include "player_spec.h"
 
 #include <algorithm>
 
@@ -806,12 +807,12 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
     pick.count = amount;
     const QString selector = protectNamedCommas(part.selector.trimmed());
     if (pick.kind == AltCostPick::OpponentGainsLife) {
-        if (selector == QLatin1String("Player.Opponent") || selector == QLatin1String("Opponent")) {
-            return true;
-        }
         // `Player.Other`: each other player gains the life (Reverent Silence, Skyshroud Cutter), not one chosen one.
         if (selector == QLatin1String("Player.Other")) {
             pick.eachOther = true;
+            return true;
+        }
+        if (PlayerSpec::parse(selector).isOpponentsOnly()) {
             return true;
         }
         reasons.append(tag + QStringLiteral(":") + selector);
