@@ -105,6 +105,7 @@ const char *kScripts[][2] = {
     {"legend2", "Name:Test Legend Two\nManaCost:1 W\nTypes:Legendary Creature Soldier\nPT:2/2\n"},
     {"wildtrampler", "Name:Test Wild Trampler\nManaCost:1 G\nTypes:Creature Beast\nPT:3/3\nK:Trample\n"},
     {"trampler", "Name:Test Trampler\nManaCost:1 W\nTypes:Creature Soldier\nPT:3/3\nK:Banding\nK:Trample\n"},
+    {"banded_giant", "Name:Test Banded Giant\nManaCost:4 W\nTypes:Creature Giant Soldier\nPT:6/6\nK:Banding\n"},
     {"spider", "Name:Test Spider\nManaCost:2 G\nTypes:Creature Spider\nPT:1/3\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -112,9 +113,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Banded", "Test Banded Two", "Test Knight", "Test Knight Two", "Test Captain",
-          "Test Legend", "Test Legend Two", "Test Spider", "Test Trampler", "Test Wild Trampler"}) {
+    for (const char *name : {"Test Bear", "Test Banded", "Test Banded Two", "Test Knight", "Test Knight Two",
+                             "Test Captain", "Test Legend", "Test Legend Two", "Test Spider", "Test Trampler",
+                             "Test Wild Trampler", "Test Banded Giant"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -214,9 +215,9 @@ protected:
                     for (Server_Card *moved : zone(player, to)->getCards()) {
                         if (!before.contains(moved)) {
                             static const QMap<QString, QString> pts = {
-                                {"Test Bear", "2/2"},     {"Test Banded", "2/2"},       {"Test Banded Two", "2/2"},
-                                {"Test Knight", "2/2"},   {"Test Knight Two", "2/2"},   {"Test Spider", "1/3"},
-                                {"Test Trampler", "3/3"}, {"Test Wild Trampler", "3/3"}};
+                                {"Test Bear", "2/2"},     {"Test Banded", "2/2"},        {"Test Banded Two", "2/2"},
+                                {"Test Knight", "2/2"},   {"Test Knight Two", "2/2"},    {"Test Spider", "1/3"},
+                                {"Test Trampler", "3/3"}, {"Test Wild Trampler", "3/3"}, {"Test Banded Giant", "6/6"}};
                             moved->setPT(pts.value(name));
                             return moved;
                         }
@@ -283,7 +284,7 @@ static void fight(Server_Game *game,
     ASSERT_EQ(players[1]->cmdConfirmCombat(blockers_done, rc, ges), Response::RespOk);
 }
 
-static Response::ResponseCode answerOption(Server_Game *game, Server_Player *player, int option)
+static Response::ResponseCode answerDivide(Server_Game *game, Server_Player *player, const QList<int> &amounts)
 {
     const PendingResolve *pending = game->getPendingResolve();
     if (!pending) {
@@ -293,7 +294,9 @@ static Response::ResponseCode answerOption(Server_Game *game, Server_Player *pla
     GameCommand command;
     auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
     cmd->set_prompt_id(pending->promptId);
-    cmd->add_option(option);
+    for (int amount : amounts) {
+        cmd->add_amount(amount);
+    }
     ResponseContainer rc(0);
     GameEventStorage ges;
     return player->processGameCommand(command, rc, ges);
@@ -321,8 +324,11 @@ TEST_F(BandingP2Test, TheDefendingPlayerDividesTheDamageOfAnAttackerBlockedByABa
     const PendingResolve *pending = game->getPendingResolve();
     ASSERT_NE(pending, nullptr) << "the defending player has a choice to make";
     EXPECT_EQ(pending->responderId, 1);
-    // Splits in blocker order: 0/2, 1/1, 2/0. Pick 0 to the banding blocker, 2 to the other bear.
-    ASSERT_EQ(answerOption(game, players[1], 0), Response::RespOk);
+    EXPECT_EQ(pending->spec.kind, PromptSpec::Divide);
+    EXPECT_EQ(pending->spec.total, 2);
+    ASSERT_EQ(pending->spec.options.size(), 2);
+    // In blocker order: 0 to the banding blocker, 2 to the other bear.
+    ASSERT_EQ(answerDivide(game, players[1], {0, 2}), Response::RespOk);
     EXPECT_EQ(wall->getDamage(), 0);
     ASSERT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1) << "the other blocker took lethal damage";
 }
@@ -377,11 +383,44 @@ TEST_F(BandingP2Test, TheAttackingPlayerDividesTheDamageOfABlockerBlockingABandi
     const PendingResolve *pending = game->getPendingResolve();
     ASSERT_NE(pending, nullptr);
     EXPECT_EQ(pending->responderId, 0);
-    // The blocker's 2 damage splits among the band: pick 0 to the first member, 2 to the second.
-    ASSERT_EQ(answerOption(game, players[0], 0), Response::RespOk);
+    EXPECT_EQ(pending->spec.kind, PromptSpec::Divide);
+    EXPECT_EQ(pending->spec.total, 2);
+    ASSERT_EQ(pending->spec.options.size(), 2);
+    // The blocker's 2 damage splits among the band: 0 to the first member, 2 to the second.
+    ASSERT_EQ(answerDivide(game, players[0], {0, 2}), Response::RespOk);
     EXPECT_EQ(a->getDamage(), 0) << "the first member took none of it";
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1) << "the second member took lethal damage";
     EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1) << "the band's 4 damage killed the blocker";
+}
+
+TEST_F(BandingP2Test, ASixPowerBandingAttackerBlockedByThreeDividesAndRefusesAWrongTotal)
+{
+    startGame();
+    Server_Card *giant = put(players[0], "Test Banded Giant");
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *banded = put(players[1], "Test Banded");
+    Server_Card *spider = put(players[1], "Test Spider");
+    fight(game, players, {giant}, {{bear, giant}, {banded, giant}, {spider, giant}});
+    EXPECT_NE(dealDamage(players[0]), Response::RespOk);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr) << "the defending player divides the banded attacker's 6 damage";
+    EXPECT_EQ(pending->responderId, 1);
+    EXPECT_EQ(pending->spec.kind, PromptSpec::Divide);
+    EXPECT_EQ(pending->spec.total, 6);
+    ASSERT_EQ(pending->spec.options.size(), 3); // three blockers: 28 splits, no list and no cap
+    // A total other than the power is refused and the question stays open.
+    EXPECT_EQ(answerDivide(game, players[1], {2, 2, 1}), Response::RespContextError);
+    EXPECT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(bear->getDamage(), 0);
+    EXPECT_EQ(spider->getDamage(), 0);
+    ASSERT_EQ(answerDivide(game, players[1], {2, 2, 2}), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(bear->getDamage(), 0); // dead, so the marked damage is gone
+    EXPECT_EQ(banded->getDamage(), 0);
+    EXPECT_EQ(spider->getDamage(), 2);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1); // only the 1/3 spider survives
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 2); // the 2/2 bear and banding soldier died
+    EXPECT_EQ(giant->getDamage(), 2 + 2 + 1); // the blockers still deal their damage to the attacker
 }
 
 TEST_F(BandingP2Test, ATramplerBlockedByABandingCreatureStaysByHand)
