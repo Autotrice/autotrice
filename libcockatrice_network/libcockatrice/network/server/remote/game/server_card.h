@@ -933,6 +933,9 @@ private:
     /// Fell off a permanent that left the battlefield (#1179); see getHostLeftBattlefield.
     bool hostLeftBattlefield = false;
     int id;
+    /// #4501: the id this object had while controlled by a player, by that player's id, kept across a battlefield or
+    /// stack control change so a return to that player can give the old id back. Cleared on any zone change.
+    QMap<int, int> previousCardIds;
     int coord_x, coord_y;
     int freeX = -1, freeY = -1;
     CardRef cardRef;
@@ -2193,6 +2196,18 @@ public:
     void setId(int _id)
     {
         id = _id;
+    }
+    /// #4501: the id this object had while @p playerId controlled it, or -1 when it has not been there.
+    [[nodiscard]] int previousCardIdOf(int playerId) const
+    {
+        return previousCardIds.value(playerId, -1);
+    }
+    /// #4501: remembers the id this object had while @p playerId controlled it, before a control change to another.
+    void rememberPreviousCardId(int playerId, int cardId)
+    {
+        if (playerId >= 0 && cardId >= 0) {
+            previousCardIds.insert(playerId, cardId);
+        }
     }
     void setCoords(int x, int y)
     {
