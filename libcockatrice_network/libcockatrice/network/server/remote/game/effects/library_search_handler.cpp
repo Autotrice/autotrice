@@ -1281,9 +1281,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
     // A line that is not about found cards but would move the card stays with blockingReplacer below. The line's
     // follow-up (the Agent's play permission) is planned for the line's controller and runs after the move.
     QList<std::shared_ptr<PlannedEffect>> foundFollowUps;
-    bool foundRedirected = false;
-    if ((mode == SearchMode::Move || mode == SearchMode::Position) && searchesOwnLibrary && searcher &&
-        !chosenCards.isEmpty()) {
+    if (mode == SearchMode::Move && searchesOwnLibrary && searcher && !chosenCards.isEmpty() &&
+        destination != QLatin1String(ZoneNames::EXILE)) {
         int redirected = 0;
         bool plainLine = false;
         for (Server_Card *chosen : chosenCards) {
@@ -1339,11 +1338,6 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 return QStringLiteral("only some found cards are exiled instead; resolve it by hand");
             }
             destination = QString(ZoneNames::EXILE);
-            if (mode == SearchMode::Position) {
-                mode = SearchMode::Move; // the card leaves the library instead of going on top or at the bottom
-            }
-            receiver = nullptr; // exiled in its owner's zone: no other player receives it
-            foundRedirected = true;
         } else {
             foundFollowUps.clear();
         }
@@ -1380,10 +1374,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     const bool restricted = valid != QLatin1String("Card");
     const bool revealOptOut = paramTrue(link, QStringLiteral("NoReveal")) ||
                               link.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("False");
-    // The Agent's replacement exiles the found card face up, so `ExileFaceDown$ True` no longer applies once it takes
-    // the find. The Agent's ruling also says the search's other effects cannot see the found card in exile.
-    const bool exileFaceDown = spec.exileFaceDown && !foundRedirected;
-    const bool reveal = !exileFaceDown && !revealOptOut &&
+    const bool reveal = !spec.exileFaceDown && !revealOptOut &&
                         (paramTrue(link, QStringLiteral("Reveal")) ||
                          // "reveal those cards": the scripts leave Reveal$ off a restricted EACH search to the hand
                          (!each.isEmpty() && destination == QLatin1String(ZoneNames::HAND)) ||
@@ -1396,23 +1387,13 @@ QString planSearchBy(const rules::ScriptAbility &link,
             ctx.remembered->pendingTokenGroups.clear();
         }
         if (spec.rememberChanged) {
-            if (!foundRedirected) {
-                for (Server_Card *chosen : chosenCards) {
-                    if (!ctx.remembered->cards.contains(chosen)) {
-                        ctx.remembered->cards.append(chosen);
-                    }
+            for (Server_Card *chosen : chosenCards) {
+                if (!ctx.remembered->cards.contains(chosen)) {
+                    ctx.remembered->cards.append(chosen);
                 }
             }
             ctx.remembered->produced = true;
             ctx.remembered->revealed = reveal;
-        }
-        if (foundRedirected) {
-            // The Agent took the found cards: the searcher's later links can no longer see them in exile, even if an
-            // earlier link of this resolve remembered them.
-            for (const Server_Card *chosen : std::as_const(chosenCards)) {
-                ctx.remembered->cards.removeAll(const_cast<Server_Card *>(chosen));
-                ctx.remembered->imprinted.removeAll(const_cast<Server_Card *>(chosen));
-            }
         }
         if (mode == SearchMode::Move) {
             for (const Server_Card *chosen : chosenCards) {
@@ -1430,12 +1411,10 @@ QString planSearchBy(const rules::ScriptAbility &link,
         if (!ctx.remembered || mode != SearchMode::Move) {
             return manual;
         }
-        if (!foundRedirected) {
-            ctx.remembered->imprinted.append(chosenCards);
-            if (ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
-                ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-                out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, chosenCards));
-            }
+        ctx.remembered->imprinted.append(chosenCards);
+        if (ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
+            ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, chosenCards));
         }
     }
     if (spec.forgetChanged && ctx.remembered) {
@@ -1448,8 +1427,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     // support check judges the names and the amount).
     QString counterType;
     int counterAmount = 0;
-    if (!spec.withCountersType.isEmpty() && !foundRedirected) {
-        // The Agent's replacement exiles the found cards instead of entering the battlefield, so the counters drop.
+    if (!spec.withCountersType.isEmpty()) {
         if (destination != ZoneNames::TABLE) {
             return manual;
         }
@@ -1479,7 +1457,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     auto effect = std::make_shared<LibrarySearchEffect>(
         ctx.game, searcher, chosenIds, destination, spec.tapped, reveal, nameOf(ctx.spell), mode, shuffle,
         spec.libraryPosition == -1 ? -1 : 0, !fromRemembered, alsoFrom, std::move(manualTableReasons), attachHost,
-        attachController, attachPlayer, exileFaceDown, receiver, counterType, counterAmount);
+        attachController, attachPlayer, spec.exileFaceDown, receiver, counterType, counterAmount);
     if (looks) {
         effect->setSearch(restriction.cantSearch != nullptr);
     }

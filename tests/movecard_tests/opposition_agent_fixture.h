@@ -26,7 +26,6 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -75,43 +74,6 @@ inline const char *kScripts[][2] = {
                         "A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card | ChangeNum$ 1 | "
                         "Shuffle$ True\n"},
     {"t/test_mill.txt", "Name:Test Mill\nManaCost:1\nTypes:Sorcery\nA:SP$ Mill | NumCards$ 2 | Defined$ You\n"},
-    // A tutor that puts the found card on top of the library (Vampiric Tutor, Worldly Tutor).
-    {"t/test_top_tutor.txt", "Name:Test Top Tutor\nManaCost:1\nTypes:Sorcery\n"
-                             "A:SP$ ChangeZone | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | "
-                             "ChangeType$ Card | ChangeNum$ 1 | Shuffle$ True\n"},
-    // A search that already exiles the found card.
-    {"t/test_exile_seek.txt", "Name:Test Exile Seek\nManaCost:1\nTypes:Sorcery\n"
-                              "A:SP$ ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | "
-                              "ChangeNum$ 1 | Shuffle$ True\n"},
-    // A search that exiles the found card face down (Hoarding Broodlord, Beseech the Mirror).
-    {"t/test_face_down_seek.txt", "Name:Test Face Down Seek\nManaCost:1\nTypes:Sorcery\n"
-                                  "A:SP$ ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | "
-                                  "ChangeNum$ 1 | Shuffle$ True | ExileFaceDown$ True\n"},
-    // A face-down search with a later link that remembers the exiled card and may play it (Hoarding Broodlord).
-    {"t/test_remember_seek.txt",
-     "Name:Test Remember Seek\nManaCost:1\nTypes:Sorcery\n"
-     "A:SP$ ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | Shuffle$ True | "
-     "ExileFaceDown$ True | RememberChanged$ True | SubAbility$ DBEffect\n"
-     "SVar:DBEffect:DB$ Effect | Duration$ Permanent | StaticAbilities$ MayPlay | RememberObjects$ Remembered | "
-     "ForgetOnMoved$ Exile\n"
-     "SVar:MayPlay:Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile\n"},
-    // A face-down search with a later link that moves the remembered exiled card to the searcher's hand (Beseech
-    // the Mirror's last link).
-    {"t/test_return_seek.txt",
-     "Name:Test Return Seek\nManaCost:1\nTypes:Sorcery\n"
-     "A:SP$ ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | Shuffle$ True | "
-     "ExileFaceDown$ True | RememberChanged$ True | SubAbility$ DBReturn\n"
-     "SVar:DBReturn:DB$ ChangeZone | Origin$ Exile | Destination$ Hand | Defined$ Remembered | Hidden$ True\n"},
-    // A search that gives the found card to another player (Yavimaya Dryad).
-    {"t/test_gift_seek.txt", "Name:Test Gift Seek\nManaCost:1 G\nTypes:Sorcery\n"
-                             "A:SP$ TargetOnly | ValidTgts$ Player | SubAbility$ DBChange\n"
-                             "SVar:DBChange:DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | "
-                             "ChangeType$ Card | ChangeNum$ 1 | GainControl$ Targeted | Tapped$ True | "
-                             "ShuffleNonMandatory$ True\n"},
-    // A search that adds counters to the found card (Neoform).
-    {"t/test_counter_seek.txt", "Name:Test Counter Seek\nManaCost:1\nTypes:Sorcery\n"
-                                "A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | "
-                                "ChangeType$ Creature | ChangeNum$ 1 | WithCountersType$ P1P1 | Shuffle$ True\n"},
     {"t/test_bear.txt", "Name:Test Bear\nManaCost:G\nTypes:Creature Bear\nPT:2/2\n"},
     {"f/forest.txt", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -174,9 +136,8 @@ public:
 inline std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Opposition Agent", "Opposition Agent", "Test Seek", "Test Seek", "Test Mill",
-                             "Test Top Tutor", "Test Exile Seek", "Test Face Down Seek", "Test Remember Seek",
-                             "Test Return Seek", "Test Gift Seek", "Test Counter Seek", "Test Bear", "Test Bear"}) {
+    for (const char *name :
+         {"Opposition Agent", "Opposition Agent", "Test Seek", "Test Seek", "Test Mill", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -334,34 +295,16 @@ protected:
         return send(player, command);
     }
 
-    /// @p searcher casts the spell called @p name and resolves it; returns who the open prompt is for (-1 for none).
-    int castSpell(Server_Player *searcher, const QString &name)
-    {
-        Server_Card *spell = place(searcher, name, ZoneNames::STACK);
-        if (!spell) {
-            return -1;
-        }
-        EXPECT_EQ(resolve(searcher, spell), Response::RespOk) << reasons().toStdString();
-        const PendingResolve *prompt = game->getPendingResolve();
-        return prompt ? prompt->responderId : -1;
-    }
-
     /// @p searcher casts Test Seek and resolves it; returns who the open prompt is for (-1 for none).
     int castSeek(Server_Player *searcher)
     {
-        return castSpell(searcher, QStringLiteral("Test Seek"));
-    }
-
-    /// Points @p spell on the stack at @p target.
-    Response::ResponseCode arrowToPlayer(Server_Player *caster, const Server_Card *spell, const Server_Player *target)
-    {
-        GameCommand command;
-        auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
-        cmd->set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
-        cmd->set_start_zone(ZoneNames::STACK);
-        cmd->set_start_card_id(spell->getId());
-        cmd->set_target_player_id(target->getPlayerId());
-        return send(caster, command);
+        Server_Card *seek = place(searcher, "Test Seek", ZoneNames::STACK);
+        if (!seek) {
+            return -1;
+        }
+        EXPECT_EQ(resolve(searcher, seek), Response::RespOk) << reasons().toStdString();
+        const PendingResolve *prompt = game->getPendingResolve();
+        return prompt ? prompt->responderId : -1;
     }
 
     /// The first library card of @p owner called @p name.
