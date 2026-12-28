@@ -480,13 +480,10 @@ public:
                     }
                 }
             }
-            if (chosen.isEmpty() && spec.zoneHand) {
-                out.counts = true;
-                return {}; // no card in hand matches: a normal no-op, not a refusal
-            }
             if (chosen.isEmpty()) {
+                // No card in hand or permanent on the battlefield matches: a normal no-op, not a refusal (CR 608.2c).
                 out.counts = true;
-                return {}; // no permanent matches: a normal no-op, not a refusal
+                return {};
             }
             if (chosen.size() > kMaxAnimated) {
                 return QStringLiteral("more than %1 permanents match; animate them by hand").arg(kMaxAnimated);

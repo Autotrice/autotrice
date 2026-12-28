@@ -27,6 +27,7 @@
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -99,6 +100,10 @@ const char *kScripts[][2] = {
               "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
               "Execute$ TrigDmg | TriggerDescription$ When CARDNAME dies, it deals 1 damage to any target.\n"
               "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"},
+    // Twinshot Sniper's channel shape: activated from the hand, discards itself and deals damage.
+    {"channeler", "Name:Test Channeler\nManaCost:1 R\nTypes:Creature Goblin\nPT:1/1\n"
+                  "A:AB$ DealDamage | Cost$ Discard<1/CARDNAME> | ActivationZone$ Hand | ValidTgts$ Creature | "
+                  "NumDmg$ 2\n"},
 };
 
 const char *kDevilTokenScript =
@@ -138,7 +143,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 6; ++i) {
-        for (const char *name : {"Test Golem", "Test Bear", "Test Dies Leech"}) {
+        for (const char *name : {"Test Golem", "Test Bear", "Test Dies Leech", "Test Channeler"}) {
             deck.addCard(name, "main");
         }
         for (const auto &real : kRealCards) {
@@ -583,6 +588,37 @@ TEST_F(DiesDamageSourceKeywordsTest, SharpshooterBlinkedThenNewObjectLeavesKeeps
     ASSERT_EQ(resolve(p, ability, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(opponent, ZoneNames::GRAVE, "Test Golem"), 1);
     EXPECT_EQ(life(p), before + 1);
+}
+
+TEST_F(DiesDamageSourceKeywordsTest, ChannelAbilityFromHandDealsItsDamageAsItsCard)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Player *opponent = players[1];
+    Server_Card *channeler = put(p, "Test Channeler", ZoneNames::HAND);
+    Server_Card *golem = put(opponent, "Test Golem");
+    ASSERT_NE(channeler, nullptr);
+    ASSERT_NE(golem, nullptr);
+    Command_ActivateAbility act;
+    act.set_card_id(channeler->getId());
+    act.set_zone(ZoneNames::HAND);
+    act.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage activateGes;
+    ASSERT_EQ(p->cmdActivateAbility(act, rc, activateGes), Response::RespOk);
+    Server_Card *ability = zone(p, ZoneNames::STACK)->getCards().last();
+    ASSERT_NE(ability, nullptr);
+    ASSERT_TRUE(ability->isOfferedAbility());
+    Command_PayCost pay;
+    pay.set_card_id(ability->getId());
+    ResponseContainer payRc(0);
+    GameEventStorage payGes;
+    ASSERT_EQ(p->cmdPayCost(pay, payRc, payGes), Response::RespOk);
+    ASSERT_EQ(channeler->getZone() ? channeler->getZone()->getName() : QString(), QString(ZoneNames::GRAVE));
+    ASSERT_EQ(arrow(p, ability, golem), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, ability, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(golem->getDamage(), 2);
 }
 
 TEST_F(DiesDamageSourceKeywordsTest, DepartedSourceWithUnknownKeywordsIsRefusedNotReadAsPrinted)

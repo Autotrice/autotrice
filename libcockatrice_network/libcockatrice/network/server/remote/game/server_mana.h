@@ -192,6 +192,11 @@ struct ManaRecord
     bool escapeRecorded = false; ///< PayCost: the payment marked the spell cast with Escape; undoing it clears the mark
     bool exileRecorded =
         false; ///< PayCost (Disturb): the payment marked the spell exile-instead-of-graveyard (CR 702.146b)
+    /// CAST-OPTION: the payment stored the chosen cast option on the spell; undoing puts the previous one back.
+    bool castOptionRecorded = false;
+    QString castOptionBefore;
+    bool castExilesBefore = false;
+    QString castLeaveReasonBefore;
     /// PayCost (KW-MORPH): the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
     /// pay_cost); undoing it turns the permanent face down again, while it is still face up there.
     bool turnedUpRecorded = false;
@@ -556,6 +561,14 @@ struct CostPayRequest
     int kicks = 0;
     bool buyback = false; ///< pay the Buyback cost too
     bool altCost = false; ///< pay the spell's AlternativeCost static instead of its mana cost (ALT-COST)
+    /// An older client set alt_cost explicitly to false: that names the normal cost when it is possible.
+    bool hasAltCostFlag = false;
+    /// CAST-OPTION: the cast option key the payer chose (Response_CardSupport.alt_costs[].option). When absent, the
+    /// normal cost is used when possible (in hand/command or through a plain permission); outside hand/command a free
+    /// or alternative-mana permission wins over it, and a sole permission or graveyard keyword is used otherwise.
+    /// Alternative costs are never guessed: an unresolved choice among several options is refused.
+    bool hasCastOption = false;
+    QString castOption;
     /// ALT-COST-PICK: what the payer picked for the alternative cost's card or opponent part: card ids (hand cards or
     /// permanents) or one player id. Not a protocol field: the server asks with a prompt and fills this from the
     /// answer.
@@ -661,6 +674,7 @@ struct CostPayResult
     } altPick;
     QList<ManaSource> sources; ///< untapped sources left to tap
     QString cardName;          ///< empty for a face-down spell
+    QString castOption;        ///< CAST-OPTION: the option key priced (empty when none applied)
     ManaRecord record;
 };
 

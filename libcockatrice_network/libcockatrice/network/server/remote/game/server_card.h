@@ -501,6 +501,16 @@ struct CardRulesState
     /// castFromZone (cleared on any move off the stack, reset on a new cast); R: no (server-only); U: yes
     /// (whole-struct snapshot).
     int castInOwnMainPhase = -1;
+    /// CAST-OPTION, server-only: the cast option chosen for this spell (the key `castOptionsFor` listed: "normal",
+    /// "alt:0", "granted-alt:0", "kw:Flashback:0", "perm:...", "cleave"). Set when a cast route puts the spell on the
+    /// stack and replaced by the option CostPayer actually prices. `castOptionExilesOnLeave` and
+    /// `castOptionLeaveReason` are the stack-leave decision of that option (Flashback, Harmonize, Jump-start,
+    /// Aftermath, Beam me up), so stackLeaveDestination reads the chosen option, never the card's keywords. Z: cleared
+    /// on any move to/from the stack; R: no; U: yes (whole-struct snapshot; undoing the payment restores the previous
+    /// option).
+    QString castOption;
+    bool castOptionExilesOnLeave = false;
+    QString castOptionLeaveReason;
     /// KW-MADNESS (CR 702.35), server-only: 1 while the card sits in exile after a discard waiting for its owner to
     /// choose whether to cast it for its madness cost; 2 while it is on the stack cast that way (priced at the madness
     /// cost). Z: Pending on any zone change, Cast on any move off the stack; R: no (server-only, the open prompt is the
@@ -864,6 +874,9 @@ struct CardRulesState
     /// so a history lookup keyed by the source object still finds it after the source has left; -1 when unknown (a
     /// grouped offer moved on to another member). Z: cleared with the token; R: no (server-only); U: yes (restore()).
     int offeredSourceZoneChanges = -1;
+    /// LKI (CR 113.7a): on an ability or trigger token, whether its source was a permanent on the battlefield when the
+    /// token was put on the stack. A non-battlefield source that later changes zone reads where it is, not as left.
+    bool offeredSourceOnBattlefield = false;
     /// LKI (CR 608.2h / 400.7): on an ability or trigger token, the number its source had chosen when the token was put
     /// on the stack (t8-742); unset when the source had none. Z: cleared with the token; R: no (server-only); U: yes.
     std::optional<int> offeredChosenNumber;
@@ -930,6 +943,9 @@ private:
     /// Fell off a permanent that left the battlefield (#1179); see getHostLeftBattlefield.
     bool hostLeftBattlefield = false;
     int id;
+    /// #4501: the id this object had while controlled by a player, by that player's id, kept across a battlefield or
+    /// stack control change so a return to that player can give the old id back. Cleared on any zone change.
+    QMap<int, int> previousCardIds;
     int coord_x, coord_y;
     int freeX = -1, freeY = -1;
     CardRef cardRef;
@@ -1227,6 +1243,10 @@ public:
     {
         rules.offeredSourceZoneChanges = n;
     }
+    bool isOfferedSourceOnBattlefield() const
+    {
+        return rules.offeredSourceOnBattlefield;
+    }
     const std::optional<rules::CardFacts> &getOfferedSourceFacts() const
     {
         return rules.offeredSourceFacts;
@@ -1425,6 +1445,25 @@ public:
     {
         rules.castFromZone = fromZone;
         rules.castTaxOwed = taxOwed;
+    }
+    /// CAST-OPTION: the option this spell was cast with and whether it leaves the stack into exile.
+    const QString &getCastOption() const
+    {
+        return rules.castOption;
+    }
+    bool getCastOptionExilesOnLeave() const
+    {
+        return rules.castOptionExilesOnLeave;
+    }
+    const QString &getCastOptionLeaveReason() const
+    {
+        return rules.castOptionLeaveReason;
+    }
+    void setCastOption(const QString &key, bool exilesOnLeave = false, const QString &leaveReason = QString())
+    {
+        rules.castOption = key;
+        rules.castOptionExilesOnLeave = exilesOnLeave;
+        rules.castOptionLeaveReason = leaveReason;
     }
     enum MadnessState
     {
@@ -2187,6 +2226,18 @@ public:
     {
         id = _id;
     }
+    /// #4501: the id this object had while @p playerId controlled it, or -1 when it has not been there.
+    [[nodiscard]] int previousCardIdOf(int playerId) const
+    {
+        return previousCardIds.value(playerId, -1);
+    }
+    /// #4501: remembers the id this object had while @p playerId controlled it, before a control change to another.
+    void rememberPreviousCardId(int playerId, int cardId)
+    {
+        if (playerId >= 0 && cardId >= 0) {
+            previousCardIds.insert(playerId, cardId);
+        }
+    }
     void setCoords(int x, int y)
     {
         coord_x = x;
@@ -2694,16 +2745,7 @@ public:
     }
     /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count
     /// (LKI, CR 400.7) stays, instead of the source's count now.
-    void setOfferedAbility(int index, Server_Card *source, bool keepZoneChanges = false)
-    {
-        offeredAbility = index;
-        offeredTriggerSource = source;
-        if (!keepZoneChanges) {
-            rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
-            rules.offeredChosenNumber = source ? source->getChosenNumber() : std::nullopt;
-        }
-        offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
-    }
+    void setOfferedAbility(int index, Server_Card *source, bool keepZoneChanges = false);
     int getOfferedTrigger() const
     {
         return offeredTrigger;
@@ -2946,16 +2988,7 @@ public:
     }
     /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count
     /// (LKI, CR 400.7) stays, instead of the source's count now.
-    void setOfferedTrigger(int index, Server_Card *source, bool keepZoneChanges = false)
-    {
-        offeredTrigger = index;
-        offeredTriggerSource = source;
-        if (!keepZoneChanges) {
-            rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
-            rules.offeredChosenNumber = source ? source->getChosenNumber() : std::nullopt;
-        }
-        offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
-    }
+    void setOfferedTrigger(int index, Server_Card *source, bool keepZoneChanges = false);
     const QString &getActiveFace() const
     {
         return rules.activeFace;
