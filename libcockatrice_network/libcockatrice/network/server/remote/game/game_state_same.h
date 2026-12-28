@@ -115,7 +115,8 @@ inline bool same(const rules::SpentProvenance &a, const rules::SpentProvenance &
     for (qsizetype i = 0; i < a.sources.size(); ++i) {
         const auto &x = a.sources.at(i);
         const auto &y = b.sources.at(i);
-        if (x.id != y.id || x.zoneChanges != y.zoneChanges || x.low != y.low || x.high != y.high) {
+        if (x.id != y.id || x.zoneChanges != y.zoneChanges || x.low != y.low || x.high != y.high ||
+            x.spentSvar != y.spentSvar) {
             return false;
         }
     }

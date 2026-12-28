@@ -224,7 +224,8 @@ inline bool rsame(const serverrules::PlayGate &a, const serverrules::PlayGate &b
 inline bool rsame(const rules::SpentProvenance &a, const rules::SpentProvenance &b)
 {
     const auto sameSource = [](const rules::SpentProvenance::Source &x, const rules::SpentProvenance::Source &y) {
-        return x.id == y.id && x.zoneChanges == y.zoneChanges && x.low == y.low && x.high == y.high;
+        return x.id == y.id && x.zoneChanges == y.zoneChanges && x.low == y.low && x.high == y.high &&
+               x.spentSvar == y.spentSvar;
     };
     if (a.sources.size() != b.sources.size()) {
         return false;

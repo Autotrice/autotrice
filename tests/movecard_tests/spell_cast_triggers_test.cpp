@@ -99,11 +99,14 @@ public:
     {
         for (const GameEvent &event : container.event_list()) {
             if (event.HasExtension(Event_GameLogNotice::ext)) {
-                notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
+                const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
+                notices.append(notice.notice_type());
+                noticeEvents.append(notice);
             }
         }
     }
     QList<int> notices;
+    QList<Event_GameLogNotice> noticeEvents;
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -485,6 +488,29 @@ protected:
         }
         GameEventStorage ges;
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    /// A client's Command_TapForMana of ability @p abilityIndex of @p card, floating its mana.
+    Response::ResponseCode tapForMana(Server_Player *player, Server_Card *card, int abilityIndex = 0)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_TapForMana::ext);
+        cmd->set_card_id(card->getId());
+        cmd->set_ability_index(abilityIndex);
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    /// A client's Command_UndoMana, taking back the most recent tap or payment.
+    Response::ResponseCode undoMana(Server_Player *player)
+    {
+        Command_UndoMana cmd;
+        GameEventStorage ges;
+        const Response::ResponseCode response = player->cmdUndoMana(cmd, rc, ges);
         ges.sendToGame(game);
         return response;
     }
@@ -1113,6 +1139,159 @@ TEST_F(SpellCastTriggersTest, ManaSpentByHandOnACastSpellOffersNothing)
     place(players[0], "Test Spent Draw", ZoneNames::TABLE);
     ASSERT_EQ(cast(players[0], "Test Big Spell"), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(SpellCastTriggersTest, SpentManaTappedBeforeThePaymentOffersItsTriggerAndUndoWithdrawsIt)
+{
+    startGame();
+    game->setActivePhase(3);
+    Server_Player *me = players[0];
+    Server_Card *source = place(me, "Test Spent Draw", ZoneNames::TABLE);
+    ASSERT_NE(source, nullptr);
+    // Float Gilanra-like mana first, then cast and pay with the rest of the cost tapped for the payment.
+    ASSERT_EQ(tapForMana(me, source), Response::RespOk);
+    ASSERT_TRUE(source->getTapped());
+    ASSERT_EQ(cast(me, "Test Big Spell"), Response::RespOk);
+    Server_Card *spell = onStack(me, "Test Big Spell");
+    ASSERT_NE(spell, nullptr);
+    QList<Server_Card *> forests;
+    for (int i = 0; i < 5; ++i) {
+        forests.append(place(me, "Forest", ZoneNames::TABLE));
+    }
+    ASSERT_EQ(payWith(me, spell, forests), Response::RespOk);
+
+    const rules::SpentProvenance &from = spell->getSpentFrom();
+    ASSERT_TRUE(from.known);
+    bool tagged = false;
+    for (const auto &src : from.sources) {
+        if (src.id == source->getId() && src.spentSvar == QLatin1String("TrigSpent")) {
+            tagged = true;
+            EXPECT_EQ(src.low, 1);
+            EXPECT_EQ(src.high, 1);
+        }
+    }
+    EXPECT_TRUE(tagged) << "the floating tagged mana is known to have been spent";
+    const QList<Server_Card *> mine = offers(me);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine[0]->getName(), "Test Spent Draw");
+
+    ASSERT_EQ(undoMana(me), Response::RespOk);
+    EXPECT_TRUE(offers(me).isEmpty()) << "undoing the payment withdraws the trigger it raised";
+    EXPECT_FALSE(spell->getSpentFrom().known);
+    ASSERT_EQ(me->restrictedMana().provenance().size(), 1) << "the floating mana goes back to the ledger";
+    EXPECT_EQ(me->restrictedMana().provenance().first().spentSvar, QStringLiteral("TrigSpent"));
+}
+
+TEST_F(SpellCastTriggersTest, SpentManaTapFirstThenPayEntirelyFromThePoolOffersItsTrigger)
+{
+    startGame();
+    game->setActivePhase(3);
+    Server_Player *me = players[0];
+    Server_Card *source = place(me, "Test Spent Draw", ZoneNames::TABLE);
+    ASSERT_NE(source, nullptr);
+    ASSERT_EQ(tapForMana(me, source), Response::RespOk);
+    QList<Server_Card *> forests;
+    for (int i = 0; i < 5; ++i) {
+        forests.append(place(me, "Forest", ZoneNames::TABLE));
+        ASSERT_EQ(tapForMana(me, forests.last()), Response::RespOk);
+    }
+    ASSERT_EQ(cast(me, "Test Big Spell"), Response::RespOk);
+    Server_Card *spell = onStack(me, "Test Big Spell");
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(payWith(me, spell, {}), Response::RespOk) << "pay the whole cost from the pool";
+
+    const rules::SpentProvenance &from = spell->getSpentFrom();
+    ASSERT_TRUE(from.known);
+    bool tagged = false;
+    for (const auto &src : from.sources) {
+        if (src.id == source->getId() && src.spentSvar == QLatin1String("TrigSpent")) {
+            tagged = true;
+            EXPECT_EQ(src.low, 1);
+            EXPECT_EQ(src.high, 1);
+        }
+    }
+    EXPECT_TRUE(tagged);
+    const QList<Server_Card *> mine = offers(me);
+    ASSERT_EQ(mine.size(), 1);
+    EXPECT_EQ(mine[0]->getName(), "Test Spent Draw");
+
+    ASSERT_EQ(undoMana(me), Response::RespOk);
+    EXPECT_TRUE(offers(me).isEmpty());
+    EXPECT_FALSE(spell->getSpentFrom().known);
+    bool restored = false;
+    for (const rules::ProvenanceLot &lot : me->restrictedMana().provenance()) {
+        if (lot.sourceId == source->getId() && lot.spentSvar == QLatin1String("TrigSpent")) {
+            restored = true;
+        }
+    }
+    EXPECT_TRUE(restored) << "undo puts all the floating mana, with its spent trigger, back in the ledger";
+}
+
+TEST_F(SpellCastTriggersTest, MixedFloatingPoolLogsANoticeNamingTheSourceAndOffersNothing)
+{
+    startGame();
+    game->setActivePhase(3);
+    Server_Player *me = players[0];
+    Server_Card *source = place(me, "Test Spent Life", ZoneNames::TABLE);
+    ASSERT_NE(source, nullptr);
+    ASSERT_EQ(tapForMana(me, source), Response::RespOk);
+    for (int i = 0; i < 2; ++i) {
+        Server_Card *forest = place(me, "Forest", ZoneNames::TABLE);
+        ASSERT_NE(forest, nullptr);
+        ASSERT_EQ(tapForMana(me, forest), Response::RespOk);
+    }
+    ASSERT_EQ(cast(me, "Test Dragon"), Response::RespOk);
+    Server_Card *spell = onStack(me, "Test Dragon");
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(payWith(me, spell, {}), Response::RespOk) << "spend 2 of the 3 floating green mana";
+
+    const rules::SpentProvenance &from = spell->getSpentFrom();
+    ASSERT_TRUE(from.known);
+    bool uncertain = false;
+    for (const auto &src : from.sources) {
+        if (src.id == source->getId() && src.spentSvar == QLatin1String("TrigSpent")) {
+            uncertain = true;
+            EXPECT_EQ(src.low, 0);
+            EXPECT_EQ(src.high, 1);
+        }
+    }
+    EXPECT_TRUE(uncertain);
+    EXPECT_TRUE(offers(me).isEmpty()) << "a mixed pool that can't tell which mana went offers nothing";
+
+    bool named = false;
+    for (const Event_GameLogNotice &notice : uis[0]->noticeEvents) {
+        if (notice.notice_type() != Event_GameLogNotice::RESOLVE_REFUSED) {
+            continue;
+        }
+        if (QString::fromStdString(notice.card_name()) == QLatin1String("Test Spent Life")) {
+            named = true;
+            EXPECT_NE(QString::fromStdString(notice.reason()).indexOf(QStringLiteral("Test Spent Life")), -1)
+                << "the notice names the source and says its trigger may have been missed";
+        }
+    }
+    EXPECT_TRUE(named) << "a notice names the source whose spent-mana trigger may have been missed";
+}
+
+TEST_F(SpellCastTriggersTest, FloatingTaggedManaLeftUnspentOffersNothing)
+{
+    startGame();
+    game->setActivePhase(3);
+    Server_Player *me = players[0];
+    Server_Card *source = place(me, "Test Spent Draw", ZoneNames::TABLE);
+    ASSERT_NE(source, nullptr);
+    // The tagged mana floats while six tapped Forests pay for the spell exactly.
+    ASSERT_EQ(tapForMana(me, source), Response::RespOk);
+    ASSERT_EQ(cast(me, "Test Big Spell"), Response::RespOk);
+    Server_Card *spell = onStack(me, "Test Big Spell");
+    ASSERT_NE(spell, nullptr);
+    QList<Server_Card *> forests;
+    for (int i = 0; i < 6; ++i) {
+        forests.append(place(me, "Forest", ZoneNames::TABLE));
+    }
+    ASSERT_EQ(payWith(me, spell, forests), Response::RespOk);
+    EXPECT_TRUE(offers(me).isEmpty());
+    ASSERT_EQ(me->restrictedMana().provenance().size(), 1);
+    EXPECT_EQ(me->restrictedMana().provenance().first().spentSvar, QStringLiteral("TrigSpent"));
 }
 
 TEST(SpentTriggerCoverage, TheRunnableSpellCastShapesAreSupportedAndAnUnrunnableOneStaysRefused)
