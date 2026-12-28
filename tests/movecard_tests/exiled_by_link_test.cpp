@@ -20,6 +20,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -105,6 +106,7 @@ const char *kScripts[][2] = {
      "A:SP$ ChangeZoneAll | Origin$ Battlefield | Destination$ Exile | ChangeType$ Creature | SubAbility$ DBDelay\n"
      "SVar:DBDelay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End Of Turn | Execute$ TrigReturn\n"
      "SVar:TrigReturn:DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Battlefield\n"},
+    {"copier", "Name:Test Copier\nManaCost:1 U\nTypes:Sorcery\nA:SP$ CopyPermanent | ValidTgts$ Creature\n"},
 };
 
 std::string makeDeck()
@@ -114,6 +116,7 @@ std::string makeDeck()
         deck.addCard("Test Jailer", "main");
         deck.addCard("Test Blink", "main");
         deck.addCard("Test Sweeper", "main");
+        deck.addCard("Test Copier", "main");
     }
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
@@ -394,6 +397,65 @@ TEST_F(ExiledByLinkTest, AnExiledWithLinkNamesTheHostAndClearsWhenItLeavesAsTheC
     // (here: the link is dropped by exiling the host without the return trigger resolving) reports nothing.
     die(players[0], jailer);
     info = infoOf(exiled);
+    EXPECT_FALSE(info.has_exiled_by_card_id());
+    EXPECT_TRUE(exiled->getExiledByReported().isEmpty());
+}
+
+TEST_F(ExiledByLinkTest, AConcedingHostIsDeletedWithoutReadingFreedMemory)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    const int bearId = bear->getId();
+    ASSERT_NE(jail(bear), nullptr);
+    settle();
+    ASSERT_EQ(count(1, ZoneNames::EXILE), 1);
+    Server_Card *exiled = players[1]->getZones().value(ZoneNames::EXILE)->getCard(bearId);
+    ASSERT_NE(exiled, nullptr);
+
+    // clearZones deletes the host and recomputeStatics runs exileby::sync right after: it must look the host up,
+    // not touch the deleted pointer.
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
+    game->recomputeStatics(ges);
+    const ServerInfo_Card info = infoOf(exiled);
+    EXPECT_FALSE(info.has_exiled_by_card_id());
+    EXPECT_TRUE(exiled->getExiledByReported().isEmpty());
+}
+
+TEST_F(ExiledByLinkTest, ADeceasedTokenHostLeavesTheExiledCardWithoutALink)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    const int bearId = bear->getId();
+    Server_Card *jailer = put(players[0], "Test Jailer", ZoneNames::TABLE);
+    ASSERT_NE(jailer, nullptr);
+    ASSERT_EQ(castAt(players[0], "Test Copier", jailer), Response::RespOk);
+    settle();
+    Server_Card *host = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card != jailer) {
+            host = card;
+        }
+    }
+    ASSERT_NE(host, nullptr) << "the token copy of the Jailer";
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(arrow(players[0], offer, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    settle();
+    ASSERT_EQ(count(1, ZoneNames::EXILE), 1);
+    Server_Card *exiled = players[1]->getZones().value(ZoneNames::EXILE)->getCard(bearId);
+    ASSERT_NE(exiled, nullptr);
+    EXPECT_EQ(infoOf(exiled).exiled_by_card_id(), host->getId());
+
+    // The token host ceases to exist; the exiled card stays in exile and every later recompute/read must not
+    // dereference the deleted token.
+    die(players[0], host);
+    settle();
+    GameEventStorage ges;
+    game->recomputeStatics(ges);
+    const ServerInfo_Card info = infoOf(exiled);
     EXPECT_FALSE(info.has_exiled_by_card_id());
     EXPECT_TRUE(exiled->getExiledByReported().isEmpty());
 }

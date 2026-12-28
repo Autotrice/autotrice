@@ -3,6 +3,7 @@
 // made-up cards except where a real line and body are quoted.
 
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 
@@ -96,17 +97,56 @@ TEST(T5ReplMana, AmountBodiesAreRead)
         ReplacementSpec::Unsupported);
 }
 
-TEST(T5ReplMana, ChoiceBodiesStayManual)
+TEST(T5ReplMana, ChoiceBodies)
 {
-    // Mirri / Pulse of Llanowar: "produces mana of a color of your choice" - the server does not ask which.
+    // Mirri / Pulse of Llanowar: "produces mana of a color of your choice": the tap asks which colour.
     const ReplacementSpec any =
         parseLine("Event$ ProduceMana | ValidCard$ Land.Basic+YouCtrl | ReplaceWith$ ProduceAny",
                   {{"ProduceAny", "DB$ ReplaceMana | ReplaceType$ Any"}});
-    EXPECT_EQ(any.kind, ReplacementSpec::Unsupported);
-    EXPECT_TRUE(any.manaProduce.needsChoice);
-    EXPECT_FALSE(any.manaProduce.replacesMana());
+    EXPECT_EQ(any.kind, ReplacementSpec::ManaProduceLine);
+    EXPECT_TRUE(any.manaProduce.chooseAny);
+    EXPECT_TRUE(any.manaProduce.replacesMana());
 
-    // Hall of Gemstone: ReplaceColor$ Chosen.
+    // Harvest Mage: ReplaceMana$ Any makes a single mana; Pulse's ReplaceType$ Any keeps the amount.
+    const ReplacementSpec one = parseLine("Event$ ProduceMana | ValidCard$ Land | ReplaceWith$ ProduceOne",
+                                          {{"ProduceOne", "DB$ ReplaceMana | ReplaceMana$ Any"}});
+    EXPECT_TRUE(one.manaProduce.singleMana);
+    EXPECT_FALSE(any.manaProduce.singleMana);
+
+    // Mirri (a Vanguard card, ActiveZones$ Command): the server scans no Vanguard cards, so the line stays unread.
+    EXPECT_EQ(parseLine("Event$ ProduceMana | ActiveZones$ Command | ValidCard$ Land.Basic+YouCtrl | "
+                        "ReplaceWith$ ProduceAny",
+                        {{"ProduceAny", "DB$ ReplaceMana | ReplaceType$ Any"}})
+                  .kind,
+              ReplacementSpec::Unsupported);
+
+    // Harvest Mage: the same ActiveZones$ Command line, named by an AB$ Effect's ReplacementEffects$, is read.
+    {
+        CardFace f;
+        f.abilities.append(ScriptAbility::parse("AB$ Effect | Cost$ T | ReplacementEffects$ Harvest"));
+        f.svars.insert("Harvest",
+                       "Event$ ProduceMana | ActiveZones$ Command | ValidCard$ Land | ReplaceWith$ ProduceOne");
+        f.svars.insert("ProduceOne", "DB$ ReplaceMana | ReplaceMana$ Any");
+        f.replacements.append(ScriptAbility::parse(f.svars.value("Harvest")));
+        const ReplacementSpec mage = ReplacementSpec::parse(f, f.replacements[0]);
+        EXPECT_EQ(mage.kind, ReplacementSpec::ManaProduceLine);
+        EXPECT_TRUE(mage.manaProduce.replacesMana());
+    }
+
+    // The same Effect, read the way the support audit and the resolver read it (EffectStaticSpec::parse).
+    {
+        const QMap<QString, QString> svars = {
+            {"HarvestReplacement",
+             "Event$ ProduceMana | ActiveZones$ Command | ValidActivator$ You | ValidCard$ Land | "
+             "ReplaceWith$ HarvestProduce"},
+            {"HarvestProduce", "DB$ ReplaceMana | ReplaceMana$ Any"}};
+        const ScriptAbility link = ScriptAbility::parse(
+            "AB$ Effect | Cost$ G T Discard<1/Card> | ReplacementEffects$ HarvestReplacement | AILogic$ Never | "
+            "Stackable$ False");
+        EXPECT_TRUE(EffectStaticSpec::parse(link, svars).supported());
+    }
+
+    // Hall of Gemstone (a chosen colour the server does not keep): ReplaceColor$ Chosen.
     EXPECT_EQ(parseLine("Event$ ProduceMana | ValidCard$ Land | ReplaceWith$ ProduceChosen",
                         {{"ProduceChosen", "DB$ ReplaceMana | ReplaceColor$ Chosen"}})
                   .kind,

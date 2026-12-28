@@ -103,24 +103,29 @@ TEST(StaticCostMod, PricingSeamLeftoversStayManual)
 {
     // Each of these needs a fact the pricing seam (server_mana.cpp) owns, so it is listed rather than half-read.
 
-    // The spell was cast through the static's own play permission: the play book knows it, the rules library does not.
-    // #2177 reads `CastSa Spell.<prop>` as `<prop>` on the cast card, so the reason names the inner property.
-    EXPECT_TRUE(hasReason(reasons("Mode$ RaiseCost | ValidCard$ Card.IsRemembered+CastSa Spell.MayPlaySource | "
-                                  "AffectedZone$ Exile | Type$ Spell | Amount$ 2"),
-                          "static:RaiseCost:valid:MayPlaySource"));
+    // The spell was cast through the static's own play permission: read as `ValidSpell$ Spell.MayPlaySource`.
+    EXPECT_TRUE(reasons("Mode$ RaiseCost | ValidCard$ Card.IsRemembered+CastSa Spell.MayPlaySource | "
+                        "AffectedZone$ Exile | Type$ Spell | Amount$ 2")
+                    .isEmpty());
 
-    // The activator is the player the Aura enchants: decided from the source card by the server.
+    // The activator is the player the Aura enchants: read since #3454. A player the seam can't name stays listed.
+    EXPECT_TRUE(reasons("Mode$ RaiseCost | ValidCard$ Card.NamedCard | Type$ Spell | Activator$ Player.EnchantedBy | "
+                        "Amount$ 2")
+                    .isEmpty());
     EXPECT_TRUE(hasReason(reasons("Mode$ RaiseCost | ValidCard$ Card.NamedCard | Type$ Spell | Activator$ "
-                                  "Player.EnchantedBy | Amount$ 2"),
-                          "static:RaiseCost:activator:Player.EnchantedBy"));
+                                  "Player.Chosen | Amount$ 2"),
+                          "static:RaiseCost:activator:Player.Chosen"));
 
-    // "for each target beyond the first": the targets are known only once the cost is paid.
+    // An amount with no SVar behind it names nothing the server can count.
     EXPECT_TRUE(hasReason(reasons("Mode$ RaiseCost | ValidCard$ Card.Self | Type$ Spell | Amount$ IncreaseCost | "
                                   "Relative$ True | Cost$ W U | EffectZone$ All"),
                           "static:RaiseCost:amount:IncreaseCost"));
 
-    // "for each target they have": a count of the targets being chosen, not a board count.
-    EXPECT_TRUE(hasReason(reasons("Mode$ RaiseCost | Activator$ Opponent | Type$ Spell | Amount$ X | Relative$ True",
+    // "for each target they have": the spell's own targets, read since #3454, but only with `Relative$ True`.
+    EXPECT_TRUE(reasons("Mode$ RaiseCost | Activator$ Opponent | Type$ Spell | Amount$ X | Relative$ True",
+                        {{"X", "TargetedObjectsDistinct$Amount"}})
+                    .isEmpty());
+    EXPECT_TRUE(hasReason(reasons("Mode$ RaiseCost | Activator$ Opponent | Type$ Spell | Amount$ X",
                                   {{"X", "TargetedObjectsDistinct$Amount"}}),
                           "static:RaiseCost:amount:X"));
 

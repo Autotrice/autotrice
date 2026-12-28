@@ -109,6 +109,8 @@ const char *kScripts[][2] = {
                  "SVar:TrigSearch:DB$ ChangeZone | ChangeType$ Creature.cmcEQX | ChangeNum$ 1 | Origin$ Library | "
                  "Destination$ Hand | Shuffle$ False\n"
                  "SVar:X:Count$CardCounters.AGE\n"},
+    {"dream", "Name:Test Fee Dream\nManaCost:2 U\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Creature.Black | AddKeyword$ Cumulative upkeep:1 | Description$ Test\n"},
     {"cheap", "Name:Test Cheap Fee\nManaCost:B\nTypes:Creature Rat\nPT:1/1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -116,7 +118,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Fee Keeper", "Test Fee Heart", "Test Fee Search", "Test Cheap Fee"}) {
+    for (const char *name :
+         {"Test Fee Keeper", "Test Fee Heart", "Test Fee Search", "Test Fee Dream", "Test Cheap Fee"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -428,6 +431,34 @@ TEST_F(PayCumulativeUpkeepTest, DecliningFiresPaidFalseAfterTheSacrificeWithAgeC
     ASSERT_NE(declinedOffer, nullptr);
     ASSERT_EQ(resolveCmd(players[0], declinedOffer), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore + 4);
+}
+
+TEST_F(PayCumulativeUpkeepTest, AGrantedUpkeepAgesAndSacrificesTheAffectedCreature)
+{
+    startGame();
+    Server_Card *dream = place(players[0], "Test Fee Dream", ZoneNames::TABLE);
+    Server_Card *rat = place(players[0], "Test Cheap Fee", ZoneNames::TABLE);
+    ASSERT_NE(dream, nullptr);
+    ASSERT_NE(rat, nullptr);
+    ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    floatMana(players[0], 'B', 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    answerPending(players[0], {0u});
+    EXPECT_EQ(ageOf(rat), 1);
+    EXPECT_EQ(ageOf(dream), 0) << "the creature has the upkeep, not the enchantment";
+    EXPECT_EQ(pool(players[0], 'B'), 0);
+
+    toNextUpkeepOfPlayerZero();
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    floatMana(players[0], 'B', 2);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerPending(players[0], {1u});
+    EXPECT_EQ(countIn(players[0], ZoneNames::GRAVE, "Test Cheap Fee"), 1) << "declined: sacrificed";
+    EXPECT_EQ(countIn(players[0], ZoneNames::TABLE, "Test Fee Dream"), 1);
 }
 
 TEST_F(PayCumulativeUpkeepTest, ACostThatCannotBePaidCountsAsNotPaid)

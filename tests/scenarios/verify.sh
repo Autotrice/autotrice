@@ -43,7 +43,7 @@ transcripts="$wt/build/scenario-transcripts"
 rm -rf "$transcripts"
 "$exe" --dir "$wt/tests/scenarios" --cards "$cards" --transcripts "$transcripts" > "$out" 2>&1
 code=$?
-passed=$(grep -c '^\[       OK \]' "$out")
+passed=$(grep '^\[       OK \]' "$out" | grep -vc ' ScenarioFiles\.')
 xfail=$(grep -c '^\[  XFAIL   \]' "$out")
 failed=$(grep -c '^\[  FAILED  \] .*\.' "$out")
 passed=$((passed - xfail))

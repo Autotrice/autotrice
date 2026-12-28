@@ -55,11 +55,13 @@ const char *kNagaFleshcrafter =
 
 // Absorb Identity: the earlier ChangeZone link targets the creature that is copied; this link has no
 // target of its own and reads it through Defined$ Targeted. The Shapeshifters are the ones that may
-// become copies, so the form is optional.
-TEST(T8_168CardValuedReferencesCloneTarget, InheritedTargetWithOptionalValidIsSupported)
+// become copies, so the form is optional. The form is read, but the copy step can't read a creature that is already
+// back in a hand, so the card stays manual.
+TEST(T8_168CardValuedReferencesCloneTarget, InheritedTargetWithOptionalValidIsReadButTheMovedTargetStaysManual)
 {
     const QString script = QString::fromLatin1(kAbsorbIdentity);
-    EXPECT_TRUE(supported(script)) << reasonsOf(script).toStdString();
+    EXPECT_FALSE(supported(script));
+    EXPECT_TRUE(hasReason(script, QStringLiteral("defined:Clone.Targeted-moved"))) << reasonsOf(script).toStdString();
     EXPECT_FALSE(hasReason(script, QStringLiteral("param:Clone.CloneTarget"))) << reasonsOf(script).toStdString();
 }
 
@@ -92,16 +94,14 @@ TEST(T8_168CardValuedReferencesCloneTarget, ValidWithoutACopiedCardStaysManual)
     EXPECT_TRUE(hasReason(script, QStringLiteral("param:Clone.CloneTarget"))) << reasonsOf(script).toStdString();
 }
 
-// A Choices$ pick beside the Valid form is a second source of cards (Sakashima's Will): the server
-// plans the pick only for CloneTarget$ Targeted, so this stays manual.
-TEST(T8_168CardValuedReferencesCloneTarget, ChoicesWithValidStaysManual)
+// A Choices$ pick beside the Valid form (t8-1053): the caster picks, every other matching permanent becomes a copy.
+TEST(T8_168CardValuedReferencesCloneTarget, ChoicesWithValidIsPlanned)
 {
     const QString script =
         QStringLiteral("Name:Choices Test\nManaCost:1\nTypes:Sorcery\n"
                        "A:SP$ Clone | Choices$ Creature.YouCtrl | CloneTarget$ Valid Creature.YouCtrl | "
                        "Duration$ UntilEndOfTurn\n");
-    EXPECT_FALSE(supported(script));
-    EXPECT_TRUE(hasReason(script, QStringLiteral("param:Clone.CloneTarget"))) << reasonsOf(script).toStdString();
+    EXPECT_TRUE(supported(script)) << reasonsOf(script).toStdString();
 }
 
 // Infinite Reflection's trigger clones from a remembered card (`Defined$ Remembered`): the Valid

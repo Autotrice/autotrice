@@ -46,7 +46,12 @@ using ArrowTargetPtr = QPointer<Server_ArrowTarget>;
     X(Server_Card *, parentCard)                                                                                       \
     X(CardPtrList, attachedCards)                                                                                      \
     X(int, enchantedPlayerId)                                                                                          \
+    X(int, enchantedGraveCardId)                                                                                       \
+    X(int, enchantedGraveOwnerId)                                                                                      \
     X(Server_Card *, stashedCard)                                                                                      \
+    X(CardPtrList, mergedCards)                                                                                        \
+    X(int, mergedTop)                                                                                                  \
+    X(Server_Card::DepartedMerge, departedMerge)                                                                       \
     X(int, offeredTrigger)                                                                                             \
     X(QString, offeredTriggerSvar)                                                                                     \
     X(ArrowTargetPtr, offeredTriggerSource)                                                                            \
@@ -55,6 +60,7 @@ using ArrowTargetPtr = QPointer<Server_ArrowTarget>;
     X(bool, spawnerEventSet)                                                                                           \
     X(QList<OfferedMember>, offeredQueue)                                                                              \
     X(int, offeredOriginId)                                                                                            \
+    X(int, offeredChosenPlayerId)                                                                                      \
     X(int, offeredAbility)                                                                                             \
     X(ArrowTargetPtr, originalHost)                                                                                    \
     X(CardRulesState, rules)

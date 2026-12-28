@@ -9,6 +9,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -32,7 +33,10 @@
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -98,15 +102,55 @@ const char *kScripts[][2] = {
     {"comboenh", "Name:Test ComboEnh\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ TapsForMana | ValidCard$ Artifact | Activator$ You | Execute$ M | Static$ True\n"
                  "SVar:M:DB$ Mana | Produced$ Combo Any\n"},
+    {"mountain", "Name:Test Mountain\nManaCost:\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ R\n"},
+    {"gremlin",
+     "Name:Barbflare Gremlin\nManaCost:3 R\nTypes:Creature Gremlin\nPT:3/2\nK:First Strike\nK:Haste\n"
+     "T:Mode$ TapsForMana | ValidCard$ Land | PresentDefined$ Self | IsPresent$ Card.tapped | Execute$ TrigMana | "
+     "TriggerZones$ Battlefield | Static$ True\n"
+     "SVar:TrigMana:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | Defined$ TriggeredActivator | "
+     "SubAbility$ DBDealDamage\n"
+     "SVar:DBDealDamage:DB$ DealDamage | Defined$ TriggeredActivator | DamageSource$ TriggeredCard | NumDmg$ 1\n"},
+    {"cmdgremlin", "Name:Test CmdGremlin\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ TapsForMana | ValidCard$ Land | Execute$ M | TriggerZones$ Command | Static$ True\n"
+                   "SVar:M:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | "
+                   "Defined$ TriggeredActivator | SubAbility$ D\nSVar:D:DB$ DealDamage | Defined$ TriggeredActivator | "
+                   "DamageSource$ TriggeredCard | NumDmg$ 1\n"},
+    {"badgremlin", "Name:Test BadGremlin\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ TapsForMana | ValidCard$ Land | Execute$ M | Static$ True\n"
+                   "SVar:M:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | "
+                   "Defined$ TriggeredActivator | SubAbility$ D\nSVar:D:DB$ BogusEffect | Defined$ You\n"},
+    {"yougremlin", "Name:Test YouGremlin\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ TapsForMana | ValidCard$ Land | Execute$ M | Static$ True\n"
+                   "SVar:M:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | "
+                   "Defined$ TriggeredActivator | SubAbility$ D\nSVar:D:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"sun", "Name:Test Sun\nManaCost:6\nTypes:Artifact\n"
+            "T:Mode$ ManaAdded | ValidSource$ Land | ValidSA$ SpellAbility.ManaAbility | Produced$ ChosenColor | "
+            "Player$ You | Execute$ TrigMana | Static$ True\n"
+            "SVar:TrigMana:DB$ Mana | Produced$ Chosen | Amount$ 1\n"},
     {"subenh", "Name:Test SubEnh\nManaCost:2\nTypes:Artifact\n"
                "T:Mode$ TapsForMana | ValidCard$ Artifact | Activator$ You | Execute$ M | Static$ True\n"
                "SVar:M:DB$ Mana | Produced$ Any | SubAbility$ D\nSVar:D:DB$ Draw | NumCards$ 1\n"},
 };
 
+QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
+{
+    QList<Event_GameLogNotice> result;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
+            result.append(event.GetExtension(Event_GameLogNotice::ext));
+        }
+    }
+    return result;
+}
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Rock", "Test AnyEnh", "Test ComboEnh", "Test SubEnh"}) {
+    for (const char *name :
+         {"Test Rock", "Test AnyEnh", "Test ComboEnh", "Test SubEnh", "Test Mountain", "Barbflare Gremlin",
+          "Test CmdGremlin", "Test BadGremlin", "Test YouGremlin", "Test Sun"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 26; ++i) {
@@ -307,19 +351,225 @@ TEST_F(TapsManaBonusTest, ComboAnyBonusAsksColourAndUndoes)
     checkAnyBonus("Test ComboEnh");
 }
 
-TEST_F(TapsManaBonusTest, BonusWithSubAbilityStaysManual)
+TEST_F(TapsManaBonusTest, BonusWithSubAbilityRuns)
 {
+    // `DB$ Mana | Produced$ Any | SubAbility$ D` with `D:DB$ Draw`: the bonus adds the chosen mana and its rider draws
+    // a card, as one unit; undo takes back the mana and the draw.
     startGame();
     put(players[0], "Test SubEnh");
     Server_Card *rock = put(players[0], "Test Rock");
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
     GameEventStorage ges;
-    const Tapped t = tap(players[0], rock, ges, {"R"});
+    const Tapped asked = tap(players[0], rock, ges);
+    ASSERT_EQ(asked.code, Response::RespOk);
+    ASSERT_TRUE(asked.response.needs_choice());
     EXPECT_FALSE(rock->getTapped());
+    ASSERT_EQ(tap(players[0], rock, ges, {"R"}).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 1);
+    EXPECT_EQ(pool(players[0], "r"), 1);
+    EXPECT_TRUE(rock->getTapped());
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
+    GameEventStorage undo;
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
     EXPECT_EQ(pool(players[0], "g"), 0);
     EXPECT_EQ(pool(players[0], "r"), 0);
-    // The unsupported bonus is refused whole: the tap is not accepted and nothing changes.
-    EXPECT_EQ(t.code, Response::RespFunctionNotAllowed);
-    EXPECT_NE(QString::fromStdString(t.response.reason()).indexOf("tap it by hand"), -1);
+    EXPECT_FALSE(rock->getTapped());
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+}
+
+TEST_F(TapsManaBonusTest, BarbflareGremlinAddsReflectedManaAndDamagesTapper)
+{
+    // Another player's tapped Gremlin: a land tapped for R adds a second R and the land deals 1 damage to the tapper.
+    startGame();
+    Server_Card *gremlin = put(players[1], "Barbflare Gremlin");
+    ASSERT_NE(gremlin, nullptr);
+    gremlin->setTapped(true);
+    Server_Card *land = put(players[0], "Test Mountain");
+    const int lifeBefore = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], land, ges).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 2);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore - 1);
+    for (const auto &n : noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED)) {
+        ADD_FAILURE() << n.reason();
+    }
+    GameEventStorage undo;
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+}
+
+TEST_F(TapsManaBonusTest, BarbflareGremlinUntappedAddsNothing)
+{
+    startGame();
+    put(players[1], "Barbflare Gremlin");
+    Server_Card *land = put(players[0], "Test Mountain");
+    const int lifeBefore = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], land, ges).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 1);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+}
+
+TEST_F(TapsManaBonusTest, RiderOfCommandZoneBonusIsNotSilentlySkipped)
+{
+    // A rider with no battlefield permanent to source it cannot run: the bonus must not add its mana alone.
+    startGame(true);
+    put(players[0], "Test CmdGremlin", ZoneNames::COMMAND);
+    Server_Card *land = put(players[0], "Test Mountain");
+    const int lifeBefore = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    const Tapped result = tap(players[0], land, ges);
+    EXPECT_NE(result.code, Response::RespOk);
+    EXPECT_FALSE(land->getTapped());
+    EXPECT_EQ(pool(players[0], "r"), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+    EXPECT_FALSE(noticesOf(ges, Event_GameLogNotice::MANA_REFUSED).isEmpty());
+}
+
+TEST_F(TapsManaBonusTest, RiderReadingTheHoldersYouIsNotRunForAnotherPlayersTap)
+{
+    // `Defined$ You` in a rider of a trigger any player's tap can fire means the trigger's controller, which the
+    // rider runner does not resolve as: the tap is refused rather than gaining the tapper the life.
+    startGame();
+    put(players[1], "Test YouGremlin");
+    Server_Card *land = put(players[0], "Test Mountain");
+    const int lifeBefore = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    EXPECT_NE(tap(players[0], land, ges).code, Response::RespOk);
+    EXPECT_FALSE(land->getTapped());
+    EXPECT_EQ(pool(players[0], "r"), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+}
+
+TEST_F(TapsManaBonusTest, AutoPayerLeavesALandWithABonusRiderAlone)
+{
+    // The payment path taps through apply(), where no rider runs, so a land that would owe a bonus rider's damage is
+    // never a source the auto-payer picks, and a picked tap of it is refused as costing more than {T}.
+    startGame();
+    Server_Card *gremlin = put(players[1], "Barbflare Gremlin");
+    ASSERT_NE(gremlin, nullptr);
+    gremlin->setTapped(true);
+    Server_Card *land = put(players[0], "Test Mountain");
+    const QList<ManaSource> withGremlin = ManaTapper(game, players[0], server.library).sources();
+    for (const ManaSource &source : withGremlin) {
+        EXPECT_NE(source.cardId, land->getId());
+    }
+    gremlin->setTapped(false);
+    bool found = false;
+    for (const ManaSource &source : ManaTapper(game, players[0], server.library).sources()) {
+        found = found || source.cardId == land->getId();
+    }
+    EXPECT_TRUE(found);
+    gremlin->setTapped(true);
+    const ManaTapResult checked = ManaTapper(game, players[0], server.library).check(land, 0, {}, QString());
+    EXPECT_EQ(checked.status, ManaTapResult::Done);
+    EXPECT_TRUE(checked.extraCost);
+}
+
+TEST_F(TapsManaBonusTest, RiderThatCannotRunIsReportedToThePlayers)
+{
+    // A rider the resolver cannot run is either refused up front or reported; it is never dropped quietly while the
+    // bonus mana is added.
+    startGame();
+    put(players[0], "Test BadGremlin");
+    Server_Card *land = put(players[0], "Test Mountain");
+    GameEventStorage ges;
+    const Tapped result = tap(players[0], land, ges);
+    const bool refused = result.code != Response::RespOk;
+    const bool reported = !noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty();
+    if (refused) {
+        EXPECT_EQ(pool(players[0], "r"), 0);
+        EXPECT_FALSE(noticesOf(ges, Event_GameLogNotice::MANA_REFUSED).isEmpty());
+    } else {
+        EXPECT_TRUE(reported);
+    }
+}
+
+TEST_F(TapsManaBonusTest, ManaAddedValidSaReadsAsAManaBonus)
+{
+    const rules::CardScript sun = rules::CardScript::parse(QString::fromLatin1(kScripts[9][1]));
+    ASSERT_FALSE(sun.faces.isEmpty());
+    const QList<rules::ManaBonus> bonuses = rules::manaBonuses(sun.faces[0]);
+    ASSERT_EQ(bonuses.size(), 1);
+    EXPECT_TRUE(bonuses[0].unsupported.isEmpty());
+    EXPECT_TRUE(bonuses[0].producedChosen);
+    EXPECT_TRUE(bonuses[0].activatorYou);
+    const rules::FaceSupport support = rules::checkSupport(sun.faces[0]);
+    EXPECT_TRUE(support.vetoReasons.isEmpty());
+}
+
+TEST_F(TapsManaBonusTest, ManaAddedNonManaAbilityTwinStaysRefused)
+{
+    const rules::CardScript twin = rules::CardScript::parse(
+        QStringLiteral("Name:Test Twin\nManaCost:6\nTypes:Artifact\n"
+                       "T:Mode$ ManaAdded | ValidSource$ Land | ValidSA$ SpellAbility.!ManaAbility | "
+                       "Produced$ ChosenColor | Player$ You | Execute$ TrigMana | Static$ True | Secondary$ True\n"
+                       "SVar:TrigMana:DB$ Mana | Produced$ Chosen | Amount$ 1\n"));
+    ASSERT_FALSE(twin.faces.isEmpty());
+    const QList<rules::ManaBonus> bonuses = rules::manaBonuses(twin.faces[0]);
+    ASSERT_EQ(bonuses.size(), 1);
+    EXPECT_FALSE(bonuses[0].unsupported.isEmpty());
+}
+
+TEST_F(TapsManaBonusTest, ManaAddedNonStaticNonManaTriggerIsNotABonus)
+{
+    // Caged Sun's second trigger: a real trigger for non-mana abilities, it must not veto taps.
+    const rules::CardScript sun = rules::CardScript::parse(QStringLiteral(
+        "Name:Test Sun2\nManaCost:6\nTypes:Artifact\n"
+        "T:Mode$ ManaAdded | ValidSource$ Land | ValidSA$ SpellAbility.ManaAbility | Produced$ ChosenColor | "
+        "Player$ You | Execute$ TrigMana | Static$ True\n"
+        "T:Mode$ ManaAdded | ValidSource$ Land | ValidSA$ SpellAbility.!ManaAbility | Produced$ ChosenColor | "
+        "Player$ You | Execute$ TrigMana | Secondary$ True\n"
+        "SVar:TrigMana:DB$ Mana | Produced$ Chosen | Amount$ 1\n"));
+    ASSERT_FALSE(sun.faces.isEmpty());
+    const QList<rules::ManaBonus> bonuses = rules::manaBonuses(sun.faces[0]);
+    ASSERT_EQ(bonuses.size(), 1);
+    EXPECT_TRUE(bonuses[0].unsupported.isEmpty());
+    EXPECT_TRUE(bonuses[0].manaAdded);
+}
+
+TEST_F(TapsManaBonusTest, ManaAddedWithoutValidSaStaysRefused)
+{
+    const rules::CardScript bare = rules::CardScript::parse(
+        QStringLiteral("Name:Test Bare\nManaCost:6\nTypes:Artifact\n"
+                       "T:Mode$ ManaAdded | ValidSource$ Land | Produced$ ChosenColor | Player$ You | "
+                       "Execute$ TrigMana | Static$ True\n"
+                       "SVar:TrigMana:DB$ Mana | Produced$ Chosen | Amount$ 1\n"));
+    ASSERT_FALSE(bare.faces.isEmpty());
+    const QList<rules::ManaBonus> bonuses = rules::manaBonuses(bare.faces[0]);
+    ASSERT_EQ(bonuses.size(), 1);
+    EXPECT_FALSE(bonuses[0].unsupported.isEmpty());
+}
+
+TEST_F(TapsManaBonusTest, ManaAddedBonusMatchesChosenColourOfYourLand)
+{
+    startGame();
+    Server_Card *sun = put(players[0], "Test Sun");
+    ASSERT_NE(sun, nullptr);
+    sun->setChosenColor(QStringLiteral("Red"));
+    Server_Card *land = put(players[0], "Test Mountain");
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], land, ges).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 2) << "a land tapped for the chosen colour adds one extra";
+}
+
+TEST_F(TapsManaBonusTest, ManaAddedBonusSkipsOtherColourAndOpponentLand)
+{
+    startGame();
+    Server_Card *sun = put(players[0], "Test Sun");
+    ASSERT_NE(sun, nullptr);
+    sun->setChosenColor(QStringLiteral("Green"));
+    Server_Card *land = put(players[0], "Test Mountain");
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], land, ges).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 1) << "another colour adds nothing";
+    sun->setChosenColor(QStringLiteral("Red"));
+    Server_Card *theirs = put(players[1], "Test Mountain");
+    GameEventStorage other;
+    ASSERT_EQ(tap(players[1], theirs, other).code, Response::RespOk);
+    EXPECT_EQ(pool(players[1], "r"), 1) << "Player$ You: the opponent's land adds nothing";
+    EXPECT_EQ(pool(players[0], "r"), 1);
 }
 
 } // namespace

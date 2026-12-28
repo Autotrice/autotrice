@@ -319,13 +319,29 @@ TEST_F(CopyForetellRestTest, UndoingAnEndOfTurnCloneClearsTheTimer)
     EXPECT_TRUE(shell->getCopyOf().isEmpty());
 }
 
-TEST_F(CopyForetellRestTest, LongerDurationAndGainThisAbilityAreRefused)
+// #3682: the copy is tied to its source, which is still on the battlefield.
+TEST_F(CopyForetellRestTest, CloneUntilHostLeavesPlayIsTiedToItsSource)
 {
     startGame();
     ASSERT_NE(put(players[0], "Test Bear"), nullptr);
     Server_Card *shell = put(players[0], "Test Shell");
     ASSERT_NE(shell, nullptr);
-    for (const char *text : {"DB$ Clone | Choices$ Creature.Other | Duration$ UntilHostLeavesPlay",
+    QString refusal;
+    const auto steps = runClone(game, server.library, players[0], players[1], shell,
+                                "DB$ Clone | Choices$ Creature.Other | Duration$ UntilHostLeavesPlay", &refusal);
+    EXPECT_EQ(refusal.toStdString(), std::string());
+    EXPECT_EQ(steps.size(), 1);
+    EXPECT_EQ(shell->getCopyOf(), QString("Test Bear"));
+    EXPECT_TRUE(shell->isTempCopyTiedToSource());
+}
+
+TEST_F(CopyForetellRestTest, UnreadDurationAndGainThisAbilityAreRefused)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Bear"), nullptr);
+    Server_Card *shell = put(players[0], "Test Shell");
+    ASSERT_NE(shell, nullptr);
+    for (const char *text : {"DB$ Clone | Choices$ Creature.Other | Duration$ UntilTargetedUntaps",
                              "DB$ Clone | Choices$ Creature.Other | GainThisAbility$ True"}) {
         QString refusal;
         const auto steps = runClone(game, server.library, players[0], players[1], shell, text, &refusal);

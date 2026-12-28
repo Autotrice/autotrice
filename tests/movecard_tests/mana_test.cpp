@@ -113,6 +113,8 @@ const char *kScripts[][2] = {
     {"elf", "Name:Test Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\nA:AB$ Mana | Cost$ T | Produced$ G\n"},
     {"cabal", "Name:Test Cabal\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C | RestrictValid$ Spell.Creature\n"},
     {"vault", "Name:Test Vault\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Chosen\n"},
+    {"ward", "Name:Test Ward\nTypes:Artifact\nR:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You "
+             "| ReplaceWith$ Odd | Description$ x\nSVar:Odd:DB$ RollDice | Sides$ 6\n"},
     {"pain", "Name:Test Pain\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C\n"
              "A:AB$ Mana | Cost$ T | Produced$ Combo W U | SubAbility$ DBPain\n"
              "SVar:DBPain:DB$ DealDamage | Defined$ You | NumDmg$ 1\n"},
@@ -129,6 +131,7 @@ const char *kScripts[][2] = {
     {"furnace", "Name:Test Furnace\nManaCost:1 R R R\nTypes:Enchantment\n"
                 "R:Event$ DamageDone | ReplaceWith$ DmgTwice | Description$ Double damage.\n"
                 "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"},
+    {"torment", "Name:Test Torment\nManaCost:2 R\nTypes:Artifact\nS:Mode$ CantPreventDamage | Description$ No.\n"},
     // #1985: a damage floor (Worship): it applies to damage, not to life paid.
     {"worship", "Name:Test Worship\nManaCost:2 W\nTypes:Enchantment\n"
                 "R:Event$ LifeReduced | ActiveZones$ Battlefield | ValidPlayer$ You.lifeGE1 | Result$ LT1 | "
@@ -220,19 +223,18 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Tundra",     "Test Tower",          "Test Twins",        "Test Ring",
-                             "Test Prism",      "Test Dual",           "Test Elf",          "Test Cabal",
-                             "Test Vault",      "Test Pain",           "Test Drawland",     "Test Verge",
-                             "Test Brass",      "Test Furnace",        "Test Altar",        "Test Gate",
-                             "Test Leader",     "Test Moon",           "Test Urn",          "Test Fog",
-                             "Test Reflector",  "Test Blood",          "Test Dune",         "Test Cradle",
-                             "Test Crypt",      "Test Marsh",          "Test Scorch",       "Test Brand",
-                             "Test Gift",       "Test Counting",       "Test Fount",        "Test Dimir Signet",
-                             "Test Worship",    "Test Damage Watcher", "Test Dimir Signet", "Test Bauble",
-                             "Test Mill",       "Test Heart",          "Test Banner",       "Test Ashnod",
-                             "Test PTower",     "Test PAltar",         "Test Prospector",   "Test Discardland",
-                             "Test GraveExile", "Test HandExile",      "Test Charger",      "Test Sylex",
-                             "Test Shockland",  "Test Life Act",       "Test Vanguard",     "Test Banneret"}) {
+    for (const char *name :
+         {"Test Tundra",       "Test Tower",     "Test Twins",        "Test Ring",       "Test Prism",
+          "Test Dual",         "Test Elf",       "Test Cabal",        "Test Vault",      "Test Pain",
+          "Test Ward",         "Test Drawland",  "Test Verge",        "Test Brass",      "Test Furnace",
+          "Test Altar",        "Test Gate",      "Test Leader",       "Test Moon",       "Test Urn",
+          "Test Fog",          "Test Reflector", "Test Blood",        "Test Dune",       "Test Cradle",
+          "Test Crypt",        "Test Marsh",     "Test Scorch",       "Test Brand",      "Test Gift",
+          "Test Counting",     "Test Fount",     "Test Dimir Signet", "Test Worship",    "Test Damage Watcher",
+          "Test Dimir Signet", "Test Bauble",    "Test Mill",         "Test Heart",      "Test Banner",
+          "Test Ashnod",       "Test PTower",    "Test PAltar",       "Test Prospector", "Test Discardland",
+          "Test GraveExile",   "Test HandExile", "Test Charger",      "Test Sylex",      "Test Shockland",
+          "Test Life Act",     "Test Vanguard",  "Test Banneret",     "Test Torment"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -1221,10 +1223,10 @@ TEST(ManaAbilityTest, PainAndConditionalManaAbilitiesParse)
     EXPECT_FALSE(badSub[0].isSupported());
     EXPECT_TRUE(badSub[0].unsupported.contains(QStringLiteral("param:Mana.SubAbility")));
 
-    const auto badDmgTarget = parse("Name:P\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ R | SubAbility$ DBPing\n"
-                                    "SVar:DBPing:DB$ DealDamage | NumDmg$ 1 | ValidTgts$ Player\n");
-    ASSERT_EQ(badDmgTarget.size(), 1);
-    EXPECT_FALSE(badDmgTarget[0].isSupported());
+    const auto targetedDamage = parse("Name:P\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ R | SubAbility$ DBPing\n"
+                                      "SVar:DBPing:DB$ DealDamage | NumDmg$ 1 | ValidTgts$ Player\n");
+    // With a target it is no mana ability (CR 605.1a): it resolves on the stack (#3080).
+    EXPECT_TRUE(targetedDamage.isEmpty());
 
     const auto verge = parse("Name:V\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ U | "
                              "IsPresent$ Plains.YouCtrl,Island.YouCtrl\n");
@@ -1269,6 +1271,14 @@ TEST_F(ManaTest, PainlandDealsDamageUndoesSkipsAutoPayAndRespectsDamageReplaceme
     EXPECT_EQ(pool(players[0], "w"), 0);
     EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
 
+    // Another player's line about damage to that player is not about this damage.
+    put(players[1], "Test Ward");
+    GameEventStorage beside;
+    EXPECT_EQ(tap(players[0], pain, beside, 1, {"W"}).code, Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore - 1);
+    GameEventStorage back;
+    EXPECT_EQ(undoMana(players[0], back), Response::RespOk);
+
     // A damage-replacing permanent on the table blocks the painful ability while plain {C} still works
     // (the damage path cannot apply its replacement, so the tap is still refused rather than dealt unreplaced).
     put(players[1], "Test Furnace");
@@ -1278,6 +1288,74 @@ TEST_F(ManaTest, PainlandDealsDamageUndoesSkipsAutoPayAndRespectsDamageReplaceme
     GameEventStorage ok;
     EXPECT_EQ(tap(players[0], pain, ok, 0).code, Response::RespOk);
     EXPECT_EQ(pool(players[0], "x"), 1);
+}
+
+// t8-1010 (CR 615): the painland's 1 damage meets the controller's prevention shields.
+TEST_F(ManaTest, PainlandDamageIsPreventedByAShieldOnTheController)
+{
+    startGame();
+    Server_Card *pain = put(players[0], "Test Pain");
+    EndOfTurnBuff shield;
+    shield.targetPlayerId = players[0]->getPlayerId();
+    shield.targetCardId = -1;
+    shield.preventAmount = 3;
+    shield.sourceName = "Test Salve";
+
+    // The coloured half spends the shield: no life lost, 1 of 3 used.
+    game->addEotBuffs({shield});
+    const int lifeBefore = players[0]->getLifeTotal();
+    GameEventStorage tapped;
+    ASSERT_EQ(tap(players[0], pain, tapped, 1, {"W"}).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "w"), 1);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().preventAmount, 2);
+
+    // Undo gives the shield back whole.
+    GameEventStorage undone;
+    EXPECT_EQ(undoMana(players[0], undone), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().preventAmount, 3);
+}
+
+// CR 615.12: damage that can't be prevented ignores the shield, which stays whole.
+TEST_F(ManaTest, PainlandUnpreventableDamageLeavesTheShieldAlone)
+{
+    startGame();
+    put(players[0], "Test Torment");
+    Server_Card *pain = put(players[0], "Test Pain");
+    EndOfTurnBuff shield;
+    shield.targetPlayerId = players[0]->getPlayerId();
+    shield.targetCardId = -1;
+    shield.preventAmount = 3;
+    shield.sourceName = "Test Salve";
+    game->addEotBuffs({shield});
+    const int lifeBefore = players[0]->getLifeTotal();
+    GameEventStorage tapped;
+    ASSERT_EQ(tap(players[0], pain, tapped, 1, {"W"}).code, Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore - 1);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().preventAmount, 3);
+}
+
+TEST_F(ManaTest, PainlandColourlessHalfLeavesTheShieldAlone)
+{
+    startGame();
+    Server_Card *pain = put(players[0], "Test Pain");
+    EndOfTurnBuff shield;
+    shield.targetPlayerId = players[0]->getPlayerId();
+    shield.targetCardId = -1;
+    shield.preventAmount = 1;
+    shield.preventOnce = true;
+    shield.sourceName = "Test Salve";
+    game->addEotBuffs({shield});
+    const int lifeBefore = players[0]->getLifeTotal();
+    GameEventStorage ok;
+    ASSERT_EQ(tap(players[0], pain, ok, 0).code, Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().preventAmount, 1);
 }
 
 // #1985: the painland's 1 is damage, so `IsDamage$ True` life-loss replacements (Worship) apply to it.

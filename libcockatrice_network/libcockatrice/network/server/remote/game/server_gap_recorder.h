@@ -1,12 +1,13 @@
 #ifndef SERVER_GAP_RECORDER_H
 #define SERVER_GAP_RECORDER_H
 
+#include <QByteArray>
 #include <QDateTime>
 #include <QHash>
 #include <QList>
 #include <QSet>
-#include <QByteArray>
 #include <QString>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 
 class Server_Game;
 class Server_AbstractParticipant;
@@ -27,7 +28,8 @@ struct GapRecord
     QString card;        ///< card name (data)
     QString ability;     ///< the script line or ability involved: `A:1`, `T:0`, `SP`, or the script text
     QString api;         ///< the effect API (`Draw`, `ChangeZone`) when known
-    QString detail;      ///< script text or the refusal wording, with the card name replaced by CARDNAME
+    QString detail;      ///< script text or the refusal wording, with the card name replaced by CARDNAME and
+                         ///< player names by PLAYER
     QString triggerMode; ///< the trigger mode (`ChangesZone`) when a trigger is involved
     QString site;        ///< which hook recorded it (`resolve`, `activate`, `trigger`, `mana`, `selector`, ...)
     QString deckKey;     ///< stable hash of the decklist of the player whose card hit the gap (no deck name or owner)
@@ -111,7 +113,26 @@ private:
     int playerCount = 0;
 };
 
-/// The one entry every fallback site calls. Records nothing unless @p game automates card effects.
+/// Sorts a refusal at the one recording point: only NotImplemented is a gap; WaitingForPlayer is a normal step for
+/// the player and DoNothing is the rules making the action do nothing (neither is refused nor recorded).
+enum class RefusalKind
+{
+    NotImplemented,
+    WaitingForPlayer,
+    DoNothing,
+};
+
+/// Marks the refusal being built in the current resolve as @p kind and hands @p reason back (empty for DoNothing),
+/// so a site can write `return gaplog::refusal(RefusalKind::WaitingForPlayer, reason);`.
+QString refusal(RefusalKind kind, const QString &reason);
+inline QString waitingForPlayer(const QString &reason)
+{
+    return refusal(RefusalKind::WaitingForPlayer, reason);
+}
+
+/// The one entry every fallback site calls. Records nothing unless @p game automates card effects. @p card is a card's
+/// name or empty, never a player's; player names in @p detail are replaced here. An empty card is filled from the
+/// active GapScope; a record that still has no card is not written (a record without a card cannot be acted on).
 void recordGap(const Server_Game *game,
                const QString &code,
                const QString &card,
@@ -120,6 +141,66 @@ void recordGap(const Server_Game *game,
                const QString &detail = {},
                const QString &site = {},
                const QString &triggerMode = {});
+
+/// The shared handler entry. While a resolve is in progress it notes the refusal's details for the one recording
+/// point (ResolveRefusalScope::finish), instead of writing the record itself; outside a resolve it records at once.
+void noteResolveGap(const Server_Game *game,
+                    const QString &code,
+                    const QString &card,
+                    const QString &ability = {},
+                    const QString &api = {},
+                    const QString &detail = {},
+                    const QString &site = {},
+                    const QString &triggerMode = {});
+
+/// Collects the refusal notes of one resolve and writes them (or the bare refusal) once when the resolve returns.
+/// Handlers never write gap records directly.
+class ResolveRefusalScope
+{
+public:
+    struct Impl;
+    explicit ResolveRefusalScope(const Server_Game *game);
+    ~ResolveRefusalScope();
+    ResolveRefusalScope(const ResolveRefusalScope &) = delete;
+    ResolveRefusalScope &operator=(const ResolveRefusalScope &) = delete;
+
+    void setKind(RefusalKind kind);
+    [[nodiscard]] RefusalKind kind() const;
+    /// Records the pending notes and, unless the refusal waits for the player / does nothing or a nested rules gap
+    /// was already written, records @p refusal itself under @p code and @p site.
+    void finish(const QString &refusal,
+                const QString &code = QStringLiteral("refused:resolve"),
+                const QString &site = QStringLiteral("resolve"));
+
+private:
+    Impl *impl;
+};
+
+/// B1: records a refusal as a gap and hands @p reason back, so a resolver site can `return refuseResolve(...)`. @p kind
+/// is the gap code (`refused:resolve`, `refused:mana`, ...) and @p where the hook tag.
+inline QString refuseResolve(const Server_Game *game,
+                             const QString &cardName,
+                             const QString &api,
+                             const QString &reason,
+                             const QString &kind = QStringLiteral("refused:resolve"),
+                             const QString &where = QStringLiteral("resolve"))
+{
+    noteResolveGap(game, kind, cardName, {}, api, reason, where);
+    return reason;
+}
+
+/// B1 companion: the RESOLVE_REFUSED log notice for a card, to hand to Server_Game::enqueueRefusal. Records nothing.
+inline Event_GameLogNotice
+resolveRefusedNotice(int cardId, const QString &cardName, const QString &zoneName, const QString &reason)
+{
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+    notice.set_card_id(cardId);
+    notice.set_card_name(cardName.toStdString());
+    notice.set_zone_name(zoneName.toStdString());
+    notice.set_reason(reason.toStdString());
+    return notice;
+}
 
 /// Reads the per-server salt from @p path, creating it (32 random bytes) when it is missing. Empty when the file
 /// cannot be read or written; with no salt, no player key is recorded.
@@ -139,6 +220,15 @@ void recordGaps(const Server_Game *game,
                 const QString &ability,
                 const QString &api,
                 const QString &site);
+
+/// Shared-point companion of recordGaps for handlers: notes each reason for the current resolve, or records it at
+/// once outside a resolve.
+void noteResolveGaps(const Server_Game *game,
+                     const QStringList &reasons,
+                     const QString &card,
+                     const QString &ability,
+                     const QString &api,
+                     const QString &site);
 
 /// Evaluates amounts for a probe that tolerates failure: while one is alive on this thread, the amount
 /// evaluator records no `amount:*` gap. Only a failure that leaves work to the player should be recorded.

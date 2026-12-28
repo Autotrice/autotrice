@@ -123,16 +123,19 @@ TEST(TriggerCostSpec, DrawVariableAmount)
     EXPECT_FALSE(triggerSupported(kEnters, "AB$ LoseLife | Defined$ You | LifeAmount$ 1 | Cost$ Draw<Z/You>"));
 }
 
-TEST(TriggerCostSpec, ForageStaysRefused)
+TEST(TriggerCostSpec, ForageIsReadAsATriggersOwnCost)
 {
-    // Forage is a choice of two payments: not resolved yet.
-    EXPECT_FALSE(specOf("Forage").isSupported());
-    EXPECT_FALSE(triggerSupported(kAttacks, "AB$ PutCounter | Cost$ Forage | CounterType$ P1P1 | CounterNum$ 2"));
+    // Forage is a choice of two payments: the server asks which one when it pays the trigger's cost (#3896).
+    const UnlessSpec spec = specOf("Forage");
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
+    EXPECT_TRUE(triggerSupported(kAttacks, "AB$ PutCounter | Cost$ Forage | CounterType$ P1P1 | CounterNum$ 2"));
 }
 
 TEST(TriggerCostSpec, StaysRefused)
 {
     // The forms outside this slice keep their reason.
-    const QStringList reasons = reasonsOf(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ CollectEvidence<4>");
-    EXPECT_TRUE(reasons.join(QLatin1Char(' ')).contains(QStringLiteral("trigger-cost:CollectEvidence<4>")));
+    const QStringList reasons = reasonsOf(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ CollectEvidence<X>");
+    EXPECT_TRUE(reasons.join(QLatin1Char(' ')).contains(QStringLiteral("trigger-cost:CollectEvidence<X>")));
+    // A literal amount is paid with a graveyard pick.
+    EXPECT_TRUE(triggerSupported(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ CollectEvidence<4>"));
 }

@@ -1,0 +1,45 @@
+[
+    {
+        "name": "rowan-kenrith-remembered-player-plus2",
+        "origin": "#4240 Rowan Kenrith +2: the Effect remembers the targeted player, so their creatures must attack next turn",
+        "cards": ["Rowan Kenrith", "Grizzly Bears"],
+        "setup": {
+            "active": "A",
+            "phase": "main1",
+            "A": {"battlefield": [{"name": "Rowan Kenrith"}], "library_top": ["Plains", "Plains", "Plains"]},
+            "B": {"battlefield": [{"name": "Grizzly Bears"}], "library_top": ["Plains", "Plains", "Plains"]}
+        },
+        "steps": [
+            {"by": "A", "do": "set_counter", "card": "Rowan Kenrith", "counter": "loyalty", "value": 4},
+            {"by": "A", "do": "activate", "card": "Rowan Kenrith", "index": 0, "pay_cost": true},
+            {"by": "A", "do": "create_arrow", "card": "Rowan Kenrith", "from": "stack", "target": {"player": "B"}},
+            {"by": "A", "card": "Rowan Kenrith", "do": "resolve", "expect": {"accepted": true}},
+            {"by": "A", "do": "next_turn", "expect": {"active": "B"}},
+            {"by": "B", "do": "set_phase", "phase": "declare_attackers"},
+            {"by": "B", "do": "declare_attacker", "card": "Grizzly Bears", "defender": {"player": "A"}}
+        ]
+    },
+    {
+        "name": "rowan-kenrith-remembered-player-minus2",
+        "origin": "#4240 Rowan Kenrith -2: the DamageAll link reads the remembered player's tapped creatures",
+        "cards": ["Rowan Kenrith", "Grizzly Bears", "Llanowar Elves"],
+        "setup": {
+            "active": "A",
+            "phase": "main1",
+            "A": {"battlefield": [{"name": "Rowan Kenrith"}], "library_top": ["Plains", "Plains", "Plains"]},
+            "B": {
+                "battlefield": [{"name": "Grizzly Bears", "tapped": true}, {"name": "Llanowar Elves"}],
+                "library_top": ["Plains", "Plains", "Plains"]
+            }
+        },
+        "steps": [
+            {"by": "A", "do": "set_counter", "card": "Rowan Kenrith", "counter": "loyalty", "value": 4},
+            {"by": "A", "do": "activate", "card": "Rowan Kenrith", "index": 1, "pay_cost": true},
+            {"by": "A", "do": "create_arrow", "card": "Rowan Kenrith", "from": "stack", "target": {"player": "B"}},
+            {"by": "A", "card": "Rowan Kenrith", "do": "resolve", "expect": {"accepted": true, "cards": [
+                {"name": "Grizzly Bears", "zone": "graveyard", "owner": "B"},
+                {"name": "Llanowar Elves", "zone": "battlefield", "owner": "B"}
+            ]}}
+        ]
+    }
+]

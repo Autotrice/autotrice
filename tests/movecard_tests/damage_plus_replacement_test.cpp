@@ -535,7 +535,8 @@ TEST_F(DamagePlusTest, EffectRedirectsDamageToTheRememberedPlayerAndUndoes)
     EXPECT_EQ(life(players[1]), 40);
 }
 
-// S5b: combat damage to the Effect's controller is sent to the remembered creature too, and undo takes it back.
+// S5b: combat damage to the Effect's controller is sent to the remembered creature, which dies of it like any other
+// creature in that combat; undo brings it back undamaged.
 TEST_F(DamagePlusTest, CombatDamageIsRedirectedToTheRememberedCreatureAndUndoes)
 {
     startGame();
@@ -561,10 +562,15 @@ TEST_F(DamagePlusTest, CombatDamageIsRedirectedToTheRememberedCreatureAndUndoes)
     ResponseContainer rc(0);
     ASSERT_EQ(dealRaw(players[1], ges, rc), Response::RespOk);
     EXPECT_EQ(life(players[0]), 40);
-    EXPECT_EQ(remembered->getDamage(), 2);
+    const auto cardsIn = [this](const char *zone) { return players[0]->getZones().value(zone)->getCards(); };
+    EXPECT_TRUE(cardsIn(ZoneNames::TABLE).isEmpty());
+    EXPECT_TRUE(cardsIn(ZoneNames::GRAVE).contains(remembered));
 
     ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
-    EXPECT_EQ(remembered->getDamage(), 0);
+    EXPECT_FALSE(cardsIn(ZoneNames::GRAVE).contains(remembered));
+    ASSERT_EQ(cardsIn(ZoneNames::TABLE).size(), 1);
+    EXPECT_EQ(cardsIn(ZoneNames::TABLE).first()->getName(), "Test Bear");
+    EXPECT_EQ(cardsIn(ZoneNames::TABLE).first()->getDamage(), 0);
 }
 
 // T8-402: an Effect's redirect to the damage source's controller (Mirror Strike) sends the remembered creature's

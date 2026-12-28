@@ -47,6 +47,11 @@ bool abilityLossWalkActive();
 /// right now, using `printedFaceOf` and Layer 4/5 facts (CR 613.6).
 AbilityLoss abilityLossOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
 
+/// Whether @p card has no abilities as a card in a graveyard (Yixlid Jailer). Also answers for a spell cast out of a
+/// graveyard, which the graveyard's removals still judged when it was cast (its Flashback, Escape, ...).
+AbilityLoss
+abilityLossInGraveyardOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+
 /// Evaluates whether a grant with timestamp @p grantStamp survives @p loss. @p sameLineAsRemoval: the grant sits on a
 /// `RemoveAllAbilities$` line, which applies the removal first and the grant after it ("loses all abilities and has
 /// ..."), so it outlives that line's own removal when no other removal shares the stamp.

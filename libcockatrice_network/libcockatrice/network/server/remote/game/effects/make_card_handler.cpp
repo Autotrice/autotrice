@@ -5,6 +5,7 @@
 // step deletes the cards.
 
 #include "../../server_response_containers.h"
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../game_state_snapshot.h"
@@ -13,6 +14,7 @@
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 
 #include <QVariant>
 #include <algorithm>
@@ -22,6 +24,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/seek_make_card.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -37,17 +40,6 @@ const QString kFamily = QStringLiteral("MakeCard");
 
 /// Draft offers this many cards from the spellbook.
 constexpr int kDraftOffered = 3;
-
-/// The card with id @p id in @p zone. A library addresses cards by position, so it is searched by id.
-Server_Card *findById(Server_CardZone *zone, int id)
-{
-    for (Server_Card *card : zone->getCards()) {
-        if (card->getId() == id) {
-            return card;
-        }
-    }
-    return nullptr;
-}
 
 class MakeCardEffect : public PlannedEffect
 {
@@ -72,6 +64,11 @@ public:
         zoneName = zone;
         tapped = _tapped;
         return true;
+    }
+
+    [[nodiscard]] QList<Server_Card *> madeTokens() const override
+    {
+        return madeCards;
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
@@ -110,6 +107,7 @@ public:
                 ges.enqueueGameEvent(event, player->getPlayerId());
             }
             created.append(card->getId());
+            madeCards.append(card);
         }
         if (created.isEmpty()) {
             return;
@@ -131,6 +129,7 @@ private:
     int gridRow; ///< Battlefield grid row (0 creatures, 1 other nonland, 2 lands); unused off the table.
     bool onTop;  ///< Library only: `LibraryPosition$ 0` puts the cards on top instead of at random places.
     bool tapped; ///< Battlefield only: the conjured permanents enter tapped.
+    QList<Server_Card *> madeCards; ///< the cards execute() made, for a later link that reads them
 };
 
 class MakeCardHandler : public EffectHandler
@@ -158,18 +157,99 @@ public:
         }
         const QString zoneName = rules::makeCardZone(link.param(QStringLiteral("Zone")).trimmed());
         QString name = link.param(QStringLiteral("Name")).trimmed();
+        bool noNameLeft = false;
         if (name == QLatin1String("ChosenName")) {
             // Q3c: the name a NameCard link earlier in this resolve chose (kept for the resolve, not read from the
             // source permanent, which may hold an older choice).
             if (!ctx.remembered || !ctx.remembered->plannedChosenName) {
                 const QString reason = QStringLiteral("no card name was chosen for this MakeCard; make it by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             name = *ctx.remembered->plannedChosenName;
+            noNameLeft = name.isEmpty();
         }
-        if (zoneName.isEmpty() || name.isEmpty() ||
+        if (link.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("TriggeredCard")) {
+            // A duplicate of the card whose event set this trigger off: its name, read while it is still that card.
+            // An entry hands over the card itself; a zone change or death names it in the zone it moved to.
+            const Server_Card *event = nullptr;
+            if (ctx.spell) {
+                const auto &offered = ctx.spell->getOfferedEvent();
+                event = offered.cardPtr()      ? offered.cardPtr()
+                        : offered.newCardPtr() ? offered.newCardPtr()
+                                               : offered.spellPtr();
+            }
+            if (!event) {
+                const QString reason = QStringLiteral("the triggering card is gone; make the duplicate by hand");
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
+                return reason;
+            }
+            name = event->getName();
+        }
+        if (link.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("Self")) {
+            // A duplicate of the permanent running this effect (Double team): its name.
+            if (!ctx.sourcePermanent) {
+                const QString reason = QStringLiteral("the source card is gone; make the duplicate by hand");
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
+                return reason;
+            }
+            // A copy of another card is that card (CR 707.2), so its copiable name wins over its own.
+            name = ctx.sourcePermanent->getCopyOf().isEmpty() ? ctx.sourcePermanent->getName()
+                                                              : ctx.sourcePermanent->getCopyOf();
+        }
+        QStringList chosenNames;
+        bool rememberedNames = false;
+        if (link.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("ChosenCard")) {
+            // A duplicate of each card a ChooseCard link of this resolve picked (its name, read where it sits now).
+            QList<EffectTarget> picked;
+            const QString why = definedresolver::resolveCardsAnywhere(
+                rules::DefinedSpec::parse(QStringLiteral("ChosenCard")), ctx, picked);
+            for (const EffectTarget &target : picked) {
+                if (target.card) {
+                    chosenNames.append(target.card->getName());
+                }
+            }
+            if (why.isEmpty() && chosenNames.isEmpty() && ctx.remembered && ctx.remembered->chosenProduced) {
+                return {}; // the ChooseCard of this resolve picked nothing (CR 609.3): there is nothing to conjure
+            }
+            if (!why.isEmpty() || chosenNames.isEmpty()) {
+                const QString reason = why.isEmpty() ? QStringLiteral("no card was chosen for this MakeCard; make the "
+                                                                      "duplicate by hand")
+                                                     : why;
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
+                return reason;
+            }
+            name = chosenNames.first();
+        }
+        if (link.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("Remembered")) {
+            // A duplicate of each card an earlier link of this resolve remembered (read where it sits now).
+            // Only the names are read, so a card an earlier link sacrifices or moves (marked leaving) still counts.
+            EffectPlanContext nameCtx = ctx;
+            nameCtx.isLeaving = {};
+            QList<EffectTarget> picked;
+            const QString why = definedresolver::resolveCardsAnywhere(
+                rules::DefinedSpec::parse(QStringLiteral("Remembered")), nameCtx, picked);
+            for (const EffectTarget &target : picked) {
+                if (target.card) {
+                    chosenNames.append(target.card->getName());
+                }
+            }
+            if (!why.isEmpty()) {
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       why, QStringLiteral("resolve"));
+                return why;
+            }
+            if (chosenNames.isEmpty()) {
+                return {}; // nothing was remembered (CR 609.3): there is nothing to conjure
+            }
+            name = chosenNames.first();
+            rememberedNames = true;
+        }
+        if (zoneName.isEmpty() || (name.isEmpty() && !noNameLeft) ||
             link.param(QStringLiteral("Conjure")).trimmed() != QLatin1String("True")) {
             return manual;
         }
@@ -178,29 +258,54 @@ public:
             amount > 20) {
             return manual;
         }
-        const rules::CardScriptLibrary::Lookup found = ctx.library->find(name);
-        if (!found) {
-            return QStringLiteral("the card database has no card named %1; make it by hand").arg(name);
+        if (noNameLeft) {
+            return {}; // every name is already chosen: there is nothing to conjure (#2806)
+        }
+        if (chosenNames.size() > 1 && !rememberedNames) {
+            return manual; // one effect per name is not planned yet
         }
         const bool onTop = link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("0");
         if (link.has(QStringLiteral("LibraryPosition")) && !(onTop && zoneName == QLatin1String(ZoneNames::DECK))) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                              QStringLiteral("param:MakeCard.LibraryPosition"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                   QStringLiteral("param:MakeCard.LibraryPosition"), QStringLiteral("resolve"));
             return manual;
         }
-        if (link.param(QStringLiteral("RememberMade")).trimmed() == QLatin1String("True")) {
-            return manual; // the made cards don't exist while the chain is planned
+        // MADE-CARD-ATTACKING: the made card does not exist while the chain is planned, so only the chain that
+        // reads it as a whole is run: the ChangeCombatants right after sends the card into combat (it finds this
+        // effect in pendingConjure and acts on the card once it exists). Any other reader of the card stays manual.
+        const bool remembersMade = link.param(QStringLiteral("RememberMade")).trimmed() == QLatin1String("True");
+        if (remembersMade) {
+            const rules::CardFace *spellFace =
+                ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
+            const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
+            if (!svars || !ctx.remembered ||
+                !(rules::makeCardEntersAttacking(link, *svars) || rules::makeCardDuplicatesSelf(link, *svars))) {
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       QStringLiteral("param:MakeCard.RememberMade"), QStringLiteral("resolve"));
+                return manual; // the made cards don't exist while the chain is planned
+            }
         }
         if (!ctx.caster->getZones().value(zoneName)) {
             return QStringLiteral("the zone is unavailable");
         }
-        const int faceIndex = found.face >= 0 && found.face < found.script->faces.size() ? found.face : 0;
-        const int gridRow = found.script->faces.isEmpty()
-                                ? 0
-                                : rules::tableGridRow(rules::parseTypeLine(found.script->faces[faceIndex].types));
-        out.effects.append(
-            std::make_shared<MakeCardEffect>(ctx.caster, name, zoneName, amount, gridRow, onTop,
-                                             link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True")));
+        const QStringList names = rememberedNames ? chosenNames : QStringList{name};
+        for (const QString &each : names) {
+            const rules::CardScriptLibrary::Lookup found = ctx.library->find(each);
+            if (!found) {
+                return QStringLiteral("the card database has no card named %1; make it by hand").arg(each);
+            }
+            const int faceIndex = found.face >= 0 && found.face < found.script->faces.size() ? found.face : 0;
+            const int gridRow = found.script->faces.isEmpty()
+                                    ? 0
+                                    : rules::tableGridRow(rules::parseTypeLine(found.script->faces[faceIndex].types));
+            auto made = std::make_shared<MakeCardEffect>(ctx.caster, each, zoneName, amount, gridRow, onTop,
+                                                         link.param(QStringLiteral("Tapped")).trimmed() ==
+                                                             QLatin1String("True"));
+            if (remembersMade) {
+                ctx.remembered->pendingConjure = made.get();
+            }
+            out.effects.append(made);
+        }
         return {};
     }
 
@@ -226,8 +331,8 @@ public:
         }
         if (pool.isEmpty()) {
             const QString reason = QStringLiteral("the card database has none of the spellbook's cards; draft by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         quint64 seed = ctx.game ? ctx.game->getDraftSecret() : 0;
@@ -240,7 +345,7 @@ public:
             seed = seed * 31ull + static_cast<quint64>(part);
         }
         std::mt19937_64 gen(static_cast<std::uint64_t>(seed));
-        std::shuffle(pool.begin(), pool.end(), gen);
+        effectsupport::shuffleInPlace(pool, gen);
         pool = pool.mid(0, kDraftOffered);
         PromptSpec spec;
         spec.kind = PromptSpec::PickMode;
@@ -287,7 +392,7 @@ public:
             return QStringLiteral("the player who conjured is no longer in the game");
         }
         for (const QVariant &id : step.data.value(QStringLiteral("ids")).toList()) {
-            if (!findById(zone, id.toInt())) {
+            if (!effectsupport::cardInZone(zone, id.toInt())) {
                 return QStringLiteral("a conjured card has left %1").arg(zone->getName());
             }
         }
@@ -300,7 +405,7 @@ public:
         Server_CardZone *zone = p->getZones().value(step.data.value(QStringLiteral("zone")).toString());
         const QVariantList ids = step.data.value(QStringLiteral("ids")).toList();
         for (int i = int(ids.size()) - 1; i >= 0; --i) {
-            Server_Card *card = findById(zone, ids[i].toInt());
+            Server_Card *card = effectsupport::cardInZone(zone, ids[i].toInt());
             if (!card) {
                 continue;
             }

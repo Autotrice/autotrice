@@ -258,7 +258,9 @@ bool effecthandlers::enterPermanentSpell(Server_Game *game,
 
     CardToMove move;
     move.set_card_id(cardId);
-    if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, kAutoTableRow) != Response::RespOk) {
+    // RespOk is also what a refused enter answers (the card stays), so the spell must really have left the stack.
+    if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, kAutoTableRow) != Response::RespOk ||
+        stack->getCard(cardId) == spell) {
         return false;
     }
     ResolveUndoStep step;
@@ -303,6 +305,11 @@ bool effecthandlers::auraSpellLink(const rules::CardFace &face, rules::ScriptAbi
         spec.enchants.first().valid.contains(QLatin1Char('|'))) {
         return false;
     }
-    link = rules::ScriptAbility::parse(QStringLiteral("SP$ Attach | ValidTgts$ %1").arg(spec.enchants.first().valid));
+    const QString valid = spec.enchants.first().valid;
+    // CR 303.4a: an Aura spell targets what its enchant ability says, so a graveyard restriction picks a card there.
+    const bool inGraveyard = valid.contains(QLatin1String("inZoneGraveyard"));
+    link =
+        rules::ScriptAbility::parse(QStringLiteral("SP$ Attach | ValidTgts$ %1%2")
+                                        .arg(valid, inGraveyard ? QStringLiteral(" | TgtZone$ Graveyard") : QString()));
     return link.isValid();
 }

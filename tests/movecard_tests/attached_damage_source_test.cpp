@@ -36,7 +36,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -375,15 +374,15 @@ TEST_F(AttachedDamageSourceFlowTest, TargetDealsDamageToItselfAndUndoRestores)
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Golem"), 1); // 4 damage on a 4/4
 }
 
-TEST_F(AttachedDamageSourceFlowTest, DeathtouchOfTheSelfDamagingTargetIsRefused)
+TEST_F(AttachedDamageSourceFlowTest, DeathtouchOfTheSelfDamagingTargetIsLethal)
 {
     startGame();
     Server_Card *snake = put(players[1], "Test Snake", ZoneNames::TABLE);
     Server_Card *spell = cast("Test Mirror", {snake});
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
-    EXPECT_TRUE(refusalOf(ges).contains("Deathtouch")) << refusalOf(ges).toStdString();
-    EXPECT_EQ(snake->getDamage(), 0);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Snake"), 0); // its own 1 deathtouch damage
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Snake"), 1);
 }
 
 TEST_F(AttachedDamageSourceFlowTest, EnchantedCreatureIsTheSource)
@@ -408,9 +407,13 @@ TEST_F(AttachedDamageSourceFlowTest, EnchantedCreatureIsTheSource)
         if (QString(host) == "Test Wolf") {
             EXPECT_TRUE(refusal.isEmpty()) << refusal.toStdString();
             EXPECT_EQ(golem->getDamage(), 2);
+        } else if (QString(host) == "Test Snake") {
+            EXPECT_TRUE(refusal.isEmpty()) << refusal.toStdString();
+            EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 0); // 2 deathtouch damage is lethal
+            EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Golem"), 1);
         } else {
-            // The host's deathtouch applies; an unattached Aura has no source to read.
-            EXPECT_TRUE(refusal.contains(*host ? "Deathtouch" : "not attached")) << refusal.toStdString();
+            // An unattached Aura has no source to read.
+            EXPECT_TRUE(refusal.contains("not attached")) << refusal.toStdString();
             EXPECT_EQ(golem->getDamage(), 0);
         }
     }

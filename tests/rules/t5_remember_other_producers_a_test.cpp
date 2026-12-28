@@ -118,13 +118,11 @@ TEST(T5RememberOtherProducersA, ControlChangesRememberTheirSubjects)
 
 TEST(T5RememberOtherProducersA, RememberAmountOutsideTheCounterAndPumpFamiliesStaysManual)
 {
-    // Damage totals are not remembered by the server.
-    EXPECT_FALSE(supported("DealDamage | Defined$ Opponent | NumDmg$ 1 | RememberAmount$ True"));
-    EXPECT_TRUE(reasons("DealDamage | Defined$ Opponent | NumDmg$ 1 | RememberAmount$ True")
-                    .contains(QStringLiteral("param:DealDamage.RememberAmount")));
-    // The mana spent to pay a cost is not kept.
-    EXPECT_FALSE(
-        supported("PutCounter | Defined$ Self | CounterType$ CHARGE | CounterNum$ 1 | RememberCostMana$ True"));
-    EXPECT_TRUE(reasons("PutCounter | Defined$ Self | CounterType$ CHARGE | CounterNum$ 1 | RememberCostMana$ True")
-                    .contains(QStringLiteral("param:PutCounter.RememberCostMana")));
+    EXPECT_TRUE(supported("DealDamage | Defined$ Opponent | NumDmg$ 1 | RememberAmount$ True"));
+    // #4120: the mana spent on the cost is noted on the source permanent, so a targeted form stays manual.
+    EXPECT_TRUE(supported("PutCounter | Defined$ Self | CounterType$ CHARGE | CounterNum$ 1 | RememberCostMana$ True"));
+    const char *targeted =
+        "PutCounter | ValidTgts$ Creature | CounterType$ CHARGE | CounterNum$ 1 | RememberCostMana$ True";
+    EXPECT_FALSE(supported(targeted));
+    EXPECT_TRUE(reasons(targeted).contains(QStringLiteral("param:PutCounter.RememberCostMana")));
 }

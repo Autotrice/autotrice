@@ -83,6 +83,11 @@ struct PlayerSpec
         /// `TriggeredTargets`: every player a DamageAll / DamageDoneOnce trigger's damage went to (the plural record
         /// list), e.g. Dig's "each of those opponents".
         TriggeredTargets,
+        /// `TriggeredOpponentVotedSame` / `TriggeredOpponentVotedDiff`: the trigger controller's opponents who voted
+        /// for a choice the controller also voted for (Same) or for none the controller voted for (Diff) in the vote a
+        /// Vote trigger is about. Several players (possibly none).
+        TriggeredOpponentVotedSame,
+        TriggeredOpponentVotedDiff,
         /// `TriggeredSourceController`: the controller of the object that dealt a DamageDone trigger's damage, or of
         /// the spell or ability a BecomesTarget trigger is about, as recorded when it happened (last known, CR 608.2h)
         TriggeredSourceController,
@@ -113,6 +118,9 @@ struct PlayerSpec
         HighestLife,
         /// `Player.OpponentOf <player>`: every opponent of the player that form names (the resolver parses it).
         OpponentOf,
+        /// `Player.CardsInHandAtBeginningOfTurn` (negated: `!CardsInHandAtBeginningOfTurn`): the players who had a card
+        /// in hand (none, when negated) as this turn began, read from the turn history.
+        CardsInHandAtTurnStart,
         /// `Player.LostLifeThisTurn`: the players who lost life this turn, read from the turn history.
         LostLifeThisTurn,
         /// `Player.TappedLandForManaThisTurn`: the players who tapped a land for mana this turn, read from the turn
@@ -151,6 +159,10 @@ struct PlayerSpec
         NotAtMaxSpeed,
         /// `Player.isMonarch`: the player holding the monarch designation (a game-wide one, so at most one player).
         IsMonarch,
+        /// `Player.NotedFor<name>`: the players a Bookkeeping `NoteCards$ Self | NoteCardsFor$ <name>` link noted and a
+        /// `ClearNotedCardsFor$` link has not cleared yet (the game keeps one set per name). The name is @ref
+        /// notedName.
+        NotedFor,
         /// `Player.controlsCreature.<selector>`: the players controlling a creature matching `selector`.
         ControlsCreature,
         /// `Player.controlsPermanent.<selector>`: the players controlling a permanent matching `selector`.
@@ -173,6 +185,8 @@ struct PlayerSpec
     int rememberedId = -1; ///< RememberedPlayer: the iteration's player id
     /// OpponentOf: the player form whose opponents are named (`Player.OpponentOf TriggeredCardController`).
     QString innerForm;
+    /// NotedFor: the note's name (`Discard` in `Player.NotedForDiscard`).
+    QString notedName;
     /// MoreLandsThanYou: only the caster's opponents (`Opponent.withMoreLandsThanYou`), not every player.
     /// RememberedController: `OppNonRememberedController` complements over the opponents only.
     bool opponentsOnly = false;
@@ -190,6 +204,11 @@ struct PlayerSpec
     /// MostOfType: the `_EQX` spelling (`Player.controlsCreature_EQX`), which names the players with the fewest
     /// matching permanents instead of the most. Every tied player is named.
     bool fewest = false;
+    /// MostCardsInHand: the `withFewerCardsInHandThanMost` spelling (`RepeatPlayers$ Player.HasCardsInHand_Card_LTX`
+    /// where X is the highest hand size): the players NOT tied for the most cards in hand.
+    bool belowMost = false;
+    /// HighestLife: the `withLowestLife` spelling, which names the players tied for the lowest life total instead.
+    bool lowestLife = false;
     /// LifeEquals: the life total compared with.
     int amount = -1;
     /// A trailing count on a player property (`controlsCreature.White_GE1`, `HasCardsInHand_Card_EQ0`,
@@ -222,13 +241,31 @@ struct PlayerSpec
     QString compareToForm;
     /// Combined: the parts, in the order written.
     QList<PlayerSpec> parts;
+    /// `Player.Opponent+controlsLegendary.Creature_EQ0+controlsPlaneswalker_LE0`: further counted board properties
+    /// the player must also satisfy (this spec's own kind / selector / count is the first). Each entry carries only its
+    /// kind, selector and count; the base is the spec's own.
+    QList<PlayerSpec> allOf;
 
     static PlayerSpec parse(const QString &value);
+
+    /// `RememberedOwner.Opponent` / `RememberedController.Opponent`: the opponents among the players an earlier link
+    /// remembered ("the opponents who did it"). Read only as an `EffectOwner$` word, over a set of players alone.
+    static bool isRememberedOpponentWord(const QString &value);
     /// True when the form carries a count comparison. The plain player resolver (definedresolver) ignores it, so
     /// only the target picker, which enforces it, reads such a form.
     bool hasPlayerCompare() const
     {
         return compareCount != CompareCount::None;
+    }
+    /// review-G1: the parts of an `A & B` player value (Forge's joiner, as `parse` reads it into Combined), each
+    /// trimmed. Empty when the value has no joiner or one side is empty. A reader whose parts are not PlayerSpec words
+    /// (the replacement-only `Replaced*` words) splits through this so there is one joiner.
+    static QStringList joinedParts(const QString &value);
+    /// review-G1: true for the plain "every opponent" words (`Opponent`, `Player.Opponent`, `Player.Other`). A
+    /// property on an opponent base (`Opponent.withMoreLandsThanYou`) names some opponents only, so it is false.
+    bool isOpponentsOnly() const
+    {
+        return kind == Kind::Opponents;
     }
     /// True for the Triggered* kinds, which read the offered trigger's event record.
     bool usesTriggered() const;

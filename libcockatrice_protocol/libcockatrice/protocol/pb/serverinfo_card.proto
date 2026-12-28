@@ -84,8 +84,9 @@ message ServerInfo_Card {
 
     // true for a stack object that stands for an ability (an activated ability or a trigger offer), not a card or
     // a copy of one. card_name is the source's name; ability_source_id is the source's card id (omitted when the
-    // source is gone) and ability_index the `A:` index on the source's face for an activated ability (omitted for
-    // a trigger offer). Clients should render it as "<source>'s ability", not as a copy of the source.
+    // source is gone, or for a player who may not know which face-down or hidden card it is now) and ability_index
+    // the `A:` index on the source's face for an activated ability (omitted for a trigger offer). Clients
+    // should render it as "<source>'s ability", not as a copy of the source.
     optional bool ability_token = 28;
     optional sint32 ability_source_id = 29;
     optional sint32 ability_index = 30;
@@ -128,11 +129,16 @@ message ServerInfo_Card {
     // offer stands for one trigger or the card is not an offer. Shown on the card live through its annotation ("x30").
     optional sint32 offer_count = 50;
 
+    // ATTACK-REQ (#4306): the names of the players goading this permanent, and whether it must attack if able (a
+    // MustAttack static, a MustAttackPlayer$ buff or a goad). Omitted when none. Only for a face-up permanent.
+    repeated string goaded_by = 51;
+    optional bool must_attack = 52;
+
     // EXILED-BY: for a card in exile held by a permanent (exiled "until <source> leaves the battlefield" like Banisher
     // Priest or O-Ring, or "exiled with <source>" like Hideaway or Imprint): the player and card id of that permanent,
     // which is on the battlefield. Omitted for any other card and once the permanent has left the battlefield. Public
     // even for a face-down card. exiled_until_leaves is true when the card returns when the permanent leaves.
-    optional sint32 exiled_by_player_id = 51 [default = -1];
-    optional sint32 exiled_by_card_id = 52 [default = -1];
-    optional bool exiled_until_leaves = 53;
+    optional sint32 exiled_by_player_id = 53 [default = -1];
+    optional sint32 exiled_by_card_id = 54 [default = -1];
+    optional bool exiled_until_leaves = 55;
 }

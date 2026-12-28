@@ -91,9 +91,11 @@ TEST(T5ZoneContinuousAffectedZoneTest, AStackGrantWithAKeyTheZoneReaderCannotTak
 
 TEST(T5ZoneContinuousAffectedZoneTest, AGraveyardLineWithNoZoneReaderStaysManual)
 {
-    // Nothing reads RemoveAllAbilities$ on cards in a graveyard.
+    // RemoveAllAbilities$ on cards in a graveyard is read (t8-614a); a P/T change on the same line is not.
     const QString line = graveyardLine(QStringLiteral("RemoveAllAbilities$ True"));
-    EXPECT_TRUE(vetoOf(line).contains(zoneReason("Graveyard"))) << vetoOf(line).join(',').toStdString();
+    EXPECT_FALSE(vetoOf(line).contains(zoneReason("Graveyard"))) << vetoOf(line).join(',').toStdString();
+    const QString withPt = graveyardLine(QStringLiteral("RemoveAllAbilities$ True | AddPower$ 1"));
+    EXPECT_FALSE(vetoOf(withPt).isEmpty());
 }
 
 TEST(T5ZoneContinuousAffectedZoneTest, AllIsReadByTheCrossZoneTypeReader)
@@ -112,14 +114,17 @@ TEST(T5ZoneContinuousAffectedZoneTest, AllWithPtOutsideTheBattlefieldStaysManual
     EXPECT_TRUE(vetoOf(line).contains(zoneReason("All"))) << vetoOf(line).join(',').toStdString();
 }
 
-TEST(T5ZoneContinuousAffectedZoneTest, EffectZoneAllColourStaticStaysManual)
+TEST(T5ZoneContinuousAffectedZoneTest, EffectZoneAllColourStaticIsReadOnlyOnItsOwnCard)
 {
-    // #2302: the server's colour walk (applyColorStatics) reads non-defining colour statics from the battlefield
-    // only, so one hosted in every zone would do nothing from a graveyard or exile: it names its host zone.
-    const QString line = QStringLiteral(
-        "Mode$ Continuous | Affected$ Card.Self | CharacteristicDefining$ False | EffectZone$ All | SetColor$ All");
-    const QStringList veto = vetoOf(line);
-    EXPECT_TRUE(veto.contains(QStringLiteral("zone:Continuous.EffectZone.All"))) << veto.join(',').toStdString();
+    // Read since #3484 (Fallaji Wayfarer): the card has the colour in every zone.
+    const QStringList own = vetoOf(QStringLiteral(
+        "Mode$ Continuous | Affected$ Card.Self | CharacteristicDefining$ False | EffectZone$ All | SetColor$ All"));
+    EXPECT_TRUE(own.isEmpty()) << own.join(',').toStdString();
+    // #2302: the server's colour walk (applyColorStatics) reads a line on other cards from the battlefield only, so
+    // one hosted in every zone would do nothing from a graveyard or exile: it names its host zone.
+    const QStringList others =
+        vetoOf(QStringLiteral("Mode$ Continuous | Affected$ Creature | EffectZone$ All | SetColor$ Black"));
+    EXPECT_TRUE(others.contains(QStringLiteral("zone:Continuous.EffectZone.All"))) << others.join(',').toStdString();
     // A printed command-zone line (Onakke Catacomb) isn't walked either.
     const QStringList command =
         vetoOf(QStringLiteral("Mode$ Continuous | EffectZone$ Command | Affected$ Creature | SetColor$ Black"));

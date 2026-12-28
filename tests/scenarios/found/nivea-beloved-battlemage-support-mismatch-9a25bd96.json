@@ -1,0 +1,228 @@
+{
+    "cards": [
+        "Nivea, Beloved Battlemage",
+        "Mountain",
+        "Island",
+        "Swamp",
+        "Forest",
+        "Plains"
+    ],
+    "name": "nivea-beloved-battlemage-support-mismatch-9a25bd96",
+    "origin": "found by sim_runner --probe-card \"Nivea, Beloved Battlemage\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Nivea, Beloved Battlemage code 11: the server has no script for Akroma, Angel of Wrath; create the token by hand)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+                "Nivea, Beloved Battlemage"
+            ],
+            "library_top": [
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "graveyard": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Island",
+                "Swamp",
+                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Swamp"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 10,
+        "setup": 61,
+        "steps": 27
+    },
+    "steps": [
+        {
+            "card": "Nivea, Beloved Battlemage",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Nivea, Beloved Battlemage",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "w": 3
+            }
+        },
+        {
+            "card": "Nivea, Beloved Battlemage",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Nivea, Beloved Battlemage",
+            "do": "resolve"
+        },
+        {
+            "attr": "tapped",
+            "card": "Plains",
+            "do": "set_attr",
+            "value": "0"
+        },
+        {
+            "attr": "tapped",
+            "card": "Plains#2",
+            "do": "set_attr",
+            "value": "0"
+        },
+        {
+            "attr": "tapped",
+            "card": "Plains#3",
+            "do": "set_attr",
+            "value": "0"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Island#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Nivea, Beloved Battlemage",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        },
+        {
+            "do": "resolve_offer",
+            "expect": {
+                "accepted": true
+            },
+            "source": "Nivea, Beloved Battlemage"
+        }
+    ],
+    "xfail": "9a25bd96 support_mismatch (Nivea, Beloved Battlemage): RESOLVE_REFUSED: Nivea, Beloved Battlemage code : the server has no script for Akroma, Angel of Wrath; create the token by hand"
+}

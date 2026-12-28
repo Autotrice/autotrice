@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -198,6 +199,36 @@ const char *kScripts[][2] = {
      "DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True | "
      "SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ Player.IsRemembered | NumCards$ X | SubAbility$ DBClean\n"
      "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount/Minus.1\n"},
+    // t8-989 (Incendiary Command mode): the loop's own SubAbility$ is the same Draw, walked once more after the loop.
+    {"cleanedloop",
+     "Name:Test Cleaned Loop\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ "
+     "DBDiscard | SubAbility$ DBDraw\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | "
+     "RememberDiscarded$ True | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | NumCards$ X | Defined$ Player.IsRemembered "
+     "| "
+     "SubAbility$ DBClean\nSVar:DBClean:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount\n"},
+    // t8-990 (Incendiary Command): the discard-and-redraw loop heads a Charm mode, next to modes that remember nothing.
+    {"charmloop",
+     "Name:Test Charm Loop\nManaCost:B\nTypes:Sorcery\nA:SP$ Charm | Choices$ DBLoop,DBAll,DBBurn | CharmNum$ 2\n"
+     "SVar:DBAll:DB$ DamageAll | ValidCards$ Creature | NumDmg$ 2\n"
+     "SVar:DBBurn:DB$ LoseLife | Defined$ Opponent | LifeAmount$ 4\n"
+     "SVar:DBLoop:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBDiscard | SubAbility$ "
+     "DBDraw\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True | "
+     "SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | NumCards$ X | Defined$ Player.IsRemembered | SubAbility$ "
+     "DBClean\nSVar:DBClean:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount\n"},
+    // The same Charm with a sibling mode that remembers what it discards: the loop may start on a stale set.
+    {"charmdirty",
+     "Name:Test Charm Dirty\nManaCost:B\nTypes:Sorcery\nA:SP$ Charm | Choices$ DBLoop,DBPitch | CharmNum$ 2\n"
+     "SVar:DBPitch:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | RememberDiscarded$ True\n"
+     "SVar:DBLoop:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBDiscard | SubAbility$ "
+     "DBDraw\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | Mode$ Hand | RememberDiscarded$ True | "
+     "SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | NumCards$ X | Defined$ Player.IsRemembered | SubAbility$ "
+     "DBClean\nSVar:DBClean:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount\n"},
+    // The same shape with no Cleanup: the trailing Draw reads players nobody cleared, so it stays manual.
+    {"uncleanedloop",
+     "Name:Test Uncleaned Loop\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | "
+     "RepeatSubAbility$ DBDiscard | SubAbility$ DBDraw\nSVar:DBDiscard:DB$ Discard | Defined$ Player.IsRemembered | "
+     "Mode$ Hand | RememberDiscarded$ True | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | NumCards$ X | Defined$ "
+     "Player.IsRemembered\nSVar:X:Remembered$Amount\n"},
     // Molten Psyche-like: each player's hand is exiled, then that many cards are drawn.
     {"windsofchange",
      "Name:Test Winds\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ "
@@ -224,6 +255,18 @@ const char *kScripts[][2] = {
      "Name:Test Tariff\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player.Opponent | "
      "RepeatSubAbility$ DBSac\nSVar:DBSac:DB$ Sacrifice | Defined$ Player.IsRemembered | Amount$ 1 | SacValid$ "
      "Creature | UnlessCost$ PayLife<1> | UnlessPayer$ Player.IsRemembered\n"},
+    // Sylvan Library-like: a payment is asked for each chosen card, once in the hand and once on the battlefield.
+    {"handtoll",
+     "Name:Test Hand Toll\nManaCost:B\nTypes:Sorcery\nA:SP$ ChooseCard | Defined$ You | ChoiceZone$ Hand | Choices$ "
+     "Card.YouOwn | Amount$ 1 | Mandatory$ True | SubAbility$ DBEach\nSVar:DBEach:DB$ RepeatEach | RepeatCards$ "
+     "Card.ChosenCard | Zone$ Hand | RepeatSubAbility$ DBLose | SubAbility$ DBClean\nSVar:DBLose:DB$ LoseLife | "
+     "Defined$ You | LifeAmount$ 3 | UnlessCost$ PayLife<1> | UnlessPayer$ You\nSVar:DBClean:DB$ Cleanup | "
+     "ClearChosenCard$ True\n"},
+    {"fieldtoll",
+     "Name:Test Field Toll\nManaCost:B\nTypes:Sorcery\nA:SP$ ChooseCard | Defined$ You | Choices$ Creature.YouCtrl | "
+     "Amount$ 1 | Mandatory$ True | SubAbility$ DBEach\nSVar:DBEach:DB$ RepeatEach | DefinedCards$ ChosenCard | "
+     "RepeatSubAbility$ DBLose | SubAbility$ DBClean\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 3 | "
+     "UnlessCost$ PayLife<1> | UnlessPayer$ You\nSVar:DBClean:DB$ Cleanup | ClearChosenCard$ True\n"},
 };
 
 /// The real script of @p file ("r/rakdos_charm.txt"), or an empty string (FORGE_CARDSFOLDER unset).
@@ -238,6 +281,18 @@ const char *kRealScripts[][2] = {
     {"r/rakdos_charm.txt", "rakdos"},
     {"s/sylvan_library.txt", "sylvan"},
 };
+
+/// The question as the players who aren't asked get it.
+Event_PromptRequest othersRequestOf(const GameEventStorage &ges)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        if (item->getGameEvent().HasExtension(Event_PromptRequest::ext) &&
+            item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+            return item->getGameEvent().GetExtension(Event_PromptRequest::ext);
+        }
+    }
+    return {};
+}
 
 Event_PromptRequest requestOf(const GameEventStorage &ges)
 {
@@ -254,14 +309,17 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Drain",      "Test All",     "Test Halve",    "Test Mill",     "Test Late",
-                             "Test Stale",      "Test Cards",   "Test Remember", "Test Each",     "Test Ordered",
-                             "Test Grave",      "Test Selfie",  "Test Exiler",   "Test Bouncer",  "Test Forgetful",
-                             "Test Relayer",    "Test Sweeper", "Test Imprint",  "Test Recall",   "Test Nest",
-                             "Test Power",      "Test Value",   "Test Both",     "Test Leech",    "Rakdos Charm",
-                             "Sylvan Library",  "Test Razer",   "Test Smite",    "Test Pitch",    "Test Golem",
-                             "Test Wheel Deal", "Test Winds",   "Test Tariff",   "Test No Wheel", "Test Leaky Wheel",
-                             "Test Equalizer"}) {
+    for (const char *name : {"Test Drain",          "Test All",        "Test Halve",       "Test Mill",
+                             "Test Late",           "Test Stale",      "Test Cards",       "Test Remember",
+                             "Test Each",           "Test Ordered",    "Test Grave",       "Test Selfie",
+                             "Test Exiler",         "Test Bouncer",    "Test Forgetful",   "Test Relayer",
+                             "Test Sweeper",        "Test Imprint",    "Test Recall",      "Test Nest",
+                             "Test Power",          "Test Value",      "Test Both",        "Test Leech",
+                             "Rakdos Charm",        "Sylvan Library",  "Test Razer",       "Test Smite",
+                             "Test Pitch",          "Test Golem",      "Test Wheel Deal",  "Test Winds",
+                             "Test Tariff",         "Test No Wheel",   "Test Leaky Wheel", "Test Cleaned Loop",
+                             "Test Uncleaned Loop", "Test Charm Loop", "Test Charm Dirty", "Test Equalizer",
+                             "Test Hand Toll",      "Test Field Toll"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -617,19 +675,29 @@ TEST_F(RepeatEachTest, RealCharmWithNoCreaturesDoesNothing)
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
-TEST_F(RepeatEachTest, RealCharmStaysManualWhenACreatureHasLifelink)
+TEST_F(RepeatEachTest, RealCharmAppliesLifelinkOfACreature)
 {
     NEED_SCRIPTS();
     startGame();
+    put(players[1], "Test Bear");
     put(players[1], "Test Leech");
     CAST(spell, "Rakdos Charm", players[0]);
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_MODE);
+    int damageMode = -1;
+    for (int i = 0; i < ask.prompt().options_size(); ++i) {
+        if (QString::fromStdString(ask.prompt().options(i).label()).startsWith(QLatin1String("Each creature deals"))) {
+            damageMode = i;
+        }
+    }
+    ASSERT_GE(damageMode, 0);
     GameEventStorage done;
-    const Response::ResponseCode code = answer(players[0], requestOf(ges).prompt().prompt_id(), {2}, done);
-    EXPECT_NE(code == Response::RespOk && players[1]->getLifeTotal() != 40, true) << "the damage must not be applied";
+    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {unsigned(damageMode)}, done), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
-    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    // Each creature deals 1 to its controller; the Lifelink Leech gains that 1 back, the Bear still costs 1.
+    EXPECT_EQ(players[1]->getLifeTotal(), 39);
 }
 
 TEST_F(RepeatEachTest, SelectorPicksTheCardsAndZoneIsRead)
@@ -1055,6 +1123,106 @@ TEST_F(RepeatEachTest, SetLifeCountsEachIterationsCreaturesAndUndoesAsOne)
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
+TEST_F(RepeatEachTest, ADrawAfterAClearedLoopIsANoOp)
+{
+    startGame();
+    CAST(spell, "Test Cleaned Loop", players[0]);
+    for (int i = 0; i < 3; ++i) {
+        put(players[0], "Forest", ZoneNames::HAND);
+    }
+    for (int i = 0; i < 5; ++i) {
+        put(players[1], "Forest", ZoneNames::HAND);
+    }
+    int hand[2], library[2];
+    for (int i = 0; i < 2; ++i) {
+        hand[i] = handSize(players[i]);
+        library[i] = int(zone(players[i], ZoneNames::DECK)->getCards().size());
+    }
+    GameEventStorage ges;
+    const Response::ResponseCode code = resolve(players[0], spell, ges);
+    QStringList gaps;
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        gaps << gap.code + QStringLiteral(": ") + gap.detail;
+    }
+    ASSERT_EQ(code, Response::RespOk) << gaps.join(" | ").toStdString();
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_EQ(handSize(players[i]), hand[i]) << i << " discards the hand and draws as many";
+        EXPECT_EQ(int(zone(players[i], ZoneNames::DECK)->getCards().size()), library[i] - hand[i])
+            << i << ": no extra draw after the loop";
+    }
+}
+
+TEST_F(RepeatEachTest, CharmModeLoopRunsWithItsSiblingModeInPrintedOrder)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[1], "Test Bear");
+    for (int i = 0; i < 3; ++i) {
+        put(players[0], "Forest", ZoneNames::HAND);
+    }
+    CAST(spell, "Test Charm Loop", players[0]);
+    // Player 1 has no cards in hand: the loop draws nothing for them.
+    for (Server_Card *card : zone(players[1], ZoneNames::HAND)->getCards()) {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        players[1]->moveCard(ges, zone(players[1], ZoneNames::HAND), {&move}, zone(players[1], ZoneNames::DECK), 0, 0);
+    }
+    const int hand0 = handSize(players[0]);
+    const int library0 = int(zone(players[0], ZoneNames::DECK)->getCards().size());
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_MODE);
+    ASSERT_GE(ask.prompt().options_size(), 3);
+    GameEventStorage done;
+    const Response::ResponseCode picked = answer(players[0], ask.prompt().prompt_id(), {0, 1}, done);
+    QStringList gaps;
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        gaps << gap.code + QStringLiteral(": ") + gap.detail;
+    }
+    ASSERT_EQ(picked, Response::RespOk) << gaps.join(" | ").toStdString();
+    EXPECT_EQ(handSize(players[0]), hand0) << "discards the hand and draws as many";
+    EXPECT_EQ(int(zone(players[0], ZoneNames::DECK)->getCards().size()), library0 - hand0);
+    EXPECT_EQ(handSize(players[1]), 0) << "an empty hand draws nothing";
+    for (int i = 0; i < 2; ++i) {
+        for (Server_Card *card : zone(players[i], ZoneNames::TABLE)->getCards()) {
+            EXPECT_EQ(card->getDamage(), 2);
+        }
+    }
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), hand0);
+    EXPECT_EQ(int(zone(players[0], ZoneNames::DECK)->getCards().size()), library0);
+}
+
+TEST_F(RepeatEachTest, CharmModeLoopStaysManualWhenASiblingModeRemembers)
+{
+    startGame();
+    put(players[0], "Forest", ZoneNames::HAND);
+    CAST(spell, "Test Charm Dirty", players[0]);
+    const int hand = handSize(players[0]);
+    GameEventStorage ges;
+    const Response::ResponseCode code = resolve(players[0], spell, ges);
+    if (code == Response::RespOk && requestOf(ges).prompt().kind() == ServerInfo_Prompt::PICK_MODE) {
+        GameEventStorage done;
+        EXPECT_NE(answer(players[0], requestOf(ges).prompt().prompt_id(), {0, 1}, done), Response::RespOk);
+    }
+    EXPECT_EQ(handSize(players[0]), hand);
+}
+
+TEST_F(RepeatEachTest, ADrawAfterAnUnclearedLoopStaysManual)
+{
+    startGame();
+    put(players[0], "Forest", ZoneNames::HAND);
+    const int hand = handSize(players[0]);
+    Server_Card *spell = put(players[0], "Test Uncleaned Loop", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), hand);
+}
+
 TEST_F(RepeatEachTest, RememberedAmountsWithoutAProducerOrCleanupStayManual)
 {
     startGame();
@@ -1100,4 +1268,226 @@ TEST_F(RepeatEachTest, UnlessPayerRememberedPaysAndKeepsTheCreature)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(players[1]->getLifeTotal(), 39);
     EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 0);
+}
+
+TEST_F(RepeatEachTest, SylvanLibraryOrdersTheChosenCardsThenPaysOrPutsBack)
+{
+    NEED_SCRIPTS();
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Sylvan Library");
+    // One card in hand from before this turn, one drawn earlier this turn through the draw path.
+    Server_Card *old = put(p, "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(old, nullptr);
+    game->setActivePlayer(p->getPlayerId());
+    game->setActivePhase(2); // draw step
+    GameEventStorage earlyDraw;
+    ASSERT_EQ(p->drawCards(earlyDraw, 1), Response::RespOk);
+    const int handBefore = handSize(p);
+    Server_CardZone *stack = zone(p, ZoneNames::STACK);
+    ASSERT_EQ(stack->getCards().size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, stack->getCards().last(), ges), Response::RespOk);
+
+    // "You may draw two additional cards": pay the draw.
+    Event_PromptRequest ask = requestOf(ges);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::UNLESS_PAY);
+    GameEventStorage next;
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, next), Response::RespOk);
+    ask = requestOf(next);
+
+    // Choose two of the three cards drawn this turn; the card from an earlier turn is not offered.
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    ASSERT_EQ(ask.prompt().options_size(), 3);
+    for (int i = 0; i < ask.prompt().options_size(); ++i) {
+        EXPECT_NE(ask.prompt().options(i).card_id(), old->getId());
+    }
+    const int firstId = ask.prompt().options(0).card_id();
+    const int secondId = ask.prompt().options(1).card_id();
+    GameEventStorage afterChoose;
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0, 1}, afterChoose), Response::RespOk);
+    ask = requestOf(afterChoose);
+
+    // Order them: the second chosen card first.
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::ORDER_CARDS);
+    for (const auto &option : ask.prompt().options()) {
+        // the chosen cards are named where they will be: in the hand
+        EXPECT_EQ(option.zone_name(), ZoneNames::HAND);
+        EXPECT_TRUE(option.card_id() == firstId || option.card_id() == secondId);
+        if (option.has_card()) {
+            EXPECT_EQ(option.card().id(), option.card_id());
+        }
+    }
+    GameEventStorage afterOrder;
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {1, 0}, afterOrder), Response::RespOk);
+    ask = requestOf(afterOrder);
+
+    // Pay 4 life for the first of the order, decline for the second (it goes on top of the library).
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::UNLESS_PAY);
+    GameEventStorage afterPay;
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, afterPay), Response::RespOk);
+    ask = requestOf(afterPay);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::UNLESS_PAY);
+    GameEventStorage afterDecline;
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {1}, afterDecline), Response::RespOk);
+
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(p->getLifeTotal(), 36);
+    const QList<Server_Card *> library = zone(p, ZoneNames::DECK)->getCards();
+    ASSERT_FALSE(library.isEmpty());
+    EXPECT_EQ(library.first()->getId(), firstId) << "the declined card is on top of the library";
+    EXPECT_EQ(zone(p, ZoneNames::HAND)->getCard(firstId), nullptr);
+    EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(secondId), nullptr);
+    EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(old->getId()), nullptr);
+    EXPECT_EQ(handSize(p), handBefore + 2 - 1);
+
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(p, undoEvents), Response::RespOk);
+    EXPECT_EQ(p->getLifeTotal(), 40);
+    EXPECT_EQ(handSize(p), handBefore);
+}
+
+TEST_F(RepeatEachTest, SylvanLibraryCancelledAfterShowingTheDrawStillDraws)
+{
+    NEED_SCRIPTS();
+    // Cancel at the pick (0 answers after the draw), order (1) and pay (2) questions in turn.
+    for (int answered = 0; answered < 3; ++answered) {
+        SCOPED_TRACE(answered);
+        if (answered > 0) {
+            TearDown();
+            SetUp();
+        }
+        startGame();
+        Server_Player *p = players[0];
+        put(p, "Sylvan Library");
+        // a card drawn earlier this turn, so there is a choice to ask
+        game->setActivePlayer(p->getPlayerId());
+        GameEventStorage earlyDraw;
+        ASSERT_EQ(p->drawCards(earlyDraw, 1), Response::RespOk);
+        game->setActivePhase(2); // draw step
+        const int handBefore = handSize(p);
+        const QList<Server_Card *> top = zone(p, ZoneNames::DECK)->getCards().mid(0, 2);
+        const int topIds[] = {top.at(0)->getId(), top.at(1)->getId()};
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(p, zone(p, ZoneNames::STACK)->getCards().last(), ges), Response::RespOk);
+        Event_PromptRequest ask = requestOf(ges);
+        GameEventStorage picking;
+        ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, picking), Response::RespOk); // pay the draw
+        ask = requestOf(picking);
+        ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+        GameEventStorage ordering, paying;
+        if (answered > 0) {
+            ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {1, 2}, ordering), Response::RespOk);
+            ask = requestOf(ordering);
+            ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::ORDER_CARDS);
+        }
+        if (answered > 1) {
+            ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0, 1}, paying), Response::RespOk);
+            ask = requestOf(paying);
+            ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::UNLESS_PAY);
+            EXPECT_NE(ask.prompt().text().find("(for "), std::string::npos) << ask.prompt().text();
+            // The card is in the hand, so only its holder reads which one it is.
+            const std::string others = othersRequestOf(paying).prompt().text();
+            EXPECT_FALSE(others.empty());
+            EXPECT_EQ(others.find("(for "), std::string::npos) << others;
+        }
+        GameEventStorage cancelled;
+        game->cancelPromptFor(p->getPlayerId(), cancelled);
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+        EXPECT_EQ(handSize(p), handBefore + 2);
+        for (int id : topIds) {
+            EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(id), nullptr);
+        }
+    }
+}
+
+TEST_F(RepeatEachTest, APaymentForAHiddenCardNamesItOnlyToItsHolder)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Bear", ZoneNames::HAND), nullptr);
+    ASSERT_NE(put(p, "Forest", ZoneNames::HAND), nullptr); // a second card, so the choice is asked
+    CAST(spell, "Test Hand Toll", p);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    const Event_PromptRequest pick = requestOf(ges);
+    ASSERT_EQ(pick.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    unsigned bear = 0;
+    while (int(bear) < pick.prompt().options_size() && pick.prompt().options(int(bear)).label() != "Test Bear") {
+        ++bear;
+    }
+    ASSERT_LT(int(bear), pick.prompt().options_size());
+    GameEventStorage paying;
+    ASSERT_EQ(answer(p, pick.prompt().prompt_id(), {bear}, paying), Response::RespOk);
+    ASSERT_EQ(requestOf(paying).prompt().kind(), ServerInfo_Prompt::UNLESS_PAY);
+    EXPECT_NE(requestOf(paying).prompt().text().find("(for Test Bear)"), std::string::npos);
+    const std::string others = othersRequestOf(paying).prompt().text();
+    EXPECT_FALSE(others.empty());
+    EXPECT_EQ(others.find("Test Bear"), std::string::npos) << others;
+}
+
+TEST_F(RepeatEachTest, APaymentForAPermanentNamesItToEveryone)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Bear"), nullptr);
+    ASSERT_NE(put(p, "Test Bear"), nullptr); // a second creature, so the choice is asked
+    CAST(spell, "Test Field Toll", p);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    const Event_PromptRequest pick = requestOf(ges);
+    ASSERT_EQ(pick.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    GameEventStorage paying;
+    ASSERT_EQ(answer(p, pick.prompt().prompt_id(), {0}, paying), Response::RespOk);
+    ASSERT_EQ(requestOf(paying).prompt().kind(), ServerInfo_Prompt::UNLESS_PAY);
+    EXPECT_NE(othersRequestOf(paying).prompt().text().find("(for Test Bear)"), std::string::npos)
+        << othersRequestOf(paying).prompt().text();
+}
+
+TEST_F(RepeatEachTest, SylvanLibraryAtLowLifeOffersOnlyThePaymentLeft)
+{
+    // The passes are asked up front: at 5 life, paying 4 for the first card leaves too little for the second, so the
+    // second is not offered and goes back on top of the library.
+    NEED_SCRIPTS();
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Sylvan Library");
+    GameEventStorage lifeEvents;
+    p->changeLife(5 - p->getLifeTotal(), lifeEvents);
+    game->setActivePlayer(p->getPlayerId());
+    game->setActivePhase(2); // draw step
+    GameEventStorage earlyDraw;
+    ASSERT_EQ(p->drawCards(earlyDraw, 1), Response::RespOk);
+    Server_CardZone *stack = zone(p, ZoneNames::STACK);
+    ASSERT_EQ(stack->getCards().size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, stack->getCards().last(), ges), Response::RespOk);
+
+    Event_PromptRequest ask = requestOf(ges);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::UNLESS_PAY);
+    GameEventStorage next;
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, next), Response::RespOk);
+    ask = requestOf(next);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    const int firstId = ask.prompt().options(0).card_id();
+    const int secondId = ask.prompt().options(1).card_id();
+    GameEventStorage afterChoose;
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0, 1}, afterChoose), Response::RespOk);
+    ask = requestOf(afterChoose);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::ORDER_CARDS);
+    GameEventStorage afterOrder;
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0, 1}, afterOrder), Response::RespOk);
+    ask = requestOf(afterOrder);
+
+    // Pay 4 life for the first; the second is not asked.
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::UNLESS_PAY);
+    GameEventStorage afterPay;
+    ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {0}, afterPay), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(p->getLifeTotal(), 1);
+    EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(firstId), nullptr);
+    EXPECT_EQ(zone(p, ZoneNames::HAND)->getCard(secondId), nullptr);
+    const QList<Server_Card *> library = zone(p, ZoneNames::DECK)->getCards();
+    ASSERT_FALSE(library.isEmpty());
+    EXPECT_EQ(library.first()->getId(), secondId);
 }

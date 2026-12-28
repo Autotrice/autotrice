@@ -55,7 +55,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -234,6 +233,10 @@ protected:
         EXPECT_EQ(send(player, command, ges), Response::RespOk);
         for (Server_Card *moved : zone(player, toZone)->getCards()) {
             if (!before.contains(moved)) {
+                if (qstrcmp(toZone, ZoneNames::TABLE) == 0) {
+                    moved->setSummoningSick(
+                        false); // a test's permanent counts as having been there since the turn began
+                }
                 return moved;
             }
         }

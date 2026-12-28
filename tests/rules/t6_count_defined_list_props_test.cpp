@@ -161,17 +161,25 @@ TEST(T6CountDefinedListProps, ValidAllGreatestReadsEveryZone)
                      .isSupported());
 }
 
+// The creatures a tapXType cost tapped are read from the board; without a record the amount stays unknown (#3274).
+TEST(T6CountDefinedListProps, TappedCardPowerReadsTheTappedCreatures)
+{
+    const CountExpr expr =
+        CountExpr::parseAmount(QStringLiteral("X"), {{QStringLiteral("X"), QStringLiteral("Tapped$CardPower")}});
+    ASSERT_TRUE(expr.isSupported()) << expr.unsupported.join(QLatin1Char(',')).toStdString();
+    BoardView board;
+    EXPECT_EQ(expr.evaluate(board), std::nullopt);
+    board.paidTapped = QList<CardFacts>{card("A", 2, 1), card("B", 3, 2)};
+    EXPECT_EQ(expr.evaluate(board), 5);
+}
+
 TEST(T6CountDefinedListProps, FormsNeedingRecordsTheCountContextLacksStayManual)
 {
     // The reason names the form. Bare list heads reach the parser as SVar values, the way Forge
-    // scripts write them (`SVar:X:Tapped$CardPower`).
+    // scripts write them (`SVar:X:Collected$Amount`).
     const QList<QPair<QString, QString>> forms = {
-        {QStringLiteral("Count$Devoured Card"), QStringLiteral("count:Devoured")},
-        {QStringLiteral("Tapped$CardPower"), QStringLiteral("count:Tapped")},
         {QStringLiteral("Collected$Amount"), QStringLiteral("count:Collected")},
         {QStringLiteral("TargetedObjects$Amount"), QStringLiteral("count:TargetedObjects")},
-        {QStringLiteral("TargetedByTarget$Valid Card.IsCommander+YouCtrl+inZoneBattlefield"),
-         QStringLiteral("count:TargetedByTarget")},
         {QStringLiteral("Count$ValidLibrary Card.nonCreature+IsRemembered"), QStringLiteral("count:ValidLibrary")},
     };
     for (const auto &[text, reason] : forms) {

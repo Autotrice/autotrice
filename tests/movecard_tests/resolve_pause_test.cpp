@@ -93,6 +93,17 @@ public:
 };
 
 const char *kScripts[][2] = {
+    {"twofold",
+     "Name:Test Twofold\nManaCost:B\nTypes:Instant\nA:SP$ Charm | Choices$ DBMake,DBPick | CharmNum$ 2\n"
+     "SVar:DBMake:DB$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | TokenOwner$ You | SpellDescription$ "
+     "Make a snake.\nSVar:DBPick:DB$ Sacrifice | Defined$ You | SacValid$ Creature | Amount$ 1 | SpellDescription$ "
+     "Sacrifice a creature.\n"},
+    {"manifold",
+     "Name:Test Manifold\nManaCost:B\nTypes:Instant\nA:SP$ Charm | Choices$ DBMake,DBGain | CharmNum$ X | "
+     "CanRepeatModes$ True | SubAbility$ DBPick\nSVar:X:Number$2\n"
+     "SVar:DBMake:DB$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | TokenOwner$ You | SpellDescription$ "
+     "Make a snake.\nSVar:DBGain:DB$ GainLife | LifeAmount$ 1 | SpellDescription$ Gain 1 life.\n"
+     "SVar:DBPick:DB$ Sacrifice | Defined$ You | SacValid$ Creature | Amount$ 1\n"},
     {"recoil",
      "Name:Test Recoil\nManaCost:U\nTypes:Instant\nA:SP$ ChangeZone | ValidTgts$ Permanent | Origin$ Battlefield | "
      "Destination$ Hand | SubAbility$ DBPick\nSVar:DBPick:DB$ Discard | Defined$ TargetedOwner | NumCards$ 1 | Mode$ "
@@ -120,6 +131,12 @@ const char *kScripts[][2] = {
      "TriggerDescription$ Whenever a creature enters, gain 1 life.\nSVar:TrigGain:DB$ GainLife | Defined$ You | "
      "LifeAmount$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
+    {"piercing", "Name:Test Piercing\nManaCost:B\nTypes:Sorcery\n"
+                 "A:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl | SubAbility$ DBDmg\n"
+                 "SVar:DBDmg:DB$ DealDamage | ValidTgts$ Creature.OppCtrl | NumDmg$ 1 | "
+                 "DamageSource$ ParentTarget | SubAbility$ DBPick\n"
+                 "SVar:DBPick:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n"},
     {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n"},
     {"husk", "Name:Test Husk\nManaCost:1\nTypes:Creature Husk\nPT:0/0\n"},
     {"herald",
@@ -153,9 +170,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Archive", "Test Recoil", "Test Levy", "Test Study", "Test Barrow", "Test Kiln",
-                             "Test Witness", "Test Rock", "Test Leaf", "Test Bear", "Test Husk", "Test Herald",
-                             "Test Raise", "Test Chronicle", "Test Saga", "Test Ahead"}) {
+    for (const char *name :
+         {"Test Archive", "Test Recoil",    "Test Levy", "Test Study", "Test Barrow",   "Test Kiln",    "Test Witness",
+          "Test Rock",    "Test Leaf",      "Test Bear", "Test Snake", "Test Piercing", "Test Husk",    "Test Herald",
+          "Test Raise",   "Test Chronicle", "Test Saga", "Test Ahead", "Test Twofold",  "Test Manifold"}) {
         for (int i = 0; i < 8; ++i) {
             deck.addCard(name, "main");
         }
@@ -555,6 +573,30 @@ TEST_F(ResolvePauseTest, BounceThenOwnerDiscardsTheBouncedCard)
 
 /// With one card in hand there is nothing to choose: the whole spell resolves at once.
 /// F3-4: the Cleanup ran before the question, so the old memory is gone when the chain remembers after the answer.
+TEST_F(ResolvePauseTest, DeathtouchDamageStillKillsACreatureAfterAPause)
+{
+    startGame();
+    Server_Card *snake = put(players[0], "Test Snake", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Rock", ZoneNames::HAND);
+    put(players[0], "Test Leaf", ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Piercing", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, snake), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(bear->getDamage(), 1) << "the damage is marked before the pause";
+    EXPECT_NE(named(players[1], ZoneNames::TABLE, "Test Bear"), nullptr) << "the lethal check waits for the last part";
+    Server_Card *rock = named(players[0], ZoneNames::HAND, "Test Rock");
+    ASSERT_NE(rock, nullptr);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], rock->getId(), done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(named(players[1], ZoneNames::TABLE, "Test Bear"), nullptr) << "Deathtouch remains lethal after the pause";
+    EXPECT_NE(named(players[1], ZoneNames::GRAVE, "Test Bear"), nullptr);
+}
+
 TEST_F(ResolvePauseTest, ClearRememberedBeforeTheQuestionStillClearsAfterIt)
 {
     startGame();
@@ -803,8 +845,8 @@ TEST_F(ResolvePauseTest, SacrificeFollowsAGraveyardReplacement)
     EXPECT_EQ(names(players[0], ZoneNames::TABLE), (QStringList{"Test Barrow", "Test Bear"}));
 }
 
-/// A redirected discard is left to the players, late or not: no card is put into the wrong zone.
-TEST_F(ResolvePauseTest, RedirectedDiscardIsLeftToThePlayers)
+/// The late discard is exiled instead, as an immediate one is.
+TEST_F(ResolvePauseTest, DiscardFollowsAGraveyardReplacement)
 {
     startGame();
     put(players[2], "Test Kiln", ZoneNames::TABLE);
@@ -813,12 +855,16 @@ TEST_F(ResolvePauseTest, RedirectedDiscardIsLeftToThePlayers)
     ASSERT_NE(game->getPendingResolve(), nullptr);
     const int rockId = named(players[1], ZoneNames::HAND, "Test Rock")->getId();
     GameEventStorage late;
-    EXPECT_EQ(answer(players[1], rockId, late), Response::RespContextError);
-    EXPECT_EQ(names(players[1], ZoneNames::HAND), (QStringList{"Test Leaf", "Test Rock"}));
+    ASSERT_EQ(answer(players[1], rockId, late), Response::RespOk);
+    EXPECT_EQ(names(players[1], ZoneNames::HAND), QStringList{"Test Leaf"});
+    EXPECT_EQ(names(players[1], ZoneNames::EXILE), QStringList{"Test Rock"});
     EXPECT_TRUE(names(players[1], ZoneNames::GRAVE).isEmpty());
-    EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Recoil"});
-    EXPECT_EQ(partialNotices(late), 1);
-    EXPECT_TRUE(hasGap("pick:discard-redirected"));
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), QStringList{"Test Recoil"});
+    EXPECT_EQ(partialNotices(late), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(names(players[1], ZoneNames::EXILE).isEmpty());
+    EXPECT_EQ(names(players[1], ZoneNames::HAND), QStringList{"Test Rock"});
+    EXPECT_EQ(names(players[1], ZoneNames::TABLE), QStringList{"Test Leaf"});
 }
 
 /// Undo while the question is open takes the first part back and closes it; the spell can then be resolved again.
@@ -916,7 +962,8 @@ TEST_F(ResolvePauseTest, ResponderLeaves)
     ASSERT_EQ(leave(players[1]), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Recoil"}) << "left to the caster";
-    EXPECT_TRUE(game->hasResolveHistory());
+    // #3687: undo entries name cards of the player who left, and those are deleted, so the history goes too.
+    EXPECT_FALSE(game->hasResolveHistory());
     EXPECT_TRUE(partialReason(uis[0]).contains("stays on the stack")) << partialReason(uis[0]).toStdString();
 }
 
@@ -944,7 +991,7 @@ TEST_F(ResolvePauseTest, ResponderIsKicked)
     command.MutableExtension(Command_KickFromGame::ext)->set_player_id(players[1]->getPlayerId());
     ASSERT_EQ(run(players[0], command, ges), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_TRUE(game->hasResolveHistory()) << "the first part ended as an undoable unit";
+    EXPECT_FALSE(game->hasResolveHistory()) << "#3687: a kicked player's cards are deleted, so the history goes too";
     EXPECT_FALSE(partialReason(uis[0]).isEmpty());
 }
 
@@ -1182,6 +1229,62 @@ TEST_F(ResolvePauseTest, VanishedSagaTokenLeavesItsChapterToThePlayer)
     EXPECT_EQ(offers(players[0]), 0);
     EXPECT_TRUE(hasGap("trigger:chapter-source-gone"));
     EXPECT_EQ(notices(done, Event_GameLogNotice::RESOLVE_REFUSED), 1);
+}
+
+/// T8-678: a Charm's second mode is a pick that follows the first mode's token; the chain pauses for the pick once the
+/// token exists (Lorehold Command's shape) instead of the pick being left manual.
+TEST_F(ResolvePauseTest, CharmModesPickAfterTheTokenModeHasRun)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Twofold", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const PendingResolve *modes = game->getPendingResolve();
+    ASSERT_NE(modes, nullptr);
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+    cmd->set_prompt_id(modes->promptId);
+    cmd->add_option(0);
+    cmd->add_option(1);
+    GameEventStorage chosen;
+    ASSERT_EQ(run(players[0], command, chosen), Response::RespOk);
+    const PendingResolve *pick = game->getPendingResolve();
+    ASSERT_NE(pick, nullptr) << "the sacrifice is asked once the token is made";
+    EXPECT_EQ(snakesOn(players[0]), 1);
+    EXPECT_EQ(pick->spec.options.size(), 2) << "the Bear and the new Snake";
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], named(players[0], ZoneNames::TABLE, "Test Bear")->getId(), done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(snakesOn(players[0]), 1);
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), (QStringList{"Test Bear", "Test Twofold"}));
+}
+
+/// The same for a pick on the link after a Charm whose number of modes is counted and whose modes may be repeated.
+TEST_F(ResolvePauseTest, ALinkAfterRepeatedCharmModesPicksAfterTheyHaveRun)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Manifold", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const PendingResolve *modes = game->getPendingResolve();
+    ASSERT_NE(modes, nullptr);
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+    cmd->set_prompt_id(modes->promptId);
+    cmd->add_option(0);
+    cmd->add_option(0);
+    GameEventStorage chosen;
+    ASSERT_EQ(run(players[0], command, chosen), Response::RespOk);
+    const PendingResolve *pick = game->getPendingResolve();
+    ASSERT_NE(pick, nullptr) << "the sacrifice is asked once both tokens are made";
+    EXPECT_EQ(snakesOn(players[0]), 2);
+    EXPECT_EQ(pick->spec.options.size(), 3) << "the Bear and both Snakes";
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], named(players[0], ZoneNames::TABLE, "Test Bear")->getId(), done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), (QStringList{"Test Bear", "Test Manifold"}));
 }
 
 } // namespace

@@ -288,15 +288,16 @@ TEST_F(PlayerBaseTest, ChoosePlayerReadsTheYouBase)
 
 TEST_F(PlayerBaseTest, ChoosePlayerChoicesAreJudgedByPlayerSpec)
 {
-    for (const char *choices : {"Player", "Opponent", "Player.Opponent", "You", "Player.withMostLife",
-                                "Player.Opponent+lifeEQX", "Player.IsCorrupted", "Player.controlsCreature.Creature"}) {
+    for (const char *choices :
+         {"Player", "Opponent", "Player.Opponent", "You", "Player.withMostLife", "Player.withLowestLife",
+          "Player.Opponent+lifeEQX", "Player.IsCorrupted", "Player.controlsCreature.Creature"}) {
         const QByteArray line = QByteArray("DB$ ChoosePlayer | Defined$ You | Choices$ ") + choices;
         EXPECT_TRUE(reasons(line.constData()).isEmpty())
             << choices << ": " << reasons(line.constData()).join(',').toStdString();
     }
     // Forms that name a later link's target or a remembered set can't be offered up front, and a property no
     // player reader knows stays manual. The reason names the parameter that sent the form.
-    for (const char *choices : {"Player.withLowestLife", "Player.ThisTargetedPlayer", "Player.ChosenCardController"}) {
+    for (const char *choices : {"Player.ThisTargetedPlayer", "Player.ChosenCardController"}) {
         const QByteArray line = QByteArray("DB$ ChoosePlayer | Defined$ You | Choices$ ") + choices;
         EXPECT_EQ(reasons(line.constData()),
                   QStringList{QStringLiteral("valid:ChoosePlayer.Choices.") + QString::fromLatin1(choices)})

@@ -4,6 +4,8 @@
 
 #include "gap_report.h"
 
+#include <algorithm>
+
 namespace rules
 {
 
@@ -51,8 +53,12 @@ void readExceptions(const QStringList &parts, ProtectionSpec &spec)
     for (int i = 3; i < parts.size(); ++i) {
         for (const QString &raw : parts[i].split(QLatin1Char(','), Qt::SkipEmptyParts)) {
             const QString exception = raw.trimmed();
-            if (exception.isEmpty() || exception == QLatin1String("SBA")) {
-                continue; // a marker, not a selector
+            if (exception.isEmpty()) {
+                continue;
+            }
+            if (exception == QLatin1String("SBA")) {
+                spec.exceptionsAttachedOnly = true; // a marker, not a selector
+                continue;
             }
             if (exception == QLatin1String("Card.CardUID_HostCardUID")) {
                 spec.hostException = true; // the card granting the protection; only an attach check knows it
@@ -116,6 +122,18 @@ ProtectionSpec ProtectionSpec::parse(const QString &keyword)
             spec.quality = quality;
             return spec;
         }
+        if (rest == QLatin1String("cardColors") || rest == QLatin1String("colorsYouCtrl")) {
+            spec.present = true;
+            spec.dynamic = rest == QLatin1String("cardColors") ? Dynamic::OwnColors : Dynamic::YouCtrlColors;
+            spec.quality = quality;
+            return spec;
+        }
+        if (rest == QLatin1String("NotCommanderColorID")) {
+            spec.present = true;
+            spec.dynamic = Dynamic::NotCommanderIdentity;
+            spec.quality = quality;
+            return spec;
+        }
         static const QStringList colors = {QStringLiteral("white"), QStringLiteral("blue"), QStringLiteral("black"),
                                            QStringLiteral("red"), QStringLiteral("green")};
         if (colors.contains(lower)) {
@@ -147,6 +165,24 @@ ProtectionSpec ProtectionSpec::parse(const QString &keyword)
         if (quality.isEmpty() || isUnreadDefinedQuality(quality)) {
             return spec;
         }
+        if (quality == QLatin1String("Card.ColorsYouCtrl")) {
+            spec.present = true;
+            spec.dynamic = Dynamic::YouCtrlColors;
+            spec.quality = quality;
+            readExceptions(parts, spec);
+            return spec;
+        }
+        static const QString playerPrefix = QStringLiteral("Player.PlayerUID_");
+        bool isId = false;
+        const int id = quality.startsWith(playerPrefix) ? quality.mid(playerPrefix.size()).toInt(&isId) : -1;
+        if (isId && id >= 0) {
+            // The player a grantor chose (playerProtectionKeyword): everything that player controls.
+            spec.present = true;
+            spec.playerId = id;
+            spec.quality = quality;
+            readExceptions(parts, spec);
+            return spec;
+        }
         // X/Y and named SVar tests (Card.cmcNEChosenNumber) and the Spell base (Protection:Spell) are read; a stat
         // test against a value the board doesn't supply still answers Unknown when matched.
         spec.selector = ValidSelector::parse(qualitySelectorText(quality), true, true, false, true, true);
@@ -159,7 +195,7 @@ ProtectionSpec ProtectionSpec::parse(const QString &keyword)
     return spec;
 }
 
-Match ProtectionSpec::matches(const CardFacts &source) const
+Match ProtectionSpec::matches(const CardFacts &source, const ProtectionHolder *holder) const
 {
     if (!present) {
         return Match::No;
@@ -171,12 +207,44 @@ Match ProtectionSpec::matches(const CardFacts &source) const
     if (everything) {
         return exceptionVerdict(*this, source);
     }
+    if (dynamic != Dynamic::None) {
+        if (dynamic == Dynamic::NotCommanderIdentity) {
+            if (!holder || !holder->commanderColorsKnown || !source.colorsKnown) {
+                reportGap(QStringLiteral("protection:unknown"), quality);
+                return Match::Unknown;
+            }
+            if (holder->noCommander) {
+                return Match::No;
+            }
+            const bool outside =
+                std::any_of(source.colors.cbegin(), source.colors.cend(),
+                            [holder](const QString &color) { return !holder->commanderColors.contains(color); });
+            return outside ? exceptionVerdict(*this, source) : Match::No;
+        }
+        const bool own = dynamic == Dynamic::OwnColors;
+        const bool known = holder && (own ? holder->colorsKnown : holder->youColorsKnown) && source.colorsKnown;
+        if (!known) {
+            reportGap(QStringLiteral("protection:unknown"), quality);
+            return Match::Unknown;
+        }
+        const QStringList &held = own ? holder->colors : holder->youColors;
+        const bool shares = std::any_of(source.colors.cbegin(), source.colors.cend(),
+                                        [&held](const QString &color) { return held.contains(color); });
+        return shares ? exceptionVerdict(*this, source) : Match::No;
+    }
     if (eachColor) {
         if (!source.colorsKnown) {
             reportGap(QStringLiteral("protection:unknown"), quality);
             return Match::Unknown;
         }
         return source.colors.isEmpty() ? Match::No : exceptionVerdict(*this, source);
+    }
+    if (playerId >= 0) {
+        if (source.controllerId < 0) {
+            reportGap(QStringLiteral("protection:unknown"), quality);
+            return Match::Unknown;
+        }
+        return source.controllerId == playerId ? exceptionVerdict(*this, source) : Match::No;
     }
     if (!selector.isSupported()) {
         reportGap(QStringLiteral("protection:unknown"), quality);

@@ -144,18 +144,22 @@ TEST(T5ReplDrawBodies, ConditionalOrUnplannedBodiesStayManual)
                                                "ConditionDefined$ Remembered | ConditionPresent$ Card | "
                                                "ConditionCompare$ EQ0 | SubAbility$ DBCleanup"),
                                 QStringLiteral("DBCleanup:DB$ Cleanup | ClearRemembered$ True")}));
-    // Out of the Tombs: the lose-the-game link is conditional on what the return remembered.
-    EXPECT_FALSE(bodySupported(kDrawLine + QStringLiteral("IsPresent$ Card.YouOwn | PresentZone$ Library | "
-                                                          "PresentCompare$ EQ0 | ReplaceWith$ Reanimate"),
-                               {QStringLiteral("Reanimate:DB$ ChangeZone | Origin$ Graveyard | Destination$ "
-                                               "Battlefield | ChangeType$ Creature.YouOwn | ChangeNum$ 1 | "
-                                               "Mandatory$ True | Hidden$ True | RememberChanged$ True | "
-                                               "SubAbility$ DBLoseGame"),
-                                QStringLiteral("DBLoseGame:DB$ LosesGame | Defined$ You | ConditionDefined$ "
-                                               "Remembered | ConditionPresent$ Card | ConditionCompare$ EQ0 | "
-                                               "SubAbility$ DBCleanup"),
-                                QStringLiteral("DBCleanup:DB$ Cleanup | ClearRemembered$ True")}));
     // A link with a target of its own is not planned by a replacement body.
     EXPECT_FALSE(bodySupported(kDrawLine + QStringLiteral("ReplaceWith$ Target"),
                                {QStringLiteral("Target:DB$ Draw | ValidTgts$ Player | NumCards$ 1")}));
+}
+
+TEST(T5ReplDrawBodies, ReturnOrLoseTheGameBodyIsSupported)
+{
+    // Out of the Tombs: a creature comes back instead of the draw; when none did, you lose the game.
+    EXPECT_TRUE(bodySupported(kDrawLine + QStringLiteral("IsPresent$ Card.YouOwn | PresentZone$ Library | "
+                                                         "PresentCompare$ EQ0 | ReplaceWith$ Reanimate"),
+                              {QStringLiteral("Reanimate:DB$ ChangeZone | Origin$ Graveyard | Destination$ "
+                                              "Battlefield | ChangeType$ Creature.YouOwn | ChangeNum$ 1 | "
+                                              "Mandatory$ True | Hidden$ True | RememberChanged$ True | "
+                                              "SubAbility$ DBLoseGame"),
+                               QStringLiteral("DBLoseGame:DB$ LosesGame | Defined$ You | ConditionDefined$ "
+                                              "Remembered | ConditionPresent$ Card | ConditionCompare$ EQ0 | "
+                                              "SubAbility$ DBCleanup"),
+                               QStringLiteral("DBCleanup:DB$ Cleanup | ClearRemembered$ True")}));
 }

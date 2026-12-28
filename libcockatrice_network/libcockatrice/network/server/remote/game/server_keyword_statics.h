@@ -1,6 +1,7 @@
 #ifndef COCKATRICE_SERVER_KEYWORD_STATICS_H
 #define COCKATRICE_SERVER_KEYWORD_STATICS_H
 
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -27,6 +28,11 @@ struct GrantedKeywords
     bool repeated = false;         ///< a stack grant gave the same Affinity keyword twice (it stacks; not summed)
     /// STACK-CASCADE: the permanents whose `AffectedZone$ Stack` static gives the spell Cascade, one per grant line.
     QList<const Server_Card *> cascadeGrantors;
+    /// Parallel to `cascadeGrantors`: the face of the card whose script holds the grant (its SVars hold the trigger).
+    /// For an Effect-hosted grant (Bigger on the Inside) the grantor is the receiver but the face is the Effect's.
+    QList<const rules::CardFace *> cascadeFaces;
+    /// Newest Layer 6 timestamp seen for each granted keyword (0 when unknown/printed).
+    QHash<QString, quint64> keywordTimestamps;
 };
 
 /**
@@ -34,6 +40,8 @@ struct GrantedKeywords
  * (by name: `Flying`, `Protection` matches any `Protection:...`). `you` is the controller the selector's YouCtrl reads
  * and @p source the card whose line asks. Unknown when a card that might match can't be judged (face down, an
  * ability-loss effect that may remove its keywords). Used by the Continuous grants and the Pump / PumpAll arm.
+ * @p landwalks, when given and @p keyword is the bare `Landwalk`, gets every `Landwalk:<ValidLand>` keyword the
+ * matching cards have (each with its land selector) and the walk reads on instead of stopping at the first.
  */
 rules::Match sharedKeywordAmong(Server_Game *game,
                                 const rules::CardScriptLibrary &library,
@@ -41,7 +49,9 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                                 const rules::ValidSelector &restrictions,
                                 const Server_Player *you,
                                 const Server_Card *source,
-                                const QString &keyword);
+                                const QString &keyword,
+                                const QList<Server_Card *> *remembered = nullptr,
+                                QStringList *landwalks = nullptr);
 
 /**
  * KEYWORD-FACTS: true while grantedKeywordsOf is walking the board's statics on this thread. Whatever builds card facts
@@ -97,12 +107,24 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
 bool hasGrantedBlitz(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /**
- * HASTE-SICKNESS: for every face-up battlefield permanent, works out whether it has Haste now (script, until-end-of-turn
- * grants, continuous statics: combatKeywordsOf) and sends AttrHasHaste to the game for each one that differs from what
- * clients were last told. Run from Server_Game::recomputeStatics, so it follows statics coming and going, Pump grants
- * expiring, control changes and undo. Nothing is sent when nothing changed.
+ * HASTE-SICKNESS: for every face-up battlefield permanent, works out whether it has Haste now (script,
+ * until-end-of-turn grants, continuous statics: combatKeywordsOf) and sends AttrHasHaste to the game for each one that
+ * differs from what clients were last told. Run from Server_Game::recomputeStatics, so it follows statics coming and
+ * going, Pump grants expiring, control changes and undo. Nothing is sent when nothing changed.
  */
 void syncHasteStatics(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges);
+
+/// The granted keywords clients show for @p card (ServerInfo_Card.granted_keywords): grantedKeywordsOf without the
+/// marker the server keeps for itself. Empty for a face-down card.
+QStringList shownGrantedKeywords(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/**
+ * Sends Event_CardEffectsChanged with every battlefield card whose until-end-of-turn summary or granted keywords differ
+ * from what clients were last told; nothing when none does. Run from Server_Game::recomputeStatics inside its
+ * BoardEvalScope and right before syncHasteStatics, which needs the same granted keywords: they are worked out once.
+ * With @p ges null nothing is sent: the values are only noted as told (a full game state just carried them).
+ */
+void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage *ges);
 
 /// What a permanent's keywords, printed or granted, say about being targeted.
 enum class TargetKeywordVerdict
@@ -114,9 +136,9 @@ enum class TargetKeywordVerdict
 
 /**
  * Whether @p caster (the controller of the spell or ability @p targeting, which may be null when unknown) may
- * target @p card, which @p controller controls: Shroud stops everyone, Hexproof stops opponents, and `Hexproof:<quality>`
- * stops opponents' sources the quality (read with the ValidSelector code) matches. Ward does not stop targeting.
- * Fills @p reason for Blocked and Unknown.
+ * target @p card, which @p controller controls: Shroud stops everyone, Hexproof stops opponents, and
+ * `Hexproof:<quality>` stops opponents' sources the quality (read with the ValidSelector code) matches. Ward does not
+ * stop targeting. Fills @p reason for Blocked and Unknown.
  */
 TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &library,
                                           const Server_Card *card,
@@ -128,10 +150,15 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
 /**
  * KW-PROTECTION: whether @p protectedCard (a battlefield permanent) has protection, printed or granted, from @p source
  * (the card dealing damage, targeting, blocking or being attached: a creature, a spell on the stack, an Aura or an
- * Equipment). Yes when some Protection quality matches, Unknown when none matches but one can't be decided (a quality the
- * ValidSelector doesn't read, or a source whose colours are unknown), No otherwise. A null @p source is Unknown if the
- * permanent has any protection. Always No in a game with automation off.
+ * Equipment). Yes when some Protection quality matches, Unknown when none matches but one can't be decided (a quality
+ * the ValidSelector doesn't read, or a source whose colours are unknown), No otherwise. A null @p source is Unknown if
+ * the permanent has any protection. Always No in a game with automation off.
+ * With @p attached, @p source is already attached to the permanent and the question is whether it falls off: "this
+ * effect doesn't remove ..." then counts (White Ward stays on, another white Aura or a second White Ward doesn't).
  */
-rules::Match protectedFrom(const rules::CardScriptLibrary &library, const Server_Card *protectedCard, const Server_Card *source);
+rules::Match protectedFrom(const rules::CardScriptLibrary &library,
+                           const Server_Card *protectedCard,
+                           const Server_Card *source,
+                           bool attached = false);
 
 #endif

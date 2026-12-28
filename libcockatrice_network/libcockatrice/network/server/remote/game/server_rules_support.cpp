@@ -1,9 +1,13 @@
 #include "server_rules_support.h"
 
+#include "../server.h"
+#include "../server_room.h"
+#include "effect_support.h"
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
+#include "server_combat_restrictions.h"
 #include "server_counter.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
@@ -12,8 +16,10 @@
 #include "server_keyword_statics.h"
 #include "server_lost_abilities.h"
 #include "server_player.h"
+#include "server_text_box_swap.h"
 
 #include <QHash>
+#include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
@@ -22,19 +28,24 @@
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/animate_spec.h>
+#include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/goad_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/memory_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/trigger_self_state.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <map>
 #include <unordered_map>
@@ -47,30 +58,14 @@ bool exists(const Server_Card *card)
     return card && !card->getPhasedOut();
 }
 
+bool onBattlefield(const Server_Card *card)
+{
+    return exists(card) && card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+}
+
 QString affectedZoneWordOf(const QString &zoneName)
 {
-    if (zoneName == QLatin1String(ZoneNames::TABLE)) {
-        return QStringLiteral("Battlefield");
-    }
-    if (zoneName == QLatin1String(ZoneNames::STACK)) {
-        return QStringLiteral("Stack");
-    }
-    if (zoneName == QLatin1String(ZoneNames::GRAVE)) {
-        return QStringLiteral("Graveyard");
-    }
-    if (zoneName == QLatin1String(ZoneNames::DECK)) {
-        return QStringLiteral("Library");
-    }
-    if (zoneName == QLatin1String(ZoneNames::HAND)) {
-        return QStringLiteral("Hand");
-    }
-    if (zoneName == QLatin1String(ZoneNames::EXILE)) {
-        return QStringLiteral("Exile");
-    }
-    if (zoneName == QLatin1String(ZoneNames::COMMAND)) {
-        return QStringLiteral("Command");
-    }
-    return {}; // a sideboard and anything else no Continuous line names
+    return rules::forgeWordOf(zoneName); // a sideboard and anything else no Continuous line names is empty
 }
 
 QList<Server_Card *> permanentsOf(const Server_Player *player)
@@ -84,7 +79,70 @@ QList<Server_Card *> permanentsOf(const Server_Player *player)
     return out;
 }
 
-QString nameInEffect(const Server_Card *card)
+namespace
+{
+/// NAME-STATIC: set while a `SetName$` line's Affected$ is matched, as building those facts reads names again.
+thread_local bool matchingNameStatic = false;
+
+/// The latest `SetName$` static (CR 613.7: by its source's timestamp) that reaches the permanent @p card.
+void readNameStatics(const rules::CardScriptLibrary &library,
+                     Server_Game *game,
+                     const Server_Card *card,
+                     std::optional<QString> &latest,
+                     quint64 &latestTimestamp)
+{
+    if (matchingNameStatic) {
+        return;
+    }
+    const auto read = [&](const Server_Player *owner, const Server_Card *source, const rules::CardFace &face) {
+        for (const rules::ScriptAbility &ability : liveStaticsOf(source, face)) {
+            const rules::NameStatic line = rules::NameStatic::parse(ability);
+            if (!line.supported) {
+                continue;
+            }
+            const bool reaches =
+                line.affectedDefined == QLatin1String("Self") ? source == card : source->getParentCard() == card;
+            if (!reaches || source->getTimestamp() < latestTimestamp) {
+                continue;
+            }
+            if (line.chosenName && source->getChosenName().isEmpty()) {
+                continue; // nothing chosen yet: it keeps its name
+            }
+            if (line.hasAffected) {
+                matchingNameStatic = true;
+                const rules::CardFacts facts = factsOf(library, card, card->getZone()->getPlayer() == owner,
+                                                       source == card, source->getParentCard() == card, source);
+                const rules::Match match = line.affected.matches(facts);
+                matchingNameStatic = false;
+                if (match != rules::Match::Yes) {
+                    continue;
+                }
+            }
+            latest = line.chosenName ? source->getChosenName() : line.name;
+            latestTimestamp = source->getTimestamp();
+        }
+    };
+    if (BoardEvalCache *cache = activeEvalCache(game, library)) {
+        ensureStaticIndex(*cache);
+        for (const BoardEvalCache::StaticCardRef &ref : cache->nameStaticCards) {
+            read(ref.player, ref.card, *ref.printedFace);
+        }
+        return;
+    }
+    for (const Server_Player *player : livePlayers(game)) {
+        for (const Server_Card *source : permanentsOf(player)) {
+            if (source->getFaceDown()) {
+                continue;
+            }
+            if (const rules::CardFace *face = printedFaceOf(library, source)) {
+                read(player, source, *face);
+            }
+        }
+    }
+}
+} // namespace
+
+QString nameInEffect(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     if (!card || card->getFaceDown()) {
         return {}; // CR 708.2: a face-down card has no name, so no effect gives it one either
@@ -95,7 +153,7 @@ QString nameInEffect(const Server_Card *card)
     // Only a permanent on a battlefield has the name an Animate gives it: the buff names it by (player, card id) there.
     if (game && zone->getName() == QLatin1String(ZoneNames::TABLE)) {
         const int playerId = player->getPlayerId();
-        const QString *latest = nullptr;
+        std::optional<QString> latest;
         quint64 latestTimestamp = 0;
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
             if (buff.targetPlayerId != playerId || buff.targetCardId != card->getId() || buff.newName.isEmpty()) {
@@ -103,10 +161,11 @@ QString nameInEffect(const Server_Card *card)
             }
             // CR 613.7: the latest name-setting effect wins.
             if (!latest || (buff.timestamp == 0 ? latestTimestamp == 0 : buff.timestamp >= latestTimestamp)) {
-                latest = &buff.newName;
+                latest = buff.newName;
                 latestTimestamp = buff.timestamp;
             }
         }
+        readNameStatics(library, game, card, latest, latestTimestamp);
         if (latest) {
             return *latest;
         }
@@ -120,6 +179,41 @@ QList<Server_Card *> tableCardsOf(const Server_Player *player)
 {
     const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
     return table ? table->getCards() : QList<Server_Card *>();
+}
+
+QStringList effectiveEnchantKeywords(const Server_Game *game,
+                                     const Server_Card *aura,
+                                     const rules::CardFace *face,
+                                     const QStringList &planned)
+{
+    QStringList removed;
+    QStringList added;
+    if (game && aura && aura->getZone() && aura->getZone()->getPlayer()) {
+        const int holderId = aura->getZone()->getPlayer()->getPlayerId();
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.targetPlayerId == holderId && buff.targetCardId == aura->getId()) {
+                removed += buff.removeEnchantKeywords;
+                added += buff.enchantKeywords;
+            }
+        }
+    }
+    for (const QString &entry : planned) {
+        if (entry.startsWith(QLatin1Char('-'))) {
+            removed.append(entry.mid(1));
+        } else {
+            added.append(entry);
+        }
+    }
+    QStringList out;
+    if (face) {
+        for (const QString &keyword : face->keywords) {
+            rules::AttachSpec::Enchant enchant;
+            if (rules::AttachSpec::parseEnchant(keyword, enchant) && !removed.contains(keyword.trimmed())) {
+                out.append(keyword);
+            }
+        }
+    }
+    return out + added;
 }
 
 QList<Server_Player *> livePlayers(Server_Game *game)
@@ -226,6 +320,77 @@ int ringLevelOf(const Server_Player *player)
     return id >= 0 ? ring->getCounter(id) : 0;
 }
 
+/// KW-BESTOW (CR 702.103b): a card cast for its bestow cost is an Aura spell with enchant creature, and stays an
+/// Aura while attached (702.103c). Its face is the printed one with Aura for Creature and `Enchant:Creature` added,
+/// kept per script so the pointer stays valid. @p choice unchanged when the card isn't bestowed or has no such face.
+FaceChoice bestowedFaceOf(const FaceChoice &choice, const Server_Card *card)
+{
+    if (!choice || !card->isBestowed()) {
+        return choice;
+    }
+    const Server_CardZone *zone = card->getZone();
+    if (!zone || (zone->getName() != ZoneNames::STACK && zone->getName() != ZoneNames::TABLE)) {
+        return choice;
+    }
+    // The source script is kept with its Aura face, so its address can't be reused for another card's.
+    using Derived = std::pair<std::shared_ptr<const rules::CardScript>, std::shared_ptr<const rules::CardScript>>;
+    static thread_local std::map<std::pair<const void *, int>, Derived> cache;
+    const auto key = std::make_pair(static_cast<const void *>(choice.script.get()), choice.face);
+    if (const auto it = cache.find(key); it != cache.end()) {
+        return {it->second.second, 0};
+    }
+    rules::CardFace face = choice.script->faces[choice.face];
+    QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    types.removeAll(QStringLiteral("Creature"));
+    // CR 205.3m: with the Creature type go its creature types.
+    types.erase(std::remove_if(types.begin(), types.end(), rules::isCreatureTypeWord), types.end());
+    if (!types.contains(QStringLiteral("Aura"))) {
+        types.append(QStringLiteral("Aura"));
+    }
+    face.types = types.join(QLatin1Char(' '));
+    face.keywords.append(QStringLiteral("Enchant:Creature"));
+    face.specCache.parsed.reset();
+    face.specCache.support.reset();
+    auto script = std::make_shared<rules::CardScript>();
+    script->faces.append(face);
+    return {cache.insert_or_assign(key, Derived{choice.script, std::move(script)}).first->second.second, 0};
+}
+
+FaceChoice splicedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *spell, int index)
+{
+    FaceChoice choice;
+    if (!spell || index < 0 || index >= spell->getSplicedCardNames().size()) {
+        return choice;
+    }
+    const auto found = library.find(spell->getSplicedCardNames().at(index));
+    if (found) {
+        choice.script = found.script;
+        choice.face = found.face;
+    }
+    return choice;
+}
+
+std::shared_ptr<const rules::CardScript> fusedScriptOf(const std::shared_ptr<const rules::CardScript> &script)
+{
+    if (!script || !script->isSplit()) {
+        return nullptr;
+    }
+    // The source script is kept with its fused one, so its address can't be reused for another card's.
+    using Derived = std::pair<std::shared_ptr<const rules::CardScript>, std::shared_ptr<const rules::CardScript>>;
+    static thread_local std::map<const void *, Derived> fusedCache;
+    auto it = fusedCache.find(script.get());
+    if (it == fusedCache.end()) {
+        std::shared_ptr<const rules::CardScript> fused;
+        if (const std::optional<rules::CardFace> face = rules::fusedFaceOf(*script)) {
+            auto made = std::make_shared<rules::CardScript>();
+            made->faces.append(*face);
+            fused = std::move(made);
+        }
+        it = fusedCache.emplace(script.get(), Derived{script, std::move(fused)}).first;
+    }
+    return it->second.second;
+}
+
 FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &faceName)
 {
     BoardEvalCache *cache = faceName.isEmpty() ? activeEvalCache(library, card) : nullptr;
@@ -250,9 +415,10 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
     // A token made from a script (cockatrice-commander#1199: "Treasure Token") is no cardsfolder card, so its own
     // script is its only source of abilities, as in printedFace(). RING-VENTURE: a dungeon room's trigger is named
     // after the dungeon, also a token script.
-    if (!card->getTokenScript().isEmpty()) {
+    if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
         if (auto script = library.findToken(card->getTokenScript())) {
-            return store({script, 0});
+            // A double-faced token script (an Incubator token) shows the face it was turned to.
+            return store({script, qMax(0, script->faceIndex(card->getActiveFace()))});
         }
     }
     // RING-TEMPTS: the Ring emblem's face is built in (it is a token with no Forge script); its level triggers resolve
@@ -265,6 +431,25 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
     if (!lookup) {
         return store({});
     }
+    // KW-FUSE (CR 702.102): a split card with Fuse cast from hand as the whole card ("A // B") is both halves at once.
+    // The names are client-supplied: only the card's own full name counts, and only from hand. A spell copy or an
+    // offered token on the stack keeps the fused face (CR 707.10) and is named by its active face alone.
+    if (lookup.script->isSplit()) {
+        const QString whole = lookup.script->cockatriceName();
+        const Server_CardZone *zone = card->getZone();
+        const bool activeWhole = card->getActiveFace().compare(whole, Qt::CaseInsensitive) == 0;
+        const bool wholeNamed = faceName.compare(whole, Qt::CaseInsensitive) == 0 || activeWhole;
+        const bool fromHand = zone && ((zone->getName() == ZoneNames::STACK &&
+                                        (card->getCastFromZone() == QLatin1String(ZoneNames::HAND) ||
+                                         (activeWhole && (card->getDestroyOnZoneChange() || card->isOfferedTrigger() ||
+                                                          card->isOfferedAbility())))) ||
+                                       (zone->getName() == ZoneNames::HAND && (!faceName.isEmpty() || activeWhole)));
+        if (wholeNamed && fromHand) {
+            if (const auto fused = fusedScriptOf(lookup.script)) {
+                return store({fused, 0});
+            }
+        }
+    }
     // The names are client-supplied: only one that is a face of this very script counts.
     for (const QString &name : {faceName, card->getActiveFace()}) {
         if (!name.isEmpty()) {
@@ -276,11 +461,11 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
                     lookup.script->faces[index].types.split(' ').contains("Land") && lookup.script->faces.size() > 1) {
                     continue;
                 }
-                return store({lookup.script, index});
+                return store(bestowedFaceOf({lookup.script, index}, card));
             }
         }
     }
-    return store({lookup.script, lookup.face});
+    return store(bestowedFaceOf({lookup.script, lookup.face}, card));
 }
 
 FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *host, QString *reason)
@@ -289,6 +474,7 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
         return {};
     }
     QList<const rules::CardFace *> faces;
+    QList<std::shared_ptr<const rules::CardScript>> sources;
     QString key;
     for (int i = 0; i <= host->getMergedCards().size(); ++i) {
         const Server_Card *component = host->mergedComponent(i);
@@ -303,7 +489,9 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
             return {};
         }
         faces.append(&lookup.script->faces[lookup.face]);
-        // The script's address tells two libraries (or a reloaded one) apart, so a stale hit is impossible.
+        sources.append(lookup.script);
+        // The script's address tells two libraries (or a reloaded one) apart. The entry keeps the scripts alive, so no
+        // other script gets one of these addresses and a stale hit is impossible.
         key += QString::number(quintptr(lookup.script.get()), 16) + QLatin1Char(':') + QString::number(lookup.face) +
                QLatin1Char('|');
     }
@@ -311,9 +499,14 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
     key += QString::number(top);
 
     // Callers keep the returned pointer, so the cache never evicts; std::map nodes are stable.
-    static thread_local std::map<QString, std::shared_ptr<const rules::CardScript>> cache;
+    struct Entry
+    {
+        QList<std::shared_ptr<const rules::CardScript>> sources;
+        std::shared_ptr<const rules::CardScript> merged;
+    };
+    static thread_local std::map<QString, Entry> cache;
     if (const auto it = cache.find(key); it != cache.end()) {
-        return {it->second, 0};
+        return {it->second.merged, 0};
     }
 
     rules::CardFace merged = *faces[top];
@@ -352,10 +545,10 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
 
     auto script = std::make_shared<rules::CardScript>();
     script->faces.append(merged);
-    return {cache.insert_or_assign(key, std::move(script)).first->second, 0};
+    return {cache.insert_or_assign(key, Entry{sources, std::move(script)}).first->second.merged, 0};
 }
 
-static bool mutateLeavingFlag = false;
+static bool mutateLeavingFlag = true; // CR 730.3: Server_AbstractPlayer::processMoveCard splits the components
 
 bool mutateLeavingSupported()
 {
@@ -411,7 +604,7 @@ QString mergeBlock(const rules::CardScriptLibrary &library, const Server_Card *h
     // Two components with one name would share every count kept by line index.
     for (int i = 0; i <= host->getMergedCards().size(); ++i) {
         const Server_Card *component = host->mergedComponent(i);
-        if (component && component->getName() == spell->getName()) {
+        if (component && library.realName(component->getName()) == library.realName(spell->getName())) {
             return QStringLiteral("two cards of the same name can't be merged");
         }
     }
@@ -477,39 +670,129 @@ bool mergeCardInto(Server_Game *game,
 namespace
 {
 
+/// SHARES-OWNER: the owner of @p card for `sharesOwnerWith TriggeredCard`: its zone's player when it sits in an owner's
+/// zone (graveyard, hand, library, exile), the recorded owner on the battlefield; -1 when neither is read.
+int ownerIdOfCard(const Server_Card *card)
+{
+    if (!card || !card->getZone() || !card->getZone()->getPlayer()) {
+        return -1;
+    }
+    const Server_CardZone *zone = card->getZone();
+    if (zone->getName() == QLatin1String(ZoneNames::TABLE)) {
+        return card->getOwnerPlayerId();
+    }
+    if (zone->getName() == QLatin1String(ZoneNames::STACK)) {
+        return -1;
+    }
+    return zone->getPlayer()->getPlayerId();
+}
+
+/// Whether @p kept, a copy of a face, is still what @p now says. A cache keyed by a face's address asks this on a hit,
+/// as another face may be at that address by now. The copy shares its lists with the face and keeps them alive, so a
+/// list with the same data pointer is the same list.
+bool sameFace(const rules::CardFace &kept, const rules::CardFace &now)
+{
+    return kept.abilities.constData() == now.abilities.constData() &&
+           kept.triggers.constData() == now.triggers.constData() &&
+           kept.statics.constData() == now.statics.constData() &&
+           kept.replacements.constData() == now.replacements.constData() && kept.name == now.name &&
+           kept.manaCost == now.manaCost && kept.types == now.types && kept.pt == now.pt &&
+           kept.loyalty == now.loyalty && kept.colors == now.colors && kept.oracle == now.oracle &&
+           kept.copyFaceFrom == now.copyFaceFrom && kept.keywords == now.keywords && kept.svars == now.svars &&
+           kept.unknownKeys == now.unknownKeys && kept.prepareSpell == now.prepareSpell;
+}
+
 /// GainThisAbility$: @p copied with the host's activated ability line added ("except it has this ability"). One face
 /// per (copied face, line), kept so the pointer stays valid like the library's own faces. The key is the library
-/// face's address; the check below (name, ability count, svars) catches a face reloaded at the same address with
-/// other contents, and then the entry is rebuilt in place (std::map nodes are stable, so the address a caller holds
-/// stays valid and now reads the fresh face). A stale hit needs a reload that keeps name, ability count and svars
-/// identical.
+/// face's address; sameFace catches another face at the same address, and then the entry is rebuilt in place (std::map
+/// nodes are stable, so the address a caller holds stays valid and now reads the fresh face).
 const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const QString &line)
 {
-    static thread_local std::map<std::pair<const rules::CardFace *, QString>, rules::CardFace> cache;
+    struct Entry
+    {
+        rules::CardFace source;
+        rules::CardFace out;
+    };
+    static thread_local std::map<std::pair<const rules::CardFace *, QString>, Entry> cache;
+    const auto key = std::make_pair(copied, line);
+    if (const auto it = cache.find(key); it != cache.end() && sameFace(it->second.source, *copied)) {
+        return &it->second.out;
+    }
     // @p line holds one granted item per line: an ability (`AB$ ...`), a trigger (`T:Mode$ ...`) or an SVar
     // (`SVar:<name>:<text>`, Clone's AddSVars$ for the triggered form of GainThisAbility$).
     const QStringList items = line.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-    int abilityCount = 0;
-    int triggerCount = 0;
+    // `Without:<svar>` (DoesntHaveThisAbility$): the copy lacks the triggers that run <svar> and the abilities that
+    // chain into it. `Loyalty:<n>` (SetLoyalty$): the copy's starting loyalty.
+    QStringList without;
+    QString loyalty;
     for (const QString &item : items) {
-        if (item.startsWith(QLatin1String("T:"))) {
-            ++triggerCount;
-        } else if (!item.startsWith(QLatin1String("SVar:"))) {
-            ++abilityCount;
+        if (item.startsWith(QLatin1String("Without:"))) {
+            without.append(item.mid(8).trimmed());
+        } else if (item.startsWith(QLatin1String("Loyalty:"))) {
+            loyalty = item.mid(8).trimmed();
         }
     }
-    const auto key = std::make_pair(copied, line);
-    const auto it = cache.find(key);
-    if (it != cache.end() && it->second.name == copied->name &&
-        it->second.abilities.size() == copied->abilities.size() + abilityCount &&
-        it->second.triggers.size() == copied->triggers.size() + triggerCount &&
-        it->second.svars.size() >= copied->svars.size()) {
-        return &it->second;
-    }
+    const auto runsRemoved = [&without](const rules::ScriptAbility &ability, const char *key) {
+        return without.contains(ability.param(QLatin1String(key)).trimmed());
+    };
     rules::CardFace merged = *copied;
+    if (!without.isEmpty()) {
+        merged.triggers.erase(std::remove_if(merged.triggers.begin(), merged.triggers.end(),
+                                             [&](const rules::ScriptAbility &t) { return runsRemoved(t, "Execute"); }),
+                              merged.triggers.end());
+        merged.abilities.erase(
+            std::remove_if(merged.abilities.begin(), merged.abilities.end(),
+                           [&](const rules::ScriptAbility &a) { return runsRemoved(a, "SubAbility"); }),
+            merged.abilities.end());
+    }
+    if (!loyalty.isEmpty()) {
+        merged.loyalty = loyalty;
+    }
+    // A granted SVar whose name the copied card already uses (`X`) must not overwrite the card's own: it is renamed,
+    // with every word-bounded use in the granted lines, so each side reads its own value.
+    QMap<QString, QString> renamed;
     for (const QString &item : items) {
+        if (item.startsWith(QLatin1String("SVar:"))) {
+            const int colon = item.indexOf(QLatin1Char(':'), 5);
+            const QString svarName = colon > 5 ? item.mid(5, colon - 5) : QString();
+            if (!svarName.isEmpty() && copied->svars.contains(svarName) &&
+                copied->svars.value(svarName) != item.mid(colon + 1)) {
+                renamed.insert(svarName, QStringLiteral("Granted_") + svarName);
+            }
+        }
+    }
+    auto rename = [&renamed](QString text) {
+        for (auto r = renamed.cbegin(); r != renamed.cend(); ++r) {
+            text.replace(QRegularExpression(QStringLiteral("\\b%1\\b").arg(QRegularExpression::escape(r.key()))),
+                         r.value());
+        }
+        return text;
+    };
+    for (QString item : items) {
+        if (item.startsWith(QLatin1String("Without:")) || item.startsWith(QLatin1String("Loyalty:")) ||
+            item.startsWith(QLatin1String("From:"))) { // the card an added trigger comes from (grantedTriggersOf)
+            continue;
+        }
+        if (!renamed.isEmpty() && !item.startsWith(QLatin1String("SVar:"))) {
+            // `Cost$ X` is the cost parser's own X (paid), not an SVar reference: leave Cost$ parameters alone.
+            QStringList parts = item.split(QLatin1Char('|'));
+            for (QString &part : parts) {
+                if (!part.trimmed().startsWith(QLatin1String("Cost$"))) {
+                    part = rename(part);
+                }
+            }
+            item = parts.join(QLatin1Char('|'));
+        } else if (!renamed.isEmpty()) {
+            const int colon = item.indexOf(QLatin1Char(':'), 5);
+            if (colon > 5) {
+                item = QStringLiteral("SVar:") + rename(item.mid(5, colon - 5)) + QLatin1Char(':') +
+                       rename(item.mid(colon + 1));
+            }
+        }
         if (item.startsWith(QLatin1String("T:"))) {
             merged.triggers.append(rules::ScriptAbility::parse(item.mid(2)));
+        } else if (item.startsWith(QLatin1String("S:"))) {
+            merged.statics.append(rules::ScriptAbility::parse(item.mid(2)));
         } else if (item.startsWith(QLatin1String("SVar:"))) {
             const int colon = item.indexOf(QLatin1Char(':'), 5);
             if (colon > 5) {
@@ -521,10 +804,67 @@ const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const Q
     }
     merged.specCache.parsed.reset();
     merged.specCache.support.reset();
-    return &(cache.insert_or_assign(key, std::move(merged)).first->second);
+    return &cache.insert_or_assign(key, Entry{*copied, std::move(merged)}).first->second.out;
 }
 
 } // namespace
+
+namespace
+{
+
+/// The face @p printed has when it is cast for its `Prototype:<cost>:<P>:<T>` keyword: that mana cost (its colour and
+/// mana value follow), that P/T, and its own colour indicator dropped. A face with no such keyword is returned as is.
+const rules::CardFace *prototypeFaceFor(const rules::CardFace *printed)
+{
+    QStringList fields;
+    for (const QString &keyword : printed->keywords) {
+        if (keyword.startsWith(QLatin1String("Prototype:"))) {
+            fields = keyword.split(QLatin1Char(':'));
+            break;
+        }
+    }
+    if (fields.size() != 4) {
+        return printed;
+    }
+    struct Entry
+    {
+        rules::CardFace source;
+        rules::CardFace out;
+    };
+    static thread_local std::unordered_map<const rules::CardFace *, Entry> cache;
+    auto it = cache.find(printed);
+    if (it != cache.end()) {
+        if (sameFace(it->second.source, *printed)) {
+            return &it->second.out;
+        }
+        cache.erase(it);
+    }
+    Entry entry{*printed, *printed};
+    entry.out.manaCost = fields.at(1).trimmed();
+    entry.out.pt = QStringLiteral("%1/%2").arg(fields.at(2).trimmed(), fields.at(3).trimmed());
+    entry.out.colors.clear();
+    return &cache.emplace(printed, std::move(entry)).first->second.out;
+}
+
+} // namespace
+
+void applyTokenChosenFacts(const QString &tokenTypes, const QString &color, rules::CardFacts &facts)
+{
+    const QStringList types = tokenTypes.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (!types.isEmpty()) {
+        facts.typesKnown = true;
+        facts.types = types;
+    }
+    static const QMap<QString, QString> names = {{QStringLiteral("w"), QStringLiteral("White")},
+                                                 {QStringLiteral("u"), QStringLiteral("Blue")},
+                                                 {QStringLiteral("b"), QStringLiteral("Black")},
+                                                 {QStringLiteral("r"), QStringLiteral("Red")},
+                                                 {QStringLiteral("g"), QStringLiteral("Green")}};
+    if (const QString name = names.value(color.trimmed().toLower()); !name.isEmpty()) {
+        facts.colorsKnown = true;
+        facts.colors = {name};
+    }
+}
 
 const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
@@ -544,9 +884,9 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
         return face;
     };
 
-    if (!card->getTokenScript().isEmpty()) {
+    if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
         const auto token = library.findToken(card->getTokenScript());
-        return store(token ? &token->faces[0] : nullptr);
+        return store(token ? &token->faces[qMax(0, token->faceIndex(card->getActiveFace()))] : nullptr);
     }
     if (!card->getCopyOf().isEmpty()) {
         // COPY-S1b: a copy has the copied card's characteristics. A copied card with no script leaves it unknown; the
@@ -557,13 +897,95 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
         }
         const rules::CardFace *copied = &lookup.script->faces[lookup.face];
         const QString &granted = card->getCopyMods().grantedAbility;
+        // A copy of a prototyped spell is prototyped too (CR 707.10, 718.3b): its copiable values are the prototype's.
+        // Only a token made by copying the spell carries the flag that way; a permanent that entered as a copy of
+        // something has its own cast state, which says nothing about what it copied.
+        if (card->isPrototyped() && card->getDestroyOnZoneChange()) {
+            copied = prototypeFaceFor(copied);
+        }
         return store(granted.isEmpty() ? copied : withGrantedAbility(copied, granted));
     }
     if (!card->getManualTypes().isEmpty()) {
         return store(nullptr); // manual token with explicit/agreed types, never falls through to a cardsfolder card
     }
     const FaceChoice choice = chooseFace(library, card);
-    return store(choice ? &choice.script->faces[choice.face] : nullptr);
+    if (!choice) {
+        return store(nullptr);
+    }
+    const rules::CardFace *chosen = &choice.script->faces[choice.face];
+    // KW-PROTOTYPE (CR 718.3b): a prototyped spell or permanent has the prototype's mana cost, colour and P/T as its
+    // copiable values; everything else is the printed face.
+    return store(card->isPrototyped() ? prototypeFaceFor(chosen) : chosen);
+}
+
+bool hasType(const rules::CardFace *face, const QString &type)
+{
+    return face && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(type);
+}
+
+bool isCreature(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (card->getFaceDown()) {
+        return true;
+    }
+    const rules::CardFace *face = printedFaceOf(library, card);
+    return face ? hasType(face, QStringLiteral("Creature")) : !card->getPT().isEmpty();
+}
+
+bool loyaltyCounterOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &counterId)
+{
+    const rules::CardFace *face = card->getFaceDown() ? nullptr : printedFaceOf(library, card);
+    if (!face || hasType(face, QStringLiteral("Creature")) ||
+        !(hasType(face, QStringLiteral("Planeswalker")) || hasType(face, QStringLiteral("Battle")))) {
+        return false;
+    }
+    if (card->getCounters().size() != 1) {
+        return false;
+    }
+    counterId = card->getCounters().cbegin().key();
+    return true;
+}
+
+bool isPermanentFace(const rules::CardFace &face)
+{
+    const QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (types.contains(QLatin1String("Instant")) || types.contains(QLatin1String("Sorcery"))) {
+        return false;
+    }
+    for (const char *type : {"Creature", "Artifact", "Enchantment", "Planeswalker", "Battle", "Land"}) {
+        if (types.contains(QLatin1String(type))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool cantRegenerate(const rules::ScriptAbility &link)
+{
+    return link.param(QStringLiteral("NoRegen")).trimmed() == QLatin1String("True");
+}
+
+bool isIndestructible(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    // Printed, granted and keyword-counter indestructible alike.
+    return combatKeywordsOf(library, card).contains(QStringLiteral("Indestructible"));
+}
+
+int playerCounterIdByName(const Server_Player *p, const QString &name)
+{
+    for (const Server_Counter *counter : p->getCounters()) {
+        if (rules::playerCounterKey(counter->getName()) == rules::playerCounterKey(name)) {
+            return counter->getId();
+        }
+    }
+    return -1;
+}
+
+Server_Card *tableCard(Server_Game *game, int playerId, int cardId)
+{
+    auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(playerId, nullptr));
+    Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+    return table ? table->getCard(cardId) : nullptr;
 }
 
 namespace
@@ -617,6 +1039,156 @@ bool hasReadableStrippedCda(const rules::CardFace &printed)
 
 } // namespace
 
+namespace
+{
+
+/// Whether @p object is a permanent on some battlefield now, as the same object (zone-change count @p zoneChanges).
+/// Found by identity: a change of controller changes its table slot, not the object. Only cards on a table are
+/// dereferenced.
+bool tableObjectLive(Server_Game *game, const Server_Card *object, int zoneChanges)
+{
+    if (!object) {
+        return false;
+    }
+    for (const Server_Player *player : livePlayers(game)) { // a conceded player's permanents are gone
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        for (const Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
+            if (c == object) {
+                return c->getZoneChanges() == zoneChanges;
+            }
+        }
+    }
+    return false;
+}
+
+/// EXCHANGE-TEXT-BOX: the printed face whose text box @p card reads because of a live exchange, or nullptr. A swap
+/// tied to a source (`Duration$ AsLongAsInPlay`) holds while that source stays on the battlefield, whatever happens
+/// to the partner; one with no source holds while both permanents stay.
+const rules::CardFace *swappedTextBoxOf(Server_Game *game, const Server_Card *card)
+{
+    const QList<TextBoxSwap> &swaps = game->textBoxSwaps();
+    for (int i = swaps.size() - 1; i >= 0; --i) {
+        const TextBoxSwap &swap = swaps[i];
+        const bool isA = swap.objectA == card && swap.zoneChangesA == card->getZoneChanges();
+        const bool isB = swap.objectB == card && swap.zoneChangesB == card->getZoneChanges();
+        if (!isA && !isB) {
+            continue;
+        }
+        if (swap.sourceObject && !tableObjectLive(game, swap.sourceObject, swap.sourceZoneChanges)) {
+            continue;
+        }
+        if (swap.endsWithEither && (!tableObjectLive(game, swap.objectA, swap.zoneChangesA) ||
+                                    !tableObjectLive(game, swap.objectB, swap.zoneChangesB))) {
+            continue;
+        }
+        return isA ? swap.facesForA : swap.facesForB;
+    }
+    return nullptr;
+}
+
+/// @p own with the text box of @p received: keywords, abilities, triggers, statics, replacements and the SVars they
+/// use come from @p received; name, types, cost, colour, loyalty and printed power/toughness stay @p own's.
+const rules::CardFace *exchangedFaceFor(const rules::CardFace *own, const rules::CardFace *received)
+{
+    static thread_local std::map<std::pair<const rules::CardFace *, const rules::CardFace *>, rules::CardFace> cache;
+    auto it = cache.find({own, received});
+    if (it == cache.end()) {
+        it = cache.emplace(std::make_pair(own, received), *own).first;
+    } else {
+        const rules::CardFace &cached = it->second;
+        // The text box is the same one only while the lists share their data: the entry keeps that data alive, so its
+        // address can't be another face's, even when the face itself is new at an old address.
+        if (cached.name == own->name && cached.types == own->types && cached.pt == own->pt &&
+            cached.keywords == received->keywords && cached.svars.size() >= received->svars.size() &&
+            cached.abilities.constData() == received->abilities.constData() &&
+            cached.triggers.constData() == received->triggers.constData() &&
+            cached.statics.constData() == received->statics.constData() &&
+            cached.replacements.constData() == received->replacements.constData()) {
+            return &cached;
+        }
+        it->second = *own;
+    }
+    rules::CardFace &face = it->second;
+    face.keywords = received->keywords;
+    face.abilities = received->abilities;
+    face.triggers = received->triggers;
+    face.statics = received->statics;
+    face.replacements = received->replacements;
+    for (auto sv = received->svars.constBegin(); sv != received->svars.constEnd(); ++sv) {
+        face.svars.insert(sv.key(), sv.value());
+    }
+    face.specCache.parsed.reset();
+    face.specCache.support.reset();
+    return &face;
+}
+
+} // namespace
+
+const rules::CardFace *swappedTextBoxFaceOf(Server_Game *game, const Server_Card *card)
+{
+    return game && card && !game->textBoxSwaps().isEmpty() ? swappedTextBoxOf(game, card) : nullptr;
+}
+
+const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game,
+                                                    quintptr cardKey,
+                                                    int zoneChangesThen,
+                                                    const QList<std::pair<quintptr, int>> &sameEvent)
+{
+    if (!game || !cardKey || zoneChangesThen < 0) {
+        return nullptr;
+    }
+    // Objects are compared by address and zone-change count only: a departed token may already be deleted.
+    const auto sameObject = [](const Server_Card *object, quintptr key) { return quintptr(object) == key; };
+    const QList<TextBoxSwap> &swaps = game->textBoxSwaps();
+    for (int i = swaps.size() - 1; i >= 0; --i) {
+        const TextBoxSwap &swap = swaps[i];
+        const bool isA = sameObject(swap.objectA, cardKey) && swap.zoneChangesA == zoneChangesThen;
+        const bool isB = sameObject(swap.objectB, cardKey) && swap.zoneChangesB == zoneChangesThen;
+        if (!isA && !isB) {
+            continue;
+        }
+        // The source or partner counted when the card left only if it was on the battlefield still, or left in this
+        // very event (they die together): a batch entry at exactly the count the swap saw. An earlier departure,
+        // from a previous command, does not count.
+        const auto stillThere = [&](const Server_Card *object, int zoneChanges) {
+            if (tableObjectLive(game, object, zoneChanges)) {
+                return true;
+            }
+            return sameEvent.contains({quintptr(object), zoneChanges});
+        };
+        if (swap.sourceObject && !sameObject(swap.sourceObject, cardKey) &&
+            !stillThere(swap.sourceObject, swap.sourceZoneChanges)) {
+            continue;
+        }
+        if (swap.endsWithEither &&
+            !stillThere(isA ? swap.objectB : swap.objectA, isA ? swap.zoneChangesB : swap.zoneChangesA)) {
+            continue;
+        }
+        return isA ? swap.facesForA : swap.facesForB;
+    }
+    return nullptr;
+}
+
+const rules::CardFace *textBoxFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const rules::CardFace *printed = printedFaceOf(library, card);
+    if (!printed || card->getFaceDown()) {
+        return printed;
+    }
+    const Server_CardZone *zone = card->getZone();
+    if (!zone || zone->getName() != ZoneNames::TABLE || !zone->getPlayer()) {
+        return printed;
+    }
+    Server_Game *game = zone->getPlayer()->getGame();
+    if (!game || !game->getAutomateCardEffects() || game->textBoxSwaps().isEmpty()) {
+        return printed;
+    }
+    if (const rules::CardFace *received = swappedTextBoxOf(game, card)) {
+        return exchangedFaceFor(printed, received);
+    }
+    return printed;
+}
+
 const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     const rules::CardFace *printed = printedFaceOf(library, card);
@@ -624,7 +1196,9 @@ const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Ser
         return printed;
     }
     const Server_CardZone *zone = card->getZone();
-    if (!zone || zone->getName() != ZoneNames::TABLE || !zone->getPlayer() || !exists(card)) {
+    // The battlefield and a graveyard (AffectedZone$ Graveyard removals) are the zones a card can lose abilities in.
+    if (!zone || (zone->getName() != ZoneNames::TABLE && zone->getName() != ZoneNames::GRAVE) || !zone->getPlayer() ||
+        !exists(card)) {
         return printed;
     }
     Server_Game *game = zone->getPlayer()->getGame();
@@ -633,6 +1207,11 @@ const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Ser
     }
     if (abilityLossOf(game, library, card).kind == AbilityLossKind::Lost) {
         return strippedFaceFor(printed);
+    }
+    if (!game->textBoxSwaps().isEmpty()) {
+        if (const rules::CardFace *received = swappedTextBoxOf(game, card)) {
+            return exchangedFaceFor(printed, received);
+        }
     }
     return printed;
 }
@@ -836,7 +1415,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             if (source->getFaceDown() || !exists(source)) {
                 continue;
             }
-            const rules::CardFace *face = printedFaceOf(library, source);
+            const rules::CardFace *face = textBoxFaceOf(library, source);
             if (!face) {
                 continue;
             }
@@ -849,9 +1428,26 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             }
         }
     }
+    // CDA-EXCLUDE-ZONE: a card off the battlefield is not in the static index; its own characteristic-defining
+    // type grant that excludes a zone (Grist, the Hunger Tide) is read from the card itself.
+    QList<const rules::ScriptAbility *> selfCdaLines;
+    const rules::CardFace *selfFace = nullptr;
+    if (!onTable) {
+        selfFace = textBoxFaceOf(library, card);
+    }
+    if (selfFace) {
+        for (const rules::ScriptAbility &ability : selfFace->statics) {
+            if (ability.api == QLatin1String("Continuous") && rules::TypeGrant::isOn(ability) &&
+                ability.has(QStringLiteral("ExcludeZone")) &&
+                ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True")) {
+                selfCdaLines.append(&ability);
+            }
+        }
+    }
     if (cache) {
         ensureStaticIndex(*cache);
-        if (cache->typeGrantCards.isEmpty() && effectTypeSources.isEmpty() && commandSources.isEmpty()) {
+        if (cache->typeGrantCards.isEmpty() && effectTypeSources.isEmpty() && commandSources.isEmpty() &&
+            selfCdaLines.isEmpty()) {
             return withRing(granted);
         }
         if (typeCache) {
@@ -956,6 +1552,10 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             visitAbility(player, source, face, ability, nullptr);
         }
     };
+    // Layer 4a: characteristic-defining lines apply before every other type change (CR 613.3).
+    for (const rules::ScriptAbility *line : selfCdaLines) {
+        visitAbility(qobject_cast<const Server_Player *>(zone->getPlayer()), card, selfFace, *line, nullptr);
+    }
     if (cache) {
         for (const BoardEvalCache::StaticCardRef &ref : cache->typeGrantCards) {
             visitSource(ref.player, ref.card, ref.printedFace);
@@ -968,7 +1568,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             }
             for (const Server_Card *source : table->getCards()) {
                 const rules::CardFace *face =
-                    (source->getFaceDown() || !exists(source)) ? nullptr : printedFaceOf(library, source);
+                    (source->getFaceDown() || !exists(source)) ? nullptr : textBoxFaceOf(library, source);
                 if (face) {
                     visitSource(player, source, face);
                 }
@@ -1063,8 +1663,7 @@ AddColorStatic parseAddColorStatic(const rules::ScriptAbility &ability, const QM
     if (!result.zones.isSupported() || !result.zones.names(QStringLiteral("Battlefield"))) {
         return result; // the battlefield reader, and the cross-zone one reads All on the card's facts
     }
-    if (ability.has(QStringLiteral("EffectZone")) &&
-        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+    if (!rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
         return result;
     }
     static const QSet<QString> known = {QStringLiteral("White"), QStringLiteral("Blue"), QStringLiteral("Black"),
@@ -1106,13 +1705,6 @@ AddColorStatic parseAddColorStatic(const rules::ScriptAbility &ability, const QM
     }
     result.supported = true;
     return result;
-}
-
-QStringList canonicalColors(QStringList colors)
-{
-    colors.removeDuplicates();
-    std::sort(colors.begin(), colors.end());
-    return colors;
 }
 
 void fillGateBoardStats(rules::BoardView &board, const QList<Server_Player *> &players, const Server_Player *controller)
@@ -1167,7 +1759,8 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
                 continue;
             }
             const rules::ColorStatic color = rules::cachedColorStatic(*ownFace, ability);
-            if (!color.supported() || !color.defining || (!onTable && color.cdaBattlefieldOnly)) {
+            if (!color.supported() || !(color.defining || (color.selfAllZones && !onTable)) ||
+                (!onTable && color.cdaBattlefieldOnly)) {
                 continue; // a CDA restricted to the battlefield does not apply in another zone
             }
             if (color.condition.conditional) {
@@ -1308,7 +1901,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
             }
             for (const Server_Card *source : table->getCards()) {
                 const rules::CardFace *face =
-                    (source->getFaceDown() || !exists(source)) ? nullptr : printedFaceOf(library, source);
+                    (source->getFaceDown() || !exists(source)) ? nullptr : textBoxFaceOf(library, source);
                 if (!face) {
                     continue;
                 }
@@ -1505,7 +2098,7 @@ void applySelfColorCdas(const rules::CardScriptLibrary &library,
             continue;
         }
         const rules::ColorStatic color = rules::cachedColorStatic(*face, ability);
-        if (!color.supported() || !color.defining || color.cdaBattlefieldOnly) {
+        if (!color.supported() || !(color.defining || color.selfAllZones) || color.cdaBattlefieldOnly) {
             continue;
         }
         if (color.condition.conditional) {
@@ -1528,6 +2121,13 @@ void applySelfColorCdas(const rules::CardScriptLibrary &library,
     grantingTypes = false;
 }
 } // namespace
+
+QStringList canonicalColors(QStringList colors)
+{
+    colors.removeDuplicates();
+    std::sort(colors.begin(), colors.end());
+    return colors;
+}
 
 /// COMBAT-SAC-SOURCE: copies @p source's block relations onto @p token, the ability being put on the stack, before
 /// its cost is paid. The target check and the resolve read them back through fillCombatRelations when the cost has
@@ -1591,8 +2191,7 @@ void fillCombatRelations(rules::CardFacts &facts,
                          const CombatBlockSnapshot *snapshot)
 {
     auto onBattlefield = [](const Server_Card *c) {
-        return c && c->getZone() && c->getZone()->getPlayer() &&
-               c->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        return serverrules::onBattlefield(c) && c->getZone()->getPlayer();
     };
     auto keyOf = [](const Server_Card *c) { return qMakePair(c->getZone()->getPlayer()->getPlayerId(), c->getId()); };
     if (!onBattlefield(card)) {
@@ -1614,16 +2213,51 @@ void fillCombatRelations(rules::CardFacts &facts,
                 history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges()));
             facts.combat.attackedYouThisTurnKnown = true;
             facts.combat.attackedYouThisTurn = attacked.contains(youPlayer->getPlayerId());
-            if (!attack) {
-                // COMBAT-REF-LKI: an attacker removed from combat is no longer in the live state, but the turn
-                // history kept the declaration (`attackingYouOrYourPWLKI`). A truncated history may have lost it:
-                // refuse rather than answer No.
-                attackingYou = attacked.contains(youPlayer->getPlayerId());
-                attackingYouKnown = !history->attackersTruncated || !attacked.isEmpty();
-            }
+            // COMBAT-REF-LKI: an attacker removed from combat is no longer in the live state, but the turn
+            // history kept the declaration (`attackingYouOrYourPWLKI`). A truncated history may have lost it:
+            // refuse rather than answer No.
+            facts.attackingYouLkiKnown = !history->attackersTruncated || !attacked.isEmpty();
+            facts.attackingYouLki = attacked.contains(youPlayer->getPlayerId());
         }
         facts.attackingYouKnown = attackingYouKnown;
         facts.attackingYou = attackingYou;
+        facts.attackingYourPermanent = attackingYou && attack->defenderCardId >= 0;
+    }
+    // `dealtDamageToYouThisTurn`: the turn history's damage events name the source object and the damaged player.
+    // A truncated history may have lost events, so it answers only where a hit was already found.
+    if (youPlayer) {
+        if (Server_Game *game = youPlayer->getGame(); game && game->getTurnHistory()) {
+            const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
+            const auto cardKey = qMakePair(quintptr(card), card->getZoneChanges());
+            bool dealt = false;
+            bool dealtOpp = false;
+            bool dealtCombatYou = false;
+            for (const rules::TurnDamageEvent &event : history->damageEvents) {
+                if (event.amount <= 0 || event.source != cardKey || event.recipientPlayerId < 0) {
+                    continue;
+                }
+                if (event.combat && event.recipientPlayerId == youPlayer->getPlayerId()) {
+                    dealtCombatYou = true;
+                }
+                if (event.recipientPlayerId == youPlayer->getPlayerId()) {
+                    dealt = true;
+                } else {
+                    dealtOpp = true;
+                }
+            }
+            if (dealtOpp || !history->damageTruncated) {
+                facts.dealtDamageToOppKnown = true;
+                facts.dealtDamageToOpp = dealtOpp;
+            }
+            if (dealt || !history->damageTruncated) {
+                facts.dealtDamageToYouKnown = true;
+                facts.dealtDamageToYou = dealt;
+            }
+            if (dealtCombatYou || !history->damageTruncated) {
+                facts.dealtCombatDamageToYouKnown = true;
+                facts.dealtCombatDamageToYouThisTurn = dealtCombatYou;
+            }
+        }
     }
     if (!combat.getBlockersConfirmed() && !combat.getAttacks().isEmpty()) {
         return; // blockers are still being chosen
@@ -1765,7 +2399,7 @@ void appendCardName(const rules::CardScriptLibrary &library,
         allKnown = false;
         return;
     }
-    const QString full = c->getName();
+    const QString full = library.realName(c->getName());
     if (!out.names.contains(full)) {
         out.names.append(full);
     }
@@ -1878,7 +2512,7 @@ bool anyKeywordGrantOnBoard(Server_Game *game, const rules::CardScriptLibrary &l
         return found;
     };
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (!buff.addKeywords.isEmpty() || !buff.removeKeywords.isEmpty()) {
+        if (!buff.addKeywords.isEmpty() || !buff.controllerTurnKeywords.isEmpty() || !buff.removeKeywords.isEmpty()) {
             return finish(true);
         }
     }
@@ -1890,7 +2524,7 @@ bool anyKeywordGrantOnBoard(Server_Game *game, const rules::CardScriptLibrary &l
             const Server_CardZone *zone = player->getZones().value(name);
             for (const Server_Card *source : zone ? zone->getCards() : QList<Server_Card *>()) {
                 const rules::CardFace *face =
-                    (source->getFaceDown() || !exists(source)) ? nullptr : printedFaceOf(library, source);
+                    (source->getFaceDown() || !exists(source)) ? nullptr : textBoxFaceOf(library, source);
                 if (!face) {
                     continue;
                 }
@@ -1935,9 +2569,9 @@ void overlayTriggeredObjects(rules::CardFacts &facts, const Server_Card *card)
         facts.triggeredCardObject.known = true;
         facts.triggeredCardObject.isObject = objects->triggeredCard == card;
     }
-    if (objects->triggeredAttacker) {
+    if (objects->triggeredAttackerKnown) {
         facts.triggeredAttackerObject.known = true;
-        facts.triggeredAttackerObject.isObject = objects->triggeredAttacker == card;
+        facts.triggeredAttackerObject.isObject = objects->triggeredAttacker && objects->triggeredAttacker == card;
     }
     if (objects->triggeredNewCard) {
         facts.triggeredNewCardObject.known = true;
@@ -1987,7 +2621,8 @@ QStringList selfHiddenKeywordsInZone(const rules::CardScriptLibrary &library,
             continue;
         }
         const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(ability);
-        if (!grant.supported() || grant.hiddenKeywords.isEmpty() || grant.affected.matches(self) != rules::Match::Yes) {
+        if (!grant.supported() || grant.condition.conditional || grant.hiddenKeywords.isEmpty() ||
+            grant.affected.matches(self) != rules::Match::Yes) {
             continue;
         }
         for (const QString &keyword : grant.hiddenKeywords) {
@@ -2195,6 +2830,7 @@ rules::AbilityFacts abilityFactsIn(const rules::CardFacts &facts)
     abilities.askingLines = facts.hasActivatedAbility && !facts.hasOtherActivatedAbility ? 1 : 0;
     abilities.hasTap = facts.hasTapAbility;
     abilities.hasNonTap = facts.hasNonTapActivatedAbility;
+    abilities.hasExhaust = facts.hasExhaustAbility;
     abilities.activatedKnown = facts.activatedAbilitiesKnown;
     return abilities;
 }
@@ -2273,7 +2909,7 @@ rules::AbilityFacts currentAbilityFacts(Server_Game *game,
             continue;
         }
         GrantedSurvival survival = GrantedSurvival::Survives;
-        if (onTable) {
+        if (onTable || loss.kind != AbilityLossKind::None) {
             const bool sameLine = !change.effect && change.ability.has(QStringLiteral("RemoveAllAbilities"));
             survival = grantedSurvives(loss, change.timestamp, sameLine);
         }
@@ -2336,6 +2972,11 @@ rules::AbilityFacts currentAbilityFacts(Server_Game *game,
         for (const QString &keyword : buff->addKeywords) {
             facts.addKeyword(keyword, certain);
         }
+        if (game->getActivePlayer() == buff->targetPlayerId) {
+            for (const QString &keyword : buff->controllerTurnKeywords) {
+                facts.addKeyword(keyword, certain);
+            }
+        }
         if (buff->addAbilities.isEmpty()) {
             continue;
         }
@@ -2375,7 +3016,7 @@ bool manaTypeMayBeReplaced(Server_Game *game, const rules::CardScriptLibrary &li
             return false;
         }
         const auto &produce = rules::cachedReplacementSpec(face, line).manaProduce;
-        return !produce.bodyRead || produce.needsChoice || produce.type >= 0 || produce.color >= 0;
+        return !produce.bodyRead || produce.needsChoice || produce.chooseAny || produce.type >= 0 || produce.color >= 0;
     };
     // Its own lines, or ones a static of it grants (AddReplacementEffect$).
     const auto printsOne = [&](const rules::CardFace &face) {
@@ -2415,7 +3056,7 @@ bool manaTypeMayBeReplaced(Server_Game *game, const rules::CardScriptLibrary &li
                 continue;
             }
             const Server_Card *source = effectSourceCard(game, effect);
-            const rules::CardFace *face = source ? printedFaceOf(library, source) : nullptr;
+            const rules::CardFace *face = source ? textBoxFaceOf(library, source) : nullptr;
             if (face && std::any_of(effect.replacements.cbegin(), effect.replacements.cend(), [&](const QString &name) {
                     return changesType(*face, rules::ScriptAbility::parse(face->svars.value(name)));
                 })) {
@@ -2441,6 +3082,7 @@ void setAbilityFacts(rules::CardFacts &facts, const rules::AbilityFacts &abiliti
     facts.hasOtherActivatedAbility = abilities.hasOther;
     facts.hasTapAbility = abilities.hasTap;
     facts.hasNonTapActivatedAbility = abilities.hasNonTap;
+    facts.hasExhaustAbility = abilities.hasExhaust;
     facts.activatedAbilitiesKnown = abilities.activatedKnown;
 }
 
@@ -2521,6 +3163,42 @@ private:
     std::optional<BoardEvalScope> scope;
 };
 
+/// True while a ContinuousWalk is deciding `IsGoaded` for a card: its Affected$ reads build facts for that card
+/// again, and those nested fills must neither read nor write the per-command caches (see BoardEvalCache).
+thread_local bool goadFillActive = false;
+
+/// See factsBuiltCount().
+thread_local quint64 factsBuilt = 0;
+
+struct GoadFillGuard
+{
+    GoadFillGuard()
+    {
+        goadFillActive = true;
+    }
+    ~GoadFillGuard()
+    {
+        goadFillActive = false;
+    }
+    GoadFillGuard(const GoadFillGuard &) = delete;
+    GoadFillGuard &operator=(const GoadFillGuard &) = delete;
+};
+
+/// Whether any static or effect on the board is a `Goad$` line (or may grant one). Worked out once per evaluation
+/// cache. A board with no goad pays no ContinuousWalk per facts read, whatever other statics are granted there.
+bool boardMayGoad(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    BoardEvalCache *cache = activeEvalCache(game, library);
+    if (cache && cache->anyGoadStatic) {
+        return *cache->anyGoadStatic;
+    }
+    const bool found = boardStaticMayCarry(game, library, QStringLiteral("Goad"));
+    if (cache) {
+        cache->anyGoadStatic = found;
+    }
+    return found;
+}
+
 /// Turns the printed ability facts in @p facts into the current ones. Kept out of the base-facts caches, which hold
 /// what the card prints: this answer has its own cache, and none is kept while a walk is judging a selector.
 void applyAbilityChanges(const rules::CardScriptLibrary &library, const Server_Card *card, rules::CardFacts &facts)
@@ -2554,14 +3232,16 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                             bool readHost,
                             const bool *knownTypesMutable = nullptr,
                             bool needKeywords = true,
-                            bool youControlKnown = true)
+                            bool youControlKnown = true,
+                            int sourceZoneChanges = -1)
 {
     rules::CardFacts facts;
-    BoardEvalCache *noHostCache = (!readHost && !source && !youControl && !sourceAttachedTo && !grantingTypes &&
-                                   !judgingAbilityChanges && !keywordWalkActive() && !abilityLossWalkActive() &&
-                                   !RefCardsScope::current() && !TriggeredObjectsScope::current())
-                                      ? activeEvalCache(library, card)
-                                      : nullptr;
+    BoardEvalCache *noHostCache =
+        (!readHost && !source && !youControl && !sourceAttachedTo && !grantingTypes && !judgingAbilityChanges &&
+         !goadFillActive && !keywordWalkActive() && !abilityLossWalkActive() && !RefCardsScope::current() &&
+         !TriggeredObjectsScope::current())
+            ? activeEvalCache(library, card)
+            : nullptr;
     if (noHostCache) {
         if (const auto it = noHostCache->sourceFactsNoHost.constFind(card);
             it != noHostCache->sourceFactsNoHost.cend()) {
@@ -2571,7 +3251,11 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
     }
     const bool usePrintedKw = !needKeywords || keywordWalkActive();
-    BoardEvalCache *baseCache = (readHost && !abilityLossWalkActive()) ? activeEvalCache(library, card) : nullptr;
+    // While a SetName$ line's Affected$ is matched the name isn't resolved yet (readNameStatics is skipped), so those
+    // facts must neither be read from nor written to the base cache: they would hand the printed name to later reads.
+    BoardEvalCache *baseCache = (readHost && !abilityLossWalkActive() && !goadFillActive && !matchingNameStatic)
+                                    ? activeEvalCache(library, card)
+                                    : nullptr;
     QHash<const Server_Card *, rules::CardFacts> *baseMap = nullptr;
     if (baseCache) {
         if (grantingTypes) {
@@ -2593,6 +3277,61 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     facts.youControl = youControl;
     facts.youControlKnown = youControlKnown;
     if (!baseHit) {
+        ++factsBuilt;
+        // `IsGoaded`: a goad buff on the creature (Goad effect, until the goader's next turn) or a live `Goad$ True`
+        // static whose gate and affected set are Yes, read through the same ContinuousWalk as goadedCreatures. A
+        // line that can't be read for certain leaves the fact unknown when nothing else goads the card. The walk's
+        // own Affected$ read builds facts for this card again: while goadFillActive that nested fill answers only
+        // from the buff, reads no cache and writes none (so it never stores a partial answer).
+        if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame() &&
+            card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            Server_Game *game = card->getZone()->getPlayer()->getGame();
+            const int controllerId = card->getZone()->getPlayer()->getPlayerId();
+            bool goaded = false;
+            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                if (buff.goadedBy >= 0 && buff.targetPlayerId == controllerId && buff.targetCardId == card->getId()) {
+                    goaded = true;
+                    break;
+                }
+            }
+            if (goadFillActive) {
+                facts.combat.goadedKnown = goaded;
+                facts.combat.goaded = goaded;
+            } else {
+                bool unreadable = false;
+                if (!goaded && !card->getFaceDown() && exists(card) && boardMayGoad(game, library)) {
+                    const GoadFillGuard guard;
+                    ContinuousWalk walk(game, library, card);
+                    walk.forEach(
+                        [&](const ContinuousStatic &line) {
+                            if (goaded || !line.ability->has(QStringLiteral("Goad")) || !line.player) {
+                                return;
+                            }
+                            const rules::GoadStatic goad = rules::GoadStatic::parse(*line.ability, line.face->svars);
+                            if (!goad.supported()) {
+                                unreadable = true;
+                                return;
+                            }
+                            if (goad.condition.conditional) {
+                                const rules::Match gate = walk.gate(line, goad.condition);
+                                if (gate != rules::Match::Yes) {
+                                    unreadable = unreadable || gate == rules::Match::Unknown;
+                                    return;
+                                }
+                            }
+                            const rules::Match affected = walk.affects(line, goad.affected);
+                            if (affected == rules::Match::Yes) {
+                                goaded = true;
+                            } else if (affected == rules::Match::Unknown) {
+                                unreadable = true;
+                            }
+                        },
+                        QStringLiteral("Goad"));
+                }
+                facts.combat.goadedKnown = goaded || !unreadable;
+                facts.combat.goaded = goaded;
+            }
+        }
         facts.tapped = card->getTapped();
         facts.onStackZone = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK); // I-009
         facts.abilityOnStack = facts.onStackZone && card->isOfferedTrigger(); // J5e: an ability token, not a spell
@@ -2612,6 +3351,23 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 // COMBAT-REFS: the defender of this attack, and whether it is the only attacker of its controller.
                 facts.combat.attackingDefenderKnown = true;
                 facts.combat.attackingDefenderId = attack->defenderPlayerId;
+                facts.combat.attackingPlayerKnown = true;
+                facts.combat.attackingPlayer = attack->defenderCardId < 0;
+                // `attackingBattle`: the attacked permanent's own types say whether it is a battle.
+                if (attack->defenderCardId < 0) {
+                    facts.combat.attackingBattleKnown = true;
+                } else if (Server_AbstractPlayer *defenderPlayer =
+                               card->getZone()->getPlayer()->getGame()->getPlayer(attack->defenderPlayerId)) {
+                    Server_CardZone *defenderTable = defenderPlayer->getZones().value(ZoneNames::TABLE);
+                    if (const Server_Card *defenderCard =
+                            defenderTable ? defenderTable->getCard(attack->defenderCardId) : nullptr) {
+                        const rules::CardFacts defenderFacts = factsOf(library, defenderCard, false);
+                        if (defenderFacts.typesKnown) {
+                            facts.combat.attackingBattleKnown = true;
+                            facts.combat.attackingBattle = defenderFacts.types.contains(QStringLiteral("Battle"));
+                        }
+                    }
+                }
                 facts.combat.attackingAloneKnown = true;
                 facts.combat.attackingAlone = true;
                 for (const CombatAttack &other : combatState.getAttacks()) {
@@ -2673,6 +3429,22 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             } else if (!zoneCards.isEmpty() && zone->getName() == ZoneNames::GRAVE) {
                 facts.topOfZoneKnown = true;
                 facts.isTopOfZone = zoneCards.first() == card;
+                facts.graveyardDepth = int(zoneCards.indexOf(const_cast<Server_Card *>(card))); // `TopGraveyard<N>`
+                // `TopGraveyardCreature`: the first creature card from the top; a card whose face can't be read
+                // leaves the answer unknown.
+                facts.topCreatureKnown = true;
+                for (const Server_Card *above : zoneCards) {
+                    const rules::CardFace *aboveFace = faceOf(library, above);
+                    if (!aboveFace) {
+                        facts.topCreatureKnown = false;
+                        break;
+                    }
+                    if (aboveFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts)
+                            .contains(QStringLiteral("Creature"))) {
+                        facts.isTopCreatureOfZone = above == card;
+                        break;
+                    }
+                }
             }
             // MEMORY-REFS: `BottomLibrary` / `BottomGraveyard`: the other end of the same order.
             if (!zoneCards.isEmpty() && (zone->getName() == ZoneNames::DECK || zone->getName() == ZoneNames::GRAVE)) {
@@ -2689,13 +3461,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         // Animate's Name$ or a copy's NewName$) is read first; without one a copy's name isn't tracked here.
         facts.nameless = card->getFaceDown(); // CR 708.2: a face-down card has no name, so it is named nothing
         if (!card->getFaceDown()) {
-            const QString effectName = nameInEffect(card);
+            const QString effectName = nameInEffect(library, card);
             if (!effectName.isEmpty()) {
                 facts.nameKnown = true;
                 facts.name = effectName;
             } else if (card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
                 facts.nameKnown = true;
-                facts.name = card->getName();
+                facts.name = library.realName(card->getName()); // a printing's alternate title is not another card
                 facts.nameBothHalves = splitAwayFromStack(library, card) != nullptr;
             }
             // The script facts are those of the card's own script: the name an effect gives it is never looked up.
@@ -2724,6 +3496,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
         facts.kicked = card->getTimesKicked() > 0;
         facts.timesKicked = qMax(0, card->getTimesKicked());
+        facts.extraCostRepeatedKnown = card->getTimesCostRepeated() >= 0;
+        facts.extraCostRepeated = card->getTimesCostRepeated() > 0;
         facts.solvedKnown = true;
         facts.solved = card->isSolved();
         // OPT-ATTACK-COST: the exert mark (Combat Celebrant's `notExertedThisTurn`), spent at the next untap step.
@@ -2735,10 +3509,24 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.blitzed = card->isBlitzed();
         facts.dashedKnown = true;
         facts.dashed = card->isDashed();
+        facts.impendedKnown = true;
+        facts.impended = card->isImpended();
+        facts.warpedKnown = true;
+        facts.warped = card->isWarped();
+        facts.webSlingedKnown = true;
+        facts.webSlinged = card->isWebSlinged();
         facts.surgedKnown = true; // set by CostPayer when the surge cost was paid
         facts.surged = card->isSurged();
-        facts.castFromKnown = !card->getCastFromZone().isEmpty();
-        facts.castFromZone = card->getCastFromZone();
+        // ALT-COST-KIND: set by CostPayer when it priced the cast; a manual cast leaves the kind unknown.
+        facts.altCostKindKnown = card->getAltCostPaid() >= 0;
+        facts.altCostKind = card->getAltCostKind();
+        // KW-ETBCOUNTER: on the battlefield the cast-from record is what it entered with (castFromZone is cleared
+        // on the way there). A permanent that was not cast has neither, so the cast-form selectors stay unknown.
+        const QString castFrom = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)
+                                     ? card->getEnteredCastFrom()
+                                     : card->getCastFromZone();
+        facts.castFromKnown = !castFrom.isEmpty();
+        facts.castFromZone = castFrom;
         // CAST-RECORD: flags the card keeps from the cast. madness is 2 only while the spell on the stack was cast
         // that way; the gift is -2 until a cast records the promise (a manual cast never does); Unearth is a card
         // designation.
@@ -2861,6 +3649,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                                                    : -1;
             // BLOCKED-THIS-TURN: the blockers recorded when the blocks locked, kept past the combat. Unknown only
             // when there is no history (automation off), never a guess.
+            facts.turnedFaceUpKnown = true;
+            facts.turnedFaceUp =
+                history && history->turnedFaceUp.contains(qMakePair(quintptr(card), card->getZoneChanges()));
             facts.blockedThisTurnKnown = true;
             facts.blockedThisTurn = history && history->blocked(qMakePair(quintptr(card), card->getZoneChanges()));
             // BLOCKED-SINCE-UPKEEP: it blocked or was blocked since the end of some player's last upkeep (each
@@ -2899,8 +3690,22 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
             // `dealtDamageThisTurn` (damage the card dealt): the history's per-object damage record, keyed like the
             // attack record. A truncated history may have lost entries, so it answers nothing then.
+            if (history) {
+                const auto damageKey = qMakePair(quintptr(card), card->getZoneChanges());
+                facts.dealtDamageEarlier = history->damageDoneEarlierBy.contains(damageKey);
+                facts.dealtCombatDamageEarlier = history->combatDamageDoneEarlierBy.contains(damageKey);
+                facts.dealtDamageEarlierUnknown = history->damageEarlierTruncated;
+            }
             if (history && !history->damageTruncated) {
                 const auto damageKey = qMakePair(quintptr(card), card->getZoneChanges());
+                facts.wasDealtNonCombatDamageKnown = true;
+                for (const rules::TurnDamageEvent &event : history->damageEvents) {
+                    if (!event.combat && event.amount > 0 && event.recipientPlayerId < 0 &&
+                        event.recipient == damageKey) {
+                        facts.wasDealtNonCombatDamage = true;
+                        break;
+                    }
+                }
                 facts.dealtDamageByKnown = true;
                 facts.dealtDamageByThisTurn = history->damageDoneBy.value(damageKey) > 0;
                 // COMPAT-DAMAGE: the combat part of the same record, and the part dealt to a creature.
@@ -2908,6 +3713,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.dealtCombatDamageByThisTurn = history->combatDamageDoneBy.value(damageKey) > 0;
                 facts.dealtCombatDamageToCreatureKnown = !history->combatDamageRecipientUnknown;
                 facts.dealtCombatDamageToCreatureThisTurn = history->combatDamageToCreatureBy.contains(damageKey);
+                // The same record narrowed to a player recipient (`dealtCombatDamageThisTurn Player`).
+                facts.dealtCombatDamageToPlayerKnown = true;
+                for (const rules::TurnDamageEvent &event : history->damageEvents) {
+                    if (event.combat && event.amount > 0 && event.recipientPlayerId >= 0 && event.source == damageKey) {
+                        facts.dealtCombatDamageToPlayerThisTurn = true;
+                        break;
+                    }
+                }
             }
         }
         bool attachmentsKnown = true;
@@ -3045,20 +3858,56 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.colors.clear();
             }
             facts.cmcKnown = true;
-            facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
+            facts.cmc = card->getCopyMods().noManaCost ? 0 : rules::ManaCost::parse(face->manaCost).manaValue();
+            // CR 712.8e: a transforming card's back face (a Disturb spell, a transformed permanent) has the mana value
+            // of the front face's mana cost, not its own "no cost".
+            if (const auto lookup = library.find(card->getName());
+                lookup && !card->getCopyMods().noManaCost &&
+                lookup.script->alternateMode == QLatin1String("DoubleFaced") && lookup.script->faces.size() > 1 &&
+                face == &lookup.script->faces[1]) {
+                facts.cmc = rules::ManaCost::parse(lookup.script->faces[0].manaCost).manaValue();
+            }
             facts.manaCostKnown = true;
-            facts.manaCost = face->manaCost;
+            facts.manaCost = card->getCopyMods().noManaCost ? QString() : face->manaCost;
+            if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
+                applyTokenChosenFacts(card->getTokenTypes(), card->getColor(), facts);
+            }
             // Devotion statics work on the battlefield only, and not once the card has lost its abilities.
             if (card->getZone() && card->getZone()->getName() == ZoneNames::TABLE) {
-                const rules::CardFace *effective = faceOf(library, card);
-                for (const rules::ScriptAbility &line : effective ? effective->statics : face->statics) {
-                    if (line.kind == QLatin1String("Mode") && line.api == QLatin1String("Devotion")) {
-                        ++facts.devotionBonus;
-                    }
+                const auto devotionLines = [](const rules::CardFace *lines) {
+                    return int(std::count_if(
+                        lines->statics.cbegin(), lines->statics.cend(), [](const rules::ScriptAbility &line) {
+                            return line.kind == QLatin1String("Mode") && line.api == QLatin1String("Devotion");
+                        }));
+                };
+                // Whether it lost its abilities is only asked for a card that has such a line.
+                const rules::CardFace *textBox = textBoxFaceOf(library, card);
+                if (devotionLines(textBox ? textBox : face) > 0) {
+                    const rules::CardFace *effective = faceOf(library, card);
+                    facts.devotionBonus += devotionLines(effective ? effective : face);
+                }
+            }
+            // CR 306.5 / 310.4: only a planeswalker has a printed loyalty; CardScript::parse keeps a Battle's Defense
+            // in face->loyalty, which reads as 0 here.
+            if (bool loyaltyOk = false; true) {
+                const bool isPlaneswalker = face->types.contains(QLatin1String("Planeswalker"));
+                const int loyalty = isPlaneswalker ? face->loyalty.trimmed().toInt(&loyaltyOk) : 0;
+                if (!isPlaneswalker || face->loyalty.trimmed().isEmpty()) {
+                    facts.baseLoyaltyKnown = true; // t8-697: no printed loyalty reads as 0
+                } else if (loyaltyOk) {
+                    facts.baseLoyaltyKnown = true;
+                    facts.baseLoyalty = loyalty;
                 }
             }
             facts.keywordsKnown = true;
             facts.keywords = face->keywords;
+            if (const Server_CardZone *swapZone = card->getZone();
+                swapZone && swapZone->getPlayer() && swapZone->getName() == ZoneNames::TABLE && !card->getFaceDown()) {
+                // EXCHANGE-TEXT-BOX: a swapped permanent starts from the keywords of the text box it now has.
+                if (const rules::CardFace *swapped = swappedTextBoxFaceOf(swapZone->getPlayer()->getGame(), card)) {
+                    facts.keywords = swapped->keywords;
+                }
+            }
             if (int bp = 0, bt = 0; basePtOf(library, card, bp, bt)) {
                 facts.basePowerKnown = true; // Q1a: the printed P/T, for `basePowerEQ1`
                 facts.basePower = bp;
@@ -3104,12 +3953,40 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     facts.toughness = t;
                 }
             }
+            // CDA-EXCLUDE-ZONE: `SetPower$ N | SetToughness$ N` of a characteristic-defining static that excludes the
+            // battlefield (Grist) is the card's P/T in every other zone.
+            if (readHost && !facts.powerKnown && card->getPT().isEmpty()) {
+                const Server_CardZone *ownZone = card->getZone();
+                const QString ownWord = ownZone ? affectedZoneWordOf(ownZone->getName()) : QString();
+                if (ownZone && ownZone->getName() != ZoneNames::TABLE && !ownWord.isEmpty()) {
+                    for (const rules::ScriptAbility &ability : face->statics) {
+                        bool okP = false;
+                        bool okT = false;
+                        const int p = ability.param(QStringLiteral("SetPower")).trimmed().toInt(&okP);
+                        const int t = ability.param(QStringLiteral("SetToughness")).trimmed().toInt(&okT);
+                        if (ability.api == QLatin1String("Continuous") && okP && okT &&
+                            ability.has(QStringLiteral("ExcludeZone")) &&
+                            ability.param(QStringLiteral("CharacteristicDefining")).trimmed() ==
+                                QLatin1String("True") &&
+                            ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("Card.Self") &&
+                            rules::AffectedZones::parse(ability).names(ownWord)) {
+                            facts.powerKnown = true;
+                            facts.power = p;
+                            facts.toughness = t;
+                            break;
+                        }
+                    }
+                }
+            }
             if (card->getTokenScript().isEmpty() && !facts.tokenKnown) {
                 facts.tokenKnown = true; // a scripted card that isn't from a token script is a real card
             }
             facts.types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
             card->getCopyMods().applyToTypes(
                 facts.types); // ETB-CLONE-MODS: "except it's also an X", SetCreatureTypes$ ...
+            if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
+                applyTokenChosenFacts(card->getTokenTypes(), {}, facts); // the chosen creature type (colour is above)
+            }
             // `Card.Adventure` on a spell: the face showing is the Adventure half.
             facts.adventureSpellKnown = true;
             facts.adventureSpell = facts.types.contains(QStringLiteral("Adventure"));
@@ -3211,6 +4088,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     // KW-TRIBUTE: `Card.Self+tributeDeclined`: the opponent was asked and said no.
                     facts.tributeDeclinedKnown = true;
                     facts.tributeDeclined = card->isTributeDeclined();
+                    facts.hasDevouredKnown = card->getDevoured().has_value();
+                    facts.hasDevoured = card->getDevoured().has_value() && !card->getDevoured()->isEmpty();
                     facts.harnessedKnown = true;
                     facts.harnessed = card->isHarnessed();
                     facts.fullyUnlockedKnown = true;
@@ -3250,6 +4129,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.sourceChosenType = source->getChosenType();
         facts.sourceChosenColor = source->getChosenColor();
         facts.sourceChosenName = source->getChosenName();
+        facts.sourceChosenNames = source->getChosenNames();
         facts.sourceChosenModeKnown = true;
         facts.sourceChosenMode = source->getChosenMode();
         facts.chosenCardKnown = true;
@@ -3304,8 +4184,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         // graveyard, so this is read in every zone, not only on the battlefield.
         if (auto *controller = qobject_cast<Server_Player *>(zone->getPlayer())) {
             facts.controllerIsCorruptedKnown = true;
-            const Server_Counter *poison = controller->getCounters().value(controller->getPoisonCounterId(), nullptr);
-            facts.controllerIsCorrupted = poison && poison->getCount() >= 3;
+            facts.controllerIsCorrupted = controllerIsCorrupted(controller);
             // `ControlledBy Player.wasDealtCombatDamageThisTurnBy <sel> GE<n>`: the distinct sources that dealt
             // combat damage to that player this turn (one entry per source, however many times it hit).
             const std::shared_ptr<const rules::TurnHistory> damageHistory =
@@ -3321,6 +4200,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     }
                     seen.insert(damage.source);
                     facts.controllerDamagers.push_back(damage.sourceFacts);
+                }
+                if (source) {
+                    // `Player.wasDealtCombatDamageThisTurnBySource`: the ability's source is one of those damagers.
+                    const auto key = qMakePair(quintptr(source),
+                                               sourceZoneChanges >= 0 ? sourceZoneChanges : source->getZoneChanges());
+                    facts.controllerDamagedBySourceKnown = true;
+                    facts.controllerDamagedBySource = seen.contains(key);
                 }
             }
         }
@@ -3467,8 +4353,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
         // `Above`: the card is above the source in the same graveyard. The server keeps the top card first, so a
         // lower index is above. Read after the base-facts caches: it is relative to the source of this read.
-        if (source && card->getZone() && source->getZone() == card->getZone() &&
-            card->getZone()->getName() == QLatin1String(ZoneNames::GRAVE)) {
+        // A source that is not in this graveyard (left it, e.g. exiled with its trigger on the stack) has nothing above
+        // it: the facts are known and negative, so an intervening-if recheck lapses instead of reading Unknown.
+        if (source && card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::GRAVE)) {
             const QList<Server_Card *> &zoneCards = card->getZone()->getCards();
             int selfIndex = -1;
             int sourceIndex = -1;
@@ -3480,9 +4367,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     sourceIndex = i;
                 }
             }
-            if (selfIndex >= 0 && sourceIndex >= 0) {
+            if (selfIndex >= 0) {
                 facts.aboveSourceKnown = true;
-                facts.aboveSource = selfIndex < sourceIndex;
+                facts.aboveSource = sourceIndex >= 0 && selfIndex < sourceIndex;
+                facts.directlyAboveSource = sourceIndex >= 0 && selfIndex == sourceIndex - 1;
             }
         }
         const bool cardOffTable = !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
@@ -3498,9 +4386,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
             return *tableMutable;
         };
-        auto onTable = [](const Server_Card *c) {
-            return c && c->getZone() && c->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
-        };
+        auto onTable = [](const Server_Card *c) { return serverrules::onBattlefield(c); };
         // E3: `sharesNameWith ChosenCard|Imprinted` and `sharesCreatureTypeWith ChosenCard|Imprinted`.
         auto fillCardSetRefs = [&](const QList<Server_Card *> &cards, rules::CardFacts::NameRef &names,
                                    rules::CardFacts::CreatureTypeRef &typeRef, rules::CardFacts::ColorRef &colorRef) {
@@ -3593,6 +4479,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                                                 : QList<Server_Card *>{},
                                 facts.triggeredCardNames, facts.triggeredCardTypeRef, facts.triggeredCardColorRef);
                 triggeredCardFilled = true;
+                facts.triggeredCardOwnerId = ownerIdOfCard(refs->triggered);
             }
             // Q1b: the resolve's memory, as live lists the resolver keeps while it plans. The memory lists have no
             // shares-<colour> reference, so their colours are filled into a scratch ref that nobody reads.
@@ -3608,7 +4495,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 bool namesKnown = true;
                 out.types.known = true;
                 out.names.manaValues.known = true;
+                out.colors.known = true;
                 for (const rules::CardFacts &cf : list) {
+                    out.colors.known = out.colors.known && cf.colorsKnown;
+                    for (const QString &color : cf.colors) {
+                        if (!out.colors.colors.contains(color)) {
+                            out.colors.colors.append(color);
+                        }
+                    }
                     if (cf.nameKnown) {
                         if (!out.names.names.contains(cf.name)) {
                             out.names.names.append(cf.name);
@@ -3723,6 +4617,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 buildSetRef(triggerCards, mutableObjects.triggeredCardsRefCache);
             }
             if (!triggeredCardFilled) {
+                facts.triggeredCardOwnerId = ownerIdOfCard(objects->triggeredCard);
                 facts.triggeredCardNames = mutableObjects.triggeredCardRefCache.names;
                 facts.triggeredCardTypeRef = mutableObjects.triggeredCardRefCache.types;
                 facts.triggeredCardColorRef = mutableObjects.triggeredCardColorRefCache;
@@ -3893,6 +4788,28 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
 }
 } // namespace
 
+rules::CardFacts::NameRef
+nonTokenNamesExcluding(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *excluded)
+{
+    rules::CardFacts::NameRef out;
+    bool known = true;
+    for (const Server_Player *p : livePlayers(game)) {
+        for (const Server_Card *perm : permanentsOf(p)) {
+            if (perm == excluded || perm->isOfferedTrigger()) {
+                continue;
+            }
+            bool tokenKnown = false;
+            if (isNonTokenPermanent(library, perm, tokenKnown)) {
+                appendCardName(library, perm, out, known);
+            } else if (!tokenKnown) {
+                known = false;
+            }
+        }
+    }
+    out.known = known;
+    return out;
+}
+
 namespace
 {
 thread_local const RefCardsScope *activeRefCards = nullptr;
@@ -3937,8 +4854,10 @@ TriggeredObjectsScope::TriggeredObjectsScope(const Server_Card *triggeredCard,
                                              bool triggeredCardsKnown,
                                              std::optional<int> xValue,
                                              const QString &producedMana,
-                                             bool producedKnown)
-    : triggeredCard(triggeredCard), triggeredAttacker(triggeredAttacker), triggeredNewCard(triggeredNewCard),
+                                             bool producedKnown,
+                                             bool triggeredAttackerKnown)
+    : triggeredCard(triggeredCard), triggeredAttacker(triggeredAttacker),
+      triggeredAttackerKnown(triggeredAttackerKnown || triggeredAttacker), triggeredNewCard(triggeredNewCard),
       triggeredTarget(triggeredTarget), triggeredTargetKnown(triggeredTargetKnown),
       triggeredCardsKnown(triggeredCardsKnown), xValue(xValue), producedMana(producedMana),
       producedKnown(producedKnown), previous(activeTriggeredObjects)
@@ -3957,6 +4876,43 @@ TriggeredObjectsScope::~TriggeredObjectsScope()
 const TriggeredObjectsScope *TriggeredObjectsScope::current()
 {
     return activeTriggeredObjects;
+}
+
+std::shared_ptr<const rules::TurnHistory> turnHistoryFor(Server_Game *game);
+
+std::optional<QList<Server_Card *>>
+storedMemoryCards(const rules::CardScriptLibrary &library, const Server_Card *source, Server_Game *game)
+{
+    if (!source) {
+        return std::nullopt;
+    }
+    if (!source->isRememberedKnown()) {
+        const rules::CardFace *face = source->isRememberedMissed() ? nullptr : faceOf(library, source);
+        if (!face) {
+            return std::nullopt;
+        }
+        const rules::MemoryUse use = rules::memoryUseOf(*face);
+        if (!use.persistsRemembered || use.writerUnsupported || use.writesAsItEnters) {
+            return std::nullopt;
+        }
+        return QList<Server_Card *>(); // nothing wrote it yet, and every writer is automated: it holds nothing
+    }
+    QList<Server_Card *> cards = source->getRememberedCards();
+    const std::shared_ptr<const rules::TurnHistory> history = turnHistoryFor(game);
+    if (history && !history->castsTruncated) {
+        for (Server_Card *card : source->getRememberedCardsEvenMoved()) {
+            if (cards.contains(card)) {
+                continue;
+            }
+            for (const rules::TurnCast &cast : history->casts) {
+                if (cast.card == reinterpret_cast<quintptr>(card)) {
+                    cards.append(card);
+                    break;
+                }
+            }
+        }
+    }
+    return cards;
 }
 
 std::shared_ptr<const rules::TurnHistory> turnHistoryFor(Server_Game *game)
@@ -4113,7 +5069,7 @@ void attachNestedFacts(const rules::CardScriptLibrary &library,
         }
     }
     if (!needsSource && source) {
-        if (const rules::CardFace *face = printedFaceOf(library, source)) {
+        if (const rules::CardFace *face = textBoxFaceOf(library, source)) {
             for (const QString &keyword : face->keywords) {
                 if (keyword.startsWith(QLatin1String("Enchant:")) || keyword.startsWith(QLatin1String("Equip:"))) {
                     needsSource = true;
@@ -4200,7 +5156,8 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          bool isSource,
                          bool sourceAttachedTo,
                          const Server_Card *source,
-                         bool needKeywords)
+                         bool needKeywords,
+                         int sourceZoneChanges)
 {
     // applyAbilityChanges needs a board index anyway, so with no scope around this read it is opened here, where the
     // type, colour and keyword walks can use it too. A walk already running without one reads many cards: no index
@@ -4212,14 +5169,113 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         readScope.emplace(game, library);
     }
     // buildFacts overlays the resolving trigger's objects (TriggeredCard and kin) on every facts it returns.
-    rules::CardFacts facts =
-        buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true, nullptr, needKeywords);
+    rules::CardFacts facts = buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true, nullptr,
+                                        needKeywords, true, sourceZoneChanges);
+    facts.identity = quintptr(card); // lets a recorded snapshot (the declared attackers) be matched to its card
     // `canProduceSameManaTypeWith` compares with the card the event is about (Mana Web: the land that was tapped), not
     // with this source, so sourceProducedMana is left unread and the selector stays manual.
     attachNestedFacts(library, facts, card, source, youControl);
     fillStackTargetFacts(library, facts, card, youControl);
     attachPowerExtremes(library, facts, card);
+    if (zone && zone->getPlayer()) {
+        facts.holderId = zone->getPlayer()->getPlayerId(); // controller on the battlefield, owner elsewhere
+    }
     return facts;
+}
+
+OwnSourceKeywords ownSourceKeywords(const rules::CardScriptLibrary &library,
+                                    const Server_Card *ability,
+                                    const Server_Card *sourcePermanent,
+                                    bool sourceYouControl)
+{
+    OwnSourceKeywords out;
+    if (!ability) {
+        return out;
+    }
+    const Server_Card *recordedSource = ability->isOfferedTrigger() ? ability->getOfferedTriggerSource() : nullptr;
+    const Server_Card *source = recordedSource ? recordedSource : sourcePermanent;
+    if (source) {
+        out.name = source->getName();
+    }
+
+    // 1. The source is still the same object on the battlefield: read its keywords live.
+    if (source) {
+        const Server_CardZone *zone = source->getZone();
+        const bool onTable = zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && exists(source);
+        const bool sameObject = !recordedSource || ability->getOfferedSourceZoneChanges() < 0 ||
+                                source->getZoneChanges() == ability->getOfferedSourceZoneChanges();
+        if (onTable && sameObject) {
+            out.sourceKnown = true;
+            const rules::CardFacts facts = factsOf(library, source, sourceYouControl, false);
+            out.keywordsKnown = facts.keywordsKnown;
+            out.keywords = facts.keywords;
+            return out;
+        }
+    }
+    if (ability->isOfferedTrigger()) {
+        // 2. The source left, or is a different object now: its carried last-known facts (recorded when it left
+        // while the ability was already on the stack, or when the ability was put there).
+        if (ability->getOfferedSourceFacts()) {
+            out.sourceKnown = true;
+            const rules::CardFacts &facts = *ability->getOfferedSourceFacts();
+            out.keywordsKnown = facts.keywordsKnown;
+            out.keywords = facts.keywords;
+            if (out.name.isEmpty() && facts.nameKnown) {
+                out.name = facts.name;
+            }
+            return out;
+        }
+        // The event's last-known facts when the source itself is the card that left (a leaver's own trigger).
+        const TriggerEventRecord &event = ability->getOfferedEvent();
+        if (event.cardIsSource) {
+            out.sourceKnown = true;
+            const rules::CardFacts *facts = nullptr;
+            if (event.departedCard) {
+                facts = &event.departedCard->facts;
+            } else if (event.cardLki) {
+                facts = &*event.cardLki;
+            }
+            if (facts) {
+                out.keywordsKnown = facts->keywordsKnown;
+                out.keywords = facts->keywords;
+                if (out.name.isEmpty() && facts->nameKnown) {
+                    out.name = facts->name;
+                }
+                return out;
+            }
+        }
+        // A spell or other card source that is no longer a permanent (a delayed trigger's spell in a graveyard, an
+        // emblem in the command zone, a reflexive trigger's sacrificed source) reads its card facts, as the spell
+        // path does. The event's own departed card (cardIsSource) is handled above and never falls back to print.
+        if (source && !event.cardIsSource) {
+            const rules::CardFacts facts = factsOf(library, source, sourceYouControl, false);
+            if (facts.keywordsKnown) {
+                out.sourceKnown = true;
+                out.keywordsKnown = true;
+                out.keywords = facts.keywords;
+                if (out.name.isEmpty() && facts.nameKnown) {
+                    out.name = facts.name;
+                }
+            }
+            return out;
+        }
+        // A card source that left with no facts recorded is unknown, never its printed keywords.
+        if (source || event.cardIsSource) {
+            out.sourceKnown = true;
+            out.keywordsKnown = false;
+            if (out.name.isEmpty()) {
+                out.name = ability->getName();
+            }
+            return out;
+        }
+    } else if (source) {
+        out.sourceKnown = true;
+        out.keywordsKnown = false;
+        if (out.name.isEmpty()) {
+            out.name = ability->getName();
+        }
+    }
+    return out;
 }
 
 void fillDamagedByFacts(rules::CardFacts &facts,
@@ -4269,7 +5325,8 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
                           const rules::ValidSelector &selector,
                           Server_Game *game,
                           const rules::CardScriptLibrary &library,
-                          int youId)
+                          int youId,
+                          const Server_Card *source)
 {
     const QStringList refs = selector.shareValidRefs();
     if (refs.isEmpty() || !game || youId < 0) {
@@ -4277,8 +5334,8 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
     }
     BoardEvalScope scope(game, library);
     for (const QString &ref : refs) {
-        if (facts.selectorRefs.contains(ref)) {
-            continue;
+        if (facts.selectorRefs.contains(ref) || !ref.startsWith(QLatin1String("Valid "))) {
+            continue; // `ValidExile <selector>` isn't filled here: the shares test stays unanswered
         }
         // The nested selector after the `Valid ` / `ValidExile ` word: the cards it matches are the reference set.
         const rules::ValidSelector nested = rules::ValidSelector::parse(ref.section(QLatin1Char(' '), 1));
@@ -4293,8 +5350,8 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
                 if (!exists(each)) {
                     continue;
                 }
-                const rules::CardFacts cf =
-                    buildFacts(library, each, p->getPlayerId() == youId, false, false, nullptr, false, nullptr, false);
+                const rules::CardFacts cf = buildFacts(library, each, p->getPlayerId() == youId, each == source, false,
+                                                       nullptr, false, nullptr, false);
                 if (nested.matches(cf) != rules::Match::Yes) {
                     continue;
                 }
@@ -4389,10 +5446,57 @@ QString colorName(QChar letter)
 
 } // namespace
 
+void addPaidXToManaValue(const rules::CardScriptLibrary &library, const Server_Card *card, rules::CardFacts &facts)
+{
+    if (!card || !facts.cmcKnown || card->getCopyMods().noManaCost || !card->getZone() ||
+        card->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+        return;
+    }
+    const rules::CardFace *face = printedFaceOf(library, card);
+    const rules::ManaCost printed = face ? rules::ManaCost::parse(face->manaCost) : rules::ManaCost();
+    if (!printed.valid || printed.xCount() <= 0) {
+        return;
+    }
+    if (card->getXPaid() >= 0) {
+        facts.cmc += printed.xCount() * card->getXPaid();
+    } else {
+        facts.cmcKnown = false;
+    }
+}
+
 rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Server_Card *card, bool youControl)
 {
     rules::SpellFacts spell;
     spell.card = factsOf(library, card, youControl);
+    // MANA-SPENT-COMMANDER (CR 903.3, 205.3m): the caster's commanders, read for `Card.IsCommander+YouOwn` (a spell is
+    // on the stack, so factsOf names no owner) and `sharesCreatureTypeWith Commander` (the creature types of the
+    // creature cards among them). Left unknown unless the spell's controller is known.
+    if (const auto *caster = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK)
+                                 ? qobject_cast<const Server_Player *>(card->getZone()->getPlayer())
+                                 : nullptr) {
+        if (caster->ownsCommander(card)) {
+            spell.card.ownerKnown = true;
+            spell.card.youOwn = true;
+        }
+        rules::CardFacts::CreatureTypeRef &ref = spell.card.commanderTypeRef;
+        ref.known = true;
+        for (const Server_Card *commander : caster->getCommanders()) {
+            const rules::CardFacts facts = factsOf(library, commander, false);
+            if (!facts.typesKnown || facts.typesMutable) {
+                ref.known = false;
+                continue;
+            }
+            if (!facts.types.contains(QStringLiteral("Creature"))) {
+                continue; // only a creature card's types can be shared (CR 205.3m)
+            }
+            ref.changeling = ref.changeling || facts.changeling;
+            for (const QString &type : facts.types) {
+                if (!ref.types.contains(type)) {
+                    ref.types.append(type);
+                }
+            }
+        }
+    }
     const rules::CardFace *face = card->getFaceDown() ? nullptr : printedFaceOf(library, card);
     if (!face) {
         return spell;
@@ -4455,13 +5559,17 @@ bool basePtOf(const rules::CardScriptLibrary &library, const Server_Card *card, 
 {
     if (const rules::CardFace *printed = printedFaceOf(library, card)) {
         if (!printed->basePowerToughness(power, toughness)) {
-            if (!hasReadableStrippedCda(*printed) || !rules::parseStrippedCdaPt(printed->pt, power, toughness)) {
-                return false;
-            }
-            const rules::CardFace *effective = faceOf(library, card);
-            // CR 208.5: a layer 7a `*/*` CDA stripped in layer 6 falls back to 0 per `*`.
-            if (effective == printed) {
-                return false;
+            // Copiable values that set both sides (an enters-as-chosen form of a `*/*` face) need no printed base.
+            const bool copySetsBoth = card->getCopyMods().setsPower && card->getCopyMods().setsToughness;
+            if (!copySetsBoth) {
+                if (!hasReadableStrippedCda(*printed) || !rules::parseStrippedCdaPt(printed->pt, power, toughness)) {
+                    return false;
+                }
+                const rules::CardFace *effective = faceOf(library, card);
+                // CR 208.5: a layer 7a `*/*` CDA stripped in layer 6 falls back to 0 per `*`.
+                if (effective == printed) {
+                    return false;
+                }
             }
         }
         applyCopyPt(card, power, toughness);
@@ -4478,7 +5586,11 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
     if (controller->getGame() && controller->getGame()->getAutomateCardEffects()) {
         board.youAreMonarch =
             controller->getGame()->getDesignationHolder(Command_SetDesignation::MONARCH) == controller->getPlayerId();
+        board.youHaveInitiative = controller->getGame()->getDesignationHolder(Command_SetDesignation::INITIATIVE) ==
+                                  controller->getPlayerId();
         board.youHaveCitysBlessing = controller->getGame()->hasCitysBlessing(controller->getPlayerId());
+        // Storied: the latch answers once the board no longer proves the story; unset where it isn't tracked.
+        board.enduringStoryLatched = controller->getGame()->hasEnduringStory(controller->getPlayerId());
         board.completedDungeons = controller->getCompletedDungeons();
         board.yourSpeed = controller->getSpeed();
     }
@@ -4510,7 +5622,7 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
             stats.life = life->getCount();
         }
         for (const Server_Counter *counter : player->getCounters()) {
-            stats.counters.insert(counter->getName().toLower(), counter->getCount());
+            stats.counters[rules::playerCounterKey(counter->getName())] += counter->getCount();
         }
         board.playerStats.append(stats);
     }
@@ -4860,7 +5972,7 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     if (canCache) {
         const int walkFlags = (abilityLossWalkActive() ? 1 : 0) | (keywordWalkActive() ? 2 : 0) |
                               (grantingTypes ? 4 : 0) | (includeKeywords ? 0 : 8) | (judgingAbilityChanges ? 16 : 0) |
-                              (readingHalfway() ? 32 : 0);
+                              (readingHalfway() ? 32 : 0) | (goadFillActive ? 64 : 0);
         cacheKey = {controller, source, typesMutable, walkFlags};
         if (const auto it = cache->boardViews.constFind(cacheKey); it != cache->boardViews.cend()) {
             return *it;
@@ -4878,6 +5990,12 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     }
     if (controller && controller->getGame()) {
         board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();
+        // PHASES-GATE: the phase a `Phases$` static applies in. The board cache lives for one command and the
+        // phase only changes between commands, so it need not be part of the cache key.
+        if (controller->getGame()->getActivePhase() >= 0) {
+            board.currentPhase = controller->getGame()->getActivePhase();
+        }
+        board.isExtraTurn = controller->getGame()->isExtraTurn();
         board.commanderCasts = commanderCastCount(controller);
         board.spellsCastThisGame = controller->getGame()->spellsCastThisGame(controller->getPlayerId());
         // Only an automated game keeps this-turn history; otherwise those counts stay unknown (manual).
@@ -4915,15 +6033,18 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
                     facts.typesKnown = false;
                     facts.types.clear();
                 }
+                facts.attachedToSource = source && card->getParentCard() == source;
                 facts.typesMutable = typesMutable;
                 if (typesMutable) {
                     facts.sourceTypeRef.typesMutable = true;
                     facts.attachedHostTypeRef.typesMutable = true;
                 }
-                if (source && source->getZone() && source->getZone()->getPlayer() &&
-                    source->getZone()->getPlayer()->getGame()) {
-                    fillCombatRelations(facts, card, source, nullptr,
-                                        source->getZone()->getPlayer()->getGame()->getCombat(), controller);
+                // Also without a source (a ValidTgts check, Response_ValidTargets): the `you`-relative history facts
+                // (`dealtDamageToYouThisTurn`, `attackingYou`) need only the controller.
+                if (Server_Game *combatGame = source && source->getZone() && source->getZone()->getPlayer()
+                                                  ? source->getZone()->getPlayer()->getGame()
+                                                  : (controller ? controller->getGame() : nullptr)) {
+                    fillCombatRelations(facts, card, source, nullptr, combatGame->getCombat(), controller);
                 }
                 board.battlefield.append(facts);
                 board.battlefieldControllers.append(player->getPlayerId());
@@ -4988,6 +6109,19 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
             }
             board.ownedCommandersKnown = true;
         }
+        // `Count$ValidSideboard`: the controller's own cards outside the game. Only the count leaves the server.
+        if (mine) {
+            if (const Server_CardZone *sideboard = player->getZones().value(ZoneNames::SIDEBOARD)) {
+                QList<rules::CardFacts> sideboardFacts;
+                for (const Server_Card *card : sideboard->getCards()) {
+                    rules::CardFacts facts = factsOf(library, card, true);
+                    facts.ownerKnown = true;
+                    facts.youOwn = true;
+                    sideboardFacts.append(facts);
+                }
+                board.yourSideboard = sideboardFacts;
+            }
+        }
         const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
         const int handSize = hand ? hand->getCards().size() : 0;
         if (mine) {
@@ -5020,6 +6154,27 @@ std::optional<int>
 countPermanentsOfType(const rules::CardScriptLibrary &library, const Server_Player *who, const QString &type);
 } // namespace
 
+void noteSacrificeHistory(Server_Game *game, Server_Player *controller, const Server_Card *card)
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    Server_Player *owner = nullptr;
+    if (!library || !effectsupport::findOwner(game, card, controller, owner).isEmpty()) {
+        return;
+    }
+    rules::CardFacts facts = factsOf(*library, card, true, false);
+    if (card->getFaceDown()) {
+        facts.typesKnown = false;
+        facts.types.clear();
+    }
+    game->noteSacrificed(controller->getPlayerId(), owner->getPlayerId(), facts, card);
+}
+
+void noteSacrifice(Server_Game *game, Server_Player *controller, Server_Card *card)
+{
+    game->noteSacrificed(card, controller->getPlayerId());
+    noteSacrificeHistory(game, controller, card);
+}
+
 rules::Match phaseGateHolds(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             const rules::TriggerSpec &spec,
@@ -5027,7 +6182,9 @@ rules::Match phaseGateHolds(Server_Game *game,
                             const Server_Player *controller,
                             const Server_Card *source,
                             const Server_Card *triggeredCard,
-                            const rules::TriggerContext *context)
+                            const rules::TriggerContext *context,
+                            const DepartedEventCard *departed,
+                            const QList<int> *rememberedPlayers)
 {
     if (!spec.gate.conditional) {
         return rules::Match::Yes;
@@ -5038,7 +6195,29 @@ rules::Match phaseGateHolds(Server_Game *game,
     if (!spec.selfZone.isEmpty() && source && source->getZone() && source->getZone()->getName() != spec.selfZone) {
         return rules::Match::No;
     }
-    if (spec.designation == rules::TriggerSpec::DesignationCondition::YouHaveMostLife) {
+    if (spec.designation == rules::TriggerSpec::DesignationCondition::RememberedPlayerCounters) {
+        // Without the Effect's players the state can't be told.
+        if (!rememberedPlayers) {
+            return rules::Match::Unknown;
+        }
+        const QString kind = rules::playerCounterKey(spec.designationType);
+        bool found = false;
+        for (const Server_Player *player : livePlayers(game)) {
+            if (!rememberedPlayers->contains(player->getPlayerId())) {
+                continue;
+            }
+            int count = 0;
+            for (const Server_Counter *counter : player->getCounters()) {
+                if (rules::playerCounterKey(counter->getName()) == kind) {
+                    count += counter->getCount();
+                }
+            }
+            found = found || spec.designationCompare.test(count, spec.designationCompare.value);
+        }
+        if (!found) {
+            return rules::Match::No;
+        }
+    } else if (spec.designation == rules::TriggerSpec::DesignationCondition::YouHaveMostLife) {
         // "the player with the most life or tied for most": no other player has more than you.
         const auto lifeOf = [](const Server_Player *player) {
             const Server_Counter *life = player->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr);
@@ -5109,7 +6288,7 @@ rules::Match phaseGateHolds(Server_Game *game,
             return rules::Match::No;
         }
     }
-    return gateConditionHolds(game, library, spec.gate, face, controller, source, triggeredCard, context);
+    return gateConditionHolds(game, library, spec.gate, face, controller, source, triggeredCard, context, departed);
 }
 
 rules::Match gateConditionHolds(Server_Game *game,
@@ -5119,7 +6298,8 @@ rules::Match gateConditionHolds(Server_Game *game,
                                 const Server_Player *controller,
                                 const Server_Card *source,
                                 const Server_Card *triggeredCard,
-                                const rules::TriggerContext *context)
+                                const rules::TriggerContext *context,
+                                const DepartedEventCard *departed)
 {
     if (!condition.conditional) {
         return rules::Match::Yes;
@@ -5130,7 +6310,20 @@ rules::Match gateConditionHolds(Server_Game *game,
     // `CheckOnTriggeredCard$`: the count is for the card the event is about (the land that entered), so that card is
     // the source of this gate and its controller is "you". If the card can no longer be read, the gate is Unknown (the
     // server then runs on), never No.
-    if (condition.eventCardSource) {
+    // A card that left the battlefield is no longer there to be the source: it is judged from what was kept of it.
+    const DepartedEventCard *left = condition.eventCardSource ? departed : nullptr;
+    if (left) {
+        controller = nullptr;
+        for (const Server_Player *player : livePlayers(game)) {
+            if (player->getPlayerId() == left->controllerId) {
+                controller = player;
+            }
+        }
+        if (!controller) {
+            return rules::Match::Unknown;
+        }
+        source = nullptr;
+    } else if (condition.eventCardSource) {
         if (!triggeredCard || !triggeredCard->getZone()) {
             return rules::Match::Unknown;
         }
@@ -5143,6 +6336,15 @@ rules::Match gateConditionHolds(Server_Game *game,
     }
     const QList<Server_Player *> players = livePlayers(game);
     rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
+    if (left) {
+        rules::CardFacts facts = left->facts;
+        facts.isSource = true;
+        facts.youControl = true;
+        facts.controllerId = left->controllerId;
+        facts.sourceControllerId = left->controllerId; // `ControlledByCardController`: the card is the source
+        board.sourceKey = left->key;
+        board.sourceCard = facts;
+    }
     // `TriggeredCard$CastTotalManaSpent` in a gate: the triggering spell records what was paid for it, the same live
     // read the effects do (effect_support). Without it the gate is Unknown and the trigger runs on.
     if (triggeredCard && triggeredCard->getZone() && triggeredCard->getZone()->getName() == ZoneNames::STACK &&
@@ -5157,6 +6359,17 @@ rules::Match gateConditionHolds(Server_Game *game,
     // attack declaration context knows them; elsewhere the set stays unknown (the condition runs on as Unknown).
     if (context && context->attackedPlayersKnown) {
         board.attackedPlayerIds = context->attackedPlayerIds;
+    }
+    if (context && context->attackerControllerId >= 0) {
+        board.triggeredAttackerControllerId = context->attackerControllerId;
+        // An `IsPresent$` gate matches the board facts themselves (a `Count$Valid` gate stamps its own copies).
+        // "Attacks you" at a declaration is the player, not their planeswalkers or battles (CR 508.5).
+        for (qsizetype i = 0; i < board.battlefield.size() && i < board.battlefieldControllers.size(); ++i) {
+            rules::CardFacts &facts = board.battlefield[i];
+            facts.attackingYouIsDirect = true;
+            facts.triggeredAttackerKnown = true;
+            facts.controlledByTriggeredAttacker = board.battlefieldControllers[i] == context->attackerControllerId;
+        }
     }
     // A gate count that looks inside the controller's own library (`Count$ValidLibrary ...`) gets the same listing the
     // effect amounts get: only the count leaves this function, and the library is the controller's own.
@@ -5183,9 +6396,11 @@ rules::Match gateConditionHolds(Server_Game *game,
     }
     // PresentDefined$ Remembered: the cards the source remembers, as the board's facts. A card's ThisTurnCast
     // property is answered from the turn history when the game keeps it.
-    if (source && source->isRememberedKnown()) {
+    const std::optional<QList<Server_Card *>> storedCards =
+        source ? storedMemoryCards(library, source, controller->getGame()) : std::nullopt;
+    if (storedCards) {
         QList<rules::CardFacts> remembered;
-        for (const Server_Card *card : source->getRememberedCards()) {
+        for (const Server_Card *card : *storedCards) {
             if (!card) {
                 continue;
             }
@@ -5211,8 +6426,11 @@ rules::Match gateConditionHolds(Server_Game *game,
     if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
         board.sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
     }
-    // The X the server charged when the source was cast (`Count$xPaid`, Ravenous): kept while it is on the battlefield.
-    if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+    // The X the server charged when the source was cast (`Count$xPaid`, Ravenous): kept while it is on the battlefield,
+    // and read from a spell on the stack by its own `if you do` cast trigger.
+    if (source && source->getZone() &&
+        (source->getZone()->getName() == QLatin1String(ZoneNames::TABLE) ||
+         source->getZone()->getName() == QLatin1String(ZoneNames::STACK)) &&
         source->getXPaid() >= 0) {
         board.xPaid = source->getXPaid();
     }
@@ -5228,6 +6446,7 @@ rules::Match gateConditionHolds(Server_Game *game,
         if (own.countersKnown) {
             board.sourceCounters = own.counters;
         }
+        board.sourceStoredRolls = source->getStoredDice();
     }
     // The card the event was about (the creature that entered), for `Condition$ Evolve`: it compares this card with
     // the source. A caller that doesn't have it leaves the condition Unknown, never false.
@@ -5237,6 +6456,9 @@ rules::Match gateConditionHolds(Server_Game *game,
         board.triggeredCard = factsOf(library, triggeredCard,
                                       cardController && cardController->getPlayerId() == controller->getPlayerId(),
                                       triggeredCard == source);
+        if (board.triggeredCard) {
+            addPaidXToManaValue(library, triggeredCard, *board.triggeredCard);
+        } // a spell cast with X (CR 202.3e)
     }
     // The mana spent to cast the source (`CastSA>Count$Adamant_N`): known only when CostPayer recorded it. A card
     // moved onto the battlefield with nothing recorded may be an uncast put-in or a cast made by hand, and the server
@@ -5276,6 +6498,196 @@ bool readingHalfway()
     return keywordRemovalWalkActive() || checkingPair;
 }
 
+int factsWalkFlags()
+{
+    if (RefCardsScope::current() || TriggeredObjectsScope::current()) {
+        return -1;
+    }
+    return (abilityLossWalkActive() ? 1 : 0) | (keywordWalkActive() ? 2 : 0) | (grantingTypes ? 4 : 0) |
+           (judgingAbilityChanges ? 8 : 0) | (keywordRemovalWalkActive() ? 16 : 0) | (checkingPair ? 32 : 0) |
+           (goadFillActive ? 64 : 0) | (matchingNameStatic ? 128 : 0) | (fillingPowerExtremes ? 256 : 0) |
+           (unscopedAbilityRead ? 512 : 0);
+}
+
+quint64 factsBuiltCount()
+{
+    return factsBuilt;
+}
+
+bool boardStaticMayCarry(Server_Game *game, const rules::CardScriptLibrary &library, const QString &key)
+{
+    const auto faceMay = [&key](const rules::CardFace *face) {
+        return face && std::any_of(face->statics.cbegin(), face->statics.cend(), [&](const rules::ScriptAbility &line) {
+                   return rules::staticMayCarry(*face, line, key);
+               });
+    };
+    if (BoardEvalCache *cache = activeEvalCache(game, library)) {
+        ensureStaticIndex(*cache);
+        for (const BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
+            if (faceMay(ref.printedFace)) {
+                return true;
+            }
+        }
+        for (const BoardEvalCache::OffBoardStaticRef &ref : cache->offBoardStaticCards) {
+            if (faceMay(ref.printedFace)) {
+                return true;
+            }
+        }
+    } else {
+        for (const Server_Player *player : livePlayers(game)) {
+            for (const char *name :
+                 {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::COMMAND, ZoneNames::STACK}) {
+                const Server_CardZone *zone = player->getZones().value(name, nullptr);
+                for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                    if (!card->getFaceDown() && exists(card) && faceMay(textBoxFaceOf(library, card))) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    const QList<EffectStaticSource> effects =
+        effectStaticSources(game, library) + scopedEffectStaticSources(game, library);
+    return std::any_of(effects.cbegin(), effects.cend(), [&key](const EffectStaticSource &effect) {
+        return effect.face && rules::staticMayCarry(*effect.face, effect.ability, key);
+    });
+}
+
+namespace
+{
+/// Whether the devotion of @p player can be counted: the mana cost of each of their permanents is known, and none that
+/// raises devotion may have lost its abilities. Reads the same sources as buildFacts, without its types, so
+/// anyTypeChangingStatic can ask it.
+bool devotionCostsKnown(const Server_Player *player, const rules::CardScriptLibrary &library)
+{
+    for (const Server_Card *card : permanentsOf(player)) {
+        const bool scriptToken = !card->getTokenScript().isEmpty();
+        if (card->getFaceDown()) {
+            continue; // no mana cost (CR 708.2a)
+        }
+        if (!card->getManualTypes().isEmpty() && !scriptToken && card->getCopyOf().isEmpty()) {
+            if (!card->getDestroyOnZoneChange()) {
+                return false;
+            }
+            continue; // a manual token has no mana cost
+        }
+        const rules::CardFace *face = printedFaceOf(library, card);
+        if (!face) {
+            if (!scriptToken) {
+                return false;
+            }
+            continue;
+        }
+        const QString cost = card->getCopyMods().noManaCost ? QString() : face->manaCost.trimmed();
+        if (!cost.isEmpty() && cost != QLatin1String("no cost") && !rules::ManaCost::parse(cost).valid) {
+            return false;
+        }
+        const rules::CardFace *textBox = textBoxFaceOf(library, card);
+        const bool raisesDevotion =
+            textBox && std::any_of(textBox->statics.cbegin(), textBox->statics.cend(), [](const auto &line) {
+                return line.kind == QLatin1String("Mode") && line.api == QLatin1String("Devotion");
+            });
+        if (raisesDevotion) {
+            // Whether it lost the ability can itself wait on a type, which is what is being asked here.
+            const BoardEvalScope scope(player->getGame(), library);
+            BoardEvalCache *cache = activeEvalCache(player->getGame(), library);
+            if (!cache) {
+                return false;
+            }
+            ensureStaticIndex(*cache);
+            if (cache->anyRemoveAllAbilities) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// Whether anything but its own devotion line could change the types of @p god: a line of another permanent, of a card
+/// in the command zone or of an Effect, or a buff on it. Only a line that can't reach it is let through: one about its
+/// own permanent, one about what it is attached to, one for lands alone.
+bool otherTypeChangeMayReach(const Server_Card *god,
+                             const QList<Server_Player *> &players,
+                             const rules::CardScriptLibrary &library)
+{
+    Server_Game *game = players.isEmpty() ? nullptr : players.first()->getGame();
+    const rules::CardFace *godFace = printedFaceOf(library, god);
+    if (!game || !godFace) {
+        return true;
+    }
+    QStringList godTypes = godFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    god->getCopyMods().applyToTypes(godTypes);
+    const bool land = godTypes.contains(QStringLiteral("Land"));
+    const auto mayReach = [&](const rules::ScriptAbility &ability, const QMap<QString, QString> &svars,
+                              const Server_Card *from) {
+        if (!rules::changesTypes(ability)) {
+            return false;
+        }
+        if (from == god) {
+            return !typeGrantOf(ability, svars).decidedByDevotion(ability, svars);
+        }
+        const QString defined = ability.param(QStringLiteral("AffectedDefined")).trimmed();
+        if (from && defined == QLatin1String("Self")) {
+            return false;
+        }
+        if (from && (defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped"))) {
+            return from->getParentCard() == god;
+        }
+        const QStringList terms = ability.param(QStringLiteral("Affected")).split(QLatin1Char(','));
+        const bool landsOnly = std::all_of(terms.cbegin(), terms.cend(), [](const QString &term) {
+            return term.section(QLatin1Char('.'), 0, 0).trimmed() == QLatin1String("Land");
+        });
+        return land || !defined.isEmpty() || !landsOnly;
+    };
+    const auto faceMayReach = [&](const rules::CardFace *face, const Server_Card *from, bool command) {
+        return face && std::any_of(face->statics.cbegin(), face->statics.cend(), [&](const auto &ability) {
+                   return (!command || rules::effectZoneNames(ability, QStringLiteral("Command"))) &&
+                          mayReach(ability, face->svars, from);
+               });
+    };
+    for (const Server_Player *player : players) {
+        for (const Server_Card *card : permanentsOf(player)) {
+            const rules::CardFace *face = card->getFaceDown() ? nullptr : textBoxFaceOf(library, card);
+            if (faceMayReach(face, card, false) ||
+                (!face && !card->getFaceDown() && card->getParentCard() == god)) { // an Aura the server can't read
+                return true;
+            }
+        }
+        if (const Server_CardZone *command = player->getZones().value(ZoneNames::COMMAND, nullptr)) {
+            for (const Server_Card *card : command->getCards()) {
+                if (!card->getFaceDown() && faceMayReach(textBoxFaceOf(library, card), card, true)) {
+                    return true;
+                }
+            }
+        }
+    }
+    for (const EffectStaticSource &effect : effectStaticSources(game, library)) {
+        if (mayReach(effect.ability, effect.face ? effect.face->svars : QMap<QString, QString>(), nullptr)) {
+            return true;
+        }
+    }
+    const int godPlayer =
+        god->getZone() && god->getZone()->getPlayer() ? god->getZone()->getPlayer()->getPlayerId() : -1;
+    const QList<EndOfTurnBuff> &buffs = game->getEotBuffs();
+    return std::any_of(buffs.cbegin(), buffs.cend(), [&](const EndOfTurnBuff &buff) {
+        return buff.targetPlayerId == godPlayer && buff.targetCardId == god->getId() &&
+               (!buff.addTypes.isEmpty() || !buff.removeTypes.isEmpty() || buff.removeCardTypes ||
+                buff.removeSubTypes || buff.removeCreatureTypes || buff.removeLandTypes || buff.allCreatureTypes);
+    });
+}
+} // namespace
+
+bool typeSettledByDevotion(const rules::ScriptAbility &ability,
+                           const QMap<QString, QString> &svars,
+                           const Server_Card *source,
+                           const Server_Player *controller,
+                           const QList<Server_Player *> &players,
+                           const rules::CardScriptLibrary &library)
+{
+    return source && controller && typeGrantOf(ability, svars).decidedByDevotion(ability, svars) &&
+           devotionCostsKnown(controller, library) && !otherTypeChangeMayReach(source, players, library);
+}
+
 bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::CardScriptLibrary &library)
 {
     BoardEvalCache *cache = !players.isEmpty() && players.first()->getGame()
@@ -5290,7 +6702,9 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
         }
         return found;
     };
-    auto checkAbility = [](const rules::ScriptAbility &ability, const QMap<QString, QString> &svars) {
+    // @p source and @p controller are null for an Effect's line.
+    auto checkAbility = [&](const rules::ScriptAbility &ability, const QMap<QString, QString> &svars,
+                            const Server_Card *source, const Server_Player *controller) {
         {
             // A plain AddType$ of subtypes only (a land type, Angel) is read by grantedTypesOf, which feeds
             // factsOf, so it leaves card-type tests (Creature, Land ...) answerable. A card type, or anything else,
@@ -5311,14 +6725,18 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
                 if (grant.decidedInLayerOrder(ability)) {
                     return false;
                 }
+                // A Theros God: typeGrantsOf counts the devotion itself, so whether it is a creature is settled.
+                if (typeSettledByDevotion(ability, svars, source, controller, players, library)) {
+                    return false;
+                }
                 return true;
             }
         }
         return false;
     };
-    auto checkFace = [&](const rules::CardFace *face) {
+    auto checkFace = [&](const rules::CardFace *face, const Server_Card *source, const Server_Player *controller) {
         for (const rules::ScriptAbility &ability : face->statics) {
-            if (checkAbility(ability, face->svars)) {
+            if (checkAbility(ability, face->svars, source, controller)) {
                 return true;
             }
         }
@@ -5328,7 +6746,7 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
     if (!players.isEmpty() && players.first()->getGame()) {
         const QList<EffectStaticSource> effects = effectStaticSources(players.first()->getGame(), library);
         if (std::any_of(effects.cbegin(), effects.cend(), [&](const EffectStaticSource &e) {
-                return e.face && checkAbility(e.ability, e.face->svars);
+                return e.face && checkAbility(e.ability, e.face->svars, nullptr, nullptr);
             })) {
             return finish(true);
         }
@@ -5336,7 +6754,7 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
     if (cache) {
         ensureStaticIndex(*cache);
         for (const BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
-            if (checkFace(ref.printedFace)) {
+            if (checkFace(ref.printedFace, ref.card, ref.player)) {
                 return finish(true);
             }
         }
@@ -5354,12 +6772,19 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
             if (!face) {
                 continue;
             }
-            if (checkFace(face)) {
+            if (checkFace(face, card, player)) {
                 return finish(true);
             }
         }
     }
     return finish(false);
+}
+
+bool controllerIsCorrupted(const Server_Player *player)
+{
+    const Server_Counter *poison =
+        player ? player->getCounters().value(player->getPoisonCounterId(), nullptr) : nullptr;
+    return poison && poison->getCount() >= 3;
 }
 
 int countControlledPermanents(const Server_Player *player)
@@ -5531,6 +6956,39 @@ void checkPermanentAscend(Server_Game *game, const rules::CardScriptLibrary &lib
         }
         invalidateActiveEvalCache(game);
     }
+}
+
+void noteTargetVanished(Server_Game *game,
+                        Server_Card *spell,
+                        Server_ArrowTarget *target,
+                        const Server_CardZone *leftZone)
+{
+    spell->setVanishedTargets(spell->getVanishedTargets() + 1);
+    VanishedTarget gone;
+    if (qobject_cast<Server_Player *>(target)) {
+        gone.player = true;
+        gone.known = true;
+    } else if (const auto *card = qobject_cast<Server_Card *>(target)) {
+        const rules::CardScriptLibrary *library = game && game->getRoom() && game->getRoom()->getServer()
+                                                      ? game->getRoom()->getServer()->getCardScriptLibrary()
+                                                      : nullptr;
+        const Server_CardZone *zone = card->getZone() ? card->getZone() : leftZone;
+        const Server_CardZone *spellZone = spell->getZone();
+        if (library && zone && zone->getPlayer() && spellZone && spellZone->getPlayer()) {
+            const bool youControl = zone->getPlayer() == spellZone->getPlayer();
+            gone.facts = factsOf(*library, card, youControl);
+            if (zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+                gone.facts.ownerKnown = true; // every other zone belongs to its owner
+                gone.facts.youOwn = youControl;
+            }
+            gone.zone = zone->getName();
+            gone.controllerId = zone->getPlayer()->getPlayerId();
+            gone.known = true;
+        }
+    }
+    QList<VanishedTarget> all = spell->getVanishedFacts();
+    all.append(gone);
+    spell->setVanishedFacts(all);
 }
 
 } // namespace serverrules

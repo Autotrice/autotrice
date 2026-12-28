@@ -1,0 +1,75 @@
+{
+    "name": "aminatou-the-fateshifter-invariant-2-5452ff9e",
+    "origin": "found by sim_runner --probe-card \"Aminatou, the Fateshifter\" --policy alt --seed 1: invariant:2 (each seat's cards turned up on the other table). Reduced by hand to the -6: control changes hands, the source stays, and no card is lost",
+    "cards": [
+        "Aminatou, the Fateshifter",
+        "Hill Giant",
+        "Forest"
+    ],
+    "setup": {
+        "active": "A",
+        "phase": "main1",
+        "A": {
+            "battlefield": [
+                {
+                    "name": "Aminatou, the Fateshifter",
+                    "ready": true
+                },
+                {
+                    "name": "Hill Giant",
+                    "ready": true
+                }
+            ]
+        },
+        "B": {
+            "battlefield": [
+                {
+                    "name": "Forest",
+                    "ready": true
+                }
+            ]
+        }
+    },
+    "steps": [
+        {
+            "do": "set_counter",
+            "card": "Aminatou, the Fateshifter",
+            "counter": "loyalty",
+            "value": 6
+        },
+        {
+            "do": "activate",
+            "card": "Aminatou, the Fateshifter",
+            "index": 2,
+            "pay_cost": true
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Aminatou, the Fateshifter"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ],
+            "expect": {
+                "invariants": true,
+                "cards": [
+                    {
+                        "name": "Hill Giant",
+                        "controller": "B"
+                    },
+                    {
+                        "name": "Aminatou, the Fateshifter",
+                        "zone": "graveyard",
+                        "controller": "A"
+                    },
+                    {
+                        "name": "Forest",
+                        "controller": "B"
+                    }
+                ]
+            }
+        }
+    ]
+}

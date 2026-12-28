@@ -27,10 +27,10 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
-#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -138,6 +138,10 @@ const char *kScripts[][2] = {
                 "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | NotFirstCardInDrawStep$ True | "
                 "ReplaceWith$ DrawTwo\n"
                 "SVar:DrawTwo:DB$ Draw | Defined$ You | NumCards$ 2\n"},
+    {"firstextra", "Name:Test Firstextra\nManaCost:2 U\nTypes:Creature Human\nPT:2/2\n"
+                   "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | FirstExtraCardDrawnThisTurn$ True | "
+                   "ReplaceWith$ DrawFour\n"
+                   "SVar:DrawFour:DB$ Draw | Defined$ You | NumCards$ 4\n"},
     {"scrivener", "Name:Test Scrivener\nManaCost:1 B\nTypes:Creature Zombie\nPT:2/1\n"
                   "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | Hellbent$ True | "
                   "ReplaceWith$ DrawTwo\n"
@@ -151,6 +155,20 @@ const char *kScripts[][2] = {
                "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | IsPresent$ Card.YouOwn | "
                "PresentZone$ Library | PresentCompare$ EQ0 | ReplaceWith$ Win\n"
                "SVar:Win:DB$ WinsGame | Defined$ You\n"},
+    // #4432: Notion Thief's shape, and effects that make several players draw (Temple Bell).
+    {"thief", "Name:Test Thief\nManaCost:2 U B\nTypes:Creature Human Rogue\nPT:3/1\n"
+              "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ RepYouDraw | "
+              "NotFirstCardInDrawStep$ True\n"
+              "SVar:RepYouDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"bell", "Name:Test Bell\nManaCost:3\nTypes:Sorcery\nA:SP$ Draw | Defined$ Player | NumCards$ 1\n"},
+    // #4433: Underrealm Lich's shape.
+    {"lich", "Name:Test Lich\nManaCost:3 B G\nTypes:Creature Zombie\nPT:4/3\n"
+             "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DBDig\n"
+             "SVar:DBDig:DB$ Dig | DigNum$ 3 | ChangeNum$ 1 | ChangeValid$ Card | DestinationZone2$ Graveyard | "
+             "NoReveal$ True\n"},
+    {"rembell", "Name:Test Remember Bell\nManaCost:3\nTypes:Sorcery\n"
+                "A:SP$ Draw | Defined$ Opponent | NumCards$ 1 | RememberDrawn$ True | SubAbility$ DBDraw\n"
+                "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
     {"learn", "Name:Test Learn\nManaCost:1 G\nTypes:Sorcery\nA:SP$ Learn\n"},
     {"lesson", "Name:Test Lesson\nManaCost:2\nTypes:Sorcery Lesson\nA:SP$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"cycler", "Name:Test Cycler\nManaCost:2\nTypes:Artifact\nK:Cycling:0\n"},
@@ -165,13 +183,17 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Cantrip", "Test Reflection", "Test Scholar", "Test Insight",
-                             "Test Scrivener", "Test Dredger", "Test Maniac", "Test Draw Three", "Test Body",
-                             "Test Learn", "Test Cycler", "Test Connive", "Test Remember Draw"}) {
+                             "Test Firstextra", "Test Scrivener", "Test Dredger", "Test Maniac", "Test Draw Three",
+                             "Test Body", "Test Learn", "Test Cycler", "Test Connive", "Test Remember Draw"}) {
         deck.addCard(name, "main");
     }
     deck.addCard("Test Reflection", "main");
+    deck.addCard("Test Cantrip", "main");
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
+    }
+    for (const char *name : {"Test Thief", "Test Bell", "Test Remember Bell", "Test Lich"}) {
+        deck.addCard(name, "main");
     }
     deck.addCard("Test Lesson", "side");
     return deck.writeToString_Native().toStdString();
@@ -180,6 +202,7 @@ std::string makeDeck()
 class DrawReplaceTest : public ::testing::Test
 {
 protected:
+    static constexpr int kUpkeep = 1;
     static constexpr int kDrawStep = 2;
     static constexpr int kMain1 = 3;
     static constexpr int kEndStep = 10;
@@ -483,6 +506,22 @@ TEST_F(DrawReplaceTest, MonarchWithThoughtReflectionDrawsTwo)
     EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore - 2);
     EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::MONARCH_DRAW), 1);
     EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::RESOLVE_REFUSED), 0);
+}
+
+// #3913: a phased-out Laboratory Maniac changes no draw, so the empty library is announced.
+TEST_F(DrawReplaceTest, AnEmptyLibraryIsAnnouncedWhileTheReplacerIsPhasedOut)
+{
+    startGame(true);
+    Server_Card *maniac = put(players[0], "Test Maniac");
+    leaveInLibrary(players[0], 0);
+    for (const bool phasedOut : {false, true}) {
+        maniac->setPhasedOut(phasedOut);
+        uis[0]->notices.clear();
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->drawCards(ges, 1), Response::RespOk);
+        ges.sendToGame(game);
+        EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::EMPTY_LIBRARY_DRAW), phasedOut ? 1 : 0);
+    }
 }
 
 TEST_F(DrawReplaceTest, MonarchEmptyLibraryWithLaboratoryManiacIsNotALoss)
@@ -795,6 +834,138 @@ TEST_F(DrawReplaceTest, TeferisInsightSkipsFirstDrawInDrawStepAndDoublesOthers)
     EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore - 3);
 }
 
+TEST_F(DrawReplaceTest, FirstExtraDrawOfTheTurnDrawsFourOnce)
+{
+    startGame();
+    put(players[0], "Test Firstextra");
+    game->setActivePhase(kMain1);
+    Server_Card *first = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    Server_Card *second = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    const int deckBefore = size(players[0], ZoneNames::DECK);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], first, ges), Response::RespOk);
+    }
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 4);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore - 4);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], second, ges), Response::RespOk);
+    }
+    // The second draw of the turn is drawn normally.
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 5);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore - 5);
+}
+
+TEST_F(DrawReplaceTest, FirstExtraDrawRefusesAMultiCardDraw)
+{
+    startGame();
+    put(players[0], "Test Firstextra");
+    game->setActivePhase(kMain1);
+    Server_Card *spell = put(players[0], "Test Draw Three", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).size(), 1);
+}
+
+TEST_F(DrawReplaceTest, FirstExtraDrawRefusesCardsAfterTheDrawStepsOwnCard)
+{
+    startGame();
+    put(players[0], "Test Firstextra");
+    game->setActivePhase(kDrawStep);
+    Server_Card *spell = put(players[0], "Test Draw Three", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore);
+}
+
+TEST_F(DrawReplaceTest, FirstExtraDrawWithADoublerSpendsTheLineOnTheFirstSubDraw)
+{
+    startGame();
+    put(players[0], "Test Firstextra");
+    put(players[0], "Test Reflection");
+    game->setActivePhase(kMain1);
+    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // Doubler first: 2 draws, only the first is the extra one (4 + 1 = 5). Draw four first: each of the 4 doubled
+    // (8). The drawing player picks the order, so the better one is used; the line is never spent twice (4 + 4).
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 8);
+}
+
+TEST_F(DrawReplaceTest, FirstExtraDrawAfterTheDrawStepWithOneEarlierDrawIsNotGuessed)
+{
+    startGame();
+    game->setActivePhase(kMain1);
+    Server_Card *early = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], early, ges), Response::RespOk);
+    }
+    put(players[0], "Test Firstextra");
+    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    // One earlier draw may be the draw step's card or a cantrip: never turned into draw four on a guess.
+    const Response::ResponseCode rc = resolve(players[0], spell, ges);
+    if (rc == Response::RespOk) {
+        EXPECT_LE(size(players[0], ZoneNames::HAND), handBefore + 1);
+    }
+}
+
+TEST_F(DrawReplaceTest, FirstExtraDrawSparesTheDrawStepCard)
+{
+    startGame();
+    put(players[0], "Test Firstextra");
+    game->setActivePhase(kDrawStep);
+    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // The first draw in the draw step is not an extra one.
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 1);
+}
+
+TEST_F(DrawReplaceTest, FirstExtraDrawSplitByADoublerInTheDrawStepDrawsFourOnTheSecondSubDraw)
+{
+    startGame();
+    put(players[0], "Test Firstextra");
+    put(players[0], "Test Reflection");
+    game->setActivePhase(kDrawStep);
+    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    // Two sub-draws: the first is the draw step's own card, the second is the first extra one (CR 121.6): 1 + 4.
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 5);
+}
+
+TEST_F(DrawReplaceTest, FirstExtraDrawInTheDrawStepAfterAnEarlierDrawIsNotGuessed)
+{
+    startGame();
+    game->setActivePhase(kUpkeep);
+    Server_Card *early = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], early, ges), Response::RespOk);
+    }
+    put(players[0], "Test Firstextra");
+    game->setActivePhase(kDrawStep);
+    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    const int handBefore = size(players[0], ZoneNames::HAND);
+    GameEventStorage ges;
+    // The upkeep draw is not the draw step's card and the history cannot tell: never draw four on a guess.
+    const Response::ResponseCode rc = resolve(players[0], spell, ges);
+    if (rc == Response::RespOk) {
+        EXPECT_LE(size(players[0], ZoneNames::HAND), handBefore + 1);
+    }
+}
+
 TEST_F(DrawReplaceTest, BloodScrivenerAppliesOnlyWhenHellbentAndUndoes)
 {
     startGame();
@@ -994,5 +1165,167 @@ TEST_F(DrawReplaceTest, WinBodyOnlyAppliesToItsControllersDraws)
     EXPECT_EQ(size(players[1], ZoneNames::HAND), handBefore);
     for (const auto *item : ges.getGameEventList()) {
         EXPECT_FALSE(item->getGameEvent().HasExtension(Event_PromptRequest::ext));
+    }
+}
+
+// #4432: with Notion Thief and Laboratory Maniac, "each player draws a card" makes the holder draw twice. Two cards are
+// enough for that in both player orders, so nobody wins.
+TEST_F(DrawReplaceTest, AReplacedDrawTakesOneCardFromTheLibraryNotTwo)
+{
+    for (const int seat : {0, 1}) {
+        SCOPED_TRACE(seat);
+        delete game;
+        game = nullptr;
+        startGame();
+        Server_Player *holder = players[seat];
+        Server_Player *other = players[1 - seat];
+        put(holder, "Test Thief");
+        put(holder, "Test Maniac");
+        Server_Card *bell = put(holder, "Test Bell", ZoneNames::STACK);
+        leaveInLibrary(holder, 2);
+        const int hand = size(holder, ZoneNames::HAND);
+        const int otherHand = size(other, ZoneNames::HAND);
+
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(holder, bell, ges), Response::RespOk);
+        EXPECT_FALSE(concedeAsk(ges).has_prompt());
+        EXPECT_EQ(size(holder, ZoneNames::HAND), hand + 2);
+        EXPECT_EQ(size(holder, ZoneNames::DECK), 0);
+        EXPECT_EQ(size(other, ZoneNames::HAND), otherHand);
+
+        GameEventStorage undone;
+        ASSERT_EQ(undoResolve(holder, undone), Response::RespOk);
+        EXPECT_EQ(size(holder, ZoneNames::HAND), hand);
+        EXPECT_EQ(size(holder, ZoneNames::DECK), 2);
+    }
+}
+
+// One card for the two draws, the other player's first: the holder's own draw finds the library empty and wins.
+TEST_F(DrawReplaceTest, AReplacedDrawThatEmptiesTheLibraryStillLetsTheNextOneWin)
+{
+    startGame();
+    put(players[1], "Test Thief");
+    put(players[1], "Test Maniac");
+    Server_Card *bell = put(players[1], "Test Bell", ZoneNames::STACK);
+    leaveInLibrary(players[1], 1);
+    const int hand = size(players[1], ZoneNames::HAND);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], bell, ges), Response::RespOk);
+    const Event_PromptRequest ask = concedeAsk(ges);
+    ASSERT_TRUE(ask.has_prompt());
+    Command_PromptResponse keep;
+    keep.set_prompt_id(ask.prompt().prompt_id());
+    keep.add_option(1); // keep playing
+    GameEventStorage done;
+    ASSERT_EQ(players[0]->cmdPromptResponse(keep, rc, done), Response::RespOk);
+    EXPECT_EQ(size(players[1], ZoneNames::HAND), hand + 1);
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[1], undone), Response::RespOk);
+    EXPECT_EQ(size(players[1], ZoneNames::HAND), hand);
+    EXPECT_EQ(size(players[1], ZoneNames::DECK), 1);
+}
+
+// The holder first: their own draw empties the library, so the one they get from the other player would win. The server
+// can't run that body inside another one and leaves it to the player, rather than draw from an empty library.
+TEST_F(DrawReplaceTest, ADrawHandedToAPlayerSeesWhatTheyAlreadyDrew)
+{
+    startGame();
+    put(players[0], "Test Thief");
+    put(players[0], "Test Maniac");
+    Server_Card *bell = put(players[0], "Test Bell", ZoneNames::STACK);
+    leaveInLibrary(players[0], 1);
+    const int hand = size(players[0], ZoneNames::HAND);
+
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], bell, ges), Response::RespOk);
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), hand);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), 1);
+}
+
+// Without Laboratory Maniac the second draw is one from an empty library: nobody wins, and the holder has only the one
+// card. (The loss isn't announced while a Notion Thief is around: see drawReplacerNear.)
+TEST_F(DrawReplaceTest, AReplacedDrawFromAnEmptyLibraryDoesNotWinWithoutAWinLine)
+{
+    for (const int seat : {0, 1}) {
+        SCOPED_TRACE(seat);
+        delete game;
+        game = nullptr;
+        startGame();
+        put(players[seat], "Test Thief");
+        Server_Card *bell = put(players[seat], "Test Bell", ZoneNames::STACK);
+        leaveInLibrary(players[seat], 1);
+        const int hand = size(players[seat], ZoneNames::HAND);
+
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[seat], bell, ges), Response::RespOk);
+        EXPECT_FALSE(concedeAsk(ges).has_prompt());
+        EXPECT_EQ(size(players[seat], ZoneNames::HAND), hand + 1);
+        EXPECT_EQ(size(players[seat], ZoneNames::DECK), 0);
+    }
+}
+
+// A draw that remembers its cards counts once for the links after it too.
+TEST_F(DrawReplaceTest, ARememberedReplacedDrawCountsOnceForTheNextLink)
+{
+    startGame();
+    put(players[0], "Test Thief");
+    put(players[0], "Test Maniac");
+    Server_Card *bell = put(players[0], "Test Remember Bell", ZoneNames::STACK);
+    leaveInLibrary(players[0], 2);
+    const int hand = size(players[0], ZoneNames::HAND);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], bell, ges), Response::RespOk);
+    EXPECT_FALSE(concedeAsk(ges).has_prompt());
+    EXPECT_EQ(size(players[0], ZoneNames::HAND), hand + 2);
+    EXPECT_EQ(size(players[0], ZoneNames::DECK), 0);
+}
+
+// #4433: Temple Bell with Underrealm Lich, in both player orders: the holder looks at three cards of their own library
+// and the other player draws, since neither uses the other's library.
+TEST_F(DrawReplaceTest, ADigBodyRunsBesideAnotherPlayersDraw)
+{
+    for (const int seat : {0, 1}) {
+        SCOPED_TRACE(seat);
+        delete game;
+        game = nullptr;
+        startGame();
+        Server_Player *holder = players[seat];
+        Server_Player *other = players[1 - seat];
+        put(holder, "Test Lich");
+        Server_Card *bell = put(players[0], "Test Bell", ZoneNames::STACK);
+        const int hand = size(holder, ZoneNames::HAND);
+        const int deck = size(holder, ZoneNames::DECK);
+        const int grave = size(holder, ZoneNames::GRAVE);
+        const int otherHand = size(other, ZoneNames::HAND);
+        const int otherDeck = size(other, ZoneNames::DECK);
+
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], bell, ges), Response::RespOk);
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr);
+        EXPECT_EQ(pending->spec.responderId, holder->getPlayerId());
+        EXPECT_EQ(pending->spec.options.size(), 3);
+        Command_PromptResponse take;
+        take.set_prompt_id(pending->promptId);
+        take.add_option(0);
+        GameEventStorage done;
+        ASSERT_EQ(holder->cmdPromptResponse(take, rc, done), Response::RespOk);
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+        EXPECT_EQ(size(holder, ZoneNames::HAND), hand + 1);
+        EXPECT_EQ(size(holder, ZoneNames::DECK), deck - 3);
+        EXPECT_EQ(size(holder, ZoneNames::GRAVE), grave + 2 + (seat == 0 ? 1 : 0)); // the Bell is player 0's sorcery
+        EXPECT_EQ(size(other, ZoneNames::HAND), otherHand + 1);
+        EXPECT_EQ(size(other, ZoneNames::DECK), otherDeck - 1);
+
+        GameEventStorage undone;
+        ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+        EXPECT_EQ(size(holder, ZoneNames::HAND), hand);
+        EXPECT_EQ(size(holder, ZoneNames::DECK), deck);
+        EXPECT_EQ(size(holder, ZoneNames::GRAVE), grave);
+        EXPECT_EQ(size(other, ZoneNames::HAND), otherHand);
+        EXPECT_EQ(size(other, ZoneNames::DECK), otherDeck);
     }
 }

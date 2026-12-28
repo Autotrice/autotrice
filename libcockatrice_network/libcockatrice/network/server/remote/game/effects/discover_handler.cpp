@@ -8,7 +8,8 @@
 // Planning reads the library once and changes nothing; execute rechecks that the top of the library is still what was
 // planned and skips (with a notice) if it moved. One undo record puts every card back on top in its first order, so
 // the library and each card's zone are restored. A card the server can't read (no mana value or types known), a
-// replacement that changes where the cards go and a reveal over kMaxRevealed cards stay manual.
+// replacement that changes where the cards go and a reveal over kMaxRevealed cards stay manual. The exile, free cast,
+// bottoming and undo pieces shared with Cascade live in exile_until.h.
 
 #include "../../server.h"
 #include "../../server_room.h"
@@ -21,6 +22,8 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "../server_trigger_offers.h"
+#include "exile_until.h"
+#include "library_moves.h"
 
 #include <QVariant>
 #include <algorithm>
@@ -33,89 +36,17 @@
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
-using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
-using effectsupport::forgeZone;
-using effectsupport::moveCards;
+
+using librarymoves::libraryIds;
+using librarymoves::moveFromLibrary;
 
 namespace
 {
 
 const QString kFamily = QStringLiteral("Discover");
-constexpr int kMaxRevealed = 150;
 const QString kCastKey = QStringLiteral("cast");
 const QString kHandKey = QStringLiteral("hand");
-
-QVariantList toVariants(const QList<int> &ids)
-{
-    QVariantList list;
-    for (int id : ids) {
-        list.append(id);
-    }
-    return list;
-}
-
-QList<int> fromVariants(const QVariant &value)
-{
-    QList<int> ids;
-    for (const QVariant &v : value.toList()) {
-        ids.append(v.toInt());
-    }
-    return ids;
-}
-
-QList<int> libraryIds(const Server_CardZone *deck)
-{
-    QList<int> ids;
-    for (const Server_Card *card : deck->getCards()) {
-        ids.append(card->getId());
-    }
-    return ids;
-}
-
-int positionOf(const Server_CardZone *deck, int cardId)
-{
-    const QList<Server_Card *> &cards = deck->getCards();
-    for (int i = 0; i < cards.size(); ++i) {
-        if (cards[i]->getId() == cardId) {
-            return i;
-        }
-    }
-    return -1;
-}
-
-bool moveFromLibrary(Server_Player *player, GameEventStorage &ges, int cardId, Server_CardZone *target, int x)
-{
-    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-    const int pos = positionOf(deck, cardId);
-    if (pos < 0) {
-        return false;
-    }
-    CardToMove move;
-    move.set_card_id(pos); // the library addresses cards by position
-    return mutators::moveCard(player, ges, deck, {&move}, target, x,
-                              target->getName() == QLatin1String(ZoneNames::TABLE) ? kAutoTableRow : 0) ==
-           Response::RespOk;
-}
-
-bool moveToLibrary(Server_Player *player, GameEventStorage &ges, Server_CardZone *from, int cardId, int x)
-{
-    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-    CardToMove move;
-    move.set_card_id(cardId);
-    return mutators::moveCard(player, ges, from, {&move}, deck, x, 0, false) == Response::RespOk;
-}
-
-void arrangeTop(Server_Player *player, GameEventStorage &ges, const QList<int> &ids)
-{
-    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-    if (libraryIds(deck).mid(0, ids.size()) == ids) {
-        return;
-    }
-    for (int i = ids.size() - 1; i >= 0; --i) {
-        moveFromLibrary(player, ges, ids[i], deck, 0);
-    }
-}
 
 struct DiscoverResult
 {
@@ -180,49 +111,13 @@ public:
         bool found = false;
         QList<QPair<int, int>> castOffers; // the cast's SpellCast triggers, raised here and withdrawn by the undo
         if (result.foundId >= 0) {
-            if (Server_Card *card = exile->getCard(result.foundId)) {
-                const int x = result.cast ? int(foundTo->getCards().size()) : 0;
-                moveCards(ges, player, exile, {card}, foundTo, x);
-                found = true;
-                if (result.cast && card->getZone() == foundTo) {
-                    // CS3: the free cast pays nothing, so the paid event fires now with zero mana spent.
-                    card->setManaSpent(QList<int>(6, 0));
-                    if (Server_Game *game = player->getGame()) {
-                        game->noteSpellCostPaid(card);
-                        // SPELLCAST-ORIGINS: the free cast is a cast like any other, but the prompt answer that
-                        // finishes this resolve offers only the automated-command events, so its "whenever a spell
-                        // is cast" triggers are raised here and kept with the undo below.
-                        castOffers = game->offerCastTriggers(ges, card->getId());
-                    }
-                }
-            }
-        }
-        for (int i = 0; i < rest.size() - 1; ++i) {
-            rest.swapItemsAt(i, int(rng->rand(i, rest.size() - 1)));
+            found = exileuntil::placeFoundCard(player, ges, exile, foundTo, result.foundId, result.cast,
+                                               result.cast ? int(foundTo->getCards().size()) : 0, castOffers);
         }
         QList<int> placed;
-        for (int id : rest) {
-            if (exile->getCard(id) && moveToLibrary(player, ges, exile, id, int(deck->getCards().size()))) {
-                placed.append(id);
-            }
-        }
-
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = player->getPlayerId();
-        step.data.insert(QStringLiteral("revealed"), toVariants(result.revealed));
-        step.data.insert(QStringLiteral("found"), found ? result.foundId : -1);
-        step.data.insert(QStringLiteral("foundZone"), foundZone);
-        step.data.insert(QStringLiteral("rest"), toVariants(placed));
-        QStringList offers;
-        for (const auto &offer : castOffers) {
-            offers.append(QStringLiteral("%1:%2").arg(offer.first).arg(offer.second));
-        }
-        if (!offers.isEmpty()) {
-            step.data.insert(QStringLiteral("offers"), offers);
-        }
-        undoSteps.append(step);
+        exileuntil::bottomRestRandomly(player, ges, deck, exile, rest, placed);
+        undoSteps.append(exileuntil::makeUndoStep(kFamily, player, result.revealed, found ? result.foundId : -1,
+                                                  foundZone, placed, castOffers));
 
         notice.set_value(result.revealed.size());
         notice.set_card_id(found ? result.foundId : -1);
@@ -285,31 +180,13 @@ public:
 
         Server_Card *found = nullptr;
         QList<Server_Card *> revealed;
-        for (Server_Card *card : deck->getCards()) {
-            if (revealed.size() >= kMaxRevealed) {
-                return QStringLiteral("this would exile more than %1 cards; resolve it by hand").arg(kMaxRevealed);
-            }
-            const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
-            if (!facts.typesKnown || !facts.cmcKnown) {
-                return QStringLiteral(
-                           "the server can't read %1 to see whether it can be discovered; resolve it by hand")
-                    .arg(nameOf(card));
-            }
-            revealed.append(card);
-            if (!facts.types.contains(QStringLiteral("Land")) && facts.cmc <= limit) {
-                found = card;
-                break;
-            }
+        const QString refusal =
+            exileuntil::revealUntil(ctx, deck, limit, QStringLiteral("discovered"), revealed, found);
+        if (!refusal.isEmpty()) {
+            return refusal;
         }
         if (revealed.isEmpty()) {
             return {}; // an empty library exiles nothing
-        }
-        for (const Server_Card *card : revealed) {
-            if (const Server_Card *replacer =
-                    effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, card,
-                                                    QStringLiteral("Library"), QStringLiteral("Exile"))) {
-                return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
-            }
         }
         DiscoverResult result;
         result.player = player;
@@ -355,56 +232,12 @@ public:
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *deck = p ? p->getZones().value(ZoneNames::DECK) : nullptr;
-        if (!deck) {
-            return QStringLiteral("the player who discovered is no longer in the game");
-        }
-        const int found = step.data.value(QStringLiteral("found")).toInt();
-        if (found >= 0) {
-            Server_CardZone *zone = p->getZones().value(step.data.value(QStringLiteral("foundZone")).toString());
-            if (!zone || !zone->getCard(found)) {
-                return QStringLiteral("the discovered card has left %1").arg(p->getPlayerName());
-            }
-        }
-        const QList<int> library = libraryIds(deck);
-        const QList<int> restIds = fromVariants(step.data.value(QStringLiteral("rest")));
-        for (int id : restIds) {
-            if (!library.contains(id)) {
-                return QStringLiteral("an exiled card has left where it was put");
-            }
-        }
-        if (!restIds.isEmpty()) {
-            // The rest must still be the bottom of the library, which a shuffle or a later draw would have changed.
-            QList<int> bottom = library.mid(qMax<qsizetype>(0, library.size() - restIds.size()));
-            QList<int> sortedRest = restIds;
-            std::sort(bottom.begin(), bottom.end());
-            std::sort(sortedRest.begin(), sortedRest.end());
-            if (bottom != sortedRest) {
-                return QStringLiteral("%1's library has been changed since the discover").arg(p->getPlayerName());
-            }
-        }
-        return {};
+        return exileuntil::checkUndo(game, step, QStringLiteral("discovered"), QStringLiteral("discover"));
     }
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
-        // The cast's triggers go with the cast, like the offers a record made.
-        QList<QPair<int, int>> offers;
-        for (const QString &offer : step.data.value(QStringLiteral("offers")).toStringList()) {
-            const int sep = offer.indexOf(QLatin1Char(':'));
-            if (sep > 0) {
-                offers.append({offer.left(sep).toInt(), offer.mid(sep + 1).toInt()});
-            }
-        }
-        effectsupport::withdrawOffers(game, offers, ges);
-        Server_Player *p = findLivePlayer(game, step.playerId);
-        const int found = step.data.value(QStringLiteral("found")).toInt();
-        if (found >= 0) {
-            Server_CardZone *zone = p->getZones().value(step.data.value(QStringLiteral("foundZone")).toString());
-            moveToLibrary(p, ges, zone, found, 0);
-        }
-        arrangeTop(p, ges, fromVariants(step.data.value(QStringLiteral("revealed"))));
+        exileuntil::undo(game, step, ges);
     }
 };
 

@@ -27,11 +27,9 @@ namespace
 
 const QString kFamily = QStringLiteral("PeekAndReveal");
 constexpr int kMaxPeek = 20;
-
-bool isTrue(const rules::ScriptAbility &link, const QString &key)
-{
-    return link.param(key).trimmed() == QLatin1String("True");
-}
+/// A computed amount may name a whole library (`TargetedPlayer$CardsInLibrary`, Mindblaze), which is far more than
+/// the literal cap; a computed peek still stops at a sane bound.
+constexpr int kMaxComputedPeek = 250;
 
 class PeekRevealEffect : public PlannedEffect
 {
@@ -85,22 +83,22 @@ public:
         // PeekAmount$ is a number, or an amount worked out now (`X`, `Count$...`). One that can't be read is refused:
         // unknown is never 0. A count that comes to 0 or less looks at nothing.
         int amount = 1;
+        bool computedAmount = false;
         if (link.has(QStringLiteral("PeekAmount"))) {
-            bool plain = false;
-            amount = link.param(QStringLiteral("PeekAmount")).trimmed().toInt(&plain);
-            if (!plain) {
-                if (!effectsupport::amountOf(link, QStringLiteral("PeekAmount"), ctx, &amount)) {
-                    return QStringLiteral("PeekAndReveal needs a number of cards the server can read; resolve it by "
-                                          "hand");
-                }
-                if (amount <= 0) {
-                    return {}; // looking at no cards changes and shows nothing
-                }
+            const auto read = effectsupport::readAmount(link, QStringLiteral("PeekAmount"), ctx);
+            if (!read) {
+                return QStringLiteral("PeekAndReveal needs a number of cards the server can read; resolve it by "
+                                      "hand");
+            }
+            amount = read->value;
+            computedAmount = read->computed;
+            if (computedAmount && amount <= 0) {
+                return {}; // looking at no cards changes and shows nothing
             }
         }
-        if (amount < 1 || amount > kMaxPeek) {
-            return QStringLiteral("PeekAndReveal needs a number of cards from 1 to %1; resolve it by hand")
-                .arg(kMaxPeek);
+        const int limit = computedAmount ? kMaxComputedPeek : kMaxPeek;
+        if (amount < 1 || amount > limit) {
+            return QStringLiteral("PeekAndReveal needs a number of cards from 1 to %1; resolve it by hand").arg(limit);
         }
         if (!ctx.caster) {
             return QStringLiteral("the caster's library is unavailable");
@@ -137,25 +135,25 @@ public:
         if (players.isEmpty()) {
             const QString reason =
                 QStringLiteral("PeekAndReveal names no player the server can find; resolve it by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
-        const bool peek = !isTrue(link, QStringLiteral("NoPeek"));
-        const bool reveal = !isTrue(link, QStringLiteral("NoReveal"));
-        const bool optional = reveal && isTrue(link, QStringLiteral("RevealOptional"));
+        const bool peek = !link.flag(QStringLiteral("NoPeek"));
+        const bool reveal = !link.flag(QStringLiteral("NoReveal"));
+        const bool optional = reveal && link.flag(QStringLiteral("RevealOptional"));
         if (optional && (players.size() != 1 || players.first() != ctx.caster)) {
             return QStringLiteral("an optional reveal from another player's library; resolve it by hand");
         }
         // Forge remembers the looked-at cards even when they are not shown (NoPeek$): later links read them.
-        const bool rememberPeeked = isTrue(link, QStringLiteral("RememberPeeked"));
-        const bool rememberRevealed = reveal && isTrue(link, QStringLiteral("RememberRevealed"));
+        const bool rememberPeeked = link.flag(QStringLiteral("RememberPeeked"));
+        const bool rememberRevealed = reveal && link.flag(QStringLiteral("RememberRevealed"));
         if ((rememberPeeked || rememberRevealed) && !ctx.remembered) {
             return QStringLiteral("this effect remembers cards and has nowhere to keep them; resolve it by hand");
         }
         // ImprintRevealed$ keeps the revealed cards on the source permanent, or in this resolve's memory when the
         // source is a spell (no permanent to keep them on).
-        const bool imprintRevealed = reveal && isTrue(link, QStringLiteral("ImprintRevealed"));
+        const bool imprintRevealed = reveal && link.flag(QStringLiteral("ImprintRevealed"));
         const bool sourceOnTable = ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
                                    ctx.sourcePermanent->getZone()->getName() == ZoneNames::TABLE;
         if (imprintRevealed && !ctx.remembered) {
@@ -211,6 +209,7 @@ public:
                 confirm.kind = PromptSpec::Confirm;
                 confirm.responderId = ctx.caster->getPlayerId();
                 confirm.text = QStringLiteral("Reveal from the top of your library?");
+                confirm.hidesAmounts = peek; // the number of options would tell the others whether a card matches
                 if (!peek || !revealed.isEmpty()) {
                     confirm.options.append({QStringLiteral("yes"), QStringLiteral("Reveal")});
                 }
@@ -251,6 +250,9 @@ public:
             ctx.remembered->produced = true;
         }
         out.effects.append(effects);
+        if (imprintRevealed) {
+            ctx.remembered->imprintedProduced = true; // a gate on the imprinted cards reads "none" rather than refusing
+        }
         if (imprintRevealed && !toImprint.isEmpty()) {
             ctx.remembered->imprinted.append(toImprint);
             if (sourceOnTable) {

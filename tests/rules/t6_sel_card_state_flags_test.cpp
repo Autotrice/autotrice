@@ -52,11 +52,19 @@ TEST(T6SelCardStateFlags, ABareTypeWordStaysABase)
     EXPECT_TRUE(ValidSelector::parse("Creature").keywordsRead().isEmpty());
 }
 
-// `withoutAt the beginning of your upkeep` names an ability's text, not a keyword: it
-// must stay unsupported rather than become a keyword test that never matches.
-TEST(T6SelCardStateFlags, AnAbilityTextIsNotAKeyword)
+// A granted keyword may be a whole rules sentence (Musician), and `without<sentence>` tests for exactly that one.
+TEST(T6SelCardStateFlags, ASentenceKeywordIsRead)
 {
-    EXPECT_FALSE(ValidSelector::parse("withoutAt the beginning of your upkeep").isSupported());
+    const QString sentence = QStringLiteral("At the beginning of your upkeep, sacrifice this creature");
+    const ValidSelector without = ValidSelector::parse(QStringLiteral("without") + sentence);
+    ASSERT_TRUE(without.isSupported()) << without.unsupported.join(',').toStdString();
+    CardFacts f = creature();
+    EXPECT_EQ(without.matches(f), Match::Yes);
+    f.keywords = {sentence};
+    EXPECT_EQ(without.matches(f), Match::No);
+    // Another alternative after the sentence can't be told apart from its own commas, so that stays unsupported.
+    EXPECT_FALSE(
+        ValidSelector::parse(QStringLiteral("without") + sentence + QStringLiteral(",Creature")).isSupported());
 }
 
 TEST(T6SelCardStateFlags, HasANonBasicLandType)

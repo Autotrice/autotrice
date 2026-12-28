@@ -118,9 +118,12 @@ TEST(ZoneAllRestSpecTest, ShuffleAndMultiOriginVariants)
 
     // Shuffle$ True on non-Library origin/destination stays manual.
     EXPECT_FALSE(supported("ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Hand | Shuffle$ True"));
-    // Multi-origin without UseAllOriginZones$ True stays manual.
+    // Several origins shuffled into the library are read without UseAllOriginZones$ True since #4049 (Midnight Clock);
+    // in a random order they stay manual.
+    EXPECT_TRUE(supported("ChangeZoneAll | ChangeType$ Card | Origin$ Hand,Graveyard | Destination$ Library | "
+                          "Shuffle$ True"));
     EXPECT_FALSE(supported("ChangeZoneAll | ChangeType$ Card | Origin$ Hand,Graveyard | Destination$ Library | "
-                           "Shuffle$ True"));
+                           "Shuffle$ True | RandomOrder$ True"));
 }
 
 TEST(ZoneAllRestSpecTest, AttackingAndAttachedFiltersAreSupported)
@@ -141,9 +144,13 @@ TEST(ZoneAllRestSpecTest, AttackingAndAttachedFiltersAreSupported)
         supported("ChangeZoneAll | ChangeType$ Creature.IsRemembered,Aura.AttachedTo Creature.IsRemembered+YouCtrl | "
                   "Origin$ Battlefield | Destination$ Hand"));
 
-    // Card target on ChangeZoneAll stays manual.
-    EXPECT_FALSE(
+    // A card target is read when ChangeType$ names only that card and what is attached to it (Hubris).
+    const QStringList hubris =
         reasonsOf("ChangeZoneAll | ValidTgts$ Creature | ChangeType$ TargetedCard.Self,Aura.AttachedTo Targeted | "
-                  "Origin$ Battlefield | Destination$ Hand")
-            .isEmpty());
+                  "Origin$ Battlefield | Destination$ Hand");
+    EXPECT_TRUE(hubris.isEmpty()) << hubris.join(",").toStdString();
+    // A ChangeType$ that takes other cards too stays manual.
+    EXPECT_TRUE(reasonsOf("ChangeZoneAll | ValidTgts$ Creature | ChangeType$ TargetedCard.Self,Creature | "
+                          "Origin$ Battlefield | Destination$ Hand")
+                    .contains(QStringLiteral("targets:ChangeZoneAll")));
 }

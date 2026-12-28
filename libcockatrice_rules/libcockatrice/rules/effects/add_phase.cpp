@@ -85,28 +85,6 @@ QStringList checkDelayedTrigger(const ScriptAbility &ability, const QMap<QString
     return reasons;
 }
 
-/// `ConditionPhases$` is a comma list of phase names; `Main` stands for both main phases.
-bool parseConditionPhases(const QString &list, QList<int> *out)
-{
-    QList<int> phases;
-    for (const QString &raw : list.split(QLatin1Char(','))) {
-        const QString name = raw.trimmed();
-        if (name == QLatin1String("Main")) {
-            phases << 3 << 9;
-            continue;
-        }
-        int number = -1;
-        if (!addphase::phaseNumber(name, &number)) {
-            return false;
-        }
-        phases.append(number);
-    }
-    if (out) {
-        *out = phases;
-    }
-    return true;
-}
-
 QStringList checkAddPhase(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"ExtraPhase",
@@ -115,6 +93,7 @@ QStringList checkAddPhase(const ScriptAbility &ability, bool playerChosen, const
                                           "NumPhases",
                                           "ConditionPlayerTurn",
                                           "ConditionPhases",
+                                          "BeforeFirstPostCombatMainEnd",
                                           "ExtraPhaseDelayedTrigger",
                                           "ExtraPhaseDelayedTriggerExecute"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
@@ -125,13 +104,6 @@ QStringList checkAddPhase(const ScriptAbility &ability, bool playerChosen, const
     if (ability.has(QStringLiteral("AfterPhase")) &&
         !addphase::phaseNumber(ability.param(QStringLiteral("AfterPhase")))) {
         reasons.append(QStringLiteral("phase:AddPhase.AfterPhase"));
-    }
-    // An insertion after the end step (Y'shtola Rhul's extra end step) would have to begin at the turn change, which
-    // does not consult the extra-phase queue: the entry would never fire, so the link stays manual.
-    int afterNumber = -1;
-    if (ability.has(QStringLiteral("AfterPhase")) &&
-        addphase::phaseNumber(ability.param(QStringLiteral("AfterPhase")), &afterNumber) && afterNumber == 10) {
-        reasons.append(QStringLiteral("param:AddPhase.AfterPhase"));
     }
     if (ability.has(QStringLiteral("FollowedBy")) &&
         !addphase::phaseNumber(ability.param(QStringLiteral("FollowedBy")))) {
@@ -153,8 +125,17 @@ QStringList checkAddPhase(const ScriptAbility &ability, bool playerChosen, const
         }
     }
     if (ability.has(QStringLiteral("ConditionPhases")) &&
-        !parseConditionPhases(ability.param(QStringLiteral("ConditionPhases")), nullptr)) {
+        !addphase::parseConditionPhases(ability.param(QStringLiteral("ConditionPhases")), nullptr)) {
         reasons.append(QStringLiteral("param:AddPhase.ConditionPhases"));
+    }
+    // BeforeFirstPostCombatMainEnd$ True (World at War): the insertion only happens while no postcombat main phase has
+    // ended this turn, and only makes sense after the second main phase (`AfterPhase$ Main2`).
+    if (ability.has(QStringLiteral("BeforeFirstPostCombatMainEnd"))) {
+        int after = -1;
+        if (ability.param(QStringLiteral("BeforeFirstPostCombatMainEnd")).trimmed() != QLatin1String("True") ||
+            !addphase::phaseNumber(ability.param(QStringLiteral("AfterPhase")), &after) || after != 9) {
+            reasons.append(QStringLiteral("param:AddPhase.BeforeFirstPostCombatMainEnd"));
+        }
     }
     reasons.append(checkDelayedTrigger(ability, svars));
     return reasons;
@@ -164,6 +145,27 @@ QStringList checkAddPhase(const ScriptAbility &ability, bool playerChosen, const
 
 namespace addphase
 {
+
+bool parseConditionPhases(const QString &list, QList<int> *out)
+{
+    QList<int> phases;
+    for (const QString &raw : list.split(QLatin1Char(','))) {
+        const QString name = raw.trimmed();
+        if (name == QLatin1String("Main")) {
+            phases << 3 << 9;
+            continue;
+        }
+        int number = -1;
+        if (!phaseNumber(name, &number)) {
+            return false;
+        }
+        phases.append(number);
+    }
+    if (out) {
+        *out = phases;
+    }
+    return true;
+}
 
 bool phaseNumber(const QString &name, int *out)
 {

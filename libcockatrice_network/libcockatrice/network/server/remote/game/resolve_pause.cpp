@@ -74,6 +74,7 @@ void askPausedPick(Server_Game *game, PendingResolve pending, GameEventStorage &
         return;
     }
     PausedResolve &paused = *pending.paused;
+    const GameEventStorage::ResolvedByScope resolvedBy(ges, pending.casterId, pending.resolvedById);
     for (int hop = 0; hop < 32; ++hop) {
         PromptCursor cursor;
         cursor.canPause = true;
@@ -131,6 +132,7 @@ answerPausedPick(Server_Game *game, const PendingResolve &pending, const QString
         return CombatResolver::answerDeal(game, pending, keys, ges);
     }
     PausedResolve &paused = *pending.paused;
+    const GameEventStorage::ResolvedByScope resolvedBy(ges, pending.casterId, pending.resolvedById);
     if (!paused.resume) {
         game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("no continuation state"), ges);
         return Response::RespContextError;
@@ -204,6 +206,7 @@ void finishPausedResolve(Server_Game *game,
         return;
     }
     paused.finished = true;
+    const GameEventStorage::ResolvedByScope resolvedBy(ges, pending.casterId, pending.resolvedById);
     struct ClearResumeGuard
     {
         std::shared_ptr<PauseResumeState> &resume;
@@ -248,23 +251,30 @@ void finishPausedResolve(Server_Game *game,
                              ? (paused.discard ? QStringLiteral("discard") : QStringLiteral("sacrifice"))
                              : paused.pauseNoun;
 
-    Event_GameLogNotice notice;
-    notice.set_card_name(pending.cardName.toStdString());
-    if (answered) {
-        notice.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
-    } else {
-        gaplog::recordGap(
+    if (!answered) {
+        gaplog::noteResolveGap(
             game, paused.redirected ? QStringLiteral("pick:discard-redirected") : QStringLiteral("pick:unanswered"),
             pending.cardName, {}, gapApi, why, QStringLiteral("resolve"));
-        notice.set_card_id(pending.cardId);
-        notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-        notice.set_reason(QStringLiteral("finish by hand: the %1 was not made (%2); the spell %3")
-                              .arg(noun, why,
-                                   findLivePlayer(game, pending.casterId) ? QStringLiteral("stays on the stack")
-                                                                          : QStringLiteral("left with its caster"))
-                              .toStdString());
     }
-    ges.enqueueGameEvent(notice, pending.casterId);
+    game->enqueuePromptNotice(
+        pending, why,
+        [&](const QString &cardName, const QString &reasonText) {
+            Event_GameLogNotice notice;
+            notice.set_card_name(cardName.toStdString());
+            if (answered) {
+                notice.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
+                return notice;
+            }
+            notice.set_card_id(pending.cardId);
+            notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+            notice.set_reason(QStringLiteral("finish by hand: the %1 was not made (%2); the spell %3")
+                                  .arg(noun, reasonText,
+                                       findLivePlayer(game, pending.casterId) ? QStringLiteral("stays on the stack")
+                                                                              : QStringLiteral("left with its caster"))
+                                  .toStdString());
+            return notice;
+        },
+        ges);
     game->openDeferredEnterPrompt(ges); // a question earlier parts left waiting behind this one
 
     if (!answered && findLivePlayer(game, pending.casterId) &&

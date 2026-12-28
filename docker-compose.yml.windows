@@ -25,3 +25,8 @@ services:
     restart: always
     volumes:
       - ./servatrice/docker/servatrice-docker.ini:/tmp/servatrice.ini
+      # Forge card data for automated card effects (see README.md). Each folder needs its own mount; also set
+      # forge_cardsfolder in servatrice-docker.ini. The server finds the other two beside the cardsfolder.
+      # - ./forge-cards/forge-gui/res/cardsfolder:/etc/servatrice/forge-cardsfolder:ro
+      # - ./forge-cards/forge-gui/res/tokenscripts:/etc/servatrice/tokenscripts:ro
+      # - ./forge-cards/forge-gui/res/editions:/etc/servatrice/editions:ro

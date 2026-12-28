@@ -193,6 +193,11 @@ const char *kScripts[][2] = {
              "T:Mode$ Drawn | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ ExileFromGrave<1/Creature.YouOwn/creature card "
              "you own> | UnlessPayer$ Player\n"},
+    // t8-319: "exile this spell and two cards named Forest from your graveyard. If you do, ..." (Dragon's Approach).
+    {"apr", "Name:Test Approach\nManaCost:2 R\nTypes:Sorcery\n"
+            "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ DBBonus\n"
+            "SVar:DBBonus:DB$ GainLife | LifeAmount$ 5 | UnlessCost$ ExileFromGrave<2/Card.namedForest> "
+            "ExileFromStack<1/Card.Self> | UnlessSwitched$ True | UnlessPayer$ You\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -202,7 +207,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Ret", "Test Exi", "Test Cog", "Test Add", "Test Opp", "Test Dra", "Test Rem", "Test Rec", "Test Nvar",
-          "Test Nman", "Test Pany", "Test Dany", "Test Pown", "Test Gown"}) {
+          "Test Nman", "Test Pany", "Test Dany", "Test Pown", "Test Gown", "Test Approach"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -1410,4 +1415,42 @@ TEST_F(UnlessNonManaTest, MandatoryEnergyThePayerLacksMeansTheSwitchedEffectDoes
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(energyOf(players[0]), 1);
     EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(UnlessNonManaTest, ExilingTheSpellAndTwoNamedCardsPaysTheSwitchedCostAndUndoRestoresThem)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Approach", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    place(players[0], "Forest", ZoneNames::GRAVE);
+    place(players[0], "Forest", ZoneNames::GRAVE);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer({0}), Response::RespOk); // pay
+    if (game->getPendingResolve()) {
+        ASSERT_EQ(answer({0, 1}), Response::RespOk);
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life + 6) << "the switched effect happens once the cost is paid";
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 3) << "two copies and the spell itself";
+
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ResponseContainer rc2(0);
+    EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc2, undoGes), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(UnlessNonManaTest, TheApproachCostIsNotAskedWithoutEnoughNamedCards)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Approach", ZoneNames::STACK);
+    place(players[0], "Forest", ZoneNames::GRAVE); // two are owed
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life + 1) << "unpaid, the switched effect does not happen";
 }

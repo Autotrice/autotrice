@@ -1,6 +1,6 @@
 // LIFE-MANA-SMALL: the long-tail Forge APIs BidLife, ChangeX, ChooseEvenOdd, DrainMana, ExchangeLifeVariant and
 // ExchangePower. ChangeX, DrainMana, ExchangeLifeVariant, ExchangePower and ChooseEvenOdd have handlers now;
-// BidLife stays manual (#2286) even in the shapes its parameter reader accepts. Balance has its own family now
+// BidLife has a plan-time expansion now (bid_life_expand.h). Balance has its own family now
 // (effects/balance.cpp). Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -20,22 +20,18 @@ AbilitySupport abilitySupport(const char *ability, const char *extra = "")
 }
 } // namespace
 
-TEST(LifeManaSmall, ApisWithoutAHandlerStayManual)
+TEST(LifeManaSmall, BidLifeIsSupportedExceptForAnotherBidder)
 {
-    const struct
-    {
-        const char *api;
-        const char *ability;
-        const char *extra;
-    } cases[] = {
-        {"BidLife", "BidLife | StartBidding$ 0 | BidSubAbility$ DBLose", "SVar:DBLose:DB$ LoseLife | LifeAmount$ 1\n"},
-    };
-    for (const auto &c : cases) {
-        const AbilitySupport support = abilitySupport(c.ability, c.extra);
-        EXPECT_FALSE(support.supported) << c.ability;
-        EXPECT_TRUE(support.reasons.contains(QStringLiteral("api:") + QLatin1String(c.api)))
-            << c.ability << ": " << support.reasons.join(QLatin1String(", ")).toStdString();
-    }
+    // BID-LIFE: the bidding is expanded at plan time; OtherBidder$ names a player before any target exists.
+    const AbilitySupport ok = abilitySupport("BidLife | StartBidding$ 0 | BidSubAbility$ DBLose",
+                                             "SVar:DBLose:DB$ LoseLife | Defined$ Remembered | LifeAmount$ 1\n");
+    EXPECT_TRUE(ok.supported) << ok.reasons.join(QLatin1String(", ")).toStdString();
+    const AbilitySupport other =
+        abilitySupport("BidLife | StartBidding$ 0 | OtherBidder$ TargetedController | BidSubAbility$ DBLose",
+                       "SVar:DBLose:DB$ LoseLife | Defined$ Remembered | LifeAmount$ 1\n");
+    EXPECT_FALSE(other.supported);
+    EXPECT_TRUE(other.reasons.contains(QStringLiteral("param:BidLife.OtherBidder")))
+        << other.reasons.join(QLatin1String(", ")).toStdString();
 }
 
 TEST(LifeManaSmall, ChooseEvenOddIsSupportedForTheCasterOnly)
@@ -120,27 +116,12 @@ TEST(LifeManaSmall, DrainManaReadsThePoolEmptyingForms)
     const AbilitySupport other = abilitySupport("DrainMana | Defined$ ChosenPlayer");
     EXPECT_FALSE(other.supported);
     EXPECT_TRUE(other.reasons.contains(QStringLiteral("defined:DrainMana.ChosenPlayer")));
-    const AbilitySupport gain = abilitySupport("DrainMana | Defined$ You | DrainMana$ True");
+    // `DrainMana$ True` gives the lost mana to the caster (t8-775); any other value stays manual.
+    EXPECT_TRUE(abilitySupport("DrainMana | Defined$ You | DrainMana$ True").supported);
+    const AbilitySupport gain = abilitySupport("DrainMana | Defined$ You | DrainMana$ Maybe");
     EXPECT_FALSE(gain.supported);
     EXPECT_TRUE(gain.reasons.contains(QStringLiteral("param:DrainMana.DrainMana")));
     const AbilitySupport remember = abilitySupport("DrainMana | Defined$ You | RememberDrainedMana$ True");
     EXPECT_FALSE(remember.supported);
     EXPECT_TRUE(remember.reasons.contains(QStringLiteral("param:DrainMana.RememberDrainedMana")));
-}
-
-TEST(LifeManaSmall, ChainedApisWithoutAHandlerStayManual)
-{
-    // The API can sit behind an otherwise supported parent: the whole card is manual too, so the removal from the
-    // whitelist must hold for every link of a chain (#2286).
-    for (const char *api : {"BidLife"}) {
-        const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\n"
-                                            "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBTest\n"
-                                            "SVar:DBTest:DB$ %1\n")
-                                 .arg(QString::fromLatin1(api));
-        const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
-        ASSERT_FALSE(s.abilities.isEmpty()) << api;
-        EXPECT_FALSE(s.abilities[0].supported) << api;
-        EXPECT_TRUE(s.abilities[0].reasons.contains(QStringLiteral("api:") + QLatin1String(api)))
-            << api << ": " << s.abilities[0].reasons.join(QLatin1String(", ")).toStdString();
-    }
 }

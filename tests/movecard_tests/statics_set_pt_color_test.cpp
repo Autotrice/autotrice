@@ -139,7 +139,7 @@ const char *kScripts[][2] = {
                     "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 2 | "
                     "AddToughness$ 2 | AddKeyword$ Intimidate | AddType$ Zombie | RemoveCreatureTypes$ True | "
                     "SetColor$ Black\n"},
-    // Fallaji Wayfarer's shape: the server hosts the line from the battlefield only (#2302).
+    // Fallaji Wayfarer's shape: its own colour, on the battlefield and (since #3484) in every other zone.
     {"every_color", "Name:Test Every Color\nManaCost:G\nTypes:Creature Scout\nPT:1/1\n"
                     "S:Mode$ Continuous | EffectZone$ All | Affected$ Card.Self | CharacteristicDefining$ False | "
                     "SetColor$ All\n"},

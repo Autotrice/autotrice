@@ -1,0 +1,174 @@
+{
+    "cards": [
+        "Swamp",
+        "Mountain",
+        "Plains",
+        "King Solomon's Frogs",
+        "Forest",
+        "Island"
+    ],
+    "name": "king-solomon-s-frogs-support-mismatch-69110fa8",
+    "origin": "found by sim_runner --probe-card \"King Solomon's Frogs\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: King Solomon's Frogs code 11: Defined$ RememberedController needs the cards an earlier link remembered, and this resolve has none; resolve it b)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "King Solomon's Frogs"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 18
+    },
+    "steps": [
+        {
+            "card": "King Solomon's Frogs",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#2",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#3",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "King Solomon's Frogs",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "w": 4
+            }
+        },
+        {
+            "card": "King Solomon's Frogs",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "King Solomon's Frogs",
+            "do": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "expect": {
+                "accepted": true
+            },
+            "source": "King Solomon's Frogs"
+        }
+    ],
+    "xfail": "69110fa8 support_mismatch (King Solomon's Frogs): RESOLVE_REFUSED: King Solomon's Frogs code : Defined$ RememberedController needs the cards an earlier link remembered, and this resolve has none; ..."
+}

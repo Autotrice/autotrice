@@ -1,0 +1,28 @@
+{
+    "name": "fatal-grudge-support-mismatch-dc302f84",
+    "origin": "#4240 Fatal Grudge: each opponent's sacrifice reads Permanent.sharesCardTypeWith Sacrificed from the cost-sacrificed permanent, then its controller draws a card",
+    "cards": ["Fatal Grudge", "Bonesplitter", "Grizzly Bears", "Llanowar Elves", "Swamp", "Mountain", "Forest"],
+    "setup": {
+        "active": "A",
+        "phase": "main1",
+        "A": {
+            "battlefield": ["Swamp", "Mountain", "Bonesplitter"],
+            "hand": ["Fatal Grudge", "Forest", "Forest"],
+            "library_top": ["Forest", "Forest", "Forest"]
+        },
+        "B": {"battlefield": ["Bonesplitter", "Grizzly Bears", "Llanowar Elves"], "library_top": ["Forest", "Forest", "Forest"]}
+    },
+    "steps": [
+        {"by": "A", "card": "Fatal Grudge", "do": "move", "from": "hand", "to": "stack"},
+        {"by": "A", "card": "Swamp", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Fatal Grudge", "do": "pay_cost", "from": "stack", "payment": {"b": 1, "r": 1}},
+        {"by": "A", "do": "answer_prompt", "pick": ["Bonesplitter"]},
+        {"by": "A", "card": "Fatal Grudge", "do": "resolve", "expect": {"accepted": true, "zones": {
+            "A.graveyard": ["Fatal Grudge", "Bonesplitter"],
+            "B.graveyard": ["Bonesplitter"],
+            "B.battlefield": ["Grizzly Bears", "Llanowar Elves"],
+            "A.hand": ["Forest", "Forest", "Forest"]
+        }}}
+    ]
+}

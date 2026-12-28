@@ -10,6 +10,7 @@
 #include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "game/server_sba.h"
 #include "server_abstractuserinterface.h"
@@ -111,6 +112,10 @@ const char *kScripts[][2] = {
     {"star", "Name:Test Star\nManaCost:3\nTypes:Creature Elemental\nPT:*/*\n"},
     {"shifter", "Name:Test Shifter\nManaCost:2\nTypes:Enchantment\n"
                 "S:Mode$ Continuous | Affected$ Creature | AddType$ Artifact\n"},
+    {"god", "Name:Test God\nManaCost:3 B\nTypes:Legendary Enchantment Creature God\nPT:2/2\n"
+            "S:Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | CheckSVar$ X | SVarCompare$ LT5\n"
+            "SVar:X:Count$Devotion.Black\n"},
+    {"shrine", "Name:Test Shrine\nManaCost:B B B B\nTypes:Enchantment\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"clone",
      "Name:Test Clone\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"
@@ -123,6 +128,21 @@ const char *kScripts[][2] = {
     {"pwalker", "Name:Test Pyre Walker\nManaCost:2 R\nTypes:Planeswalker Test\nLoyalty:3\n"
                 "A:AB$ GainLife | Cost$ SubCounter<3/LOYALTY> | Planeswalker$ True | LifeAmount$ 4\n"},
     {"blank walker", "Name:Test Blank Walker\nManaCost:2 R\nTypes:Planeswalker Test\n"},
+    {"white ward", "Name:Test White Ward\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+                   "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | "
+                   "AddKeyword$ Protection:Card.White:white:Card.CardUID_HostCardUID\n"},
+    {"chosen ward", "Name:Test Chosen Ward\nManaCost:2 W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+                    "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | "
+                    "AddKeyword$ Protection:Card.ChosenColor:chosenColor:Card.CardUID_HostCardUID\n"},
+    {"blessing", "Name:Test Blessing\nManaCost:1 W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+                 "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | "
+                 "AddKeyword$ Protection:Card.ChosenColor:chosenColor:Aura.ControlledBy "
+                 "Player.PlayerUID_HostCardControllerUID,Equipment.ControlledBy "
+                 "Player.PlayerUID_HostCardControllerUID:SBA\n"},
+    {"grave aura", "Name:Test Grave Aura\nManaCost:1 B\nTypes:Enchantment Aura\n"
+                   "K:Enchant:Creature.inZoneGraveyard:creature card in a graveyard\n"},
+    {"blade", "Name:Test Blade\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:1\n"},
+    {"wall", "Name:Test Wall\nManaCost:1\nTypes:Artifact Fortification\nK:Fortify:1\n"},
     {"bestow", "Name:Test Bestow\nManaCost:1 W\nTypes:Enchantment Creature Spirit\nPT:1/1\nK:Bestow:3 W\n"
                "K:Enchant:Creature\n"},
 };
@@ -134,7 +154,11 @@ std::string makeDeck()
                              "Test Other Legend", "Test Mirror", "Test Opp Mirror", "Test Aura",   "Test Aura",
                              "Test Curse",        "Test Star",   "Test Shifter",    "Test Clone",  "Test Walker",
                              "Test Vanilla Zero", "Test Warden", "Test Warden",     "Test Bestow", "Test Pyre Walker",
-                             "Test Blank Walker"}) {
+                             "Test Blank Walker", "Test God",    "Test Shrine",     "Test Blade",  "Test Wall"}) {
+        deck.addCard(name, "main");
+    }
+    for (const char *name :
+         {"Test White Ward", "Test White Ward", "Test Chosen Ward", "Test Blessing", "Test Grave Aura"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -522,9 +546,10 @@ TEST_F(SbaTest, AuraWhoseCreatureLeftGoesToTheGraveyard)
     EXPECT_EQ(game->lastResolveRecord().spellName, QStringLiteral("State-based actions"));
 
     // Undo brings the Aura back, unattached, and the server leaves it to the players this time.
+    // #3431: the record belongs to the player whose command it followed, so their undo asks nobody.
     GameCommand undo;
     undo.MutableExtension(Command_UndoResolve::ext);
-    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    ASSERT_EQ(send(players[1], undo), Response::RespOk);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 1);
     say(players[0]);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 1);
@@ -555,6 +580,89 @@ TEST_F(SbaTest, OnlyAnAuraThatFellOffIsMoved)
     attach(players[0], bestow, bear);
     move(players[1], bear, ZoneNames::GRAVE);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bestow"), 1);
+}
+
+/// #4184: "This effect doesn't remove White Ward." The Ward stays, a white Aura that was there falls off (CR 704.5m).
+TEST_F(SbaTest, AWardStaysAndAnotherWhiteAuraFallsOff)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *aura = put(players[0], "Test Aura");
+    attach(players[0], aura, bear);
+    say(players[0]);
+    ASSERT_EQ(aura->getParentCard(), bear);
+
+    Server_Card *ward = put(players[0], "Test White Ward");
+    attach(players[0], ward, bear);
+    say(players[0]);
+    EXPECT_EQ(ward->getParentCard(), bear);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test White Ward"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Aura"), 1);
+    const auto notices = noticesOf(Event_GameLogNotice::SBA_UNATTACHED_AURA);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_TRUE(QString::fromStdString(notices[0].reason()).contains("protection"));
+
+    // Undo puts the Aura back on the creature, and the server leaves it there.
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    say(players[0]);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Aura"), 0);
+    EXPECT_EQ(bear->getAttachedCards().size(), 2);
+    EXPECT_EQ(ward->getParentCard(), bear);
+}
+
+/// Each Ward's effect spares only that Ward, so two of them remove each other.
+TEST_F(SbaTest, TwoWardsOfTheSameColorRemoveEachOther)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *first = put(players[0], "Test White Ward");
+    Server_Card *second = put(players[0], "Test White Ward");
+    attach(players[0], first, bear);
+    attach(players[0], second, bear);
+    say(players[0]);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test White Ward"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test White Ward"), 2);
+}
+
+/// Pentarch Ward and Benevolent Blessing with white chosen keep themselves attached too.
+TEST_F(SbaTest, AWardOfAChosenColorStays)
+{
+    for (const char *name : {"Test Chosen Ward", "Test Blessing"}) {
+        Server_Card *bear = put(players[0], "Test Bear");
+        Server_Card *ward = put(players[0], name);
+        ward->setChosenColor(QStringLiteral("White"));
+        attach(players[0], ward, bear);
+        say(players[0]);
+        EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, name), 1) << name;
+        EXPECT_EQ(ward->getParentCard(), bear) << name;
+    }
+}
+
+/// #4185, #4172: Animate Dead with the return and the attach done by hand stays on the creature, and goes to the
+/// graveyard with it, although the dead creature is the card it enchanted in the graveyard before.
+TEST_F(SbaTest, AGraveyardAuraAttachedByHandStaysUntilItsCreatureDies)
+{
+    Server_Card *bear = move(players[0], put(players[0], "Test Bear"), ZoneNames::GRAVE);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *aura = putQuiet(players[0], "Test Grave Aura");
+    ASSERT_NE(aura, nullptr);
+    aura->setEnchantedGraveHost(bear->getId(), players[0]->getPlayerId());
+    say(players[0]);
+    EXPECT_TRUE(sbasOfKind(SbaFinding::UnattachedAura).isEmpty());
+
+    bear = move(players[0], bear, ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    attach(players[0], aura, bear);
+    say(players[0]);
+    ASSERT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Grave Aura"), 1);
+    EXPECT_EQ(aura->getParentCard(), bear);
+
+    bear = move(players[0], bear, ZoneNames::GRAVE);
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Grave Aura"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Grave Aura"), 1);
 }
 
 TEST_F(SbaTest, CurseThatEnchantsAPlayerIsReportedUntilItIsOnOne)
@@ -624,6 +732,60 @@ TEST_F(SbaTest, TypeChangingStaticSkipsTypeChecksButNotCounters)
     const QList<SbaFinding> got = sbas();
     ASSERT_EQ(got.size(), 1);
     EXPECT_EQ(got[0].kind, SbaFinding::CounterCancel);
+}
+
+// #3955: a God's type is settled by its devotion, so it doesn't stop the checks for the other permanents.
+TEST_F(SbaTest, AGodLeavesTheLegendRuleOn)
+{
+    put(players[1], "Test God");
+    put(players[0], "Test Legend");
+    put(players[0], "Test Legend");
+    EXPECT_EQ(sbasOfKind(SbaFinding::LegendRule).size(), 1);
+}
+
+TEST_F(SbaTest, AGodLeavesTheZeroToughnessCheckOn)
+{
+    put(players[1], "Test God");
+    Server_Card *bear = put(players[0], "Test Bear");
+    counter(players[0], bear, "-1/-1", 2);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(SbaTest, AGodLeavesTheUnattachedAuraCheckOn)
+{
+    put(players[1], "Test God");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *aura = put(players[0], "Test Aura");
+    attach(players[0], aura, bear);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 1);
+    move(players[0], bear, ZoneNames::GRAVE);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Aura"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Aura"), 1);
+}
+
+TEST_F(SbaTest, AGodDiesOfZeroToughnessOnlyWhileItIsACreature)
+{
+    Server_Card *god = put(players[0], "Test God");
+    counter(players[0], god, "-1/-1", 2);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test God"), 1); // devotion 1: no creature
+    put(players[0], "Test Shrine");
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test God"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test God"), 1);
+}
+
+TEST_F(SbaTest, NothingDiesWhileATypeIsInDoubt)
+{
+    Server_Card *god = put(players[0], "Test God");
+    Server_Card *unread = put(players[0], "Forest");
+    unread->setManualTypes({"Land"}); // types given by hand: its mana cost, and so the devotion, isn't known
+    put(players[0], "Test Shrine");
+    counter(players[0], god, "-1/-1", 2);
+    Server_Card *bear = put(players[0], "Test Bear");
+    counter(players[0], bear, "-1/-1", 2);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test God"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_TRUE(sbasOfKind(SbaFinding::ZeroToughness).isEmpty());
 }
 
 TEST_F(SbaTest, OutputIsCappedWithOneMoreEntry)
@@ -804,6 +966,14 @@ TEST_F(SbaTest, NoticesAreCappedPerCommandWithOneMore)
     EXPECT_EQ(named, SBA_NOTICE_CAP);
     EXPECT_EQ(more, 1);
     EXPECT_EQ(left, 2);
+    bool capRecorded = false;
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        if (gap.code == QLatin1String("sba:loop-cap")) {
+            capRecorded = true;
+            EXPECT_EQ(gap.card, QLatin1String("State-based actions"));
+        }
+    }
+    EXPECT_TRUE(capRecorded) << "the capped state-based actions stay in the gap log";
     say(players[0]); // the two left out are announced next
     const auto rest = noticesOf(Event_GameLogNotice::SBA_UNATTACHED_AURA);
     ASSERT_EQ(rest.size(), 2);
@@ -979,4 +1149,45 @@ TEST_F(LoyaltyZeroTest, AutomationOffLeavesItToThePlayers)
     counter(players[0], pw, "loyalty", 0);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Pyre Walker"), 1);
     EXPECT_FALSE(game->hasResolveHistory());
+}
+
+/// CR 704.5n: Equipment attached to a permanent that isn't a creature, and a Fortification attached to one that isn't
+/// a land, becomes unattached and stays on the battlefield.
+class IllegalAttachmentTest : public SbaTest
+{
+};
+
+TEST_F(IllegalAttachmentTest, EquipmentOnANonCreatureBecomesUnattachedAndStays)
+{
+    Server_Card *forest = put(players[0], "Forest");
+    Server_Card *blade = put(players[0], "Test Blade");
+    ASSERT_NE(blade, nullptr);
+    attach(players[0], blade, forest);
+    ASSERT_EQ(blade->getParentCard(), forest);
+    say(players[0]);
+    EXPECT_EQ(blade->getParentCard(), nullptr);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Blade"), 1);
+}
+
+TEST_F(IllegalAttachmentTest, EquipmentOnACreatureStays)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *blade = put(players[0], "Test Blade");
+    attach(players[0], blade, bear);
+    say(players[0]);
+    EXPECT_EQ(blade->getParentCard(), bear);
+}
+
+TEST_F(IllegalAttachmentTest, FortificationOnANonLandBecomesUnattachedButOnALandStays)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *forest = put(players[0], "Forest");
+    Server_Card *wall = put(players[0], "Test Wall");
+    attach(players[0], wall, bear);
+    say(players[0]);
+    EXPECT_EQ(wall->getParentCard(), nullptr);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Wall"), 1);
+    attach(players[0], wall, forest);
+    say(players[0]);
+    EXPECT_EQ(wall->getParentCard(), forest);
 }

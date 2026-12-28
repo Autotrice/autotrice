@@ -47,8 +47,10 @@ TEST(RemovekeywordSpecTest, ParameterisedKeywordsStayManual)
 {
     // A parameterised keyword the keyword walk carries is removed like the printed one: automated by #2097.
     EXPECT_FALSE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Protection:Card.Red"));
-    // One it cannot read (a player quality) stays manual.
-    EXPECT_TRUE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Protection:Player.Opponent"));
+    EXPECT_FALSE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Protection:Player.Opponent"));
+    // The walk carries the chosen player by id, so the written form would match nothing: it stays manual.
+    EXPECT_TRUE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ "
+                       "Protection:Player.PlayerUID_ChosenPlayerUID"));
     EXPECT_TRUE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Ward:2"));
 }
 

@@ -519,7 +519,9 @@ TEST(ReplacementSpec, ClassifiesEventKindsAndSelfOnly)
               int(ReplacementSpec::LifeGainEvent));
     EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ DrawCards")).events,
               int(ReplacementSpec::DrawEvent));
-    EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Transform")).events, 0);
+    EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Transform")).events,
+              int(ReplacementSpec::TransformEvent));
+    EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility::parse("Event$ AssembleContraption")).events, 0);
     EXPECT_EQ(ReplacementSpec::parse(face, ScriptAbility()).reason(), QStringLiteral("replacement:?"));
 }
 
@@ -1418,9 +1420,19 @@ TEST(TokenEffectParse, TargetedPlayerOwnerReadsValidTgts)
         ScriptAbility::parse("DB$ Token | ValidTgts$ Opponent | TokenScript$ c_1_1_spirit | TokenOwner$ Targeted"));
     EXPECT_TRUE(effect.unsupported.isEmpty());
     EXPECT_EQ(effect.owner.kind, PlayerSpec::Kind::TargetedPlayer);
-    // ValidTgts alone, with the tokens made for the caster, is still not read.
-    const TokenEffect stray =
+    // A players-only ValidTgts with no TokenOwner names the target as the owner ("target player creates a token").
+    const TokenEffect bare =
         TokenEffect::parse(ScriptAbility::parse("DB$ Token | ValidTgts$ Opponent | TokenScript$ c_1_1_spirit"));
+    EXPECT_TRUE(bare.unsupported.isEmpty());
+    EXPECT_EQ(bare.owner.kind, PlayerSpec::Kind::TargetedPlayer);
+    // `TokenOwner$ Opponent` with a player target is the targeted opponent (Questing Phelddagrif).
+    const TokenEffect opp = TokenEffect::parse(
+        ScriptAbility::parse("DB$ Token | ValidTgts$ Opponent | TokenScript$ c_1_1_spirit | TokenOwner$ Opponent"));
+    EXPECT_TRUE(opp.unsupported.isEmpty());
+    EXPECT_EQ(opp.owner.kind, PlayerSpec::Kind::TargetedPlayer);
+    // A card target that only the caster's token reads stays refused.
+    const TokenEffect stray =
+        TokenEffect::parse(ScriptAbility::parse("DB$ Token | ValidTgts$ Creature | TokenScript$ c_1_1_spirit"));
     EXPECT_TRUE(stray.unsupported.contains(QStringLiteral("token-param:Token.ValidTgts")));
 }
 
@@ -2425,15 +2437,20 @@ TEST(PanharmoniconStaticTest, ReadsTheSupportedForms)
           "Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | ValidCause$ Land | "
           "Destination$ Battlefield | Condition$ EnduringStory",
           // ValidZone$ Command: a watcher in the command zone (a dungeon) is covered.
-          "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidZone$ Command"}) {
+          "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidZone$ Command",
+          // RoomEntered: the room ability of a dungeon in the command zone.
+          "Mode$ Panharmonicon | ValidMode$ RoomEntered | ValidCard$ Dungeon.YouOwn | ValidZone$ Command"}) {
         EXPECT_TRUE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
     }
     // Modes with no event, mixed mode families, stray params and unreadable conditions stay manual.
-    for (const char *line : {"Mode$ Panharmonicon | ValidMode$ RoomEntered | ValidCard$ Dungeon.YouOwn",
-                             "Mode$ Panharmonicon | ValidMode$ Drawn,LifeGained | ValidCard$ Permanent.YouCtrl",
-                             "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidCause$ Land",
-                             "Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl | ValidPlayer$ You",
-                             "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidZone$ Hand"}) {
+    for (const char *line :
+         {"Mode$ Panharmonicon | ValidMode$ RoomEntered | ValidCard$ Dungeon.YouOwn", // no ValidZone$ Command
+          "Mode$ Panharmonicon | ValidMode$ RoomEntered | ValidCard$ Dungeon.YouOwn | ValidZone$ "
+          "Command | IsPresent$ Artifact.YouCtrl | PresentCompare$ GE3",
+          "Mode$ Panharmonicon | ValidMode$ Drawn,LifeGained | ValidCard$ Permanent.YouCtrl",
+          "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidCause$ Land",
+          "Mode$ Panharmonicon | ValidMode$ Drawn | ValidCard$ Permanent.YouCtrl | ValidPlayer$ You",
+          "Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | ValidZone$ Hand"}) {
         EXPECT_FALSE(PanharmoniconStatic::parse(ScriptAbility::parse(line)).isSupported()) << line;
     }
     const CardScript panha = CardScript::parse(
@@ -2472,7 +2489,7 @@ TEST(HandSizeStaticTest, ParsesSupportedAndRejectsUnsupported)
     // Unsupported forms remain rejected.
     EXPECT_FALSE(
         HandSizeStatic::parse(
-            ScriptAbility::parse("Mode$ Continuous | Condition$ Delirium | Affected$ Opponent | SetMaxHandSize$ 4"))
+            ScriptAbility::parse("Mode$ Continuous | Condition$ Bogus | Affected$ Opponent | SetMaxHandSize$ 4"))
             .isSupported());
     EXPECT_FALSE(HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ X"))
                      .isSupported());
@@ -2760,6 +2777,76 @@ TEST(CardScriptLibrary, JoinedNameUsesCopyFaceFromForAnUnnamedBackFace)
     const auto own = library.find("Test Return");
     ASSERT_TRUE(own);
     EXPECT_EQ(own.script->faces[0].name, "Test Return");
+}
+
+// #4302: a printing's alternate title reaches the card's script.
+TEST(CardScriptLibrary, AlternateNamesFindTheRealCard)
+{
+    CardScriptLibrary library;
+    library.addScript("bride", "Name:Test Bride\nManaCost:4 B R\nTypes:Legendary Creature Vampire\nPT:3/4\n");
+    library.addScript("groom", "Name:Test Groom\nManaCost:2 W B\nTypes:Creature Vampire\nPT:4/4\n"
+                               "AlternateMode:DoubleFaced\nALTERNATE\nName:Test Coffin\nTypes:Artifact\n");
+    library.addScript("a-bride", "Name:A-Test Bride\nManaCost:3 B R\nTypes:Legendary Creature Vampire\nPT:3/3\n");
+    library.addScript("hunter", "Name:Test Hunter\nVariant:UniversesWithin:FlavorName:Test Stalker\nManaCost:1 B\n"
+                                "Types:Creature Human\nPT:2/2\n");
+    EXPECT_FALSE(library.find("Test Sisters"));
+    library.addEdition("[cards]\n"
+                       "12 R Test Hunter @Some Artist\n"
+                       "343 M Test Bride @Some Artist ${\"flavorName\": \"Test Sisters\"}\n"
+                       "341★ R Test Groom @Some Artist ${\"flavorName\": \"Test Count // Test Casket\"}\n"
+                       "5 C Test Bride @Some Artist ${\"flavorName\": \"Test Shared\"}\n"
+                       "6 C Test Hunter @Some Artist ${\"flavorName\": \"Test Shared\"}\n"
+                       "7 C Test Hunter @Some Artist ${\"flavorName\": \"Test Bride\"}\n"
+                       "9 M Test Bride @Some Artist ${\"flavorName\": \"Test Normal First\"}\n"
+                       "10 M A-Test Bride @Some Artist ${\"flavorName\": \"Test Normal First\"}\n"
+                       "11 M A-Test Bride @Some Artist ${\"flavorName\": \"Test Alchemy First\"}\n"
+                       "12 M Test Bride @Some Artist ${\"flavorName\": \"Test Alchemy First\"}\n"
+                       "13 M Test Bride @Some Artist ${\"flavorName\": \"Test Three\"}\n"
+                       "14 M A-Test Bride @Some Artist ${\"flavorName\": \"Test Three\"}\n"
+                       "15 M Test Hunter @Some Artist ${\"flavorName\": \"Test Three\"}\n"
+                       "8 C Test Missing @Some Artist ${\"flavorName\": \"Test Nobody\"}\n");
+    const auto nameOf = [&library](const char *name) {
+        const auto lookup = library.find(name);
+        return lookup && lookup.face >= 0 ? lookup.script->faces[lookup.face].name : QString();
+    };
+    EXPECT_EQ(nameOf("test sisters"), "Test Bride");
+    EXPECT_EQ(nameOf("Test Stalker"), "Test Hunter"); // from the script's own Variant line
+    EXPECT_EQ(nameOf("Test Count // Test Casket"), "Test Groom");
+    EXPECT_EQ(nameOf("Test Count"), "Test Groom");
+    EXPECT_EQ(nameOf("Test Casket"), "Test Coffin");
+    EXPECT_EQ(nameOf("Test Bride"), "Test Bride");        // a card's own name always wins
+    EXPECT_FALSE(library.find("Test Shared"));            // two cards share it
+    EXPECT_EQ(nameOf("Test Normal First"), "Test Bride"); // shared only with its rebalanced version
+    EXPECT_EQ(nameOf("Test Alchemy First"), "Test Bride");
+    EXPECT_FALSE(library.find("Test Three"));
+    EXPECT_FALSE(library.find("Test Nobody"));
+    EXPECT_EQ(library.realName("Test Sisters"), "Test Bride");
+    EXPECT_EQ(library.realName("Test Bride"), "Test Bride");
+    EXPECT_EQ(library.realName("Test Shared"), "Test Shared");
+}
+
+// A script with an alternate name on each face is also found by the two joined.
+TEST(CardScriptLibrary, AlternateNamesOfBothFacesAlsoWorkJoined)
+{
+    CardScriptLibrary library;
+    library.addScript("lab", "Name:Test Laboratory\nVariant:UniversesWithin:FlavorName:Test Workshop\nManaCost:2\n"
+                             "Types:Artifact\nAlternateMode:DoubleFaced\nALTERNATE\nName:Test Mirror World\n"
+                             "Variant:UniversesWithin:FlavorName:Test Mystery\nTypes:Land\n");
+    library.addScript("split", "Name:Test Left\nVariant:UniversesWithin:FlavorName:Test Port\nManaCost:R\n"
+                               "Types:Instant\nAlternateMode:Split\nALTERNATE\nName:Test Right\n"
+                               "Variant:UniversesWithin:FlavorName:Test Starboard\nManaCost:G\nTypes:Instant\n");
+    const auto expectFace = [&library](const char *name, int face, const char *realName) {
+        const auto lookup = library.find(name);
+        ASSERT_TRUE(lookup) << name;
+        EXPECT_EQ(lookup.face, face) << name;
+        EXPECT_EQ(library.realName(name), realName) << name;
+    };
+    expectFace("Test Workshop // Test Mystery", 0, "Test Laboratory");
+    expectFace("Test Workshop", 0, "Test Laboratory");
+    expectFace("Test Mystery", 1, "Test Mirror World");
+    expectFace("Test Port // Test Starboard", -1, "Test Left // Test Right");
+    expectFace("Test Port", 0, "Test Left");
+    expectFace("Test Starboard", 1, "Test Right");
 }
 
 TEST(CardScriptLibrary, JoinedNameNeverReplacesASplitCardOrAnotherCard)
@@ -3722,11 +3809,22 @@ TEST(ScriptSupport, DestroyedModeRidesTheDiesEvent)
     context.destinationZone = "grave";
     context.facts.youControl = false;
     EXPECT_FALSE(rule->matches(spec, context));
-    // ValidCauser$ is not on the event: it keeps its reason.
-    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ Destroyed | ValidCauser$ Player.Opponent | "
+    // ValidCauser$ Player.Opponent / Player.You is read (T8-738); any other causer word keeps its reason.
+    EXPECT_TRUE(TriggerSpec::parse(ScriptAbility::parse("Mode$ Destroyed | ValidCauser$ Player.Opponent | "
+                                                        "Execute$ TrigDraw"))
+                    .unsupported.isEmpty());
+    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ Destroyed | ValidCauser$ Card.Other | "
                                                       "Execute$ TrigDraw"))
                   .unsupported,
               QStringList{"trigger-param:Destroyed.ValidCauser"});
+    context.facts.youControl = true;
+    TriggerSpec byOpponent = spec;
+    byOpponent.causer = TriggerSpec::Causer::Opponent;
+    EXPECT_FALSE(rule->matches(byOpponent, context)) << "no causer known";
+    context.causerKnown = true;
+    EXPECT_TRUE(rule->matches(byOpponent, context));
+    context.causerIsYou = true;
+    EXPECT_FALSE(rule->matches(byOpponent, context));
 }
 
 // T6 handler events: ManifestDread and SearchedLibrary are noted by the handler that performs the action.
@@ -3777,9 +3875,12 @@ TEST(ScriptSupport, ManaAddedReadsTheTapForManaEvent)
     context.facts.youControl = true;
     context.produced = "R";
     EXPECT_FALSE(rule->matches(any, context)); // Produced$ G
-    // A non-mana ability is not what the event notes.
-    EXPECT_EQ(TriggerSpec::parse(ScriptAbility::parse("Mode$ ManaAdded | ValidSA$ SpellAbility.!ManaAbility | "
-                                                      "Execute$ TrigMana"))
-                  .unsupported,
-              QStringList{"trigger-param:ManaAdded.ValidSA"});
+    // A non-mana ability that resolves a Mana effect is noted too (Caged Sun's second trigger); any other ValidSA$ is
+    // not.
+    EXPECT_TRUE(TriggerSpec::parse(ScriptAbility::parse("Mode$ ManaAdded | ValidSA$ SpellAbility.!ManaAbility | "
+                                                        "Execute$ TrigMana"))
+                    .supported());
+    EXPECT_EQ(
+        TriggerSpec::parse(ScriptAbility::parse("Mode$ ManaAdded | ValidSA$ Spell | Execute$ TrigMana")).unsupported,
+        QStringList{"trigger-param:ManaAdded.ValidSA"});
 }

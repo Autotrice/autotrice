@@ -102,6 +102,19 @@ const char *kScripts[][2] = {
     {"smallsweep", "Name:Test Small Sweep\nManaCost:4\nTypes:Sorcery\nA:SP$ Mill | NumCards$ 2 | SubAbility$ DBAll\n"
                    "SVar:DBAll:DB$ DestroyAll | ValidCards$ Creature | ConditionCheckSVar$ X | ConditionSVarCompare$ "
                    "LE2\nSVar:X:Count$ValidGraveyard Card.YouOwn\n"},
+    {"blast", "Name:Test Blast\nManaCost:1 R\nTypes:Sorcery\nA:SP$ Mill | NumCards$ 2 | SubAbility$ DBDamage\n"
+              "SVar:DBDamage:DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 3 | ConditionCheckSVar$ X | "
+              "ConditionSVarCompare$ GE3\nSVar:X:Count$ValidGraveyard Card.YouOwn\n"},
+    {"twoblasts",
+     "Name:Test Two Blasts\nManaCost:1 R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1 | "
+     "SubAbility$ DBMill\nSVar:DBMill:DB$ Mill | NumCards$ 2 | SubAbility$ DBDamage\nSVar:DBDamage:DB$ DealDamage | "
+     "Defined$ Targeted | NumDmg$ 2 | ConditionCheckSVar$ X | ConditionSVarCompare$ GE3\n"
+     "SVar:X:Count$ValidGraveyard Card.YouOwn\n"},
+    {"theft", "Name:Test Theft\nManaCost:3 U\nTypes:Sorcery\nA:SP$ GainControl | ValidTgts$ Creature\n"},
+    {"wipe", "Name:Test Wipe\nManaCost:4\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature\n"},
+    {"sower", "Name:Test Sower\nManaCost:2 U U\nTypes:Creature Faerie\nPT:2/2\n"
+              "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ "
+              "TrigChange\nSVar:TrigChange:DB$ GainControl | ValidTgts$ Creature | LoseControl$ LeavesPlay\n"},
     {"early",
      "Name:Test Early Kes\nManaCost:4 U\nTypes:Creature Advisor\nPT:2/6\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigCount\n"
@@ -488,6 +501,80 @@ TEST_F(ConditionalRedirectTest, TheConditionIsReadOnceForBothDestinations)
     EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(snapshot(), before);
+}
+
+/// #3057: a creature only dies of conditional damage that was dealt.
+TEST_F(ConditionalRedirectTest, AConditionalDamage)
+{
+    expectTheConditionDecides("Test Blast", true);
+}
+
+/// The same without a replacement, and with damage dealt before the condition: it stays marked, and undo takes it back.
+TEST_F(ConditionalRedirectTest, AConditionalDamageAfterAnother)
+{
+    ASSERT_NO_FATAL_FAILURE(board(-1, 0));
+    const QStringList before = snapshot();
+    ASSERT_EQ(cast("Test Two Blasts", bear), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1) << "two milled cards";
+    EXPECT_EQ(bear->getDamage(), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(snapshot(), before);
+
+    ASSERT_NE(put(players[0], "Test Rock", ZoneNames::GRAVE), nullptr);
+    const QStringList filled = snapshot();
+    ASSERT_EQ(cast("Test Two Blasts", bear), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1) << "three cards: 1 and 2 damage";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(snapshot(), filled);
+}
+
+/// #3012: a stolen creature that comes back by an undo is still under the thief's control.
+TEST_F(ConditionalRedirectTest, AStolenCreatureStaysStolenThroughAnUndo)
+{
+    ASSERT_NO_FATAL_FAILURE(board(-1, 0));
+    ASSERT_EQ(cast("Test Theft", bear), Response::RespOk);
+    GameEventStorage ges;
+    game->recomputeStatics(ges);
+    ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    ASSERT_EQ(cast("Test Wipe"), Response::RespOk);
+    game->recomputeStatics(ges);
+    ASSERT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    game->recomputeStatics(ges);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+}
+
+/// The same when the creature that stole it leaves together with it, and when the thief leaves alone afterwards.
+TEST_F(ConditionalRedirectTest, AStolenCreatureAndItsThiefComeBackTogether)
+{
+    ASSERT_NO_FATAL_FAILURE(board(-1, 0));
+    Server_Card *offer = enterAndOffer("Test Sower");
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(arrow(players[0], offer, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    game->recomputeStatics(ges);
+    ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    ASSERT_EQ(cast("Test Wipe"), Response::RespOk);
+    game->recomputeStatics(ges);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    game->recomputeStatics(ges);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Sower"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    for (const Server_Card *card : table->getCards()) {
+        if (card->getName() == QLatin1String("Test Sower")) {
+            CardToMove move;
+            move.set_card_id(card->getId());
+            ASSERT_EQ(players[0]->moveCard(ges, table, {&move}, players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
+                      Response::RespOk);
+            break;
+        }
+    }
+    game->recomputeStatics(ges);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1) << "the effect still ends with its source";
 }
 
 } // namespace

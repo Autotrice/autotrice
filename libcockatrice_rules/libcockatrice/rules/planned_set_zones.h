@@ -8,6 +8,7 @@
 #include <QList>
 #include <QMap>
 #include <QPair>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <utility>
@@ -28,6 +29,17 @@ namespace rules
  * is the single zone `DestinationZone$` / `Destination$` / `DestinationZone2$` name: a split Dig set (two different
  * destinations) is mixed, not the first destination.
  */
+
+/// The zone a `Valid<Zone>` count reads: `Count$Valid` counts the battlefield, `Count$ValidExile` exile, and so on.
+/// Empty when the suffix names no zone.
+inline QString countedZone(const QString &validSuffix)
+{
+    static const QSet<QString> zones = {"Exile", "Hand", "Graveyard", "Library", "Command", "Stack"};
+    if (validSuffix.isEmpty() || validSuffix == QLatin1String("Battlefield")) {
+        return QStringLiteral("Battlefield");
+    }
+    return zones.contains(validSuffix) ? validSuffix : QString();
+}
 
 /// True when @p key is set to a real value: `False` (in any case) means the link does not do it.
 inline bool plannedKeySet(const ScriptAbility &link, const QString &key)

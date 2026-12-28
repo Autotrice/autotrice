@@ -114,6 +114,8 @@ const char *kScripts[][2] = {
                    "A:AB$ Mana | Cost$ T tapXType<1/Creature> | Produced$ Any\n"},
     {"sentinel", "Name:Test Sentinel\nManaCost:G\nTypes:Creature Elf\nPT:1/2\n"
                  "A:AB$ Mana | Cost$ T tapXType<1/Creature> | Produced$ G\n"},
+    {"hastegiver", "Name:Test Hastegiver\nManaCost:G\nTypes:Creature Elf\nPT:1/2\n"
+                   "S:Mode$ ActivateAbilityAsIfHaste | ValidCard$ Creature.YouCtrl | Description$ x\n"},
     {"hasty", "Name:Test Hasty\nManaCost:G\nTypes:Creature Elf\nPT:1/2\nK:Haste\n"
               "A:AB$ Mana | Cost$ T tapXType<1/Creature> | Produced$ G\n"},
     {"proto", "Name:Test Proto\nManaCost:U\nTypes:Artifact\n"
@@ -140,7 +142,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Bear", "Test Bolt", "Test Drum", "Test Settlement", "Test Sentinel", "Test Hasty", "Test Proto",
+         {"Test Bear", "Test Bolt", "Test Drum", "Test Settlement", "Test Sentinel", "Test Hasty", "Test Hastegiver", "Test Proto",
           "Test Urza", "Test Relic", "Test Architect", "Test Pair", "Test Watcher", "Test Cub"}) {
         deck.addCard(name, "main");
     }
@@ -561,6 +563,27 @@ TEST_F(TapCostTest, SummoningSicknessStopsOnlyTheSourcesOwnTapSymbol)
     EXPECT_EQ(tap(players[0], sentinel, ges, 0, {}, bear->getId()).code, Response::RespOk);
     EXPECT_TRUE(sentinel->getTapped());
     EXPECT_TRUE(bear->getTapped());
+}
+
+TEST_F(TapCostTest, ActivateAbilityAsIfHasteLiftsTheSourcesOwnSickness)
+{
+    startGame();
+    Server_Card *sentinel = put(players[0], QStringLiteral("Test Sentinel"));
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+    expectRefused(sentinel, bear->getId(), QStringLiteral("summoning sickness"));
+    put(players[0], QStringLiteral("Test Hastegiver"));
+    GameEventStorage ges;
+    EXPECT_EQ(tap(players[0], sentinel, ges, 0, {}, bear->getId()).code, Response::RespOk);
+    EXPECT_TRUE(sentinel->getTapped());
+}
+
+TEST_F(TapCostTest, ActivateAbilityAsIfHasteOnlyCoversTheControllersCreatures)
+{
+    startGame();
+    Server_Card *sentinel = put(players[0], QStringLiteral("Test Sentinel"));
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+    put(players[1], QStringLiteral("Test Hastegiver"));
+    expectRefused(sentinel, bear->getId(), QStringLiteral("summoning sickness"));
 }
 
 TEST_F(TapCostTest, WithoutTheTapSymbolOnlyThePickIsTapped)

@@ -56,10 +56,11 @@ TEST(T6uToken, ValidTgtsIsReadWhenPowerOrToughnessCountsTheTarget)
 
 TEST(T6uToken, ValidTgtsWithNothingReadingTheTargetStaysManual)
 {
-    EXPECT_TRUE(reasons("SP$ Token | TokenScript$ w_1_1_soldier | ValidTgts$ Player")
+    // The owner is named: without TokenOwner$ the targeted player would be it.
+    EXPECT_TRUE(reasons("SP$ Token | TokenScript$ w_1_1_soldier | ValidTgts$ Player | TokenOwner$ You")
                     .contains(QStringLiteral("token-param:Token.ValidTgts")));
     // A plain integer amount does not read the target either.
-    EXPECT_TRUE(reasons("SP$ Token | TokenScript$ w_1_1_soldier | ValidTgts$ Player | TokenAmount$ 2")
+    EXPECT_TRUE(reasons("SP$ Token | TokenScript$ w_1_1_soldier | ValidTgts$ Player | TokenOwner$ You | TokenAmount$ 2")
                     .contains(QStringLiteral("token-param:Token.ValidTgts")));
 }
 

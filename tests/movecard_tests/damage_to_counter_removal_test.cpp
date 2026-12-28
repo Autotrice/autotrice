@@ -35,6 +35,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
@@ -123,6 +124,22 @@ const char *kScripts[][2] = {
              "SVar:Lose:DB$ RemoveCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X\n"
              "SVar:X:ReplaceCount$DamageAmount\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // The printed damage lines of two real cards.
+    {"polukranos", "Name:Polukranos, Unchained\nManaCost:2 B G\nTypes:Legendary Creature Zombie Hydra\nPT:0/0\n"
+                   "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self+counters_GE1_P1P1 | "
+                   "ReplaceWith$ Counters | PreventionEffect$ True | AlwaysReplace$ True | Description$ Many.\n"
+                   "SVar:Counters:DB$ RemoveCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ Y\n"
+                   "SVar:Y:ReplaceCount$DamageAmount\n"},
+    {"phytohydra", "Name:Phytohydra\nManaCost:2 G W W\nTypes:Creature Plant Hydra\nPT:1/1\n"
+                   "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | "
+                   "Description$ Counters instead.\n"
+                   "SVar:Counters:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
+                   "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"swarm", "Name:Test Swarm\nManaCost:R\nTypes:Sorcery\n"
+              "A:SP$ EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ Count$CardPower | ValidTgts$ Player\n"},
+    {"coast", "Name:Yavimaya Coast\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C\n"
+              "A:AB$ Mana | Cost$ T | Produced$ Combo G U | SubAbility$ DBPain\n"
+              "SVar:DBPain:DB$ DealDamage | NumDmg$ 1 | Defined$ You\n"},
 };
 
 std::string makeDeck()
@@ -316,6 +333,21 @@ protected:
         buff.targetCardId = card ? card->getId() : -1;
         buff.preventAmount = amount;
         buff.sourceName = "Test Ward";
+        game->addEotBuffs({buff});
+    }
+
+    /// Pay No Heed: prevents all damage @p source would deal this turn, to anyone.
+    void shieldFrom(const Server_Card *source)
+    {
+        EndOfTurnBuff buff;
+        buff.targetPlayerId = 0;
+        buff.targetCardId = -1;
+        buff.preventAmount = EndOfTurnBuff::kPreventAll;
+        buff.preventAnyVictim = true;
+        buff.preventSourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
+        buff.preventSourceCardId = source->getId();
+        buff.preventSourceZoneChanges = source->getZoneChanges();
+        buff.sourceName = "Test Heed";
         game->addEotBuffs({buff});
     }
 
@@ -537,6 +569,37 @@ TEST_F(DamageToCounterRemovalTest, ThatManyCounters)
     EXPECT_EQ(plus(ooze), 3);
 }
 
+TEST_F(DamageToCounterRemovalTest, AShieldAgainstOneOfTwoSourcesStopsOnlyItsDamage)
+{
+    startGame();
+    Server_Card *ooze = creature(0, "Test Ooze", 5);
+    Server_Card *named = creature(1, "Test Bear");
+    declare({{ooze, 1, {named, creature(1, "Test Bear")}}});
+    shieldFrom(named);
+    dealDividing();
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the shield saves two of the four counters: ask";
+    EXPECT_EQ(game->getPendingResolve()->responderId, 0);
+    ASSERT_EQ(answer(0, "shield"), Response::RespOk);
+    EXPECT_EQ(ooze->getDamage(), 0);
+    EXPECT_EQ(plus(ooze), 3);
+}
+
+TEST_F(DamageToCounterRemovalTest, AShieldAgainstEachSourceSavesTheCounter)
+{
+    startGame();
+    Server_Card *ghost = creature(0, "Test Ghost", 3);
+    Server_Card *first = creature(1, "Test Bear");
+    Server_Card *second = creature(1, "Test Bear");
+    declare({{ghost, 1, {first, second}}});
+    shieldFrom(first);
+    shieldFrom(second);
+    dealDividing();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(0, "shield"), Response::RespOk);
+    EXPECT_EQ(ghost->getDamage(), 0);
+    EXPECT_EQ(plus(ghost), 3);
+}
+
 TEST_F(DamageToCounterRemovalTest, CombatAsksBeforeDealing)
 {
     startGame();
@@ -573,6 +636,26 @@ TEST_F(DamageToCounterRemovalTest, CombatAsksBeforeDealing)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(shieldOn(ghost), 3);
     EXPECT_NE(onTable(0, "Test Bear"), nullptr);
+}
+
+TEST_F(DamageToCounterRemovalTest, CombatOnlyShieldStillAnswersTheQuestion)
+{
+    startGame();
+    Server_Card *ghost = creature(1, "Test Ghost", 2);
+    shield(1, ghost, 3);
+    EndOfTurnBuff combatOnly = game->getEotBuffs().first();
+    game->removeEotBuffs({combatOnly});
+    combatOnly.preventCombatOnly = true; // a `CombatDamage$ True` shield counts only while combat damage is dealt
+    game->addEotBuffs({combatOnly});
+    declare({{creature(0, "Test Bear"), 1, {ghost}}});
+    EXPECT_NE(deal(), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr); // asked: the shield is in play during the combat damage step
+    GameEventStorage done;
+    ASSERT_EQ(answer(1, "shield", done), Response::RespOk) << refusalOf(done).toStdString();
+    EXPECT_TRUE(hasNotice(done, Event_GameLogNotice::COMBAT_DAMAGE_DEALT));
+    EXPECT_EQ(plus(ghost), 2);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().preventAmount, 1);
 }
 
 TEST_F(DamageToCounterRemovalTest, CombatCounterInsteadOfTheShield)
@@ -771,6 +854,44 @@ TEST_F(DamageToCounterRemovalTest, TheCounterGoingMakesTheDamageLethal)
     ASSERT_NE(ghost, nullptr);
     EXPECT_EQ(plus(ghost), 1);
     EXPECT_EQ(ghost->getDamage(), 0);
+}
+
+// A line about damage to its own card says nothing about damage to anything else (#4372).
+TEST_F(DamageToCounterRemovalTest, ALineAboutItsOwnCardLeavesOtherDamageAlone)
+{
+    startGame();
+    creature(1, "Polukranos, Unchained", 6);
+    creature(1, "Phytohydra");
+    creature(1, "Test Ghost", 2);
+    creature(0, "Test Bear");
+    GameEventStorage each;
+    ASSERT_EQ(cast("Test Swarm", {players[2]}, &each), Response::RespOk) << refusalOf(each).toStdString();
+    EXPECT_EQ(life(players[2]), 38);
+
+    Command_TapForMana tap;
+    tap.set_card_id(put(players[0], "Yavimaya Coast", ZoneNames::TABLE)->getId());
+    tap.set_ability_index(1);
+    tap.add_choice("G");
+    ResponseContainer rc(0);
+    GameEventStorage tapped;
+    ASSERT_EQ(players[0]->cmdTapForMana(tap, rc, tapped), Response::RespOk) << refusalOf(tapped).toStdString();
+    EXPECT_EQ(life(players[0]), 39);
+
+    GameEventStorage fight;
+    ASSERT_EQ(cast("Test Duel", {creature(0, "Test Bear"), creature(2, "Test Bear")}, &fight), Response::RespOk)
+        << refusalOf(fight).toStdString();
+    EXPECT_EQ(onTable(2, "Test Bear"), nullptr);
+}
+
+TEST_F(DamageToCounterRemovalTest, PolukranosFightsAndLosesCounters)
+{
+    startGame();
+    Server_Card *hydra = creature(0, "Polukranos, Unchained", 6);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Duel", {hydra, creature(1, "Test Bear")}, &ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    EXPECT_EQ(plus(hydra), 4);
+    EXPECT_EQ(onTable(1, "Test Bear"), nullptr);
 }
 
 TEST_F(DamageToCounterRemovalTest, AFightRemovesACounterInsteadOfDamage)

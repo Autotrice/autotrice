@@ -1,0 +1,62 @@
+{
+  "name": "issue-2756-cloudstone-curio-shares-only-legendary",
+  "origin": "#2756 (closed): a legendary creature (Isamaru) enters under Cloudstone Curio; the legendary land (Hall of Heliod's Generosity) shares only the Legendary supertype, not a permanent type, so it may not be returned",
+  "cards": [
+    "Cloudstone Curio",
+    "Isamaru, Hound of Konda",
+    {
+      "name": "Hall of Heliod's Generosity",
+      "file": "h/hall_of_heliods_generosity.txt"
+    }
+  ],
+  "setup": {
+    "active": "A",
+    "phase": "main1",
+    "A": {
+      "hand": [
+        "Isamaru, Hound of Konda"
+      ],
+      "battlefield": [
+        "Cloudstone Curio",
+        "Hall of Heliod's Generosity"
+      ]
+    },
+    "B": {
+      "battlefield": []
+    }
+  },
+  "steps": [
+    {
+      "by": "A",
+      "do": "move",
+      "card": "Isamaru, Hound of Konda",
+      "from": "hand",
+      "to": "battlefield",
+      "expect": {
+        "offers": [
+          {
+            "owner": "A",
+            "source": "Cloudstone Curio"
+          }
+        ]
+      }
+    },
+    {
+      "by": "A",
+      "do": "resolve_offer",
+      "source": "Cloudstone Curio",
+      "expect": {
+        "accepted": true,
+        "zones": {
+          "A.hand": []
+        },
+        "cards": [
+          {
+            "name": "Hall of Heliod's Generosity",
+            "zone": "battlefield"
+          }
+        ]
+      }
+    }
+  ]
+}

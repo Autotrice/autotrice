@@ -340,7 +340,7 @@ TEST_F(T8251SpellAndAbilityPropertySelectorSelectorP1Test, TheCostModifierReadsT
 TEST(NamedCastModesStayManual, MayPlayAndCastWithFlashKeepTheirReason)
 {
     const rules::PlayPermissionStatic permission = rules::PlayPermissionStatic::parse(rules::ScriptAbility::parse(
-        QStringLiteral("Mode$ Continuous | Affected$ Card.Self | MayPlay$ True | ValidSA$ Spell.Mutate | "
+        QStringLiteral("Mode$ Continuous | Affected$ Card.Self | MayPlay$ True | ValidSA$ Spell.Teamwork | "
                        "AffectedZone$ Graveyard | EffectZone$ Graveyard")));
     EXPECT_FALSE(permission.isSupported());
     EXPECT_TRUE(permission.reasons.contains(QStringLiteral("mayplay:valid-sa")));

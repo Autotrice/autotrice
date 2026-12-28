@@ -145,7 +145,7 @@ TEST(CopyCloneSubjectT6, ValidZoneFormsAreSubjects)
 // Shapes the copy family can't name in this seam stay manual.
 TEST(CopyCloneSubjectT6, OtherFormsStayManual)
 {
-    EXPECT_FALSE(parseReasons("DB$ Clone | Defined$ TopOfLibrary").isEmpty());
+    EXPECT_TRUE(parseReasons("DB$ Clone | Defined$ TopOfLibrary").isEmpty()); // T8-343
     EXPECT_FALSE(parseReasons("DB$ CopyPermanent | Defined$ CounterPutCards").isEmpty());
     EXPECT_FALSE(parseReasons("DB$ CopyPermanent | Defined$ Revealed").isEmpty());
     // #2381 reads Imprinted.ExiledWithSource as the Imprinted record (Mimic Vat), and CopyPermanent's handler plans

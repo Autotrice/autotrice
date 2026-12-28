@@ -22,6 +22,7 @@ TEST(TargetsNoneGainControlSpecTest, NoSubjectReadsSelf)
 {
     EXPECT_TRUE(supported("GainControl | NewController$ You | LoseControl$ LeavesPlay"));
     EXPECT_TRUE(supported("GainControl | NewController$ ParentTarget"));
+    EXPECT_TRUE(supported("GainControl | NewController$ Opponent")); // automated by #3398
 }
 
 TEST(TargetsNoneGainControlSpecTest, NamedFormsStillRead)
@@ -34,5 +35,5 @@ TEST(TargetsNoneGainControlSpecTest, NamedFormsStillRead)
 TEST(TargetsNoneGainControlSpecTest, UnsupportedStaysRefused)
 {
     EXPECT_FALSE(supported("GainControl | Defined$ Bogus | NewController$ You"));
-    EXPECT_FALSE(supported("GainControl | NewController$ Opponent"));
+    EXPECT_FALSE(supported("GainControl | NewController$ NonsenseController"));
 }

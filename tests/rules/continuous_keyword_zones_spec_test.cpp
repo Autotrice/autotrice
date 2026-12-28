@@ -139,9 +139,10 @@ QString definedLine(const char *defined, const char *keyword, const char *extra 
 TEST(ContinuousKeywordZonesSpecTest, DefinedFormsGrantReadableKeywords)
 {
     for (const char *defined : {"Self", "Enchanted", "Equipped"}) {
-        for (const char *keyword : {"Flying", "First Strike & Menace", "Protection from red", "Landwalk:Swamp",
-                                    "Landwalk:Land.nonBasic:Nonbasic land", "MustBeBlockedBy Creature",
-                                    "Prevent all combat damage that would be dealt to CARDNAME."}) {
+        for (const char *keyword :
+             {"Flying", "First Strike & Menace", "Protection from red", "Landwalk:Swamp",
+              "Landwalk:Land.nonBasic:Nonbasic land", "MustBeBlockedBy Creature", "Cumulative upkeep:1",
+              "Prevent all combat damage that would be dealt to CARDNAME."}) {
             const QStringList veto = vetoOf(definedLine(defined, keyword));
             EXPECT_TRUE(veto.isEmpty()) << defined << " " << keyword << ": " << veto.join(',').toStdString();
         }
@@ -153,7 +154,7 @@ TEST(ContinuousKeywordZonesSpecTest, DefinedFormsGrantReadableKeywords)
 TEST(ContinuousKeywordZonesSpecTest, DefinedFormsRefuseUnreadableKeywordsByName)
 {
     for (const char *defined : {"Self", "Enchanted", "Equipped"}) {
-        for (const char *keyword : {"Bushido:X", "Mobilize:X", "Cumulative upkeep:1"}) {
+        for (const char *keyword : {"Bushido:X", "Mobilize:X", "Cumulative upkeep:Bogus$ 1"}) {
             const QStringList veto = vetoOf(definedLine(defined, keyword));
             EXPECT_TRUE(veto.contains(QStringLiteral("keyword:") + QString::fromLatin1(keyword)))
                 << defined << " " << keyword << ": " << veto.join(',').toStdString();

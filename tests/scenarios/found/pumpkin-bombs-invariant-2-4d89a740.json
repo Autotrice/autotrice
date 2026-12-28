@@ -1,0 +1,146 @@
+{
+    "cards": [
+        "Pumpkin Bombs",
+        "Mountain",
+        "Island",
+        "Forest",
+        "Plains",
+        "Swamp"
+    ],
+    "name": "pumpkin-bombs-invariant-2-4d89a740",
+    "origin": "found by sim_runner --probe-card \"Pumpkin Bombs\" --policy alt --seed 1: invariant:2 (2 card conservation: seat A: missing Pumpkin Bombs (now C.table) (42 non-token cards, started with 43)\n  A.table: Plains#25(T), Plains#32, Plains#28, Plains#26,)",
+    "setup": {
+        "A": {
+            "battlefield": [
+                "Plains",
+                "Plains",
+                "Plains",
+                "Plains",
+                "Island",
+                "Island",
+                "Island",
+                "Island",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Swamp",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Forest",
+                "Forest"
+            ],
+            "hand": [
+                "Pumpkin Bombs"
+            ],
+            "library_top": [
+                "Forest",
+                "Island",
+                "Plains",
+                "Island",
+                "Forest",
+                "Swamp",
+                "Island",
+                "Plains",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Forest"
+            ]
+        },
+        "B": {
+            "battlefield": [
+            ],
+            "hand": [
+            ],
+            "library_top": [
+                "Island",
+                "Plains",
+                "Mountain",
+                "Forest",
+                "Forest",
+                "Island",
+                "Swamp",
+                "Mountain",
+                "Swamp",
+                "Plains",
+                "Plains",
+                "Mountain"
+            ]
+        },
+        "active": "A",
+        "phase": "main1"
+    },
+    "shrunk_from": {
+        "cards": 7,
+        "setup": 56,
+        "steps": 15
+    },
+    "steps": [
+        {
+            "card": "Pumpkin Bombs",
+            "do": "move",
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Mountain",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "do": "undo",
+            "what": "mana"
+        },
+        {
+            "card": "Plains",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
+            "card": "Pumpkin Bombs",
+            "do": "pay_cost",
+            "from": "stack",
+            "payment": {
+                "r": 1,
+                "w": 1
+            }
+        },
+        {
+            "card": "Pumpkin Bombs",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "card": "Pumpkin Bombs",
+            "do": "resolve"
+        },
+        {
+            "card": "Pumpkin Bombs",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        }
+    ],
+    "xfail": "4d89a740 invariant:2 (Pumpkin Bombs): card conservation: seat A: missing Pumpkin Bombs (now C.table) ( non-token cards, started with ) A.table: Plains(T), Plains, Plains, Plains, Island, ..."
+}

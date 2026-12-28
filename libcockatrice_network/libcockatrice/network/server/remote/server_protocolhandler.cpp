@@ -46,8 +46,11 @@ static constexpr qint64 kAuthNonceLifetimeSeconds = 60;
 #include <libcockatrice/protocol/debug_pb_message.h>
 #include <libcockatrice/protocol/featureset.h>
 #include <libcockatrice/protocol/get_pb_extension.h>
+#include <libcockatrice/protocol/pb/command_change_zone_properties.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prerelease_pool.pb.h>
 #include <libcockatrice/protocol/pb/command_query_card_support_batch.pb.h>
+#include <libcockatrice/protocol/pb/command_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/event_list_rooms.pb.h>
 #include <libcockatrice/protocol/pb/event_notify_user.pb.h>
@@ -68,6 +71,7 @@ static constexpr qint64 kAuthNonceLifetimeSeconds = 60;
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rules/commander_party.h>
 #include <libcockatrice/utility/string_limits.h>
+#include <libcockatrice/utility/zone_names.h>
 #include <qlogging.h>
 #include <string>
 #include <utility>
@@ -370,6 +374,108 @@ Response::ResponseCode Server_ProtocolHandler::processRoomCommandContainer(const
     return finalResponseCode;
 }
 
+namespace
+{
+
+/// CR 722: what the turn's controller may send for the player it controls: in-game actions only. An allowlist, so a
+/// command added later is refused until it is considered. Not that player's chat, concession, draw offers or
+/// acceptances, rewind votes, shortcuts or seat management (CR 722.4: no choices outside the game).
+bool isTurnControllerCommand(GameCommand::GameCommandType type)
+{
+    switch (type) {
+        case GameCommand::SHUFFLE:
+        case GameCommand::MULLIGAN:
+        case GameCommand::ROLL_DIE:
+        case GameCommand::DRAW_CARDS:
+        case GameCommand::UNDO_DRAW:
+        case GameCommand::FLIP_CARD:
+        case GameCommand::ATTACH_CARD:
+        case GameCommand::CREATE_TOKEN:
+        case GameCommand::CREATE_ARROW:
+        case GameCommand::DELETE_ARROW:
+        case GameCommand::SET_CARD_ATTR:
+        case GameCommand::SET_CARD_COUNTER:
+        case GameCommand::INC_CARD_COUNTER:
+        case GameCommand::INC_COUNTER:
+        case GameCommand::CREATE_COUNTER:
+        case GameCommand::SET_COUNTER:
+        case GameCommand::DEL_COUNTER:
+        case GameCommand::NEXT_TURN:
+        case GameCommand::SET_ACTIVE_PHASE:
+        case GameCommand::REVEAL_CARDS:
+        case GameCommand::REVEAL_RANDOM_CARDS:
+        case GameCommand::MOVE_CARD:
+        case GameCommand::CHANGE_ZONE_PROPERTIES:
+        case GameCommand::REVERSE_TURN:
+        case GameCommand::SET_DESIGNATION:
+        case GameCommand::COMMANDER_PARTY:
+        case GameCommand::RESOLVE_CARD:
+        case GameCommand::UNDO_RESOLVE:
+        case GameCommand::PROMPT_RESPONSE:
+        case GameCommand::QUERY_VALID_TARGETS:
+        case GameCommand::QUERY_CARD_SUPPORT:
+        case GameCommand::DECLARE_ATTACKER:
+        case GameCommand::DECLARE_BLOCKER:
+        case GameCommand::CONFIRM_COMBAT:
+        case GameCommand::ACTIVATE_ABILITY:
+        case GameCommand::TAP_FOR_MANA:
+        case GameCommand::UNDO_MANA:
+        case GameCommand::PAY_COST:
+        case GameCommand::DEAL_COMBAT_DAMAGE:
+        case GameCommand::KEEP_HAND_SIZE: // the cleanup of the controlled turn waits for it (Commander)
+            return true;
+        default:
+            return false;
+    }
+}
+
+/// CR 722.4a: the controller makes no choice outside the game, so a command naming the sideboard stays refused.
+bool namesSideboard(const GameCommand &command)
+{
+    const std::string sideboard = ZoneNames::SIDEBOARD;
+    switch (static_cast<GameCommand::GameCommandType>(getPbExtension(command))) {
+        case GameCommand::REVEAL_CARDS:
+            return command.GetExtension(Command_RevealCards::ext).zone_name() == sideboard;
+        case GameCommand::REVEAL_RANDOM_CARDS:
+            return command.GetExtension(Command_RevealRandomCards::ext).zone_name() == sideboard;
+        case GameCommand::MOVE_CARD: {
+            const Command_MoveCard &move = command.GetExtension(Command_MoveCard::ext);
+            return move.start_zone() == sideboard || move.target_zone() == sideboard;
+        }
+        case GameCommand::CHANGE_ZONE_PROPERTIES:
+            return command.GetExtension(Command_ChangeZoneProperties::ext).zone_name() == sideboard;
+        default:
+            return false;
+    }
+}
+
+/// CR 722: what a player whose turn is controlled may still send themselves.
+bool isAllowedWhileTurnControlled(GameCommand::GameCommandType type)
+{
+    switch (type) {
+        case GameCommand::LEAVE_GAME:
+        case GameCommand::KICK_FROM_GAME:
+        case GameCommand::CONCEDE:
+        case GameCommand::UNCONCEDE:
+        case GameCommand::GAME_SAY:
+        case GameCommand::SET_PHASE_STOPS:
+        case GameCommand::SET_PLAYMAT:
+        case GameCommand::SET_FREEFORM_BATTLEFIELD:
+        case GameCommand::SET_SIDEBOARD_PLAN:
+        case GameCommand::SET_SIDEBOARD_LOCK:
+        case GameCommand::SET_CARD_PRINTING:
+        case GameCommand::QUERY_CARD_SUPPORT:
+        case GameCommand::QUERY_VALID_TARGETS:
+        case GameCommand::REWIND_VOTE:
+        case GameCommand::ACCEPT_DRAW:
+            return true;
+        default:
+            return false;
+    }
+}
+
+} // namespace
+
 Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const CommandContainer &cont,
                                                                            ResponseContainer &rc)
 {
@@ -440,7 +546,20 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
     // #2325: an admin acts for a test player they control. Checked on every container: the server must allow test
     // players, the session must be an admin's right now, and the seat must be a test player this session's seat
     // controls. Commands that change who sits in the game always come from the admin's own seat.
-    if (cont.has_acting_player_id() && cont.acting_player_id() != playerId) {
+    Server_AbstractParticipant *controlledSeat =
+        cont.has_acting_player_id() ? game->turnControlledSeat(participant, cont.acting_player_id()) : nullptr;
+    if (controlledSeat) {
+        // CR 722: the turn's controller makes that player's game decisions. It cannot concede for them, speak as them
+        // or manage their seat.
+        for (int i = 0; i < cont.game_command_size(); ++i) {
+            if (!isTurnControllerCommand(
+                    static_cast<GameCommand::GameCommandType>(getPbExtension(cont.game_command(i)))) ||
+                namesSideboard(cont.game_command(i))) {
+                return Response::RespFunctionNotAllowed;
+            }
+        }
+        participant = controlledSeat;
+    } else if (cont.has_acting_player_id() && cont.acting_player_id() != playerId) {
         if (!server->getAllowTestPlayers() || !sessionIsAdmin) {
             return Response::RespFunctionNotAllowed;
         }
@@ -461,6 +580,15 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
             }
         }
         participant = testPlayer;
+    }
+    // CR 722: while another player controls their turn, a player makes no game decisions of their own.
+    if (!controlledSeat && !participant->isJudge() && game->turnControllerOf(participant->getPlayerId()) >= 0) {
+        for (int i = 0; i < cont.game_command_size(); ++i) {
+            if (!isAllowedWhileTurnControlled(
+                    static_cast<GameCommand::GameCommandType>(getPbExtension(cont.game_command(i))))) {
+                return Response::RespFunctionNotAllowed;
+            }
+        }
     }
 
     resetIdleTimer();

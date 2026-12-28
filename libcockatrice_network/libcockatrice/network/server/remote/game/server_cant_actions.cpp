@@ -7,10 +7,12 @@
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
+#include "server_granted_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
 #include <functional>
+#include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/cant_action_static.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -45,7 +47,7 @@ bool anyStatic(Server_Game *game,
             if (card->getFaceDown() || card->isOfferedTrigger() || !exists(card)) {
                 continue;
             }
-            const rules::CardFace *printed = printedFaceOf(library, card);
+            const rules::CardFace *printed = textBoxFaceOf(library, card);
             if (!printed || printed->statics.isEmpty()) {
                 continue;
             }
@@ -172,7 +174,29 @@ bool drawsFromBottom(const Server_Player *player)
     return fromBottom;
 }
 
-bool canSacrifice(const Server_Card *card, bool forCost, Server_Player *causePlayer)
+namespace
+{
+/// True when a `ValidCause$ Triggered.YouCtrl` static controlled by @p controller covers the cause: a triggered ability
+/// (named by @p causeTriggered, or the one resolving now) that @p controller controls. The causing player is
+/// @p causePlayer, or the controller of the effect resolving now.
+bool triggeredByController(const Server_Game *game,
+                           bool causeTriggered,
+                           const Server_Player *causePlayer,
+                           const Server_Player *controller)
+{
+    if (!causeTriggered && !game->isResolvingTriggered()) {
+        return false;
+    }
+    const int causeId = causePlayer ? causePlayer->getPlayerId() : game->getResolvingControllerId();
+    return controller && causeId == controller->getPlayerId();
+}
+} // namespace
+
+bool canLeave(const Server_Card *card,
+              CantLeaveAction action,
+              bool forCost,
+              Server_Player *causePlayer,
+              bool causeTriggered)
 {
     if (!card || !card->getZone() || !card->getZone()->getPlayer()) {
         return true;
@@ -185,13 +209,20 @@ bool canSacrifice(const Server_Card *card, bool forCost, Server_Player *causePla
     if (!library) {
         return true;
     }
+    const bool exile = action == CantLeaveAction::Exile;
     const QList<Server_Player *> players = livePlayers(game);
     bool stopped = false;
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *source, const EffectStaticSource *effect) {
                   const rules::CantSacrificeStatic spec = rules::CantSacrificeStatic::parse(ability);
-                  if (!spec.isSupported()) {
+                  // `Mode$ CantSacrifice` stops a sacrifice, `Mode$ CantExile` an exile.
+                  if (!spec.isSupported() || spec.exile != exile) {
+                      return false;
+                  }
+                  // `ValidCause$ Triggered.YouCtrl`: only a triggered ability its controller controls, never a cost.
+                  if (spec.causeTriggered &&
+                      (forCost || !triggeredByController(game, causeTriggered, causePlayer, controller))) {
                       return false;
                   }
                   const bool causeMatches = spec.cause == rules::CantSacrificeStatic::Cause::Any ||
@@ -216,7 +247,49 @@ bool canSacrifice(const Server_Card *card, bool forCost, Server_Player *causePla
                   stopped = true;
                   return true;
               });
-    return !stopped;
+    if (stopped) {
+        return false;
+    }
+    // A supported CantExile is always the `ValidCause$ Triggered.YouCtrl` form, which a granted line never applies
+    // (below), so an exile is not checked against them.
+    if (exile) {
+        return true;
+    }
+    // An Animate's `staticAbilities$ Mode$ CantSacrifice` line lives on the receiver's buff for the animation's
+    // duration ("Self" is the receiver), so it ends with the buff or when the resolve is undone.
+    const StaticGrants granted(game, *library, false, true);
+    if (!granted.empty()) {
+        for (const GrantedStatic &line : granted.of(card)) {
+            if (line.uncertain || line.ability.api != QLatin1String("CantSacrifice")) {
+                continue;
+            }
+            const rules::CantSacrificeStatic spec = rules::CantSacrificeStatic::parse(line.ability);
+            Server_Player *controller = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+            const bool causeMatches = spec.cause == rules::CantSacrificeStatic::Cause::Any ||
+                                      (forCost && spec.cause == rules::CantSacrificeStatic::Cause::ForCost) ||
+                                      (!forCost && spec.cause == rules::CantSacrificeStatic::Cause::NotCost);
+            if (!spec.isSupported() || spec.exile || spec.causeTriggered || !causeMatches ||
+                (spec.hasCard && !selectorMatches(spec.card, *library, card, controller, card)) ||
+                !conditionHolds(game, *library, players, spec.condition, *line.face, controller, card)) {
+                continue;
+            }
+            if (spec.causeOpponent && causePlayer && causePlayer == controller) {
+                continue;
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
+bool canSacrifice(const Server_Card *card, bool forCost, Server_Player *causePlayer, bool causeTriggered)
+{
+    return canLeave(card, CantLeaveAction::Sacrifice, forCost, causePlayer, causeTriggered);
+}
+
+bool canExile(const Server_Card *card, Server_Player *causePlayer, bool causeTriggered)
+{
+    return canLeave(card, CantLeaveAction::Exile, /*forCost=*/false, causePlayer, causeTriggered);
 }
 
 bool canCrew(const Server_Card *card)
@@ -399,6 +472,132 @@ bool canPutPlayerCounter(const Server_Player *player, const QString &counterName
                                                  (spec.who == W::Opponent && !controllerIsTarget));
                   if (!whoMatches ||
                       !conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
+                      return false;
+                  }
+                  stopped = true;
+                  return true;
+              });
+    return !stopped;
+}
+
+bool canBecomeMonarch(const Server_Player *player)
+{
+    Server_Game *game = player ? player->getGame() : nullptr;
+    if (!game || !game->getAutomateCardEffects()) {
+        return true;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return true;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    bool stopped = false;
+    anyStatic(game, *library,
+              [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
+                  const Server_Card *source, const EffectStaticSource *) {
+                  const rules::CantBecomeMonarchStatic spec = rules::CantBecomeMonarchStatic::parse(ability);
+                  if (!spec.isSupported() || !spec.affects(controller == player) ||
+                      !conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
+                      return false;
+                  }
+                  stopped = true;
+                  return true;
+              });
+    return !stopped;
+}
+
+namespace
+{
+
+/// True when the activated or triggered line the offer token @p card stands for says `CantCopy$ True`, read from its
+/// live source's printed face (the ability on the stack stays as printed even if the source lost its abilities).
+bool offeredLineCantCopy(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (!card->isOfferedTrigger()) {
+        return false;
+    }
+    const Server_Card *source = card->getOfferedTriggerSource();
+    const rules::CardFace *sourceFace = source ? printedFaceOf(library, source) : nullptr;
+    if (!sourceFace) {
+        return false;
+    }
+    rules::ScriptAbility line;
+    bool found = false;
+    if (card->isOfferedAbility()) {
+        found = rules::AttachSpec::activatedAbility(*sourceFace, card->getOfferedAbility(), line);
+    } else if (card->getOfferedTrigger() >= 0 && card->getOfferedTrigger() < sourceFace->triggers.size()) {
+        line = sourceFace->triggers[card->getOfferedTrigger()];
+        found = true;
+    }
+    return found && line.param(QStringLiteral("CantCopy")).trimmed() == QLatin1String("True");
+}
+
+} // namespace
+
+void latchOfferedCantCopy(const rules::CardScriptLibrary &library, Server_Card *token)
+{
+    if (token && offeredLineCantCopy(library, token)) {
+        token->setOfferedCantCopy(true);
+    }
+}
+
+bool canBeCopied(const Server_Card *card)
+{
+    if (!card || !card->getZone() || !card->getZone()->getPlayer()) {
+        return true;
+    }
+    Server_Game *game = card->getZone()->getPlayer()->getGame();
+    if (!game || !game->getAutomateCardEffects()) {
+        return true;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    // CantCopy$ True on the activated or triggered line this stack object stands for: "this ability can't be copied".
+    // The stack token has no face of its own, so this is read before the face check; the source's printed face is used
+    // because the ability on the stack stays as it was even if the source has since lost its abilities (CR 113.7a).
+    if (card->isOfferedTrigger() && (card->getOfferedCantCopy() || (library && offeredLineCantCopy(*library, card)))) {
+        return false;
+    }
+    const rules::CardFace *face = library ? faceOf(*library, card) : nullptr;
+    if (!face) {
+        return true;
+    }
+    Server_Player *controller = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+    if (!controller) {
+        return true;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    for (const rules::ScriptAbility &ability : face->statics) {
+        const rules::CantBeCopiedStatic spec = rules::CantBeCopiedStatic::parse(ability);
+        if (spec.isSupported() && conditionHolds(game, *library, players, spec.condition, *face, controller, card)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool canDiscard(const Server_Player *player, const Server_Player *causePlayer)
+{
+    Server_Game *game = player ? player->getGame() : nullptr;
+    if (!game || !game->getAutomateCardEffects()) {
+        return true;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return true;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    bool stopped = false;
+    anyStatic(game, *library,
+              [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
+                  const Server_Card *source, const EffectStaticSource *) {
+                  const rules::CantDiscardStatic spec = rules::CantDiscardStatic::parse(ability);
+                  if (!spec.isSupported() || !spec.affects(controller == player) ||
+                      !conditionHolds(game, *library, players, spec.condition, face, controller, source)) {
+                      return false;
+                  }
+                  // `ValidCause$ SpellAbility.OppCtrl`: a cause the static's controller controls is allowed; an
+                  // unrecorded cause is refused, never treated as allowed.
+                  if (spec.causeOpponent && causePlayer && causePlayer == controller) {
                       return false;
                   }
                   stopped = true;

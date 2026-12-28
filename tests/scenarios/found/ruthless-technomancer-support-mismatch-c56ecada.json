@@ -1,0 +1,30 @@
+{
+    "name": "ruthless-technomancer-support-mismatch-c56ecada",
+    "origin": "#4240 Ruthless Technomancer: the ETB sacrifice cost records the sacrificed creature's power, so the chosen creature makes that many Treasure tokens",
+    "cards": ["Ruthless Technomancer", "Grizzly Bears", "Swamp", "Forest"],
+    "tokens": ["c_a_treasure_sac"],
+    "setup": {
+        "active": "A",
+        "phase": "main1",
+        "A": {
+            "battlefield": ["Swamp", "Swamp", "Swamp", "Swamp", "Grizzly Bears"],
+            "hand": ["Ruthless Technomancer"],
+            "library_top": ["Forest", "Forest", "Forest"]
+        },
+        "B": {"library_top": ["Forest", "Forest", "Forest"]}
+    },
+    "steps": [
+        {"by": "A", "card": "Ruthless Technomancer", "do": "move", "from": "hand", "to": "stack"},
+        {"by": "A", "card": "Swamp", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Swamp", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Swamp", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Swamp", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Ruthless Technomancer", "do": "pay_cost", "from": "stack", "payment": {"b": 4}},
+        {"by": "A", "card": "Ruthless Technomancer", "do": "resolve", "expect": {"accepted": true}},
+        {"by": "A", "do": "resolve_offer", "source": "Ruthless Technomancer"},
+        {"by": "A", "do": "answer_prompt", "options": [0], "expect": {"accepted": true, "zones": {
+            "A.graveyard": ["Grizzly Bears"],
+            "A.battlefield": ["Swamp", "Swamp", "Swamp", "Swamp", "Ruthless Technomancer", "Treasure Token", "Treasure Token"]
+        }}}
+    ]
+}

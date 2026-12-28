@@ -28,6 +28,41 @@ QString BranchPlan::inverted(const QString &compare)
     return {};
 }
 
+bool BranchPlan::hasArmGate(const ScriptAbility &link)
+{
+    for (const QString &key : armGateKeys()) {
+        if (link.has(key)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+ScriptAbility BranchPlan::withoutArmGate(const ScriptAbility &link)
+{
+    const QStringList hidden = armGateKeys();
+    ScriptAbility out = link;
+    out.params.removeIf([&](const QPair<QString, QString> &pair) { return hidden.contains(pair.first); });
+    return out;
+}
+
+ScriptAbility BranchPlan::armGateAsPlain(const ScriptAbility &link)
+{
+    static const QStringList plain = {QStringLiteral("ConditionCheckSVar"), QStringLiteral("ConditionSVarCompare"),
+                                      QStringLiteral("OrOtherConditionSVarCompare")};
+    const QStringList hidden = armGateKeys();
+    ScriptAbility out = link;
+    out.params.clear();
+    for (const auto &pair : link.params) {
+        if (plain.contains(pair.first)) {
+            continue;
+        }
+        const int at = int(hidden.indexOf(pair.first));
+        out.params.append(at >= 0 ? QPair<QString, QString>{plain.at(at), pair.second} : pair);
+    }
+    return out;
+}
+
 namespace
 {
 
@@ -64,17 +99,19 @@ void addSide(const QString &name,
             plan.reasons << QStringLiteral("param:Branch.ValidTgts"); // arrows are read once for the whole chain
             return;
         }
-        if (sub.has(QStringLiteral("ConditionCheckSVar")) || sub.has(QStringLiteral("ConditionSVarCompare")) ||
-            sub.has(QStringLiteral("OrOtherConditionSVarCompare"))) {
-            plan.reasons << QStringLiteral("param:Branch.nested-condition");
-            return;
-        }
         next = sub.param(QStringLiteral("SubAbility")).trimmed();
+        // The link's own gate moves under hidden keys so the Branch's can be appended as the plain one.
+        static const QStringList plainGate = {QStringLiteral("ConditionCheckSVar"),
+                                              QStringLiteral("ConditionSVarCompare"),
+                                              QStringLiteral("OrOtherConditionSVarCompare")};
+        const QStringList hiddenGate = BranchPlan::armGateKeys();
         QList<QPair<QString, QString>> params;
         for (const auto &pair : sub.params) {
-            if (pair.first != QLatin1String("SubAbility")) {
-                params.append(pair);
+            if (pair.first == QLatin1String("SubAbility")) {
+                continue;
             }
+            const int at = int(plainGate.indexOf(pair.first));
+            params.append(at >= 0 ? QPair<QString, QString>{hiddenGate.at(at), pair.second} : pair);
         }
         params.append({QStringLiteral("ConditionCheckSVar"), check});
         params.append({QStringLiteral("ConditionSVarCompare"), compare});

@@ -65,15 +65,16 @@ TEST(DescendSpentGate, AdamantWithAMinimumParses)
     }
 }
 
-TEST(DescendSpentGate, CastSaIsOnlyAcceptedForAdamantAndBadFormsAreRefused)
+TEST(DescendSpentGate, CastSaTakesAdamantAndXPaidAndBadFormsAreRefused)
 {
     for (const char *text :
          {"CastSA>Count$Adamant_2.White", "CastSA>Count$Adamant_0.White.2.0", "CastSA>Count$Adamant_x.White.2.0",
-          "CastSA>Count$Adamant_2.Purple.2.0", "CastSA>Count$Adamant_2.White.2.0.1", "CastSA>Count$xPaid"}) {
+          "CastSA>Count$Adamant_2.Purple.2.0", "CastSA>Count$Adamant_2.White.2.0.1"}) {
         EXPECT_FALSE(CountExpr::parse(QString::fromLatin1(text), {}).isSupported()) << text;
     }
-    // The dot/underscore spellings parse now; the plain xPaid count still does.
-    for (const char *text : {"Count$xPaid", "CastSA>Count$Adamant.White.2.0", "Count$Adamant_2.White.2.0"}) {
+    // The dot/underscore spellings parse now, and so does the xPaid count with and without the prefix.
+    for (const char *text :
+         {"Count$xPaid", "CastSA>Count$xPaid", "CastSA>Count$Adamant.White.2.0", "Count$Adamant_2.White.2.0"}) {
         EXPECT_TRUE(CountExpr::parse(QString::fromLatin1(text), {}).isSupported()) << text;
     }
 }
@@ -93,9 +94,9 @@ TEST(DescendSpentGate, AdamantGateOnEnterAndCastTriggersIsSupported)
 }
 
 // #2307: Plumb the Forbidden's copy trigger (the real script's T: line). Its X is the creatures sacrificed
-// (`Sac<X/Creature>`), which the server never records, so the gate would read unknown and fail open, offering the
-// copy when no creature was sacrificed. The gate is refused and the trigger stays manual.
-TEST(DescendSpentGate, CastSaXPaidGateKeepsTheTriggerManual)
+// (`Sac<X/Creature>`), known once the cost is paid. The spell's own trigger waits for that; another card's trigger
+// can't read the spell's X and stays manual.
+TEST(DescendSpentGate, CastSaXPaidGateWaitsForThePaidCost)
 {
     const CardFace face =
         CardScript::parse(
@@ -111,8 +112,12 @@ TEST(DescendSpentGate, CastSaXPaidGateKeepsTheTriggerManual)
             .faces[0];
     ASSERT_EQ(face.triggers.size(), 1);
     const TriggerSpec plumb = TriggerSpec::parse(face.triggers[0]);
-    EXPECT_TRUE(plumb.gate.unmeasurable(face.svars, false).contains(QStringLiteral("count:CastSA>xPaid")))
+    EXPECT_TRUE(plumb.unsupported.isEmpty()) << plumb.unsupported.join(",").toStdString();
+    EXPECT_TRUE(plumb.gate.conditional);
+    EXPECT_TRUE(plumb.gate.unmeasurable(face.svars, false).isEmpty())
         << plumb.gate.unmeasurable(face.svars, false).join(",").toStdString();
+    EXPECT_TRUE(plumb.paidXGate);
+    EXPECT_TRUE(plumb.needsCostFacts) << "never offered on the cast itself, when X isn't known yet";
     const FaceSupport support = checkSupport(face);
     const AbilitySupport *trigger = nullptr;
     for (const AbilitySupport &line : support.abilities) {
@@ -121,15 +126,13 @@ TEST(DescendSpentGate, CastSaXPaidGateKeepsTheTriggerManual)
         }
     }
     ASSERT_NE(trigger, nullptr);
-    EXPECT_FALSE(trigger->supported);
-    EXPECT_TRUE(trigger->reasons.contains(QStringLiteral("count:CastSA>xPaid")))
-        << trigger->reasons.join(",").toStdString();
-    // The same gate on an enter trigger, and through a named SVar, is refused too.
-    const TriggerSpec enters = specOf("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
-                                      "CheckSVar$ CastSA>Count$xPaid | ValidCard$ Card.Self | Execute$ X");
-    EXPECT_TRUE(enters.gate.unmeasurable({}, false).contains(QStringLiteral("count:CastSA>xPaid")));
-    EXPECT_FALSE(CountExpr::parse(QStringLiteral("Y"), {{QStringLiteral("Y"), QStringLiteral("CastSA>Count$xPaid")}})
-                     .isSupported());
+    EXPECT_TRUE(trigger->supported) << trigger->reasons.join(",").toStdString();
+    // Another card's cast trigger with the same gate is refused.
+    const TriggerSpec watcher =
+        specOf("Mode$ SpellCast | ValidCard$ Instant | CheckSVar$ CastSA>Count$xPaid | Execute$ X");
+    EXPECT_FALSE(watcher.paidXGate);
+    EXPECT_TRUE(watcher.unsupported.contains(QStringLiteral("count:CastSA>xPaid")))
+        << watcher.unsupported.join(",").toStdString();
 }
 
 TEST(DescendSpentGate, DescendedCountParses)

@@ -140,6 +140,9 @@ struct AttachSpec
 
     /// ATT-S3: an Equip keyword read as the activated ability it is, `AB$ Attach | Cost$ <cost> |
     /// ValidTgts$ <valid or Creature.YouCtrl> | SorcerySpeed$ True`, so the ordinary ability machinery can run it.
+    /// The `AB$ Attach` line an Equip stands for; equipAsAbility parses it. A keyword granted by a buff has no face
+    /// to hold it, so the server stores this text in a synthesized one.
+    static QString equipAbilityLine(const Equip &equip);
     static ScriptAbility equipAsAbility(const Equip &equip);
 
     /// The activated ability numbered @p index on @p face. Numbers below face.abilities.size() are the `A:`
@@ -149,6 +152,19 @@ struct AttachSpec
     /// How many activated-ability numbers the face has: its `A:` lines plus its Equip keywords.
     static int activatedAbilityCount(const CardFace &face);
 };
+
+/// ATTACH-CHOICES: one alternative of `Choices$ Creature.sharesCardTypeWith AttachedBy Targeted.Creature,
+/// Land.sharesCardTypeWith AttachedBy Targeted.Land` (Enchantment Alteration): a permanent matching `selector`, but
+/// only while the card the moved Aura is attached to has card type `hostType`.
+struct SharesTypeWithHostChoice
+{
+    QString selector;
+    QString hostType;
+};
+
+/// Reads every comma alternative of @p choices as `<selector>.sharesCardTypeWith AttachedBy Targeted.<Type>`. Empty
+/// when @p choices is not wholly of that form (the plain selector reader then judges it).
+QList<SharesTypeWithHostChoice> parseSharesTypeWithHostChoices(const QString &choices);
 
 } // namespace rules
 

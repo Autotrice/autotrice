@@ -56,6 +56,35 @@ TEST(RemoveTypesStatic, ReadsEachRemoveKey)
                     .supported());
 }
 
+// #3955: only a line about its own permanent, gated by devotion alone, is settled by counting the devotion.
+TEST(RemoveTypesStatic, TellsADevotionGateFromOthers)
+{
+    const auto decided = [](const char *line) {
+        const ScriptAbility ability = ScriptAbility::parse(line);
+        const QMap<QString, QString> svars = {{"X", "Count$Devotion.Black"},
+                                              {"D", "Count$DevotionDual.Green.White"},
+                                              {"C", "Count$Devotion.Chosen"},
+                                              {"N", "Count$Valid Creature.YouCtrl"}};
+        return TypeGrant::parse(ability, svars).decidedByDevotion(ability, svars);
+    };
+    const char *self = "Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature";
+    const auto gated = [&](const char *gate) { return decided((std::string(self) + " | " + gate).c_str()); };
+    EXPECT_TRUE(gated("CheckSVar$ X | SVarCompare$ LT5"));
+    EXPECT_TRUE(gated("CheckSVar$ D | SVarCompare$ LT7"));
+    EXPECT_TRUE(decided("Mode$ Continuous | Affected$ Card.Self | RemoveType$ Creature | CheckSVar$ X | "
+                        "SVarCompare$ LT5"));
+    EXPECT_FALSE(decided(self));
+    EXPECT_FALSE(gated("CheckSVar$ C | SVarCompare$ LT5"));
+    EXPECT_FALSE(gated("CheckSVar$ N | SVarCompare$ LT5"));
+    EXPECT_FALSE(gated("CheckSVar$ X | SVarCompare$ LTN"));
+    EXPECT_FALSE(gated("CheckSVar$ X | SVarCompare$ LT5 | IsPresent$ Creature.YouCtrl"));
+    EXPECT_FALSE(gated("IsPresent$ Permanent.YouCtrl | PresentCompare$ LT3"));
+    EXPECT_FALSE(decided("Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Legendary | CheckSVar$ X | "
+                         "SVarCompare$ LT5"));
+    EXPECT_FALSE(decided("Mode$ Continuous | Affected$ Creature.YouCtrl | RemoveType$ Creature | CheckSVar$ X | "
+                         "SVarCompare$ LT5"));
+}
+
 // CONT-GRANTS-4: `AddAllCreatureTypes$ True` is the Changeling grant: every creature type, on creatures alone.
 TEST(RemoveTypesStatic, ReadsAddAllCreatureTypes)
 {
@@ -136,7 +165,10 @@ TEST(RemoveTypesStatic, UnsupportedCombinationsKeepACoverageReason)
 {
     const QString base = "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddType$ Citizen | "
                          "RemoveCreatureTypes$ True";
-    for (const char *rest : {" | SetName$ Humble Merchant", " | RemoveSubTypes$ True"}) {
+    // A written name is read since #3766 and the source's chosen name since #4075; no other choice is.
+    const auto named = supportOf(base + " | SetName$ ChosenName");
+    EXPECT_FALSE(named.vetoed) << why(named);
+    for (const char *rest : {" | SetName$ ChosenCard", " | RemoveSubTypes$ True"}) {
         const auto result = supportOf(base + rest);
         EXPECT_TRUE(result.vetoed) << rest;
         EXPECT_TRUE(result.vetoReasons.contains("static-param:Continuous.RemoveCreatureTypes"))
@@ -216,7 +248,8 @@ TEST(RemoveTypesStatic, RealCards)
     // Nim Deathmantle is read in full now (SetColor$ and the creature-type removal share the line), so no reason.
     EXPECT_TRUE(reasons("n/nim_deathmantle.txt").isEmpty())
         << reasons("n/nim_deathmantle.txt").join(", ").toStdString();
-    EXPECT_TRUE(reasons("h/honest_work.txt").contains("static-param:Continuous.RemoveAllAbilities"));
+    // Honest Work too since #3766: its written SetName$ shares the line with the ability loss and the type change.
+    EXPECT_TRUE(reasons("h/honest_work.txt").isEmpty()) << reasons("h/honest_work.txt").join(", ").toStdString();
     // CONT-GRANTS-4: AddAllCreatureTypes$ is read, alone or beside P/T and a keyword.
     for (const char *file :
          {"a/amorphous_axe.txt", "a/arachnoform.txt", "r/runed_stalactite.txt", "s/stalactite_dagger.txt"}) {

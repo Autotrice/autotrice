@@ -25,6 +25,7 @@
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
+#include "../server_rules_support.h"
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -37,11 +38,6 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("CombatBlock");
-
-bool onBattlefield(const Server_Card *card)
-{
-    return card && card->getZone() && card->getZone()->getName() == ZoneNames::TABLE;
-}
 
 using AttackerKey = QPair<int, int>; // (player id, card id)
 
@@ -234,8 +230,8 @@ private:
     {
         const QString card =
             ctx.spell ? nameOf(ctx.spell) : (ctx.sourcePermanent ? nameOf(ctx.sourcePermanent) : QString());
-        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), card, {}, api, reason,
-                          QStringLiteral("resolve"));
+        gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), card, {}, api, reason,
+                               QStringLiteral("resolve"));
         return reason;
     }
 
@@ -262,7 +258,7 @@ private:
                 rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")).trimmed()), ctx, ZoneNames::TABLE,
                 subjects);
         }
-        if (!onBattlefield(ctx.sourcePermanent)) {
+        if (!serverrules::onBattlefield(ctx.sourcePermanent)) {
             return refuse(ctx, link.api, QStringLiteral("the creature is not on the battlefield; do it by hand"));
         }
         subjects.append(

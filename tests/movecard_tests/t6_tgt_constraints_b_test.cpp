@@ -356,14 +356,20 @@ TEST(T6TgtConstraintsB, BranchCarriesItsTargetType)
         tail;
     EXPECT_TRUE(faceSupported(rules::CardScript::parse(good).faces[0]))
         << faceReasons(rules::CardScript::parse(good).faces[0]).join(", ").toStdString();
-    // A dotted TargetType names more than the server enforces for a plain stack pick.
-    const QString dotted =
-        head +
-        QStringLiteral("A:SP$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | "
-                       "TargetType$ SpellAbility.numTargets GE1 | TgtZone$ Stack | ValidTgts$ Card | "
-                       "TrueSubAbility$ T1 | FalseSubAbility$ T2\n") +
-        tail;
-    EXPECT_FALSE(faceSupported(rules::CardScript::parse(dotted).faces[0]));
+    // A dotted TargetType: only "with one or more targets" (Wyll's Reversal) is enforced on the carrier's stack pick.
+    const auto dotted = [&head, &tail](const QString &type) {
+        const QString text = head +
+                             QStringLiteral("A:SP$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | "
+                                            "TargetType$ %1 | TgtZone$ Stack | ValidTgts$ Card | "
+                                            "TrueSubAbility$ T1 | FalseSubAbility$ T2\n")
+                                 .arg(type) +
+                             tail;
+        return rules::CardScript::parse(text).faces[0];
+    };
+    const rules::CardFace anyTargets = dotted(QStringLiteral("SpellAbility.numTargets GE1"));
+    EXPECT_TRUE(faceSupported(anyTargets)) << faceReasons(anyTargets).join(", ").toStdString();
+    EXPECT_FALSE(faceSupported(dotted(QStringLiteral("SpellAbility.numTargets GE2"))));
+    EXPECT_FALSE(faceSupported(dotted(QStringLiteral("Spell.numTargets GE1"))));
 }
 
 TEST_F(T6TgtConstraintsBTest, MaxTotalTargetPowerAtTheLimitMoves)

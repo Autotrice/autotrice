@@ -183,7 +183,7 @@ protected:
         for (auto *ui : uis) {
             delete ui;
         }
-        serverrules::setMutateLeavingSupportedForTest(false);
+        serverrules::setMutateLeavingSupportedForTest(true);
         rng = nullptr;
     }
 
@@ -426,8 +426,9 @@ static int arrowsInGameState(Server_Game *game, const Server_Card *startedBy = n
     return startingAtIt;
 }
 
-TEST_F(T8586MutateTest, MutatePaymentIsRefusedUntilTheMergedCardCanLeaveWithItsHost)
+TEST_F(T8586MutateTest, MutatePaymentIsRefusedWhileTheLeavingSplitIsTurnedOff)
 {
+    serverrules::setMutateLeavingSupportedForTest(false);
     startGame();
     Server_Player *p = players[0];
     Server_Card *host = put(p, "Test Host");

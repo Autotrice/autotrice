@@ -193,6 +193,19 @@ bool activationMatches(const TriggerSpec &spec, const TriggerContext &context)
         (spec.activationSourceController > 0) != context.activatorIsSourceController) {
         return false;
     }
+    // `ValidSA$ ...ManaFromTreasure` and kin: the mana that paid for the activation, from its paid ability token.
+    if (!spec.activationManaFrom.isEmpty()) {
+        if (!context.activationPaidKnown) {
+            return false;
+        }
+        for (const QString &prop : spec.activationManaFrom) {
+            const Match paid = manaFromPropMatches(prop, context.activationSpentFrom, context.activationHostKnown,
+                                                   context.activationHostId, context.activationHostZoneChanges);
+            if (paid != Match::Yes) {
+                return false;
+            }
+        }
+    }
     // `TargetsValid$` / `IsSingleTarget$` wait for a target (an ability with none never matches); the rest judge the
     // activation itself.
     const bool wantsTarget = spec.hasTargetsValid || spec.singleTarget;

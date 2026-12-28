@@ -84,6 +84,10 @@ TEST(ManaConvertSpec, ReadsTheLinesInUse)
     EXPECT_TRUE(convert("ValidPlayer$ You | ValidCard$ Case.YouCtrl | ValidSA$ Spell,Activated | ManaConversion$ "
                         "AnyType->AnyColor")
                     .isSupported());
+    // A conspiracy in the command zone is hosted there: the zone is read.
+    const ManaConvertStatic conspiracy =
+        convert("ValidPlayer$ You | EffectZone$ Command | ManaConversion$ AnyType->AnyColor");
+    EXPECT_TRUE(conspiracy.isSupported());
 }
 
 TEST(ManaConvertSpec, RefusesWhatItDoesNotRead)
@@ -229,6 +233,63 @@ TEST(ManaConvertPayment, ConvokedCreaturesPayOnlyAsThemselves)
     EXPECT_EQ(plan("R", pool(0, 0, 0, 0, 1, 0), any).status, PaymentPlan::Insufficient);
     EXPECT_EQ(plan("1 R", pool(0, 1, 0, 0, 1, 0), any).status, PaymentPlan::Forced);
     EXPECT_EQ(plan("W R", pool(0, 1, 0, 0, 1, 0), any).status, PaymentPlan::Insufficient);
+}
+
+TEST(ManaConvertPayment, ConvokedColourlessCreatureCannotPayColourlessPip)
+{
+    ManaConversion any = conversion("AnyType->AnyColor");
+    any.literal.at(5) = 1; // a colourless creature
+    EXPECT_EQ(plan("C", pool(0, 0, 0, 0, 0, 1), any).status, PaymentPlan::Insufficient);
+    EXPECT_EQ(plan("1", pool(0, 0, 0, 0, 0, 1), any).status, PaymentPlan::Forced);
+}
+
+TEST(ManaConvertPayment, ConvertingPlanAndCheckAgreeOnARealColourlessUnitPayingThePip)
+{
+    // A real {C} plus a convoked colourless unit, under a non-identity conversion: the real unit pays the {C} pip and
+    // the creature's unit is held back, so the forced payment {C:1} is one checkPayment() accepts (it attributes the
+    // spend to the real unit first, as the planner does).
+    ManaConversion any = conversion("AnyType->AnyColor");
+    any.literal.at(5) = 1;
+    const ManaPool have = pool(0, 0, 0, 0, 0, 2);
+    const PaymentPlan forced = plan("C", have, any);
+    ASSERT_EQ(forced.status, PaymentPlan::Forced);
+    EXPECT_EQ(forced.payment.spend, pool(0, 0, 0, 0, 0, 1));
+    EXPECT_EQ(checkPayment(Cost::parse("C"), have, forced.payment, any), QString());
+    // The creature's unit alone cannot pay the pip: spending both units is overpaid, and with no real unit it is short.
+    EXPECT_TRUE(checkPayment(Cost::parse("C"), have, spend(have), any).startsWith("overpaid"));
+    EXPECT_TRUE(checkPayment(Cost::parse("C"), pool(0, 0, 0, 0, 0, 1), spend(pool(0, 0, 0, 0, 0, 1)), any)
+                    .startsWith("wrong colour"));
+}
+
+TEST(ManaConvertPayment, PlainConvokeKeepsTheChoiceOfWhatPaysGeneric)
+{
+    ManaConversion plainConvoke;    // convoke alone converts nothing: an identity conversion
+    plainConvoke.literal.at(0) = 1; // a white creature
+    plainConvoke.literal.at(5) = 1; // a colourless creature
+    ASSERT_TRUE(plainConvoke.isIdentity());
+    // {1} with a white and a colourless unit in the pool: the caster picks which one pays, so it is not forced.
+    EXPECT_EQ(plan("1", pool(1, 0, 0, 0, 0, 1), plainConvoke).status, PaymentPlan::NeedsChoice);
+    // The colourless creature still can't pay a {C} pip.
+    EXPECT_EQ(plan("C", pool(0, 0, 0, 0, 0, 1), plainConvoke).status, PaymentPlan::Insufficient);
+    // Two {C} units, one of them the creature: only the creature's unit is held back from the pip, not every {C} in
+    // the pool, so the real colourless mana pays it.
+    EXPECT_EQ(plan("C", pool(0, 0, 0, 0, 0, 2), plainConvoke).status, PaymentPlan::Forced);
+    // The planner and checkPayment() read the {C} rule the same way: the forced payment for {1}{C} (the real {C} pays
+    // the pip, the creature's unit the {1}) is one checkPayment() accepts, and the creature's unit alone on the pip
+    // is not.
+    const PaymentPlan both = plan("1 C", pool(0, 0, 0, 0, 0, 2), plainConvoke);
+    ASSERT_EQ(both.status, PaymentPlan::Forced);
+    EXPECT_EQ(both.payment.spend, pool(0, 0, 0, 0, 0, 2));
+    EXPECT_EQ(checkPayment(both.effectiveCost, pool(0, 0, 0, 0, 0, 2), both.payment, plainConvoke), QString());
+    EXPECT_TRUE(checkPayment(Cost::parse(QStringLiteral("C")), pool(0, 0, 0, 0, 0, 1), spend(pool(0, 0, 0, 0, 0, 1)),
+                             plainConvoke)
+                    .startsWith(QStringLiteral("wrong colour")));
+    // The bare {C} with a real {C} and the creature's unit in the pool: the real {C} pays the pip, and checkPayment()
+    // accepts the plan's own spend rather than reading its one unit as the creature's.
+    const PaymentPlan bare = plan("C", pool(0, 0, 0, 0, 0, 2), plainConvoke);
+    ASSERT_EQ(bare.status, PaymentPlan::Forced);
+    EXPECT_EQ(bare.payment.spend, pool(0, 0, 0, 0, 0, 1));
+    EXPECT_EQ(checkPayment(bare.effectiveCost, pool(0, 0, 0, 0, 0, 2), bare.payment, plainConvoke), QString());
 }
 
 TEST(ManaConvertPayment, NoConversionChangesNothing)

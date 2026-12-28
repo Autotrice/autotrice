@@ -46,7 +46,8 @@ void noteAbilityActivated(Server_Player *player,
                           const rules::CardScriptLibrary &library,
                           Server_Card *source,
                           Server_Card *token,
-                          const QStringList &kinds);
+                          const QStringList &kinds,
+                          bool tappedCostPaid = false);
 
 /// An untapped creature that can crew a Vehicle and the power it adds.
 struct CrewCandidate

@@ -44,6 +44,13 @@ QStringList imprintReasons(const ScriptAbility &ability)
     if (ability.has(QStringLiteral("Imprint")) && !imprints(ability)) {
         return {QStringLiteral("param:ChangeZone.Imprint")};
     }
+    // Unimprint$ True: ZoneMoveSpec::parse refuses any other value at resolve time, so refuse it here too.
+    // Without an Imprint$ on the same link (Distant Memories: a GenericChoice branch, which the resolver expands before
+    // the library search runs, behind a gate on the imprinted card) the server can't run it in order: it stays manual.
+    if (ability.has(QStringLiteral("Unimprint")) &&
+        (ability.param(QStringLiteral("Unimprint")).trimmed() != QLatin1String("True") || !imprints(ability))) {
+        return {QStringLiteral("param:ChangeZone.Unimprint")};
+    }
     // ImprintLast$ narrows what Imprint$ keeps: without an Imprint$ on the same link there is nothing to narrow, and
     // the server would silently ignore it.
     if (ability.has(QStringLiteral("ImprintLast")) &&
@@ -63,11 +70,14 @@ QStringList imprintReasons(const ScriptAbility &ability)
 /// origins is the move's allowed origins for this shape; @p destination is the single destination the server grants the
 /// counters on (`Battlefield` for every caller but the self-exile shape, which grants them on the way to `Exile`). @p
 /// api names the effect the reason is reported under (ChangeZoneAll shares this reader).
-QStringList counterShapeReasons(const ScriptAbility &ability,
-                                const QSet<QString> &origins,
-                                const QString &destination,
-                                const QMap<QString, QString> *svars,
-                                const QString &api)
+/// @p spawnerCard (t8-926): the amount may read the card that set off the trigger which made this delayed trigger
+/// (`Spawner>TriggeredCard$CardCounters.REVIVAL/Minus.1`): the server keeps that record and its last-known counters.
+static QStringList counterShapeReasonsImpl(const ScriptAbility &ability,
+                                           const QSet<QString> &origins,
+                                           const QString &destination,
+                                           const QMap<QString, QString> *svars,
+                                           const QString &api,
+                                           bool spawnerCard)
 {
     if (!ability.has(QStringLiteral("WithCountersType")) && !ability.has(QStringLiteral("WithCountersAmount"))) {
         return {};
@@ -88,7 +98,15 @@ QStringList counterShapeReasons(const ScriptAbility &ability,
             // W13-COUNTERS-EXPR: `X` / `Count$...`, worked out when the move is planned; anything reading a target or a
             // trigger's values stays manual.
             const CountExpr expr = CountExpr::parseAmount(text, *svars);
-            computed = expr.isSupported() && !expr.usesTarget() && !expr.usesTriggeredCard() &&
+            // t8-926: only a `Spawner>TriggeredCard$` amount may read the trigger's card; a plain `TriggeredCard$`
+            // would read the delayed trigger's own (card-less) event.
+            QString resolved = text;
+            if (svars->contains(text)) {
+                resolved = svars->value(text).trimmed();
+            }
+            const bool spawnerRead =
+                spawnerCard && resolved.startsWith(QLatin1String("Spawner>TriggeredCard$CardCounters."));
+            computed = expr.isSupported() && !expr.usesTarget() && (spawnerRead || !expr.usesTriggeredCard()) &&
                        !expr.usesTriggeredAttacker() && !expr.usesTriggeredSpell() &&
                        !expr.usesTriggeredDefendingPlayer() && !expr.usesTriggeredPlayer() &&
                        !expr.usesTriggerRememberedCmc() && !expr.usesTriggerLifeAmount() &&
@@ -118,8 +136,62 @@ QStringList counterShapeReasons(const ScriptAbility &ability,
     return {};
 }
 
+QStringList counterShapeReasons(const ScriptAbility &ability,
+                                const QSet<QString> &origins,
+                                const QString &destination,
+                                const QMap<QString, QString> *svars,
+                                const QString &api)
+{
+    return counterShapeReasonsImpl(ability, origins, destination, svars, api, false);
+}
+
 namespace
 {
+
+/// t8-777: the `ReturnValid$` words answerable for a card just returned to the battlefield.
+bool returnValidRead(const QString &text)
+{
+    static const QSet<QString> words = {"IsTriggerRemembered", "YouCtrl", "nonToken"};
+    if (!ValidSelector::parse(text).isSupported()) {
+        return false;
+    }
+    for (const QString &alternative : text.split(QLatin1Char(','))) {
+        for (const QString &word :
+             alternative.trimmed().section(QLatin1Char('.'), 1).split(QLatin1Char('+'), Qt::SkipEmptyParts)) {
+            if (!words.contains(word)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// t8-777: `ReturnAbility$` / `ReturnValid$` are read on a targeted battlefield-to-exile move that lasts until the host
+/// leaves (the one shape whose link carries them). The named chain itself is judged with the face (script_support.cpp).
+void checkReturnParams(const ScriptAbility &ability, const QMap<QString, QString> *svars, QStringList &reasons)
+{
+    const QString abilityReason = QStringLiteral("param:ChangeZone.ReturnAbility");
+    const QString validReason = QStringLiteral("param:ChangeZone.ReturnValid");
+    const bool hasAbility = ability.has(QStringLiteral("ReturnAbility"));
+    const bool hasValid = ability.has(QStringLiteral("ReturnValid"));
+    if (!hasAbility && !hasValid) {
+        return;
+    }
+    reasons.removeAll(abilityReason);
+    reasons.removeAll(validReason);
+    const bool linked = ability.param(QStringLiteral("Duration")).trimmed() == QLatin1String("UntilHostLeavesPlay") &&
+                        ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
+                        ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile") &&
+                        ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&
+                        !ability.has(QStringLiteral("Hidden"));
+    if (hasAbility &&
+        (!linked || !svars || !svars->contains(ability.param(QStringLiteral("ReturnAbility")).trimmed()))) {
+        reasons.append(abilityReason);
+    }
+    if (hasValid && (!hasAbility || !linked || !returnValidRead(ability.param(QStringLiteral("ReturnValid"))))) {
+        reasons.append(validReason);
+    }
+}
 
 /// CHANGEZONE-DURATION: `Duration$ UntilHostLeavesPlay` is read for a move into exile whose origin is the
 /// battlefield, or the hand when `ChangeType$` names the cards to pick there. Every origin part counts: the exile
@@ -220,8 +292,11 @@ QStringList graveyardCounterReasons(const ScriptAbility &ability, const QMap<QSt
     if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Exile")) {
         return {QStringLiteral("param:ChangeZone.WithCounters")};
     }
+    // T8-629: a targeted card in exile returns to the battlefield with counters (the server's planFromExile puts them
+    // on).
     if (origin == QLatin1String("Graveyard") || origin == QLatin1String("Battlefield") ||
-        origin == QLatin1String("Stack")) {
+        origin == QLatin1String("Stack") ||
+        (origin == QLatin1String("Exile") && destination == QLatin1String("Battlefield"))) {
         return counterShapeReasons(ability, {origin}, destination, svars);
     }
     return {QStringLiteral("param:ChangeZone.WithCounters")};
@@ -245,6 +320,18 @@ attackingReasons(const ScriptAbility &ability, bool triggeredDefenderOk = false,
     // resolves for a targeted graveyard return, so any other origin stays manual here.
     const bool triggeredTarget = triggeredTargetOk && attacking == QLatin1String("TriggeredTarget") &&
                                  ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard");
+    // t8-1046: `Attacking$ DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer` (Zara, Renegade
+    // Recruiter): the creature enters attacking the trigger's defending player or a planeswalker they control, chosen
+    // by its controller. Read only where the trigger supplies a defending player, and only for a hand pick onto the
+    // battlefield (zone_handler planChosen).
+    if (triggeredDefenderOk && attacking == attackingDefenderOrPlaneswalkerForm()) {
+        const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
+        if (origin == QLatin1String("Hand") &&
+            ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield")) {
+            return {};
+        }
+        return {QStringLiteral("param:ChangeZone.Attacking")};
+    }
     const bool fromTrigger = triggeredDefender || triggeredTarget;
     if ((!fromTrigger && attacking != QLatin1String("True") && attacking != QLatin1String("False")) ||
         ((fromTrigger || attacking == QLatin1String("True")) &&
@@ -372,12 +459,16 @@ QStringList targetedAttachedToReasons(const ScriptAbility &ability)
         return {};
     }
     const QString host = ability.param(QStringLiteral("AttachedTo")).trimmed();
-    bool ok = (host == QLatin1String("Self") || host == QLatin1String("ParentTarget") ||
-               (isChosenHostSelector(host) &&
-                ability.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() == QLatin1String("1"))) &&
-              ability.has(QStringLiteral("ValidTgts")) &&
-              ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard") &&
-              ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield");
+    // t8-933: `Valid Creature.EnchantedBy` is the creature the source Aura enchants (Mantle of the Ancients), any
+    // number of targets return attached to it.
+    bool ok =
+        (host == QLatin1String("Self") || host == QLatin1String("ParentTarget") ||
+         host == QLatin1String("DelayTriggerRememberedLKI") || host == QLatin1String("Valid Creature.EnchantedBy") ||
+         (isChosenHostSelector(host) &&
+          ability.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() == QLatin1String("1"))) &&
+        ability.has(QStringLiteral("ValidTgts")) &&
+        ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard") &&
+        ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield");
     for (const char *key : {"Transformed", "FaceDown", "Attacking", "Tapped", "StaticEffect", "Imprint", "Shuffle"}) {
         ok = ok && !ability.has(QLatin1String(key));
     }
@@ -593,8 +684,8 @@ QStringList chooserReasons(const ScriptAbility &ability, bool ownOnly)
     // manual.
     const bool movesNamedCards = ability.has(QStringLiteral("Defined")) ||
                                  (ability.has(QStringLiteral("ValidTgts")) && !targetsPlayersOnly(ability));
-    const bool opponent =
-        (chooser == QLatin1String("Opponent") || chooser == QLatin1String("Player.Opponent")) && !movesNamedCards;
+    // review-G1: "an opponent" is PlayerSpec's every-opponent word (Opponent, Player.Opponent, Player.Other).
+    const bool opponent = PlayerSpec::parse(chooser).isOpponentsOnly() && !movesNamedCards;
     const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
     // B2: the pick may also go on top or at the bottom of the owner's library (`Reorder$` then lets the chooser order
     // several); the server reads the same shape (SearchMode::Position in planSearchBy).
@@ -648,9 +739,14 @@ QStringList playerTargetPickReasons(const ScriptAbility &ability)
     const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
     // t8-084: with no DefinedPlayer$, `Chooser$ Targeted` on a hand pick is the same targeted player (Parallax Nexus).
     const QString chooser = ability.param(QStringLiteral("Chooser")).trimmed();
-    const bool chooserKeeps = who.isEmpty() &&
-                              ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand") &&
-                              (chooser == QLatin1String("Targeted") || chooser == QLatin1String("TargetedPlayer"));
+    // t8-813: `Chooser$ You` on a hand pick into exile is the caster looking at the target's hand (Thought Prison,
+    // Elite Spellbinder): the imprint is kept the same way (the server reads it in the same shape, zone_handler.cpp).
+    const bool casterExiles = chooser == QLatin1String("You") &&
+                              ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile") &&
+                              !ability.has(QStringLiteral("RememberChanged"));
+    const bool chooserKeeps =
+        who.isEmpty() && ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand") &&
+        (chooser == QLatin1String("Targeted") || chooser == QLatin1String("TargetedPlayer") || casterExiles);
     const bool keepsPick = chooserKeeps || who == QLatin1String("Targeted") || who == QLatin1String("TargetedOwner") ||
                            PlayerSpec::parse(who).kind == PlayerSpec::Kind::TriggeredTarget;
     const bool remembersPick =
@@ -710,12 +806,17 @@ QStringList atRandomReasons(const ScriptAbility &ability)
     // control change like the hand pick does.
     const bool gainControlOk = ability.param(QStringLiteral("GainControl")).trimmed() == QLatin1String("True") &&
                                origin == QLatin1String("Graveyard");
+    // A random card from a targeted player's graveyard (Tariel): the server takes it from that player's zone.
+    const bool playerTargetBad =
+        ability.has(QStringLiteral("ValidTgts")) &&
+        (origin != QLatin1String("Graveyard") || !targetsPlayersOnly(ability) ||
+         ability.has(QStringLiteral("Defined")) || ability.has(QStringLiteral("DefinedPlayer")));
     if (ability.param(QStringLiteral("AtRandom")).trimmed() != QLatin1String("True") ||
         (origin != QLatin1String("Hand") && origin != QLatin1String("Graveyard") &&
          origin != QLatin1String("Sideboard")) ||
         ability.has(QStringLiteral("Chooser")) || ability.has(QStringLiteral("Reorder")) ||
         ability.has(QStringLiteral("Optional")) || ability.has(QStringLiteral("Imprint")) ||
-        (ability.has(QStringLiteral("GainControl")) && !gainControlOk) || ability.has(QStringLiteral("ValidTgts"))) {
+        (ability.has(QStringLiteral("GainControl")) && !gainControlOk) || playerTargetBad) {
         return {QStringLiteral("param:ChangeZone.AtRandom")};
     }
     return {};
@@ -735,25 +836,6 @@ bool handOrGravePlayerPick(const ScriptAbility &ability)
            !ability.has(QStringLiteral("Defined"));
 }
 
-/// Q2b: `Origin$ Hand,Graveyard | Library,Graveyard | Hand,Library`, untargeted and of the caster's own zones: one pick
-/// across both zones (the hidden one shown only to the chooser). `DefinedPlayer$` / `Chooser$` name whose zones they
-/// are and are read by their own paths; `Defined$` leaves the pick to the defined-card paths.
-bool ownTwoZonePick(const ScriptAbility &ability)
-{
-    if (ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) ||
-        ability.has(QStringLiteral("DefinedPlayer")) || ability.has(QStringLiteral("Chooser"))) {
-        return false;
-    }
-    QStringList zones = ability.param(QStringLiteral("Origin")).split(QLatin1Char(','));
-    for (QString &zone : zones) {
-        zone = zone.trimmed();
-    }
-    zones.sort();
-    return zones == QStringList{QStringLiteral("Graveyard"), QStringLiteral("Hand")} ||
-           zones == QStringList{QStringLiteral("Graveyard"), QStringLiteral("Library")} ||
-           zones == QStringList{QStringLiteral("Hand"), QStringLiteral("Library")};
-}
-
 /// Whether `Origin$` names exactly @p zones, in any order.
 bool originIs(const ScriptAbility &ability, QStringList zones)
 {
@@ -765,6 +847,29 @@ bool originIs(const ScriptAbility &ability, QStringList zones)
     zones.sort();
     return written == zones;
 }
+
+/// Q2b: `Origin$ Hand,Graveyard | Library,Graveyard | Hand,Library | Hand,Command`, untargeted and of the caster's own
+/// zones: one pick across both zones (the hidden one shown only to the chooser). Of the command zone only commanders
+/// are cards. `DefinedPlayer$` / `Chooser$` name whose zones they are and are read by their own paths; `Defined$`
+/// leaves the pick to the defined-card paths.
+bool ownTwoZonePick(const ScriptAbility &ability)
+{
+    if (ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) ||
+        ability.has(QStringLiteral("DefinedPlayer")) || ability.has(QStringLiteral("Chooser"))) {
+        return false;
+    }
+    QStringList zones = ability.param(QStringLiteral("Origin")).split(QLatin1Char(','));
+    for (QString &zone : zones) {
+        zone = zone.trimmed();
+    }
+    zones.sort();
+    return zones == QStringList{QStringLiteral("Command"), QStringLiteral("Hand")} ||
+           zones == QStringList{QStringLiteral("Graveyard"), QStringLiteral("Hand")} ||
+           zones == QStringList{QStringLiteral("Graveyard"), QStringLiteral("Library")} ||
+           zones == QStringList{QStringLiteral("Hand"), QStringLiteral("Library")};
+}
+
+QStringList faceDownReasons(const ScriptAbility &ability, const QString &origin, const QString &destination);
 
 /// The untargeted hand-origin move: one card of a hand (the caster's, or DefinedPlayer$'s), picked by it or by
 /// Chooser$, to the battlefield, the library (top or bottom) or exile. `Optional$ You` and `Mandatory$` only decide
@@ -799,11 +904,45 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
                                           "AtRandom",
                                           "AttachedTo",
                                           "ExileFaceDown",
+                                          "FaceDown",
+                                          "FaceDownPower",
+                                          "FaceDownToughness",
+                                          "FaceDownSetType",
                                           "WithMayLook",
                                           "NoReveal",
                                           "GainControl",
-                                          "ForgetChanged"};
-    QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+                                          "ForgetChanged",
+                                          "Foretold",
+                                          "ForetoldCost",
+                                          "Unimprint"};
+    // T8-308-S3: a sideboard pick with no Destination$ only reveals and remembers the cards (Extrapolate the
+    // Impossible); the server asks for exactly ChangeNum$ cards with different names and keeps them for the next link.
+    const bool revealPick = fromSideboard && !ability.has(QStringLiteral("Destination"));
+    QSet<QString> readable = allowed;
+    if (revealPick) {
+        readable.insert(QStringLiteral("Exactly"));
+        readable.insert(QStringLiteral("DifferentNames"));
+    }
+    QStringList reasons = checkLinkParams(ability, pickParams(ability, readable), playerChosen);
+    if (revealPick) {
+        bool numeric = false;
+        const int num = ability.param(QStringLiteral("ChangeNum")).trimmed().toInt(&numeric);
+        const bool plain = ability.param(QStringLiteral("Exactly")).trimmed() == QLatin1String("True") &&
+                           ability.param(QStringLiteral("DifferentNames")).trimmed() == QLatin1String("True") &&
+                           ability.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True") &&
+                           ability.param(QStringLiteral("Hidden")).trimmed() == QLatin1String("True") && numeric &&
+                           num >= 2 && ability.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True");
+        static const QSet<QString> readKeys = {"Origin",     "ChangeNum",      "ChangeType",      "Exactly",
+                                               "Hidden",     "Reveal",         "RememberChanged", "DifferentNames",
+                                               "SubAbility", "ChangeTypeDesc", "SelectPrompt"};
+        bool otherKey = false;
+        for (const auto &param : ability.params) {
+            otherKey = otherKey || (!readKeys.contains(param.first) && !isIgnoredParam(param.first));
+        }
+        if (!plain || otherKey) {
+            reasons.append(QStringLiteral("param:ChangeZone.Exactly"));
+        }
+    }
     // Q6b: `ForgetChanged$ True` drops the moved cards from the remembered set (read by planChosen).
     if (ability.has(QStringLiteral("ForgetChanged")) &&
         ability.param(QStringLiteral("ForgetChanged")).trimmed() != QLatin1String("True")) {
@@ -849,15 +988,48 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
         ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.Hidden"));
     }
-    reasons.append(checkChangeType(ability, svars));
+    // HAND-EACH: `EACH A & B` on the caster's own hand onto the battlefield (Yuna's Decision) is one optional pick per
+    // type, up to one card each, read like the graveyard form. Any other destination or origin stays manual.
+    const QStringList eachTypes = eachChangeTypes(ability.param(QStringLiteral("ChangeType")));
+    if (eachTypes.isEmpty()) {
+        reasons.append(checkChangeType(ability, svars));
+    } else {
+        if (fromSideboard || ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield")) {
+            reasons.append(QStringLiteral("valid:EACH"));
+        }
+        for (const QString &part : eachTypes) {
+            if (part.isEmpty()) {
+                reasons.append(QStringLiteral("valid:EACH"));
+                continue;
+            }
+            ScriptAbility one = ability;
+            for (auto &pair : one.params) {
+                if (pair.first == QLatin1String("ChangeType")) {
+                    pair.second = part;
+                }
+            }
+            reasons.append(checkChangeType(one, svars));
+        }
+        for (const char *key :
+             {"ChangeNum", "Reorder", "AtRandom", "Mandatory", "GainControl", "Chooser", "DefinedPlayer", "ValidTgts",
+              "Attacking", "Imprint", "AttachedTo", "FaceDown", "WithCountersType"}) {
+            if (ability.has(QLatin1String(key))) {
+                reasons.append(QStringLiteral("param:ChangeZone.EACH-with-%1").arg(QLatin1String(key)));
+            }
+        }
+    }
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     // ZONE-MOVE-OPTIONS: a hand pick into a graveyard (Song of Seasons: "put one of them into your graveyard")
     // moves a card out of the caster's hand, which the server plans like the battlefield or library pick.
     const bool handToGraveyard =
         destination == QLatin1String("Graveyard") && !fromSideboard && originIs(ability, {QStringLiteral("Hand")});
+    // Join the Group: "put a legendary creature card from your hand into the command zone" (the card is picked from
+    // the caster's own hand; the AlterAttribute link after it makes it the commander).
+    const bool handToCommand =
+        destination == QLatin1String("Command") && !fromSideboard && originIs(ability, {QStringLiteral("Hand")});
     if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Library") &&
-        destination != QLatin1String("Exile") && !handToGraveyard &&
-        !(fromSideboard && destination == QLatin1String("Hand"))) {
+        destination != QLatin1String("Exile") && !handToGraveyard && !handToCommand &&
+        !(fromSideboard && destination == QLatin1String("Hand")) && !revealPick) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
     }
     // Q2c: a card exiled from the hand goes face down (known to its owner alone). Only exile reads it.
@@ -865,6 +1037,22 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
         (destination != QLatin1String("Exile") ||
          ability.param(QStringLiteral("ExileFaceDown")).trimmed() != QLatin1String("True"))) {
         reasons.append(QStringLiteral("param:ChangeZone.ExileFaceDown"));
+    }
+    // T8-466: `FaceDown$ True` on a pick from the caster's hand onto the battlefield (Tezzeret, Cruel Machinist): the
+    // cards enter face down, with the custom P/T and set types faceDownReasons reads.
+    reasons.append(
+        faceDownReasons(ability, fromSideboard ? QStringLiteral("Sideboard") : QStringLiteral("Hand"), destination));
+    // `Foretold$ True` (Ethereal Valkyrie): the card exiled face down from the hand becomes foretold; the server marks
+    // it, and `ForetoldCost$ True` gives it the foretell cost "its mana cost reduced by {2}". Only that shape reads
+    // them.
+    for (const QString &key : {QStringLiteral("Foretold"), QStringLiteral("ForetoldCost")}) {
+        if (ability.has(key) &&
+            (ability.param(key).trimmed() != QLatin1String("True") || destination != QLatin1String("Exile") ||
+             fromSideboard || ability.param(QStringLiteral("ExileFaceDown")).trimmed() != QLatin1String("True") ||
+             (key == QLatin1String("ForetoldCost") &&
+              ability.param(QStringLiteral("Foretold")).trimmed() != QLatin1String("True")))) {
+            reasons.append(QStringLiteral("param:ChangeZone.") + key);
+        }
     }
     // Z6: `WithMayLook$ True` keeps the face-down exiled card lookable by the chooser (Scroll Rack); only that shape
     // reads it (planChosen keeps the permission, zone_handler).
@@ -893,8 +1081,27 @@ bool picksOneOfEachFromGraveyard(const ScriptAbility &ability)
     return ability.api == QLatin1String("ChangeZone") && !ability.has(QStringLiteral("Defined")) &&
            !ability.has(QStringLiteral("ValidTgts")) &&
            (from == QLatin1String("Graveyard") || from == QLatin1String("Graveyard,Exile") ||
+            from == QLatin1String("Hand") || // HAND-EACH
             from == QLatin1String("Exile,Graveyard")) &&
            !eachChangeTypes(ability.param(QStringLiteral("ChangeType"))).isEmpty();
+}
+
+/// t8-1045: `Origin$ Exile | Destination$ Battlefield | ChangeType$ Land.IsRemembered | Hidden$ True | GainControl$
+/// True` (Rona, Tolarian Obliterator): the pick is bounded by the cards an earlier link remembered (every alternative
+/// of ChangeType$ names `IsRemembered`), wherever those are exiled, and the one picked enters under the caster's
+/// control (CR 110.2a). The server reads the pool in planChosen.
+bool rememberedGainControlPick(const ScriptAbility &ability)
+{
+    if (ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Exile") ||
+        ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+        ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True") ||
+        ability.has(QStringLiteral("DefinedPlayer")) || ability.has(QStringLiteral("ChooseFromDefined"))) {
+        return false;
+    }
+    const QStringList alternatives = ability.param(QStringLiteral("ChangeType")).split(QLatin1Char(','));
+    return std::all_of(alternatives.cbegin(), alternatives.cend(), [](const QString &each) {
+        return each.contains(QLatin1String("IsRemembered")) && !each.contains(QLatin1String("!IsRemembered"));
+    });
 }
 
 namespace
@@ -920,6 +1127,7 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
                                           "Attacking",
                                           "Hidden",
                                           "Optional",
+                                          "OptionalPrompt", // only the question text; the pick is the same
                                           "RememberChanged",
                                           "RememberLKI",
                                           "SelectPrompt",
@@ -934,8 +1142,60 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
                                           "AtRandom",
                                           "ChooseFromDefined",
                                           "DifferentNames",
-                                          "ForgetChanged"};
+                                          "ForgetChanged",
+                                          "Unimprint",
+                                          "AnyNumber",
+                                          "MinTotalCMC",
+                                          "DifferentCMC",
+                                          "WithTotalPower",
+                                          "WithTotalCardTypes"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    // t8-712: `MinTotalCMC$ N` is a CollectEvidence payment: a literal least total mana value for an exile pick out of
+    // the graveyard (planChosen checks the total).
+    if (ability.has(QStringLiteral("MinTotalCMC"))) {
+        bool literal = false;
+        const int least = ability.param(QStringLiteral("MinTotalCMC")).trimmed().toInt(&literal);
+        if (!literal || least < 1 || ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Graveyard") ||
+            ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile") ||
+            ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True") ||
+            ability.has(
+                QStringLiteral("ChangeNum"))) { // planChosen ignores ChangeNum$ here, so don't pretend it counts
+            reasons.append(QStringLiteral("param:ChangeZone.MinTotalCMC"));
+        }
+    }
+    // SET-CONSTRAINT: `DifferentCMC$`, `WithTotalPower$` and `WithTotalCardTypes$` shape the pick out of the graveyard
+    // as a whole (planChosen checks the set). A forced, random or per-type pick could have no legal answer or more
+    // than one reading, so it stays manual.
+    const bool wholePick = ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard") &&
+                           !ability.has(QStringLiteral("Mandatory")) && !ability.has(QStringLiteral("AtRandom")) &&
+                           eachChangeTypes(ability.param(QStringLiteral("ChangeType"))).isEmpty();
+    for (const char *key : {"DifferentCMC", "WithTotalPower", "WithTotalCardTypes"}) {
+        const QString name = QLatin1String(key);
+        if (!ability.has(name)) {
+            continue;
+        }
+        const QString value = ability.param(name).trimmed();
+        bool readable = false;
+        if (name == QLatin1String("DifferentCMC")) {
+            readable = value == QLatin1String("True");
+        } else if (name == QLatin1String("WithTotalCardTypes")) {
+            readable = value.toInt() >= 1;
+        } else {
+            bool literal = false;
+            const int most = value.toInt(&literal);
+            const CountExpr expr = svars ? CountExpr::parseAmount(value, *svars) : CountExpr();
+            readable = literal ? most >= 0 : svars && expr.isSupported() && !expr.usesTargetBeyondController();
+        }
+        if (!wholePick || !readable) {
+            reasons.append(QStringLiteral("param:ChangeZone.") + name);
+        }
+    }
+    // ZONE-ANYNUMBER: `AnyNumber$ True` lets the chooser take none up to every matching card (up to ChangeNum$ when
+    // it is given); read by planChosen. Another value stays manual.
+    if (ability.has(QStringLiteral("AnyNumber")) &&
+        ability.param(QStringLiteral("AnyNumber")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.AnyNumber"));
+    }
     // Q6b: `ForgetChanged$ True` drops the moved cards from the remembered set (read by planChosen).
     if (ability.has(QStringLiteral("ForgetChanged")) &&
         ability.param(QStringLiteral("ForgetChanged")).trimmed() != QLatin1String("True")) {
@@ -1031,9 +1291,30 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
     return reasons;
 }
 
+/// T8-910: an untargeted `Origin$ Graveyard,Exile` move that names no card (no `Defined$`, `ChangeType$`, chooser or
+/// `ChooseFromDefined$`) moves the source card itself. The resolver reads it as `Defined$ Self`.
+bool selfFromGraveyardOrExile(const ScriptAbility &ability)
+{
+    // Only an activated ability: a trigger (Quagnoth's Discarded) has no source permanent to read `Self` from.
+    if (ability.kind != QLatin1String("AB")) {
+        return false;
+    }
+    const QString zones = ability.param(QStringLiteral("Origin")).trimmed();
+    if (zones != QLatin1String("Graveyard,Exile") && zones != QLatin1String("Exile,Graveyard")) {
+        return false;
+    }
+    for (const char *key : {"ValidTgts", "Defined", "ChangeType", "Chooser", "DefinedPlayer", "ChooseFromDefined",
+                            "AtRandom", "ChangeNum"}) {
+        if (ability.has(QLatin1String(key))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// `Origin$ Graveyard,Exile`: the graveyard pick among the cards this resolve remembered ("a land card from among the
-/// cards milled this way"), wherever of the two they went. Only an all-`IsRemembered` type: any other pick across both
-/// zones, and a move to exile, stay manual.
+/// cards milled this way"), wherever of the two they went. Only an all-`IsRemembered`/`IsImprinted` type: any other
+/// pick across both zones, and a move to exile, stay manual.
 QStringList checkChangeZoneFromGraveyardOrExile(const ScriptAbility &ability,
                                                 bool playerChosen,
                                                 const QMap<QString, QString> *svars)
@@ -1047,7 +1328,10 @@ QStringList checkChangeZoneFromGraveyardOrExile(const ScriptAbility &ability,
         types = ability.param(QStringLiteral("ChangeType")).split(QLatin1Char(','));
     }
     const bool remembered = std::all_of(types.cbegin(), types.cend(), [](const QString &type) {
-        return type.trimmed().split(QRegularExpression(QStringLiteral("[.+]"))).contains(QLatin1String("IsRemembered"));
+        const QStringList words = type.trimmed().split(QRegularExpression(QStringLiteral("[.+]")));
+        // T8-799: `IsImprinted` names the cards a Mill link kept on the source ("a land card milled this way",
+        // Blanchwood Prowler); the server reads it like the remembered cards.
+        return words.contains(QLatin1String("IsRemembered")) || words.contains(QLatin1String("IsImprinted"));
     });
     if (!remembered) {
         reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + ability.param(QStringLiteral("Origin")).trimmed());
@@ -1096,7 +1380,12 @@ checkChangeZoneOwnTwoZonePick(const ScriptAbility &ability, bool playerChosen, c
                                           "AttachedTo",       "Optional",
                                           "NoReveal",         "ForgetOtherRemembered",
                                           "WithCountersType", "WithCountersAmount"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    // Hand,Command is read only as a pick onto the battlefield (Next of Kin): a commander leaving the command zone any
+    // other way, or with an entry rider, stays manual.
+    static const QSet<QString> commandAllowed = {"Origin",    "Destination",     "ChangeType",   "ChangeTypeDesc",
+                                                 "Mandatory", "RememberChanged", "SelectPrompt", "Hidden"};
+    const bool withCommand = originIs(ability, {QStringLiteral("Command"), QStringLiteral("Hand")});
+    QStringList reasons = checkLinkParams(ability, withCommand ? commandAllowed : allowed, playerChosen, svars);
     reasons.append(checkChangeNum(ability, svars));
     reasons.append(checkChangeType(ability, svars));
     reasons.append(tappedReasons(ability));
@@ -1132,13 +1421,61 @@ checkChangeZoneOwnTwoZonePick(const ScriptAbility &ability, bool playerChosen, c
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     const bool toLibrary = destination == QLatin1String("Library");
     static const QSet<QString> destinations = {"Hand", "Battlefield", "Library", "Exile"};
-    if (!destinations.contains(destination)) {
+    if (!destinations.contains(destination) || (withCommand && destination != QLatin1String("Battlefield"))) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
     }
     // A card put into the library lands on the top or bottom; several cards picked need an order or a shuffle.
     if (ability.has(QStringLiteral("LibraryPosition")) && !toLibrary) {
         reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition"));
     }
+    return reasons;
+}
+
+/// T8-308 s1: `Origin$ Battlefield,Hand` or `Battlefield,Hand,Graveyard` to exile, untargeted: each acting player
+/// (`DefinedPlayer$ You | Player`, or none for the caster) picks X cards of their own across those zones, a permanent
+/// they control among them, and every pick leaves together (Descent into Madness, Lich's Mastery). Only a mandatory
+/// pick is read: a "may" or a random pick stays manual.
+bool acrossBattlefieldPick(const ScriptAbility &ability)
+{
+    if (ability.has(QStringLiteral("ValidTgts")) || ability.has(QStringLiteral("Defined")) ||
+        ability.has(QStringLiteral("Chooser"))) {
+        return false;
+    }
+    return originIs(ability, {QStringLiteral("Battlefield"), QStringLiteral("Hand")}) ||
+           originIs(ability, {QStringLiteral("Battlefield"), QStringLiteral("Hand"), QStringLiteral("Graveyard")});
+}
+
+QStringList
+checkChangeZoneAcrossBattlefield(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    static const QSet<QString> allowed = {"Origin",    "Destination", "ChangeNum",    "ChangeType",
+                                          "Mandatory", "Hidden",      "DefinedPlayer"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    reasons.append(checkChangeNum(ability, svars));
+    reasons.append(checkChangeType(ability, svars));
+    const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
+    // t8-942: every opponent (Nicol Bolas, Dragon-God: "each opponent exiles a card from their hand or a permanent they
+    // control"): each opponent in turn order picks one card of their own across both zones. review-G1: the words are
+    // read through PlayerSpec, as the server's acrossBattlefield reads them.
+    const PlayerSpec acting = PlayerSpec::parse(who);
+    if (ability.has(QStringLiteral("DefinedPlayer")) && acting.kind != PlayerSpec::Kind::You &&
+        acting.kind != PlayerSpec::Kind::Each && !acting.isOpponentsOnly()) {
+        reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
+    }
+    // The pick is forced (nobody may decline) and private, and it only ever goes to exile.
+    if (ability.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True") ||
+        !ability.has(QStringLiteral("ChangeNum"))) {
+        reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + ability.param(QStringLiteral("Origin")).trimmed());
+    }
+    if (ability.has(QStringLiteral("Hidden")) &&
+        ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.Hidden"));
+    }
+    if (ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
+        reasons.append(QStringLiteral("zone:ChangeZone.Destination.") +
+                       ability.param(QStringLiteral("Destination")).trimmed());
+    }
+    reasons.removeDuplicates();
     return reasons;
 }
 
@@ -1165,6 +1502,20 @@ bool exilePickForm(const ScriptAbility &ability)
            (hidden == QLatin1String("True") || !ability.has(QStringLiteral("Hidden")));
 }
 
+/// t8-941: an untargeted exile pick whose `DefinedPlayer$` is the trigger's player, who is also the chooser when
+/// `Chooser$` is given. Only a pick onto the battlefield or into the hand, with no control change.
+bool triggeredPickerForm(const ScriptAbility &ability)
+{
+    const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
+    return ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TriggeredPlayer") &&
+           (!ability.has(QStringLiteral("Chooser")) ||
+            ability.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("TriggeredPlayer")) &&
+           ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Exile") &&
+           (destination == QLatin1String("Battlefield") || destination == QLatin1String("Hand")) &&
+           !ability.has(QStringLiteral("GainControl")) && !ability.has(QStringLiteral("AtRandom")) &&
+           !ability.has(QStringLiteral("ChooseFromDefined"));
+}
+
 QStringList
 checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
@@ -1178,6 +1529,7 @@ checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, co
                                           "Hidden",
                                           "RememberChanged",
                                           "ForgetChanged",
+                                          "Unimprint",
                                           "Imprint",
                                           "SelectPrompt",
                                           "ChangeTypeDesc",
@@ -1186,7 +1538,14 @@ checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, co
                                           "AtRandom",
                                           "WithCountersType",
                                           "WithCountersAmount"};
-    QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    // t8-941: `DefinedPlayer$ TriggeredPlayer` (with no Chooser$ or the same one) names whose exile is searched and who
+    // picks: the player whose step the trigger is (Omen Machine, Dimensional Breach). The server asks that player.
+    const bool triggeredPicker = triggeredPickerForm(ability);
+    QSet<QString> pickAllowed = pickParams(ability, allowed);
+    if (triggeredPicker) {
+        pickAllowed.insert(QStringLiteral("DefinedPlayer"));
+    }
+    QStringList reasons = checkLinkParams(ability, pickAllowed, playerChosen);
     // Q6b: the pick is made among the cards a Defined$ value names (`ExiledWithSource`); `AtRandom$ True` picks one
     // of them at random instead of asking. Both read by planChosen.
     if (ability.has(QStringLiteral("ChooseFromDefined"))) {
@@ -1206,7 +1565,7 @@ checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, co
     // ACTING-PLAYER: the chooser answers the pick (Invasion of Alara: the caster picks one of the exiled cards), which
     // the server's pick reads through planForChoosers. A DefinedPlayer$ is not read by this pick's pool, and a set of
     // players can't answer as one.
-    if (ability.has(QStringLiteral("DefinedPlayer")) ||
+    if ((ability.has(QStringLiteral("DefinedPlayer")) && !triggeredPicker) ||
         (ability.has(QStringLiteral("Chooser")) && !chooserNamesOnePlayer(ability.param(QStringLiteral("Chooser"))))) {
         reasons.append(QStringLiteral("param:ChangeZone.Chooser"));
     }
@@ -1218,7 +1577,8 @@ checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, co
               .isEmpty() ||
          ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Exile") ||
          ability.has(QStringLiteral("ForgetChanged")) ||
-         !ability.param(QStringLiteral("ChangeType")).contains(QLatin1String("ExiledWithSource")))) {
+         (!ability.param(QStringLiteral("ChangeType")).contains(QLatin1String("ExiledWithSource")) &&
+          !rememberedGainControlPick(ability)))) {
         reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
     }
     reasons.append(checkChangeNum(ability, svars));
@@ -1236,6 +1596,7 @@ checkChangeZoneFromExilePick(const ScriptAbility &ability, bool playerChosen, co
         ability.param(QStringLiteral("Imprint")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.Imprint"));
     }
+    reasons.append(imprintReasons(ability).filter(QStringLiteral("Unimprint")));
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     // P3d1: "put a card an opponent owns from exile into its owner's graveyard": Origin$ Exile only, every alternative
     // of ChangeType$ naming `OppOwn` so the pick spans the opponents' exile, and nothing that decides how it moves.
@@ -1280,9 +1641,19 @@ QStringList
 checkChangeZoneFromBattlefieldPick(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {
-        "Origin",       "Destination",    "LibraryPosition", "ChangeNum",       "ChangeType",  "Mandatory", "Hidden",
-        "SelectPrompt", "ChangeTypeDesc", "DefinedPlayer",   "RememberChanged", "RememberLKI", "Optional"};
+        "Origin",   "Destination",      "LibraryPosition",    "ChangeNum",     "ChangeType",      "Mandatory",
+        "Hidden",   "SelectPrompt",     "ChangeTypeDesc",     "DefinedPlayer", "RememberChanged", "RememberLKI",
+        "Optional", "WithCountersType", "WithCountersAmount", "ExileFaceDown"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    // t8-954: the picked permanents are exiled face down (Expose the Culprit); only a move to exile reads it.
+    if (ability.has(QStringLiteral("ExileFaceDown")) &&
+        (ability.param(QStringLiteral("ExileFaceDown")).trimmed() != QLatin1String("True") ||
+         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.ExileFaceDown"));
+    }
+    // T8-629: the picked permanents are exiled with counters on them ("exile a creature you control and put a takeover
+    // counter on it"); the server's pick puts them on in the same step (planChosen). Another destination stays manual.
+    reasons.append(counterShapeReasons(ability, {QStringLiteral("Battlefield")}, QStringLiteral("Exile"), svars));
     // Q6b: the picked permanents are remembered for the later links of the resolve ("return it to your hand, then
     // draw a card for each card returned this way").
     for (const char *key : {"RememberChanged", "RememberLKI"}) {
@@ -1338,6 +1709,7 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
                                           "RememberChanged",
                                           "RememberLKI",
                                           "ForgetChanged",
+                                          "Unimprint",
                                           "Imprint",
                                           "AttachedTo",
                                           "AttachedToPlayer",
@@ -1369,10 +1741,30 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
     // exile to the battlefield (a blink, a Saga return, a suspend-like exile return...).
     // J4d: a flicker's return link says `Origin$ All` ("exile it, then return it with a +1/+1 counter"): the card is
     // wherever the earlier link left it, so the counters are placed whichever of the two zones it is found in.
-    reasons.append(counterShapeReasons(ability,
-                                       {QStringLiteral("Graveyard"), QStringLiteral("Exile"), QStringLiteral("All")},
-                                       QStringLiteral("Battlefield"), svars));
-    const QString origin = ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
+    // t8-926: or from either of the two (Heart-Shaped Herb: `Origin$ Graveyard,Exile`), with an amount that may read
+    // the counters the dying card had (Nine-Lives Familiar: `Spawner>TriggeredCard$CardCounters.REVIVAL/Minus.1`).
+    reasons.append(counterShapeReasonsImpl(ability,
+                                           {QStringLiteral("Graveyard"), QStringLiteral("Exile"), QStringLiteral("All"),
+                                            QStringLiteral("Graveyard,Exile"), QStringLiteral("Exile,Graveyard")},
+                                           QStringLiteral("Battlefield"), svars, QStringLiteral("ChangeZone"), true));
+    // A remembered card returned to the battlefield with no `Origin$` ("return it at the next end step", Cosmic
+    // Intervention) is wherever the earlier link left it, the same as the flicker's `Origin$ All`.
+    const bool unnamedOrigin = !ability.has(QStringLiteral("Origin")) &&
+                               ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield");
+    // T8-918: `Origin$ Exile,Command` on a delayed trigger's remembered card (Norin the Wary, Obzedat): Forge lists the
+    // command zone as a fallback, the exiled card is in exile, so it reads as the plain exile origin.
+    QStringList listedOrigin;
+    for (const QString &part : ability.param(QStringLiteral("Origin")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        listedOrigin.append(part.trimmed());
+    }
+    listedOrigin.sort();
+    const bool exileOrCommand = listedOrigin == QStringList{QStringLiteral("Command"), QStringLiteral("Exile")};
+    // t8-926: a remembered card listed over the graveyard and exile is found in whichever holds it (planCards).
+    const bool graveOrExile = listedOrigin == QStringList{QStringLiteral("Exile"), QStringLiteral("Graveyard")};
+    const QString origin = unnamedOrigin    ? QStringLiteral("All")
+                           : exileOrCommand ? QStringLiteral("Exile")
+                           : graveOrExile   ? QStringLiteral("Graveyard")
+                                          : ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     // BLINK: `Origin$ All` (a flicker's return link): the card is wherever the earlier link left it. The resolver finds
     // it in exile or a graveyard when the move runs; a card that isn't in either is skipped.
@@ -1440,7 +1832,18 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
                                 : host == QLatin1String("ParentTarget");
         const bool originOk = origin == QLatin1String("Exile") ||
                               (origin == QLatin1String("Graveyard") && ability.has(QStringLiteral("AttachedToPlayer")));
-        if (!one || !hostOk || !transformed || !originOk || destination != QLatin1String("Battlefield")) {
+        // t8-800: the cards a delayed trigger carries return from a graveyard attached to the caster (`Defined$
+        // Remembered | AttachedToPlayer$ You`, Lynde). The server checks each is an Aura that can enchant a player.
+        bool returnedToYou = one && ability.has(QStringLiteral("AttachedToPlayer")) && host == QLatin1String("You") &&
+                             !transformed &&
+                             ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+                             origin == QLatin1String("Graveyard") && destination == QLatin1String("Battlefield");
+        for (const char *key : {"Transformed", "FaceDown", "Attacking", "Tapped", "StaticEffect", "Imprint", "Shuffle",
+                                "GainControl", "DefinedPlayer", "Chooser", "ValidTgts"}) {
+            returnedToYou = returnedToYou && !ability.has(QLatin1String(key));
+        }
+        if (!returnedToYou &&
+            (!one || !hostOk || !transformed || !originOk || destination != QLatin1String("Battlefield"))) {
             reasons.append(QStringLiteral("param:ChangeZone.AttachedTo"));
         }
     }
@@ -1450,6 +1853,11 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
     // t8-628: `Origin$ All` ("exile it, then return it under an opponent's control": Solkanar the Tainted, Zuko) is
     // wherever the earlier link left the card; the server reads the single named player it enters under.
     if (origin == QLatin1String("All")) {
+        reasons.append(
+            gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::NamedTaker));
+    } else if (origin == QLatin1String("Graveyard") &&
+               ability.param(QStringLiteral("GainControl")).trimmed() == QLatin1String("DelayTriggerRemembered")) {
+        // t8-684: a delayed trigger that carries the card and a player (Plague Reaver) returns it under that player.
         reasons.append(
             gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::NamedTaker));
     } else if (origin != QLatin1String("Hand")) {
@@ -1495,10 +1903,14 @@ QStringList staticEffectReasons(const ScriptAbility &ability, const QMap<QString
     const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
     const bool namedCards = defined == QLatin1String("Remembered") || defined == QLatin1String("Imprinted") ||
                             defined == QLatin1String("ChosenCard");
+    // T8-815: a chosen / remembered card may also come out of exile (Ashiok, Nightmare Weaver's Nightmare).
+    const bool namedOriginOk = origin == QLatin1String("Graveyard") ||
+                               (origin == QLatin1String("Exile") && !ability.has(QStringLiteral("ValidTgts")));
     if (ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
-        (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard")) ||
+        (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard") &&
+         !(origin == QLatin1String("Exile") && namedCards)) ||
         ability.has(QStringLiteral("Attacking")) || ability.has(QStringLiteral("Transformed")) ||
-        (!targeted && defined.isEmpty()) || (!targeted && namedCards && origin != QLatin1String("Graveyard"))) {
+        (!targeted && defined.isEmpty()) || (!targeted && namedCards && !namedOriginOk)) {
         reasons.append(QStringLiteral("param:ChangeZone.StaticEffect"));
     }
     reasons.removeDuplicates();
@@ -1538,7 +1950,7 @@ QStringList checkChangeZoneExiledWith(const ScriptAbility &ability, bool playerC
 /// FACEDOWN: `FaceDown$ True` (ChangeZone only) on a targeted or `Defined$` graveyard-to-battlefield move (Yarus,
 /// Roar of the Old Gods; Ashcloud Phoenix): the card enters face down (CR 708.2a) as a 2/2 with no text or types
 /// unless `FaceDownPower$`/`FaceDownToughness$` give it a custom P/T (both or neither). `FaceDownSetType$` gives it
-/// more types while face down; the list must include `Creature`.
+/// more types while face down; the list must include `Creature`, or `Land` (a face-down land: it loses Creature).
 QStringList faceDownReasons(const ScriptAbility &ability, const QString &origin, const QString &destination)
 {
     const bool hasSetType = ability.has(QStringLiteral("FaceDownSetType"));
@@ -1554,7 +1966,8 @@ QStringList faceDownReasons(const ScriptAbility &ability, const QString &origin,
     QStringList reasons;
     // The server does not turn a remembered card face down (zone_handler.cpp).
     if (ability.param(QStringLiteral("FaceDown")).trimmed() != QLatin1String("True") ||
-        origin != QLatin1String("Graveyard") || destination != QLatin1String("Battlefield") ||
+        (origin != QLatin1String("Graveyard") && origin != QLatin1String("Hand")) ||
+        destination != QLatin1String("Battlefield") ||
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") ||
         hasPower != ability.has(QStringLiteral("FaceDownToughness")) || (hasPower && (!powerOk || !toughnessOk))) {
         reasons.append(QStringLiteral("param:ChangeZone.FaceDown"));
@@ -1564,7 +1977,7 @@ QStringList faceDownReasons(const ScriptAbility &ability, const QString &origin,
         for (QString &type : types) {
             type = type.trimmed();
         }
-        if (!types.contains(QStringLiteral("Creature"))) {
+        if (!types.contains(QStringLiteral("Creature")) && !types.contains(QStringLiteral("Land"))) {
             reasons.append(QStringLiteral("param:ChangeZone.FaceDownSetType"));
         }
     }
@@ -1582,6 +1995,7 @@ QStringList checkChangeZoneTopOfLibrary(const ScriptAbility &ability, bool playe
                                           "ConditionCompare", "RememberChanged"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.removeAll(QStringLiteral("defined:ChangeZone.TopOfLibrary")); // read here
+    reasons.removeAll(QStringLiteral("defined:ChangeZone.BottomOfLibrary"));
     reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
     // Q6b: the exiled top card is remembered for a later link ("you may play that card this turn").
     if (ability.has(QStringLiteral("RememberChanged")) &&
@@ -1624,6 +2038,7 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     }
     static const QSet<QString> allowed = {"ForgetOtherRemembered",
                                           "ForgetChanged",
+                                          "Unimprint",
                                           "Origin",
                                           "Destination",
                                           "LibraryPosition",
@@ -1683,8 +2098,17 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     for (const QString &part : ability.param(QStringLiteral("Origin")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         originParts.append(part.trimmed());
     }
+    // T8-910: the source card itself, listed over the graveyard and exile (Quagnoth, Mister Immortal).
+    const bool selfInGraveOrExile = kind == DefinedSpec::Self && originParts.size() == 2 &&
+                                    originParts.contains(QStringLiteral("Graveyard")) &&
+                                    originParts.contains(QStringLiteral("Exile"));
+    // t8-940: the cards an earlier link imprinted on the source (Queen Kayla bin-Kroog's three picks), listed over
+    // the graveyard and exile; each is moved from whichever of the two holds it, one in neither stays put.
+    const bool imprintedInGraveOrExile = kind == DefinedSpec::Imprinted && originParts.size() == 2 &&
+                                         originParts.contains(QStringLiteral("Graveyard")) &&
+                                         originParts.contains(QStringLiteral("Exile"));
     const bool namedCard = kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew ||
-                           kind == DefinedSpec::ChosenCard ||
+                           kind == DefinedSpec::ChosenCard || selfInGraveOrExile || imprintedInGraveOrExile ||
                            (kind == DefinedSpec::Remembered && definedSpec.selector.source.isEmpty() &&
                             definedSpec.selectorErrors.isEmpty());
     static const QSet<QString> namedOriginZones = {"Graveyard", "Exile", "Hand"};
@@ -1695,15 +2119,23 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     // imprinted one (Siren's Ruse: exile it, then return the imprinted card). The server finds each card's zone.
     const bool originFromAny =
         originParts == QStringList{QStringLiteral("All")} && (namedCard || kind == DefinedSpec::Imprinted);
-    const bool definedAnywhere = originFromDefined || originFromList || originFromAny;
+    // t8-930: a card an earlier ChooseCard link picked from the hand or the top of the library (Eladamri, Korvecdal:
+    // `Origin$ Library,Hand`; Chief Montgomery Scott's variant link names no origin) goes to the battlefield from
+    // whichever of the two holds it when the move runs.
+    const bool chosenFromHandOrLibrary =
+        kind == DefinedSpec::ChosenCard && destination == QLatin1String("Battlefield") &&
+        (originParts.isEmpty() || (originParts.size() == 2 && originParts.contains(QStringLiteral("Hand")) &&
+                                   originParts.contains(QStringLiteral("Library"))));
+    const bool definedAnywhere = originFromDefined || originFromList || originFromAny || chosenFromHandOrLibrary;
     // P4b: `Defined$ ValidGraveyard <selector>` moves every matching graveyard card (the server's planCards path).
     // The plain move reads Tapped, GainControl, Attacking and WithCounters; the rest stays manual.
     if (definedSpec.kind == DefinedSpec::ValidGraveyard) {
         if (origin != QLatin1String("Graveyard")) {
             reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + origin);
         }
-        for (const char *key : {"AttachedTo", "StaticEffect", "Transformed", "FaceDown", "Imprint", "Shuffle",
-                                "RememberChanged", "ForgetOtherRemembered", "LibraryPosition", "Attacking"}) {
+        // CHANGEZONE-STATIC: the server applies a StaticEffect$ to the cards this move really moved (planCards).
+        for (const char *key : {"AttachedTo", "Transformed", "FaceDown", "Imprint", "Shuffle", "RememberChanged",
+                                "ForgetOtherRemembered", "LibraryPosition", "Attacking"}) {
             // ZONE-MOVE-OPTIONS: a move that ends in a library shuffles (shuffleReasons judged the value and origin).
             if (ability.has(QLatin1String(key)) &&
                 !(QLatin1String(key) == QLatin1String("Shuffle") && destination == QLatin1String("Library"))) {
@@ -1752,7 +2184,17 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         // KW-NINJUTSU (commander ninjutsu): `Defined$ Self` leaves the command zone onto the battlefield. Any other
         // move out of it (an Effect's own `Destination$ Exile` line included) is refused by the ChangeZone handler,
         // so it stays manual here too (#2298). An Effect's end-of-life exile is read by effectTriggerEndsEffect.
-        if (!self || destination != QLatin1String("Battlefield")) {
+        // T8-917: `Defined$ Imprinted | Origin$ Command | Destination$ Exile` ends the Effects the host imprinted
+        // (`ImprintOnHost$ True`, Furious Rise): it moves nothing else and remembers nothing.
+        if (imprinted && destination == QLatin1String("Exile")) {
+            for (const char *key : {"Imprint", "RememberChanged", "ForgetOtherRemembered", "ForgetChanged", "Unimprint",
+                                    "Tapped", "FaceDown", "Shuffle", "StaticEffect", "WithCountersType",
+                                    "WithCountersAmount", "Attacking", "DefinedPlayer", "LibraryPosition"}) {
+                if (ability.has(QLatin1String(key))) {
+                    reasons.append(QStringLiteral("param:ChangeZone.") + QLatin1String(key));
+                }
+            }
+        } else if (!self || destination != QLatin1String("Battlefield")) {
             reasons.append(QStringLiteral("zone:ChangeZone.Origin.Command"));
         }
     } else if (origin == QLatin1String("Battlefield")) {
@@ -1777,7 +2219,11 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         reasons.removeAll(QStringLiteral("defined:ChangeZone.ChosenCard"));
         reasons.removeAll(QStringLiteral("defined:ChangeZone.Imprinted"));
         static const QSet<QString> fromLibrary = {"Hand", "Graveyard", "Exile", "Battlefield"};
-        if (!fromLibrary.contains(destination)) {
+        if (defined == QLatin1String("Imprinted") && isRandomLibraryBottom(ability)) {
+            // T8-778: the rest of the looked cards go to the bottom (see planLibraryRemembered).
+            reasons.removeAll(QStringLiteral("param:ChangeZone.LibraryPosition"));
+            reasons.removeAll(QStringLiteral("param:ChangeZone.RandomOrder"));
+        } else if (!fromLibrary.contains(destination)) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
         }
         const LinkCondition condition = LinkCondition::parse(ability);
@@ -1856,7 +2302,15 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     const bool hasType = ability.has(QStringLiteral("WithCountersType"));
     bool amountOk = false;
     const int amount = ability.param(QStringLiteral("WithCountersAmount")).trimmed().toInt(&amountOk);
-    if (origin == QLatin1String("Hand")) {
+    if (kind == DefinedSpec::ChosenCard && destination == QLatin1String("Battlefield") &&
+        (chosenFromHandOrLibrary || origin == QLatin1String("Hand"))) {
+        // t8-930: the chosen card enters with counters whose amount is a number or a count worked out when the move is
+        // planned ("X +1/+1 counters, X the differently named lands you control").
+        reasons.append(counterShapeReasons(
+            ability,
+            {QStringLiteral("Hand"), QStringLiteral("Hand,Library"), QStringLiteral("Library,Hand"), QString()},
+            destination, svars));
+    } else if (origin == QLatin1String("Hand")) {
         // ZONE-COUNTERS: Defined$ Self leaving the hand reads any destination that shape allows (Exile for suspend).
         // SUSPEND-X: a suspend whose X is paid in the cost carries `WithCountersAmount$ X` (`SVar:X:Count$xPaid`);
         // counterShapeReasons judges that expression for the move to exile.
@@ -1921,7 +2375,7 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
                (originFromList && (kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew))) {
         reasons.append(
             gainControlReasons(ability, destination, QStringLiteral("ChangeZone"), GainControlForms::Triggered));
-    } else if (origin == QLatin1String("Library") || origin == QLatin1String("Hand") ||
+    } else if (origin == QLatin1String("Library") || origin == QLatin1String("Hand") || chosenFromHandOrLibrary ||
                // t8-590: a card an earlier ChooseCard link chose out of exile (Free-for-All) enters under the
                // caster's control; the server moves it from wherever it is now.
                (origin == QLatin1String("Exile") && kind == DefinedSpec::ChosenCard)) {
@@ -1961,7 +2415,7 @@ bool isOwnSpellMove(const ScriptAbility &ability)
     return (ability.kind == QLatin1String("SP") || ability.kind == QLatin1String("DB")) &&
            !ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("ChangeType")) &&
            ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Stack") &&
-           (defined == QLatin1String("Parent") || defined.isEmpty());
+           (defined == QLatin1String("Parent") || defined == QLatin1String("Self") || defined.isEmpty());
 }
 
 QStringList
@@ -1975,7 +2429,9 @@ QStringList checkSelfExile(const ScriptAbility &ability, bool playerChosen)
                                           "RememberChanged",       "WithCountersType", "WithCountersAmount"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.removeAll(QStringLiteral("defined:ChangeZone.Self"));
-    if (ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
+    // RememberChanged$ is optional: a bare "exile CARDNAME" (Midnight Clock's last link) remembers nothing.
+    if (ability.has(QStringLiteral("RememberChanged")) &&
+        ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.RememberChanged"));
     }
     // Q2d: the permanent is exiled with counters on it (Hex, Kellan's Companion).
@@ -2054,9 +2510,44 @@ QStringList checkChangeZoneFromStack(const ScriptAbility &ability, bool playerCh
     return reasons;
 }
 
+/// KW-HAUNT: `Haunting$ True` on a targeted ChangeZone exiles the card `Defined$ TriggeredNewCardLKICopy` names (the
+/// haunted card's last known object, in a graveyard) and links it to the creatures the link targets: they are the
+/// haunt hosts, never the moved cards. Only that graveyard-to-exile move is read.
+static QStringList checkChangeZoneHaunting(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> allowed = {"Haunting",  "Origin",    "Destination", "Defined",
+                                          "ValidTgts", "TgtPrompt", "Mandatory",   "Optional"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    if (ability.param(QStringLiteral("Haunting")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.Haunting"));
+    }
+    if (ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Graveyard") ||
+        ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
+        reasons.append(QStringLiteral("zone:ChangeZone.Haunting"));
+    }
+    if (ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("TriggeredNewCardLKICopy")) {
+        reasons.append(QStringLiteral("defined:ChangeZone.Haunting"));
+    }
+    // No ValidTgts$: the untargeted form (Cipher), where the controller picks a creature they control on resolution.
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        const TargetSpec aimed = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true);
+        if (aimed.players != TargetSpec::None || !aimed.hasCards) {
+            reasons.append(QStringLiteral("valid:ChangeZone.Haunting"));
+        }
+    }
+    const QString optional = ability.param(QStringLiteral("Optional")).trimmed();
+    if (ability.has(QStringLiteral("Optional")) && optional != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.Haunting.Optional"));
+    }
+    return reasons;
+}
+
 static QStringList
 checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
+    if (ability.has(QStringLiteral("Haunting"))) {
+        return checkChangeZoneHaunting(ability, playerChosen);
+    }
     if (ability.isSpellSelfExile()) {
         // TGT-NONE: "Exile CARDNAME": the resolving spell goes to exile instead of the graveyard. CHANGEZONE-V3: it may
         // carry counters (Arc Blade, suspend-like: one type, a literal amount); any other parameter stays manual.
@@ -2082,6 +2573,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
             "WithCountersType", "WithCountersAmount", "RememberChanged"};
         QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
         reasons.removeAll(QStringLiteral("defined:ChangeZone.Parent"));
+        reasons.removeAll(QStringLiteral("defined:ChangeZone.Self")); // the spell itself (Serene Remembrance)
         const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
         const QString shuffle = ability.param(QStringLiteral("Shuffle")).trimmed();
         // Q2d: a spell exiled with counters on it (Arc Blade).
@@ -2094,7 +2586,8 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
             (ability.has(QStringLiteral("LibraryPosition")) || ability.has(QStringLiteral("Shuffle")))) {
             reasons.append(QStringLiteral("param:ChangeZone.LibraryPosition"));
         }
-        if (ability.has(QStringLiteral("Shuffle")) && shuffle != QLatin1String("True")) {
+        if (ability.has(QStringLiteral("Shuffle")) && shuffle != QLatin1String("True") &&
+            shuffle != QLatin1String("False")) {
             reasons.append(QStringLiteral("param:ChangeZone.Shuffle"));
         }
         bool numeric = true;
@@ -2111,10 +2604,34 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         }
         return checkChangeZoneTopOfLibrary(ability, playerChosen);
     }
+    // T8-811: `Defined$ BottomOfLibrary | Origin$ Library` is the other end of the same named library card (Grenzo,
+    // Dungeon Warden): to the hand, graveyard or exile. A move back into the library stays manual.
+    if (!ability.has(QStringLiteral("ValidTgts")) &&
+        ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("BottomOfLibrary") &&
+        ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
+        const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
+        QStringList reasons = checkChangeZoneTopOfLibrary(ability, playerChosen);
+        if (destination == QLatin1String("Library")) {
+            reasons.append(QStringLiteral("zone:ChangeZone.Origin.Library"));
+        }
+        // The server does not plan the bottom card into the remembered set (Grenzo's chained DBChangeZone).
+        if (ability.has(QStringLiteral("RememberChanged")) || ability.has(QStringLiteral("SubAbility"))) {
+            reasons.append(QStringLiteral("param:ChangeZone.RememberChanged"));
+        }
+        reasons.removeDuplicates();
+        return reasons;
+    }
     if (!ability.has(QStringLiteral("ValidTgts")) &&
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Stack") &&
         stackDefinedForm(ability.param(QStringLiteral("Defined")).trimmed())) {
         return checkChangeZoneFromStack(ability, playerChosen);
+    }
+    // T8-910: `Origin$ Graveyard,Exile` with no ValidTgts$, Defined$, ChangeType$ or chooser is the card itself
+    // returning from wherever it is (Quagnoth, Mister Immortal): read as `Defined$ Self`.
+    if (selfFromGraveyardOrExile(ability)) {
+        ScriptAbility self = ability;
+        self.params.append({QStringLiteral("Defined"), QStringLiteral("Self")});
+        return checkChangeZoneDefined(self, playerChosen, svars);
     }
     if (!ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Defined")) &&
         ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered")) {
@@ -2130,6 +2647,9 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         return checkChangeZoneRemembered(ability, playerChosen, svars);
     }
     const bool picks = !ability.has(QStringLiteral("ValidTgts")) || targetsPlayersOnly(ability); // W13-CHOOSER
+    if (acrossBattlefieldPick(ability)) {
+        return checkChangeZoneAcrossBattlefield(ability, playerChosen, svars);
+    }
     if (handOrGravePlayerPick(ability)) {
         // M2-1: the pick spans two zones, so only a plain move to exile (nothing about how it enters or in what order).
         QStringList reasons = checkChangeZoneFromHand(ability, playerChosen, svars);
@@ -2141,6 +2661,37 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
             }
         }
         if (ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
+            reasons.append(QStringLiteral("zone:ChangeZone.Origin.") +
+                           ability.param(QStringLiteral("Origin")).trimmed());
+        }
+        reasons.removeDuplicates();
+        return reasons;
+    }
+    // T8-952: `Origin$ Sideboard,Exile` (either order), untargeted, to the hand (Karn, the Great Creator): the caster
+    // picks one matching card they own from outside the game or from their face-up exile, or none. Read like the
+    // sideboard wish; any extra move option stays manual.
+    if (!ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&
+        originIs(ability, {QStringLiteral("Sideboard"), QStringLiteral("Exile")}) &&
+        !ability.has(QStringLiteral("DefinedPlayer")) && !ability.has(QStringLiteral("Chooser"))) {
+        QStringList reasons = checkChangeZoneFromHand(ability, playerChosen, svars, true);
+        // The move options the server does not read for this pick; checkChangeZoneFromHand accepts them for other
+        // shapes.
+        static const QStringList unread = {
+            "Tapped",        "Attacking",         "Blocking",         "LibraryPosition",
+            "Reorder",       "Shuffle",           "WithCountersType", "WithCountersAmount",
+            "AtRandom",      "AttachedTo",        "ExileFaceDown",    "FaceDown",
+            "FaceDownPower", "FaceDownToughness", "FaceDownSetType",  "WithMayLook",
+            "NoReveal",      "GainControl",       "ForgetChanged",    "Foretold",
+            "ForetoldCost",  "Unimprint",         "Imprint",          "ForgetOtherRemembered",
+            "Exactly",       "DifferentNames"};
+        bool extra = ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Hand") ||
+                     ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True") ||
+                     ability.param(QStringLiteral("ChangeType")).trimmed().isEmpty() ||
+                     ability.param(QStringLiteral("Reveal"), QStringLiteral("True")).trimmed() != QLatin1String("True");
+        for (const QString &key : unread) {
+            extra = extra || ability.has(key);
+        }
+        if (extra) {
             reasons.append(QStringLiteral("zone:ChangeZone.Origin.") +
                            ability.param(QStringLiteral("Origin")).trimmed());
         }
@@ -2203,6 +2754,24 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
     // shape (planLibrarySearch). Every other destination or a second player word stays manual.
     const bool searchesTargetedLibrary = targetsPlayersOnly(ability) && !ability.has(QStringLiteral("Defined")) &&
                                          ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library");
+    // t8-909: "target opponent chooses N of those cards" (Gifts Ungiven, Intuition): the caster's library holds the
+    // cards an earlier search remembered (`ChangeType$ Card.IsRemembered`, `NoLooking$ True`), and the targeted player
+    // (`Chooser$ Targeted`) picks among them for the caster's hand, graveyard or exile. planSearchBy reads the pair
+    // (the chooser sees the remembered cards only).
+    const bool opponentPicksRemembered = [&] {
+        const QString to = ability.param(QStringLiteral("Destination")).trimmed();
+        const QString pickOwner = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
+        const QString pickChooser = ability.param(QStringLiteral("Chooser")).trimmed();
+        return searchesTargetedLibrary && pickOwner == QLatin1String("You") &&
+               (pickChooser == QLatin1String("Targeted") || pickChooser == QLatin1String("TargetedPlayer")) &&
+               ability.param(QStringLiteral("ChangeType")).trimmed() == QLatin1String("Card.IsRemembered") &&
+               ability.param(QStringLiteral("NoLooking")).trimmed() == QLatin1String("True") &&
+               (to == QLatin1String("Hand") || to == QLatin1String("Graveyard") || to == QLatin1String("Exile")) &&
+               !ability.has(QStringLiteral("RememberChanged")) && !ability.has(QStringLiteral("Imprint")) &&
+               !ability.has(QStringLiteral("OriginAlternative")) && !ability.has(QStringLiteral("Reorder")) &&
+               !ability.has(QStringLiteral("Tapped")) && !ability.has(QStringLiteral("GainControl")) &&
+               !ability.has(QStringLiteral("AtRandom")) && !ability.has(QStringLiteral("LibraryPosition"));
+    }();
     if ((!ability.has(QStringLiteral("ValidTgts")) || searchesTargetedLibrary) &&
         !ability.has(QStringLiteral("Defined")) &&
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
@@ -2217,8 +2786,13 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
             const QString owner = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
             const bool eachTargetSearches =
                 (owner == QLatin1String("Targeted") || owner == QLatin1String("TargetedPlayer")) && who.isEmpty();
-            const bool ownSearch =
-                who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer") || eachTargetSearches;
+            // t8-308-s2: `DefinedPlayer$ TriggeredPlayer | Chooser$ TriggeredPlayer`: the trigger's player searches
+            // their own library and the target only gates the search (Oath of Lieges); the server reads the pair in
+            // planLibrarySearch.
+            const bool triggeredSearch =
+                owner == QLatin1String("TriggeredPlayer") && who == QLatin1String("TriggeredPlayer");
+            const bool ownSearch = who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer") ||
+                                   eachTargetSearches || triggeredSearch;
             // Q2d: the caster searches the target's library and puts the found card onto their own battlefield under
             // their control (Acquire, Bribery: GainControl$ True).
             const QString gain = ability.param(QStringLiteral("GainControl")).trimmed();
@@ -2249,8 +2823,11 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
                 ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library");
             if ((otherZone && !rememberInLibrary) ||
                 (ability.has(QStringLiteral("DefinedPlayer")) && !eachTargetSearches && !rememberInLibrary &&
-                 !(namesTarget && !who.isEmpty())) ||
-                ability.has(QStringLiteral("OriginAlternative")) ||
+                 !opponentPicksRemembered && !(namesTarget && !who.isEmpty()) && !triggeredSearch) ||
+                // t8-800: the targeted player searching their own library and graveyard (`Chooser$ Targeted`): the
+                // search reads the searcher's alternative zones (planLibrarySearch's ORIGIN-ALT) like the caster's own.
+                (ability.has(QStringLiteral("OriginAlternative")) &&
+                 !(ownSearch && !eachTargetSearches && to == QLatin1String("Hand"))) ||
                 (ability.has(QStringLiteral("RememberChanged")) && !rememberInLibrary && !rememberCasterPick) ||
                 ability.has(QStringLiteral("AttachedTo")) || ability.has(QStringLiteral("AttachedToPlayer")) ||
                 ability.has(QStringLiteral("Reorder")) ||
@@ -2258,7 +2835,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
                 reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
             }
         }
-        if (chooserReasons(ability, true).isEmpty()) {
+        if (chooserReasons(ability, true).isEmpty() || opponentPicksRemembered) {
             reasons.removeAll(QStringLiteral("param:ChangeZone.Chooser")); // the searcher: nothing to change
         } else {
             reasons.append(chooserReasons(ability, true));
@@ -2269,6 +2846,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
     }
     static const QSet<QString> allowed = {"ForgetOtherRemembered",
                                           "ForgetOtherTargets",
+                                          "Unimprint",
                                           "ValidTgts",
                                           "Mandatory",
                                           "Origin",
@@ -2344,13 +2922,24 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
     // B2: `DefinedPlayer$ You` / `Chooser$ You` on a targeted card move restate who picks the targets: the caster does.
     const bool youOnly = !targetsPlayersOnly(ability);
     const QString definedPlayer = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
+    // T8-908: `DefinedPlayer$ TargetedController | Chooser$ TargetedController | Optional$ True` to exile (Brazen
+    // Bluff, Livio): the targeted card's controller is asked, at resolve time, whether to exile it. One target only;
+    // the server asks that card's controller instead of the caster (planCards).
+    const bool controllerMay =
+        ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&
+        definedPlayer == QLatin1String("TargetedController") &&
+        ability.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("TargetedController") &&
+        ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
+        ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile") &&
+        !ability.has(QStringLiteral("TargetMax")) && !ability.has(QStringLiteral("TargetMin")) &&
+        !ability.has(QStringLiteral("GainControl"));
     if (ability.has(QStringLiteral("DefinedPlayer")) &&
         (definedPlayer == QLatin1String("True") ||
          definedPlayer != ability.param(QStringLiteral("GainControl")).trimmed()) &&
-        !(youOnly && definedPlayer == QLatin1String("You"))) {
+        !(youOnly && definedPlayer == QLatin1String("You")) && !controllerMay) {
         reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
     }
-    if (ability.has(QStringLiteral("Chooser")) &&
+    if (ability.has(QStringLiteral("Chooser")) && !controllerMay &&
         !(youOnly && ability.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("You"))) {
         reasons.append(QStringLiteral("param:ChangeZone.Chooser"));
     }
@@ -2472,7 +3061,12 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         // I-009: the stack alone or with the battlefield. The card goes to the hand, exile or the top or bottom of the
         // library.
         for (const QString &part : originSet) {
-            if (part != QLatin1String("Stack") && part != QLatin1String("Battlefield")) {
+            // T8-953: a graveyard card among the targets (Endless Detour) goes to its owner's library, the only
+            // destination the Graveyard part keeps.
+            const bool graveCard =
+                part == QLatin1String("Graveyard") && destination == QLatin1String("Library") &&
+                ability.param(QStringLiteral("ValidTgts")).contains(QLatin1String("inZoneGraveyard"));
+            if (part != QLatin1String("Stack") && part != QLatin1String("Battlefield") && !graveCard) {
                 reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + part);
             }
         }
@@ -2516,6 +3110,32 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
 
 QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
+    // T8-293 REDUNDANT-CHANGENUM: `ChangeNum$ 1` beside a `Defined$` that names exactly one card (and no `ChangeType$`
+    // pick) only restates that one card moves, so the key is dropped before the shapes read it. A Defined$ that can
+    // name several cards (Remembered, TriggeredCards, ExiledWith, ...) moves them all, so its ChangeNum$ stays refused.
+    static const QSet<QString> singleCardDefined = {"Self", "ParentTarget", "TriggeredCard", "TriggeredCardLKICopy",
+                                                    "TriggeredNewCardLKICopy"};
+    if (ability.has(QStringLiteral("ChangeNum")) && ability.has(QStringLiteral("Defined")) &&
+        !ability.has(QStringLiteral("ChangeType")) &&
+        singleCardDefined.contains(ability.param(QStringLiteral("Defined")).trimmed()) &&
+        ability.param(QStringLiteral("ChangeNum")).trimmed() == QLatin1String("1")) {
+        ScriptAbility stripped = ability;
+        stripped.params.removeIf(
+            [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("ChangeNum"); });
+        return checkChangeZone(stripped, playerChosen, svars);
+    }
+    // T8-907: a `Defined$` card move whose `ValidTgts$` names only a player that the unless-cost reads
+    // (`UnlessPayer$ Targeted`, Athreos, God of Passage; the unless keys are read before this check) moves its Defined$
+    // card; the player is no card or zone pick. The shapes judge it as the untargeted Defined$ move (where
+    // `DefinedPlayer$ You` restates the caster); the server's planMove reads the same split
+    // (definedBesidePlayerTarget).
+    if (definedBesidePlayerTarget(ability)) {
+        ScriptAbility stripped = ability;
+        stripped.params.removeIf([](const QPair<QString, QString> &pair) {
+            return pair.first == QLatin1String("ValidTgts") || pair.first == QLatin1String("IsCurse");
+        });
+        return checkChangeZone(stripped, playerChosen, svars);
+    }
     QStringList reasons = checkChangeZoneShapes(ability, playerChosen, svars);
     // T5A-REVEAL-VISIBILITY: the visibility parameters say who is shown the moved cards, never which cards move.
     // Read once for every shape: a shape's refusal for a key the shared reader accepts goes away.
@@ -2575,6 +3195,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
             reasons.append(QStringLiteral("param:ChangeZone.LeaveBattlefield"));
         }
     }
+    checkReturnParams(ability, svars, reasons);
     if (!ability.has(QStringLiteral("Duration"))) {
         return reasons;
     } // R1b: `Duration$ UntilHostLeavesPlay` rides on every shape the server links to the host (a targeted, Defined$ or

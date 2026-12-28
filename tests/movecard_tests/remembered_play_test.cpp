@@ -21,6 +21,7 @@
 #include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
@@ -94,6 +95,13 @@ public:
     }
 };
 
+#define NOT_CHOSEN_SVARS                                                                                               \
+    "SVar:DBChoosePlayer:DB$ ChoosePlayer | Defined$ You | Choices$ Opponent | SubAbility$ DBPick\n"                   \
+    "SVar:DBPick:DB$ ChooseCard | Defined$ ChosenPlayer | Amount$ 1 | Mandatory$ True | "                              \
+    "Choices$ Card.IsRemembered+nonLand | ChoiceZone$ Exile | SubAbility$ DBPlay\n"                                    \
+    "SVar:DBPlay:DB$ Play | Defined$ Remembered.!ChosenCard | WithoutManaCost$ True | ValidSA$ Spell | "               \
+    "Optional$ True | Amount$ 2\n"
+
 const char *kScripts[][2] = {
     {"three_drop", "Name:Test Three Drop\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"five_drop", "Name:Test Five Drop\nManaCost:4 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
@@ -132,6 +140,12 @@ const char *kScripts[][2] = {
     // TOP-LIBRARY: Defined$ TopOfLibrary casts the top card of the caster's library.
     {"top_cast", "Name:Test Top Cast\nManaCost:U\nTypes:Sorcery\n"
                  "A:SP$ Play | Defined$ TopOfLibrary | WithoutManaCost$ True | ValidSA$ Spell\n"},
+    // GALVANOTH: peek at the top card, then "you may cast it if it is an instant or sorcery": the "may" is asked once
+    // the card is known and can be cast, never up front.
+    {"cond_top", "Name:Test Cond Top\nManaCost:U\nTypes:Sorcery\n"
+                 "A:SP$ PeekAndReveal | NoReveal$ True | SubAbility$ DBPlay\n"
+                 "SVar:DBPlay:DB$ Play | Defined$ TopOfLibrary | WithoutManaCost$ True | ValidSA$ Spell | "
+                 "Optional$ True | ConditionDefined$ TopOfLibrary | ConditionPresent$ Instant,Sorcery\n"},
     // EMPTY-REMEMBERED: a reveal that remembers nothing leaves the Play with nothing to cast; the chain goes on.
     {"empty_window", "Name:Test Empty Window\nManaCost:U\nTypes:Sorcery\n"
                      "A:SP$ PeekAndReveal | PeekAmount$ 1 | RevealValid$ Card.nonLand | RememberRevealed$ True | "
@@ -139,6 +153,14 @@ const char *kScripts[][2] = {
                      "SVar:DBPlay:DB$ Play | Defined$ Remembered | ValidSA$ Spell | WithoutManaCost$ True | "
                      "SubAbility$ DBDraw\n"
                      "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
+    // NOT-CHOSEN (#2620): each player exiles their top card, an opponent chooses one of them, and only the
+    // others may be cast. Once from a spell, once from a permanent's ability (whose own stored choice is stale).
+    {"pick_spell", "Name:Test Pick Spell\nManaCost:U\nTypes:Sorcery\n"
+                   "A:SP$ Dig | Defined$ Player | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | "
+                   "RememberChanged$ True | SubAbility$ DBChoosePlayer\n" NOT_CHOSEN_SVARS},
+    {"pick_engine", "Name:Test Pick Engine\nManaCost:3\nTypes:Artifact\n"
+                    "A:AB$ Dig | Cost$ T | Defined$ Player | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | "
+                    "RememberChanged$ True | SubAbility$ DBChoosePlayer\n" NOT_CHOSEN_SVARS},
 };
 
 QString cardsFolder()
@@ -162,7 +184,8 @@ std::string makeDeck()
     for (const char *name :
          {"Baral's Expertise", "Test Remember Play", "Test Replay", "Test Replay", "Test Exile Replay",
           "Test Hand Replay", "Test Three Drop", "Test Three Drop", "Test Five Drop", "Test Bear", "Test Chosen Copy",
-          "Test Play Cost", "Test Reveal Window", "Test Top Cast", "Test Empty Window"}) {
+          "Test Play Cost", "Test Reveal Window", "Test Top Cast", "Test Cond Top", "Test Empty Window",
+          "Test Pick Spell", "Test Pick Engine"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -212,10 +235,15 @@ protected:
 
     void SetUp() override
     {
-        rng = &testRng;
         if (cardsFolder().isEmpty()) {
             GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
         }
+        setUpServer();
+    }
+
+    void setUpServer()
+    {
+        rng = &testRng;
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
@@ -858,6 +886,55 @@ TEST_F(RememberedPlayTest, TopOfLibraryLandIsNotCast)
     EXPECT_FALSE(inZone(me, ZoneNames::STACK, "Forest"));
 }
 
+TEST_F(RememberedPlayTest, ConditionedOptionalPlayAsksOnlyAfterThePeekAndOnlyForACastableCard)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    emptyHandToDeck();
+    putOnTop(me, "Test Chosen Copy"); // a sorcery
+    Server_Card *spell = moveFromDeck(me, "Test Cond Top", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, spell, ges), Response::RespOk);
+    // The first question is the peek, not a blind "Do you want to Play?".
+    Event_PromptRequest peek = promptRequestOf(ges);
+    ASSERT_TRUE(peek.has_prompt());
+    EXPECT_FALSE(QString::fromStdString(peek.prompt().text()).contains(QStringLiteral("Do you want")));
+    Command_PromptResponse dismiss;
+    dismiss.set_prompt_id(peek.prompt().prompt_id());
+    ResponseContainer rc(0);
+    GameEventStorage afterPeek;
+    ASSERT_EQ(me->cmdPromptResponse(dismiss, rc, afterPeek), Response::RespOk);
+    // Then the "may", with the card known; declining casts nothing.
+    const Event_PromptRequest cast = promptRequestOf(afterPeek);
+    ASSERT_TRUE(cast.has_prompt());
+    EXPECT_TRUE(QString::fromStdString(cast.prompt().text()).startsWith(QStringLiteral("Cast Test Chosen Copy")));
+    GameEventStorage declined;
+    ASSERT_EQ(answerPrompt(me, cast.prompt().prompt_id(), 1, declined), Response::RespOk);
+    EXPECT_FALSE(inZone(me, ZoneNames::STACK, "Test Chosen Copy"));
+}
+
+TEST_F(RememberedPlayTest, ConditionedOptionalPlayDoesNotAskWhenTheTopCardIsNotAnInstantOrSorcery)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    emptyHandToDeck();
+    putOnTop(me, "Forest");
+    Server_Card *spell = moveFromDeck(me, "Test Cond Top", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, spell, ges), Response::RespOk);
+    const Event_PromptRequest peek = promptRequestOf(ges);
+    ASSERT_TRUE(peek.has_prompt());
+    Command_PromptResponse dismiss;
+    dismiss.set_prompt_id(peek.prompt().prompt_id());
+    ResponseContainer rc(0);
+    GameEventStorage afterPeek;
+    ASSERT_EQ(me->cmdPromptResponse(dismiss, rc, afterPeek), Response::RespOk);
+    EXPECT_FALSE(promptRequestOf(afterPeek).has_prompt());
+    EXPECT_FALSE(inZone(me, ZoneNames::STACK, "Forest"));
+}
+
 TEST_F(RememberedPlayTest, EmptyRememberedListIsANoOpAndTheChainGoesOn)
 {
     startGame(true);
@@ -872,4 +949,115 @@ TEST_F(RememberedPlayTest, EmptyRememberedListIsANoOpAndTheChainGoesOn)
     // Play had nothing to cast; the follow-up Draw ran and drew the Forest.
     EXPECT_TRUE(inZone(me, ZoneNames::HAND, "Forest"));
     EXPECT_FALSE(inZone(me, ZoneNames::STACK, "Forest"));
+}
+
+/// NOT-CHOSEN (#2620): these cards are made up, so they run without a Forge cardsfolder.
+class NotChosenPlayTest : public RememberedPlayTest
+{
+protected:
+    void SetUp() override
+    {
+        setUpServer();
+    }
+
+    /// Exiles one spell of each player, has the opponent choose theirs, then accepts every cast the caster is
+    /// offered. @p source is the card or ability token that resolves.
+    void resolveChoosingTheOpponentsCard(Server_Card *source, QStringList &offered)
+    {
+        GameEventStorage first;
+        ASSERT_EQ(resolveCard(players[0], source, first), Response::RespOk);
+        Event_PromptRequest req = promptRequestOf(first);
+        bool opponentChose = false;
+        for (int step = 0; step < 8 && req.has_prompt(); ++step) {
+            const auto &prompt = req.prompt();
+            Command_PromptResponse cmd;
+            cmd.set_prompt_id(prompt.prompt_id());
+            Server_Player *responder = players[0];
+            const bool confirm = prompt.options_size() == 2 && prompt.options(0).label() == "Yes";
+            const bool playerPick = prompt.options_size() == 1 && prompt.options(0).label() == "B";
+            if (confirm || playerPick) {
+                offered.append(QString::fromStdString(prompt.text()));
+                cmd.add_option(0); // "Yes", or the only opponent for ChoosePlayer
+            } else if (!opponentChose) {
+                // The opponent picks their own Test Five Drop.
+                responder = players[1];
+                for (int i = 0; i < prompt.options_size(); ++i) {
+                    if (prompt.options(i).label() == "Test Five Drop") {
+                        cmd.add_option(i);
+                    }
+                }
+                ASSERT_EQ(cmd.option_size(), 1) << prompt.DebugString();
+                opponentChose = true;
+            } else {
+                for (int i = 0; i < prompt.options_size(); ++i) {
+                    offered.append(QString::fromStdString(prompt.options(i).label()));
+                    cmd.add_option(i);
+                }
+            }
+            ResponseContainer rc(0);
+            GameEventStorage ges;
+            ASSERT_EQ(responder->cmdPromptResponse(cmd, rc, ges), Response::RespOk);
+            req = promptRequestOf(ges);
+        }
+        ASSERT_TRUE(opponentChose);
+    }
+
+    void stackTheTops()
+    {
+        emptyHandToDeck();
+        putOnTop(players[0], "Test Three Drop");
+        putOnTop(players[1], "Test Five Drop");
+    }
+
+    void expectOnlyTheUnchosenCardWasCast(const QStringList &offered)
+    {
+        EXPECT_FALSE(offered.join(QLatin1Char(',')).contains(QStringLiteral("Test Five Drop")))
+            << offered.join(QLatin1Char(',')).toStdString();
+        EXPECT_TRUE(inZone(players[0], ZoneNames::STACK, "Test Three Drop"));
+        EXPECT_FALSE(inZone(players[0], ZoneNames::STACK, "Test Five Drop"));
+        EXPECT_TRUE(inZone(players[1], ZoneNames::EXILE, "Test Five Drop"));
+    }
+
+    void expectTheExileUndone()
+    {
+        EXPECT_FALSE(inZone(players[0], ZoneNames::STACK, "Test Three Drop"));
+        EXPECT_TRUE(inZone(players[0], ZoneNames::DECK, "Test Three Drop"));
+        EXPECT_TRUE(inZone(players[1], ZoneNames::DECK, "Test Five Drop"));
+    }
+};
+
+TEST_F(NotChosenPlayTest, ASpellDoesNotOfferTheChosenCardAndUndoes)
+{
+    startGame(true);
+    stackTheTops();
+    Server_Card *spell = moveFromDeck(players[0], "Test Pick Spell", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    QStringList offered;
+    resolveChoosingTheOpponentsCard(spell, offered);
+    expectOnlyTheUnchosenCardWasCast(offered);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    expectTheExileUndone();
+}
+
+TEST_F(NotChosenPlayTest, APermanentsAbilityDoesNotOfferTheChosenCardAndUndoes)
+{
+    startGame(true);
+    stackTheTops();
+    Server_Card *engine = moveFromDeck(players[0], "Test Pick Engine", ZoneNames::TABLE);
+    ASSERT_NE(engine, nullptr);
+    Command_ActivateAbility activate;
+    activate.set_card_id(engine->getId());
+    activate.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage activateGes;
+    ASSERT_EQ(players[0]->cmdActivateAbility(activate, rc, activateGes), Response::RespOk);
+    Server_CardZone *stack = players[0]->getZones().value(ZoneNames::STACK);
+    ASSERT_EQ(stack->getCards().size(), 1);
+    QStringList offered;
+    resolveChoosingTheOpponentsCard(stack->getCards().first(), offered);
+    expectOnlyTheUnchosenCardWasCast(offered);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    expectTheExileUndone();
 }

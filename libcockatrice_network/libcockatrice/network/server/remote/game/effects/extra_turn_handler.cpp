@@ -145,6 +145,37 @@ private:
     PhaseSkipSpan span;
 };
 
+/// BEGINPHASE-OPTIONAL: the player accepted "you may skip your draw step" as the step began, so the step ends now and
+/// the game goes on to the first main phase (the same redirect a standing skip makes). Only the player's own draw step
+/// that is under way is left; anything else (the step is over, or it is someone else's turn) does nothing.
+class SkipCurrentStepEffect : public PlannedEffect
+{
+public:
+    SkipCurrentStepEffect(Server_Game *_game, int _playerId, int _phase)
+        : game(_game), playerId(_playerId), phase(_phase)
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        if (game->getActivePlayer() != playerId || game->getActivePhase() != phase) {
+            return;
+        }
+        game->setActivePhase(phase + 1);
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kFamily;
+        step.playerId = playerId;
+        step.data.insert(QStringLiteral("stepLeft"), phase);
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Game *game;
+    int playerId;
+    int phase;
+};
+
 class ExtraTurnHandler : public EffectHandler
 {
 public:
@@ -170,6 +201,22 @@ public:
             affected = ctx.definedPlayers(link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed());
         }
         if (link.api == QLatin1String("SkipPhase")) {
+            if (link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("CurrentStep")) {
+                if (link.param(QStringLiteral("Step")).trimmed() != QLatin1String("Draw")) {
+                    return QStringLiteral("%1 skips something the server can't follow; resolve it by hand")
+                        .arg(link.api);
+                }
+                for (const Server_Player *p : affected) {
+                    // CR 614.1: "if you do" must not run its body when the step is not skipped.
+                    if (ctx.game->getActivePlayer() != p->getPlayerId() || ctx.game->getActivePhase() != 2) {
+                        return QStringLiteral(
+                                   "%1 can only skip the draw step while it is under way; resolve it by hand")
+                            .arg(link.api);
+                    }
+                    out.effects.append(std::make_shared<SkipCurrentStepEffect>(ctx.game, p->getPlayerId(), 2));
+                }
+                return {};
+            }
             quint32 phaseMask = 0;
             PhaseSkipSpan span = PhaseSkipSpan::NextOne;
             if (!readPhaseSkip(link, phaseMask, span)) {
@@ -183,11 +230,21 @@ public:
                 if (ctx.library) {
                     const QString sourceName =
                         ctx.spell ? effecthandlers::nameOf(ctx.spell) : effecthandlers::nameOf(ctx.sourcePermanent);
-                    if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
-                            ctx.game, *ctx.library, ctx.players, rules::ReplacementSpec::BeginPhaseEvent, nullptr, {},
-                            {}, false, false, sourceName, link.api, QStringLiteral("resolve"));
-                        !gate.allowed()) {
-                        return gate.reason;
+                    effectsupport::EventSubject skipped;
+                    for (int phase = 0; phase < 32; ++phase) {
+                        if (phaseMask & (1u << phase)) {
+                            skipped.phases.append(phase);
+                        }
+                    }
+                    for (const Server_Player *p : affected) {
+                        skipped.player = p;
+                        if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
+                                ctx.game, *ctx.library, ctx.players, rules::ReplacementSpec::BeginPhaseEvent, nullptr,
+                                {}, {}, false, false, sourceName, link.api, QStringLiteral("resolve"), nullptr,
+                                skipped);
+                            !gate.allowed()) {
+                            return gate.reason;
+                        }
                     }
                 }
                 out.effects.append(std::make_shared<SkipPhaseEffect>(ctx.game, ids, phaseMask, span));
@@ -211,11 +268,13 @@ public:
         if (ctx.library) {
             const QString sourceName =
                 ctx.spell ? effecthandlers::nameOf(ctx.spell) : effecthandlers::nameOf(ctx.sourcePermanent);
-            if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
-                    ctx.game, *ctx.library, ctx.players, rules::ReplacementSpec::BeginTurnEvent, nullptr, {}, {}, false,
-                    false, sourceName, link.api, QStringLiteral("resolve"));
-                !gate.allowed()) {
-                return gate.reason;
+            for (const Server_Player *p : affected) {
+                if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
+                        ctx.game, *ctx.library, ctx.players, rules::ReplacementSpec::BeginTurnEvent, nullptr, {}, {},
+                        false, false, sourceName, link.api, QStringLiteral("resolve"), nullptr, {p, {}});
+                    !gate.allowed()) {
+                    return gate.reason;
+                }
             }
         }
         QList<int> ids;
@@ -280,6 +339,9 @@ public:
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
+        if (step.data.contains(QStringLiteral("stepLeft"))) {
+            return QStringLiteral("the step this skipped has already been left");
+        }
         for (const QString &id : step.data.value(QStringLiteral("phaseSkips")).toStringList()) {
             if (!game->phaseSkipUnused(id.toInt())) {
                 return QStringLiteral("a skipped step or phase from this effect has already been skipped or is over");

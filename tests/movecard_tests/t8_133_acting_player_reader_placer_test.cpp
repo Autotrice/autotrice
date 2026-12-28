@@ -29,7 +29,9 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -360,6 +362,27 @@ TEST_F(T8_133ActingPlayerReaderPlacerTest, PlacementIsAttributedToThePlacer)
     EXPECT_EQ(theirs->getCounter(theirs->counterIdForType(QStringLiteral("+1/+1"))), 1);
     EXPECT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1);
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+}
+
+// Placer$ forms that can name several players, none, or a chain-produced set are not one placer: the parser keeps
+// them manual instead of refusing the card when it is played. A creature-only target names no player either.
+TEST(T8_133PlacerParser, ManyPlayerAndCardOnlyFormsStayManual)
+{
+    const auto supported = [](const QString &placer) {
+        const QString text = QStringLiteral("Name:T\nManaCost:1\nTypes:Instant\n"
+                                            "A:SP$ PutCounter | ValidTgts$ Creature | Placer$ ") +
+                             placer + QStringLiteral(" | CounterType$ P1P1 | CounterNum$ 1\n");
+        const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
+        return s.abilities.size() == 1 && s.abilities[0].supported;
+    };
+    for (const char *word :
+         {"Player.OpponentOf You", "You & Opponent", "TriggeredTargets", "RememberedController", "RememberedOwner",
+          "ImprintedController", "ImprintedOwner", "ChosenCardController", "TargetedPlayer", "TargetedAndYou"}) {
+        EXPECT_FALSE(supported(QString::fromLatin1(word))) << word;
+    }
+    EXPECT_TRUE(supported(QStringLiteral("TargetedController")));
+    // The player of a RepeatEach pass; the resolve refuses when it is not exactly one.
+    EXPECT_TRUE(supported(QStringLiteral("Player.IsRemembered")));
 }
 
 TEST_F(T8_133ActingPlayerReaderPlacerTest, SeveralPlayersAsPlacerStayManual)

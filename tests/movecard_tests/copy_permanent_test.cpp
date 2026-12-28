@@ -342,7 +342,8 @@ TEST_F(CopyTest, SupportCheck)
     EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature.Other | NonLegendary$ True | SetColor$ Black").isEmpty());
     EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature.Other | Duration$ UntilEndOfTurn")
                     .isEmpty()); // W22-12: reverts at cleanup
-    EXPECT_FALSE(reasons("DB$ Clone | Choices$ Creature.Other | Duration$ UntilHostLeavesPlay").isEmpty());
+    EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature.Other | Duration$ UntilHostLeavesPlay")
+                    .isEmpty()); // T8-506: tied to the source
 }
 
 // #2305: a subject the CopyPermanent handler cannot copy ends in a refusal reason, never in a silent no-op.
@@ -741,7 +742,7 @@ TEST_F(CopyTest, CloneTargetFormsSupportCheck)
         reasons("DB$ Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1").isEmpty());
     EXPECT_TRUE(
         reasons("DB$ Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature | Duration$ UntilYourNextTurn").isEmpty());
-    EXPECT_FALSE(
+    EXPECT_TRUE( // T8-506: tied to the source
         reasons("DB$ Clone | CloneTarget$ ParentTarget | ValidTgts$ Creature | Duration$ UntilUnattached").isEmpty());
     EXPECT_FALSE(reasons("DB$ Clone | Defined$ Targeted | CloneTarget$ Valid Land.Bogus+YouCtrl | ValidTgts$ Creature")
                      .isEmpty());

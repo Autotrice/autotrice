@@ -10,7 +10,9 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_granted_abilities.h"
 #include "game/server_player.h"
+#include "game/server_rules_capabilities.h"
 #include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -23,6 +25,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
@@ -30,12 +33,14 @@
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -105,6 +110,24 @@ public:
 
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"spark", "Name:Test Spark Lord\nManaCost:2 G\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Spark | Description$ Creatures you "
+              "control have T: Add G. Target player gains 1 life.\n"
+              "SVar:Spark:AB$ Mana | Cost$ T | Produced$ G | SubAbility$ DBLife\n"
+              "SVar:DBLife:DB$ GainLife | ValidTgts$ Player | LifeAmount$ 1\n"},
+    {"gift", "Name:Test Gift Lord\nManaCost:2 G\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Gift | Description$ Creatures you "
+             "control have T: Target player adds G.\n"
+             "SVar:Gift:AB$ Mana | Cost$ T | ValidTgts$ Player | Produced$ G\n"},
+    {"surge", "Name:Test Surge Lord\nManaCost:2 R\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Planeswalker.YouCtrl | AddAbility$ Surge | Description$ Planeswalkers "
+              "you control have +1: Add R.\n"
+              "SVar:Surge:AB$ Mana | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | Produced$ R\n"},
+    {"walker", "Name:Test Walker\nManaCost:2 U\nTypes:Legendary Planeswalker Test\nLoyalty:4\n"},
+    {"cast_watcher", "Name:Test Cast Watcher\nManaCost:1\nTypes:Artifact\n"
+                     "T:Mode$ AbilityCast | ValidActivatingPlayer$ You | ValidCard$ Card | TriggerZones$ Battlefield | "
+                     "Execute$ TrigLife\n"
+                     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"lord", "Name:Test Lord\nManaCost:2 G\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Mana | Description$ Creatures you control "
              "have T: Add G.\n"
@@ -168,7 +191,8 @@ std::string makeDeck()
     for (const char *name :
          {"Test Lord", "Test Patron", "Test Rider", "Test Reflect Lord", "Test Bear", "Test Mule", "Test Glory",
           "Test Bandit", "Test Sprawl", "Test Gauntlet", "Test War Room", "Test Imp", "Test Rune", "Test Dawn",
-          "Test Costly", "Test Bandit", "Test Scorch", "Test Survivor", "Test Prodder"}) {
+          "Test Costly", "Test Bandit", "Test Scorch", "Test Survivor", "Test Prodder", "Test Spark Lord",
+          "Test Surge Lord", "Test Walker", "Test Cast Watcher", "Test Gift Lord"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -462,6 +486,139 @@ protected:
         return notices.isEmpty() ? QString() : QString::fromStdString(notices.first().reason());
     }
 };
+
+/// Activates the granted ability @p key of @p card the way a client does.
+Response::ResponseCode activateByKey(Server_Player *player, const Server_Card *card, const QString &key)
+{
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(card->getId());
+    cmd.set_ability_key(key.toStdString());
+    GameCommand command;
+    *command.MutableExtension(Command_ActivateAbility::ext) = cmd;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    return player->processGameCommand(command, rc, ges);
+}
+
+/// The activated ability @p player has on the stack.
+Server_Card *abilityOnStack(Server_Player *player)
+{
+    for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedAbility()) {
+            return card;
+        }
+    }
+    return nullptr;
+}
+
+/// Points an arrow from the ability on @p player's stack at @p target (null: none) and resolves it.
+Response::ResponseCode resolveAbility(Server_Player *player, Server_Player *target, GameEventStorage &ges)
+{
+    Server_Card *ability = abilityOnStack(player);
+    if (!ability) {
+        return Response::RespNameNotFound;
+    }
+    ResponseContainer rc(0);
+    if (target) {
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(player->getPlayerId());
+        arrow.set_start_zone(ZoneNames::STACK);
+        arrow.set_start_card_id(ability->getId());
+        arrow.set_target_player_id(target->getPlayerId());
+        arrow.set_target_card_id(-1);
+        EXPECT_EQ(player->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    }
+    Command_ResolveCard resolve;
+    resolve.set_card_id(ability->getId());
+    return player->cmdResolveCard(resolve, rc, ges);
+}
+
+int onStack(Server_Player *player, const QString &name, bool trigger)
+{
+    int count = 0;
+    for (const Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+        count += card->getName() == name && (trigger ? card->isOfferedTrigger() : card->isOfferedAbility());
+    }
+    return count;
+}
+
+// CR 605.1a: a granted Mana line that targets is no mana ability: it is activated, on the stack.
+TEST_F(GrantedManaTest, AGrantedManaLineThatTargetsIsAnActivatedAbility)
+{
+    startGame();
+    put(players[0], "Test Cast Watcher");
+    put(players[0], "Test Spark Lord");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_TRUE(grantedManaOf(game, server.library, bear).lines.isEmpty());
+    const auto granted = grantedAbilitiesOf(game, server.library, bear);
+    ASSERT_EQ(granted.size(), 1);
+    Response_CardSupport support;
+    serverrules::appendGrantedAbilities(game, players[0]->getPlayerId(), bear, support);
+    ASSERT_EQ(support.abilities_size(), 1);
+    EXPECT_FALSE(support.abilities(0).is_mana_ability());
+    EXPECT_TRUE(support.abilities(0).automated()) << support.abilities(0).reason();
+    ASSERT_EQ(activateByKey(players[0], bear, granted[0].key), Response::RespOk);
+    EXPECT_EQ(onStack(players[0], "Test Bear", false), 1);
+    EXPECT_EQ(onStack(players[0], "Test Cast Watcher", true), 1) << "Mode$ AbilityCast hears it";
+    EXPECT_EQ(pool(players[0], "g"), 0) << "no mana before it resolves";
+    GameEventStorage ges;
+    ASSERT_EQ(resolveAbility(players[0], players[1], ges), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 1);
+}
+
+// CR 605.1a / 606.1: a granted loyalty ability that adds mana is paid and limited like any loyalty ability.
+TEST_F(GrantedManaTest, AGrantedLoyaltyManaLineIsALoyaltyAbility)
+{
+    startGame();
+    put(players[0], "Test Cast Watcher");
+    put(players[0], "Test Surge Lord");
+    Server_Card *walker = put(players[0], "Test Walker");
+    ASSERT_NE(walker, nullptr);
+    const int loyalty = walker->counterIdForType(QStringLiteral("loyalty"));
+    const int before = walker->getCounters().value(loyalty, 0);
+    EXPECT_TRUE(grantedManaOf(game, server.library, walker).lines.isEmpty());
+    const auto granted = grantedAbilitiesOf(game, server.library, walker);
+    ASSERT_EQ(granted.size(), 1);
+    ASSERT_EQ(activateByKey(players[0], walker, granted[0].key), Response::RespOk);
+    EXPECT_EQ(walker->getCounters().value(loyalty, 0), before + 1);
+    EXPECT_EQ(onStack(players[0], "Test Cast Watcher", true), 1);
+    EXPECT_NE(activateByKey(players[0], walker, granted[0].key), Response::RespOk) << "one loyalty ability a turn";
+    GameEventStorage ges;
+    ASSERT_EQ(resolveAbility(players[0], nullptr, ges), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 1);
+}
+
+TEST_F(GrantedManaTest, AGrantedManaLineFeedsThePlayerItTargetsWhenItResolves)
+{
+    startGame();
+    put(players[0], "Test Gift Lord");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    const auto granted = grantedAbilitiesOf(game, server.library, bear);
+    ASSERT_EQ(granted.size(), 1);
+    ASSERT_EQ(activateByKey(players[0], bear, granted[0].key), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveAbility(players[0], players[1], ges), Response::RespOk);
+    EXPECT_EQ(pool(players[1], "g"), 1) << "the target player gets the mana";
+    EXPECT_EQ(pool(players[0], "g"), 0);
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, ges), Response::RespOk);
+    EXPECT_EQ(pool(players[1], "g"), 0);
+}
+
+// An ordinary granted mana ability stays on the mana path.
+TEST_F(GrantedManaTest, AGrantedManaAbilityIsNotOfferedAsAnActivatedAbility)
+{
+    startGame();
+    put(players[0], "Test Lord");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(grantedManaOf(game, server.library, bear).lines.size(), 1);
+    EXPECT_TRUE(grantedAbilitiesOf(game, server.library, bear).isEmpty());
+}
+
 } // namespace
 
 TEST_F(GrantedManaTest, ACreatureTapsForTheGrantedManaByKeyAndUndoRestores)
@@ -578,15 +735,17 @@ TEST_F(GrantedManaTest, AnyColourGrantAsksForTheChoiceAndKeepsTheKey)
     EXPECT_TRUE(bear->getTapped());
 }
 
-TEST_F(GrantedManaTest, AGrantWithARiderStaysManual)
+TEST_F(GrantedManaTest, AGrantedRiderRunsForTheGrantee)
 {
     startGame();
     Server_Card *rider = put(players[0], "Test Rider");
     Server_Card *bear = put(players[0], "Test Bear");
+    const int before = zone(players[0], ZoneNames::HAND)->getCards().size();
     GameEventStorage ges;
-    EXPECT_NE(tap(players[0], bear, ges, 0, {}, keyOf(rider, "Pain")).code, Response::RespOk);
-    EXPECT_EQ(totalPool(players[0]), 0);
-    EXPECT_FALSE(bear->getTapped());
+    EXPECT_EQ(tap(players[0], bear, ges, 0, {}, keyOf(rider, "Pain")).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 1);
+    EXPECT_TRUE(bear->getTapped());
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), before + 1);
 }
 
 TEST_F(GrantedManaTest, PayCostListsAGrantedSourceByKeyAndTapsItForTheSpell)

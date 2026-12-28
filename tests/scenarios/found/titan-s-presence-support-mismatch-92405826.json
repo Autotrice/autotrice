@@ -1,0 +1,29 @@
+{
+    "name": "titan-s-presence-support-mismatch-92405826",
+    "origin": "#4240 Titan's Presence: the Reveal<1/Creature.Colorless> cost records the revealed card, and the exile condition compares Targeted$CardPower with Revealed$CardPower",
+    "cards": ["Titan's Presence", "Kozilek, Butcher of Truth", "Grizzly Bears", "Mountain", "Forest"],
+    "setup": {
+        "active": "A",
+        "phase": "main1",
+        "A": {
+            "battlefield": ["Mountain", "Mountain", "Mountain"],
+            "hand": ["Titan's Presence", "Kozilek, Butcher of Truth"],
+            "library_top": ["Forest", "Forest", "Forest"]
+        },
+        "B": {"battlefield": ["Grizzly Bears"], "library_top": ["Forest", "Forest", "Forest"]}
+    },
+    "steps": [
+        {"by": "A", "card": "Titan's Presence", "do": "move", "from": "hand", "to": "stack"},
+        {"by": "A", "do": "create_arrow", "card": "Titan's Presence", "from": "stack", "target": {"card": "Grizzly Bears", "player": "B", "zone": "battlefield"}},
+        {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Mountain", "do": "tap_for_mana", "index": 0},
+        {"by": "A", "card": "Titan's Presence", "do": "pay_cost", "from": "stack", "payment": {"r": 3}},
+        {"by": "A", "do": "answer_prompt", "pick": ["Kozilek, Butcher of Truth"]},
+        {"by": "A", "card": "Titan's Presence", "do": "resolve", "expect": {"accepted": true, "cards": [
+            {"name": "Grizzly Bears", "owner": "B", "zone": "exile"},
+            {"name": "Titan's Presence", "owner": "A", "zone": "graveyard"},
+            {"name": "Kozilek, Butcher of Truth", "owner": "A", "zone": "hand"}
+        ]}}
+    ]
+}

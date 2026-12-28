@@ -82,14 +82,14 @@ public:
 };
 
 // Damping Engine's own line, under a made-up name: a combined land/cast lock on the player with the most
-// permanents, with a sacrifice-to-ignore option the server does not offer.
+// permanents, without its sacrifice-to-ignore option (which keeps the real card manual).
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
     {"damping", "Name:Test Damping\nManaCost:4\nTypes:Artifact\n"
                 "S:Mode$ Continuous,CantPlayLand,CantBeCast | Affected$ Player.withMostPermanentInPlay | "
                 "ValidCard$ Artifact,Creature,Enchantment,Land | Caster$ Player.withMostPermanentInPlay | "
-                "Player$ Player.withMostPermanentInPlay | IgnoreEffectCost$ Sac<1/Permanent> | Description$ x\n"},
+                "Player$ Player.withMostPermanentInPlay | Description$ x\n"},
 };
 
 std::string makeDeck()

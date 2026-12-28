@@ -112,8 +112,8 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const auto refuse = [&](const QString &reason) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         };
         // The link's own ValidTgts$ target, or the target of the link just before it (`Defined$ ParentTarget`).
@@ -172,6 +172,9 @@ public:
         if (chosenWord(to)) {
             QStringList others = words;
             others.removeAll(from);
+            for (const QString &forbidden : link.param(QStringLiteral("ForbiddenNewTypes")).split(QLatin1Char(','))) {
+                others.removeAll(forbidden.trimmed());
+            }
             QStringList keys;
             if (!ctx.ask(wordPrompt(QStringLiteral("Change the text of %1: choose the %2 word that replaces %3")
                                         .arg(nameOf(target), kind, from),

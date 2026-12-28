@@ -5,6 +5,7 @@
 
 #include "card_script.h"
 #include "cost.h"
+#include "restricted_mana.h"
 #include "spell_ability_selector.h"
 #include "static_condition.h"
 #include "turn_history.h"
@@ -42,37 +43,48 @@ struct AltCastSpec
 {
     enum Kind
     {
-        None,        ///< not one of these keywords
-        Cycling,     ///< `Cycling:<cost>`: discard this and pay the cost to draw a card
-        TypeCycling, ///< `TypeCycling:<type>:<cost>`: search for a card of `cardType`
-        Flashback,   ///< `Flashback:<cost>`: cast from the graveyard, then exile
-        Unearth,     ///< `Unearth:<cost>`: return from the graveyard until end of turn
-        Escape,      ///< `Escape:<cost with ExileFromGrave<N/..>>`: cast from the graveyard
-        Kicker,      ///< `Kicker:<cost>[:<cost>]`: optional additional cost(s)
-        Multikicker, ///< `Multikicker:<cost>`: optional additional cost, any number of times
-        Buyback,     ///< `Buyback:<cost>`: optional additional cost; returns to hand
-        Madness,     ///< `Madness:<cost>`: discarded, it is exiled and may be cast from exile for the cost
-        Morph,       ///< `Morph:<cost>`: cast face down for {3}; turned face up any time for the cost (KW-MORPH);
-                     ///< `Megamorph:<cost>` is this kind with `megamorph` set
-        Disguise,    ///< `Disguise:<cost>`: Morph, and the face-down permanent has ward {2} (KW-MORPH)
-        Foretell,    ///< `Foretell:<cost>`: exiled face down from hand; cast from exile on a later turn for this cost
-        Miracle,     ///< `Miracle:<cost>`: the first card drawn this turn may be revealed and cast for the cost
-        Prowl,       ///< `Prowl:<cost>`: cast from hand for the cost if a creature sharing a type dealt a player combat
-                     ///< damage
-        Surge,       ///< `Surge:<cost>`: cast for the cost if you (or a teammate) cast a spell this turn
-        Mayhem,      ///< `Mayhem:<cost>`: cast from the graveyard for the cost if the card was discarded this turn
-        Harmonize,   ///< `Harmonize:<cost>`: cast from the graveyard for the cost; tap a creature to reduce it by its
-                     ///< power, and the spell is exiled instead of going to the graveyard
-        Sneak,       ///< `Sneak:<cost>`: cast during the declare blockers step for the cost, returning an unblocked
-                     ///< attacker you control to hand; a permanent enters tapped and attacking
-        Retrace,     ///< `Retrace`: cast from the graveyard for its own cost plus discarding a land (CR 702.81)
-        JumpStart,   ///< `Jump-start`: cast from the graveyard for its own cost plus discarding a card, then exiled
-                     ///< (CR 702.133)
+        None,         ///< not one of these keywords
+        Cycling,      ///< `Cycling:<cost>`: discard this and pay the cost to draw a card
+        TypeCycling,  ///< `TypeCycling:<type>:<cost>`: search for a card of `cardType`
+        Flashback,    ///< `Flashback:<cost>`: cast from the graveyard, then exile
+        Unearth,      ///< `Unearth:<cost>`: return from the graveyard until end of turn
+        Escape,       ///< `Escape:<cost with ExileFromGrave<N/..>>`: cast from the graveyard
+        Kicker,       ///< `Kicker:<cost>[:<cost>]`: optional additional cost(s)
+        Multikicker,  ///< `Multikicker:<cost>`: optional additional cost, any number of times
+        RepeatedCost, ///< `RepeatedCost:<cost>` (written by CardScript::parse, not a printed keyword): optional
+                      ///< additional cost, any number of times, that is not kicker
+        /// `AnnouncedCost:<cost>` (written by CardScript::parse, one line per announced count): paid as many times as
+        /// the caster announced for that line while casting (Server_Card announced counts).
+        AnnouncedCost,
+        Buyback,   ///< `Buyback:<cost>`: optional additional cost; returns to hand
+        Replicate, ///< `Replicate:<cost>`: optional additional cost, any number of times; copy it that many times
+        Madness,   ///< `Madness:<cost>`: discarded, it is exiled and may be cast from exile for the cost
+        Morph,     ///< `Morph:<cost>`: cast face down for {3}; turned face up any time for the cost (KW-MORPH);
+                   ///< `Megamorph:<cost>` is this kind with `megamorph` set
+        Disguise,  ///< `Disguise:<cost>`: Morph, and the face-down permanent has ward {2} (KW-MORPH)
+        Foretell,  ///< `Foretell:<cost>`: exiled face down from hand; cast from exile on a later turn for this cost
+        Miracle,   ///< `Miracle:<cost>`: the first card drawn this turn may be revealed and cast for the cost
+        Prowl,     ///< `Prowl:<cost>`: cast from hand for the cost if a creature sharing a type dealt a player combat
+                   ///< damage
+        Surge,     ///< `Surge:<cost>`: cast for the cost if you (or a teammate) cast a spell this turn
+        Mayhem,    ///< `Mayhem:<cost>`: cast from the graveyard for the cost if the card was discarded this turn
+        Harmonize, ///< `Harmonize:<cost>`: cast from the graveyard for the cost; tap a creature to reduce it by its
+                   ///< power, and the spell is exiled instead of going to the graveyard
+        Sneak,     ///< `Sneak:<cost>`: cast during the declare blockers step for the cost, returning an unblocked
+                   ///< attacker you control to hand; a permanent enters tapped and attacking
+        Retrace,   ///< `Retrace`: cast from the graveyard for its own cost plus discarding a land (CR 702.81)
+        JumpStart, ///< `Jump-start`: cast from the graveyard for its own cost plus discarding a card, then exiled
+                   ///< (CR 702.133)
+        BeamMeUp,  ///< `Beam me up:<cost>`: cast from the graveyard for the cost, returning a creature you control to
+                   ///< hand; the spell is exiled as it leaves the stack
         Aftermath, ///< `Aftermath`: this half of a split card is cast only from the graveyard, then exiled (CR 702.127)
+        Fuse,      ///< `Fuse`: both halves of a split card may be cast together from hand (CR 702.102)
         Plot,      ///< `Plot:<cost>`: special action at sorcery speed: exile from hand for the cost; cast it free on a
                    ///< later turn (CR 702.170)
         Splice,    ///< `Splice:<types>:<cost>`: as you cast a spell of one of the types, reveal this card from your
                    ///< hand and pay the cost to add its effect to that spell (CR 702.46)
+        Disturb,   ///< `Disturb:<cost>`: cast from the graveyard transformed (the back face) for the cost (CR 702.146)
+        MoreThanMeetsTheEye, ///< `More Than Meets the Eye:<cost>`: cast from hand converted (the back face)
     };
 
     Kind kind = None;
@@ -215,6 +227,9 @@ enum class OptionalPaidGate
 /// `Card.Self+bargained`): the server then asks the caster whether the additional cost was paid.
 [[nodiscard]] bool readsBargainedState(const CardFace &face);
 
+/// The face's own `OptionalCost` static collects evidence, so `Collected$Amount` answers from its paid prompt.
+[[nodiscard]] bool hasOwnCollectEvidenceCost(const CardFace &face);
+
 /// GIFT (CR 702.174): a face with `K:Gift` and a `GiftAbility` SVar lets the caster promise an opponent a gift.
 [[nodiscard]] bool hasGiftKeyword(const CardFace &face);
 /// How a link's `ConditionPresent$ Card[.Self]+PromisedGift` gate reads. Unreadable: any other shape.
@@ -269,6 +284,8 @@ struct AltCostPick
     bool self = false; ///< COST-PAID-LKI, ability costs only: `Sac<N/CARDNAME>`, the ability's own permanent
     /// R6a: ability costs only: `Sac<N/OriginalHost/...>` names the grantor, not the receiving permanent.
     bool originalHost = false;
+    /// `Exile<N/valid>` (kind ReturnToHand, the battlefield pick path): the permanent goes to exile, not to hand.
+    bool exileDestination = false;
     /// `Unattach<Equipment.Attached+cmcEQX/...>`: the payer picks one matching permanent attached to the ability's own
     /// permanent, which comes off it. Set only for kind Unattach.
     bool attachedToSource = false;
@@ -279,6 +296,9 @@ struct AltCostPick
     /// must reach minTotalPower. Set by the payment, never by the parser.
     bool anyCount = false;
     int minTotalPower = 0;
+    /// A spell's `Sac<X/...>` whose X is `Count$xPaid`: any number, none included, and that number is X. Set by the
+    /// payment, never by the parser.
+    bool countsX = false;
     ValidSelector selector; ///< the cards that may be picked (card kinds), without the colour words
     /// Forge writes `;` for "or" (`Sac<1/Creature.Other;Artifact>`): the further card kinds that may be picked.
     QList<ValidSelector> alternates;
@@ -313,6 +333,7 @@ struct AltCostPick
 bool escapeExilePick(const AltCastSpec &spec, AltCostPick &out);
 
 /// Retrace / Jump-start: the extra discard pick of the line (`Discard<1/Land>`, `Discard<1/Card>`) into @p out.
+/// Beam me up: the creature you control returned to hand (`Return<1/Creature.YouCtrl>`).
 /// False when the line is not one of those or the selector can't be read.
 bool graveyardKeywordPick(const AltCastSpec &spec, AltCostPick &out);
 
@@ -330,6 +351,18 @@ struct AlternativeCostStatic
     /// `Dash$ True`: made by CardScript::parse from `K:Dash:<cost>` (CR 702.109); paying it marks the spell dashed,
     /// which its haste and return-to-hand riders read
     bool dash = false;
+    /// `Impending$ True`: made by CardScript::parse from `K:Impending:<N>:<cost>` (CR 702.176); paying it marks the
+    /// spell impended, which its time counters and loss of creature type read
+    bool impending = false;
+    /// `Bestow$ True`: made by CardScript::parse from `K:Bestow:<cost>` (CR 702.103); paying it marks the spell
+    /// bestowed, which makes it an Aura spell with enchant creature
+    bool bestow = false;
+    /// `Warp$ True`: made by CardScript::parse from `K:Warp:<cost>` (CR 702.185); paying it marks the spell warped,
+    /// which its end-step exile rider reads
+    bool warp = false;
+    /// `Prototype$ True`: made by CardScript::parse from `K:Prototype:<cost>:<P>:<T>` (CR 702.160); paying it marks the
+    /// spell prototyped, which makes the server read its mana cost, colour and P/T from the keyword
+    bool prototype = false;
     /// `Overload$ True`: made by CardScript::parse from `K:Overload:<cost>`; paying it marks the spell overloaded
     bool overload = false;
     /// `Emerge$ True`: made by CardScript::parse from `K:Emerge:<cost>[:<valid>]` (CR 702.119); the cost carries the
@@ -344,6 +377,9 @@ struct AlternativeCostStatic
     /// `K:Prowl:<cost>` (CR 702.76): made by forSpell, not a script line. Usable only when a player was dealt combat
     /// damage this turn by a creature sharing a creature type with the spell (see prowlHolds).
     bool prowl = false;
+    /// `K:Freerunning:<cost>` (CR 702.173): made by forSpell, not a script line. Usable only when you dealt combat
+    /// damage to a player this turn with an Assassin or your commander (see freerunningHolds).
+    bool freerunning = false;
     /// `K:Surge:<cost>` (CR 702.117): made by forSpell, not a script line. Usable only when you (or a teammate) cast a
     /// spell this turn (see surgeHolds).
     bool surge = false;
@@ -357,6 +393,11 @@ struct AlternativeCostStatic
     /// cost plus returning an unblocked attacker you control (the one pick): a permanent enters tapped and attacking
     /// the defender of that attacker.
     bool sneak = false;
+    /// `CastFace$ Back` (Disturb, More Than Meets the Eye; also made by forSpell from those keywords): paying this cost
+    /// casts the card as its back face. `castMode` is the `CastMode$` name recorded for the cast.
+    bool castBack = false;
+    /// `CastMode$` (Spectacle, Web-slinging): the mode the cast records on the spell when this cost is paid.
+    QString castMode;
     QString effectZone = QStringLiteral("All"); ///< `EffectZone$`: where the card can be cast from this way
     /// `Announce$ X`: X is announced for the cost. Read when a pick's `cmcEQX` fills it (the Shoals) or when the mana
     /// cost itself has X; the server then records the value as the spell's X.
@@ -371,7 +412,18 @@ struct AlternativeCostStatic
     /// cast other spells for this cost (Rooftop Storm, Fist of Suns). The payment only reads the costs of the spell
     /// being cast, so forSpell leaves these out and the support check keeps them manual (#2718).
     bool forOtherSpells = false;
+    /// `ValidSA$ Activated.Equip | Cost$ 0 | CheckSVar$ X | SVarCompare$ LT1` (Forge Anew, Bruenor Battlehammer): the
+    /// first equip ability its controller activates each turn (`Condition$ PlayerTurn`: on their own turn) is paid
+    /// with {0} instead. Priced by server_mana (equipFirstFree); never a spell's alternative cost.
+    bool firstEquipFree = false;
+    bool firstEquipYourTurnOnly = false;
+    /// `PayLife<ConvertedManaCost>` on a cost for other spells (Marshland Bloodcaster): life equal to the mana value of
+    /// the spell being cast. `cost` has no such part; the payment adds it once it knows the spell.
+    bool lifeEqualsManaValue = false;
     StaticCondition condition; ///< the gate; not conditional when the static has none
+    /// `ManaRestriction$ Treasure` ("Spend only mana produced by Treasures to cast it this way"): which sources may pay
+    /// for the spell cast with this cost; `present` is false when the static has none
+    SpendSourceRule manaRestriction;
     QStringList
         reasons; ///< why the server can't use it (`cost:Sac`, `param:ManaRestriction`, `validSA:Activated.Unearth`)
 
@@ -399,15 +451,27 @@ inline const QString kProwlAnyType = QStringLiteral("*");
 /// Marker for a source whose types could not be read (types not known, or a static may change them).
 inline const QString kProwlUnknownType = QStringLiteral("?");
 
-/// PROWL: whether @p history shows a player dealt combat damage this turn by a creature sharing a type with a
-/// spell whose facts are @p spell. Unknown when a damaging source's types could not be read and none matched.
-Match prowlHolds(const TurnHistory &history, const CardFacts &spell);
+/// PROWL: whether @p history shows @p you dealt a player combat damage this turn with a creature sharing a type with
+/// a spell whose facts are @p spell (CR 702.76a: "under your control"). Unknown when a damaging source's types could
+/// not be read and none matched.
+Match prowlHolds(const TurnHistory &history, const CardFacts &spell, int you);
+
+/// FREERUNNING (CR 702.173a): whether @p history shows @p you dealt combat damage to a player this turn with an
+/// Assassin or a commander they controlled. Unknown when a source's types were unreadable and no source qualified.
+Match freerunningHolds(const TurnHistory &history, int you);
 
 /// KW-SURGE: whether @p history shows a spell cast this turn by @p casterId before the one being cast. The spell
 /// itself is in the history once it is on the stack, so it is skipped by identity (@p selfCard, its zone-change
 /// count). A teammate's cast counts too in a two-player team, but the server keeps no teams, so only the caster is
 /// read. Unknown when the history was truncated (a cast may have been dropped).
 Match surgeHolds(const TurnHistory &history, int casterId, quintptr selfCard, int selfZoneChanges);
+
+/// KW-FUSE (CR 702.102): the face a split card has when both halves are cast together from hand: both mana costs
+/// added (a combined cost), the types of both, the left half's spell line then the right half's (the right half
+/// resolves second, as a sub-ability of the left half's chain), and the SVars of both. Empty (with @p reason) when
+/// @p script is not a split card with a Fuse half, a half has no `SP$` line, or the halves use one SVar name for
+/// different values. The face is named after the whole card.
+std::optional<CardFace> fusedFaceOf(const CardScript &script, QString *reason = nullptr);
 
 } // namespace rules
 

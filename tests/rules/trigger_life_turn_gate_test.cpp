@@ -83,7 +83,7 @@ TEST(TriggerNotActiveCaster, BothWordsAreRead)
 
 TEST(TriggerNotActiveCaster, OtherWordsStayManual)
 {
-    for (const char *who : {"You.!Active", "Player.!Activee", "Opponent.Active"}) {
+    for (const char *who : {"You.!Active", "Player.!Activee"}) {
         const TriggerSpec spec = specOf(kCast + " | ValidActivatingPlayer$ " + QLatin1String(who));
         EXPECT_FALSE(spec.supported()) << who;
         EXPECT_FALSE(spec.activatorNotActive) << who;
@@ -106,6 +106,28 @@ TEST(TriggerNotActiveCaster, ActiveCasterIsRead)
     EXPECT_FALSE(rule->matches(active, context)) << "only the turn player's casts";
     context.turnPlayerKnown = false;
     EXPECT_FALSE(rule->matches(active, context)) << "no known turn player: not offered";
+}
+
+TEST(TriggerNotActiveCaster, OpponentActiveCasterIsRead)
+{
+    // An opponent who casts during their own turn.
+    const TriggerSpec spec = specOf(kCast + " | ValidActivatingPlayer$ Opponent.Active");
+    EXPECT_TRUE(spec.supported());
+    EXPECT_EQ(spec.activator, TriggerSpec::PlayerFilter::Opponent);
+    EXPECT_TRUE(spec.activatorActive);
+    EXPECT_FALSE(spec.activatorNotActive);
+    const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::SpellCast);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.turnPlayerKnown = true;
+    context.casterIsController = false;
+    context.casterIsTurnPlayer = true;
+    EXPECT_TRUE(rule->matches(spec, context));
+    context.casterIsTurnPlayer = false;
+    EXPECT_FALSE(rule->matches(spec, context)) << "an opponent on someone else's turn";
+    context.casterIsController = true;
+    context.casterIsTurnPlayer = true;
+    EXPECT_FALSE(rule->matches(spec, context)) << "you, on your own turn";
 }
 
 TEST(TriggerNotActiveCaster, EnchantedCasterIsRead)

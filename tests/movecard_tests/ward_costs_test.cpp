@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -329,6 +330,27 @@ protected:
         return send(who, command);
     }
 
+    /// Whether the gap log holds a refused resolve.
+    bool resolveGap() const
+    {
+        for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+            if (gap.code == QLatin1String("refused:resolve")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Moves @p card between two of @p player's own zones by hand.
+    void moveAway(Server_Player *player, Server_Card *card, const char *from, const char *to)
+    {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
+        ASSERT_EQ(card->getZone()->getName(), QString(to));
+    }
+
     /// Answers every question after the Ward one (the payer's own picks) with the first option.
     void finishPicks(Server_Player *payer)
     {
@@ -517,6 +539,85 @@ TEST_F(WardCostsTest, ASpellThatCantBecounteredIsStillNotCountered)
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
+TEST_F(WardCostsTest, WardDoesNothingWhenItsSpellIsGoneAndUndoBringsTheTriggerBack)
+{
+    startGame();
+    Server_Card *warded = place(players[1], "Test Lifeward", ZoneNames::TABLE);
+    Server_Card *bolt = boltAt(warded);
+    moveAway(players[0], bolt, ZoneNames::STACK, ZoneNames::GRAVE); // another player countered it first
+    uis[1]->notices.clear();
+    ASSERT_EQ(resolveWard(), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "there is nothing to pay for";
+    EXPECT_TRUE(offers(players[1]).isEmpty());
+    EXPECT_TRUE(uis[1]->notices.contains(Event_GameLogNotice::CARD_RESOLVED));
+    EXPECT_FALSE(uis[1]->notices.contains(Event_GameLogNotice::RESOLVE_REFUSED));
+    EXPECT_FALSE(uis[1]->notices.contains(Event_GameLogNotice::SPELL_COUNTERED));
+    EXPECT_FALSE(resolveGap());
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    ASSERT_EQ(undo(players[1]), Response::RespOk);
+    EXPECT_EQ(offers(players[1]).size(), 1);
+    EXPECT_EQ(bolt->getZone()->getName(), QString(ZoneNames::GRAVE));
+    EXPECT_EQ(resolveWard(), Response::RespOk) << "the trigger that came back resolves the same way";
+}
+
+TEST_F(WardCostsTest, WardWithACostNotReadAlsoDoesNothingWhenItsSpellIsGone)
+{
+    startGame();
+    Server_Card *warded = place(players[1], "Test Waterward", ZoneNames::TABLE);
+    Server_Card *bolt = boltAt(warded);
+    moveAway(players[0], bolt, ZoneNames::STACK, ZoneNames::GRAVE);
+    EXPECT_EQ(resolveWard(), Response::RespOk);
+    EXPECT_TRUE(offers(players[1]).isEmpty());
+    EXPECT_FALSE(resolveGap());
+}
+
+TEST_F(WardCostsTest, WardDoesNothingWhenItsSpellAndItsPermanentAreGone)
+{
+    startGame();
+    Server_Card *warded = place(players[1], "Test Lifeward", ZoneNames::TABLE);
+    Server_Card *bolt = boltAt(warded);
+    moveAway(players[1], warded, ZoneNames::TABLE, ZoneNames::GRAVE);
+    moveAway(players[0], bolt, ZoneNames::STACK, ZoneNames::GRAVE);
+    EXPECT_EQ(resolveWard(), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(offers(players[1]).isEmpty());
+}
+
+TEST_F(WardCostsTest, WardStillCountersWhenItsPermanentLeftTheBattlefield)
+{
+    startGame();
+    Server_Card *warded = place(players[1], "Test Lifeward", ZoneNames::TABLE);
+    Server_Card *bolt = boltAt(warded);
+    moveAway(players[1], warded, ZoneNames::TABLE, ZoneNames::GRAVE);
+    ASSERT_EQ(resolveWard(), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(asked(), players[0]);
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.contains("Test Lifeward"));
+    ASSERT_EQ(respond(1), Response::RespOk);
+    EXPECT_EQ(bolt->getZone()->getName(), QString(ZoneNames::GRAVE));
+    ASSERT_EQ(undo(players[1]), Response::RespOk);
+    EXPECT_EQ(bolt->getZone()->getName(), QString(ZoneNames::STACK));
+    // The offer that came back still knows the cost, and paying it keeps the spell.
+    ASSERT_EQ(resolveWard(), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(respond(0), Response::RespOk);
+    EXPECT_EQ(bolt->getZone()->getName(), QString(ZoneNames::STACK));
+    EXPECT_EQ(players[0]->getLifeTotal(), 37);
+}
+
+TEST_F(WardCostsTest, AnOfferWithNoKnownCostKeepsTheNoticeWhenItsPermanentLeft)
+{
+    startGame();
+    Server_Card *warded = place(players[1], "Test Lifeward", ZoneNames::TABLE);
+    Server_Card *bolt = boltAt(warded);
+    ASSERT_EQ(offers(players[1]).size(), 1);
+    offers(players[1])[0]->setOfferedTriggerSvar(QString());
+    moveAway(players[1], warded, ZoneNames::TABLE, ZoneNames::GRAVE);
+    EXPECT_NE(resolveWard(), Response::RespOk);
+    EXPECT_EQ(offers(players[1]).size(), 1) << "a refusal changes nothing";
+    EXPECT_EQ(bolt->getZone()->getName(), QString(ZoneNames::STACK));
+}
+
 TEST_F(WardCostsTest, AFormNotReadStaysByHand)
 {
     startGame();
@@ -540,7 +641,10 @@ TEST(WardCostsParseTest, TheWardFormsAreReadAsPayableParts)
     const rules::UnlessSpec blight =
         rules::UnlessSpec::parse(rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ Blight<2>")));
     EXPECT_EQ(blight.paymentLinks(2).first().api, QStringLiteral("Blight"));
-    for (const char *cost : {"Waterbend<4>", "CollectEvidence<4>", "AddCounterYou<5/POISON>", "Discard<1/Card>:2",
+    const rules::UnlessSpec evidence = rules::UnlessSpec::parse(
+        rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ CollectEvidence<4>")));
+    EXPECT_TRUE(evidence.isSupported() && evidence.hasPart && !evidence.hasMana);
+    for (const char *cost : {"Waterbend<4>", "CollectEvidence<X>", "AddCounterYou<5/POISON>", "Discard<1/Card>:2",
                              "PayLife<X/life equal to power>"}) {
         const rules::UnlessSpec spec = rules::UnlessSpec::parse(
             rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ %1").arg(QString::fromUtf8(cost))));

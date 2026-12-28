@@ -1,0 +1,85 @@
+{
+  "name": "issue-2912-lichenthrope-furnace-fewer-counters",
+  "origin": "#2912: 3 combat damage to a 5/5 Lichenthrope with Furnace of Rath out: its controller may apply its own replacement first and take 3 -1/-1 counters (a 2/2), CR 616.1; the server always doubles first (6 counters, it dies)",
+  "cards": [
+    "Lichenthrope",
+    "Furnace of Rath",
+    "Hill Giant"
+  ],
+  "setup": {
+    "active": "B",
+    "phase": "main1",
+    "A": {
+      "battlefield": [
+        {
+          "name": "Lichenthrope",
+          "ready": true
+        },
+        "Furnace of Rath"
+      ]
+    },
+    "B": {
+      "battlefield": [
+        {
+          "name": "Hill Giant",
+          "ready": true
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "B",
+      "do": "set_phase",
+      "phase": "declare_attackers"
+    },
+    {
+      "by": "B",
+      "do": "declare_attacker",
+      "card": "Hill Giant",
+      "defender": {
+        "player": "A"
+      }
+    },
+    {
+      "by": "B",
+      "do": "confirm_combat"
+    },
+    {
+      "by": "B",
+      "do": "set_phase",
+      "phase": "declare_blockers"
+    },
+    {
+      "by": "A",
+      "do": "declare_blocker",
+      "card": "Lichenthrope",
+      "attacker": "Hill Giant",
+      "attacker_owner": "B"
+    },
+    {
+      "by": "A",
+      "do": "confirm_blockers"
+    },
+    {
+      "by": "B",
+      "do": "set_phase",
+      "phase": "combat_damage"
+    },
+    {
+      "by": "B",
+      "do": "deal_combat_damage",
+      "expect": {
+        "cards": [
+          {
+            "name": "Lichenthrope",
+            "zone": "battlefield",
+            "damage": 0,
+            "pt": "2/2"
+          }
+        ]
+      }
+    }
+  ],
+  "xfail": "#2912 (open): Lichenthrope blocking a 3-power attacker under Furnace of Rath gets 6 -1/-1 counters and dies; the controller may choose to apply its own replacement first (3 counters, a 2/2)"
+}

@@ -1,0 +1,91 @@
+{
+  "name": "issue-2837-two-vigors-damage",
+  "origin": "#2837: with two Vigors, 3 combat damage to Grizzly Bears must be prevented (one Vigor applies, three +1/+1 counters), not dealt in full",
+  "cards": [
+    "Vigor",
+    "Grizzly Bears",
+    "Hill Giant"
+  ],
+  "setup": {
+    "active": "B",
+    "phase": "main1",
+    "A": {
+      "battlefield": [
+        {
+          "name": "Vigor",
+          "ready": true
+        },
+        {
+          "name": "Vigor#2",
+          "ready": true
+        },
+        {
+          "name": "Grizzly Bears",
+          "ready": true
+        }
+      ]
+    },
+    "B": {
+      "battlefield": [
+        {
+          "name": "Hill Giant",
+          "ready": true
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "by": "B",
+      "do": "set_phase",
+      "phase": "declare_attackers"
+    },
+    {
+      "by": "B",
+      "do": "declare_attacker",
+      "card": "Hill Giant",
+      "defender": {
+        "player": "A"
+      }
+    },
+    {
+      "by": "B",
+      "do": "confirm_combat"
+    },
+    {
+      "by": "B",
+      "do": "set_phase",
+      "phase": "declare_blockers"
+    },
+    {
+      "by": "A",
+      "do": "declare_blocker",
+      "card": "Grizzly Bears",
+      "attacker": "Hill Giant",
+      "attacker_owner": "B"
+    },
+    {
+      "by": "A",
+      "do": "confirm_blockers"
+    },
+    {
+      "by": "B",
+      "do": "set_phase",
+      "phase": "combat_damage"
+    },
+    {
+      "by": "B",
+      "do": "deal_combat_damage",
+      "expect": {
+        "cards": [
+          {
+            "name": "Grizzly Bears",
+            "zone": "battlefield",
+            "damage": 0,
+            "pt": "5/5"
+          }
+        ]
+      }
+    }
+  ]
+}

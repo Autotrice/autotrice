@@ -15,6 +15,7 @@
 #include <QMap>
 #include <QStringList>
 #include <libcockatrice/protocol/pb/command_propose_shortcut.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_stop_shortcut.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -98,12 +99,12 @@ Response::ResponseCode refuse(Server_Game *game,
                               const QString &reason,
                               Response::ResponseCode code = Response::RespContextError)
 {
-    gaplog::recordGap(game, QStringLiteral("refused:shortcut"), name, {}, {}, reason, QStringLiteral("shortcut"));
+    gaplog::noteResolveGap(game, QStringLiteral("refused:shortcut"), name, {}, {}, reason, QStringLiteral("shortcut"));
     Event_GameLogNotice event;
     event.set_notice_type(Event_GameLogNotice::SHORTCUT_REFUSED);
     event.set_card_name(name.toStdString());
     event.set_reason(reason.toStdString());
-    ges.enqueueGameEvent(event, who->getPlayerId());
+    game->enqueueRefusal(event, who->getPlayerId(), nullptr, ges);
     return code;
 }
 
@@ -203,6 +204,10 @@ Response::ResponseCode propose(Server_AbstractParticipant *who,
         }
         const QList<QPair<int, int>> offersBefore = ServerJournal::offerKeys(game);
         GameCommand again = entry.command;
+        if (again.HasExtension(Command_ResolveCard::ext)) {
+            // The count the client saw was for its own click; every repeat meets a smaller group.
+            again.MutableExtension(Command_ResolveCard::ext)->clear_expected_offer_count();
+        }
         const Response::ResponseCode response = who->processGameCommand(again, rc, ges);
         if (response != Response::RespOk) {
             why = QStringLiteral("repeat %1 was refused").arg(done + 1);

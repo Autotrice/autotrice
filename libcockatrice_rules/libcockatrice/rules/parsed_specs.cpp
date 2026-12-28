@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "parsed_specs.h"
 
+#include "script_support.h"
+
 #include <QReadLocker>
 #include <QReadWriteLock>
 #include <QWriteLocker>
@@ -70,7 +72,12 @@ std::shared_ptr<const ParsedSpecs> parsedSpecsPtr(const CardFace &face)
         auto fresh = std::make_shared<ParsedSpecs>();
         fresh->triggers.reserve(face.triggers.size());
         for (const ScriptAbility &t : face.triggers) {
-            fresh->triggers.append(TriggerSpec::parse(t));
+            TriggerSpec spec = TriggerSpec::parse(t);
+            // Bookkeeping with nothing to run (the leaver's imprints die with the old object): never an offer.
+            if (spec.unsupported.isEmpty() && !spec.staticCleanup && selfLeaveClearsImprintTrigger(face, t)) {
+                spec.staticCleanup = true;
+            }
+            fresh->triggers.append(std::move(spec));
         }
         fresh->replacements.reserve(face.replacements.size());
         for (const ScriptAbility &r : face.replacements) {
@@ -121,7 +128,15 @@ const ParsedSpecs &parsedSpecs(const CardFace &face)
 TriggerSpec cachedTriggerSpec(const CardFace &face, const ScriptAbility &line)
 {
     const int index = indexIn(face.triggers, line);
-    return index >= 0 ? parsedSpecsPtr(face)->triggers.at(index) : TriggerSpec::parse(line);
+    if (index < 0) {
+        return TriggerSpec::parse(line);
+    }
+    TriggerSpec spec = parsedSpecsPtr(face)->triggers.at(index);
+    // An as-enters cost line (`Static$ True`, pays a Cost$, puts counters on itself) is an ordinary enters offer.
+    if (spec.staticCleanup && staticEntersCostTrigger(face, line)) {
+        spec.staticCleanup = false;
+    }
+    return spec;
 }
 
 ReplacementSpec cachedReplacementSpec(const CardFace &face, const ScriptAbility &line)

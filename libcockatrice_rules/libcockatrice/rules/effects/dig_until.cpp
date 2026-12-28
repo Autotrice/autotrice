@@ -55,6 +55,7 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
                                           "NoMoveRevealed",
                                           "ForgetOtherRemembered",
                                           "OptionalFoundMove",
+                                          "OptionalNoDestination",
                                           "MinTotalCMC",
                                           "MaxRevealed",
                                           "NoMoveFound",
@@ -136,6 +137,16 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
         reasons.append(QStringLiteral("param:DigUntil.Attacking"));
     }
     reasons.append(gainControlReasons(ability, found, QStringLiteral("DigUntil"), GainControlForms::TrueOnly));
+    // OptionalNoDestination$: where a found card the caster declines to move goes; only with OptionalFoundMove$ True,
+    // and to the hand, graveyard or exile of the dug library's owner (no control change).
+    if (ability.has(QStringLiteral("OptionalNoDestination"))) {
+        const QString none = ability.param(QStringLiteral("OptionalNoDestination")).trimmed();
+        if (ability.param(QStringLiteral("OptionalFoundMove")).trimmed() != QLatin1String("True") ||
+            ability.has(QStringLiteral("GainControl")) ||
+            (none != QLatin1String("Hand") && none != QLatin1String("Graveyard") && none != QLatin1String("Exile"))) {
+            reasons.append(QStringLiteral("param:DigUntil.OptionalNoDestination"));
+        }
+    }
     const QString rest = ability.param(QStringLiteral("RevealedDestination"), QStringLiteral("Library")).trimmed();
     static const QSet<QString> restTo = {"Library", "Graveyard", "Exile", "Hand"};
     if (!restTo.contains(rest)) {

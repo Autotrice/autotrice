@@ -54,6 +54,9 @@ struct PlayPermissionStatic
         effectZone; ///< where the host must be for the static to apply: Battlefield (default), Graveyard, Exile, All
     /// Whether AffectedZone$ names @p zoneWord (one Forge zone word, e.g. `Graveyard`); a list names each of its words.
     [[nodiscard]] bool coversZone(const QString &zoneWord) const;
+    /// `MayPlayLaterTurn$ True` (engine-written, WARP): the permission is listed only from a turn after the one it was
+    /// granted in
+    bool laterTurn = false;
     bool topOnly = false;
     ValidSelector affected;
     StaticCondition condition; ///< CheckSVar$ / IsPresent$ / Condition$ on the host; judged by the server on every call
@@ -152,6 +155,7 @@ struct LookTopStatic
         None,
         All,       ///< no Affected$: every player's hand
         Opponents, ///< `Affected$ Card.OppOwn`: the controller's opponents' hands
+        Own,       ///< `Affected$ Card.YouOwn`: only the controller's own hand (Enduring Renewal)
     };
     HandScope handScope = HandScope::None;
     QStringList reasons;
@@ -164,6 +168,38 @@ struct LookTopStatic
     }
 
     static LookTopStatic parse(const ScriptAbility &ability);
+};
+
+/**
+ * PLOT-ZONE (CR 702.170): `Mode$ PlotZone | ValidCard$ Card.TopLibrary+YouCtrl[+nonLand]` lets its controller plot
+ * the top card of their library (Fblthp, Lost on the Range); the plot cost comes from the `AddKeyword$ Plot:CardManaCost`
+ * line of the same card (LibraryPlotGrant). Any other card selector is a reason.
+ */
+struct PlotZoneStatic
+{
+    bool present = false;
+    bool nonLand = false; ///< the selector excludes lands
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    static PlotZoneStatic parse(const ScriptAbility &ability);
+};
+
+/// PLOT-ZONE: `Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl | AffectedZone$ Library | AddKeyword$ Plot:CardManaCost`
+/// gives the top card of the controller's library Plot at its own mana cost. Read by the plot special action.
+struct LibraryPlotGrant
+{
+    bool present = false;
+    QStringList reasons;
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return present && reasons.isEmpty();
+    }
+    static LibraryPlotGrant parse(const ScriptAbility &ability);
 };
 
 } // namespace rules

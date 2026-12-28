@@ -86,6 +86,11 @@ struct BoardView
     std::optional<int> yourTurns;
     /// Whether it is night (CR 730, `Count$Night.A.B`); unset when day/night isn't tracked here.
     std::optional<bool> isNight;
+    /// Whether the caster's enduring story is latched (Storied, `Condition$ EnduringStory`): set once they controlled
+    /// three or more artifacts, legendaries and/or Sagas. Unset when the server doesn't track it (a restored game).
+    std::optional<bool> enduringStoryLatched;
+    /// Whether the current turn is an extra turn (`Condition$ ExtraTurn`); unset where no game runs.
+    std::optional<bool> isExtraTurn;
     /// Whether it is the caster's own main phase (`Count$InOwnMainPhase.A.B`); unset without a running game.
     std::optional<bool> inOwnMainPhase;
     /// `Count$Random.A.B`: rolls a number in [A,B] with the game's RNG when the amount is read. Unset where no game
@@ -94,12 +99,23 @@ struct BoardView
     /// The X paid for the spell or ability being resolved (`Count$xPaid`); unset when the server didn't charge it
     /// (a manual cast), so the amount stays manual.
     std::optional<int> xPaid;
+    /// The creatures tapped to convoke the spell (`Convoked$Amount`); unset when the server didn't charge it.
+    std::optional<int> convoked;
+    /// `SVar$CostCountersRemoved`: the counters an ability's `SubCounter<All/TYPE>` cost took off its source, recorded
+    /// when the server paid that cost; unset after a hand payment, so the amount stays manual.
+    std::optional<int> costCountersRemoved;
     /// `Count$ChosenNumber`: the number an earlier ChooseNumber link of this resolve picked; unset when none ran, so
     /// the amount stays manual.
     std::optional<int> chosenNumber;
     /// How many times the spell being resolved was kicked (`Count$Kicked.A.B`, `Count$TimesKicked`); unset when the
     /// server did not record it (a manual cast), so the amount stays manual.
     std::optional<int> timesKicked;
+    /// PSEUDO-KICKER: how many times the spell being resolved had its repeated additional cost paid
+    /// (`Count$TimesCostRepeated`). Not a kick count; unset when the server did not record it (a manual cast).
+    std::optional<int> timesCostRepeated;
+    /// `Count$AnnouncedNumber.<i>`: the counts the caster announced while casting, in question order; an index past the
+    /// end (not asked, or a manual cast) is unknown, so the amount stays manual.
+    QList<int> announcedCounts;
     /// U-MECH-MUTATE: the cards merged into the source permanent (`Count$TimesMutated`, CR 702.140); unset when the
     /// source isn't a known permanent, so the amount stays manual.
     std::optional<int> timesMutated;
@@ -125,6 +141,9 @@ struct BoardView
     /// (`Count$Converge`, `Count$CastTotalManaSpent`, the etbCounter `Adamant$` condition); unset when the server did
     /// not charge the cost (a manual cast), so the amount stays manual. All zero for a permanent that was not cast.
     std::optional<QList<int>> manaSpent;
+    /// `Count$xColorPaid <C>`: how much of X was paid with each type of mana (`WUBRGC` order). Set only when the
+    /// server could settle the split from the mana spent and the printed cost; unset keeps the amount manual.
+    std::optional<QList<int>> xColorPaid;
     /// CS9: the mana spent on the spell or permanent being resolved, by where it came from
     /// (`Count$CastTotalManaSpent Snow`); unset when the server has no record, so the amount stays manual.
     std::optional<SpentProvenance> spentFrom;
@@ -135,6 +154,15 @@ struct BoardView
     /// The number of colours of mana spent on the spell that set a SpellCast trigger off
     /// (`TriggeredCard$Converge`, as Converge counts them); unset when the server cannot read the cast.
     std::optional<int> triggeredSpellManaColors;
+    /// How many times the replicate cost was paid on the spell that set a SpellCast trigger off
+    /// (`TriggeredCard$TimesReplicated`); unset when the server has no record (a manual cast).
+    std::optional<int> triggeredSpellReplicated;
+    /// CASUALTY: whether the additional cost was paid on the spell that set a SpellCast trigger off (1 or 0); unset for
+    /// a manual cast.
+    std::optional<int> triggeredSpellBargained;
+    /// Times the kicker was paid on the spell that set a SpellCast trigger off (`TriggeredCard$TimesKicked`); unset
+    /// when the server has no record (a manual cast).
+    std::optional<int> triggeredSpellKicked;
     /// Whether the spell or permanent being resolved was cast from its owner's hand
     /// (`Count$wasCastFromYourHandByYou.A.B`: A if so, else B); unset when the server doesn't know (a stack object it
     /// has no cast record for).
@@ -150,6 +178,8 @@ struct BoardView
     /// How often the controller has cast their commanders from the command zone this game
     /// (`Count$TotalCommanderCastFromCommandZone`), read from the commander tax counters; unset when one is missing.
     std::optional<int> commanderCasts;
+    /// `TriggeredCard$CommanderCastFromCommandZone`: the casts of the one commander a SpellCast trigger is about.
+    std::optional<int> triggeredCommanderCasts;
     /// `Count$YouCastThisGame`: the spells the viewer has cast this game, this one excluded; unset when unknown.
     std::optional<int> spellsCastThisGame;
     /// Whether the gift was promised for the spell being resolved (`Count$PromisedGift.A.B`: A if promised, else B).
@@ -161,6 +191,9 @@ struct BoardView
     std::optional<QList<CardFacts>> triggerRememberedCards;
     /// Whether it is the controller's turn (`Condition$ PlayerTurn`); unset when the server did not say.
     std::optional<bool> yourTurn;
+    /// The phase the game is in now, as an index into the game's phase list (0 Untap .. 10 End/Cleanup, the order
+    /// of libcockatrice_game's `Phases::phases`); read by `Phases$` on a static. Unset when the server did not say.
+    std::optional<int> currentPhase;
     /// The life gained or lost in the LifeGained / LifeLost event (`TriggerCount$LifeAmount`); unset outside those
     /// triggers.
     std::optional<int> triggerLifeAmount;
@@ -169,6 +202,11 @@ struct BoardView
     /// `TriggerCount$Amount`: the counters a CounterAddedOnce event put on, the N of a BecomeMonstrous one, or the
     /// cards a ChangesZoneAll trigger matched; unset outside those triggers.
     std::optional<int> triggerAmount;
+    /// `TriggerCount$ScryBottom`: the cards a Scry trigger put on the bottom of the library; unset outside those.
+    std::optional<int> triggerScryBottom;
+    /// `TriggerCountMax$Result`: the highest result (die plus modifier, CR 706.2) among the dice of the roll a die
+    /// trigger is about; unset outside those triggers.
+    std::optional<int> triggerRollHighest;
     /// `Count$ResolvedThisTurn`: which resolution of this ability of this permanent it is this turn (1 = the first);
     /// unset for a spell, a non-printed offer (granted, effect, Saga, Ward, etc.) and a trigger with no source
     /// permanent.
@@ -182,9 +220,17 @@ struct BoardView
     /// The attackers an AttackersDeclared trigger's declaration named, as the watcher's counts see them
     /// (`TriggerObjectsAttackers$Valid <selector>`); unset outside those triggers.
     std::optional<QList<CardFacts>> triggeredAttackers;
+    /// Only the attackers an AttackersDeclared trigger's ValidAttackers$ (and AttackedTarget$) matched
+    /// (`TriggerObjectsAttackers$CardPower`, `$GreatestCardPower`); unset outside those triggers.
+    std::optional<QList<CardFacts>> triggeredMatchedAttackers;
     /// The distinct players an AttackersDeclared trigger's controller attacked
     /// (`PlayerCountPropertyYou$OpponentsAttackedThisCombat`); unset outside those triggers.
     std::optional<int> triggerOpponentsAttackedCount;
+    /// The opponents who voted for no choice the trigger's controller voted for, in the vote a Vote trigger is about
+    /// (`TriggeredPlayersOpponentVotedDiff$Amount`); unset outside those triggers.
+    std::optional<int> triggerVotedDiffCount;
+    /// The players a damage batch's trigger recorded as damaged (`TriggeredPlayersTargets$Amount`); unset elsewhere.
+    std::optional<int> triggerTargetPlayersCount;
     /// The permanent that set an Entered trigger off, while it is on a battlefield (`TriggeredCard$CardPower`,
     /// `CardToughness`, `CardManaCost`); unset when the trigger has none or it has since left.
     std::optional<CardFacts> triggeredCard;
@@ -208,6 +254,8 @@ struct BoardView
     /// Explicit remembered count (e.g. `MoveCounter | RememberPut$ True` remembering how many counters moved);
     /// overrides `remembered->size()` for `Remembered$Amount` when set.
     std::optional<int> rememberedAmount;
+    /// `Count$AFLifeLost`: the life an earlier LoseLife link of this resolve actually took; unset when none ran.
+    std::optional<int> lifeLost;
     /// The remembered players that belong to @ref remembered: Forge keeps cards and players in one remembered
     /// set, and `Count$RememberedSize` counts both (Mind Bomb subtracts the iteration player it knows is in the
     /// set). `Remembered$Amount` stays cards-only. Set with @ref remembered; unset when the list is.
@@ -230,6 +278,15 @@ struct BoardView
     std::optional<QList<CardFacts>> paidSacrificed;
     std::optional<QList<CardFacts>> paidDiscarded;
     std::optional<QList<CardFacts>> paidExiled;
+    /// The creatures a `tapXType` cost tapped (`Tapped$CardPower`), as they were when tapped; unset when the server
+    /// did not pay that cost.
+    std::optional<QList<CardFacts>> paidTapped;
+    /// The creatures the source permanent devoured as it entered (`Count$Devoured <valid>`), as they were; unset when
+    /// the server did not say, so the amount stays manual. An empty list means it devoured nothing.
+    std::optional<QList<CardFacts>> devoured;
+    /// The number of different names among the unlocked doors of the Rooms you control
+    /// (`Count$DistinctUnlockedDoors`); unset when the server did not read them.
+    std::optional<int> distinctUnlockedDoors;
     /// The effect's targeted card as facts (`Targeted$CardToughness`, `Targeted$CardManaCost`); unset when there is
     /// no card target.
     std::optional<CardFacts> targetedCard;
@@ -251,6 +308,9 @@ struct BoardView
     std::optional<QList<CardFacts>> targetedControllerGraveyardCards;
     /// That player's speed (`TargetedController$Speed`); unset when the game does not track it.
     std::optional<int> targetedControllerSpeed;
+    /// The highest speed among the players other than the targeted card's controller
+    /// (`PlayerCountDefinedNonTargetedController$HighestSpeed`); unset when the game does not track speed.
+    std::optional<int> nonTargetedControllerHighestSpeed;
     /// The card the previous link of the chain targeted (`ParentTargeted$CardManaCost`), as it was when planned; unset
     /// when no earlier link had a card target.
     std::optional<CardFacts> parentTargetedCard;
@@ -259,8 +319,13 @@ struct BoardView
     /// and `targetedCard` is it when it was a permanent (`Targeted$...`); the other list is empty.
     bool chainTargetsKnown = false;
     std::optional<CardFacts> spellTargetedCard;
+    /// `TargetedByTarget$`: the cards the chain's targeted spell itself targets; unset when not read.
+    std::optional<QList<CardFacts>> targetedByTargetCards;
     /// Counters on the source card by Forge name (`Count$CardCounters.P1P1`); unset when the source isn't known.
     std::optional<QMap<QString, int>> sourceCounters;
+    /// The dice results stored on the source card (`StoreResults$ True`; `Count$MaxSameStoredRolls`); unset when the
+    /// source isn't known, empty when it holds none.
+    std::optional<QList<int>> sourceStoredRolls;
     /// The source card as facts (`Count$CardNumColors`, `Count$ChromaSource.<Color>`); unset when the source isn't
     /// known. For a per-affected-card amount (`AddPower$ AffectedX`) the "source" is the affected card.
     std::optional<CardFacts> sourceCard;
@@ -274,6 +339,11 @@ struct BoardView
     /// The player sets a `PlayerCount<set>$` operand names, as the server knows them: unset when it cannot say (the
     /// amount stays manual), empty when the set really is empty.
     std::optional<QList<int>> rememberedPlayerIds; ///< `Remembered`: the players an earlier link remembered
+    /// T8-610: for each remembered card that is in a hand, the player id of that hand
+    /// (`ValidHand Card.IsRemembered+RememberedPlayerCtrl`); unset when no earlier link's memory is known.
+    std::optional<QList<int>> rememberedHandOwnerIds;
+    /// `PlayerCountRememberedController`: the controllers of the cards an earlier link remembered; unset when unread.
+    std::optional<QList<int>> rememberedControllerIds;
     /// The player an earlier `ChoosePlayer` link picked (`ChosenCtrl` hand counts); unset when none did, so the
     /// amount stays manual.
     std::optional<int> chosenPlayerId;
@@ -285,7 +355,9 @@ struct BoardView
     /// `DefinedTriggeredAttackedTargetAndYou`: every player the attack declaration attacked; the set evaluator adds
     /// you. Unset when the board cannot say who they were (the amount stays manual).
     std::optional<QList<int>> attackedPlayerIds;
-    std::optional<int> triggeredAttackedTargetId;   ///< `DefinedTriggeredAttackedTarget`: the attacked player
+    std::optional<int> triggeredAttackedTargetId; ///< `DefinedTriggeredAttackedTarget`: the attacked player
+    /// `ControlledBy TriggeredAttackingPlayer` in a gate count: the controller of the attackers the declaration made.
+    std::optional<int> triggeredAttackerControllerId;
     std::optional<int> triggeredCardOwnerId;        ///< `DefinedTriggeredCardOwner`: the triggering card's owner
     std::optional<int> triggeredSourceControllerId; ///< `DefinedTriggeredSourceController`: the damage source's
                                                     ///< controller
@@ -294,6 +366,8 @@ struct BoardView
     int relativePlayerId = -1;
     /// Whether you are the monarch (`Count$Monarch.A.B`); unset when the game does not track it.
     std::optional<bool> youAreMonarch;
+    /// Whether you have the initiative (`Count$Initiative.A.B`); unset when the game does not track it.
+    std::optional<bool> youHaveInitiative;
     /// Whether you have the city's blessing (`Condition$ Blessing`, `Count$Blessing.A.B`); unset when not tracked.
     std::optional<bool> youHaveCitysBlessing;
     /// Your speed, 0..4 (`Count$YourSpeed`, `Condition$ MaxSpeed`); unset when the game does not track it.
@@ -397,6 +471,9 @@ struct BoardView
     /// The caster's own hand cards (never an opponent's), for `Count$ValidHand <selector>`; unset when the server did
     /// not list them, so such an amount stays manual.
     std::optional<QList<CardFacts>> yourHand;
+    /// The controller's own sideboard cards ("outside the game", CR 400.11), for `Count$ValidSideboard <selector>`;
+    /// never another player's. Unset when the server did not list them.
+    std::optional<QList<CardFacts>> yourSideboard;
     /// The targeted player's hand cards, for `Count$ValidHand <sel>.TargetedPlayer...`; listed only when an earlier
     /// link of the same resolve revealed that hand, so an unrevealed hand leaves it unset and the amount manual.
     std::optional<QList<CardFacts>> targetHand;
@@ -404,6 +481,20 @@ struct BoardView
     /// does so only for an expression that needs them), so such an amount stays manual. Only the count ever leaves.
     std::optional<QList<CardFacts>> yourLibrary;
     QList<int> oppHandSizes; ///< one entry per opponent; hand contents are hidden, only sizes are known
+};
+
+/// A player's life compared with a number: `life<op><operand>` (`lifeGTX`, `lifeEQ13`, `lifeLTCount$YourLifeTotal`),
+/// op one of EQ NE GE GT LE LT. The one reader of that Forge player property: `PlayerCount...$HasPropertylife...`,
+/// `AttackedTarget$ Opponent.life...` (AttackTargets::isLifeProp narrows it further) and the server's answer for the
+/// attacked player all read it here.
+struct LifeComparison
+{
+    QString op;      ///< EQ NE GE GT LE LT
+    QString operand; ///< an integer, an SVar name or an inline count; never empty and never holding a space
+    /// Unset when @p prop is not that form.
+    static std::optional<LifeComparison> parse(const QString &prop);
+    /// Whether @p life compares true against @p against.
+    [[nodiscard]] bool holds(int life, int against) const;
 };
 
 /**
@@ -451,6 +542,10 @@ public:
     /// CS3: `Count$AltCost.A.B`'s chosen result, A when @p altCostPaid else B. Unset when @p text is not that count.
     /// For callers that hold the alternative-cost fact outside a BoardView (the resolving spell's cost record).
     static std::optional<QString> altCostResult(const QString &text, bool altCostPaid);
+    /// `PlayerCountOpponents$HasPropertyIsCorrupted` (CR 601.2c: the count of targets is fixed as the spell is cast):
+    /// the player set it counts, "Opponents" or "Players" ("" for the bare form); unset for any other expression.
+    /// The server answers it from the cast-time snapshot of corrupted players, never from the board at resolve.
+    [[nodiscard]] std::optional<QString> corruptedPlayerSet() const;
     /// The expression reads the targeted card (`Targeted$CardPower`), so it needs the effect to have a target.
     [[nodiscard]] bool usesTarget() const;
     /// True when the amount reads a target other than the controller of the targeted card
@@ -462,6 +557,8 @@ public:
     /// The expression reads the card an earlier targeted link chose (`ParentTargeted$CardPower`,
     /// `ParentTargeted$CardManaCost`); its own arrow does not count. Also reported by usesTarget().
     [[nodiscard]] bool usesParentTarget() const;
+    /// Whether it reads `Count$AFLifeLost`, the life an earlier LoseLife link of the chain took.
+    [[nodiscard]] bool usesLifeLost() const;
     /// The expression reads `TriggerRemembered$CardManaCost` (a reflexive trigger's remembered triggering spell) or the
     /// carried cards' `$CardPower` / `$CardToughness` / `$Amount`.
     [[nodiscard]] bool usesTriggerRememberedCmc() const;
@@ -475,8 +572,12 @@ public:
     [[nodiscard]] bool usesPlainTriggerAmount() const;
     /// `TriggerCount$Result`: the number a RolledDie trigger's die came up.
     [[nodiscard]] bool usesTriggerRollResult() const;
+    /// `TriggerCountMax$Result`: only a RolledDieOnce trigger carries the highest result of a roll.
+    [[nodiscard]] bool usesTriggerRollHighest() const;
     /// `TriggerCount$ScryNum`: the cards a Scry trigger's scry looked at.
     [[nodiscard]] bool usesTriggerScryNum() const;
+    /// `TriggerCount$ScryBottom`: the cards a Scry trigger put on the bottom of the library.
+    [[nodiscard]] bool usesTriggerScryBottom() const;
     /// The expression reads the spells cast before a SpellCast trigger's spell (`TriggerCount$CurrentStormCount`).
     [[nodiscard]] bool usesTriggerStormCount() const;
     /// The expression reads an AttackersDeclared trigger's matched attackers (`TriggerObjectsAttackers$Amount`) or
@@ -485,6 +586,10 @@ public:
     /// The expression reads the distinct players an AttackersDeclared trigger's controller attacked
     /// (`PlayerCountPropertyYou$OpponentsAttackedThisCombat`).
     [[nodiscard]] bool usesTriggerOpponentsAttackedCount() const;
+    /// The expression reads the opponents who voted differently from a Vote trigger's controller.
+    [[nodiscard]] bool usesTriggerVotedDiffCount() const;
+    /// The expression reads how many players a damage batch's trigger damaged (`TriggeredPlayersTargets$Amount`).
+    [[nodiscard]] bool usesTriggerTargetPlayersCount() const;
     /// The expression reads the permanent that set the trigger off (`TriggeredCard$CardPower`).
     /// `Count$Devotion.Chosen`: the value depends on BoardView::chosenColor.
     [[nodiscard]] bool usesChosenColor() const;
@@ -525,6 +630,10 @@ public:
     /// The expression counts the remembered cards found in some zone (`Count$ValidGraveyard Land.IsRemembered`), so its
     /// answer changes when a remembered card moves. `Remembered$Amount` reads the list itself and is not one of these.
     [[nodiscard]] bool countsRememberedInZone() const;
+    /// UNLESS-MEMORY: the expression reads memory an earlier link of the same resolve produces (`Remembered$...`,
+    /// `ChosenCard$...`, `Revealed$...`, `Imprinted$...`). Its amount is known only once that link has run, so a cost
+    /// reading it is planned late.
+    [[nodiscard]] bool usesEarlierMemory() const;
     /// The expression looks inside the targeted player's hand, which only an earlier link that revealed it makes
     /// readable (`Count$ValidHand Mountain.TargetedPlayerCtrl`).
     [[nodiscard]] bool usesRevealedHand() const;

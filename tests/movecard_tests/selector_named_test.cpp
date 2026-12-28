@@ -364,11 +364,17 @@ TEST_F(SelectorNamedTest, DestroyAllNotFlyingKeepsTheFlyer)
 TEST_F(SelectorNamedTest, WasCastFromGraveyardReadsTheCastZone)
 {
     startGame();
-    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
-    EXPECT_EQ(match("Card.wasCastFromGraveyard", bear), rules::Match::Unknown); // never seen cast
-    bear->setCastInfo(ZoneNames::GRAVE, 0);
-    EXPECT_EQ(match("Card.wasCastFromGraveyard", bear), rules::Match::Yes);
-    bear->setCastInfo(ZoneNames::HAND, 0);
-    EXPECT_EQ(match("Card.wasCastFromGraveyard", bear), rules::Match::No);
-    EXPECT_EQ(match("Card.!wasCastFromGraveyard", bear), rules::Match::Yes);
+    Server_Card *uncast = put(players[0], "Test Bear", ZoneNames::TABLE);
+    EXPECT_EQ(match("Card.wasCastFromGraveyard", uncast), rules::Match::Unknown); // never seen cast
+    Server_Card *fromGrave = put(players[0], "Test Bear", ZoneNames::STACK);
+    fromGrave->setCastInfo(ZoneNames::GRAVE, 0);
+    fromGrave = move(players[0], fromGrave, ZoneNames::TABLE);
+    ASSERT_NE(fromGrave, nullptr);
+    EXPECT_EQ(match("Card.wasCastFromGraveyard", fromGrave), rules::Match::Yes);
+    Server_Card *fromHand = put(players[0], "Test Wolf", ZoneNames::STACK);
+    fromHand->setCastInfo(ZoneNames::HAND, 0);
+    fromHand = move(players[0], fromHand, ZoneNames::TABLE);
+    ASSERT_NE(fromHand, nullptr);
+    EXPECT_EQ(match("Card.wasCastFromGraveyard", fromHand), rules::Match::No);
+    EXPECT_EQ(match("Card.!wasCastFromGraveyard", fromHand), rules::Match::Yes);
 }

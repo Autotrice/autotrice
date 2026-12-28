@@ -34,8 +34,11 @@ TEST(DigMultipleRules, FormsTheServerCannotRunStayManualWithAReason)
 {
     // Optional$ is the pick's minimum 0 now, not a refusal.
     EXPECT_EQ(check("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | Optional$ True"), QStringList{});
-    EXPECT_TRUE(check("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | ChangeLater$ True | "
-                      "RememberChanged$ True")
+    // ChangeLater$ is read only when the picks are remembered for a later link (#3754).
+    EXPECT_EQ(check("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | ChangeLater$ True | "
+                    "RememberChanged$ True"),
+              QStringList{});
+    EXPECT_TRUE(check("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | ChangeLater$ True")
                     .contains(QStringLiteral("param:DigMultiple.ChangeLater")));
     EXPECT_TRUE(check("SP$ DigMultiple | DigNum$ 4 | ChangeValid$ Creature,Land | ChooseAmount$ 1")
                     .contains(QStringLiteral("param:DigMultiple.ChooseAmount")));
