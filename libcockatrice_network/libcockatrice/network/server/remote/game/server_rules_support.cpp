@@ -985,7 +985,9 @@ Server_Card *tableCard(Server_Game *game, int playerId, int cardId)
 {
     auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(playerId, nullptr));
     Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-    return table ? table->getCard(cardId) : nullptr;
+    Server_Card *card = table ? table->getCard(cardId) : nullptr;
+    // PHASING: a phased-out permanent is treated as though it doesn't exist (CR 702.26b).
+    return onBattlefield(card) ? card : nullptr;
 }
 
 namespace

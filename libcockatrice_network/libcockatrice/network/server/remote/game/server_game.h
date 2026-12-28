@@ -1442,9 +1442,13 @@ public:
     void takeDutyMomentBack(int id);
     /// An undo took the game back to before the moments numbered @p from up to, not including, @p to.
     void takeMomentsBack(int from, int to);
-    /// The permanent @p duty is about to act on, wherever it is now (null: it left the battlefield, or came back as a
-    /// new object) and, in @p controller, the player who controls it now.
-    Server_Card *endStepDutyCard(const EndStepDuty &duty, Server_Player **controller = nullptr) const;
+    /// The permanent @p duty is about to act on, wherever it is now (null: it left the battlefield, came back as a new
+    /// object, or phased out: a phased-out permanent does not exist) and, in @p controller, the player who controls it
+    /// now. @p includePhasedOut is only for restoring an unearth duty that undo returned while its card is phased out,
+    /// so the normal gate skips and spends it at the due moment.
+    Server_Card *endStepDutyCard(const EndStepDuty &duty,
+                                 Server_Player **controller = nullptr,
+                                 bool includePhasedOut = false) const;
     const QList<EndOfTurnBuff> &getEotBuffs() const;
     /// TIMESTAMPS (CR 613.7): monotonically increasing timestamp allocated for permanents, attachments,
     /// EffectStatics, ControlEffects, and EndOfTurnBuffs (1+; 0 means unstamped).

@@ -499,8 +499,7 @@ void applyBackupCounters(Server_Game *game,
 {
     Server_CardZone *table = target ? target->getZone() : nullptr;
     auto *targetController = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
-    if (!controller || !target || !targetController || table->getName() != QLatin1String(ZoneNames::TABLE) ||
-        !table->getCards().contains(target) || count <= 0) {
+    if (!controller || !target || !targetController || !serverrules::onBattlefield(target) || count <= 0) {
         return;
     }
     // The counters are put as the creature enters, so the permanents entering with it do not change how many land

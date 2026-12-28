@@ -400,6 +400,66 @@ TEST_F(AttackingDefendingOrPwTest, ADefendersPlaneswalkerIsOfferedAndChosen)
     EXPECT_EQ(game->getCombat().findAttack(players[0]->getPlayerId(), bear->getId()), nullptr);
 }
 
+// #4350 / #4367: a phased-out permanent does not exist, so it cannot be attacked.
+TEST_F(AttackingDefendingOrPwTest, APhasedOutPlaneswalkerCannotBeDeclaredAsAttacked)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *walker = put(players[1], "Test Walker");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(walker, nullptr);
+    game->setActivePhase(5); // DECLARE_ATTACKERS
+    Command_DeclareAttacker decl;
+    decl.set_card_id(bear->getId());
+    decl.set_defender_player_id(players[1]->getPlayerId());
+    decl.set_defender_card_id(walker->getId());
+    decl.set_force(true);
+    walker->setPhasedOut(true);
+    ResponseContainer rc(0);
+    GameEventStorage refused;
+    EXPECT_NE(players[0]->cmdDeclareAttacker(decl, rc, refused), Response::RespOk);
+    EXPECT_EQ(game->getCombat().findAttack(players[0]->getPlayerId(), bear->getId()), nullptr);
+
+    // Phasing back in makes the same declaration legal: the refusal was the existence gate.
+    walker->setPhasedOut(false);
+    ResponseContainer rc2(0);
+    GameEventStorage allowed;
+    ASSERT_EQ(players[0]->cmdDeclareAttacker(decl, rc2, allowed), Response::RespOk);
+    const CombatAttack *attack = game->getCombat().findAttack(players[0]->getPlayerId(), bear->getId());
+    ASSERT_NE(attack, nullptr);
+    EXPECT_EQ(attack->defenderCardId, walker->getId());
+}
+
+// #4350 / #4367: a phased-out planeswalker is not offered as the defender-or-planeswalker choice (Zara).
+TEST_F(AttackingDefendingOrPwTest, APhasedOutPlaneswalkerIsNotOfferedForEntersAttacking)
+{
+    startGame();
+    Server_Card *zara = put(players[0], "Test Zara");
+    Server_Card *walker = put(players[1], "Test Walker");
+    ASSERT_NE(zara, nullptr);
+    ASSERT_NE(walker, nullptr);
+    walker->setPhasedOut(true);
+    emptyHand(players[1]);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    declareZara(zara);
+    Server_Card *offer = offerOf(players[0]);
+    ASSERT_NE(offer, nullptr);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+    GameEventStorage picked;
+    ASSERT_EQ(answerFirst(ges, picked), Response::RespOk); // "you may": take the bear
+    EXPECT_EQ(requestOf(picked).prompt().prompt_id(), 0u) << "no planeswalker option is offered";
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    ASSERT_TRUE(onTable(players[0], bear));
+    EXPECT_TRUE(bear->getAttacking());
+    const CombatAttack *attack = game->getCombat().findAttack(players[0]->getPlayerId(), bear->getId());
+    ASSERT_NE(attack, nullptr);
+    EXPECT_EQ(attack->defenderPlayerId, players[1]->getPlayerId());
+    EXPECT_EQ(attack->defenderCardId, -1);
+}
+
 TEST_F(AttackingDefendingOrPwTest, TheBorrowedCreatureReturnsToItsOwnersHandAtTheEndStep)
 {
     startGame();

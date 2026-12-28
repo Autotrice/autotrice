@@ -508,6 +508,26 @@ TEST_F(CipherTest, WithNoCreatureTheSpellStaysInTheGraveyardAndAsksNothing)
     EXPECT_TRUE(hauntLinks(game).isEmpty());
 }
 
+// #3975 / #4367: a phased-out creature is not on the battlefield (CR 702.26b), so it is not offered as a Cipher host.
+TEST_F(CipherTest, APhasedOutCreatureIsNotOfferedAsAHost)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+    ASSERT_NE(bear, nullptr);
+    bear->setPhasedOut(true);
+    put(players[0], QStringLiteral("Test Cipher"), ZoneNames::HAND);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Cipher"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr) << "the resolved spell offers the encode";
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "no host is offered, so the may is skipped";
+    EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
+    EXPECT_TRUE(hauntLinks(game).isEmpty());
+}
+
 TEST_F(CipherTest, TheEncodedCreatureDealingCombatDamageToAPlayerOffersAFreeCopy)
 {
     startGame();

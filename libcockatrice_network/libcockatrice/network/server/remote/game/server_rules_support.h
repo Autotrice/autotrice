@@ -152,7 +152,9 @@ int playerCounterIdByName(const Server_Player *p, const QString &name);
 /// Sorts and deduplicates @p colors (layer 5 colour sets compared order-insensitively).
 QStringList canonicalColors(QStringList colors);
 
-/// The card on @p game's battlefield owned by @p playerId with @p cardId, or nullptr.
+/// The card on @p game's battlefield owned by @p playerId with @p cardId, or nullptr. A phased-out card is not on the
+/// battlefield for rules purposes (CR 702.26b), so this returns nullptr for it. Protocol, undo and manual-play code
+/// that needs the physical card uses the zones through tableCardsOf instead.
 Server_Card *tableCard(Server_Game *game, int playerId, int cardId);
 
 /// A script token made with `TokenTypes$ ChosenType` / `TokenColors$ ChosenColor` carries the chosen creature type in

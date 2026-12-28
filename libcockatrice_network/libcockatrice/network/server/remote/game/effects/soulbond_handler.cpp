@@ -25,6 +25,22 @@ namespace
 
 const QString kFamily = QStringLiteral("Soulbond");
 
+/// PHASING/UNDO: the physical card on @p playerId's battlefield, even while phased out. Undo must find and unpair a
+/// card that phased out after the pair was made, so this walks tableCardsOf on purpose instead of the existence gate.
+Server_Card *physicalTableCard(Server_Game *game, int playerId, int cardId)
+{
+    auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(playerId, nullptr));
+    if (!player) {
+        return nullptr;
+    }
+    for (Server_Card *card : serverrules::tableCardsOf(player)) {
+        if (card->getId() == cardId) {
+            return card;
+        }
+    }
+    return nullptr;
+}
+
 /// 0 when @p card is an unpaired creature on a battlefield, 1 when it is not, -1 when its types can't be told.
 int pairable(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
@@ -176,8 +192,8 @@ public:
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
-        Server_Card *a = serverrules::tableCard(game, step.playerId, step.cardId);
-        Server_Card *b = serverrules::tableCard(game, step.drawnCardIds.value(0, -1), step.drawnCardIds.value(1, -1));
+        Server_Card *a = physicalTableCard(game, step.playerId, step.cardId);
+        Server_Card *b = physicalTableCard(game, step.drawnCardIds.value(0, -1), step.drawnCardIds.value(1, -1));
         if (a && b && (a->getPairedWith() != b || b->getPairedWith() != a)) {
             return QStringLiteral("the pair has changed since");
         }
@@ -186,8 +202,8 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
-        Server_Card *a = serverrules::tableCard(game, step.playerId, step.cardId);
-        Server_Card *b = serverrules::tableCard(game, step.drawnCardIds.value(0, -1), step.drawnCardIds.value(1, -1));
+        Server_Card *a = physicalTableCard(game, step.playerId, step.cardId);
+        Server_Card *b = physicalTableCard(game, step.drawnCardIds.value(0, -1), step.drawnCardIds.value(1, -1));
         if (a && a->getPairedWith() == b) {
             a->setPairedWith(nullptr);
         }

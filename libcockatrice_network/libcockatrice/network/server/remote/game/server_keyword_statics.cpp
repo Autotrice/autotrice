@@ -158,8 +158,7 @@ bool otherSourceOf(Server_Game *game, const QString &name)
         }
     }
     for (const Server_Player *player : serverrules::livePlayers(game)) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        for (const Server_Card *card : serverrules::permanentsOf(player)) {
             QStringList list = card->getCopyMods().addKeywords;
             addCounterKeywords(card, list);
             if (card->isSuspected()) {
@@ -1473,13 +1472,9 @@ void syncHasteStatics(Server_Game *game, const rules::CardScriptLibrary &library
     {
         serverrules::BoardEvalScope evalScope(game, library);
         for (Server_Player *player : serverrules::livePlayers(game)) {
-            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-            if (!table) {
-                continue;
-            }
-            for (Server_Card *card : table->getCards()) {
+            for (Server_Card *card : serverrules::permanentsOf(player)) {
                 bool haste = false;
-                if (!card->getFaceDown() && serverrules::exists(card)) {
+                if (!card->getFaceDown()) {
                     for (const QString &keyword : combatKeywordsOf(library, card, nullptr)) {
                         if (keyword.compare(QStringLiteral("Haste"), Qt::CaseInsensitive) == 0) {
                             haste = true;
@@ -1688,12 +1683,9 @@ rules::Match protectedFrom(const rules::CardScriptLibrary &library,
                 }
             }
         }
-        const Server_CardZone *table = you->getZones().value(ZoneNames::TABLE);
-        holder.youColorsKnown = youKnown && table;
-        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            if (!serverrules::exists(card)) {
-                continue; // CR 702.26b: a phased-out permanent is treated as though it doesn't exist
-            }
+        holder.youColorsKnown = youKnown && you->getZones().value(ZoneNames::TABLE);
+        // CR 702.26b: a phased-out permanent is treated as though it doesn't exist.
+        for (const Server_Card *card : serverrules::permanentsOf(youPlayer)) {
             const rules::CardFacts f = serverrules::factsOf(library, card, true, false);
             if (!f.colorsKnown) {
                 holder.youColorsKnown = false;

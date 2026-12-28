@@ -68,11 +68,29 @@ namespace
 thread_local bool keywordRemovalWalk = false;
 
 /// Combat's own table lookup, unlike serverrules::tableCard: it skips conceded players (through findLivePlayer).
+/// PHASING: it also leaves out phased-out permanents, which are treated as though they don't exist (CR 702.26b).
 Server_Card *tableCard(Server_Game *game, int playerId, int cardId)
 {
     Server_Player *player = findLivePlayer(game, playerId);
     Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-    return table ? table->getCard(cardId) : nullptr;
+    Server_Card *card = table ? table->getCard(cardId) : nullptr;
+    return serverrules::onBattlefield(card) ? card : nullptr;
+}
+
+/// PHASING/UNDO: the physical card on the battlefield, even while phased out. Combat undo restores the attacking
+/// flags of phased-out cards too, so these step-change checks walk tableCardsOf on purpose instead of the gate.
+Server_Card *physicalTableCard(Server_Game *game, int playerId, int cardId)
+{
+    Server_Player *player = findLivePlayer(game, playerId);
+    if (!player) {
+        return nullptr;
+    }
+    for (Server_Card *card : serverrules::tableCardsOf(player)) {
+        if (card->getId() == cardId) {
+            return card;
+        }
+    }
+    return nullptr;
 }
 
 /// CONT-REMOVE-KEYWORD: the keywords the battlefield's `Mode$ Continuous | RemoveKeyword$` statics take from @p card
@@ -1001,12 +1019,11 @@ void reset(Server_Game *game, GameEventStorage &ges)
     // with nothing on record): a flag that outlives its combat would carry into later turns.
     for (Server_AbstractPlayer *each : game->getPlayers()) {
         auto *player = qobject_cast<Server_Player *>(each);
-        Server_CardZone *table =
-            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-        if (!table) {
+        if (!player || player->getConceded()) {
             continue;
         }
-        for (const Server_Card *card : table->getCards()) {
+        // Clearing the attacking flag is protocol-ish cleanup: a phased-out permanent keeps its physical state too.
+        for (const Server_Card *card : serverrules::tableCardsOf(player)) {
             if (card->getAttacking()) {
                 setAttr(ges, player, card->getId(), AttrAttacking, "0");
             }
@@ -1142,7 +1159,7 @@ QString declareAttacker(Server_Game *game,
     }
     Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
     Server_Card *card = table ? table->getCard(cmd.card_id()) : nullptr;
-    if (!card) {
+    if (!serverrules::onBattlefield(card)) {
         return QStringLiteral("that creature is not on your battlefield");
     }
     const int playerId = owner->getPlayerId();
@@ -1185,9 +1202,6 @@ QString declareAttacker(Server_Game *game,
         if (game->getActivePhase() != DECLARE_ATTACKERS_PHASE) {
             return QStringLiteral("attackers are declared in the declare attackers step");
         }
-        if (!serverrules::exists(card)) {
-            return QStringLiteral("%1 is phased out").arg(name);
-        }
         if (card->getTapped()) {
             return QStringLiteral("%1 is tapped").arg(name);
         }
@@ -1210,7 +1224,7 @@ QString declareAttacker(Server_Game *game,
     if (cmd.defender_card_id() != -1) {
         Server_CardZone *defenderTable = defender->getZones().value(ZoneNames::TABLE);
         const Server_Card *target = defenderTable ? defenderTable->getCard(cmd.defender_card_id()) : nullptr;
-        if (!target) {
+        if (!serverrules::onBattlefield(target)) {
             return QStringLiteral("the attacked permanent is not on that player's battlefield");
         }
         if (!cmd.force()) {
@@ -1535,7 +1549,7 @@ QString declareBlocker(Server_Game *game,
     }
     Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
     Server_Card *card = table ? table->getCard(cmd.card_id()) : nullptr;
-    if (!card) {
+    if (!serverrules::onBattlefield(card)) {
         return QStringLiteral("that creature is not on your battlefield");
     }
     const int playerId = owner->getPlayerId();
@@ -2724,12 +2738,12 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         }
         for (Server_AbstractPlayer *each : game->getPlayers()) {
             auto *owner = qobject_cast<Server_Player *>(each);
-            Server_CardZone *table =
-                (owner && !owner->getConceded()) ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                const rules::CardFace *face = (permanent->getFaceDown() || !serverrules::exists(permanent))
-                                                  ? nullptr
-                                                  : serverrules::faceOf(library, permanent);
+            if (!owner || owner->getConceded()) {
+                continue;
+            }
+            for (const Server_Card *permanent : serverrules::permanentsOf(owner)) {
+                const rules::CardFace *face =
+                    permanent->getFaceDown() ? nullptr : serverrules::faceOf(library, permanent);
                 const bool participant = inCombat(state, owner->getPlayerId(), permanent->getId());
                 for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                     const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(*face, r);
@@ -5118,12 +5132,11 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
     advance->combat = state;
     for (Server_AbstractPlayer *each : game->getPlayers()) {
         auto *player = qobject_cast<Server_Player *>(each);
-        Server_CardZone *table =
-            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-        if (!table) {
+        if (!player || player->getConceded()) {
             continue;
         }
-        for (const Server_Card *card : table->getCards()) {
+        // Undo snapshot: keep every physical battlefield card, phased out or not, so undo restores its flags too.
+        for (const Server_Card *card : serverrules::tableCardsOf(player)) {
             if (card->getAttacking()) {
                 advance->attacking.append({player->getPlayerId(), card->getId(), card->getZoneChanges()});
             }
@@ -5173,7 +5186,7 @@ void finish(Server_Game *game, CombatAdvance &advance)
         // acts during the step change, so the server worked that out itself, and does again once the attack is back.
         // Except on a card it could not work out during the combat: that one only kept the number it showed.
         for (const CombatAdvance::KeptPt &kept : advance.keptPt) {
-            const Server_Card *card = tableCard(game, kept.card.playerId, kept.card.cardId);
+            const Server_Card *card = physicalTableCard(game, kept.card.playerId, kept.card.cardId);
             if (card && card->getZoneChanges() == kept.card.zoneChanges && card->getPT() != kept.pt) {
                 advance.blockedBy =
                     QStringLiteral("the step change changed a power or toughness the server can't work out again");
@@ -5278,7 +5291,7 @@ QString check(Server_Game *game, const CombatAdvance &advance)
                               "left it)");
     }
     for (const CombatAdvance::Flag &flag : advance.attacking) {
-        const Server_Card *card = tableCard(game, flag.playerId, flag.cardId);
+        const Server_Card *card = physicalTableCard(game, flag.playerId, flag.cardId);
         if (!card || card->getZoneChanges() != flag.zoneChanges) {
             return QStringLiteral("an attacking creature has left the battlefield since");
         }
@@ -5334,7 +5347,7 @@ void putDiedBack(Server_Game *game,
     for (const CombatAdvance::Flag &flag : advance.attackingDied) {
         const int cardId = restored.value({flag.playerId, flag.cardId}, flag.cardId);
         if (Server_Player *player = findLivePlayer(game, flag.playerId);
-            player && tableCard(game, flag.playerId, cardId)) {
+            player && physicalTableCard(game, flag.playerId, cardId)) {
             setAttr(ges, player, cardId, AttrAttacking, "1");
         }
     }

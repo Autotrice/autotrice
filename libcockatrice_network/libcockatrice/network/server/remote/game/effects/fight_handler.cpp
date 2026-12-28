@@ -201,7 +201,7 @@ private:
     static void removeCounters(const Fighter &fighter, GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps)
     {
         Server_CardZone *table = fighter.controller->getZones().value(ZoneNames::TABLE);
-        if (!table || table->getCard(fighter.card->getId()) != fighter.card) {
+        if (!table || !serverrules::onBattlefield(fighter.card) || fighter.card->getZone() != table) {
             return;
         }
         const int counterId = fighter.card->counterIdForType(fighter.counterType);
@@ -219,7 +219,7 @@ private:
     static void putCounters(const Fighter &fighter, GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps)
     {
         Server_CardZone *table = fighter.controller->getZones().value(ZoneNames::TABLE);
-        if (!table || table->getCard(fighter.card->getId()) != fighter.card) {
+        if (!table || !serverrules::onBattlefield(fighter.card) || fighter.card->getZone() != table) {
             return;
         }
         const int counterId = fighter.card->counterIdForType(kMinusCounter);
@@ -314,8 +314,8 @@ public:
         }
         QMap<std::pair<Server_Player *, Server_Player *>, QList<Server_Card *>> dying;
         for (Server_Card *token : tokens) {
-            if (!token || !token->getZone() || token->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
-                token->getDamage() <= 0) {
+            // PHASING: a phased-out token is not on the battlefield and is not lethally damaged this way.
+            if (!serverrules::onBattlefield(token) || token->getDamage() <= 0) {
                 continue;
             }
             auto *controller = qobject_cast<Server_Player *>(token->getZone()->getPlayer());
@@ -377,11 +377,7 @@ QString validateTokenFight(const EffectPlanContext &ctx,
     bool changesPt = tokenHasCounters;
     QList<QPair<const rules::ScriptAbility *, const Server_Player *>> keywordStatics;
     for (const Server_Player *player : ctx.players) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            if (!serverrules::exists(card)) {
-                continue;
-            }
+        for (const Server_Card *card : serverrules::permanentsOf(player)) {
             const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(*ctx.library, card);
             for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
                 const QString affectedText = line.param(QStringLiteral("Affected"));
