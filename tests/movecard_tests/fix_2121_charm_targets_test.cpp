@@ -363,9 +363,9 @@ TEST_F(Fix2121CharmTargetsTest, CreatureArrowDrawnFirstIsReadByTheCreatureMode)
     EXPECT_EQ(golem->getDamage(), 0);
 }
 
-// An arrow that fits no mode must not be spent on the first mode: it would be dropped there and the
-// next mode, which could take the other arrow, gets nothing (the issue's two messages).
-TEST_F(Fix2121CharmTargetsTest, AnArrowThatFitsNoModeDoesNotStealTheOneThatFits)
+// An arrow that fits no mode is dropped, leaving the mandatory player mode short with no vanished target:
+// the spell is refused instead of resolving only the creature mode (#4418).
+TEST_F(Fix2121CharmTargetsTest, AnArrowThatFitsNoModeLeavesItsMandatoryModeShortAndRefuses)
 {
     startGame();
     put(players[0], "Test Bear")->setCommander(true);
@@ -376,9 +376,11 @@ TEST_F(Fix2121CharmTargetsTest, AnArrowThatFitsNoModeDoesNotStealTheOneThatFits)
     ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
     ASSERT_EQ(arrow(players[0], spell, relic), Response::RespOk);
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    // The artifact arrow is the one dropped (the player mode can't take it); the golem still takes the damage.
-    EXPECT_EQ(golem->getDamage(), 2);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespContextError) << refusalOf(ges).toStdString();
+    EXPECT_NE(refusalOf(ges).indexOf(QStringLiteral("usable arrows")), -1);
+    EXPECT_EQ(golem->getDamage(), 0);
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(life(players[2]), 40);
 }
 
 } // namespace

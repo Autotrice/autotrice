@@ -23,6 +23,7 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -111,6 +112,11 @@ const char *kScripts[][2] = {
     {"rev_tapper", "Name:Rev Tapper\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"
                    "A:AB$ Tap | Cost$ T | ValidTgts$ Artifact | TargetMin$ 1 | TargetMax$ 2 | SubAbility$ DBTapTwo\n"
                    "SVar:DBTapTwo:DB$ Tap | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
+    // The same two links with exact counts: the fallback split can only give the artifact link a creature arrow.
+    {"rev_tapper_exact",
+     "Name:Rev Tapper Exact\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"
+     "A:AB$ Tap | Cost$ T | ValidTgts$ Artifact | TargetMin$ 1 | TargetMax$ 1 | SubAbility$ DBTapTwo\n"
+     "SVar:DBTapTwo:DB$ Tap | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
     // Welder shape: exactly one creature, then one or two artifacts. A vanished artifact can excuse only the artifact
     // link; the creature link's minimum is its own.
     {"link_pair_tapper",
@@ -132,6 +138,7 @@ std::string makeDeck()
         deck.addCard("Trio Tapper", "main");
         deck.addCard("Opt First Tapper", "main");
         deck.addCard("Rev Tapper", "main");
+        deck.addCard("Rev Tapper Exact", "main");
         deck.addCard("Link Pair Tapper", "main");
         deck.addCard("Same Side Tapper", "main");
         deck.addCard("Test Relic", "main");
@@ -559,6 +566,107 @@ TEST_F(VanishedShortfallTest, AVanishedTargetOfTheNamedControllerExcusesAControl
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk);
     EXPECT_TRUE(mine->getTapped());
+}
+
+// No target vanished: Rev Tapper's exact split falls back to giving the artifact link a creature arrow, which
+// dropIllegal drops. The mandatory artifact link's minimum is then unmet, so the spell must be refused rather than
+// resolving with the creature link alone (CR 601.2c).
+TEST_F(VanishedShortfallTest, MandatoryLinkShortAfterDropIllegalStaysRefused)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Rev Tapper Exact");
+    Server_Card *a = put(players[0], "Test Bear");
+    Server_Card *b = put(players[0], "Test Bear");
+    Server_Card *c = put(players[0], "Test Bear");
+    ASSERT_TRUE(source && a && b && c);
+    Server_Card *token = activate(source, {a, b, c});
+    ASSERT_NE(token, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], token, ges), Response::RespOk);
+    EXPECT_FALSE(a->getTapped());
+    EXPECT_FALSE(b->getTapped());
+    EXPECT_FALSE(c->getTapped());
+    EXPECT_TRUE(contains(players[0], ZoneNames::STACK, token));
+}
+
+// The same shape with a variable artifact count: the PickMode prompt for the artifact link cannot offer any arrow
+// that fits it, so the link is acknowledged as short and the spell is refused instead of asking or resolving.
+TEST_F(VanishedShortfallTest, RevTapperThreeCreatureArrowsStaysRefused)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Rev Tapper");
+    Server_Card *a = put(players[0], "Test Bear");
+    Server_Card *b = put(players[0], "Test Bear");
+    Server_Card *c = put(players[0], "Test Bear");
+    ASSERT_TRUE(source && a && b && c);
+    Server_Card *token = activate(source, {a, b, c});
+    ASSERT_NE(token, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], token, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(a->getTapped());
+    EXPECT_FALSE(b->getTapped());
+    EXPECT_FALSE(c->getTapped());
+    EXPECT_TRUE(contains(players[0], ZoneNames::STACK, token));
+}
+
+// Guard: with a legal artifact target for link 1 and two creatures for link 2, the exact split resolves and taps
+// every chosen target.
+TEST_F(VanishedShortfallTest, MandatoryLinkWithLegalTargetsResolves)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Rev Tapper Exact");
+    Server_Card *relic = put(players[0], "Test Relic");
+    Server_Card *a = put(players[0], "Test Bear");
+    Server_Card *b = put(players[0], "Test Bear");
+    ASSERT_TRUE(source && relic && a && b);
+    Server_Card *token = activate(source, {relic, a, b});
+    ASSERT_NE(token, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk);
+    EXPECT_TRUE(relic->getTapped());
+    EXPECT_TRUE(a->getTapped());
+    EXPECT_TRUE(b->getTapped());
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_FALSE(relic->getTapped());
+    EXPECT_FALSE(a->getTapped());
+    EXPECT_FALSE(b->getTapped());
+}
+
+// The PickMode prompt for the variable-count artifact link offers only the arrow that can legally be assigned to it,
+// not the two creature arrows meant for the second link; answering it resolves the spell.
+TEST_F(VanishedShortfallTest, PickModePromptOffersOnlyArrowsThatFitTheLink)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Rev Tapper");
+    Server_Card *relic = put(players[0], "Test Relic");
+    Server_Card *a = put(players[0], "Test Bear");
+    Server_Card *b = put(players[0], "Test Bear");
+    ASSERT_TRUE(source && relic && a && b);
+    Server_Card *token = activate(source, {relic, a, b});
+    ASSERT_NE(token, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk); // opens the pick prompt
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    ASSERT_EQ(pending->spec.kind, PromptSpec::PickMode);
+    ASSERT_EQ(pending->spec.options.size(), 1);
+    EXPECT_EQ(pending->spec.options.first().label, QStringLiteral("Test Relic"));
+    Command_PromptResponse reply;
+    reply.set_prompt_id(pending->promptId);
+    reply.add_option(0);
+    ResponseContainer rc(0);
+    GameEventStorage answerGes;
+    ASSERT_EQ(players[0]->cmdPromptResponse(reply, rc, answerGes), Response::RespOk);
+    EXPECT_TRUE(relic->getTapped());
+    EXPECT_TRUE(a->getTapped());
+    EXPECT_TRUE(b->getTapped());
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_FALSE(relic->getTapped());
+    EXPECT_FALSE(a->getTapped());
+    EXPECT_FALSE(b->getTapped());
 }
 
 } // namespace

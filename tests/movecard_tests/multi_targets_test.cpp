@@ -489,7 +489,9 @@ TEST_F(MultiTargetsTest, TwoTargetedLinksNeedAnArrowForEach)
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
 }
 
-TEST_F(MultiTargetsTest, AnIllegalTargetIsDroppedAndTheLegalOneStillResolves)
+// A mandatory link left with no legal target after its illegal arrow is dropped, and with no vanished target to
+// excuse the shortfall, refuses the spell instead of resolving the other link alone (CR 601.2c).
+TEST_F(MultiTargetsTest, AnIllegalTargetLeavingAMandatoryLinkShortIsRefused)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE); // own creature: not a legal Destroy target
@@ -497,14 +499,15 @@ TEST_F(MultiTargetsTest, AnIllegalTargetIsDroppedAndTheLegalOneStillResolves)
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     ASSERT_EQ(arrow(players[0], spell, players[2]), Response::RespOk);
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains("usable arrows")) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
-    EXPECT_EQ(life(players[2]), 37);
-    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Strike"), 1);
     EXPECT_EQ(life(players[2]), 40);
 }
 
-TEST_F(MultiTargetsTest, EveryTargetIllegalFizzles)
+// Every mandatory link short after its illegal arrows are dropped, with no vanished target: refused, not fizzled.
+TEST_F(MultiTargetsTest, EveryTargetIllegalIsRefusedRatherThanFizzling)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
@@ -513,9 +516,11 @@ TEST_F(MultiTargetsTest, EveryTargetIllegalFizzles)
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     ASSERT_EQ(arrow(players[0], spell, second), Response::RespOk);
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains("usable arrows")) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2);
-    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Strike"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Strike"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Strike"), 1);
     EXPECT_EQ(life(players[2]), 40);
 }
 
@@ -531,7 +536,10 @@ TEST_F(MultiTargetsTest, AnOpenSplitAsksWhichArrowsGoToTheFirstLink)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 3);
+    // Only the two creature arrows fit the first (creature) link; the player arrow belongs to the second link.
+    ASSERT_EQ(game->getPendingResolve()->spec.options.size(), 2);
+    EXPECT_EQ(game->getPendingResolve()->spec.options.at(0).label, QStringLiteral("Test Bear"));
+    EXPECT_EQ(game->getPendingResolve()->spec.options.at(1).label, QStringLiteral("Test Golem"));
     Command_PromptResponse reply;
     reply.set_prompt_id(game->getPendingResolve()->promptId);
     reply.add_option(0);
