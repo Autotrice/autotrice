@@ -9470,9 +9470,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 upkeepEvent.kind = rules::TriggerSpec::Event::PayCumulativeUpkeep;
                 upkeepEvent.subject = sourcePermanent;
                 upkeepEvent.subjectZoneChanges = sourcePermanent->getZoneChanges();
-                upkeepEvent.name = nameOf(sourcePermanent);
-                upkeepEvent.activeFace = sourcePermanent->getActiveFace();
-                upkeepEvent.providerId = sourcePermanent->getProviderId();
+                serverrules::applyPublicIdentity(upkeepEvent, sourcePermanent);
                 upkeepEvent.controllerId = paidBy >= 0        ? paidBy
                                            : payers.isEmpty() ? caster->getPlayerId()
                                                               : payers.first()->getPlayerId();
@@ -9802,7 +9800,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     }
     rules::CardFace syntheticFace;
     if (syntheticInitiativeOffer || anonymousWardOffer) {
-        syntheticFace.name = card->getName();
+        syntheticFace.name = serverrules::publicIdentityOf(card).name;
     }
     const rules::CardFace &face = syntheticInitiativeOffer || anonymousWardOffer
                                       ? syntheticFace
@@ -15965,22 +15963,24 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                         bool namesKnown = true;
                         bool typesKnown = true;
+                        exiledWithRef.names.manaValues.known = true;
                         for (const Server_Card *exiledCard : exiledWithSource) {
                             const rules::CardFacts cf = serverrules::factsOf(
                                 library, const_cast<Server_Card *>(exiledCard), false, false, false);
-                            if (cf.nameKnown) {
-                                if (!exiledWithRef.names.names.contains(cf.name)) {
-                                    exiledWithRef.names.names.append(cf.name);
+                            rules::CardFacts::NameRef one;
+                            serverrules::fillNameRefFromFacts(cf, one);
+                            namesKnown = namesKnown && one.known;
+                            for (const QString &name : one.names) {
+                                if (!exiledWithRef.names.names.contains(name)) {
+                                    exiledWithRef.names.names.append(name);
                                 }
-                            } else if (!cf.nameless) {
-                                namesKnown = false;
                             }
-                            if (cf.cmcKnown) {
-                                if (!exiledWithRef.names.manaValues.values.contains(cf.cmc)) {
-                                    exiledWithRef.names.manaValues.values.append(cf.cmc);
+                            exiledWithRef.names.manaValues.known =
+                                exiledWithRef.names.manaValues.known && one.manaValues.known;
+                            for (const int value : one.manaValues.values) {
+                                if (!exiledWithRef.names.manaValues.values.contains(value)) {
+                                    exiledWithRef.names.manaValues.values.append(value);
                                 }
-                            } else {
-                                exiledWithRef.names.manaValues.known = false;
                             }
                             typesKnown = typesKnown && cf.typesKnown;
                             exiledWithRef.types.typesMutable = exiledWithRef.types.typesMutable || cf.typesMutable;
@@ -18123,10 +18123,7 @@ QString runResolveSegment(SegmentContext &seg,
         TriggerEvent chapterEvent;
         chapterEvent.kind = rules::TriggerSpec::Event::ChapterResolved;
         chapterEvent.subject = sourcePermanent;
-        chapterEvent.name = sourcePermanent->getName();
-        chapterEvent.activeFace = sourcePermanent->getActiveFace();
-        chapterEvent.providerId = sourcePermanent->getProviderId();
-        chapterEvent.faceDown = sourcePermanent->getFaceDown();
+        serverrules::applyPublicIdentity(chapterEvent, sourcePermanent);
         chapterEvent.controllerId = caster->getPlayerId();
         chapterEvent.facts = factsOf(library, sourcePermanent, true); // TriggeredSpellAbility$CardManaCost
         damageEvents.append(chapterEvent);

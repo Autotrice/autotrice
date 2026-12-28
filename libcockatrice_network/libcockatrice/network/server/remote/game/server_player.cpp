@@ -1191,10 +1191,10 @@ PlotStatics specialActionStaticsFor(Server_Game *game,
                                         (!mod.validCardText.isEmpty() && mod.validCardText != QLatin1String("Card"));
                 if (unreadable) {
                     out.unknown = true;
-                    out.names.append(permanent->getName());
+                    out.names.append(serverrules::publicIdentityOf(permanent).name);
                 } else if (activatorApplies) {
                     out.mods.append(mod);
-                    out.names.append(permanent->getName());
+                    out.names.append(serverrules::publicIdentityOf(permanent).name);
                 }
             }
         }
@@ -1761,10 +1761,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                     event.subject = card;
                     event.originZone = origin; // F3-10: where the spell was cast from
                     // A face-down spell has no name, text or face to show (CR 708.2): nothing is named.
-                    event.faceDown = card->getFaceDown();
-                    event.name = event.faceDown ? QString() : card->getName();
-                    event.activeFace = event.faceDown ? QString() : card->getActiveFace();
-                    event.providerId = event.faceDown ? QString() : card->getProviderId();
+                    serverrules::applyPublicIdentity(event, card);
                     event.controllerId = getPlayerId();
                     event.turnPlayerId = game->getActivePlayer();
                     event.spell = serverrules::spellFactsOf(*library, card, true);
@@ -2100,6 +2097,8 @@ void Server_Player::noteDrawEvents(int drawn, GameEventStorage *miracleGes)
         batch.destinationZone = ZoneNames::HAND;
         batch.turnPlayerId = game->getActivePlayer();
         ZoneBatchCard hidden;
+        hidden.faceDown = true;
+        hidden.nameless = true;
         hidden.ownerId = playerId;
         hidden.controllerId = playerId;
         for (int i = 0; i < drawn; ++i) {
@@ -4298,9 +4297,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
     // What a "when you cycle" trigger needs is read now: the card is a new object in the graveyard afterwards.
     TriggerEvent cycled;
     cycled.kind = rules::TriggerSpec::Event::Cycled;
-    cycled.name = card->getName();
-    cycled.activeFace = card->getActiveFace();
-    cycled.providerId = card->getProviderId();
+    serverrules::applyPublicIdentity(cycled, card);
     cycled.controllerId = playerId;
     cycled.ownerId = playerId;
     cycled.turnPlayerId = game->getActivePlayer();
@@ -4727,9 +4724,7 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
     TriggerEvent cast;
     cast.kind = rules::TriggerSpec::Event::SpellCast;
     cast.subject = copy;
-    cast.name = copy->getName();
-    cast.activeFace = copy->getActiveFace();
-    cast.providerId = copy->getProviderId();
+    serverrules::applyPublicIdentity(cast, copy);
     cast.controllerId = playerId;
     cast.turnPlayerId = game->getActivePlayer();
     cast.spell = serverrules::spellFactsOf(*library, copy, true);
@@ -5830,9 +5825,7 @@ Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &
         action.subject = vehicle;
         action.subjectZoneChanges = vehicle->getZoneChanges();
         action.controllerId = playerId; // the Vehicle is on the activating player's battlefield
-        action.name = vehicle->getName();
-        action.activeFace = vehicle->getActiveFace();
-        action.providerId = vehicle->getProviderId();
+        serverrules::applyPublicIdentity(action, vehicle);
         action.crewCard = member;
         action.crewControllerId = playerId; // only the activating player's creatures can crew
         action.crewCount = int(crew.size());

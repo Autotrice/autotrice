@@ -25,6 +25,8 @@ struct ZoneBatchCard
     QString name;
     QString activeFace;
     QString providerId;
+    bool faceDown = false;
+    bool nameless = false;
     bool leftBattlefield = false; ///< face-up and moved off a battlefield: a watcher of its own, like a dies leaver
     bool abilitiesLost = false;
     bool abilitiesLossUnknown = false;

@@ -861,11 +861,15 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
                 event.subject = cardMoved;
                 event.subjectZoneChanges = cardMoved ? cardMoved->getZoneChanges() : -1;
                 event.controllerId = controller->getPlayerId();
-                event.name = move.name;
-                event.activeFace = cardMoved ? cardMoved->getActiveFace() : QString();
-                event.providerId = cardMoved ? cardMoved->getProviderId() : QString();
-                event.turnPlayerId = game->getActivePlayer();
                 event.facts = devouredCards[i].second;
+                if (event.facts.nameless) {
+                    event.faceDown = true;
+                } else if (cardMoved) {
+                    serverrules::applyPublicIdentity(event, cardMoved);
+                } else {
+                    event.name = move.name; // the public name captured before a token ceased to exist
+                }
+                event.turnPlayerId = game->getActivePlayer();
                 game->noteTriggerEvent(event);
             } else {
                 refuse(game, controller, card, QStringLiteral("%1 stays: %2").arg(move.name, move.reason), ges,

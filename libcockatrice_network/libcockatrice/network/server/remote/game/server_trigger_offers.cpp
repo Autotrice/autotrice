@@ -750,9 +750,7 @@ void offerTriggers(Server_Game *game,
                     championed.kind = rules::TriggerSpec::Event::Championed;
                     championed.subject = champion;
                     championed.subjectZoneChanges = champion->getZoneChanges();
-                    championed.name = champion->getName();
-                    championed.activeFace = champion->getActiveFace();
-                    championed.providerId = champion->getProviderId();
+                    serverrules::applyPublicIdentity(championed, champion);
                     championed.controllerId = player->getPlayerId();
                     championed.turnPlayerId = game->getActivePlayer();
                     championed.facts = serverrules::factsOf(*library, champion, true);
@@ -1655,15 +1653,26 @@ void offerTriggers(Server_Game *game,
             }
             rules::CardFacts::NameRef &names = spell.card.exiledRef.names;
             names.known = remembersKnown || !held.isEmpty();
+            names.manaValues.known = true;
             for (const Server_Card *exiled : held) {
                 const rules::CardFacts cf =
                     serverrules::factsOf(*library, const_cast<Server_Card *>(exiled), false, false, false);
-                if (cf.nameKnown) {
-                    if (!names.names.contains(cf.name)) {
-                        names.names.append(cf.name);
+                rules::CardFacts::NameRef one;
+                serverrules::fillNameRefFromFacts(cf, one);
+                names.known = names.known && one.known;
+                for (const QString &name : one.names) {
+                    if (!names.names.contains(name)) {
+                        names.names.append(name);
                     }
-                } else if (!cf.nameless) {
-                    names.known = false;
+                }
+                if (one.manaValues.known && names.manaValues.known) {
+                    for (const int value : one.manaValues.values) {
+                        if (!names.manaValues.values.contains(value)) {
+                            names.manaValues.values.append(value);
+                        }
+                    }
+                } else {
+                    names.manaValues.known = false;
                 }
             }
         }
@@ -1831,11 +1840,6 @@ void offerTriggers(Server_Game *game,
                      event.kind == rules::TriggerSpec::Event::Exploited)) {
                     continue;
                 }
-            }
-            // Damage a face-down permanent deals is seen only by what that permanent was granted.
-            if (event.kind == rules::TriggerSpec::Event::DamageDone && event.faceDown &&
-                !(watcher.granted && watcher.card && watcher.card.data() == event.subject.data())) {
-                continue;
             }
             const Prepared &prep = watcher.effectId >= 0 || watcher.granted
                                        ? watcher.effectPrep
@@ -3901,9 +3905,7 @@ void offerTriggers(Server_Game *game,
             own.kind = rules::TriggerSpec::Event::AbilityTriggered;
             own.subject = watcher.card.data();
             own.subjectZoneChanges = watcher.card->getZoneChanges();
-            own.name = watcher.card->getName();
-            own.activeFace = watcher.card->getActiveFace();
-            own.providerId = watcher.card->getProviderId();
+            serverrules::applyPublicIdentity(own, watcher.card.data());
             own.token = watcher.card->getDestroyOnZoneChange();
             own.controllerId = controller->getPlayerId();
             own.turnPlayerId = game->getActivePlayer();

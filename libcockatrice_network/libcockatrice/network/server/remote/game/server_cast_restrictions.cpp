@@ -295,30 +295,39 @@ bool cardMatches(Server_Game *game,
     // `sharesNameWith ExiledWith` / `Remembered.ExiledWithSource` / `ValidExile Card.ExiledWithSource`: the cards the
     // hosting permanent exiled and still holds in exile; `sharesNameWith RememberedLKI`: the cards a hosting Effect
     // remembered. A slot nobody fills stays Unknown, so the restriction is never judged against a guessed set.
+    const auto appendNameFacts = [&](rules::CardFacts::NameRef &names, const rules::CardFacts &cf) {
+        rules::CardFacts::NameRef one;
+        fillNameRefFromFacts(cf, one);
+        names.known = names.known && one.known;
+        for (const QString &name : one.names) {
+            if (!names.names.contains(name)) {
+                names.names.append(name);
+            }
+        }
+        if (one.manaValues.known && names.manaValues.known) {
+            for (const int value : one.manaValues.values) {
+                if (!names.manaValues.values.contains(value)) {
+                    names.manaValues.values.append(value);
+                }
+            }
+        } else {
+            names.manaValues.known = false;
+        }
+    };
     if (!p.effect && game && p.card) {
         facts.exiledRef.names.known = true;
+        facts.exiledRef.names.manaValues.known = true;
         for (const Server_Card *exiled : exiledWithHost(game, p.card)) {
             const rules::CardFacts cf = factsOf(library, const_cast<Server_Card *>(exiled), false, false, false);
-            if (cf.nameKnown) {
-                if (!facts.exiledRef.names.names.contains(cf.name)) {
-                    facts.exiledRef.names.names.append(cf.name);
-                }
-            } else if (!cf.nameless) {
-                facts.exiledRef.names.known = false;
-            }
+            appendNameFacts(facts.exiledRef.names, cf);
         }
     } else if (p.effect && p.effect->remembers) {
         facts.rememberedRef.names.known = true;
+        facts.rememberedRef.names.manaValues.known = true;
         facts.rememberedRef.names.names = p.effect->rememberedNames; // kept after the card has moved on
         for (const Server_Card *remembered : p.effect->remembered) {
             const rules::CardFacts cf = factsOf(library, const_cast<Server_Card *>(remembered), false, false, false);
-            if (cf.nameKnown) {
-                if (!facts.rememberedRef.names.names.contains(cf.name)) {
-                    facts.rememberedRef.names.names.append(cf.name);
-                }
-            } else if (!cf.nameless) {
-                facts.rememberedRef.names.known = false;
-            }
+            appendNameFacts(facts.rememberedRef.names, cf);
         }
     }
     if (p.effect) {

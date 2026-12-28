@@ -185,10 +185,8 @@ public:
             event.kind = rules::TriggerSpec::Event::Explores;
             event.subject = subject;
             event.subjectZoneChanges = subject->getZoneChanges();
+            serverrules::applyPublicIdentity(event, subject);
             event.controllerId = controller->getPlayerId();
-            event.name = subject->getName();
-            event.activeFace = subject->getActiveFace();
-            event.providerId = subject->getProviderId();
             event.exploredCard = top;
             event.exploredFacts = exploredFacts;
             event.exploredKnown = exploredKnown;

@@ -80,10 +80,7 @@ void notePhasing(Server_Card *card, bool phasedOut)
     event.kind = phasedOut ? rules::TriggerSpec::Event::PhaseOut : rules::TriggerSpec::Event::PhaseIn;
     event.subject = card;
     event.subjectZoneChanges = card->getZoneChanges();
-    event.name = card->getName();
-    event.activeFace = card->getActiveFace();
-    event.providerId = card->getProviderId();
-    event.faceDown = card->getFaceDown();
+    serverrules::applyPublicIdentity(event, card);
     event.controllerId = player->getPlayerId();
     const rules::CardScriptLibrary *library =
         game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
@@ -118,9 +115,7 @@ void notePhaseOutAll(const QList<Server_Card *> &changed)
         entry.card = card;
         entry.leftBattlefield = true; // phased out: a watcher of its own, as it is no longer seen by the board scan
         entry.cardKey = quintptr(card);
-        entry.name = card->getName();
-        entry.activeFace = card->getActiveFace();
-        entry.providerId = card->getProviderId();
+        serverrules::applyPublicIdentity(entry, card);
         entry.controllerId = player->getPlayerId();
         entry.ownerId = player->getPlayerId();
         if (library) {

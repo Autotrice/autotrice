@@ -977,8 +977,9 @@ MovedPermanentSpell movedPermanentSpell(Server_Game *game, int playerId, const G
     moved.stackIndex = qMax(0, int(stack->getCards().indexOf(card)));
     moved.globalIndex = game->globalStackIndexOf(playerId, card->getId());
     // #2017: the history is published to every player; a face-down spell stays nameless (CR 708.5).
-    moved.name = card->getFaceDown() || move.cards_to_move().card(0).face_down() ? QStringLiteral("a face-down spell")
-                                                                                 : card->getName();
+    const serverrules::CardPublicIdentity identity =
+        serverrules::publicIdentityOf(card, move.cards_to_move().card(0).face_down());
+    moved.name = identity.faceDown ? QStringLiteral("a face-down spell") : identity.name;
     moved.snapshot = effectsupport::snapshotCard(card, playerId, playerId, ZoneNames::TABLE, 0);
     return moved;
 }

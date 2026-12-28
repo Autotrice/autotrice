@@ -187,19 +187,26 @@ void applyRememberedRef(rules::CardFacts &facts,
     }
     facts.rememberedRef.names.known = true;
     for (const Server_Card *card : remembered->cards) {
-        if (!card || card->getFaceDown()) {
+        if (!card || serverrules::publicIdentityOf(card).nameless) {
             continue; // CR 708.2: a face-down card has no name
         }
         const QString name = currentNameOf(library, card); // a remembered copy has the copied card's name (CR 707.2)
-        if (!name.isEmpty() && !facts.rememberedRef.names.names.contains(name)) {
-            facts.rememberedRef.names.names.append(name);
+        if (!name.isEmpty()) {
+            rules::CardFacts named;
+            named.nameKnown = true;
+            named.name = name;
+            serverrules::fillNameRefFromFacts(named, facts.rememberedRef.names);
         }
     }
 }
 
 QString currentNameOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
-    if (!card || card->getFaceDown()) {
+    if (!card) {
+        return {};
+    }
+    const serverrules::CardPublicIdentity identity = serverrules::publicIdentityOf(card);
+    if (identity.faceDown) {
         return {};
     }
     const QString effectName = serverrules::nameInEffect(library, card);
@@ -209,18 +216,18 @@ QString currentNameOf(const rules::CardScriptLibrary &library, const Server_Card
     if (!card->getCopyOf().isEmpty()) {
         return library.realName(card->getCopyOf()); // the copied printing may carry an alternate title
     }
-    if (!card->getActiveFace().isEmpty() && serverrules::onBattlefield(card)) {
+    if (!identity.activeFace.isEmpty() && serverrules::onBattlefield(card)) {
         // The face name is client-supplied: only a face of this very script counts. A split card (a Room) keeps its
         // whole name.
         const std::shared_ptr<const rules::CardScript> script = card->getTokenScript().isEmpty()
-                                                                    ? library.find(card->getName()).script
+                                                                    ? library.find(identity.name).script
                                                                     : library.findToken(card->getTokenScript());
-        const int face = script && !script->isSplit() ? script->faceIndex(card->getActiveFace()) : -1;
+        const int face = script && !script->isSplit() ? script->faceIndex(identity.activeFace) : -1;
         if (face > 0) {
             return script->faces[face].name;
         }
     }
-    return library.realName(card->getName());
+    return library.realName(identity.name);
 }
 
 void applyCurrentName(rules::CardFacts &facts, const rules::CardScriptLibrary &library, const Server_Card *card)
@@ -253,14 +260,28 @@ nameRefOf(const rules::CardScriptLibrary &library, const QList<Server_Card *> &c
     rules::CardFacts::NameRef ref;
     ref.known = known;
     for (const Server_Card *card : cards) {
-        if (!card || card->getFaceDown()) {
-            continue; // CR 708.2: a face-down card has no name, so nothing shares one with it
+        if (!card) {
+            continue;
         }
-        const QString name = currentNameOf(library, card);
-        if (name.isEmpty()) {
-            ref.known = false;
-        } else if (!ref.names.contains(name)) {
-            ref.names.append(name);
+        rules::CardFacts facts = serverrules::factsOf(library, card, false);
+        applyCurrentName(facts, library, card);
+        rules::CardFacts::NameRef one;
+        serverrules::fillNameRefFromFacts(facts, one);
+        ref.known = ref.known && one.known;
+        if (one.manaValues.known && ref.manaValues.known) {
+            for (const int value : one.manaValues.values) {
+                if (!ref.manaValues.values.contains(value)) {
+                    ref.manaValues.values.append(value);
+                }
+            }
+        } else {
+            // A card with an unreadable mana value still names the set; SharesCMCWith just cannot answer No.
+            ref.manaValues.known = false;
+        }
+        for (const QString &name : one.names) {
+            if (!ref.names.contains(name)) {
+                ref.names.append(name);
+            }
         }
     }
     return ref;
@@ -776,11 +797,6 @@ static std::optional<QList<rules::CardFacts>> exiledWithFacts(const EffectPlanCo
         }
         rules::CardFacts facts =
             serverrules::factsOf(*ctx.library, card, card->getZone() && card->getZone()->getPlayer() == ctx.caster);
-        if (card->getFaceDown()) {
-            facts.typesKnown = false;
-            facts.cmcKnown = false;
-            facts.manaCostKnown = false;
-        }
         out.append(facts);
     }
     if (out.isEmpty()) {
@@ -1042,10 +1058,6 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                     facts.youOwn = ownerId == ctx.caster->getPlayerId();
                 }
             }
-            if (card->getFaceDown()) {
-                facts.typesKnown = false;
-                facts.types.clear();
-            }
             facts.typesMutable = typesMutable;
             applySpellChosenType(facts, ctx.remembered);
             // #1909: `Creature.ChosenCard` (Spry and Mighty): a ChooseCard link of this resolve keeps its picks
@@ -1123,13 +1135,6 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 facts.exiledWithSource = exiledWithSource.contains(card);
                 facts.ownerKnown = true; // an exiled card is listed under its owner
                 facts.youOwn = mine;
-                if (card->getFaceDown()) {
-                    facts.typesKnown = false;
-                    facts.types.clear();
-                    facts.cmcKnown = false;
-                    facts.manaCostKnown = false;
-                    facts.colorsKnown = false;
-                }
                 applyRememberedFacts(facts, ctx.remembered, card, player);
                 applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
                 applyPlayerRefFacts(facts, ctx, controlledByTargeted);
@@ -1151,10 +1156,6 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         if (const Server_CardZone *stackZone = player->getZones().value(ZoneNames::STACK)) {
             for (const Server_Card *card : stackZone->getCards()) {
                 rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source, false, source);
-                if (card->getFaceDown()) {
-                    facts.typesKnown = false;
-                    facts.types.clear();
-                }
                 board.stackCards.append(facts);
             }
         }
@@ -1304,7 +1305,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     if (source) {
         board.sourceIdentity = reinterpret_cast<quintptr>(source); // Q1b: `CastSaSource` in cast-history counts
     }
-    if (source && !source->getFaceDown()) {
+    if (source) {
         const rules::CardFacts own = serverrules::factsOf(library, source, true, true);
         board.sourceCard = own; // `Count$CardNumColors`, `Count$CardManaCost`, `Count$ChromaSource.*`
         if (own.powerKnown) {
@@ -1535,11 +1536,6 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 imprintSource ? serverrules::factsOf(library, card, false, false, false, imprintSource)
                               : serverrules::factsOf(library, card,
                                                      card->getZone() && card->getZone()->getPlayer() == ctx.caster);
-            if (card->getFaceDown()) {
-                facts.typesKnown = false;
-                facts.powerKnown = false;
-                facts.cmcKnown = false;
-            }
             facts.ownerKnown = true;
             facts.youOwn = ctx.caster && card->getZone() && card->getZone()->getPlayer() == ctx.caster;
             // A card read while it sits on the stack (a cast `ImprintPlayed$`) has no owner zone: read the owner the
@@ -1646,11 +1642,6 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
             const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
             rules::CardFacts facts = serverrules::factsOf(library, card, mine);
-            if (card->getFaceDown()) {
-                facts.typesKnown = false;
-                facts.powerKnown = false;
-                facts.cmcKnown = false;
-            }
             carried.append(facts);
         }
         if (!carriedLost && !carried.isEmpty()) {
@@ -1714,8 +1705,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         if (entered) {
             board.triggeredCardIdentity = reinterpret_cast<quintptr>(entered);
         }
-        if (entered && !entered->getFaceDown() && entered->getZone() &&
-            entered->getZone()->getName() == ZoneNames::TABLE) {
+        if (entered && entered->getZone() && entered->getZone()->getName() == ZoneNames::TABLE) {
             const bool mine = entered->getZone()->getPlayer() == ctx.caster;
             board.triggeredCard = serverrules::factsOf(library, entered, mine);
         } else if (const auto &lki = ctx.spell->getOfferedEvent().cardLki) {
@@ -2069,11 +2059,6 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             rules::CardFacts facts = serverrules::factsOf(library, card, mine);
             // `Permanent` must not match an instant or sorcery that is not on the battlefield.
             facts.offBattlefield = !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE);
-            if (card->getFaceDown()) {
-                facts.typesKnown = false;
-                facts.powerKnown = false;
-                facts.cmcKnown = false;
-            }
             applySpellChosenType(facts, ctx.remembered); // `Remembered$Valid Card.ChosenColor`
             applyRememberedFacts(facts, ctx.remembered, card,
                                  card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer())
@@ -2103,11 +2088,6 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         for (const Server_Card *card : source->getRememberedCards()) {
             const bool mine = card->getZone() && card->getZone()->getPlayer() == ctx.caster;
             rules::CardFacts facts = serverrules::factsOf(library, card, mine);
-            if (card->getFaceDown()) {
-                facts.typesKnown = false;
-                facts.powerKnown = false;
-                facts.cmcKnown = false;
-            }
             list.append(facts);
         }
         board.remembered = list;
@@ -2127,11 +2107,6 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
                 }
                 const bool mine = target.card->getZone() && target.card->getZone()->getPlayer() == ctx.caster;
                 rules::CardFacts facts = serverrules::factsOf(library, target.card, mine);
-                if (target.card->getFaceDown()) {
-                    facts.typesKnown = false;
-                    facts.powerKnown = false;
-                    facts.cmcKnown = false;
-                }
                 list.append(facts);
             }
             board.chosenCards = list;
@@ -2157,11 +2132,6 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             (!ctx.targetCard->getZone() || ctx.targetCard->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
             target = *ctx.targetLastKnown;
         }
-        if (ctx.targetCard->getFaceDown()) {
-            target.typesKnown = false;
-            target.powerKnown = false;
-            target.cmcKnown = false;
-        }
         board.targetedCard = target;
         if (target.powerKnown) {
             board.targetPower = target.power + (ctx.plannedPowerDelta ? ctx.plannedPowerDelta(ctx.targetCard) : 0);
@@ -2181,11 +2151,6 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         rules::CardFacts chain = serverrules::factsOf(
             library, chainCard,
             (chainCard == ctx.targetCard ? ctx.targetController : ctx.parentTargetController) == ctx.caster);
-        if (chainCard->getFaceDown()) {
-            chain.typesKnown = false;
-            chain.powerKnown = false;
-            chain.cmcKnown = false;
-        }
         const QString zoneName = chainCard->getZone()->getName();
         if (zoneName == QLatin1String(ZoneNames::STACK)) {
             // CR 202.3e: an X spell on the stack counts X at the value chosen. ManaCost::manaValue() counts X as 0,
@@ -2221,11 +2186,6 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     if (ctx.parentTargetCard) {
         rules::CardFacts parent =
             serverrules::factsOf(library, ctx.parentTargetCard, ctx.parentTargetController == ctx.caster);
-        if (ctx.parentTargetCard->getFaceDown()) {
-            parent.typesKnown = false;
-            parent.powerKnown = false;
-            parent.cmcKnown = false;
-        }
         board.parentTargetedCard = parent;
         if (parent.powerKnown) {
             board.parentTargetPower =
@@ -2567,7 +2527,9 @@ snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QStri
         }
     }
     snap.rules = card->snapshotRules();
-    snap.name = card->getName();
+    // Internal undo snapshot: it restores the hidden face-down card itself, never shown as a public identity.
+    const QString snapshotName = card->getName();
+    snap.name = snapshotName;
     snap.activeFace = card->getActiveFace();
     snap.providerId = card->getProviderId();
     snap.x = card->getX();
@@ -5997,9 +5959,8 @@ int replacedDamageAmount(Server_Game *game,
         }
     }
     const auto refuseCounters = [&](const QString &reason) {
-        gaplog::noteResolveGap(game, QStringLiteral("refused:damage-counters"),
-                               victimCard ? victimCard->getName() : QString(), {}, QStringLiteral("DamageDone"), reason,
-                               QStringLiteral("resolve"));
+        gaplog::noteResolveGap(game, QStringLiteral("refused:damage-counters"), nameOf(victimCard), {},
+                               QStringLiteral("DamageDone"), reason, QStringLiteral("resolve"));
         if (refusal) {
             *refusal = reason;
         }
@@ -6008,13 +5969,12 @@ int replacedDamageAmount(Server_Game *game,
     if (frontier.size() > 1) {
         QStringList holders;
         for (const CounterLine &line : counterLines) {
-            const QString name = line.holder ? line.holder->getName() : QString();
+            const QString name = nameOf(line.holder);
             if (!name.isEmpty() && !holders.contains(name)) {
                 holders.append(name);
             }
         }
-        const QString listed = holders.isEmpty() ? (victimCard ? victimCard->getName() : QString())
-                                                 : holders.join(QStringLiteral(" and "));
+        const QString listed = holders.isEmpty() ? nameOf(victimCard) : holders.join(QStringLiteral(" and "));
         return refuseCounters(
             QStringLiteral("%1: the replacement effects on this damage pull different ways and no order is clearly "
                            "best; resolve it by hand")
@@ -6026,7 +5986,7 @@ int replacedDamageAmount(Server_Game *game,
         return refuseCounters(
             QStringLiteral("%1 would get both %2 counters from this damage and the server puts one kind at a time; "
                            "resolve it by hand")
-                .arg(victimCard ? victimCard->getName() : QString(), kinds.join(QStringLiteral(" and "))));
+                .arg(nameOf(victimCard), kinds.join(QStringLiteral(" and "))));
     }
     if (counters && !chosen.counters.isEmpty()) {
         *counters = chosen.counters.constBegin().value();
@@ -6683,10 +6643,7 @@ TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
     event.eventAmount = amount;
     event.subject = source;
     event.damageSourceZoneChanges = source->getZoneChanges();
-    event.name = source->getName();
-    event.activeFace = source->getActiveFace();
-    event.providerId = source->getProviderId();
-    event.faceDown = source->getFaceDown();
+    serverrules::applyPublicIdentity(event, source);
     event.controllerId = sourceController;
     event.ownerId = source->getOwnerPlayerId();
     event.facts = serverrules::factsOf(library, source, true, true);

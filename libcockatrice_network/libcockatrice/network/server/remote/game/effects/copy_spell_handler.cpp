@@ -320,10 +320,8 @@ public:
                 event.kind = rules::TriggerSpec::Event::SpellCopy;
                 event.subject = original;
                 event.subjectZoneChanges = original->getZoneChanges();
+                serverrules::applyPublicIdentity(event, original);
                 event.controllerId = caster->getPlayerId(); // who copied
-                event.name = original->getName();
-                event.activeFace = original->getActiveFace();
-                event.providerId = original->getProviderId();
                 // IsSingleTarget$: the copied spell has exactly one target (its arrows), so a reselect has one to
                 // change.
                 event.spellOnlyTarget = originalArrows.size() == 1;
