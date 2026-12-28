@@ -1630,6 +1630,8 @@ reconcileGame(const GameScalars &before, const GameScalars &after, const GameSca
                                               base.enduringStoryTracked, now.enduringStoryTracked);
     out.startingPlayerId =
         reconcileField(before.startingPlayerId, after.startingPlayerId, base.startingPlayerId, now.startingPlayerId);
+    out.pregameStartingPlayerId = reconcileField(before.pregameStartingPlayerId, after.pregameStartingPlayerId,
+                                                  base.pregameStartingPlayerId, now.pregameStartingPlayerId);
     out.turnsTaken = reconcileField(before.turnsTaken, after.turnsTaken, base.turnsTaken, now.turnsTaken);
     out.rolledFirstPlayer = reconcileField(before.rolledFirstPlayer, after.rolledFirstPlayer, base.rolledFirstPlayer,
                                            now.rolledFirstPlayer);

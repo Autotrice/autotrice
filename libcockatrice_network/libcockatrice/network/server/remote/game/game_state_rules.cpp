@@ -14,7 +14,8 @@ bool GameScalars::operator==(const GameScalars &other) const
            rsame(serverUntapTurn, other.serverUntapTurn) && rsame(serverUntapKeptTapped, other.serverUntapKeptTapped) &&
            rsame(turnNumber, other.turnNumber) && rsame(dayTime, other.dayTime) &&
            rsame(enduringStory, other.enduringStory) && enduringStoryTracked == other.enduringStoryTracked &&
-           rsame(startingPlayerId, other.startingPlayerId) && rsame(turnsTaken, other.turnsTaken) &&
+           rsame(startingPlayerId, other.startingPlayerId) &&
+           rsame(pregameStartingPlayerId, other.pregameStartingPlayerId) && rsame(turnsTaken, other.turnsTaken) &&
            rsame(rolledFirstPlayer, other.rolledFirstPlayer) && rsame(turnOrderReversed, other.turnOrderReversed) &&
            rsame(pendingTriggerEvents, other.pendingTriggerEvents) && rsame(staticOfferQueue, other.staticOfferQueue);
 }
@@ -31,6 +32,7 @@ GameScalars RulesAccess::captureGame(const Server_Game &game)
     s.enduringStory = game.enduringStory;
     s.enduringStoryTracked = game.enduringStoryTracked;
     s.startingPlayerId = game.startingPlayerId;
+    s.pregameStartingPlayerId = game.pregameStartingPlayerId;
     s.turnsTaken = game.turnsTaken;
     s.rolledFirstPlayer = game.rolledFirstPlayer;
     s.turnOrderReversed = game.turnOrderReversed;
@@ -50,6 +52,7 @@ void RulesAccess::restoreGame(Server_Game &game, const GameScalars &s)
     game.enduringStory = s.enduringStory;
     game.enduringStoryTracked = s.enduringStoryTracked;
     game.startingPlayerId = s.startingPlayerId;
+    game.pregameStartingPlayerId = s.pregameStartingPlayerId;
     game.turnsTaken = s.turnsTaken;
     game.rolledFirstPlayer = s.rolledFirstPlayer;
     game.turnOrderReversed = s.turnOrderReversed;

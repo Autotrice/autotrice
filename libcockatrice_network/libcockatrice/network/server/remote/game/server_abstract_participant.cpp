@@ -59,6 +59,7 @@
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_keep_hand.pb.h>
 #include <libcockatrice/protocol/pb/command_keep_hand_size.pb.h>
 #include <libcockatrice/protocol/pb/command_kick_from_game.pb.h>
 #include <libcockatrice/protocol/pb/command_leave_game.pb.h>
@@ -651,6 +652,13 @@ Response::ResponseCode Server_AbstractParticipant::cmdShuffle(const Command_Shuf
     return Response::RespFunctionNotAllowed;
 }
 
+Response::ResponseCode Server_AbstractParticipant::cmdKeepHand(const Command_KeepHand & /*cmd*/,
+                                                               ResponseContainer & /*rc*/,
+                                                               GameEventStorage & /*ges*/)
+{
+    return Response::RespFunctionNotAllowed;
+}
+
 Response::ResponseCode Server_AbstractParticipant::cmdMulligan(const Command_Mulligan & /*cmd*/,
                                                                ResponseContainer & /*rc*/,
                                                                GameEventStorage & /*ges*/)
@@ -915,6 +923,55 @@ bool isReadOnlyOrUiPrefCommand(GameCommand::GameCommandType type, const GameComm
            type == GameCommand::SET_SIDEBOARD_LOCK || type == GameCommand::SET_CARD_PRINTING;
 }
 
+/// The released web client draws its opening hand with Command_DrawCards 7 from an empty hand. That is part of the
+/// pregame and does not count as keeping.
+bool isOpeningHandDraw(Server_Game *game, int playerId, const Command_DrawCards &draw)
+{
+    if (draw.number() != 7 || game->hasKeptOpeningHand(playerId)) {
+        return false;
+    }
+    const auto players = game->getPlayers();
+    const Server_AbstractPlayer *player = players.value(playerId, nullptr);
+    const Server_CardZone *hand = player ? player->getZones().value(ZoneNames::HAND, nullptr) : nullptr;
+    return player && !player->getConceded() && hand && hand->getCards().isEmpty();
+}
+
+/// The London mulligan puts cards on the bottom with Command_MoveCard from hand to library (confirmDiscard). That is
+/// still part of mulliganing and does not count as keeping.
+bool isOpeningHandBottomMove(Server_Game *game, int playerId, const Command_MoveCard &move)
+{
+    if (game->hasKeptOpeningHand(playerId)) {
+        return false;
+    }
+    const int from = move.has_start_player_id() ? move.start_player_id() : playerId;
+    const int to = move.has_target_player_id() ? move.target_player_id() : playerId;
+    return from == playerId && to == playerId && move.start_zone() == ZoneNames::HAND &&
+           move.target_zone() == ZoneNames::DECK && move.cards_to_move().card_size() > 0;
+}
+
+/// Before every player has kept: mulligan, keep, concede, opening-hand draw, mulligan bottom move and non-game
+/// commands are allowed without recording a keep.
+bool isAllowedBeforePregameEnds(Server_Game *game,
+                                int playerId,
+                                GameCommand::GameCommandType type,
+                                const GameCommand &command)
+{
+    switch (type) {
+        case GameCommand::MULLIGAN:
+        case GameCommand::KEEP_HAND:
+        case GameCommand::CONCEDE:
+        case GameCommand::UNCONCEDE:
+        case GameCommand::GAME_SAY:
+            return true;
+        case GameCommand::DRAW_CARDS:
+            return isOpeningHandDraw(game, playerId, command.GetExtension(Command_DrawCards::ext));
+        case GameCommand::MOVE_CARD:
+            return isOpeningHandBottomMove(game, playerId, command.GetExtension(Command_MoveCard::ext));
+        default:
+            return false;
+    }
+}
+
 qint64 slowCommandThresholdMs()
 {
     static const qint64 threshold = []() -> qint64 {
@@ -1121,6 +1178,27 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         }
         return response;
     }
+    // KW-OPENING-HAND: opening-hand draws and mulligan bottom moves run without recording a keep. A player's first
+    // other game action records their keep (for clients without an explicit keep command) and is carried out. A kept
+    // player may keep acting. The first step change or turn pass fixes the hands and asks opening-hand effects, while
+    // unkept players may still mulligan until their own keep or first action.
+    if (game->getGameStarted() && !isSpectator()) {
+        if (!isAllowedBeforePregameEnds(game, playerId, type, command) && !game->hasKeptOpeningHand(playerId)) {
+            game->keepOpeningHand(playerId, ges);
+            if (game->isPregameComplete()) {
+                game->offerOpeningHandEffects(ges); // opening hands are fixed before the action changes them
+            }
+        }
+        // Legacy clients never send Command_KeepHand. The first step change or turn pass fixes the hands (empty hands
+        // included) and asks opening-hand effects then, as on develop; unkept players may still mulligan until their
+        // own keep or first action.
+        if (!game->isPregameComplete() && (type == GameCommand::SET_ACTIVE_PHASE || type == GameCommand::NEXT_TURN)) {
+            game->fixOpeningHandsAtStepOrTurn();
+            if (game->isPregameComplete()) {
+                game->offerOpeningHandEffects(ges);
+            }
+        }
+    }
     // UNDO-S4: any other state-changing command cancels a pending rewind request.
     const bool isUndo = type == GameCommand::UNDO_RESOLVE || type == GameCommand::REWIND_VOTE;
     if (!isUndo && type != GameCommand::GAME_SAY && !isSpectator()) {
@@ -1154,7 +1232,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     // #2445: chat changes nothing on the board; an entry for its post-command recompute would make Undo take back the
     // chat instead of the last action.
     if (!isUndo && type != GameCommand::UNDO_MANA && type != GameCommand::TAP_FOR_MANA &&
-        type != GameCommand::GAME_SAY) {
+        type != GameCommand::GAME_SAY && type != GameCommand::KEEP_HAND) {
         bool labelHidden = false;
         undoentries::CardIdentity card;
         const QString label = undoentries::labelForCommand(g, getPlayerId(), command, &labelHidden, &card);
@@ -1304,8 +1382,9 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     g->flushRulesState(ges);
     const qint64 flushNs = stageTimer.nsecsElapsed();
     if (response == Response::RespOk) {
-        // KW-OPENING-HAND: the first step change or turn pass is when the mulligans are over (once per game).
-        if (type == GameCommand::SET_ACTIVE_PHASE || type == GameCommand::NEXT_TURN) {
+        // KW-OPENING-HAND: once every player has kept, the opening hands and the starting player are fixed and the
+        // opening-hand effects are asked in turn order from the starting player (once per game).
+        if (g->isPregameComplete()) {
             g->offerOpeningHandEffects(ges);
         }
         // Step auto-advance, once this command's offers and prompts are in place so "nothing waits" is accurate.
@@ -1426,6 +1505,9 @@ Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const Gam
             break;
         case GameCommand::MULLIGAN:
             return cmdMulligan(command.GetExtension(Command_Mulligan::ext), rc, ges);
+            break;
+        case GameCommand::KEEP_HAND:
+            return cmdKeepHand(command.GetExtension(Command_KeepHand::ext), rc, ges);
             break;
         case GameCommand::ROLL_DIE:
             return cmdRollDie(command.GetExtension(Command_RollDie::ext), rc, ges);

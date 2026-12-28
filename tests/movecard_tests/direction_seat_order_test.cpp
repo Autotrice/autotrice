@@ -199,6 +199,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         game->reorderPlayerSeats({QStringLiteral("A"), QStringLiteral("C"), QStringLiteral("B"), QStringLiteral("D")});
         ASSERT_EQ(game->getSeatOrder(), (QList<int>{players[0]->getPlayerId(), players[2]->getPlayerId(),
                                                     players[1]->getPlayerId(), players[3]->getPlayerId()}));

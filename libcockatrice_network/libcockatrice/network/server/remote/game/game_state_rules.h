@@ -587,7 +587,8 @@ struct RuleFields
         return std::tie(r.turnChange, r.pendingSkippedSeats, r.endStepHandled, r.handSizeHold, r.handSizeHoldLimit,
                         r.cleanupTriggerHold, r.offeredPhasesThisTurn, r.upkeepMarks, r.phaseStops,
                         r.stopsNotifiedThisTurn, r.heldHopPhase, r.heldHopEpoch, r.autoDrawTurn, r.beginChainHeld,
-                        r.turnStartPending, r.untapHolds, r.optionalUntapAsk, r.openingHandOffered, r.openingHandAsk,
+                        r.turnStartPending, r.untapHolds, r.optionalUntapAsk, r.openingHandOffered, r.keptPlayers,
+                        r.keptHandCardIds, r.openingHandAsk,
                         r.extraTurnQueue, r.turnsToSkip, r.lastRegularTurnPlayer, r.startingExtraTurn,
                         r.currentTurnIsExtra, r.startingExtraTurnSkipUntap, r.startingExtraTurnDelayed,
                         r.extraPhaseQueue, r.nextExtraPhaseId, r.extraPhasesDirty, r.mainTwoEndedThisTurn,
@@ -625,7 +626,7 @@ GAMESTATE_RULE_GROUPS(GAMESTATE_GROUP_TYPE)
 #undef GAMESTATE_GROUP_TYPE
 
 static_assert(std::tuple_size_v<stackGroup> == 7 && std::tuple_size_v<promptsGroup> == 7 &&
-                  std::tuple_size_v<turnGroup> == 38 && std::tuple_size_v<effectsGroup> == 11 &&
+                  std::tuple_size_v<turnGroup> == 40 && std::tuple_size_v<effectsGroup> == 11 &&
                   std::tuple_size_v<momentsGroup> == 3 && std::tuple_size_v<marksGroup> == 14 &&
                   std::tuple_size_v<historyGroup> == 6,
               "RulesState or one of its RuleFields groups gained or lost a field: update the group and this count");

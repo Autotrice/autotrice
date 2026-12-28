@@ -34,6 +34,7 @@
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_keep_hand.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
@@ -262,9 +263,25 @@ protected:
         return response;
     }
 
-    /// The first turn's first step change: the point the mulligans are over and the turn gets going.
+    /// Both players keep their opening hands: the last keep fixes the opening hands and starting player.
+    Response::ResponseCode keepHands()
+    {
+        for (int i = 0; i < 2; ++i) {
+            GameCommand command;
+            command.MutableExtension(Command_KeepHand::ext);
+            if (const Response::ResponseCode response = send(players[i], command); response != Response::RespOk) {
+                return response;
+            }
+        }
+        return Response::RespOk;
+    }
+
+    /// Keeps both hands and makes the first turn's first step change.
     Response::ResponseCode beginTurnOne()
     {
+        if (const Response::ResponseCode kept = keepHands(); kept != Response::RespOk) {
+            return kept;
+        }
         GameCommand command;
         command.MutableExtension(Command_SetActivePhase::ext)->set_phase(1);
         return send(players[game->getActivePlayer()], command);
