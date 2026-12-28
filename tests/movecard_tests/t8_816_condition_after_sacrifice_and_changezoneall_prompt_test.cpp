@@ -222,6 +222,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         ASSERT_EQ(game->getActivePlayer(), 0);
         GameCommand command;
         command.MutableExtension(Command_SetActivePhase::ext)->set_phase(3); // main phase, for the sorceries

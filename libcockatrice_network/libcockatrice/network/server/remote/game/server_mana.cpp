@@ -1,5 +1,6 @@
 #include "server_mana.h"
 
+#include "effect_handler.h"
 #include "effect_support.h"
 #include "server_abilities.h"
 #include "server_arrow.h"
@@ -3230,7 +3231,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
                                 ? tapPick->getZone()->getPlayer()->getPlayerId()
                                 : player->getPlayerId();
             pick.cardId = tapPick->getId();
-            pick.name = tapPick->getName();
+            pick.name = serverrules::publicIdentityOf(tapPick).name;
             record.untappedPicks.append(pick);
             continue;
         }
@@ -3242,7 +3243,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         ManaRecord::AltExiled self;
         self.cardId = card->getId();
         self.slot = int(card->getZone()->getCards().indexOf(card));
-        self.name = card->getName();
+        self.name = serverrules::publicIdentityOf(card).name;
         self.fromGrave = ability.activationZone == QLatin1String("Graveyard");
         record.altExiled.append(self);
     }
@@ -3255,7 +3256,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         ManaRecord::AltExiled moved;
         moved.cardId = picked->getId();
         moved.slot = fromZone ? int(fromZone->getCards().indexOf(picked)) : 0;
-        moved.name = picked->getName();
+        moved.name = serverrules::publicIdentityOf(picked).name;
         moved.discarded = discard;
         moved.redirected = discardToExile.contains(picked->getId());
         moved.fromGrave = fromGrave;
@@ -4130,7 +4131,7 @@ QString ManaTapper::undo(Server_Game *game,
         Server_CardZone *controllerTable =
             controller ? controller->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
         Server_Card *card = controllerTable ? controllerTable->getCard(pick.cardId) : nullptr;
-        if (!card || card->getName() != pick.name) {
+        if (!card || serverrules::publicIdentityOf(card).name != pick.name) {
             return QStringLiteral("%1 is no longer on the battlefield").arg(pick.name);
         }
         if (card->getTapped()) {
@@ -6246,8 +6247,7 @@ void applyAltPicks(Server_Game *game,
                 }
                 record.tappedIds << id;
                 record.tappedNames << card->getName();
-                issues << QStringLiteral("tapped %1")
-                              .arg(card->getFaceDown() ? QStringLiteral("a face-down permanent") : card->getName());
+                issues << QStringLiteral("tapped %1").arg(effecthandlers::nameOf(card));
             }
         }
         return;
@@ -6273,7 +6273,7 @@ void applyAltPicks(Server_Game *game,
             ManaRecord::AltExiled moved;
             moved.cardId = id;
             moved.slot = int(hand->getCards().indexOf(card));
-            moved.name = card->getName();
+            moved.name = serverrules::publicIdentityOf(card).name;
             moved.discarded = discard;
             moved.redirected = toExile;
             moved.fromGrave = fromGrave;
@@ -6281,12 +6281,6 @@ void applyAltPicks(Server_Game *game,
                 // COST-PAID-LKI: the card as it was in the hand or graveyard, for `Discarded$CardManaCost`,
                 // `Exiled$CardManaCost` and the other paid-card readers.
                 rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
-                if (card->getFaceDown()) {
-                    facts.powerKnown = false;
-                    facts.cmcKnown = false;
-                    facts.typesKnown = false;
-                    facts.types.clear();
-                }
                 (discard ? paid->discarded : paid->exiled).append(facts);
             }
             if (discard && !record.turnHistoryBefore) {
@@ -6973,7 +6967,7 @@ void CostPayer::noticeFreeCast(const Server_Card *spell, GameEventStorage &ges) 
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::COST_PAID);
     notice.set_card_id(spell->getId());
-    notice.set_card_name(spell->getName().toStdString());
+    notice.set_card_name(effecthandlers::nameOf(spell).toStdString());
     notice.set_value(0);
     notice.set_reason(QStringLiteral("no mana; another card still makes this free spell cost {%1}: pay it by hand")
                           .arg(owed)

@@ -49,85 +49,6 @@ namespace
 
 const QString kFamily = QStringLiteral("GameEnd");
 
-/// S5c: true when a `GameLoss | Layer$ CantHappen` line shields @p player from losing the game for @p reason (empty
-/// when the caller can't tell), or, with @p win, a `GameWin` line stops them from winning. Reads the battlefield
-/// permanents and the resolved Effects, like the other gates.
-bool gameEndShielded(const EffectPlanContext &ctx, const Server_Player *player, const QString &reason, bool win)
-{
-    if (!ctx.library || !player) {
-        return false;
-    }
-    const auto shields = [&](const rules::CardFace &face, const rules::ScriptAbility &line, const Server_Player *holder,
-                             const Server_Card *source) {
-        const rules::ReplacementSpec spec = rules::cachedReplacementSpec(face, line);
-        const rules::ReplacementSpec::GameEndShield &shield = win ? spec.gameWin : spec.gameLoss;
-        if (!shield.shields(player->getPlayerId(), holder ? holder->getPlayerId() : -1, reason)) {
-            return false;
-        }
-        if (!shield.condition.conditional) {
-            return true;
-        }
-        // A gate (`IsPresent$ Planeswalker.Gideon+YouCtrl`) is measured from the holder's board; an unreadable one
-        // does not shield.
-        return effectsupport::lifeReplacementCondition(shield.condition, face, ctx.players, holder, source,
-                                                       *ctx.library) == rules::Match::Yes;
-    };
-    for (Server_Player *holder : ctx.players) {
-        for (const Server_Card *permanent : serverrules::permanentsOf(holder)) {
-            if (permanent->getFaceDown() || permanent->isOfferedTrigger()) {
-                continue;
-            }
-            const rules::CardFace *face = serverrules::faceOf(*ctx.library, permanent);
-            for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
-                if (shields(*face, line, holder, permanent)) {
-                    return true;
-                }
-            }
-        }
-    }
-    if (ctx.game) {
-        // An Animate-granted shield (The Book of Exalted Deeds): the permanent's controller can't lose and their
-        // opponents can't win while the buff, which ends when the permanent leaves the battlefield, lasts.
-        for (const EndOfTurnBuff &buff : ctx.game->getEotBuffs()) {
-            if (!buff.cantLoseShield || buff.targetCardId < 0 || buff.targetPlayerId < 0 ||
-                buff.keptOnZoneChanges >= 0 || (buff.targetPlayerId == player->getPlayerId()) == win) {
-                continue;
-            }
-            // The permanent must still be on the battlefield and phased in (CR 702.26b), and the grant must outlast
-            // any later ability-removal effect (CR 613.1f, 613.7).
-            const Server_Card *holder = nullptr;
-            for (const Server_Player *candidate : ctx.players) {
-                if (candidate->getPlayerId() != buff.targetPlayerId) {
-                    continue;
-                }
-                const Server_CardZone *table = candidate->getZones().value(ZoneNames::TABLE);
-                for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-                    if (card->getId() == buff.targetCardId) {
-                        holder = card;
-                        break;
-                    }
-                }
-            }
-            if (!holder || !serverrules::exists(holder) || holder->getFaceDown()) {
-                continue;
-            }
-            const AbilityLoss loss = abilityLossOf(ctx.game, *ctx.library, holder);
-            if (grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities) == GrantedSurvival::Survives) {
-                return true;
-            }
-        }
-        for (const serverrules::EffectReplacementSource &source :
-             serverrules::effectReplacementSources(ctx.game, *ctx.library)) {
-            for (const rules::ScriptAbility &line : source.lines) {
-                if (shields(*source.face, line, source.controller, source.card)) {
-                    return true;
-                }
-            }
-        }
-    }
-    return false;
-}
-
 /// t8-832: an Effect's "the next time you would lose the game, instead ..." body is used up once it ran. Undo puts the
 /// Effect back.
 class RetireGameLossEffect : public PlannedEffect
@@ -367,7 +288,7 @@ private:
         // there is no notice and no concede offer.
         QList<Server_Player *> winners = affected;
         if (wins) {
-            winners.removeIf([&](Server_Player *p) { return gameEndShielded(ctx, p, {}, true); });
+            winners.removeIf([&](Server_Player *p) { return ctx.game->gameEndShielded(p, {}, true); });
             if (winners.isEmpty()) {
                 return {};
             }
@@ -380,63 +301,35 @@ private:
                     losers.append(p);
                 }
             }
+            // S5c: a `GameLoss | Layer$ CantHappen` line keeps its player in the game, so they are not asked to
+            // concede for another player's win. A held "would lose" body does not stop an opponent from winning
+            // (CR 104.1 / 104.2b).
+            losers.removeIf([&](Server_Player *p) { return ctx.game->gameEndShielded(p, {}, false); });
         } else {
-            losers = winners;
-        }
-        // S5c: a `GameLoss | Layer$ CantHappen` line keeps its player in the game: no notice and no concede offer for
-        // them. An effect that says "lose the game" names no reason, so only a shield for every reason applies.
-        losers.removeIf([&](Server_Player *p) { return gameEndShielded(ctx, p, {}, false); });
-        // t8-832: a player an Effect holds a GameLoss body for ("the next time you would lose the game this turn,
-        // instead draw three cards and your life total becomes 5") does not lose: the body runs and the Effect is
-        // used up. No notice and no concede offer for them.
-        if (!wins && ctx.game && ctx.library) {
-            QSet<int> usedEffects;
-            QList<Server_Player *> keptLosers;
-            for (Server_Player *p : losers) {
-                bool replaced = false;
-                for (const serverrules::EffectReplacementSource &held :
-                     serverrules::effectReplacementSources(ctx.game, *ctx.library)) {
-                    if (replaced || held.controller != p || usedEffects.contains(held.effectId)) {
-                        continue;
-                    }
-                    for (qsizetype i = 0; i < held.lines.size() && !replaced; ++i) {
-                        const rules::ScriptAbility &line = held.lines.at(i);
-                        if (line.api != QLatin1String("GameLoss")) {
-                            continue;
-                        }
-                        const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*held.face, line);
-                        if (!(spec.events & rules::ReplacementSpec::GameLossEvent) || !spec.runChain ||
-                            !held.retiresEffect.value(i) || !spec.bodySupported(*held.face)) {
-                            continue;
-                        }
-                        effecthandlers::ReplacementBodyRequest request{
-                            ctx, const_cast<Server_Card *>(held.card), held.controller, p, *held.face, spec};
-                        request.enforceAllowList = false; // bodySupported was checked just above
-                        request.retireEffectId = held.effectId;
-                        request.effectRetiredByCaller = true;
-                        request.heldEffectId = held.effectId;
-                        request.hasRemembered = true;
-                        request.rememberedPlayers = held.rememberedPlayers;
-                        for (const Server_Card *card : held.remembered) {
-                            request.rememberedCards.append(const_cast<Server_Card *>(card));
-                        }
-                        request.seededChosenNumber = held.chosenNumber;
-                        QList<std::shared_ptr<PlannedEffect>> body;
-                        if (const QString why = effecthandlers::planReplacementBody(request, body); !why.isEmpty()) {
-                            return why; // the gap is recorded by the planner
-                        }
-                        out.effects.append(body);
-                        out.effects.append(std::make_shared<RetireGameLossEffect>(ctx.game, held.effectId));
-                        usedEffects.insert(held.effectId);
-                        replaced = true;
-                    }
+            // Every way a player loses goes through the loss point: shields, held "would lose" bodies and the
+            // can't-tell fallback all come from it.
+            for (Server_Player *p : winners) {
+                const Server_Game::LossPlan loss =
+                    ctx.game->planPlayerWouldLose(p, Server_Game::GameLossReason::SpellEffect, &ctx);
+                if (loss.outcome == Server_Game::LossOutcome::Shielded) {
+                    continue;
                 }
-                if (!replaced) {
-                    keptLosers.append(p);
+                if (loss.outcome == Server_Game::LossOutcome::Replaced) {
+                    if (loss.retireEffectId >= 0) {
+                        out.effects.append(std::make_shared<RetireGameLossEffect>(ctx.game, loss.retireEffectId));
+                    }
+                    out.effects.append(loss.effects);
+                    continue;
                 }
+                if (loss.outcome == Server_Game::LossOutcome::Unknown) {
+                    if (loss.unknownNotice) {
+                        out.effects.append(loss.unknownNotice);
+                    }
+                    continue;
+                }
+                losers.append(p);
             }
-            losers = keptLosers;
-            if (!wins && losers.isEmpty()) {
+            if (losers.isEmpty()) {
                 return {};
             }
         }

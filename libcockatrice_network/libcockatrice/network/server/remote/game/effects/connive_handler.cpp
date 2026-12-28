@@ -122,10 +122,7 @@ public:
                 connived.kind = rules::TriggerSpec::Event::Connives;
                 connived.subject = subject;
                 connived.subjectZoneChanges = subject->getZoneChanges();
-                connived.name = subject->getName();
-                connived.activeFace = subject->getActiveFace();
-                connived.providerId = subject->getProviderId();
-                connived.faceDown = subject->getFaceDown();
+                serverrules::applyPublicIdentity(connived, subject);
                 connived.controllerId = controller->getPlayerId();
                 connived.turnPlayerId = game->getActivePlayer();
                 if (scripts) {

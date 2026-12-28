@@ -48,4 +48,6 @@ message ServerInfo_PlayerProperties {
     optional sint32 turn_controller_id = 21;
     // Set with turn_controller_id when the control covers only this player's combat phase (Secret of Bloodbending).
     optional bool turn_control_combat_only = 22;
+    // Pregame: this player has kept their opening hand. False while they still have to keep.
+    optional bool kept_opening_hand = 23;
 }

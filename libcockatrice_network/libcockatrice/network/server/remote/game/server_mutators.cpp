@@ -2,6 +2,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "effect_handler.h"
 #include "effects/life_replace.h"
 #include "server_abstract_player.h"
 #include "server_card.h"
@@ -241,9 +242,9 @@ void changeLife(Server_Player *player,
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
                 notice.set_card_id(unreadable->getId());
-                notice.set_card_name(unreadable->getName().toStdString());
+                notice.set_card_name(effecthandlers::nameOf(unreadable).toStdString());
                 notice.set_reason(QStringLiteral("%1 may change the life %2 %3; adjust the life total by hand")
-                                      .arg(unreadable->getName(), player->getPlayerName(), what)
+                                      .arg(effecthandlers::nameOf(unreadable), player->getPlayerName(), what)
                                       .toStdString());
                 ges.enqueueGameEvent(notice, player->getPlayerId());
             }
@@ -262,15 +263,17 @@ void changeLife(Server_Player *player,
     if (offersGain) {
         game->notePlayerEvent(rules::TriggerSpec::Event::LifeGained, player->getPlayerId(), actualGain);
     }
-    const int lifeBefore = player->getLifeTotal();
-    player->changeLife(delta, ges, !offersGain);
-    const int landed = player->getLifeTotal() - lifeBefore;
+    const int stepsBefore = undoSteps ? int(undoSteps->size()) : 0;
+    int landed = 0;
+    player->changeLife(delta, ges, !offersGain, false, &landed);
     if (undoSteps && landed != 0) {
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Life;
         step.playerId = player->getPlayerId();
         step.lifeDelta = landed;
-        undoSteps->append(step);
+        // A loss body this change set off appended its own steps while the life change was in progress: this step
+        // happened first chronologically, so undo applies it last (after the body's changes are taken back).
+        undoSteps->insert(std::min(stepsBefore, int(undoSteps->size())), step);
     }
     if (delta != 0) {
         serverrules::invalidateActiveEvalCache(game);

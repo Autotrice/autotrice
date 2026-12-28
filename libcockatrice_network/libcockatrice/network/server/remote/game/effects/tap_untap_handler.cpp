@@ -254,9 +254,7 @@ public:
             event.subject = card;
             event.subjectZoneChanges = card->getZoneChanges();
             event.controllerId = controller->getPlayerId();
-            event.name = card->getName();
-            event.activeFace = card->getActiveFace();
-            event.providerId = card->getProviderId();
+            serverrules::applyPublicIdentity(event, card);
             event.turnPlayerId = controller->getGame()->getActivePlayer();
             event.firstTimeSaddled = true;
             controller->getGame()->noteTriggerEvent(event);
@@ -292,9 +290,7 @@ public:
         event.subject = card;
         event.subjectZoneChanges = card->getZoneChanges();
         event.controllerId = controller->getPlayerId();
-        event.name = card->getName();
-        event.activeFace = card->getActiveFace();
-        event.providerId = card->getProviderId();
+        serverrules::applyPublicIdentity(event, card);
         event.turnPlayerId = controller->getGame()->getActivePlayer();
         event.crewCard = creature;
         event.crewControllerId = controller->getPlayerId();
@@ -345,9 +341,7 @@ public:
             event.subject = card;
             event.subjectZoneChanges = card->getZoneChanges();
             event.controllerId = controller->getPlayerId();
-            event.name = card->getName();
-            event.activeFace = card->getActiveFace();
-            event.providerId = card->getProviderId();
+            serverrules::applyPublicIdentity(event, card);
             event.crewCount = crewCount;
             event.firstTimeCrewed = !alreadyCrewed;
             controller->getGame()->noteTriggerEvent(event);

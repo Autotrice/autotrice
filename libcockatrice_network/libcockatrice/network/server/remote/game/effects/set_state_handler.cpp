@@ -343,7 +343,7 @@ void enqueueExileFlip(GameEventStorage &ges, int playerId, const Server_Card *ca
     event.set_zone_name(ZoneNames::EXILE);
     event.set_card_id(card->getId());
     if (!faceDown) {
-        event.set_card_name(card->getName().toStdString());
+        event.set_card_name(serverrules::publicIdentityOf(card).name.toStdString());
         event.set_card_provider_id(card->getProviderId().toStdString());
         if (!card->getFoil().isEmpty()) {
             event.set_card_foil(card->getFoil().toStdString());
@@ -1546,7 +1546,7 @@ private:
         Event_FlipCard event;
         event.set_zone_name(ZoneNames::TABLE);
         event.set_card_id(card->getId());
-        event.set_card_name(card->getName().toStdString());
+        event.set_card_name(serverrules::publicIdentityOf(card).name.toStdString());
         event.set_card_provider_id(card->getProviderId().toStdString());
         if (!card->getFoil().isEmpty()) {
             event.set_card_foil(card->getFoil().toStdString());

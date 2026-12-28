@@ -34,6 +34,7 @@ Numbers reserved by unmerged branches are not listed here; check open PRs before
 | | 1368 | `Command_CommanderParty` |
 | | 1370, 1371 | `Command_AddTestPlayer`, `Command_RemoveTestPlayer` (TEST-PLAYERS) |
 | | 1372 | `Command_KeepHandSize` |
+| | 1373 | `Command_KeepHand` |
 | `extend Response` | 1300 | `Response_ValidTargets` |
 | | 1305 | `Response_CardSupport` |
 | | 1310 | `Response_TapForMana` (`TAP_FOR_MANA`) |
@@ -107,6 +108,7 @@ Numbers reserved by unmerged branches are not listed here; check open PRs before
 | | 19, 20 | `test_player`, `test_player_controller_id` (TEST-PLAYERS) |
 | | 40 | `commander_party` |
 | | 41 | `resolve_history` (QOL-UNDO-TO-POINT) |
+| | 23 | `kept_opening_hand` |
 | `Command_ResolveCard` field | 2 | `face_name` |
 | `Command_UndoResolve` field | 1 | `to_record_id` (QOL-UNDO-TO-POINT) |
 | `Command_FlipCard` field | 5 | `pay_cost` (KW-MORPH) |

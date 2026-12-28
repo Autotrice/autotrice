@@ -251,6 +251,7 @@ protected:
         // doStartGameIfReady is a private slot reached through a queued signal; call it directly.
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static void selectDeckString(Server_Player *player, const std::string &deckString)

@@ -156,6 +156,7 @@ protected:
         // doStartGameIfReady is a private slot reached through a queued signal; call it directly.
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static void selectDeck(Server_Player *player, const QString &commander)
@@ -451,6 +452,7 @@ TEST_F(CommanderPartyTest, NoPartyInAPlainCommanderGame)
     playerB->setReadyStart(true);
     QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
     ASSERT_TRUE(game->getGameStarted());
+    keepAllOpeningHands(game);
 
     EXPECT_FALSE(game->getCommanderParty().active());
     Command_CommanderParty move;
