@@ -204,6 +204,7 @@ struct ControlEffect
     QString sourceName;
     bool untapOnApply = false;
     int baselineControllerId = -1;
+    bool leftControlAsIs = false; ///< StaticAura whose Affected$ was unreadable; control was left unchanged
 };
 
 class SnapshotRegistry;
@@ -246,6 +247,8 @@ public:
 private:
     SnapshotRegistry *snapshotRegistryPtr = nullptr; ///< a child of this game, deleted with it
     undoentries::State *undoStatePtr = nullptr;      ///< keyframes and the open capture scope (undo_entries.h)
+    ResolveRecord *enterWorkCollectorPtr = nullptr;  ///< the batch whose per-card enter work is being collected
+    std::unique_ptr<ResolveRecord> pendingEnterWork; ///< enter work a command keeps until its record or Snapshot
     struct RulesState;
     std::unique_ptr<RulesState> rules;
     ServerJournal journal; ///< L1: this turn's gated commands
@@ -299,9 +302,10 @@ private:
     bool shufflePlayers;
     bool commanderRules;
     bool automateCardEffects;
-    int destroyDepth = 0;     ///< DestroyScope nesting (#2269)
-    int destroyCauser = -1;   ///< the innermost DestroyScope's causer player (-1 unknown)
-    int resolveUndoDepth = 0; ///< ResolveUndoScope nesting (#3010)
+    int destroyDepth = 0;                         ///< DestroyScope nesting (#2269)
+    int destroyCauser = -1;                       ///< the innermost DestroyScope's causer player (-1 unknown)
+    int resolveUndoDepth = 0;                     ///< ResolveUndoScope nesting (#3010)
+    ResolveRecord *activeResolveRecord = nullptr; ///< the resolve being built, so sweepDurations can record undo steps
     QList<QPointer<const QObject>> *tokenFactsWaiting = nullptr; ///< the open TokenFactsBatch's tokens
     bool prereleaseEvent;                                        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
@@ -623,6 +627,23 @@ public:
     /// GAP-LOG: the per-server salt for pseudonymous player keys (empty when recording is off).
     QByteArray gapSalt() const;
     void pushResolveRecord(const ResolveRecord &record);
+    /// The resolve record being built by CardEffectResolver (null outside a resolve), so a sweep that ends a
+    /// temporary copy can record the undo step on that resolve.
+    void setActiveResolveRecord(ResolveRecord *record);
+    ResolveRecord *getActiveResolveRecord() const;
+    /// One event, one undo entry: per-card enter work (copies, choices, used-up effects) joins the resolve that is
+    /// running, the record the open command pushes, or the command's own Snapshot entry, never a record per card.
+    void recordEnterWork(const ResolveRecord &work);
+    /// Collects enter work of one enter-event batch into one record before recordEnterWork routes it.
+    void setEnterWorkCollector(ResolveRecord *collector)
+    {
+        enterWorkCollectorPtr = collector;
+    }
+    ResolveRecord *enterWorkCollector() const
+    {
+        return enterWorkCollectorPtr;
+    }
+    void clearPendingEnterWork();
     /// The resolve waiting for an answer, or nullptr. Manual play is never blocked by it.
     const PendingResolve *getPendingResolve() const;
     int newPromptId();
@@ -1392,6 +1413,23 @@ public:
     void nameTokensAgain(const ResolveUndoStep &step);
     /// The effects an undo of deaths may have to put back, as they are now.
     std::shared_ptr<EffectsBeforeDeaths> effectsBeforeDeaths();
+    /// Where the newest record's ended-effect notes stood before a state-based-action pass.
+    struct EndedEffectNotes
+    {
+        int recordId = -1;
+        int endedEffects = 0;
+        int droppedObjects = 0;
+    };
+    EndedEffectNotes endedEffectNotes() const;
+    /// Moves the ended-effect notes added to the marked record since the mark onto @p record, the state-based actions
+    /// that ended them.
+    void moveEndedEffectNotes(const EndedEffectNotes &mark, ResolveRecord &record);
+    /// Whether @p effect is noted as ended on @p record or on a newer record (an SBA record its note was moved to).
+    bool endedEffectNoted(const ResolveRecord &record, int effectId) const;
+    /// How many objects of @p effect are noted as dropped on @p record or on a newer record.
+    int droppedObjectCount(const ResolveRecord &record, int effectId) const;
+    /// The record server_sba.cpp is building for the state-based actions now running, else null.
+    ResolveRecord *sbaRecord = nullptr;
     /// Notes on @p record each effect of @p before, what ran before it, that has ended with it and can run again.
     void keepEndedEffects(ResolveRecord &record, const EffectsBeforeDeaths &before);
     /// The combat damage just recorded may end effects of @p before. They end with the recompute and the state-based
@@ -1519,10 +1557,6 @@ public:
     /// the turn hooks, in that order, and include the seats of departed players the change passed over
     /// (turnEndMoments / turnStartMoments). EndOfCombat: see serverrules::expireEndOfCombatEffects.
     void sweepDurations(const serverrules::DurationMoment &moment, GameEventStorage &ges);
-    bool endTempCopies(GameEventStorage &ges, const QList<int> &untilPlayers);
-    /// T8-506: ends every temporary copy tied to a source (Clone `UntilUnattached` / `UntilHostLeavesPlay`) whose
-    /// source left the battlefield, changed zones since, or (UntilUnattached) is no longer attached to the copy.
-    bool endSourceTempCopies(GameEventStorage &ges);
     /// The moments at which the turn that just ended ended, in order: the outgoing player's turn, then the turn of
     /// every departed seat passed over (CR 800.4m: it would have begun and is over at once). Valid inside turn hooks.
     QList<serverrules::DurationMoment> turnEndMoments() const;

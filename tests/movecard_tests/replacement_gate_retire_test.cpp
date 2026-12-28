@@ -1015,7 +1015,6 @@ TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
         {"connive_handler.cpp|planDrawStage", {1, "plan() asks before the first stage"}},
         {"connive_handler.cpp|planDiscardStage", {1, "plan() asks before the first stage"}},
         {"copy_permanent_handler.cpp|execute", {1, "plan() asks"}},
-        {"damage_planner.cpp|DamagePlanner::applyCombatAssignment", {2, "CombatResolver::plan() asks"}},
         {"each_damage_handler.cpp|plan", {1, "one gate asks for the creature or for the player"}},
         {"empower_handler.cpp|execute", {1, "plan() asks"}},
         {"library_look_handler.cpp|execute", {1, "plan() asks"}},
@@ -1023,11 +1022,9 @@ TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
         {"multiply_counter_handler.cpp|execute", {1, "plan() asks for every kind"}},
         {"proliferate_handler.cpp|addedCounters", {1, "plan() asks for every counter"}},
         {"proliferate_handler.cpp|execute", {1, "plan() asks for every player counter"}},
-        {"replacement_body.cpp|execute", {2, "counterRefusal() asks when the damage is planned"}},
         {"zone_handler.cpp|effecthandlers::enterCounterCount", {1, "enterCountersRefusal() asks at plan time"}},
         {"server_card_effects.cpp|expandLink", {1, "only foresees energy for a payment and puts none"}},
         {"server_card_effects.cpp|runResolveSegment", {1, "the token link asks at plan time"}},
-        {"server_combat.cpp|CombatResolver::deal", {2, "plan() and planCombatCountersInstead() ask for each hit"}},
     };
     const QString game =
         QDir(repoRoot()).filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"));
@@ -1092,7 +1089,7 @@ TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
         {"copy_permanent_handler.cpp|execute", {1, counted}},
         {"counter_defined_handler.cpp|execute", {1, planned}},
         {"counter_pick_handler.cpp|changeCounter", {2, "the callers work out what lands"}},
-        {"damage_planner.cpp|DamagePlanner::applyCombatAssignment", {1, counted}},
+        {"damage_planner.cpp|applyDamageEvent", {2, counted}},
         {"designation_handler.cpp|execute", {1, marker}},
         {"designation_handler.cpp|undo", {2, undo}},
         {"empower_handler.cpp|execute", {1, counted}},
@@ -1122,7 +1119,7 @@ TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
         {"server_card_effects.cpp|runResolveSegment",
          {4, "three are counted when planned, one is for a card in another zone"}},
         {"server_card_effects.cpp|CardEffectResolver::undo", {2, undo}},
-        {"server_combat.cpp|CombatResolver::deal", {4, counted}},
+        {"server_combat.cpp|CombatResolver::deal", {2, counted}},
         {"server_combat.cpp|CombatResolver::undo", {1, undo}},
         {"server_etb_counters.cpp|applyEtbCounters", {1, "Phyrexian mana lowers the loyalty"}},
         {"server_game.cpp|Server_Game::answerOpeningHand", {1, "before the first turn no counter line is in play"}},
@@ -1182,6 +1179,44 @@ TEST_F(ReplacementGateRetireTest, OnlyTheMatcherReadsWhereAStaticWorks)
         EXPECT_EQ(file.value(), reasons.value(file.key())) << file.key().toStdString();
     }
     EXPECT_EQ(reads.keys(), reasons.keys());
+}
+
+TEST_F(ReplacementGateRetireTest, CombatAndRedirectDamageOnlyMutateFromTheDamagePlanner)
+{
+    // #4370: combat damage and redirected damage must not call changeLife, setCardDamage or noteTriggerEvent for
+    // damage themselves: they build a damage event through the shared DamagePlanner. The remaining calls in those
+    // files are non-damage replacement bodies (GainLife and HealDamage).
+    const auto linesWith = [&](const QString &relative, const QString &needle) {
+        QFile file(QDir(repoRoot()).filePath(relative));
+        EXPECT_TRUE(file.open(QIODevice::ReadOnly)) << file.fileName().toStdString();
+        const QStringList lines = QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'));
+        QStringList out;
+        for (const QString &line : lines) {
+            if (line.contains(needle) && !line.trimmed().startsWith(QLatin1String("//"))) {
+                out << line.trimmed();
+            }
+        }
+        return out;
+    };
+    const QString combat =
+        QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game/server_combat.cpp");
+    const QString redirect =
+        QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game/effects/replacement_body.cpp");
+    const QString planner =
+        QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game/effects/damage_planner.cpp");
+
+    EXPECT_TRUE(linesWith(combat, QStringLiteral("setCardDamage")).isEmpty());
+    EXPECT_TRUE(linesWith(combat, QStringLiteral("noteTriggerEvent")).isEmpty());
+    EXPECT_EQ(linesWith(combat, QStringLiteral("mutators::changeLife")),
+              (QStringList{QStringLiteral("mutators::changeLife(p, ges, body.amount, &record.steps);")}));
+    EXPECT_TRUE(linesWith(redirect, QStringLiteral("noteTriggerEvent")).isEmpty());
+    EXPECT_EQ(linesWith(redirect, QStringLiteral("mutators::setCardDamage")),
+              (QStringList{QStringLiteral("if (mutators::setCardDamage(controller, ges, card->getId(), 0, &step) =="
+                                          " Response::RespOk && step.delta != 0) {")}));
+    EXPECT_EQ(linesWith(redirect, QStringLiteral("mutators::changeLife")),
+              (QStringList{QStringLiteral("mutators::changeLife(p, ges, amount, &undoSteps);")}));
+    EXPECT_FALSE(linesWith(planner, QStringLiteral("setCardDamage")).isEmpty());
+    EXPECT_FALSE(linesWith(planner, QStringLiteral("noteTriggerEvent")).isEmpty());
 }
 
 } // namespace

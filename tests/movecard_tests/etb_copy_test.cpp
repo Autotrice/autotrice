@@ -24,11 +24,13 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -160,17 +162,40 @@ const char *kScripts[][2] = {
      "K:ETBReplacement:Copy:DBCopy:Optional\n"
      "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | SetColor$ Black | SetCreatureTypes$ Zombie | "
      "RemoveCardTypes$ True | RemoveSubTypes$ True | AddTypes$ Artifact Creature | NonLegendary$ True\n"},
+    {"diregraf_ghoul",
+     "Name:Diregraf Ghoul\nManaCost:B\nTypes:Creature Zombie\nPT:2/2\n"
+     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | ReplaceWith$ "
+     "ETBTapped | Description$ CARDNAME enters tapped.\n"
+     "SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True\n"},
+    {"devourer", "Name:Test Devourer\nManaCost:3 R\nTypes:Creature Dragon\nPT:1/1\nK:Devour:2\n"},
+    {"chooser", "Name:Test Chooser\nManaCost:2 G\nTypes:Creature Elf\nPT:1/1\n"
+                "K:ETBReplacement:Other:ChooseColor\nSVar:ChooseColor:DB$ ChooseColor | Defined$ You\n"},
+    {"returnandtoken",
+     "Name:Test Return and Token\nManaCost:1 W\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | TgtZone$ Graveyard | "
+     "SubAbility$ DBToken\n"
+     "SVar:DBToken:DB$ Token | TokenScript$ w_1_1_pilot_test | TokenOwner$ You\n"},
+    {"tenelves", "Name:Test Ten Elves\nManaCost:1 G\nTypes:Sorcery\n"
+                 "A:SP$ Token | TokenScript$ test_elf_token | TokenAmount$ 10 | TokenOwner$ You\n"},
+    {"sixtyelves", "Name:Test Sixty Elves\nManaCost:1 G\nTypes:Sorcery\n"
+                   "A:SP$ Token | TokenScript$ test_elf_token | TokenAmount$ 60 | TokenOwner$ You\n"},
+    {"staticwatcher", "Name:Test Static Watcher\nManaCost:2 W\nTypes:Enchantment\n"
+                      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
+                      "Static$ True | Execute$ GrowWatcher\n"
+                      "SVar:GrowWatcher:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear",       "Test Bear",        "Test Clone",       "Test Clone",       "Test Mandatory",
-          "Test Fancy",      "Test Mods",        "Test Typed",       "Test Tapped Copy", "Test Tapped Copy",
-          "Test Grave Copy", "Test Grave Own",   "Test Grave Opp",   "Test Grave Perm",  "Test Instant",
-          "Test Sorcery",    "Test Tap Watcher", "Test Legend Bear", "Test Legend Bear", "Test Exceptions Copy",
-          "Test Giant",      "Test Elf",         "Test Reflection",  "Test Walker"}) {
+    for (const char *name : {"Test Bear",        "Test Bear",        "Test Clone",         "Test Clone",
+                             "Test Mandatory",   "Test Fancy",       "Test Mods",          "Test Typed",
+                             "Test Tapped Copy", "Test Tapped Copy", "Test Grave Copy",    "Test Grave Own",
+                             "Test Grave Opp",   "Test Grave Perm",  "Test Instant",       "Test Sorcery",
+                             "Test Tap Watcher", "Test Legend Bear", "Test Legend Bear",   "Test Exceptions Copy",
+                             "Test Giant",       "Test Elf",         "Test Reflection",    "Test Walker",
+                             "Diregraf Ghoul",   "Test Devourer",    "Test Chooser",       "Test Return and Token",
+                             "Test Ten Elves",   "Test Sixty Elves", "Test Static Watcher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -197,6 +222,11 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript("w_1_1_pilot_test",
+                                      "Name:Test Pilot Token\nManaCost:no cost\nTypes:Artifact Creature Pilot\nPT:1/1\n"
+                                      "Oracle:\n");
+        server.library.addTokenScript(
+            "test_elf_token", "Name:Test Elf Token\nManaCost:no cost\nColors:green\nTypes:Creature Elf\nPT:1/1\n");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -825,6 +855,36 @@ protected:
         return nullptr;
     }
 
+    /// The named card from @p player's deck to their stack, ready to resolve.
+    Server_Card *toStack(Server_Player *player, const QString &name)
+    {
+        Server_Card *card = toHand(player, name);
+        if (!card) {
+            return nullptr;
+        }
+        Server_CardZone *hand = zone(player, ZoneNames::HAND);
+        Server_CardZone *stack = zone(player, ZoneNames::STACK);
+        const QList<Server_Card *> before = stack->getCards();
+        CardToMove cardMove;
+        cardMove.set_card_id(card->getId());
+        GameEventStorage ges;
+        EXPECT_EQ(player->moveCard(ges, hand, {&cardMove}, stack, 0, 0), Response::RespOk);
+        for (Server_Card *moved : stack->getCards()) {
+            if (!before.contains(moved)) {
+                return moved;
+            }
+        }
+        ADD_FAILURE() << "could not put " << name.toStdString() << " on the stack";
+        return nullptr;
+    }
+
+    void resolve(Server_Player *player, Server_Card *spell)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell ? spell->getId() : -1);
+        ASSERT_EQ(send(player, command), Response::RespOk);
+    }
+
     /// The Effect Mystic Reflection leaves: its replacement line, remembering @p chosen.
     int makeEffect(Server_Card *chosen)
     {
@@ -837,6 +897,46 @@ protected:
         effect.replacements = {QStringLiteral("ReplaceETB")};
         effect.remembered.append({chosen, chosen->getId(), ZoneNames::TABLE, chosen->getZoneChanges()});
         return game->addEffectStatic(effect);
+    }
+
+    /// Takes the first card called @p name from the hand or library onto @p player's stack.
+    Server_Card *putOnStack(Server_Player *player, const QString &name)
+    {
+        Server_CardZone *hand = zone(player, ZoneNames::HAND);
+        Server_CardZone *deck = zone(player, ZoneNames::DECK);
+        Server_CardZone *stack = zone(player, ZoneNames::STACK);
+        for (Server_CardZone *from : {hand, deck}) {
+            const QList<Server_Card *> cards = from->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() != name) {
+                    continue;
+                }
+                Server_Card *card = cards[i];
+                CardToMove cardMove;
+                cardMove.set_card_id(from == deck ? i : card->getId());
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, from, {&cardMove}, stack, 0, 0), Response::RespOk);
+                if (stack->getCards().contains(card)) {
+                    return card;
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    Response::ResponseCode resolveSpell(Server_Player *player, const Server_Card *spell)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+        return send(player, command);
+    }
+
+    Response::ResponseCode undo(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
+        return send(player, command);
     }
 
     /// Moves @p names from the hand of @p player to the battlefield in one event.
@@ -900,16 +1000,16 @@ TEST_F(EffectEnterCopyServerTest, UndoPutsTheCreatureBackAndRestoresTheEffect)
 {
     Server_Card *bear = put(players[0], "Test Bear");
     makeEffect(bear);
+    game->clearResolveHistory();
     const Server_Card *giant = enterTogether(players[1], {"Test Giant"}).first();
     ASSERT_EQ(giant->getCopyOf(), QString("Test Bear"));
     ASSERT_TRUE(game->getEffectStatics().isEmpty());
-    for (int i = 0; i < 6 && game->hasResolveHistory(); ++i) {
-        GameCommand undo;
-        undo.MutableExtension(Command_UndoResolve::ext);
-        ASSERT_EQ(send(players[1], undo), Response::RespOk);
-    }
+    ASSERT_EQ(game->resolveRecordCount(), 1) << "one event, one entry";
+    ASSERT_EQ(undo(players[1]), Response::RespOk);
+    EXPECT_FALSE(game->hasUndoEntries());
     EXPECT_EQ(game->getEffectStatics().size(), 1);
     EXPECT_TRUE(giant->getCopyOf().isEmpty());
+    EXPECT_EQ(giant->getZone()->getName(), QString(ZoneNames::HAND));
 }
 
 TEST_F(EffectEnterCopyServerTest, TheEffectEndsWithTheTurnUnused)
@@ -1117,6 +1217,113 @@ TEST_F(EffectEnterCopyServerTest, ASecondCardInOnePreMoveBatchIsCopiedToo)
     EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "retired once, after the whole batch";
 }
 
+TEST_F(EffectEnterCopyServerTest, TenTokensThroughMysticReflectionUndoInOneStep)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    makeEffect(bear);
+    game->clearResolveHistory();
+    Server_Card *spell = putOnStack(players[0], "Test Ten Elves");
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolveSpell(players[0], spell), Response::RespOk);
+    QList<Server_Card *> tokens;
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getDestroyOnZoneChange()) {
+            tokens.append(card);
+        }
+    }
+    ASSERT_EQ(tokens.size(), 10);
+    for (const Server_Card *token : tokens) {
+        EXPECT_EQ(token->getCopyOf(), QString("Test Bear"));
+    }
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    EXPECT_EQ(game->resolveRecordCount(), 1);
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(spell));
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1) << "only the chosen bear is left";
+    EXPECT_EQ(game->getEffectStatics().size(), 1) << "the one-shot Effect is back";
+    EXPECT_FALSE(game->hasResolveHistory());
+}
+
+TEST_F(EffectEnterCopyServerTest, SixtyTokensThroughMysticReflectionStayUndoableWithTheSpell)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    makeEffect(bear);
+    game->clearResolveHistory();
+    Server_Card *spell = putOnStack(players[0], "Test Sixty Elves");
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolveSpell(players[0], spell), Response::RespOk);
+    int tokens = 0;
+    for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getDestroyOnZoneChange()) {
+            ++tokens;
+            EXPECT_EQ(card->getCopyOf(), QString("Test Bear"));
+        }
+    }
+    ASSERT_EQ(tokens, 60);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    EXPECT_EQ(game->resolveRecordCount(), 1) << "the whole event is one entry, so the cap cannot drop the spell";
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(spell));
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_FALSE(game->hasResolveHistory());
+}
+
+TEST_F(EffectEnterCopyServerTest, MassMoveOfSeveralCardsThroughMysticReflectionUndoesInOneStep)
+{
+    Server_Card *chosen = put(players[1], "Test Bear");
+    makeEffect(chosen);
+    game->clearResolveHistory();
+    const QList<Server_Card *> moved = enterTogether(players[0], {"Test Giant", "Test Elf", "Test Bear"});
+    ASSERT_EQ(moved.size(), 3);
+    for (const Server_Card *card : moved) {
+        EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::TABLE));
+        EXPECT_EQ(card->getCopyOf(), QString("Test Bear"));
+    }
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    EXPECT_EQ(game->resolveRecordCount(), 1) << "one mass move event is one entry";
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    for (const Server_Card *card : moved) {
+        EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::HAND));
+        EXPECT_TRUE(card->getCopyOf().isEmpty());
+    }
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_FALSE(game->hasUndoEntries());
+}
+
+TEST_F(EffectEnterCopyServerTest, ManualTokenCreationThroughMysticReflectionUndoesInOneStep)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    makeEffect(bear);
+    game->clearResolveHistory();
+    GameCommand create;
+    auto *cmd = create.MutableExtension(Command_CreateToken::ext);
+    cmd->set_zone(ZoneNames::TABLE);
+    cmd->set_card_name("Test Elf Token");
+    cmd->set_token_script("test_elf_token");
+    cmd->set_pt("1/1");
+    cmd->set_destroy_on_zone_change(true);
+    cmd->set_count(3);
+    ASSERT_EQ(send(players[0], create), Response::RespOk);
+    int tokens = 0;
+    for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getDestroyOnZoneChange()) {
+            ++tokens;
+            EXPECT_EQ(card->getCopyOf(), QString("Test Bear"));
+        }
+    }
+    ASSERT_EQ(tokens, 3);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+    EXPECT_EQ(game->resolveRecordCount(), 1) << "the command is one entry";
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_FALSE(game->hasUndoEntries());
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1) << "only the chosen bear is left";
+    EXPECT_EQ(game->getEffectStatics().size(), 1);
+}
+
 TEST_F(EffectEnterCopyServerTest, AnOpponentsCreatureEnteringAlsoCopiesAndUndoRestoresIt)
 {
     Server_Card *bear = put(players[0], "Test Bear");
@@ -1124,16 +1331,210 @@ TEST_F(EffectEnterCopyServerTest, AnOpponentsCreatureEnteringAlsoCopiesAndUndoRe
     game->clearResolveHistory(); // only what the entering event itself records is left to undo
     const Server_Card *elf = enterTogether(players[1], {"Test Elf"}).first();
     ASSERT_EQ(elf->getCopyOf(), QString("Test Bear"));
-    int undos = 0;
-    while (game->hasResolveHistory() && undos < 10) {
-        GameCommand undo;
-        undo.MutableExtension(Command_UndoResolve::ext);
-        ASSERT_EQ(send(players[1], undo), Response::RespOk);
-        ++undos;
-    }
-    // Two units: the Effect's retirement and the copy of the entering creature.
-    EXPECT_EQ(undos, 2);
+    ASSERT_EQ(game->resolveRecordCount(), 1) << "one event, one entry";
+    ASSERT_EQ(undo(players[1]), Response::RespOk);
+    EXPECT_FALSE(game->hasUndoEntries());
     EXPECT_TRUE(elf->getCopyOf().isEmpty());
-    EXPECT_EQ(elf->getPT(), QString("1/1"));
+    EXPECT_EQ(elf->getZone()->getName(), QString(ZoneNames::HAND)) << "one undo takes back the move and the copy";
     EXPECT_EQ(game->getEffectStatics().size(), 1);
+}
+
+// #4408 (CR 614.12 / 616.1c): a copy effect applied as a creature enters is that copy's enter event, so the copy's
+// enters-tapped, devour and choice lines are the only ones planned, and the original card's are gone.
+TEST_F(EffectEnterCopyServerTest, PreMoveEffectCopyMakesDiregrafGhoulAnUntappedBear)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    makeEffect(bear);
+    Server_Card *ghoul = toStack(players[0], "Diregraf Ghoul");
+    ASSERT_NE(ghoul, nullptr);
+    resolve(players[0], ghoul);
+
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(ghoul));
+    EXPECT_EQ(ghoul->getCopyOf(), QString("Test Bear"));
+    EXPECT_EQ(ghoul->getPT(), QString("2/2"));
+    EXPECT_FALSE(ghoul->getTapped()) << "Diregraf Ghoul's own enters-tapped line is not the copy's";
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectEnterCopyServerTest, PreMoveEffectCopySkipsTheDevourQuestionAndSacrifice)
+{
+    Server_Card *food = put(players[0], "Test Bear");
+    Server_Card *chosen = put(players[0], "Test Bear");
+    ASSERT_NE(food, nullptr);
+    ASSERT_NE(chosen, nullptr);
+    ASSERT_NE(food, chosen);
+    makeEffect(chosen);
+    Server_Card *devourer = toStack(players[0], "Test Devourer");
+    ASSERT_NE(devourer, nullptr);
+    resolve(players[0], devourer);
+
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "a Bear has no devour question";
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(devourer));
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(food)) << "nothing was sacrificed";
+    EXPECT_EQ(devourer->getCopyOf(), QString("Test Bear"));
+    EXPECT_EQ(devourer->getPT(), QString("2/2"));
+    EXPECT_EQ(devourer->getCounter(devourer->counterIdForType("+1/+1")), 0);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectEnterCopyServerTest, PreMoveEffectCopyUsesTheCopiedCardsEntersTappedLine)
+{
+    Server_Card *ghoul = put(players[0], "Diregraf Ghoul");
+    ASSERT_NE(ghoul, nullptr);
+    ASSERT_TRUE(ghoul->getTapped());
+    makeEffect(ghoul);
+    Server_Card *elf = toStack(players[0], "Test Elf");
+    ASSERT_NE(elf, nullptr);
+    resolve(players[0], elf);
+
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(elf));
+    EXPECT_EQ(elf->getCopyOf(), QString("Diregraf Ghoul"));
+    EXPECT_EQ(elf->getPT(), QString("2/2"));
+    EXPECT_TRUE(elf->getTapped()) << "the copied creature itself enters tapped";
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectEnterCopyServerTest, PreMoveEffectCopyLeavesNoEnterChoiceOfTheOriginalCard)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    makeEffect(bear);
+    Server_Card *chooser = toStack(players[0], "Test Chooser");
+    ASSERT_NE(chooser, nullptr);
+    resolve(players[0], chooser);
+
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "no choose-color question for the original card";
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(chooser));
+    EXPECT_EQ(chooser->getCopyOf(), QString("Test Bear"));
+    EXPECT_EQ(chooser->getPT(), QString("2/2"));
+    EXPECT_TRUE(chooser->getChosenColor().isEmpty());
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectEnterCopyServerTest, AReturnedCreatureUsesTheEffectUpAndTheLaterTokenIsNotCopied)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    makeEffect(bear);
+    Server_Card *returned = toHand(players[0], "Test Elf");
+    ASSERT_NE(returned, nullptr);
+    returned = move(players[0], returned, ZoneNames::GRAVE);
+    ASSERT_NE(returned, nullptr);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    Server_Card *spell = toStack(players[0], "Test Return and Token");
+    ASSERT_NE(spell, nullptr);
+    {
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(players[0]->getPlayerId());
+        arrow.set_start_zone(ZoneNames::STACK);
+        arrow.set_start_card_id(spell->getId());
+        arrow.set_target_player_id(players[0]->getPlayerId());
+        arrow.set_target_zone(ZoneNames::GRAVE);
+        arrow.set_target_card_id(returned->getId());
+        GameEventStorage arrowEvents;
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, arrowEvents), Response::RespOk);
+    }
+    resolve(players[0], spell);
+
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(returned));
+    EXPECT_EQ(returned->getCopyOf(), QString("Test Bear"));
+    EXPECT_EQ(returned->getPT(), QString("2/2"));
+    QList<Server_Card *> tokens;
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getTokenScript() == QLatin1String("w_1_1_pilot_test")) {
+            tokens.append(card);
+        }
+    }
+    ASSERT_EQ(tokens.size(), 1);
+    EXPECT_TRUE(tokens.first()->getCopyOf().isEmpty())
+        << "the one-shot Effect was already used by the returned creature";
+    EXPECT_EQ(tokens.first()->getPT(), QString("1/1"));
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectEnterCopyServerTest, ACloneCastWhileTheEffectIsLiveStaysManualWithAReason)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    makeEffect(bear);
+    Server_Card *clone = toStack(players[0], "Test Clone");
+    ASSERT_NE(clone, nullptr);
+    resolve(players[0], clone);
+
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(clone->getCopyOf().isEmpty());
+    EXPECT_EQ(clone->getPT(), QString("0/0"));
+    EXPECT_TRUE(clone->getZone() && clone->getZone()->getName() == QLatin1String(ZoneNames::TABLE))
+        << "not moved for zero toughness while the choice is manual";
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "the refused event still used the one-shot Effect up";
+    bool notice = false;
+    for (const Event_GameLogNotice &n : noticesOf(Event_GameLogNotice::RESOLVE_REFUSED)) {
+        notice = notice || QString::fromStdString(n.reason()).contains("order not chosen");
+    }
+    EXPECT_TRUE(notice);
+}
+
+// The command's Snapshot owns the enter work; a stackless trigger resolving in the same command gets only its own
+// record, so the first undo takes back the trigger and leaves the copy/enemy Effect state alone.
+TEST_F(EffectEnterCopyServerTest, HandMoveWithEffectCopyAndStaticTriggerUndoesTheTriggerFirst)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    Server_Card *watcher = put(players[0], "Test Static Watcher");
+    ASSERT_NE(watcher, nullptr);
+    makeEffect(bear);
+    game->clearResolveHistory();
+    const QString counter = QStringLiteral("+1/+1");
+    const int watchBefore = watcher->getCounter(watcher->counterIdForType(counter));
+    Server_Card *elf = toHand(players[0], "Test Elf");
+    ASSERT_NE(elf, nullptr);
+    elf = move(players[0], elf, ZoneNames::TABLE);
+    ASSERT_NE(elf, nullptr);
+
+    ASSERT_EQ(elf->getCopyOf(), QString("Test Bear"));
+    ASSERT_EQ(elf->getPT(), QString("2/2"));
+    ASSERT_TRUE(game->getEffectStatics().isEmpty());
+    ASSERT_EQ(watcher->getCounter(watcher->counterIdForType(counter)), watchBefore + 1)
+        << "the stackless trigger resolved in the same command";
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(watcher->getCounter(watcher->counterIdForType(counter)), watchBefore)
+        << "the first undo takes back only the trigger";
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(elf));
+    EXPECT_EQ(elf->getCopyOf(), QString("Test Bear")) << "the copy is still on the creature";
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "the one-shot Effect is still used up";
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(elf->getZone()->getName(), QString(ZoneNames::HAND));
+    EXPECT_TRUE(elf->getCopyOf().isEmpty());
+    EXPECT_EQ(game->getEffectStatics().size(), 1) << "the one-shot Effect is back";
+    EXPECT_FALSE(game->hasUndoEntries());
+}
+
+TEST_F(EffectEnterCopyServerTest, DirectMoveEffectCopyUsesTheCopyForEveryMatchingEntry)
+{
+    Server_Card *food = put(players[0], "Test Bear");
+    Server_Card *chosen = put(players[0], "Test Bear");
+    ASSERT_NE(food, nullptr);
+    ASSERT_NE(chosen, nullptr);
+    ASSERT_NE(food, chosen);
+    makeEffect(chosen);
+
+    const QList<Server_Card *> cards = enterTogether(players[0], {"Diregraf Ghoul", "Test Devourer", "Test Chooser"});
+    ASSERT_EQ(cards.size(), 3);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    for (Server_Card *card : cards) {
+        EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(card));
+        EXPECT_EQ(card->getCopyOf(), QString("Test Bear")) << card->getName().toStdString();
+        EXPECT_EQ(card->getPT(), QString("2/2"));
+        EXPECT_FALSE(card->getTapped());
+        EXPECT_EQ(card->getCounter(card->counterIdForType("+1/+1")), 0);
+        EXPECT_TRUE(card->getChosenColor().isEmpty());
+    }
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(food)) << "nothing was sacrificed";
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "the one-shot Effect is retired once";
 }

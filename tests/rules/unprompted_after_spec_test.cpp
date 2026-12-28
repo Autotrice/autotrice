@@ -4,6 +4,7 @@
 #include <QMap>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/paused_pick.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
@@ -64,6 +65,25 @@ TEST(UnpromptedAfter, OtherChosenPicksStayRefused)
     EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Random | DiscardValid$ Land").isEmpty());
     // Remembering an unprompted discard asks nothing (automated by #1719): the hand discard still runs on the live hand.
     EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Hand | RememberDiscarded$ True").isEmpty());
+}
+
+// The shared Mode$ table's quiet rows are not all unprompted: Mode$ Defined and Mode$ RevealDiscardAll are quiet at
+// resolve yet must stay prompted behind an earlier hand change.
+TEST(UnpromptedAfter, DefinedAndRevealDiscardAllStayPrompted)
+{
+    const ScriptAbility defined =
+        ScriptAbility::parse("DB$ Discard | Defined$ You | Mode$ Defined | DefinedCards$ ValidHand Card");
+    EXPECT_FALSE(discardModeAsks(defined));
+    EXPECT_FALSE(unpromptedPick(defined));
+    EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Defined | DefinedCards$ ValidHand Card"),
+              QStringList{"prompt:after-changezone"});
+    const ScriptAbility revealAll = ScriptAbility::parse(
+        "DB$ Discard | Defined$ Player.Opponent | Mode$ RevealDiscardAll | DiscardValid$ Card.nonLand");
+    EXPECT_FALSE(discardModeAsks(revealAll));
+    EXPECT_FALSE(unpromptedPick(revealAll));
+    EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ Player.Opponent | Mode$ RevealDiscardAll | "
+                                "DiscardValid$ Card.nonLand"),
+              QStringList{"prompt:after-changezone"});
 }
 
 TEST(UnpromptedAfter, SecondPickAfterAPickStaysRefused)

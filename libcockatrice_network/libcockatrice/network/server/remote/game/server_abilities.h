@@ -72,7 +72,7 @@ QString crewCandidates(Server_Player *player,
                        int needed,
                        QList<CrewCandidate> &out);
 
-/// What Command_ActivateAbility did (plan-stack-effects-and-abilities.md B).
+/// What Command_ActivateAbility did (docs/forge-rules.md, "Activated abilities").
 struct AbilityActivation
 {
     /// The ability token now on the activator's stack; null when refused.

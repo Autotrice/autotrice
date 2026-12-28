@@ -116,25 +116,24 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     // CR 118.3: an unless-cost payment link (PayerIsYou$, UnlessSpec::paymentLinks) judges "you" in its filter against
     // the affected player paying it, so `Sac<1/Creature.YouCtrl>` paid by an opponent names that opponent's creature.
     const bool payerIsYou = link.param(QStringLiteral("PayerIsYou")).trimmed() == QLatin1String("True");
-    const QString discardMode = discard ? link.param(QStringLiteral("Mode")).trimmed() : QString();
+    // The shared Discard Mode$ table decides who chooses and what the hand shows; a missing or unknown mode has no
+    // row (the safe default: the affected player is asked).
+    const rules::DiscardModeRule *discardRule = discard ? rules::discardModeRule(link) : nullptr;
     // DISCARD-DEFINED: Mode$ Defined discards exactly the cards Defined / DefinedCards names; nobody is asked.
-    const bool definedMode = discard && discardMode == QLatin1String("Defined");
+    const bool definedMode = discardRule && discardRule->defined;
     const QString definedCards = definedMode ? link.param(QStringLiteral("DefinedCards")).trimmed() : QString();
     const bool definedHand = definedMode && definedCards.startsWith(QLatin1String("ValidHand "));
     // Random: the server picks (never the client). RevealYouChoose/LookYouChoose/YouChoose: the effect's
     // controller picks from the affected player's hand instead of that player.
     // RevealTgtChoose: the link's target picks from the affected player's revealed hand (Rakdos Augermage).
     // Discard's Mode$ Random, or a Sacrifice's `Random$ True`: the cards are drawn from the candidates on the server.
-    const bool randomPick = discardMode == QLatin1String("Random") ||
+    const bool randomPick = (discardRule && discardRule->random) ||
                             (!discard && link.param(QStringLiteral("Random")).trimmed() == QLatin1String("True"));
-    const bool casterChooses = discardMode == QLatin1String("RevealYouChoose") ||
-                               discardMode == QLatin1String("LookYouChoose") ||
-                               discardMode == QLatin1String("YouChoose");
-    const bool targetChooses = discardMode == QLatin1String("RevealTgtChoose");
+    const bool casterChooses = discardRule && discardRule->casterChooses;
+    const bool targetChooses = discardRule && discardRule->targetChooses;
     // CR 701.20a / 701.20e: a reveal is shown to everyone, a look only to the player looking.
-    const bool revealDiscardAll = discardMode == QLatin1String("RevealDiscardAll");
-    const bool revealsHand = discardMode == QLatin1String("RevealYouChoose") || targetChooses || revealDiscardAll;
-    const bool showsHand = revealsHand || discardMode == QLatin1String("LookYouChoose");
+    const bool revealsHand = discardRule && discardRule->revealsHand;
+    const bool showsHand = discardRule && discardRule->showsHand;
     // RevealNumber$: the affected player picks which cards to reveal; the controller chooses among those.
     int revealNumber = -1;
     if (revealsHand && link.has(QStringLiteral("RevealNumber")) &&
@@ -160,9 +159,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     // DESTROY-SAC: `Destroy$ True` (Imperial Edict) destroys the picked permanents instead of sacrificing them: the
     // leave step notes them as destroyed (Mode$ Destroyed triggers), and an indestructible pick survives.
     const bool destroy = !discard && link.param(QStringLiteral("Destroy")).trimmed() == QLatin1String("True");
-    // RevealDiscardAll: the hand is shown to all and every card matching DiscardValid$ goes, nothing to choose.
-    const bool wholeHand =
-        discard && (link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Hand") || revealDiscardAll);
+    // Hand / RevealDiscardAll: the whole hand (or every card matching DiscardValid$) goes, nothing to choose.
+    const bool wholeHand = discardRule && discardRule->wholeHand;
     // S4c2: `DiscardValid$ Card.IsRemembered` offers only the remembered cards; it needs a remembering earlier in
     // this resolve, otherwise the pick is refused.
     const bool rememberedOnly = discard && valid == QLatin1String("Card.IsRemembered");

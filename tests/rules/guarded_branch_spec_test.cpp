@@ -1,5 +1,5 @@
 // F1-5: built-in effects and Branch arms behind an earlier effect are measured when their step runs. The support check
-// accepts exactly the forms the resolver can guard (design-f1-step-conditions.md, Level 2). Fixtures are made-up
+// accepts exactly the forms the resolver can guard (docs/forge-rules.md, "Guarded effects"). Fixtures are made-up
 // scripts in Forge's syntax.
 
 #include <QMap>

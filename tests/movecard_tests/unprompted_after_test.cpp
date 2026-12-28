@@ -134,6 +134,15 @@ const char *kScripts[][2] = {
                "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Golem | Hidden$ True | "
                "Mandatory$ True | SubAbility$ DBPeek\n"
                "SVar:DBPeek:DB$ Discard | Defined$ Player.Opponent | Mode$ RevealYouChoose | NumCards$ 1\n"},
+    {"defined", "Name:Test Defined\nManaCost:R\nTypes:Sorcery\n"
+                "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Golem | Hidden$ True | "
+                "Mandatory$ True | SubAbility$ DBDiscard\n"
+                "SVar:DBDiscard:DB$ Discard | Defined$ You | Mode$ Defined | DefinedCards$ ValidHand Card\n"},
+    {"revealall", "Name:Test Reveal All\nManaCost:R\nTypes:Sorcery\n"
+                  "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Golem | Hidden$ True | "
+                  "Mandatory$ True | SubAbility$ DBDiscard\n"
+                  "SVar:DBDiscard:DB$ Discard | Defined$ Player.Opponent | Mode$ RevealDiscardAll | "
+                  "DiscardValid$ Card.nonLand\n"},
     {"probing", "Name:Test Probing\nManaCost:2 U\nTypes:Sorcery\nK:Kicker:1 B\n"
                 "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBMine\n"
                 "SVar:DBMine:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose | SubAbility$ DBTheirs\n"
@@ -159,7 +168,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Bomber", "Test Bomber Gain", "Test Mixer", "Test Leaver", "Test Gamble", "Test Wheel", "Test Chosen",
-          "Test Sweep", "Test Cull", "Test Peeker", "Test Probing", "Test Gnawer"}) {
+          "Test Sweep", "Test Cull", "Test Peeker", "Test Probing", "Test Gnawer", "Test Defined", "Test Reveal All"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -563,6 +572,29 @@ TEST_F(UnpromptedAfterTest, ChosenDiscardAsksAfterTheFetch)
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Chosen"), 0);
     EXPECT_EQ(countNamed(players[0], ZoneNames::STACK, "Test Chosen"), 1);
+}
+
+/// The server's late pick arm reads the shared Mode$ table: a Discard whose mode is quiet at resolve but not an
+/// unprompted pick (Mode$ Defined, Mode$ RevealDiscardAll) is refused after a fetch, not collected against the live
+/// hand.
+TEST_F(UnpromptedAfterTest, DefinedAndRevealDiscardAllStayManualAfterAFetch)
+{
+    for (const char *name : {"Test Defined", "Test Reveal All"}) {
+        startGame();
+        clearHand(players[0]);
+        put(players[0], "Test Bear", ZoneNames::HAND);
+        put(players[0], "Test Golem", ZoneNames::GRAVE);
+        Server_Card *spell = put(players[0], QString::fromLatin1(name), ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        EXPECT_NE(resolve(players[0], spell), Response::RespOk) << name;
+        EXPECT_EQ(game->getPendingResolve(), nullptr) << name;
+        EXPECT_EQ(countNamed(players[0], ZoneNames::STACK, name), 1) << name;
+        EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Bear"), 1) << name;
+        EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Golem"), 0) << name;
+        EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Golem"), 1) << name;
+        delete game;
+        game = nullptr;
+    }
 }
 
 /// P1b: a Discard with no Defined$ is the controller's, so it needs no pick: "discard your hand" after a fetch

@@ -28,6 +28,7 @@
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
 #include "server_enter_copy.h"
+#include "server_enter_event.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
@@ -1147,6 +1148,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 zcEv.token = card.card->getDestroyOnZoneChange();
                 zcEv.originZone = startzone->getName();
                 zcEv.destinationZone = targetzone->getName();
+                zcEv.spellResolved = startzone->getName() == ZoneNames::STACK && card.card->isSpellResolved();
                 zcEv.ownerId = !toTable ? targetId : (!fromTable ? startId : -1);
                 zcEv.controllerId = fromTable ? startId : (toTable ? targetId : zcEv.ownerId);
                 zcEv.turnPlayerId = game->getActivePlayer();
@@ -2662,12 +2664,12 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
         card->setCloaked(false); // #1986: turned face down by hand, it is not cloaked (no ward {2}, CR 701.58)
     }
     card->setManualPtDelta(0, 0); // #1212: a hand adjustment belonged to the face that was showing
-    if (faceDown && card->isTempCopy() && card->getTempCopyUntilPlayer() == -2) {
+    if (faceDown && card->isTempCopy()) {
         // T8-511: a copy made as it turned up (Duration$ UntilFacedown) ends when the permanent is turned face down.
-        card->clearTempCopy();
-        card->setCopyOf(card->getTempBeforeCopyOf());
-        card->setCopyMods(card->getTempBeforeMods());
-        setCardAttrHelper(ges, playerId, zone->getName(), card->getId(), AttrAnnotation, card->getTempBeforeNote());
+        serverrules::DurationMoment faceDownMoment;
+        faceDownMoment.kind = serverrules::DurationMoment::FaceDown;
+        faceDownMoment.subject = card;
+        game->sweepDurations(faceDownMoment, ges);
     }
 
     // Automated card effects: turning a face-down permanent on a battlefield face up (special action, no stack).
@@ -2849,8 +2851,13 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
                                                     bool faceDown,
                                                     const QString &color,
                                                     const QString &pt,
-                                                    const AbilityTokenMark &mark)
+                                                    const AbilityTokenMark &mark,
+                                                    bool manualToken)
 {
+    if (!faceDown && !manualToken && zone->getName() == ZoneNames::TABLE &&
+        EnterBatch::refuseUnhonourableTokenEntry(game, this, nullptr, cardRef.name, cardRef.tokenScript, ges)) {
+        return nullptr;
+    }
     int tokenId = -1;
     if (nextTokenId >= 0) {
         bool taken = false;
@@ -2956,8 +2963,9 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
     int yCoord = cmd.y();
 
     Server_Card *targetCard = nullptr;
+    Server_CardZone *targetZone = nullptr;
     if (cmd.has_target_card_id()) {
-        Server_CardZone *targetZone = zones.value(nameFromStdString(cmd.target_zone()));
+        targetZone = zones.value(nameFromStdString(cmd.target_zone()));
         if (targetZone) {
             targetCard = targetZone->getCard(cmd.target_card_id());
             if (targetCard && count > 1 &&
@@ -2965,27 +2973,10 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
                  cmd.target_mode() == Command_CreateToken::TRANSFORM_INTO)) {
                 return Response::RespFunctionNotAllowed;
             }
-            if (targetCard && cmd.target_mode() == Command_CreateToken::TRANSFORM_INTO) {
-                if (targetCard->getParentCard()) {
-                    ges.enqueueGameEvent(makeAttachCardEvent(targetCard), playerId);
-                }
-
-                for (Server_Card *attachedCard : targetCard->getAttachedCards()) {
-                    ges.enqueueGameEvent(makeAttachCardEvent(attachedCard),
-                                         attachedCard->getZone()->getPlayer()->getPlayerId());
-                }
-
-                if (zone->hasCoords() && zone == targetZone) {
-                    xCoord = targetCard->getX();
-                    yCoord = targetCard->getY();
-                }
-
-                targetZone->removeCard(targetCard);
-
-                Event_DestroyCard event;
-                event.set_zone_name(targetZone->getName().toStdString());
-                event.set_card_id(static_cast<::google::protobuf::uint32>(cmd.target_card_id()));
-                ges.enqueueGameEvent(event, playerId);
+            if (targetCard && cmd.target_mode() == Command_CreateToken::TRANSFORM_INTO && zone->hasCoords() &&
+                zone == targetZone) {
+                xCoord = targetCard->getX();
+                yCoord = targetCard->getY();
             }
         }
     }
@@ -3057,6 +3048,32 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
         }
     }
 
+    // A hand-made token that is a card with an "enters under an opponent's control" line is refused before anything
+    // changes (no target is replaced, no token exists); with automation off the players make it by hand.
+    if (!cmd.face_down() && zone->getName() == ZoneNames::TABLE && manualTypes.isEmpty() &&
+        EnterBatch::refuseUnhonourableTokenEntry(game, this, nullptr, cardName, scriptKey, ges)) {
+        return Response::RespOk;
+    }
+
+    // The target of a transform into is removed only after the refusal above, so a refused command changes nothing.
+    if (targetCard && targetZone && cmd.target_mode() == Command_CreateToken::TRANSFORM_INTO) {
+        if (targetCard->getParentCard()) {
+            ges.enqueueGameEvent(makeAttachCardEvent(targetCard), playerId);
+        }
+
+        for (Server_Card *attachedCard : targetCard->getAttachedCards()) {
+            ges.enqueueGameEvent(makeAttachCardEvent(attachedCard),
+                                 attachedCard->getZone()->getPlayer()->getPlayerId());
+        }
+
+        targetZone->removeCard(targetCard);
+
+        Event_DestroyCard event;
+        event.set_zone_name(targetZone->getName().toStdString());
+        event.set_card_id(static_cast<::google::protobuf::uint32>(cmd.target_card_id()));
+        ges.enqueueGameEvent(event, playerId);
+    }
+
     // Each token is made in turn, so getFreeGridColumn sees the earlier ones and gives every token its own slot; each
     // gets its own create events and enters triggers, and the whole command stays one undo step.
     const int baseX = xCoord;
@@ -3077,8 +3094,12 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
         }
 
         card = createTokenCard(zone, {cardName, cardProviderId, scriptKey, scriptTypes}, tokenX, tokenY, cardAnnotation,
-                               cmd.destroy_on_zone_change(), ges, cmd.face_down(), cardColor, cardPt, nextTokenMark);
+                               cmd.destroy_on_zone_change(), ges, cmd.face_down(), cardColor, cardPt, nextTokenMark,
+                               !manualTypes.isEmpty());
         nextTokenMark = AbilityTokenMark();
+        if (!card) {
+            return Response::RespOk;
+        }
 
         // MANUAL-TOKEN-TRIGGERS: a token made by hand enters the battlefield like one an effect creates, so the command
         // handler offers the watchers' enters triggers (noteEntered does nothing when automation is off). A token that

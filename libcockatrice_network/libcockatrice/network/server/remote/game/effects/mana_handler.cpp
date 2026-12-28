@@ -776,16 +776,25 @@ public:
         if (step.data.contains(QStringLiteral("tap"))) {
             // The same checks undo makes before it changes anything (spent mana, sacrificed sources, costs).
             ManaRecord record = step.data.value(QStringLiteral("tap")).value<ManaRecord>();
+            if (record.payers.isEmpty()) {
+                ManaRecord::Payer own;
+                own.playerId = player->getPlayerId();
+                record.payers.append(own);
+            }
             if (step.data.value(QStringLiteral("drainedLater"), false).toBool()) {
                 // A later drain's undo gives the mana back before this runs, so the pool is not checked here.
-                record.counterDeltas.clear();
+                for (ManaRecord::Payer &entry : record.payers) {
+                    entry.counterDeltas.clear();
+                }
                 record.lotsAdded.clear();
             } else {
                 // The later taps of this resolve come off the pool before this one does: it has to hold them all.
                 for (const QVariant &later : step.data.value(QStringLiteral("laterTaps")).toList()) {
                     const ManaRecord other = later.value<ManaRecord>();
-                    for (auto it = other.counterDeltas.cbegin(); it != other.counterDeltas.cend(); ++it) {
-                        record.counterDeltas[it.key()] += it.value();
+                    for (const ManaRecord::Payer &otherPayer : other.payers) {
+                        for (auto it = otherPayer.counterDeltas.cbegin(); it != otherPayer.counterDeltas.cend(); ++it) {
+                            record.payers.first().counterDeltas[it.key()] += it.value();
+                        }
                     }
                     record.lotsAdded += other.lotsAdded;
                 }

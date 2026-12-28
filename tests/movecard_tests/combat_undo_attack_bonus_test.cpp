@@ -2428,4 +2428,53 @@ TEST_F(CombatUndoAttackBonusTest, PumpUntilEndOfCombatComesBackToo)
     }
 }
 
+// #3641: a +0/+1 lord dies in combat, so the 1/1 it kept alive dies to the state-based actions right after, and the
+// effect that remembers it ends too. One undo brings the 1/1 and the effect back; the next takes back the combat.
+TEST_F(CombatUndoAttackBonusTest, EffectThatEndsWithTheCreatureTheLordKeptAliveComesBackWithTheDeaths)
+{
+    startGame();
+    Server_Card *lord = put(players[0], "Test Lord");
+    Server_Card *squirrel = put(players[0], "Test Squirrel");
+    Server_Card *source = put(players[0], "Test Bear");
+    ASSERT_NE(lord, nullptr);
+    ASSERT_NE(squirrel, nullptr);
+    ASSERT_NE(source, nullptr);
+    const int effectId = addWatchingEffect(source, squirrel);
+    Server_Card *ogre = put(players[1], "Test Ogre");
+    Server_Card *blocker = put(players[1], "Test Squirrel");
+    ASSERT_NE(ogre, nullptr);
+    ASSERT_NE(blocker, nullptr);
+    goTo(kDeclareAttackers);
+    ASSERT_EQ(attack(lord), Response::RespOk);
+    ASSERT_EQ(attack(squirrel), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], false), Response::RespOk);
+    goTo(kDeclareBlockers);
+    ASSERT_EQ(block(ogre, lord), Response::RespOk);
+    ASSERT_EQ(block(blocker, squirrel), Response::RespOk);
+    ASSERT_EQ(confirm(players[1], true), Response::RespOk);
+    ASSERT_EQ(dealDamage(), Response::RespOk);
+    ASSERT_EQ(onTableCalled(players[0], "Test Lord"), nullptr);
+    ASSERT_EQ(onTableCalled(players[0], "Test Squirrel"), nullptr);
+    EXPECT_FALSE(effectRuns(effectId));
+    ASSERT_TRUE(game->hasResolveHistory());
+    const ResolveRecord &sba = game->lastResolveRecord();
+    EXPECT_EQ(sba.spellName, QStringLiteral("State-based actions"));
+    EXPECT_GT(sba.endedEffects.size(), 0u);
+    EXPECT_TRUE(game->endedEffectNoted(sba, effectId));
+
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    Server_Card *back = onTableCalled(players[0], "Test Squirrel");
+    ASSERT_NE(back, nullptr);
+    EXPECT_EQ(back->getPT(), "1/1");
+    EXPECT_EQ(back->getDamage(), 1);
+    EXPECT_TRUE(effectRuns(effectId));
+    EXPECT_EQ(onTableCalled(players[0], "Test Lord"), nullptr);
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_NE(onTableCalled(players[0], "Test Lord"), nullptr);
+    Server_Card *squirrelBack = onTableCalled(players[0], "Test Squirrel");
+    ASSERT_NE(squirrelBack, nullptr);
+    EXPECT_EQ(squirrelBack->getDamage(), 0);
+    EXPECT_TRUE(effectRuns(effectId));
+}
+
 } // namespace
