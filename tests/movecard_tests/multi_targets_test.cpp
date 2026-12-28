@@ -115,6 +115,7 @@ const char *kScripts[][2] = {
                "DividedAsYouChoose$ 2 | NumDmg$ 2\n"},
     {"counter", "Name:Test Counter\nManaCost:1 U\nTypes:Instant\nA:SP$ Counter | TargetType$ Spell | TgtZone$ Stack | "
                 "ValidTgts$ Card\n"},
+    {"veil", "Name:Test Veil\nManaCost:1 G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | KW$ Hexproof\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
 };
@@ -126,6 +127,9 @@ std::string makeDeck()
          {"Test Volley", "Test Pair", "Test Split", "Test X Targets", "Test Tapper", "Test Same Controller",
           "Test Count X", "Test Strike", "Test Flex", "Test Crown", "Test Divide", "Test Counter"}) {
         deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 2; ++i) {
+        deck.addCard("Test Veil", "main");
     }
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
@@ -504,6 +508,75 @@ TEST_F(MultiTargetsTest, AnIllegalTargetLeavingAMandatoryLinkShortIsRefused)
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Strike"), 1);
     EXPECT_EQ(life(players[2]), 40);
+}
+
+// CR 608.2b: a target that became illegal after its arrow was drawn is dropped and the spell still resolves for the
+// targets that are left (the Kolaghan's Command shape: creature hexproof in response, player still takes the damage).
+TEST_F(MultiTargetsTest, TargetGainingHexproofInResponseStillResolvesRemainingTargets)
+{
+    startGame();
+    Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Strike", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, players[2]), Response::RespOk);
+    Server_Card *veil = put(players[1], "Test Veil", ZoneNames::STACK);
+    ASSERT_NE(veil, nullptr);
+    ASSERT_EQ(arrow(players[1], veil, golem), Response::RespOk);
+    GameEventStorage veilGes;
+    ASSERT_EQ(resolve(players[1], veil, veilGes), Response::RespOk) << refusalOf(veilGes).toStdString();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
+    EXPECT_EQ(life(players[2]), 37);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Strike"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[2]), 40);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
+}
+
+// CR 608.2b: every target became illegal after its arrow was drawn, so the spell leaves the stack without resolving.
+TEST_F(MultiTargetsTest, EveryTargetGainingHexproofInResponseLeavesTheStackWithoutResolving)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Pair", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    for (Server_Card *target : {bear, golem}) {
+        Server_Card *veil = put(players[1], "Test Veil", ZoneNames::STACK);
+        ASSERT_NE(veil, nullptr);
+        ASSERT_EQ(arrow(players[1], veil, target), Response::RespOk);
+        GameEventStorage veilGes;
+        ASSERT_EQ(resolve(players[1], veil, veilGes), Response::RespOk) << refusalOf(veilGes).toStdString();
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Pair"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Pair"), 0);
+}
+
+// The PickMode branch excuses a shortfall when the only arrow that fits the link became illegal after it was drawn:
+// the optional creature link takes nothing and the mandatory player link still resolves (CR 608.2b).
+TEST_F(MultiTargetsTest, PickModePromptExcusesATargetThatBecameIllegalAfterTheArrowWasDrawn)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Flex", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, players[2]), Response::RespOk);
+    Server_Card *veil = put(players[1], "Test Veil", ZoneNames::STACK);
+    ASSERT_NE(veil, nullptr);
+    ASSERT_EQ(arrow(players[1], veil, bear), Response::RespOk);
+    GameEventStorage veilGes;
+    ASSERT_EQ(resolve(players[1], veil, veilGes), Response::RespOk) << refusalOf(veilGes).toStdString();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[2]), 37);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Flex"), 1);
 }
 
 // Every mandatory link short after its illegal arrows are dropped, with no vanished target: refused, not fizzled.

@@ -96,6 +96,7 @@ struct ArrowValue
     int phaseCreated = 0;
     int phaseDeleted = 0;
     Server_Arrow::DrawnLegality legality = Server_Arrow::DrawnLegality::Unknown;
+    quint64 legalLinks = 0;
     bool operator==(const ArrowValue &other) const;
 };
 
