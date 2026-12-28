@@ -7662,12 +7662,17 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // mana X (CR 601.2b), and the payment records it with setXPaid. A `Sac<X/...>` "any number" cost still takes its
     // X from the cards picked when the payer sent no x (Plumb the Forbidden, Sword of the Ages); every other X part
     // needs the announced X.
+    // An X the card defines itself (`SVar:X` other than `Count$xPaid`, e.g. Firestorm's `TargetedObjects$Amount` or
+    // Araumi's `PlayerCountOpponents$Amount`) is not announced by the payer: it is worked out from that SVar, or the
+    // part stays for the player to pay by hand.
+    const QString xSvar = spellFace ? spellFace->svars.value(QStringLiteral("X")).trimmed() : QString();
+    const bool paidX = xSvar.isEmpty() || xSvar == QLatin1String("Count$xPaid");
     QList<int> xPartIndices;
     bool hasXPart = false;
     bool onlySacX = true;
     for (int i = 0; i < cost.parts.size(); ++i) {
         const rules::CostPart &part = cost.parts.at(i);
-        if (!part.amountIsX || part.isLoyaltyX()) {
+        if (!part.amountIsX || part.isLoyaltyX() || !paidX) {
             continue; // LOYALTY-X is paid and recorded by the loyalty path below
         }
         hasXPart = true;
@@ -7678,7 +7683,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     const bool hasAnyX = printedCostHasX || lifeXParts > 0 || hasXPart;
     const bool legacySacX =
-        hasAnyX && !printedCostHasX && lifeXParts == 0 && hasXPart && onlySacX && !request.hasX && !request.hasPayment;
+        hasAnyX && !printedCostHasX && lifeXParts == 0 && hasXPart && onlySacX && !request.hasX;
     if (request.hasX && costProblems.isEmpty() && hasAnyX) {
         int maxX = kMaxX;
         if (cost.mana.xCount() > 0) {
@@ -7690,9 +7695,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         const Server_Card *xSource = spell->isOfferedAbility() ? spell->getOfferedTriggerSource() : nullptr;
         const Server_CardZone *xTable = player->getZones().value(ZoneNames::TABLE, nullptr);
-        for (const rules::CostPart &part : cost.parts) {
-            if (!part.amountIsX || part.kind != QLatin1String("SubCounter") ||
-                part.selector == QLatin1String("LOYALTY")) {
+        for (const int index : xPartIndices) {
+            const rules::CostPart &part = cost.parts.at(index);
+            if (part.kind != QLatin1String("SubCounter") || part.selector == QLatin1String("LOYALTY")) {
                 continue;
             }
             const bool own = part.description.isEmpty() || part.description == QLatin1String("CARDNAME") ||
@@ -7825,8 +7830,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 // (Plumb the Forbidden, Devouring Greed, Sword of the Ages). With an announced x the part was already
                 // fixed by `withX`, so it is picked as exactly that many cards.
                 rules::CostPart numbered = part;
-                const bool countsX =
-                    part.amountIsX && part.kind == QLatin1String("Sac") && !request.hasX && !request.hasPayment;
+                const bool countsX = paidX && part.amountIsX && part.kind == QLatin1String("Sac") && !request.hasX;
                 if (countsX) {
                     numbered.amountText = QStringLiteral("1");
                 }
@@ -9673,6 +9677,21 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
+    // COST-COUNTERS: pay the source's own counters before the picks, because a pick may sacrifice the source itself
+    // (Quest for the Holy Relic and the other Quests). Recording selfCounterBefore while it is still on the
+    // battlefield also lets undo put the counters back after the leave step returns it.
+    if (selfCostSource) {
+        record.selfCostSourceId = selfCostSource->getId();
+        record.selfUntapped = selfUntap && mutators::setCardTapped(player, *ges, selfCostSource, false, true);
+        if (selfCounterAmount > 0) {
+            record.selfCounterType = selfCounterType;
+            record.selfCounterRemoved = selfCounterAmount;
+            record.selfCounterBefore =
+                selfCostSource->getCounters().value(selfCostSource->counterIdForType(selfCounterType), 0);
+            mutators::setCardCounterByType(*ges, player->getPlayerId(), selfCostSource->getZone(), selfCostSource,
+                                           selfCounterType, record.selfCounterBefore - selfCounterAmount);
+        }
+    }
     // COST-PAID-LKI: every card moved, tapped or exiled to pay this cost, whichever route paid it, is recorded in one
     // place and put on the stack item once, with the paid X, below.
     CostPaidCards paidCards;
@@ -9753,18 +9772,6 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (grantedTapSource && mutators::setCardTapped(player, *ges, grantedTapSource, true, true)) {
         record.tappedIds << grantedTapSource->getId();
         record.tappedNames << grantedTapSource->getName();
-    }
-    if (selfCostSource) {
-        record.selfCostSourceId = selfCostSource->getId();
-        record.selfUntapped = selfUntap && mutators::setCardTapped(player, *ges, selfCostSource, false, true);
-        if (selfCounterAmount > 0) {
-            record.selfCounterType = selfCounterType;
-            record.selfCounterRemoved = selfCounterAmount;
-            record.selfCounterBefore =
-                selfCostSource->getCounters().value(selfCostSource->counterIdForType(selfCounterType), 0);
-            mutators::setCardCounterByType(*ges, player->getPlayerId(), selfCostSource->getZone(), selfCostSource,
-                                           selfCounterType, record.selfCounterBefore - selfCounterAmount);
-        }
     }
     // COST-PAID-LKI: the one commit of what the payment took: the announced X and every card's facts. Undo clears
     // both from the same record flags.

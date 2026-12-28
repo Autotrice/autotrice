@@ -130,6 +130,16 @@ const char *kScripts[][2] = {
                 "A:AB$ Mana | Cost$ T Sac<X/Creature> | Produced$ C | Amount$ X | SubAbility$ DBLose\n"
                 "SVar:DBLose:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ Y\n"
                 "SVar:X:Count$xPaid\nSVar:Y:Sacrificed$CardPower\n"},
+    {"quest", "Name:Test Quest\nManaCost:0\nTypes:Enchantment\n"
+              "A:AB$ Draw | Cost$ SubCounter<5/QUEST> Sac<1/CARDNAME> | NumCards$ 1\n"},
+    {"firestormx", "Name:Test Defined Discard X\nManaCost:R\nTypes:Instant\n"
+                   "A:SP$ Draw | Cost$ R Discard<X/Card> | NumCards$ 1\nSVar:X:TargetedObjects$Amount\n"},
+    {"araumix", "Name:Test Defined Exile Grave X\nManaCost:0\nTypes:Artifact\n"
+                "A:AB$ Draw | Cost$ ExileFromGrave<X/Card> | NumCards$ 1\nSVar:X:PlayerCountOpponents$Amount\n"},
+    {"nosvarx", "Name:Test No SVar Sac X\nManaCost:0\nTypes:Artifact\n"
+                "A:AB$ Draw | Cost$ Sac<X/Creature> | NumCards$ 1\n"},
+    {"plumb", "Name:Test Plumb\nManaCost:1 B\nTypes:Instant\n"
+              "A:SP$ Draw | Cost$ 1 B Sac<X/Creature> | NumCards$ 1\nSVar:X:Count$xPaid\n"},
 };
 
 std::string makeDeck()
@@ -138,8 +148,9 @@ std::string makeDeck()
     for (const char *name : {"Test Sac X", "Test Discard X", "Test Exile Grave X", "Test Exile Battle X",
                              "Test Waxmane Baku", "Test Apothecary White", "Test Brion Stoutarm",
                              "Test Pay Life X", "Test Discard LKI", "Test Exile LKI", "Test X Discard Spell",
-                             "Test Sac Spell", "Test Mana Sac Power", "Test Brute", "Test Bear", "Test Gem",
-                             "Test Food"}) {
+                             "Test Sac Spell", "Test Mana Sac Power", "Test Quest", "Test Defined Discard X",
+                             "Test Defined Exile Grave X", "Test No SVar Sac X", "Test Plumb", "Test Brute",
+                             "Test Bear", "Test Gem", "Test Food"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -775,6 +786,114 @@ TEST_F(CostPaidXTest, UndoClearsXAndRestoresThePaidCards)
     EXPECT_FALSE(token->getPaidSacrificed().has_value());
     EXPECT_TRUE(zone(p, ZoneNames::TABLE)->getCards().contains(a));
     EXPECT_TRUE(zone(p, ZoneNames::TABLE)->getCards().contains(b));
+}
+
+TEST_F(CostPaidXTest, UndoRestoresQuestCountersRemovedToSacrificeItself)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *quest = put(p, "Test Quest");
+    ASSERT_NE(quest, nullptr);
+    const int questCounter = quest->counterIdForType(QStringLiteral("QUEST"));
+    ASSERT_TRUE(quest->setCounterByType(QStringLiteral("QUEST"), 5));
+    GameEventStorage ges;
+    Server_Card *token = activate(p, quest, -1, true, ges);
+    ASSERT_NE(token, nullptr);
+    EXPECT_FALSE(zone(p, ZoneNames::TABLE)->getCards().contains(quest));
+    EXPECT_TRUE(zone(p, ZoneNames::GRAVE)->getCards().contains(quest));
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(p, undo), Response::RespOk);
+    Server_Card *restored = zone(p, ZoneNames::TABLE)->getCard(quest->getId());
+    ASSERT_NE(restored, nullptr);
+    EXPECT_EQ(restored->getCounter(questCounter), 5) << "undo puts back the five quest counters as well as the card";
+    EXPECT_TRUE(zone(p, ZoneNames::GRAVE)->getCards().isEmpty());
+}
+
+TEST_F(CostPaidXTest, CardDefinedDiscardXIsNotPaidWithZeroDiscards)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test Defined Discard X", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    Server_Card *gem = put(p, "Test Gem", ZoneNames::HAND);
+    ASSERT_NE(gem, nullptr);
+    setPool(p, "r", 1);
+    GameEventStorage payEvents;
+    Paid paid = pay(p, spell, payEvents, Pay{.x = 0});
+    EXPECT_FALSE(paid.response.paid()) << "the card's own X is not the payer's announced X";
+    EXPECT_TRUE(zone(p, ZoneNames::HAND)->getCards().contains(gem));
+    EXPECT_EQ(spell->getXPaid(), -1);
+    EXPECT_EQ(counter(p, "r")->getCount(), 1);
+}
+
+TEST_F(CostPaidXTest, CardDefinedExileXIsNotPaidWithZeroExiles)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *src = put(p, "Test Defined Exile Grave X");
+    ASSERT_NE(src, nullptr);
+    Server_Card *gem = put(p, "Test Gem", ZoneNames::GRAVE);
+    ASSERT_NE(gem, nullptr);
+    GameEventStorage actEvents;
+    Server_Card *token = activate(p, src, -1, false, actEvents);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage payEvents;
+    Paid paid = pay(p, token, payEvents, Pay{.x = 0});
+    EXPECT_FALSE(paid.response.paid());
+    EXPECT_EQ(token->getXPaid(), -1);
+    EXPECT_TRUE(zone(p, ZoneNames::GRAVE)->getCards().contains(gem));
+    EXPECT_FALSE(zone(p, ZoneNames::EXILE)->getCards().contains(gem));
+}
+
+TEST_F(CostPaidXTest, XWithoutAnSVarIsStillAnnouncedByThePayer)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *src = put(p, "Test No SVar Sac X");
+    ASSERT_NE(src, nullptr);
+    Server_Card *bear = put(p, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    GameEventStorage actEvents;
+    Server_Card *token = activate(p, src, -1, false, actEvents);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage payEvents;
+    ASSERT_EQ(pay(p, token, payEvents, Pay{.x = 1}).code, Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage answerEvents;
+    ASSERT_EQ(p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(bear->getId())},
+                                  answerEvents),
+              Response::RespOk);
+    EXPECT_EQ(token->getXPaid(), 1);
+    EXPECT_FALSE(zone(p, ZoneNames::TABLE)->getCards().contains(bear));
+}
+
+TEST_F(CostPaidXTest, ChosenManaPaymentStillAsksForTheSacrificeX)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test Plumb", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    Server_Card *a = put(p, "Test Bear");
+    Server_Card *b = put(p, "Test Bear");
+    ASSERT_NE(a, nullptr);
+    ASSERT_NE(b, nullptr);
+    setPool(p, "b", 1);
+    setPool(p, "g", 1);
+    setPool(p, "w", 1);
+    GameEventStorage payEvents;
+    Paid paid = pay(p, spell, payEvents, Pay{.hasPayment = true, .w = 1, .b = 1});
+    EXPECT_FALSE(paid.response.paid());
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "a chosen mana payment doesn't answer the sacrifice X";
+    GameEventStorage answerEvents;
+    ASSERT_EQ(p->answerAltCostPay(*game->getPendingResolve(),
+                                  {QStringLiteral("c%1").arg(a->getId()), QStringLiteral("c%1").arg(b->getId())},
+                                  answerEvents),
+              Response::RespOk);
+    EXPECT_EQ(spell->getXPaid(), 2);
+    EXPECT_FALSE(zone(p, ZoneNames::TABLE)->getCards().contains(a));
+    EXPECT_FALSE(zone(p, ZoneNames::TABLE)->getCards().contains(b));
+    ASSERT_TRUE(spell->getPaidSacrificed().has_value());
+    EXPECT_EQ(spell->getPaidSacrificed()->size(), 2);
 }
 
 } // namespace
