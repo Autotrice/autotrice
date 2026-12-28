@@ -92,6 +92,9 @@ QString planPumpArm(PlanArmContext &arm,
         return failOrSkipPump(
             QStringLiteral("this spell has no power or toughness amount the server can work out; resolve it by hand"));
     }
+    // CR 608.2c: a pump whose amount works out to 0 is a legal no-op, still a resolved effect. Only an amount
+    // the server cannot read refuses above.
+    const bool knownZeroAmount = !doubleAtt && !doubleDef && proto.addPower == 0 && proto.addToughness == 0;
     proto.addKeywords = rules::pumpKeywords(link.param(QStringLiteral("KW")));
     // PLAYER-PROTECTION-FROM-PLAYER: `Protection:Player.PlayerUID_ChosenPlayerUID` names its player in `DefinedKW$`
     // (ChosenPlayer, TargetedPlayer); store the resolved player's id so protection reads that player's permanents.
@@ -697,7 +700,7 @@ QString planPumpArm(PlanArmContext &arm,
                                "zone; nothing is recorded"));
         }
         if (hasBuff || noUntap || sharedFiltered || !step.buffs.isEmpty() || !tokenPumpSteps.isEmpty() || doubleAtt ||
-            doubleDef) {
+            doubleDef || knownZeroAmount) {
             steps.append(step);
             for (Step &grant : tokenPumpSteps) {
                 steps.append(std::move(grant));
@@ -725,8 +728,10 @@ QString planPumpArm(PlanArmContext &arm,
         }
         marksDying = steps.size() > before;
     }
-    // A pump with something to give counts as done even when nothing matches (PumpAll over no creatures).
-    if (hasBuff || noUntap || sharedFiltered || !step.buffs.isEmpty() || doubleAtt || doubleDef || marksDying) {
+    // A pump with something to give counts as done even when nothing matches (PumpAll over no creatures); a known
+    // amount of 0 has nothing to give and is still resolved.
+    if (hasBuff || noUntap || sharedFiltered || !step.buffs.isEmpty() || doubleAtt || doubleDef || marksDying ||
+        knownZeroAmount) {
         steps.append(step);
         ++supportedEffects;
     }

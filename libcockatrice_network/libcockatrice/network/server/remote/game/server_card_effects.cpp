@@ -16544,6 +16544,16 @@ QString runResolveSegment(SegmentContext &seg,
             return QStringLiteral("this card has effects the server does not automate (%1)")
                 .arg(support.vetoReasons.join(QStringLiteral(", ")));
         }
+        if (fullReasons.isEmpty()) {
+            // The support check passed, so the refusal is not a missing reason code: the planned link added no step.
+            const rules::ScriptAbility &stalled = supportedLinks.isEmpty() ? seg.firstLink : supportedLinks.first();
+            const QString stalledKind = stalled.kind.isEmpty() ? QStringLiteral("link") : stalled.kind;
+            const QString stalledApi = stalled.api.isEmpty() ? QStringLiteral("effect") : stalled.api;
+            const QString why = QStringLiteral("%1 %2 planned no step").arg(stalledKind, stalledApi);
+            gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), stalledKind, stalledApi,
+                                   why, QStringLiteral("resolve"));
+            return why;
+        }
         gaplog::noteResolveGaps(game, fullReasons, card->getName(), QStringLiteral("SP"), {},
                                 QStringLiteral("resolve"));
         return QStringLiteral("not automated yet (%1)").arg(fullReasons.join(QStringLiteral(", ")));
