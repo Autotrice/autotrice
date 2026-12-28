@@ -328,8 +328,8 @@ QString undoPausedResolve(Server_Game *game, GameEventStorage &ges)
     if (record.beforeCapture) {
         record.delta = paused->pausedDelta && paused->pausedDelta->delta
                            ? paused->pausedDelta->delta
-                           : std::make_shared<const gamestate::GameStateDelta>(gamestate::GameStateDelta::diff(
-                                 *record.beforeCapture, beforeSteps));
+                           : std::make_shared<const gamestate::GameStateDelta>(
+                                 gamestate::GameStateDelta::diff(*record.beforeCapture, beforeSteps));
         bool changed = false;
         reason = undoentries::reconcileRecord(game, record, &beforeSteps, &changed);
         if (!reason.isEmpty()) {

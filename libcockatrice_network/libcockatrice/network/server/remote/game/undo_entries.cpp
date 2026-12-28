@@ -765,6 +765,32 @@ void forgetHistory(Server_Game *game)
     game->clearResolveHistory();
     State &state = game->undoState();
     state.forgetting = state.scopeDepth > 0;
+    if (state.scopeDepth <= 0) {
+        return;
+    }
+    // The captures kept for records of the forgotten history name zones that are gone. Records made after this
+    // (the exile returns and state-based actions a concession or unconcede leaves) start from the table as it is now.
+    const QSet<const gamestate::GameStateSnapshot *> stale = state.temporaryBaselines;
+    state.temporaryBaselines.clear();
+    for (const gamestate::GameStateSnapshot *snapshot : stale) {
+        if (snapshot != state.promptBefore.get()) {
+            game->snapshotRegistry().release(snapshot);
+        } else {
+            state.temporaryBaselines.insert(snapshot);
+        }
+    }
+    state.lastRecordId = -1;
+    state.lastRecordBefore.reset();
+    state.lastRecordCarriesPrefix = false;
+    state.primaryRecordId = -1;
+    state.tailBefore.reset();
+    state.joinedRecord = false;
+    state.joinedRecordId = -1;
+    auto fresh = std::make_shared<const gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));
+    game->snapshotRegistry().hold(fresh.get(), fresh->referencedCards());
+    state.temporaryBaselines.insert(fresh.get());
+    state.commandBefore = fresh;
+    state.recordBefore = fresh;
 }
 
 // ---- keyframes ---------------------------------------------------------------------------------------------------

@@ -100,7 +100,7 @@ struct State
     int primaryRecordId = -1;
     std::shared_ptr<const gamestate::GameStateSnapshot> tailBefore;
     QSet<const gamestate::GameStateSnapshot *> temporaryBaselines;
-    bool forgetting = false; ///< forgetHistory ran in the open command: it makes no entry, and clears again at its end
+    bool forgetting = false; ///< forgetHistory ran in the open command: the command makes no entry
     bool keepsEntry = false; ///< see keepEntry, as the two below
     int payerId = -1;
     int payerSerial = -1;

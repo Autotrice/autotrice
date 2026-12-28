@@ -173,11 +173,11 @@ protected:
             }
             server.library.addScript(name, text);
         }
-        for (const auto &[path, file] : QList<QPair<const char *, const char *>>{
-                 {"dark_ritual", "d/dark_ritual.txt"},
-                 {"nights_whisper", "n/nights_whisper.txt"},
-                 {"switcheroo", "s/switcheroo.txt"},
-                 {"banisher_priest", "b/banisher_priest.txt"}}) {
+        for (const auto &[path, file] :
+             QList<QPair<const char *, const char *>>{{"dark_ritual", "d/dark_ritual.txt"},
+                                                      {"nights_whisper", "n/nights_whisper.txt"},
+                                                      {"switcheroo", "s/switcheroo.txt"},
+                                                      {"banisher_priest", "b/banisher_priest.txt"}}) {
             const QString text = realScript(file);
             if (!text.isEmpty()) {
                 server.library.addScript(path, text);
@@ -187,9 +187,9 @@ protected:
         server.library.addScript("test_forest", "Name:Test Forest\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G\n");
         server.library.addScript("test_coast",
                                  "Name:Test Coast\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<1> | Produced$ G\n");
-        server.library.addScript(
-            "test_vent", "Name:Test Vent\nManaCost:R\nTypes:Instant\nA:SP$ Mana | Produced$ R | Amount$ 6 | "
-                         "PersistentMana$ True\n");
+        server.library.addScript("test_vent",
+                                 "Name:Test Vent\nManaCost:R\nTypes:Instant\nA:SP$ Mana | Produced$ R | Amount$ 6 | "
+                                 "PersistentMana$ True\n");
         server.library.addScript("test_restricted",
                                  "Name:Test Restricted\nManaCost:G\nTypes:Instant\nA:SP$ Mana | Produced$ G | "
                                  "RestrictValid$ Spell.Creature\n");

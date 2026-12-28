@@ -428,9 +428,8 @@ std::shared_ptr<const RulesCapture> reconcileRuleGroups(const RulesCapture &befo
     RECONCILE_RULE_GROUP(moments)
     RECONCILE_RULE_GROUP(marks)
     if (before.history && after.history && base.history && now.history) {
-        const historyGroup target =
-            pickHistoryGroup(*before.history, *after.history, *base.history, *now.history,
-                             std::make_index_sequence<std::tuple_size_v<historyGroup>>{});
+        const historyGroup target = pickHistoryGroup(*before.history, *after.history, *base.history, *now.history,
+                                                     std::make_index_sequence<std::tuple_size_v<historyGroup>>{});
         if (!rsame(target, *now.history)) {
             out->history = target;
             any = true;
