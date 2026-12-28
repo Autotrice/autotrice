@@ -3268,7 +3268,19 @@ private:
             result.outcome = finding.section('|', 0, 0);
             result.outcomeDetail = finding.section('|', 1).left(400);
         } else {
-            result.outcome = "ok";
+            // A refusal at a later step (an ETB or end-step resolve) raises no finding, and a "by hand" refusal comes back
+            // with code 1: the command log has both, so it must not read as ok.
+            static const QRegularExpression refusedLine(QStringLiteral("\\[refused: (.*)\\] -> code \\d+$|-> code 11$"));
+            QString refusal;
+            for (const QString &line : result.probeCommands) {
+                const QRegularExpressionMatch m = refusedLine.match(line);
+                if (m.hasMatch() && !refusalIsByTheRules(m.captured(1), arrowFromServerList)) {
+                    refusal = line.left(400);
+                    break;
+                }
+            }
+            result.outcome = refusal.isEmpty() ? "ok" : "refused";
+            result.outcomeDetail = refusal;
         }
     }
 
@@ -5611,7 +5623,7 @@ int main(int argc, char **argv)
             Sim probe(cli);
             const Result r = probe.run();
             QJsonObject extra;
-            if (r.outcome != "ok" && r.outcome != "manual" && r.outcome != "probe_limit" &&
+            if (r.outcome != "ok" && r.outcome != "refused" && r.outcome != "manual" && r.outcome != "probe_limit" &&
                 (!g_ledger.isEmpty() || !g_emitDir.isEmpty())) {
                 const Issue is = issueOf(cli, r);
                 QString scenario, why;
