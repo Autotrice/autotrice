@@ -4531,14 +4531,19 @@ private:
     /// ones are remembered; also when nothing moves.
     static void forgetOthers(const rules::ZoneMoveSpec &spec, const EffectPlanContext &ctx)
     {
-        if (!ctx.remembered || (!spec.forgetOtherRemembered && !spec.rememberChanged)) {
+        if (!ctx.remembered) {
+            return;
+        }
+        if (spec.forgetOtherRemembered) {
+            ctx.remembered->cards.clear();
+            ctx.remembered->amount.reset();
+            ctx.remembered->pendingTokenGroups.clear();
+        } else if (!spec.rememberChanged) {
             return;
         }
         // #4209 / CR 608.2b: a RememberChanged$ link that moves or remembers nothing still leaves a known, empty
-        // remembered set, so a later link reading `Remembered` sees nothing instead of refusing.
-        ctx.remembered->cards.clear();
-        ctx.remembered->amount.reset();
-        ctx.remembered->pendingTokenGroups.clear();
+        // remembered set, so a later link reading `Remembered` sees nothing instead of refusing. It does not clear
+        // what earlier links or another player's move of the same resolve remembered.
         ctx.remembered->produced = true;
     }
 

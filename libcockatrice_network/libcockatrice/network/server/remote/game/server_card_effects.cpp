@@ -1319,6 +1319,11 @@ bool unlessOwed(const rules::UnlessSpec &unless,
             const Server_Card *priceCard = nullptr;
             if (priced->defined == QLatin1String("Self")) {
                 priceCard = ctx.sourcePermanent;
+                if (!priceCard && ctx.spell && ctx.spell->isOfferedTrigger() &&
+                    effectsupport::offeredSourceState(ctx.spell) == effectsupport::ObjectState::Gone) {
+                    // CR 608.2h: the source left while its cost was being asked; read its printed cost as it last was.
+                    priceCard = ctx.spell->getOfferedTriggerSource();
+                }
             } else if (priced->defined == QLatin1String("TriggeredSpellAbility")) {
                 priceCard = ctx.triggeredSpell;
             } else if (ctx.library && ctx.remembered) {

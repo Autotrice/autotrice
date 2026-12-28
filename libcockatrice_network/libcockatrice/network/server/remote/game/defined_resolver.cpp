@@ -261,15 +261,24 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
     switch (spec.kind) {
         case Kind::Self: {
             // CR 400.7 / 608.2b: a source that has left the battlefield, or left and came back as a new object, is not
-            // the permanent this ability came from. The part that names it does nothing; the other links resolve.
-            if (ctx.spell && ctx.spell->isOfferedTrigger() &&
-                effectsupport::offeredSourceState(ctx.spell) == effectsupport::ObjectState::Gone) {
+            // the permanent this ability came from. A link that acts on the battlefield names nothing then, but a
+            // leaves-the-battlefield trigger may return the card from the graveyard or exile it went to (CR 400.7h).
+            const bool sourceGone = ctx.spell && ctx.spell->isOfferedTrigger() &&
+                                    effectsupport::offeredSourceState(ctx.spell) == effectsupport::ObjectState::Gone;
+            if (sourceGone && !anywhere && zoneName != ZoneNames::GRAVE && zoneName != ZoneNames::EXILE) {
                 return {};
             }
             Server_Card *self = ctx.sourcePermanent;
-            if (!self && spec.effectSource && ctx.spell && ctx.spell->isOfferedTrigger()) {
-                // EffectSource also names a source that has left the battlefield (the offer still records it).
-                self = ctx.spell->getOfferedTriggerSource();
+            if (!self && ctx.spell && ctx.spell->isOfferedTrigger()) {
+                Server_Card *offered = ctx.spell->getOfferedTriggerSource();
+                Server_CardZone *offeredZone = offered ? offered->getZone() : nullptr;
+                // EffectSource also names a source that has left the battlefield, and a leaves trigger returning
+                // itself from the graveyard or exile still names its own card (the offer records it).
+                if (spec.effectSource ||
+                    (sourceGone && offeredZone &&
+                     (offeredZone->getName() == ZoneNames::GRAVE || offeredZone->getName() == ZoneNames::EXILE))) {
+                    self = offered;
+                }
             }
             if (!self && anywhere && ctx.spell && !ctx.spell->isOfferedTrigger()) {
                 self = ctx.spell; // the spell itself, on the stack
