@@ -238,6 +238,17 @@ QString DamagePlanner::damageRefusal(const Server_Card *source,
                 }
                 sourceKeywords = event.cardLki->keywords;
                 readSource = true;
+            } else if (card->getOfferedSourceFacts()) {
+                // LKI (CR 113.7a / 608.2h): the source left the battlefield after the ability was put on the stack
+                // (sacrificed as a cost, died to a state-based action, destroyed in response). Its keywords are the
+                // ones it had there, including an Equipment's granted Deathtouch and Lifelink.
+                const rules::CardFacts &facts = *card->getOfferedSourceFacts();
+                if (!facts.keywordsKnown) {
+                    return QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand")
+                        .arg(nameOf(defaultSource));
+                }
+                sourceKeywords = facts.keywords;
+                readSource = true;
             } else if (defaultSource != card) {
                 const rules::CardFacts facts = serverrules::factsOf(
                     library, defaultSource, effectDamageSourceController == caster->getPlayerId(), false);
@@ -571,17 +582,13 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
     // REPL-S4: prevention shields on the permanent were used above, ordered with the other lines.
     // EXCESS-DAMAGE: damage past what would be lethal (CR 120.4a: the toughness left, or the one loyalty/defense
     // counter) is stored for later links, or dealt to the permanent's controller instead.
-    const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(damageKeywords);
     if (amount > 0 && (!excessSVar.isEmpty() || !excessDamageTo.isEmpty())) {
-        const creaturedamage::LethalLeft lethal =
-            creaturedamage::lethalLeft(library, permanent, keywordDamage.deathtouch,
-                                       permanent->getDamage() + plannedDamage.value(permanent));
+        const creaturedamage::LethalLeft lethal = creaturedamage::lethalLeft(
+            library, permanent, keywordDamage.deathtouch, permanent->getDamage() + plannedDamage.value(permanent));
         if (lethal.status == creaturedamage::LethalLeftStatus::Unknown) {
             return lethal.reason;
         }
-        const int excess = lethal.status == creaturedamage::LethalLeftStatus::Known
-                               ? qMax(0, amount - lethal.left)
-                               : 0;
+        const int excess = lethal.status == creaturedamage::LethalLeftStatus::Known ? qMax(0, amount - lethal.left) : 0;
         if (!excessSVar.isEmpty()) {
             bool stores = excessSVarCondition.isEmpty();
             if (!stores) {
