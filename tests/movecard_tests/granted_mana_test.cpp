@@ -206,13 +206,13 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Lord",       "Test Patron",   "Test Rider",        "Test Reflect Lord", "Test Bear",
-          "Test Mule",       "Test Glory",    "Test Bandit",       "Test Sprawl",       "Test Gauntlet",
-          "Test War Room",   "Test Imp",      "Test Rune",         "Test Dawn",         "Test Costly",
-          "Test Bandit",     "Test Scorch",   "Test Survivor",     "Test Prodder",      "Test Spark Lord",
-          "Test Surge Lord", "Test Walker",   "Test Cast Watcher", "Test Gift Lord",    "Test Lantern",
-          "Test Stash",      "Test Bad Grant"}) {
+    for (const char *name : {"Test Lord",       "Test Patron",   "Test Rider",        "Test Reflect Lord",
+                             "Test Bear",       "Test Mule",     "Test Glory",        "Test Bandit",
+                             "Test Sprawl",     "Test Gauntlet", "Test War Room",     "Test Imp",
+                             "Test Rune",       "Test Dawn",     "Test Costly",       "Test Bandit",
+                             "Test Scorch",     "Test Survivor", "Test Prodder",      "Test Spark Lord",
+                             "Test Surge Lord", "Test Walker",   "Test Cast Watcher", "Test Gift Lord",
+                             "Test Lantern",    "Test Stash",    "Test Bad Grant",    "Test Bad Creature Grant"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 5; ++i) {
