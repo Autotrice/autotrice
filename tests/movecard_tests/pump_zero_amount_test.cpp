@@ -108,6 +108,9 @@ const char *kScripts[][2] = {
     {"pumpbad", "Name:Test Pump Bad Amount\nManaCost:U\nTypes:Instant\n"
                 "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +X\n"
                 "SVar:X:Sacrificed$CardPower\n"},
+    {"pumpeot", "Name:Test Pump EOT Zero\nManaCost:G\nTypes:Instant\n"
+                "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +X | AtEOT$ Sacrifice\n"
+                "SVar:X:Count$Valid Creature.attacking\n"},
 };
 
 const char *kRealScripts[][2] = {
@@ -128,9 +131,9 @@ QString realScript(const QString &file)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Pump X", "Test Pump Neg X", "Test PumpAll X", "Test PumpAll Neg X", "Test Pump Bad Amount",
-          "Jazal Goldmane", "Call for Blood", "Ichor Explosion", "Oboro Envoy", "The Wandering Minstrel"}) {
+    for (const char *name : {"Test Pump X", "Test Pump Neg X", "Test PumpAll X", "Test PumpAll Neg X",
+                             "Test Pump Bad Amount", "Test Pump EOT Zero", "Jazal Goldmane", "Call for Blood",
+                             "Ichor Explosion", "Oboro Envoy", "The Wandering Minstrel"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -355,6 +358,23 @@ TEST_F(PumpZeroAmountTest, ScriptedPumpWithComputedZeroResolvesAsNoOp)
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_TRUE(refusalOf(ges).isEmpty());
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    game->recomputeStatics(ges);
+    EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
+}
+
+TEST_F(PumpZeroAmountTest, ScriptedZeroPumpWithEndStepDutyRefusesWithReason)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear");
+    Server_Card *spell = put(p, "Test Pump EOT Zero", ZoneNames::STACK);
+    ASSERT_TRUE(bear && spell);
+    ASSERT_EQ(arrowToCard(p, spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(p, spell, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("end-step action"))) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
 }

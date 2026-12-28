@@ -245,6 +245,10 @@ QString planPumpArm(PlanArmContext &arm,
         if (endStepAction == 0) {
             return QStringLiteral("this pump ends with an effect the server does not run; resolve it by hand");
         }
+        if (knownZeroAmount && !hasBuff) {
+            // A +0/+0 pump would plan no buff, and the duty needs the pumped permanents: leave this edge to the player.
+            return QStringLiteral("this pump changes nothing but still has an end-step action; resolve it by hand");
+        }
     }
     // PUMP-PERPETUAL: the buff is tied to the card object, so PumpZone$ may name cards off the battlefield.
     const bool perpetual = link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("Perpetual");
