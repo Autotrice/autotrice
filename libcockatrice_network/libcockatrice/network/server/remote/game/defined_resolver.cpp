@@ -61,7 +61,8 @@ bool leftSinceRemembered(const EffectPlanContext &ctx, const Server_Card *card)
             continue;
         }
         return std::any_of(entry.remembered.cbegin(), entry.remembered.cend(), [card](const RememberedObject &object) {
-            return object.card == card && object.zone == QLatin1String(ZoneNames::TABLE) && object.zoneChanges >= 0 &&
+            const bool same = object.serial != 0 ? object.serial == card->getSerial() : object.card == card;
+            return same && object.zone == QLatin1String(ZoneNames::TABLE) && object.zoneChanges >= 0 &&
                    object.zoneChanges != card->getZoneChanges();
         });
     }
@@ -768,7 +769,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral("no card was discarded to pay for this; resolve it by hand");
             }
             for (const RememberedObject &object : objects) {
-                Server_Card *card = sameObject(object);
+                Server_Card *card = serverrules::sameObject(ctx.game, object);
                 if (!card) {
                     return QStringLiteral("the discarded card has moved since it was paid; resolve it by hand");
                 }
@@ -788,7 +789,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             }
             if (!objects.isEmpty()) {
                 for (const RememberedObject &object : objects) {
-                    Server_Card *card = sameObject(object);
+                    Server_Card *card = serverrules::sameObject(ctx.game, object);
                     if (!card) {
                         return QStringLiteral("the sacrificed card has moved since it was paid; resolve it by hand");
                     }
@@ -816,7 +817,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral("no permanent was tapped to pay for this; resolve it by hand");
             }
             for (const RememberedObject &object : ctx.spell->getPaidTappedObjects()) {
-                Server_Card *card = sameObject(object);
+                Server_Card *card = serverrules::sameObject(ctx.game, object);
                 if (!card) {
                     return QStringLiteral("the permanent tapped to pay has moved since; resolve it by hand");
                 }
@@ -833,7 +834,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral("no permanent was tapped to pay for the triggering ability; resolve it by hand");
             }
             for (const RememberedObject &object : ctx.triggeredSpell->getPaidTappedObjects()) {
-                if (Server_Card *card = sameObject(object)) {
+                if (Server_Card *card = serverrules::sameObject(ctx.game, object)) {
                     if (const QString reason = add(card); !reason.isEmpty()) {
                         return reason;
                     }
@@ -849,7 +850,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral("what convoked this is not known; resolve it by hand");
             }
             for (const RememberedObject &object : spellCard->getConvokedObjects()) {
-                if (Server_Card *card = sameObject(object)) {
+                if (Server_Card *card = serverrules::sameObject(ctx.game, object)) {
                     // Only creatures convoke: one that has stopped being a creature since is left alone.
                     if (ctx.library) {
                         const rules::CardFacts facts =
@@ -907,7 +908,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             // object is read (CR 400.7). `ExiledWith` keeps reading the source's exile record below.
             if (spec.form == QLatin1String("Exiled") && ctx.spell && !ctx.spell->getPaidExiledObjects().isEmpty()) {
                 for (const RememberedObject &object : ctx.spell->getPaidExiledObjects()) {
-                    Server_Card *card = sameObject(object);
+                    Server_Card *card = serverrules::sameObject(ctx.game, object);
                     if (!card) {
                         return QStringLiteral("the exiled card has moved since it was paid; resolve it by hand");
                     }
@@ -971,7 +972,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 if (!serverrules::rememberedObjectPresent(ctx.game, entry.remembered.first())) {
                     continue;
                 }
-                if (const QString reason = add(serverrules::findCardByObject(ctx.game, entry.remembered.first().card));
+                if (const QString reason = add(serverrules::rememberedCard(ctx.game, entry.remembered.first()));
                     !reason.isEmpty()) {
                     return reason;
                 }
@@ -1862,7 +1863,7 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 return QStringLiteral("Defined$ %1 needs this turn's history; resolve it by hand").arg(spec.form);
             }
             const QSet<int> attacked = history->attackedPlayersBySource.value(
-                {quintptr(ctx.sourcePermanent), ctx.sourcePermanent->getZoneChanges()});
+                {ctx.sourcePermanent->getSerial(), ctx.sourcePermanent->getZoneChanges()});
             for (const int id : attacked) {
                 byId(id);
             }

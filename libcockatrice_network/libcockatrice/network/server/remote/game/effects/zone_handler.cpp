@@ -6202,7 +6202,8 @@ private:
             if (delayed) {
                 const bool same = std::any_of(
                     delayed->remembered.begin(), delayed->remembered.end(), [&](const RememberedObject &object) {
-                        return object.card == card && object.zone == QLatin1String(ZoneNames::TABLE) &&
+                        return (object.serial != 0 ? object.serial == card->getSerial() : object.card == card) &&
+                               object.zone == QLatin1String(ZoneNames::TABLE) &&
                                object.zoneChanges == card->getZoneChanges();
                     });
                 if (!onTable || !same) {

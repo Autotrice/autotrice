@@ -1705,7 +1705,7 @@ void regenerateCard(Server_Game *game,
     }
     // REGEN-THIS-TURN: the shield was used (or the card regenerates itself), so this permanent regenerated once more
     // this turn. The resolve's history snapshot puts it back if the resolve is undone.
-    game->noteRegenerated(qMakePair(quintptr(card), card->getZoneChanges()));
+    game->noteRegenerated(qMakePair(card->getSerial(), card->getZoneChanges()));
     ResolveUndoStep undoStep;
     undoStep.kind = ResolveUndoStep::Handler;
     undoStep.handler = QStringLiteral("Regenerate");
@@ -1717,8 +1717,9 @@ void regenerateCard(Server_Game *game,
         undoStep.addedBuffs = {shield};
     }
     undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("consume"));
-    // Undo finds this object, not a slot; a card that regenerates itself has no shield to name it.
+    // Undo finds this object by its stable serial, not a slot; a card that regenerates itself has no shield to name it.
     undoStep.data.insert(QStringLiteral("card"), QVariant::fromValue(QPointer<QObject>(card)));
+    undoStep.data.insert(QStringLiteral("cardSerial"), static_cast<qulonglong>(card->getSerial()));
     undoStep.data.insert(QStringLiteral("zoneChanges"), card->getZoneChanges());
     // Rule 701.19a: a regenerated creature is removed from combat. The whole combat is kept for the undo.
     if (game->getCombat().isActive()) {
@@ -2185,7 +2186,7 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
             reason = QStringLiteral("can't read the damage the source dealt this turn; resolve it by hand");
             return Legality::Unknown;
         }
-        const auto key = qMakePair(quintptr(damager), damagerZoneChanges);
+        const auto key = qMakePair(damager->getSerial(), damagerZoneChanges);
         bool dealt = false;
         for (const rules::TurnDamageEvent &event : history->damageEvents) {
             if (event.amount > 0 && event.source == key && event.recipientPlayerId == player->getPlayerId() &&

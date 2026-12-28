@@ -1213,7 +1213,7 @@ const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game,
         return nullptr;
     }
     // Objects are compared by address and zone-change count only: a departed token may already be deleted.
-    const auto sameObject = [](const Server_Card *object, quintptr key) { return quintptr(object) == key; };
+    const auto sameObject = [](const Server_Card *object, quintptr key) { return object->getSerial() == key; };
     const QList<TextBoxSwap> &swaps = game->textBoxSwaps();
     for (int i = swaps.size() - 1; i >= 0; --i) {
         const TextBoxSwap &swap = swaps[i];
@@ -1229,7 +1229,7 @@ const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game,
             if (tableObjectLive(game, object, zoneChanges)) {
                 return true;
             }
-            return sameEvent.contains({quintptr(object), zoneChanges});
+            return sameEvent.contains({object->getSerial(), zoneChanges});
         };
         if (swap.sourceObject && !sameObject(swap.sourceObject, cardKey) &&
             !stillThere(swap.sourceObject, swap.sourceZoneChanges)) {
@@ -2285,7 +2285,7 @@ void fillCombatRelations(rules::CardFacts &facts,
         if (Server_Game *game = youPlayer->getGame(); game && game->getTurnHistory()) {
             const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
             const QSet<int> attacked =
-                history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges()));
+                history->attackedPlayersBySource.value(qMakePair(card->getSerial(), card->getZoneChanges()));
             facts.combat.attackedYouThisTurnKnown = true;
             facts.combat.attackedYouThisTurn = attacked.contains(youPlayer->getPlayerId());
             // COMBAT-REF-LKI: an attacker removed from combat is no longer in the live state, but the turn
@@ -2303,7 +2303,7 @@ void fillCombatRelations(rules::CardFacts &facts,
     if (youPlayer) {
         if (Server_Game *game = youPlayer->getGame(); game && game->getTurnHistory()) {
             const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
-            const auto cardKey = qMakePair(quintptr(card), card->getZoneChanges());
+            const auto cardKey = qMakePair(card->getSerial(), card->getZoneChanges());
             bool dealt = false;
             bool dealtOpp = false;
             bool dealtCombatYou = false;
@@ -3395,7 +3395,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.abilityOnStack = facts.onStackZone && card->isOfferedTrigger(); // J5e: an ability token, not a spell
         facts.activatedAbilityOnStack = facts.abilityOnStack && card->isOfferedAbility(); // STACK-OBJECTS
         for (const Server_Card *attached : card->getAttachedCards()) {
-            facts.attachedBy.append(reinterpret_cast<quintptr>(attached)); // identity only, safe after the card is gone
+            facts.attachedBy.append(attached->getSerial()); // identity only, safe after the card is gone
         }
         facts.attacking = card->getAttacking();
         if (card->getAttacking() && card->getZone() && card->getZone()->getPlayer() &&
@@ -3642,12 +3642,12 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             const auto history = card->getZone()->getPlayer()->getGame()->getTurnHistory();
             facts.enteredKnown = true;
             facts.drawnKnown = true; // J5d
-            facts.drawnThisTurn = history && history->drawnCards.contains(reinterpret_cast<quintptr>(card));
+            facts.drawnThisTurn = history && history->drawnCards.contains(card->getSerial());
             facts.discardedThisTurnKnown = true;
-            facts.discardedThisTurn = history && history->wasDiscarded(reinterpret_cast<quintptr>(card));
-            if (history && history->entered.contains(reinterpret_cast<quintptr>(card))) {
+            facts.discardedThisTurn = history && history->wasDiscarded(card->getSerial());
+            if (history && history->entered.contains(card->getSerial())) {
                 facts.enteredThisTurn = true;
-                facts.enteredFromZone = history->entered.value(reinterpret_cast<quintptr>(card));
+                facts.enteredFromZone = history->entered.value(card->getSerial());
             }
             // `milledThisTurn`: it moved from a library to a graveyard this turn and is still in that graveyard. A
             // truncated history may have lost the move, so it answers nothing then.
@@ -3663,7 +3663,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             if (history && !history->castsTruncated) {
                 facts.castThisTurnKnown = true;
                 for (const rules::TurnCast &cast : history->casts) {
-                    if (cast.card == reinterpret_cast<quintptr>(card)) {
+                    if (cast.card == card->getSerial()) {
                         facts.castThisTurn = true;
                         break;
                     }
@@ -3674,7 +3674,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.lastCastColorRef.known = true;
                 qsizetype casts = history->casts.size();
                 for (qsizetype i = casts - 1; i >= 0; --i) {
-                    if (history->casts.at(i).card == reinterpret_cast<quintptr>(card) &&
+                    if (history->casts.at(i).card == card->getSerial() &&
                         history->casts.at(i).cardZoneChanges == card->getZoneChanges()) {
                         casts = i; // spells cast in response to it are later still, so they don't count either
                         break;
@@ -3698,7 +3698,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.attackedKnown = true;
             if (history) {
                 facts.attackedThisTurn =
-                    !history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges()))
+                    !history->attackedPlayersBySource.value(qMakePair(card->getSerial(), card->getZoneChanges()))
                          .isEmpty();
             }
             // ATTACKED-THIS-COMBAT: how many creatures the combat now going on has declared (`attackersByCombat`).
@@ -3709,14 +3709,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             // when there is no history (automation off), never a guess.
             facts.turnedFaceUpKnown = true;
             facts.turnedFaceUp =
-                history && history->turnedFaceUp.contains(qMakePair(quintptr(card), card->getZoneChanges()));
+                history && history->turnedFaceUp.contains(qMakePair(card->getSerial(), card->getZoneChanges()));
             facts.blockedThisTurnKnown = true;
-            facts.blockedThisTurn = history && history->blocked(qMakePair(quintptr(card), card->getZoneChanges()));
+            facts.blockedThisTurn = history && history->blocked(qMakePair(card->getSerial(), card->getZoneChanges()));
             // BLOCKED-SINCE-UPKEEP: it blocked or was blocked since the end of some player's last upkeep (each
             // player's window is kept in its own set).
             facts.blockedSinceUpkeepKnown = true;
             if (history) {
-                const auto blockedKey = qMakePair(quintptr(card), card->getZoneChanges());
+                const auto blockedKey = qMakePair(card->getSerial(), card->getZoneChanges());
                 for (const QSet<QPair<quintptr, int>> &blocked : history->blockedSinceUpkeep) {
                     if (blocked.contains(blockedKey)) {
                         facts.blockedOrBeenBlockedSinceUpkeep = true;
@@ -3732,13 +3732,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     const int controllerId = zone->getPlayer()->getPlayerId();
                     facts.attackedLastTurnKnown = true;
                     facts.attackedLastTurn = history->attackersLastTurnByController.value(controllerId)
-                                                 .contains(qMakePair(quintptr(card), card->getZoneChanges()));
+                                                 .contains(qMakePair(card->getSerial(), card->getZoneChanges()));
                 }
             }
             // THIS-TURN-COUNTERS: the counters put on it this turn, with who put them and how many, for
             // `countersReceivedThisTurn_...`. A truncated history may have lost entries, so it answers nothing then.
             if (history && !history->countersTruncated) {
-                const auto counterKey = qMakePair(quintptr(card), card->getZoneChanges());
+                const auto counterKey = qMakePair(card->getSerial(), card->getZoneChanges());
                 facts.countersReceivedThisTurnKnown = true;
                 for (const rules::TurnCounters &entry : history->countersAdded) {
                     if (entry.card == counterKey) {
@@ -3749,13 +3749,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             // `dealtDamageThisTurn` (damage the card dealt): the history's per-object damage record, keyed like the
             // attack record. A truncated history may have lost entries, so it answers nothing then.
             if (history) {
-                const auto damageKey = qMakePair(quintptr(card), card->getZoneChanges());
+                const auto damageKey = qMakePair(card->getSerial(), card->getZoneChanges());
                 facts.dealtDamageEarlier = history->damageDoneEarlierBy.contains(damageKey);
                 facts.dealtCombatDamageEarlier = history->combatDamageDoneEarlierBy.contains(damageKey);
                 facts.dealtDamageEarlierUnknown = history->damageEarlierTruncated;
             }
             if (history && !history->damageTruncated) {
-                const auto damageKey = qMakePair(quintptr(card), card->getZoneChanges());
+                const auto damageKey = qMakePair(card->getSerial(), card->getZoneChanges());
                 facts.wasDealtNonCombatDamageKnown = true;
                 for (const rules::TurnDamageEvent &event : history->damageEvents) {
                     if (!event.combat && event.amount > 0 && event.recipientPlayerId < 0 &&
@@ -4263,7 +4263,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 }
                 if (source) {
                     // `Player.wasDealtCombatDamageThisTurnBySource`: the ability's source is one of those damagers.
-                    const auto key = qMakePair(quintptr(source),
+                    const auto key = qMakePair(source->getSerial(),
                                                sourceZoneChanges >= 0 ? sourceZoneChanges : source->getZoneChanges());
                     facts.controllerDamagedBySourceKnown = true;
                     facts.controllerDamagedBySource = seen.contains(key);
@@ -4965,7 +4965,7 @@ storedMemoryCards(const rules::CardScriptLibrary &library, const Server_Card *so
                 continue;
             }
             for (const rules::TurnCast &cast : history->casts) {
-                if (cast.card == reinterpret_cast<quintptr>(card)) {
+                if (cast.card == card->getSerial()) {
                     cards.append(card);
                     break;
                 }
@@ -4986,10 +4986,10 @@ std::shared_ptr<const rules::TurnHistory> turnHistoryFor(Server_Game *game)
     // Shallow copy: the lists and hashes share their storage until something edits them. The identities are plain
     // numbers, so the copy stays safe after the cards are gone.
     auto scoped = std::make_shared<rules::TurnHistory>(*history);
-    scoped->triggeredObjects.card = reinterpret_cast<quintptr>(objects->triggeredCard);
-    scoped->triggeredObjects.attacker = reinterpret_cast<quintptr>(objects->triggeredAttacker);
-    scoped->triggeredObjects.newCard = reinterpret_cast<quintptr>(objects->triggeredNewCard);
-    scoped->triggeredObjects.target = reinterpret_cast<quintptr>(objects->triggeredTarget);
+    scoped->triggeredObjects.card = objectSerial(objects->triggeredCard);
+    scoped->triggeredObjects.attacker = objectSerial(objects->triggeredAttacker);
+    scoped->triggeredObjects.newCard = objectSerial(objects->triggeredNewCard);
+    scoped->triggeredObjects.target = objectSerial(objects->triggeredTarget);
     scoped->triggeredObjects.targetKnown = objects->triggeredTargetKnown;
     return scoped;
 }
@@ -5231,7 +5231,7 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     // buildFacts overlays the resolving trigger's objects (TriggeredCard and kin) on every facts it returns.
     rules::CardFacts facts = buildFacts(library, card, youControl, isSource, sourceAttachedTo, source, true, nullptr,
                                         needKeywords, true, sourceZoneChanges);
-    facts.identity = quintptr(card); // lets a recorded snapshot (the declared attackers) be matched to its card
+    facts.identity = card->getSerial(); // lets a recorded snapshot (the declared attackers) be matched to its card
     // `canProduceSameManaTypeWith` compares with the card the event is about (Mana Web: the land that was tapped), not
     // with this source, so sourceProducedMana is left unread and the selector stays manual.
     attachNestedFacts(library, facts, card, source, youControl);
@@ -5356,16 +5356,16 @@ void fillDamagedByFacts(rules::CardFacts &facts,
     }
     facts.damagedByKnown = true;
     const QList<QPair<quintptr, int>> sources =
-        history->damagedBy.value(qMakePair(quintptr(card), zoneChanges >= 0 ? zoneChanges : card->getZoneChanges()));
+        history->damagedBy.value(qMakePair(card->getSerial(), zoneChanges >= 0 ? zoneChanges : card->getZoneChanges()));
     const int youId = youPlayerIdOf(facts, facts.youControl);
     // The resolving source as the history recorded it (a leaver's zone-change count is the one its event carries).
     const QPair<quintptr, int> sourceKey =
-        source ? qMakePair(quintptr(source), sourceZoneChanges >= 0 ? sourceZoneChanges : source->getZoneChanges())
+        source ? qMakePair(source->getSerial(), sourceZoneChanges >= 0 ? sourceZoneChanges : source->getZoneChanges())
                : qMakePair(quintptr(0), -1);
     for (const QPair<quintptr, int> &entry : sources) {
         // The identity is only compared, never followed: a source that left the game is looked up by pointer
         // equality among the live zones, and one that is gone leaves the answer unknown.
-        const Server_Card *damager = findCardByObject(game, reinterpret_cast<const Server_Card *>(entry.first));
+        const Server_Card *damager = findCardBySerial(game, entry.first);
         if (!damager) {
             facts.damagedBySources.append(nullptr);
             continue;
@@ -6469,7 +6469,7 @@ rules::Match gateConditionHolds(Server_Game *game,
             if (board.turnHistory && !board.turnHistory->castsTruncated) {
                 facts.castThisTurnKnown = true;
                 for (const rules::TurnCast &cast : board.turnHistory->casts) {
-                    if (cast.card == reinterpret_cast<quintptr>(card)) {
+                    if (cast.card == card->getSerial()) {
                         facts.castThisTurn = true;
                         break;
                     }
@@ -6482,7 +6482,7 @@ rules::Match gateConditionHolds(Server_Game *game,
         board.rememberedPlayerCount = static_cast<int>(source->getRememberedPlayers().size());
     }
     if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-        board.sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
+        board.sourceKey = qMakePair(source->getSerial(), source->getZoneChanges());
     }
     // The X the server charged when the source was cast (`Count$xPaid`, Ravenous): kept while it is on the battlefield,
     // and read from a spell on the stack by its own `if you do` cast trigger.
@@ -6493,7 +6493,7 @@ rules::Match gateConditionHolds(Server_Game *game,
         board.xPaid = source->getXPaid();
     }
     if (source) {
-        board.sourceIdentity = reinterpret_cast<quintptr>(source); // Q1b: `CastSaSource` in cast-history counts
+        board.sourceIdentity = source->getSerial(); // Q1b: `CastSaSource` in cast-history counts
     }
     if (source) {
         const rules::CardFacts own = factsOf(library, source, true, true);

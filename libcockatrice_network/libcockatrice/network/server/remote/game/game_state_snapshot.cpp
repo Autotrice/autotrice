@@ -399,19 +399,20 @@ public:
         : game(_game), live(_live), leaving(_leaving)
     {
     }
-    /// @p card itself while it is in play, else the token made again for it in @p zone, where @p card was: ids are the
-    /// player's own, so another player can have an equal token under the same id. Null when there is neither.
-    Server_Card *current(Server_Card *card, const Server_CardZone *zone) const
+    /// @p card itself while it is in play, else the token made again for it: a token made again by undo takes over
+    /// the old object's serial, wherever it is now (it may have changed controller, player or id). Null when there is
+    /// neither.
+    Server_Card *current(Server_Card *card, const Server_CardZone *) const
     {
         if (live.contains(card)) {
             return card;
         }
-        if (!zone || !game->snapshotRegistry().isParked(card) || !card->getDestroyOnZoneChange()) {
+        if (!game->snapshotRegistry().isParked(card) || !card->getDestroyOnZoneChange()) {
             return nullptr;
         }
-        for (Server_Card *other : zone->getCards()) {
-            if (other->getId() == card->getId() && other->getDestroyOnZoneChange() &&
-                other->getName() == card->getName() && !leaving.contains(other)) {
+        for (Server_Card *other : live) {
+            if (other->getDestroyOnZoneChange() && other->getSerial() == card->getSerial() &&
+                !leaving.contains(other)) {
                 return other;
             }
         }
@@ -570,8 +571,14 @@ bool writeBack(Server_Game *game,
     const Places places(all, zones);
     QHash<Server_Card *, Server_CardState> cards;
     for (auto it = changed.constBegin(); it != changed.constEnd(); ++it) {
-        // #3671: what a token was before goes to the one in its place now.
-        Server_Card *again = it.value().zone ? madeAgain.current(it.key(), it.value().zone) : nullptr;
+        // #3671: what a token was before goes to the one in its place now; one that never came back is gone.
+        Server_Card *again =
+            it.key()->getDestroyOnZoneChange() ? madeAgain.current(it.key(), it.value().zone) : nullptr;
+        if (entry && it.key()->getDestroyOnZoneChange() && !live.contains(it.key()) && !again &&
+            entry->placesAfter.contains(it.key())) {
+            qWarning() << "writeBack: a token changed by the entry is gone and was not made again";
+            return false;
+        }
         Server_Card *card = again ? again : it.key();
         if (entry && places.zoneOf(card) != places.zoneAt(entry->placesAfter.value(it.key(), NO_PLACE))) {
             qWarning() << "writeBack: card" << it.value().id << "has moved since";

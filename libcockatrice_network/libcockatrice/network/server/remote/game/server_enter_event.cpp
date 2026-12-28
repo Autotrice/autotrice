@@ -673,7 +673,7 @@ forgeOriginOf(const Server_Card *card, const rules::CardFacts &facts, const rule
         zone = facts.enteredFromZone;
     }
     if (zone.isEmpty() && history && card) {
-        zone = history->entered.value(reinterpret_cast<quintptr>(card));
+        zone = history->entered.value(card->getSerial());
     }
     if (zone == QLatin1String(ZoneNames::STACK)) {
         return QStringLiteral("Stack");
@@ -995,7 +995,7 @@ bool entersUntappedByLine(
 
 void refreshTokenMove(rules::TurnHistory &history, const rules::CardScriptLibrary &library, const Server_Card *token)
 {
-    const QPair<quintptr, int> identity{reinterpret_cast<quintptr>(token), token->getZoneChanges()};
+    const QPair<quintptr, int> identity{token->getSerial(), token->getZoneChanges()};
     for (int i = history.moves.size() - 1; i >= 0; --i) {
         if (history.moves[i].token == identity) {
             rules::CardFacts facts = serverrules::factsOf(library, token, true);
@@ -3611,8 +3611,7 @@ static EffectEnterCopyOutcome effectEnterCopyForSource(Server_Game *game,
                     break;
                 }
                 for (auto move = history->moves.crbegin(); move != history->moves.crend(); ++move) {
-                    if (move->card != reinterpret_cast<quintptr>(left) ||
-                        move->from != QLatin1String(ZoneNames::TABLE)) {
+                    if (move->card != left->getSerial() || move->from != QLatin1String(ZoneNames::TABLE)) {
                         continue;
                     }
                     if (move->facts.nameKnown && !move->facts.name.isEmpty() &&

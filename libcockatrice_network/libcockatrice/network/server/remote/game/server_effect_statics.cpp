@@ -60,6 +60,7 @@ void recordObjects(Server_Game *game, EffectStatic &entry)
             }
             object.object = card;
             object.recorded = true;
+            object.serial = card->getSerial();
             if (object.zoneChanges < 0 && card->getId() == object.cardId && card->getZone()->getName() == object.zone) {
                 object.zoneChanges = card->getZoneChanges();
             }
@@ -106,7 +107,23 @@ void refreshSourceLki(Server_Game *game, const rules::CardScriptLibrary &library
 
 Server_Card *rememberedCard(Server_Game *game, const RememberedObject &object)
 {
+    if (object.serial != 0) {
+        if (Server_Card *bySerial = findCardBySerial(game, object.serial)) {
+            return bySerial;
+        }
+    }
     return object.recorded && object.object.isNull() ? nullptr : findCardByObject(game, object.card);
+}
+
+Server_Card *sameObject(Server_Game *game, const RememberedObject &object)
+{
+    Server_Card *card = game ? rememberedCard(game, object) : ::sameObject(object);
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    if (!zone || zone->getName() != object.zone ||
+        (object.zoneChanges >= 0 && card->getZoneChanges() != object.zoneChanges)) {
+        return nullptr;
+    }
+    return card;
 }
 
 bool rememberedObjectPresent(Server_Game *game, const RememberedObject &object)
@@ -190,7 +207,9 @@ void markTriggerRemembered(rules::CardFacts &facts,
         };
         const auto holds = [&](const QList<RememberedObject> &list) {
             return std::any_of(list.cbegin(), list.cend(), [&](const RememberedObject &object) {
-                return subject && object.card == subject && !(object.recorded && object.object.isNull()) &&
+                const bool sameSubject =
+                    subject && (object.serial != 0 ? object.serial == subject->getSerial() : object.card == subject);
+                return sameSubject && !(object.serial == 0 && object.recorded && object.object.isNull()) &&
                        inZone(object) &&
                        (object.zoneChanges < 0 ||
                         // The leaving event names the count the card had as it left: that is the object it
@@ -494,6 +513,27 @@ Server_Card *findCardByObject(Server_Game *game, const Server_Card *card)
     return nullptr;
 }
 
+Server_Card *findCardBySerial(Server_Game *game, quintptr serial)
+{
+    if (!game || serial == 0) {
+        return nullptr;
+    }
+    for (Server_AbstractPlayer *abstractPlayer : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(abstractPlayer);
+        if (!player || player->getConceded()) {
+            continue;
+        }
+        for (Server_CardZone *zone : player->getZones()) {
+            for (Server_Card *candidate : zone->getCards()) {
+                if (candidate->getSerial() == serial) {
+                    return candidate;
+                }
+            }
+        }
+    }
+    return nullptr;
+}
+
 Server_Card *effectSourceCard(Server_Game *game, const EffectStatic &entry)
 {
     const bool deleted = entry.sourceRecorded && entry.sourceObject.isNull();
@@ -789,7 +829,8 @@ void unbindForgetOnCast(Server_Game *game, const Server_Card *spell)
     bool changed = false;
     const QList<EffectStatic> entries = game->getEffectStatics();
     for (const EffectStatic &entry : entries) {
-        if (entry.castBound && entry.boundSpell.card == spell) {
+        if (entry.castBound && (entry.boundSpell.serial != 0 ? entry.boundSpell.serial == spell->getSerial()
+                                                             : entry.boundSpell.card == spell)) {
             replaceEntry(game, entry.id, false, {});
             changed = true;
         }

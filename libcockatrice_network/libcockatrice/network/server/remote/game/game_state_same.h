@@ -86,7 +86,7 @@ template <class T> bool same(const std::optional<T> &a, const std::optional<T> &
 inline bool same(const RememberedObject &a, const RememberedObject &b)
 {
     return a.card == b.card && a.cardId == b.cardId && a.zone == b.zone && a.zoneChanges == b.zoneChanges &&
-           a.object == b.object && a.recorded == b.recorded;
+           a.object == b.object && a.recorded == b.recorded && a.serial == b.serial;
 }
 
 inline bool same(const CardRef &a, const CardRef &b)

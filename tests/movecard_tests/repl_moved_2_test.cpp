@@ -474,7 +474,7 @@ TEST_F(ReplaceMoved2Test, ADyingCreatureDamagedByTheHolderIsExiled)
                                           QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
     };
     EXPECT_TRUE(verdict().zone.isEmpty()); // no damage this turn: nothing replaces the move
-    game->noteDamagedBy({quintptr(bear), bear->getZoneChanges()}, {quintptr(slayer), slayer->getZoneChanges()});
+    game->noteDamagedBy({bear->getSerial(), bear->getZoneChanges()}, {slayer->getSerial(), slayer->getZoneChanges()});
     const effectsupport::MoveVerdict redirected = verdict();
     EXPECT_EQ(redirected.blocker, nullptr);
     EXPECT_EQ(redirected.zone, QString(ZoneNames::EXILE));
@@ -489,7 +489,7 @@ TEST_F(ReplaceMoved2Test, ADyingCreatureDamagedByAnotherSourceIsNotExiled)
     ASSERT_NE(slayer, nullptr);
     ASSERT_NE(other, nullptr);
     ASSERT_NE(bear, nullptr);
-    game->noteDamagedBy({quintptr(bear), bear->getZoneChanges()}, {quintptr(other), other->getZoneChanges()});
+    game->noteDamagedBy({bear->getSerial(), bear->getZoneChanges()}, {other->getSerial(), other->getZoneChanges()});
     const effectsupport::MoveVerdict verdict =
         effectsupport::moveVerdict(server.library, {players[0], players[1]}, bear, players[1], players[1],
                                    QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
