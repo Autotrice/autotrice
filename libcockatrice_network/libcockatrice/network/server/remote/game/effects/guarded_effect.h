@@ -289,6 +289,35 @@ inline bool remembersCards(const rules::ScriptAbility &link)
     return false;
 }
 
+/// True when @p link is gated on the size of the resolve's remembered set (`ConditionCheckSVar$ X` with
+/// `X:Count$RememberedSize`, compared by `ConditionSVarCompare$`) and reads that memory in no other way. When the only
+/// writer is a guarded remembering step, a skipped step leaves the set empty, so this gate reads 0 at its step.
+inline bool rememberedSizeGate(const rules::ScriptAbility &link, const QMap<QString, QString> *svars = nullptr)
+{
+    if (!svars || !link.has(QStringLiteral("ConditionCheckSVar"))) {
+        return false;
+    }
+    const QString body = svars->value(link.param(QStringLiteral("ConditionCheckSVar")).trimmed()).trimmed();
+    if (body != QLatin1String("Count$RememberedSize") && body != QLatin1String("Remembered$Amount")) {
+        return false;
+    }
+    for (const auto &pair : link.params) {
+        if (pair.first == QLatin1String("ConditionCheckSVar") || pair.first == QLatin1String("ConditionSVarCompare") ||
+            pair.first == QLatin1String("OrOtherConditionSVarCompare") || pair.first == QLatin1String("SubAbility") ||
+            pair.first.endsWith(QLatin1String("Description"))) {
+            continue;
+        }
+        const QString value = pair.second.trimmed() + QLatin1Char(' ') + svars->value(pair.second.trimmed());
+        if (pair.first.startsWith(QLatin1String("Condition")) ||
+            pair.first.startsWith(QLatin1String("OrOtherCondition")) ||
+            pair.first.startsWith(QLatin1String("Remember")) || pair.first.startsWith(QLatin1String("Imprint")) ||
+            pair.first.startsWith(QLatin1String("Forget")) || value.contains(QLatin1String("Remembered")) ||
+            value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard"))) {
+            return false;
+        }
+    }
+    return true;
+}
 /// REFLEX-BOUND: a reflexive "when you do" trigger gated only on there being a card in what the resolve remembered
 /// (`ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card`, compare absent or GE1), carrying at
 /// most that memory and reading no remembered number. When the only writer of the memory is a guarded step before it,
@@ -379,6 +408,7 @@ inline bool rememberedReadersBound(const QList<rules::ScriptAbility> &links,
 {
     bool cleared = false;
     bool bound = false;
+    bool sizeGated = false;
     for (int later = index + 1; later < links.size(); ++later) {
         const rules::ScriptAbility &next = links.at(later);
         if (next.api == QLatin1String("Cleanup")) {
@@ -395,12 +425,16 @@ inline bool rememberedReadersBound(const QList<rules::ScriptAbility> &links,
             rules::linkfacts::Writes::independentTail(links.at(index), next)) {
             continue;
         }
+        if (!cleared && hasHandler(next) && rememberedSizeGate(next, svars)) {
+            sizeGated = true; // reads only the size: empty (0) when the step was skipped
+            continue;
+        }
         if (cleared || (!reflexiveRememberedGate(next, svars) && !boundRememberedStep(next))) {
             return false; // a later link reads or writes the memory without the guard
         }
         bound = true;
     }
-    for (int earlier = 0; bound && earlier < index; ++earlier) {
+    for (int earlier = 0; (bound || sizeGated) && earlier < index; ++earlier) {
         if (remembersCards(links.at(earlier))) {
             return false;
         }
@@ -869,7 +903,9 @@ private:
 
 /// A reader for `ConditionCheckSVar$` / `ConditionSVarCompare$` of @p link (the same two reads the resolver makes at
 /// planning, against the live board).
-inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlanContext &planning)
+inline Reader checkSvarReader(const rules::ScriptAbility &link,
+                              const EffectPlanContext &planning,
+                              const VerdictCell &guardedStep = nullptr)
 {
     auto svars = std::make_shared<QMap<QString, QString>>(planning.svars ? *planning.svars : QMap<QString, QString>());
     // The remembered set as planned: the planning record is gone when the step runs, and later links of the chain
@@ -881,12 +917,25 @@ inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlan
                          readsPowerOrToughness(link.param(QStringLiteral("OrOtherConditionSVarCompare")), *svars);
     const auto lastKnown = lastKnownTarget(planning);
     const auto spellTargets = lastKnownSpellTargets(planning);
-    return [link, svars, remembered, statics, planning, lastKnown, spellTargets](GameEventStorage &ges) {
+    return [link, svars, remembered, statics, planning, lastKnown, spellTargets, guardedStep](GameEventStorage &ges) {
         if (statics && planning.game) {
             planning.game->recomputeStatics(ges);
         }
+        RememberedCards emptyMemory;
+        RememberedCards *memory = remembered.get();
+        if (guardedStep) {
+            if (!*guardedStep || **guardedStep == Verdict::Unreadable) {
+                return Verdict::Unreadable;
+            }
+            if (**guardedStep == Verdict::Skip) {
+                // The guarded remembering step was skipped, so the set it would have filled is empty.
+                emptyMemory.produced = true;
+                emptyMemory.amount = 0;
+                memory = &emptyMemory;
+            }
+        }
         EffectPlanContext fresh = freshContext(planning);
-        fresh.remembered = remembered.get();
+        fresh.remembered = memory;
         fresh.targetLastKnown = lastKnown;
         fresh.targetedByTargetLastKnown = spellTargets;
         fresh.svars = svars.get();
