@@ -6,6 +6,7 @@
 #include "choose_spec.h"
 #include "count_expr.h"
 #include "effect_registry.h"
+#include "paused_pick.h"
 #include "player_spec.h"
 #include "script_support.h"
 #include "set_state_spec.h"
@@ -664,7 +665,7 @@ bool parsePayBefore(const CardFace &face,
     if (!onlyKeys(body, discard ? discardKeys : sacKeys) ||
         (discard ? (!definedWho.isEmpty() && definedWho != QLatin1String("You") &&
                     definedWho != QLatin1String("Player.You")) ||
-                       (body.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose") ||
+                       (!discardModeIs(body, "TgtChoose") ||
                         (body.has(QStringLiteral("NumCards")) &&
                          body.param(QStringLiteral("NumCards")).trimmed() != QLatin1String("1")))
                  : definedWho != QLatin1String("You"))) {
@@ -6267,8 +6268,7 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
                                                       "SubAbility", "SpellDescription", "StackDescription"};
             bool amountOk = false;
             const int amount = link.param(QStringLiteral("NumCards"), QStringLiteral("1")).trimmed().toInt(&amountOk);
-            const QString mode = link.param(QStringLiteral("Mode")).trimmed();
-            if (!onlyKeys(link, discardKeys) || !amountOk || amount < 1 || mode != QLatin1String("TgtChoose") ||
+            if (!onlyKeys(link, discardKeys) || !amountOk || amount < 1 || !discardModeIs(link, "TgtChoose") ||
                 who.isEmpty()) {
                 return false;
             }

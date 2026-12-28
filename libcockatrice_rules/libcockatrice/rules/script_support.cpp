@@ -1663,7 +1663,7 @@ static bool handlerArmPlain(const ScriptAbility &link, const QMap<QString, QStri
              pair.second.trimmed() != QLatin1String("False")) ||
             (value.contains(QLatin1String("Remembered")) && !memoryReadable) ||
             value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard")) ||
-            (pair.first == QLatin1String("Mode") && pair.second.trimmed() == QLatin1String("TgtChoose"))) {
+            (pair.first == QLatin1String("Mode") && discardModeIs(pair.second, "TgtChoose"))) {
             return false;
         }
     }
@@ -3481,8 +3481,7 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("Defined") && allowed.contains(key) && !playerSupported(value.trimmed())) {
             // DISCARD-DEFINED: with Mode$ Defined, Defined$ may name a card set instead of a player (the set is
             // resolved anywhere; ValidHand uses the player form).
-            const bool cardSet = ability.api == QLatin1String("Discard") &&
-                                 ability.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Defined") &&
+            const bool cardSet = ability.api == QLatin1String("Discard") && discardModeIs(ability, "Defined") &&
                                  DefinedSpec::parse(discardDefinedSet(value)).isSupported();
             // CLOAK-TOP: Cloak names the top of the library, a card, not a player (its handler takes it there).
             const bool cloakTop =
@@ -3504,17 +3503,12 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (key == QLatin1String("Mode") && ability.api == QLatin1String("Discard")) {
-            // Hand: each affected player discards their whole hand, nothing to choose (wheels).
-            // RevealDiscardAll: the hand is revealed and every DiscardValid$ card goes.
-            // Random: the server's RNG picks. RevealYouChoose/LookYouChoose/YouChoose: the controller picks.
-            // RevealTgtChoose: the hand is revealed and the link's target picks (Rakdos Augermage).
-            // Defined: exactly the cards Defined / DefinedCards names go, nobody picks (discard_sacrifice_arm).
-            static const QSet<QString> modes = {"TgtChoose",        "Hand",          "Random",
-                                                "RevealYouChoose",  "LookYouChoose", "YouChoose",
-                                                "RevealDiscardAll", "Defined",       "RevealTgtChoose"};
-            if (!modes.contains(value.trimmed())) {
+            // The shared Mode$ table (paused_pick.h) lists every mode the server's discard arm reads, with who picks
+            // and whether the hand is shown. Defined is the exact card set Defined / DefinedCards names.
+            const DiscardModeRule *rule = discardModeRule(value);
+            if (!rule) {
                 reasons.append(QStringLiteral("param:Discard.Mode"));
-            } else if (value.trimmed() == QLatin1String("Defined") && !ability.has(QStringLiteral("DefinedCards")) &&
+            } else if (rule->defined && !ability.has(QStringLiteral("DefinedCards")) &&
                        !ability.has(QStringLiteral("Defined"))) {
                 reasons.append(QStringLiteral("param:Discard.DefinedCards")); // nothing names what to discard
             }
@@ -3522,7 +3516,7 @@ void checkParams(const ScriptAbility &ability,
         }
         if (key == QLatin1String("DefinedCards") && ability.api == QLatin1String("Discard")) {
             // DISCARD-DEFINED: only Mode$ Defined reads a card set; anything else would silently ignore it.
-            if (ability.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Defined")) {
+            if (discardModeIs(ability, "Defined")) {
                 reasons.append(discardDefinedReasons(ability));
             } else {
                 reasons.append(QStringLiteral("param:Discard.DefinedCards"));
@@ -4453,13 +4447,13 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
         !optionalHandDiscardEach(ability)) {
         const QString who = ability.param(QStringLiteral("Defined")).trimmed();
         if (!who.isEmpty() && who != QLatin1String("You") && !ability.has(QStringLiteral("ValidTgts")) &&
-            ability.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose")) {
+            !discardModeIs(ability, "TgtChoose")) {
             reasons.append(QStringLiteral("param:Discard.Optional"));
         }
     }
     // RevealNumber$ is only read by RevealYouChoose.
     if (api == QLatin1String("Discard") && ability.has(QStringLiteral("RevealNumber")) &&
-        ability.param(QStringLiteral("Mode")).trimmed() != QLatin1String("RevealYouChoose")) {
+        !discardModeIs(ability, "RevealYouChoose")) {
         reasons.append(QStringLiteral("param:Discard.RevealNumber"));
     }
     if (api == QLatin1String("Mill") && !ability.has(QStringLiteral("NumCards"))) {
@@ -4467,8 +4461,7 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
     }
     // Forge's Mill reads no Mode: Mode$ TgtChoose (Vicious Rumors) is a no-op, the top cards are milled. Any other
     // mode would claim a choice the server does not make.
-    if (api == QLatin1String("Mill") && ability.has(QStringLiteral("Mode")) &&
-        ability.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose")) {
+    if (api == QLatin1String("Mill") && ability.has(QStringLiteral("Mode")) && !discardModeIs(ability, "TgtChoose")) {
         reasons.append(QStringLiteral("param:Mill.Mode"));
     }
     if (api == QLatin1String("Counter")) {
@@ -5012,14 +5005,13 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
         // when nothing was targeted, `Defined$ Targeted` when the draw itself targeted the player who draws.
         // Every other Discard mode or discarder stays manual.
         const bool discardsDrawn =
-            link.api == QLatin1String("Discard") &&
-            link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Defined") &&
+            link.api == QLatin1String("Discard") && discardModeIs(link, "Defined") &&
             link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("You") &&
             link.param(QStringLiteral("DefinedCards")).trimmed() == QLatin1String("Remembered") &&
             !link.has(QStringLiteral("NumCards"));
         const QString discarder = link.param(QStringLiteral("Defined")).trimmed();
         if (link.api == QLatin1String("Discard") && !discardsDrawn &&
-            (link.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose") ||
+            (!discardModeIs(link, "TgtChoose") ||
              (discarder != QLatin1String("You") && !(drawsToTarget && discarder == QLatin1String("Targeted"))))) {
             return false;
         }
@@ -6680,8 +6672,7 @@ void checkChain(const CardFace &face,
         // A Discard in Mode$ Defined throws the remembered CARDS away (`DefinedCards$`, default Remembered), so its
         // `Defined$ Remembered` is not a player to name (Hint of Insanity: reveal, then discard the revealed set).
         const bool discardsRememberedCards =
-            ability.api == QLatin1String("Discard") &&
-            ability.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Defined");
+            ability.api == QLatin1String("Discard") && discardModeIs(ability, "Defined");
         // `Remembered` names players only for the player APIs (and DealDamage's is the damaged cards: its own check
         // below).
         const bool rememberedPlayers =
