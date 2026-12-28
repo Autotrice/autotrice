@@ -361,7 +361,7 @@ bool hasRepeatStop(const rules::ScriptAbility &link);
 
 /// The most passes an optional Repeat runs, one more than a Commander library has cards. The passes made stay.
 constexpr int kMaxOptionalPasses = 100;
-/// The most links a Repeat/RepeatEach expansion may splice. Large enough for a board-wide loop (Ezuri's Predation is
+/// The most links a RepeatEach expansion may splice. Large enough for a board-wide loop (Ezuri's Predation is
 /// three links per opposing creature), while still bounding a runaway script.
 constexpr int kMaxRepeatLinks = 1024;
 
