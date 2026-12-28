@@ -8139,6 +8139,61 @@ void Server_Game::removeArrows(int newPhase, bool force)
     }
 }
 
+QList<const Server_Card *> Server_Game::waitingTriggers(bool abilities) const
+{
+    QList<const Server_Card *> waiting;
+    for (const Server_AbstractPlayer *player : getPlayers()) {
+        const Server_CardZone *stack =
+            player && !player->getConceded() ? player->getZones().value(ZoneNames::STACK) : nullptr;
+        for (const Server_Card *card : stack ? stack->getCards() : QList<Server_Card *>()) {
+            if (card->isOfferedTrigger() && (abilities || !card->isOfferedAbility())) {
+                waiting.append(card);
+            }
+        }
+    }
+    return waiting;
+}
+
+bool Server_Game::refusePass(const Server_AbstractParticipant *asker, GameEventStorage &ges) const
+{
+    QMutexLocker locker(&gameMutex);
+
+    if (asker->isJudge() || ges.getForcedByJudge() != -1) {
+        return false;
+    }
+    // A held cleanup also waits for an activated ability (see releaseCleanupTriggerHoldIfMet).
+    const QList<const Server_Card *> waiting = waitingTriggers(rules->cleanupTriggerHold != -1);
+    if (waiting.isEmpty()) {
+        return false;
+    }
+    // One of the asker's own first: that is the one they can clear themselves.
+    const auto ownerOf = [](const Server_Card *card) { return card->getZone()->getPlayer(); };
+    const auto own = std::find_if(waiting.cbegin(), waiting.cend(), [&](const Server_Card *card) {
+        return ownerOf(card)->getPlayerId() == asker->getPlayerId();
+    });
+    const Server_Card *card = own != waiting.cend() ? *own : waiting.first();
+    const QString owner = QString::fromStdString(ownerOf(card)->getUserInfo()->name());
+    QString whatWaits =
+        QStringLiteral("it waits on %1's stack, and the step or turn can't end before it is cleared. %1 can "
+                       "resolve it, or move it off the stack to skip it or once it is done by hand")
+            .arg(owner);
+    if (own == waiting.cend()) {
+        whatWaits += QStringLiteral(". If %1 is away, a judge can pass anyway or the host can remove %1 from the game")
+                         .arg(owner);
+    }
+    if (waiting.size() > 1) {
+        whatWaits += QStringLiteral(". Waiting in all: %1").arg(waiting.size());
+    }
+    // Sent as it is: the token is on a stack, so its name is public, and the reason names no card. No card id, as
+    // the server did not refuse to resolve this trigger.
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+    notice.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
+    notice.set_reason(whatWaits.toStdString());
+    ges.enqueueGameEvent(notice, asker->getPlayerId());
+    return true;
+}
+
 bool Server_Game::passTurn(bool force)
 {
     QMutexLocker locker(&gameMutex);
@@ -8335,6 +8390,9 @@ bool Server_Game::releaseHandSizeHoldIfMet(GameEventStorage &ges)
     if (limit >= 0 && hand && hand->getCards().size() > limit) {
         return false; // still over (the limit may have changed: the next notice names it)
     }
+    if (!waitingTriggers().isEmpty()) {
+        return false; // #3313: a trigger of the discard is dealt with first; the command that clears it comes back here
+    }
     ges.flushToGame(this);
     nextTurn();
     return true;
@@ -8352,13 +8410,8 @@ bool Server_Game::releaseCleanupTriggerHoldIfMet(GameEventStorage &ges)
         return false;
     }
     // The offered trigger is dealt with once nothing is left on any stack (resolved, declined or moved away).
-    for (const Server_AbstractPlayer *player : getPlayers()) {
-        const Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK) : nullptr;
-        for (const Server_Card *card : stack ? stack->getCards() : QList<Server_Card *>()) {
-            if (card->isOfferedTrigger()) {
-                return false;
-            }
-        }
+    if (!waitingTriggers(/*abilities=*/true).isEmpty()) {
+        return false;
     }
     ges.flushToGame(this);
     nextTurn(); // cleanup runs again, then the turn goes on
@@ -8503,17 +8556,7 @@ void Server_Game::nextTurn(bool force)
     }
     // CLEANUP-WAIT: a trigger offered in the cleanup step and still on the stack keeps the turn there (CR 514.3a).
     // A pass only re-sends the cleanup; releaseCleanupTriggerHoldIfMet() comes back once nothing is offered.
-    const auto offeredTriggers = [&players]() {
-        int count = 0;
-        for (const Server_AbstractPlayer *player : players) {
-            const Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK) : nullptr;
-            for (const Server_Card *card : stack ? stack->getCards() : QList<Server_Card *>()) {
-                count += card->isOfferedTrigger() ? 1 : 0;
-            }
-        }
-        return count;
-    };
-    if (rules->cleanupTriggerHold != -1 && !force && offeredTriggers() > 0) {
+    if (rules->cleanupTriggerHold != -1 && !force && !waitingTriggers(/*abilities=*/true).isEmpty()) {
         return;
     }
     const bool resuming = rules->handSizeHold != -1 || rules->cleanupTriggerHold != -1;

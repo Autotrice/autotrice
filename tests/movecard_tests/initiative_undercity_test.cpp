@@ -450,6 +450,7 @@ protected:
         command.MutableExtension(Command_SetActivePhase::ext)->set_phase(phase);
         ResponseContainer rc(0);
         GameEventStorage ges;
+        passAsJudge(command, ges);
         return player->processGameCommand(command, rc, ges);
     }
 
@@ -459,6 +460,7 @@ protected:
         command.MutableExtension(Command_NextTurn::ext);
         ResponseContainer rc(0);
         GameEventStorage ges;
+        passAsJudge(command, ges);
         return player->processGameCommand(command, rc, ges);
     }
 

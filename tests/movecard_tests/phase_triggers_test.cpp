@@ -414,6 +414,7 @@ protected:
         GameCommand command;
         command.MutableExtension(Command_SetActivePhase::ext)->set_phase(newPhase);
         GameEventStorage ges;
+        passAsJudge(command, ges);
         return player->processGameCommand(command, rc, ges);
     }
 
@@ -444,6 +445,7 @@ protected:
         GameCommand command;
         command.MutableExtension(Command_NextTurn::ext);
         GameEventStorage ges;
+        passAsJudge(command, ges);
         return player->processGameCommand(command, rc, ges);
     }
 

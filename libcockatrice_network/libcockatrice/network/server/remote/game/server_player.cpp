@@ -2446,7 +2446,7 @@ Server_Player::cmdDelCounter(const Command_DelCounter &cmd, ResponseContainer & 
 }
 
 Response::ResponseCode
-Server_Player::cmdNextTurn(const Command_NextTurn & /*cmd*/, ResponseContainer & /*rc*/, GameEventStorage & /*ges*/)
+Server_Player::cmdNextTurn(const Command_NextTurn & /*cmd*/, ResponseContainer & /*rc*/, GameEventStorage &ges)
 {
     if (!game->getGameStarted()) {
         return Response::RespGameNotStarted;
@@ -2456,13 +2456,17 @@ Server_Player::cmdNextTurn(const Command_NextTurn & /*cmd*/, ResponseContainer &
         return Response::RespContextError;
     }
 
-    game->passTurn(isJudge()); // a judge's pass is not held by an oversized hand
+    if (game->refusePass(this, ges)) {
+        return Response::RespContextError;
+    }
+
+    // a judge's pass, their own or made for this player, is not held by an oversized hand or a trigger
+    game->passTurn(isJudge() || ges.getForcedByJudge() != -1);
     return Response::RespOk;
 }
 
-Response::ResponseCode Server_Player::cmdSetActivePhase(const Command_SetActivePhase &cmd,
-                                                        ResponseContainer & /*rc*/,
-                                                        GameEventStorage & /*ges*/)
+Response::ResponseCode
+Server_Player::cmdSetActivePhase(const Command_SetActivePhase &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
 {
     if (!game->getGameStarted()) {
         return Response::RespGameNotStarted;
@@ -2481,6 +2485,10 @@ Response::ResponseCode Server_Player::cmdSetActivePhase(const Command_SetActiveP
     // Cockatrice phases run from untap (0) to end step (10); anything else would index past the phase tables.
     if (cmd.phase() > 10) {
         return Response::RespInvalidData;
+    }
+
+    if (game->refusePass(this, ges)) {
+        return Response::RespContextError;
     }
 
     game->setActivePhase(cmd.phase());

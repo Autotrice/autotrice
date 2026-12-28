@@ -237,6 +237,7 @@ TEST_F(PhasevalidplayerTest, PlayerActiveOffersInEachPlayersTurn)
         command.MutableExtension(Command_SetActivePhase::ext)->set_phase(phase);
         GameEventStorage ges;
         ResponseContainer rc(0);
+        passAsJudge(command, ges);
         return who->processGameCommand(command, rc, ges);
     };
     ASSERT_EQ(goTo(players[0], 2), Response::RespOk);
@@ -246,6 +247,7 @@ TEST_F(PhasevalidplayerTest, PlayerActiveOffersInEachPlayersTurn)
     next.MutableExtension(Command_NextTurn::ext);
     GameEventStorage ges;
     ResponseContainer rc(0);
+    passAsJudge(next, ges);
     ASSERT_EQ(players[0]->processGameCommand(next, rc, ges), Response::RespOk);
     ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
     ASSERT_EQ(goTo(players[1], 2), Response::RespOk);

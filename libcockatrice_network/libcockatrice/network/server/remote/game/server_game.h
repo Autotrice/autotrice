@@ -1595,12 +1595,20 @@ public:
     bool heldHopReady() const;
     /// Whether a prompt, a stack item or an un-offered trigger event is waiting on a player.
     bool stepsWaitOnPlayer() const;
+    /// The triggers offered on the stacks of the players still in the game (nobody could clear another's), and with
+    /// @p abilities the activated abilities too. Reads the stacks only.
+    QList<const Server_Card *> waitingTriggers(bool abilities = false) const;
     /// The stops a player set (bit n = phase n); 0 for none.
     quint32 getPhaseStops(int playerId) const;
     /// Replaces a player's stops; bits above the last phase are dropped.
     void setPhaseStops(int playerId, quint32 mask);
     qint64 generateArrowId();
     void removeArrows(int newPhase, bool force = false);
+    /// #3313: whether a player's command to pass a step or the turn is refused because a trigger waits on a stack (a
+    /// step can't end before that, CR 500.2). Tells the table which trigger, whose it is and how to clear it. Every
+    /// command that passes asks this; the server's own moves (an effect, a concession, a departure) never do, so they
+    /// can't get stuck. A judge is never refused, nor a command a judge gives for a player.
+    bool refusePass(const Server_AbstractParticipant *asker, GameEventStorage &ges) const;
     /// A player's pass-turn: halts at the first skipped phase another player has a stop on, else nextTurn().
     /// Returns true when it halted.
     bool passTurn(bool force = false);

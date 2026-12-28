@@ -2,6 +2,11 @@
 
 #include "libcockatrice/server/dev/servatrice_in_memory_database_interface.h"
 #include "server.h"
+#include "server_response_containers.h"
+
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
 
 class FakeServer : public Server
 {
@@ -11,6 +16,15 @@ public:
         setDatabaseInterface(new Servatrice_InMemoryDatabaseInterface());
     }
 };
+
+/// #3313: a player can't pass a step or the turn while a trigger waits, but a judge can. A test about what a step or a
+/// turn offers, not about passing, sends its passes as a judge's, so it may leave a trigger waiting and go on.
+inline void passAsJudge(const GameCommand &command, GameEventStorage &ges)
+{
+    if (command.HasExtension(Command_NextTurn::ext) || command.HasExtension(Command_SetActivePhase::ext)) {
+        ges.setForcedByJudge(0);
+    }
+}
 
 /// The position of the option keyed @p key in @p game's open prompt, or -1. The server may order a list (creature
 /// types: the player's own first), so tests answer by key rather than by a fixed position.

@@ -323,8 +323,8 @@ TEST_F(CleanupTriggerTest, TheHoldDoesNotOfferTheSameTriggerAgain)
     game->endTurnToCleanup();
     ASSERT_EQ(offersOn(active), 1);
 
-    // Passing while it is offered re-sends the cleanup, never a second offer.
-    ASSERT_EQ(pass(active), Response::RespOk);
+    // Passing while it is offered is refused (#3313), never a second offer.
+    ASSERT_EQ(pass(active), Response::RespContextError);
     EXPECT_EQ(game->getActivePlayer(), activeId);
     EXPECT_EQ(offersOn(active), 1);
     EXPECT_EQ(active->getLifeTotal(), 40);

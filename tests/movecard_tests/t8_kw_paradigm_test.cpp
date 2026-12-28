@@ -223,6 +223,7 @@ protected:
     {
         ResponseContainer rc(0);
         GameEventStorage ges;
+        passAsJudge(command, ges);
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         return response;
