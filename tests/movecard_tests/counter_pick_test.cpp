@@ -1034,24 +1034,43 @@ TEST_F(CounterPickTest, MoveAnyPicksTheKindAndMovesOneUndoUnit)
     EXPECT_EQ(countOf(bear, "oil"), 0);
 }
 
-TEST_F(CounterPickTest, MoveFixedKindNeedsNoPromptAndRefusesWithoutIt)
+TEST_F(CounterPickTest, MoveFixedKindTakesWhatIsThereAndUndoes)
 {
     startGame();
     Server_Card *mover = put(players[0], "Test Mover", ZoneNames::TABLE);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     setCounter(players[0], mover, "+1/+1", 1);
-    Server_Card *refused = activate(players[0], mover, 1); // OIL: the source has none
-    ASSERT_EQ(arrow(players[0], refused, bear), Response::RespOk);
+    Server_Card *move = activate(players[0], mover, 1); // OIL: the source has none
+    ASSERT_EQ(arrow(players[0], move, bear), Response::RespOk);
     GameEventStorage ges;
-    resolve(players[0], refused, ges);
-    EXPECT_TRUE(refusalOf(ges).contains("oil")) << refusalOf(ges).toStdString();
+    ASSERT_EQ(resolve(players[0], move, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(refusalOf(ges), QString());
     EXPECT_EQ(countOf(bear, "oil"), 0);
     setCounter(players[0], mover, "oil", 1);
+    Server_Card *second = activate(players[0], mover, 1);
+    ASSERT_EQ(arrow(players[0], second, bear), Response::RespOk);
     GameEventStorage ok;
-    ASSERT_EQ(resolve(players[0], refused, ok), Response::RespOk) << refusalOf(ok).toStdString();
+    ASSERT_EQ(resolve(players[0], second, ok), Response::RespOk) << refusalOf(ok).toStdString();
     EXPECT_EQ(countOf(bear, "oil"), 1);
     EXPECT_EQ(countOf(mover, "oil"), 0);
     EXPECT_EQ(countOf(mover, "+1/+1"), 1);
+}
+
+TEST_F(CounterPickTest, RemoveAnyIgnoresAnUnnamedMarkerWhenNamedCountersCoverTheAmount)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    setCounter(players[1], bear, "+1/+1", 1);
+    ASSERT_TRUE(bear->setCounter(0, 1)); // a plain coloured marker counter
+    Server_Card *spell = put(players[0], "Test Strip One", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(refusalOf(ges), QString());
+    EXPECT_EQ(countOf(bear, "+1/+1"), 0);
+    EXPECT_EQ(bear->getCounters().value(0), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "+1/+1"), 1);
 }
 
 TEST_F(CounterPickTest, MoveEachNotOnMovesOnlyMissingKindsAndUndoes)

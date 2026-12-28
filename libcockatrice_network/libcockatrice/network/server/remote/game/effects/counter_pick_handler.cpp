@@ -1383,15 +1383,24 @@ public:
                 }
             }
         } else if (wanted == QLatin1String("Any")) {
-            // An unnamed counter cannot be told apart by kind: leave it by hand. Named ones are removable.
+            // An unnamed counter cannot be told apart by kind, so only the named ones are counted; leave it by hand
+            // only when even all the named counters together cannot pay the amount.
+            bool unnamed = false;
             for (auto it = from.card->getCounters().cbegin(); it != from.card->getCounters().cend(); ++it) {
                 if (it.value() > 0 && from.card->getCounterType(it.key()).isEmpty()) {
-                    return QStringLiteral("%1 has a counter of an unnamed kind; do it by hand").arg(nameOf(from.card));
+                    unnamed = true;
                 }
             }
             int total = 0;
             for (int n : available) {
                 total += n;
+            }
+            if (unnamed && total < count) {
+                return QStringLiteral("%1 has an unnamed kind of counter and only %2 named counter(s), not %3; do it "
+                                      "by hand")
+                    .arg(nameOf(from.card))
+                    .arg(total)
+                    .arg(count);
             }
             // CR 122.1 / 608.2c: remove as many as are there when fewer than the amount.
             count = qMin(count, total);
@@ -1439,14 +1448,11 @@ public:
             }
         } else {
             const QString type = Server_Card::normalizeCounterType(wanted);
-            if (available.value(type) < count) {
-                return QStringLiteral("%1 has %2 %3 counter(s), not %4; do it by hand")
-                    .arg(nameOf(from.card))
-                    .arg(available.value(type))
-                    .arg(type)
-                    .arg(count);
+            // CR 122.1 / 608.2c: move only what is there when fewer than the amount; zero is a no-op.
+            const int taken = qMin(count, available.value(type));
+            if (taken > 0) {
+                kinds[type] = taken;
             }
-            kinds[type] = count;
         }
         QMap<QString, int> landing; // the number that lands on the receiver, per kind
         if (to.card && !kinds.isEmpty()) {
