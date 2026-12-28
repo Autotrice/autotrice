@@ -5229,6 +5229,7 @@ Response::ResponseCode Server_Player::unlockRoomDoor(const Command_ActivateAbili
         record.cardId = card->getId();
         record.cardName = card->getName();
         record.unlockedRecorded = true;
+        record.unlockedDoor = door;
         record.doorsBefore = doorsBefore;
         record.doorFaceBefore = faceBefore;
         recordManaAction(record);

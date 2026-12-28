@@ -592,7 +592,11 @@ QString undoEntry(Server_Game *game, const ResolveRecord &entry, const PaymentUn
             return QStringLiteral("mana was made or spent since; undo the mana first");
         }
     }
-    if (!entry.delta || !entry.delta->apply(game)) {
+    QString why;
+    if (!entry.delta || !entry.delta->apply(game, &why)) {
+        if (!why.isEmpty()) {
+            return why;
+        }
         return QStringLiteral(
             "a card has moved since without an entry of its own; if it was used for mana, undo the mana first");
     }

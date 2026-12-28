@@ -1,5 +1,10 @@
 #include "game_state_rules.h"
 
+#include "server_cardzone.h"
+#include "server_player.h"
+
+#include <libcockatrice/utility/zone_names.h>
+
 namespace gamestate
 {
 
@@ -165,6 +170,9 @@ std::shared_ptr<const RulesCapture> diffRules(const RulesCapture &before, const 
     }
     GAMESTATE_RULE_GROUPS(GAMESTATE_DIFF_GROUP)
 #undef GAMESTATE_DIFF_GROUP
+    if (delta->stack && before.stack && after.stack) {
+        delta->stackOrderAfter = std::get<0>(*after.stack);
+    }
     if (turnMoved && before.effects && before.moments && after.moments) {
         const QList<PassedMoment> &passed = std::get<0>(*after.moments);
         delta->turnBack =
@@ -173,6 +181,60 @@ std::shared_ptr<const RulesCapture> diffRules(const RulesCapture &before, const 
     }
     return any ? std::shared_ptr<const RulesCapture>(delta) : nullptr;
 }
+
+namespace
+{
+/// Puts back only the stack objects the entry changed: removes the ones it added and inserts the ones it took away,
+/// keeping newer objects on the stack. @p before and @p after are the stack order at the two ends of the entry.
+QList<StackRef>
+restoreStackOrder(const QList<StackRef> &current, const QList<StackRef> &before, const QList<StackRef> &after)
+{
+    QList<StackRef> added;
+    QList<StackRef> removed;
+    for (const StackRef &ref : after) {
+        if (!before.contains(ref)) {
+            added.append(ref);
+        }
+    }
+    for (const StackRef &ref : before) {
+        if (!after.contains(ref)) {
+            removed.append(ref);
+        }
+    }
+    QList<StackRef> withoutAdded;
+    for (const StackRef &ref : current) {
+        if (!added.contains(ref)) {
+            withoutAdded.append(ref);
+        }
+    }
+    const auto activeBefore = [&](const StackRef &ref) { return withoutAdded.contains(ref) || removed.contains(ref); };
+    QList<StackRef> orderedBefore;
+    QSet<QPair<int, int>> beforeKeys;
+    for (const StackRef &ref : before) {
+        if (activeBefore(ref)) {
+            orderedBefore.append(ref);
+            beforeKeys.insert({ref.playerId, ref.cardId});
+        }
+    }
+    QList<QList<StackRef>> newerAtGap(orderedBefore.size() + 1);
+    int seenBefore = 0;
+    for (const StackRef &ref : withoutAdded) {
+        if (beforeKeys.contains({ref.playerId, ref.cardId})) {
+            ++seenBefore;
+        } else {
+            newerAtGap[qBound(0, seenBefore, int(newerAtGap.size()) - 1)].append(ref);
+        }
+    }
+    QList<StackRef> result;
+    for (int gap = 0; gap <= orderedBefore.size(); ++gap) {
+        result.append(newerAtGap.at(gap));
+        if (gap < orderedBefore.size()) {
+            result.append(orderedBefore.at(gap));
+        }
+    }
+    return result;
+}
+} // namespace
 
 void restoreRules(Server_Game *game, const RulesCapture &state)
 {
@@ -186,12 +248,33 @@ void restoreRules(Server_Game *game, const RulesCapture &state)
         RuleFields::effects(r) = state.turnBack->effects;
         RuleFields::moments(r) = state.turnBack->moments;
     }
+    const QList<StackRef> stackBefore = r.stackOrder;
 #define GAMESTATE_RESTORE_GROUP(g)                                                                                     \
     if (state.g) {                                                                                                     \
         RuleFields::g(r) = *state.g;                                                                                   \
     }
     GAMESTATE_RULE_GROUPS(GAMESTATE_RESTORE_GROUP)
 #undef GAMESTATE_RESTORE_GROUP
+    if (state.stack && state.stackOrderAfter) {
+        const QList<StackRef> restored =
+            restoreStackOrder(stackBefore, std::get<0>(*state.stack), *state.stackOrderAfter);
+        QList<StackRef> present;
+        for (const StackRef &ref : restored) {
+            const auto *player = qobject_cast<const Server_Player *>(game->getPlayers().value(ref.playerId, nullptr));
+            const Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK, nullptr) : nullptr;
+            bool onStack = false;
+            for (const Server_Card *card : stack ? stack->getCards() : QList<Server_Card *>()) {
+                if (card->getId() == ref.cardId) {
+                    onStack = true;
+                    break;
+                }
+            }
+            if (onStack) {
+                present.append(ref);
+            }
+        }
+        r.stackOrder = present;
+    }
     if (!turnBack && !(state.turnBack && state.effects)) {
         return;
     }
