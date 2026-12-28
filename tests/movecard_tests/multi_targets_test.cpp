@@ -116,6 +116,16 @@ const char *kScripts[][2] = {
     {"counter", "Name:Test Counter\nManaCost:1 U\nTypes:Instant\nA:SP$ Counter | TargetType$ Spell | TgtZone$ Stack | "
                 "ValidTgts$ Card\n"},
     {"veil", "Name:Test Veil\nManaCost:1 G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | KW$ Hexproof\n"},
+    {"decimate", "Name:Test Decimate\nManaCost:2 R G\nTypes:Sorcery\n"
+                 "A:SP$ Destroy | ValidTgts$ Artifact | SubAbility$ DBDestroyCreature\n"
+                 "SVar:DBDestroyCreature:DB$ Destroy | ValidTgts$ Creature | SubAbility$ DBDestroyEnchantment\n"
+                 "SVar:DBDestroyEnchantment:DB$ Destroy | ValidTgts$ Enchantment | SubAbility$ DBDestroyLand\n"
+                 "SVar:DBDestroyLand:DB$ Destroy | ValidTgts$ Land\n"},
+    {"twin", "Name:Test Twin\nManaCost:U U\nTypes:Instant\n"
+             "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell | MayChooseTarget$ True\n"},
+    {"relic", "Name:Test Relic\nManaCost:1\nTypes:Artifact\n"},
+    {"idol", "Name:Test Idol\nManaCost:1 W\nTypes:Enchantment\n"},
+    {"grove", "Name:Test Grove\nTypes:Land\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
 };
@@ -126,6 +136,9 @@ std::string makeDeck()
     for (const char *name :
          {"Test Volley", "Test Pair", "Test Split", "Test X Targets", "Test Tapper", "Test Same Controller",
           "Test Count X", "Test Strike", "Test Flex", "Test Crown", "Test Divide", "Test Counter"}) {
+        deck.addCard(name, "main");
+    }
+    for (const char *name : {"Test Decimate", "Test Twin", "Test Relic", "Test Idol", "Test Grove"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 2; ++i) {
@@ -577,6 +590,52 @@ TEST_F(MultiTargetsTest, PickModePromptExcusesATargetThatBecameIllegalAfterTheAr
     EXPECT_EQ(life(players[2]), 37);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Flex"), 1);
+}
+
+// CR 608.2b: a copied spell's arrows carry their drawn legality and link mask too. A copy of Decimate with one target
+// gaining hexproof drops that target and resolves the other three links instead of being refused.
+TEST_F(MultiTargetsTest, CopyOfDecimateWithATargetGainingHexproofStillResolvesRemainingTargets)
+{
+    startGame();
+    Server_Card *relic = put(players[1], "Test Relic", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *idol = put(players[1], "Test Idol", ZoneNames::TABLE);
+    Server_Card *grove = put(players[1], "Test Grove", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Decimate", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, relic), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, idol), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, grove), Response::RespOk);
+    put(players[0], "Test Twin", ZoneNames::STACK);
+    Server_Card *twin = nullptr;
+    Server_Card *copy = nullptr;
+    for (Server_Card *each : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (each->getName() == "Test Twin") {
+            twin = each;
+        }
+    }
+    ASSERT_NE(twin, nullptr);
+    ASSERT_EQ(arrow(players[0], twin, spell), Response::RespOk);
+    GameEventStorage twinGes;
+    ASSERT_EQ(resolve(players[0], twin, twinGes), Response::RespOk) << refusalOf(twinGes).toStdString();
+    for (Server_Card *each : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (each->getName() == "Test Decimate" && each != spell) {
+            copy = each;
+        }
+    }
+    ASSERT_NE(copy, nullptr);
+    Server_Card *veil = put(players[1], "Test Veil", ZoneNames::STACK);
+    ASSERT_NE(veil, nullptr);
+    ASSERT_EQ(arrow(players[1], veil, bear), Response::RespOk);
+    GameEventStorage veilGes;
+    ASSERT_EQ(resolve(players[1], veil, veilGes), Response::RespOk) << refusalOf(veilGes).toStdString();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], copy, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Relic"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Idol"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Grove"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Decimate"), 1); // the original is still there
 }
 
 // Every mandatory link short after its illegal arrows are dropped, with no vanished target: refused, not fizzled.

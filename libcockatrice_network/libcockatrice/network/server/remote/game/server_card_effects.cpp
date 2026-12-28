@@ -4663,41 +4663,90 @@ Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
     }
     const rules::CardFace &face = choice.script->faces[choice.face];
     Server_Card *sourcePermanent = nullptr;
-    // The links that take targets: the first link and its SubAbility chain. Anything modal reads as unknown.
+    // The links that take targets: the first link and its SubAbility chain. A Charm with modes chosen at cast expands
+    // its chosen modes in place (in the order the resolve expands them); an unchosen Charm or GenericChoice reads as
+    // unknown.
     const auto chainLegality = [&](const rules::ScriptAbility &first, quint64 &maskOut) -> Drawn {
         maskOut = 0;
         bool anyLegal = false;
         bool allIllegal = false;
         bool sawTargeted = false;
+        bool unknown = false;
         int ordinal = 0;
-        rules::ScriptAbility link = first;
-        for (int depth = 0; depth < 8 && link.isValid(); ++depth) {
-            if (link.api == QLatin1String("Charm") || link.api == QLatin1String("GenericChoice")) {
-                maskOut = 0;
-                return Drawn::Unknown;
+        const auto walkChain = [&](const auto &self, const rules::ScriptAbility &start, int depth) -> void {
+            if (depth >= 8) {
+                unknown = true;
+                return;
             }
-            if (link.has(QStringLiteral("ValidTgts"))) {
-                const QStringList otherZones = targetZonesOf(link);
-                Server_Arrow probe(-1, startCard, target, color(), 0, 0);
-                Target read;
-                QString reason;
-                const Legality legality = readTarget(*library, caster, startCard, sourcePermanent, link, &probe, read,
-                                                     otherZones, reason, hasComputableX(face.svars));
-                allIllegal = (!sawTargeted || allIllegal) && legality == Legality::Illegal;
-                anyLegal = anyLegal || legality == Legality::Legal;
-                if (legality == Legality::Legal && ordinal < 64) {
-                    maskOut |= quint64{1} << ordinal; // bit i: accepted by the i-th targeted link
+            rules::ScriptAbility link = start;
+            for (int hop = 0; hop < 8 && link.isValid() && !unknown; ++hop) {
+                if (link.api == QLatin1String("Charm")) {
+                    if (!startCard->getCastModesChosen() || startCard->isOfferedAbility() ||
+                        startCard->isOfferedTrigger()) {
+                        unknown = true;
+                        return;
+                    }
+                    const QStringList modeNames = link.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
+                    const bool repeatModes = link.param(QStringLiteral("CanRepeatModes"))
+                                                 .trimmed()
+                                                 .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+                    QStringList chosen;
+                    if (repeatModes) {
+                        for (const QString &mode : startCard->getCastModes()) {
+                            if (modeNames.contains(mode) && face.svars.contains(mode)) {
+                                chosen.append(mode);
+                            }
+                        }
+                    } else {
+                        for (const QString &mode : modeNames) {
+                            if (startCard->getCastModes().contains(mode.trimmed()) &&
+                                face.svars.contains(mode.trimmed())) {
+                                chosen.append(mode.trimmed());
+                            }
+                        }
+                    }
+                    if (chosen.isEmpty()) {
+                        unknown = true;
+                        return;
+                    }
+                    for (const QString &mode : chosen) {
+                        const rules::ScriptAbility parsed = rules::ScriptAbility::parse(face.svars.value(mode));
+                        if (!parsed.isValid()) {
+                            unknown = true;
+                            return;
+                        }
+                        self(self, link.kind == QLatin1String("SP") ? rules::stripModeCost(parsed) : parsed, depth + 1);
+                    }
+                    return;
                 }
-                sawTargeted = true;
-                ++ordinal;
+                if (link.api == QLatin1String("GenericChoice")) {
+                    unknown = true;
+                    return;
+                }
+                if (link.has(QStringLiteral("ValidTgts"))) {
+                    const QStringList otherZones = targetZonesOf(link);
+                    Server_Arrow probe(-1, startCard, target, color(), 0, 0);
+                    Target read;
+                    QString reason;
+                    const Legality legality = readTarget(*library, caster, startCard, sourcePermanent, link, &probe,
+                                                         read, otherZones, reason, hasComputableX(face.svars));
+                    allIllegal = (!sawTargeted || allIllegal) && legality == Legality::Illegal;
+                    anyLegal = anyLegal || legality == Legality::Legal;
+                    if (legality == Legality::Legal && ordinal < 64) {
+                        maskOut |= quint64{1} << ordinal; // bit i: accepted by the i-th targeted link
+                    }
+                    sawTargeted = true;
+                    ++ordinal;
+                }
+                const QString sub = link.param(QStringLiteral("SubAbility")).trimmed();
+                if (sub.isEmpty() || !face.svars.contains(sub)) {
+                    break;
+                }
+                link = rules::ScriptAbility::parse(face.svars.value(sub));
             }
-            const QString sub = link.param(QStringLiteral("SubAbility")).trimmed();
-            if (sub.isEmpty() || !face.svars.contains(sub)) {
-                break;
-            }
-            link = rules::ScriptAbility::parse(face.svars.value(sub));
-        }
-        if (!sawTargeted) {
+        };
+        walkChain(walkChain, first, 0);
+        if (unknown || !sawTargeted) {
             maskOut = 0;
             return Drawn::Unknown;
         }

@@ -107,6 +107,7 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"relic", "Name:Test Relic\nManaCost:1\nTypes:Artifact\n"},
+    {"veil", "Name:Test Veil\nManaCost:1 G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | KW$ Hexproof\n"},
 };
 
 const char *kTokenScripts[][2] = {
@@ -118,6 +119,9 @@ std::string makeDeck()
     DeckList deck;
     deck.addCard("Test Charm", "main");
     deck.addCard("Test Relic", "main");
+    for (int i = 0; i < 2; ++i) {
+        deck.addCard("Test Veil", "main");
+    }
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -381,6 +385,34 @@ TEST_F(Fix2121CharmTargetsTest, AnArrowThatFitsNoModeLeavesItsMandatoryModeShort
     EXPECT_EQ(golem->getDamage(), 0);
     EXPECT_EQ(life(players[1]), 40);
     EXPECT_EQ(life(players[2]), 40);
+}
+
+// CR 608.2b: a chosen Charm mode's target that became illegal after its arrow was drawn is dropped while the other
+// chosen mode still resolves (the Kolaghan's Command shape: creature hexproof in response, player mode still runs).
+TEST_F(Fix2121CharmTargetsTest, CreatureArrowGainingHexproofInResponseLeavesTheOtherModeResolving)
+{
+    startGame();
+    put(players[0], "Test Bear")->setCommander(true);
+    Server_Card *golem = put(players[1], "Test Golem");
+    Server_Card *spell = put(players[0], "Test Charm", ZoneNames::STACK);
+    spell->setCastModes({QStringLiteral("DBTarget"), QStringLiteral("DBDamage")});
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    Server_Card *veil = put(players[1], "Test Veil", ZoneNames::STACK);
+    ASSERT_NE(veil, nullptr);
+    ASSERT_EQ(arrow(players[1], veil, golem), Response::RespOk);
+    GameEventStorage veilGes;
+    ASSERT_EQ(resolve(players[1], veil, veilGes), Response::RespOk) << refusalOf(veilGes).toStdString();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 39);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Soldier Token"), 2);
+    EXPECT_EQ(golem->getDamage(), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Charm"), 1);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Soldier Token"), 0);
 }
 
 } // namespace

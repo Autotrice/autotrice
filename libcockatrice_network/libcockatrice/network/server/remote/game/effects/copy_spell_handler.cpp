@@ -18,6 +18,7 @@
 #include "../server_cant_actions.h"
 #include "../server_cant_target.h"
 #include "../server_card.h"
+#include "../server_card_effects.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
@@ -294,6 +295,10 @@ public:
                 }
                 auto *made = new Server_Arrow(game->generateArrowId(), copy, target, drawColor, game->getActivePhase(),
                                               game->getActivePhase());
+                // Judge the copied target as of now, as an arrow drawn for the spell itself is (CR 608.2b, 707.10).
+                quint64 legalLinks = 0;
+                made->setDrawnLegality(arrowLegalityAtDraw(game, caster, copy, target, &legalLinks));
+                made->setDrawnLegalLinks(legalLinks);
                 caster->addArrow(made);
                 Event_CreateArrow event;
                 ServerInfo_Arrow *info = event.mutable_arrow_info();
