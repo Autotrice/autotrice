@@ -1495,15 +1495,24 @@ public:
     }
     /// KW-OPENING-HAND: whether @p playerId has already kept their opening hand this game.
     bool hasKeptOpeningHand(int playerId) const;
-    /// KW-OPENING-HAND: a mulligan is allowed during pregame, for a player who has not kept yet.
+    /// KW-OPENING-HAND: a mulligan is allowed for a player who has not kept yet, even after the first step change.
     bool canMulligan(int playerId) const;
     /// KW-OPENING-HAND: records @p playerId's keep, broadcasts their kept status, and fixes the starting player on
     /// the last keep. Returns false when the player is not seated or has conceded. Idempotent. Does not offer
     /// opening-hand effects itself.
     bool keepOpeningHand(int playerId, GameEventStorage &ges);
-    /// KW-OPENING-HAND: legacy clients do not send Command_KeepHand; when the first step change or turn pass comes,
-    /// keep every unkept player who already holds cards so opening-hand effects are asked then, as on develop.
-    void keepUnkeptPlayersWithCardsInHand(GameEventStorage &ges);
+    /// KW-OPENING-HAND: legacy clients do not send Command_KeepHand; the first step change or turn pass fixes the
+    /// hands (including empty ones) and starting player so opening-hand effects are asked then, as on develop, while
+    /// unkept players can still mulligan until their own keep or first action.
+    void fixOpeningHandsAtStepOrTurn();
+    /// KW-OPENING-HAND: removes @p playerId's pending opening-hand question and snapshot before a mulligan moves
+    /// their hand; refreshOpeningHandQuestionAfterMulligan asks about the new hand.
+    void suspendOpeningHandQuestionForMulligan(int playerId, GameEventStorage &ges);
+    /// KW-OPENING-HAND: snapshots @p playerId's new hand after a mulligan and re-queues its opening-hand asks when
+    /// the pregame has already offered opening-hand effects.
+    void refreshOpeningHandQuestionAfterMulligan(int playerId, GameEventStorage &ges);
+    /// KW-OPENING-HAND: the ask list for @p ownerId's hand as it stands, limited to cards in their kept snapshot.
+    QList<QPair<int, int>> openingHandAsksForOwner(int ownerId) const;
     /// KW-OPENING-HAND: fixes the starting player when every seated, non-conceded player has kept. Returns whether
     /// the pregame ended on this call.
     bool finishPregameIfReady();

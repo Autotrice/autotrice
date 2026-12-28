@@ -1976,8 +1976,10 @@ Server_Player::cmdMulligan(const Command_Mulligan &cmd, ResponseContainer & /*rc
         return Response::RespContextError;
     }
     if (!game->canMulligan(playerId)) {
-        return Response::RespFunctionNotAllowed; // the pregame is over, or this player already kept
+        return Response::RespFunctionNotAllowed; // this player already kept
     }
+
+    game->suspendOpeningHandQuestionForMulligan(playerId, ges);
 
     Server_CardZone *hand = zones.value(ZoneNames::HAND);
     Server_CardZone *_deck = zones.value(ZoneNames::DECK);
@@ -2003,6 +2005,7 @@ Server_Player::cmdMulligan(const Command_Mulligan &cmd, ResponseContainer & /*rc
     context.set_number(static_cast<google::protobuf::uint32>(hand->getCards().size()));
     ges.setGameEventContext(context);
 
+    game->refreshOpeningHandQuestionAfterMulligan(playerId, ges);
     return Response::RespOk;
 }
 
