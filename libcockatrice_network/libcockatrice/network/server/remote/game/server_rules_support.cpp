@@ -3149,7 +3149,7 @@ public:
     UnscopedReadScope(Server_Game *game, const rules::CardScriptLibrary &library) : before(unscopedAbilityRead)
     {
         unscopedAbilityRead = before || !activeEvalCache(game, library);
-        scope.emplace(game, library);
+        scope.emplace(game, library, BoardEvalScope::Origin::UnscopedRead);
     }
     ~UnscopedReadScope()
     {

@@ -3462,6 +3462,9 @@ QString CombatResolver::askKeywordDivision(const Command_DealCombatDamage &cmd, 
     if (cmd.assignments_size() > 0) {
         return {}; // the dealer sent the numbers
     }
+    // The reads below share the caller's planning scope when there is one; a direct call still reads each defender
+    // creature once instead of building a board index per creature.
+    const serverrules::BoardEvalScope evalScope(game, library);
     const CombatState &state = game->getCombat();
     const StepInfo info = stepOf(game, library);
     for (const CombatAttack &attack : state.getAttacks()) {
@@ -3863,6 +3866,9 @@ QString CombatResolver::deal(Server_Player *dealer,
             .arg(chooser ? chooser->getPlayerName() : QStringLiteral("a player"));
     }
     CombatStepGuard combatStepGuard(game);
+    // The planning half only reads the board; the scope ends before the first change (a prompt or damage).
+    std::optional<serverrules::BoardEvalScope> planScope;
+    planScope.emplace(game, library);
     Plan plan;
     this->plan(cmd, plan);
     if (const QString problem = refusalOf(plan); !problem.isEmpty()) {
@@ -3894,6 +3900,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                                      QStringLiteral("refused:combat-damage"), QStringLiteral("combat"));
     }
     if (cursor.needed.valid) {
+        planScope.reset();
         if (game->getPendingResolve()) {
             return QStringLiteral(
                 "a player has to choose how the combat damage is dealt, and another question is open");
@@ -4272,6 +4279,7 @@ QString CombatResolver::deal(Server_Player *dealer,
             victimCards.insert(i, tableCard(game, a.target_player_id(), a.target_card_id()));
         }
     }
+    planScope.reset(); // planning is done: from here on damage, counters and replacement bodies change the board
     for (int assignmentIndex = 0; assignmentIndex < plan.assignment_size(); ++assignmentIndex) {
         const CombatAssignment &a = plan.assignment(assignmentIndex);
         if (a.amount() <= 0) {
@@ -4922,6 +4930,8 @@ Response::ResponseCode CombatResolver::answerDeal(Server_Game *game,
         reason = QStringLiteral("the turn has moved on since the question was asked");
     } else {
         CombatStepGuard combatStepGuard(game);
+        // The checks only read the board; the scope ends before the prompt is closed or damage is dealt.
+        const serverrules::BoardEvalScope evalScope(game, *library);
         Plan plan;
         CombatResolver resolver(game, *library);
         resolver.plan(*cmd, plan);

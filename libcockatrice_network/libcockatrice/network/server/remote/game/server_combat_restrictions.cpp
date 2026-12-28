@@ -6,6 +6,7 @@
 #include "server_cardzone.h"
 #include "server_counter.h"
 #include "server_effect_statics.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
@@ -47,6 +48,7 @@ bool landwalkIgnored(Server_Game *game,
     if (type.isEmpty() || !game || !game->getAutomateCardEffects()) {
         return false;
     }
+    const serverrules::BoardEvalScope evalScope(game, library);
     for (Server_Player *player : serverrules::livePlayers(game)) {
         for (const Server_Card *source : serverrules::permanentsOf(player)) {
             const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
@@ -145,6 +147,7 @@ int declarationController(Server_Game *game, const rules::CardScriptLibrary &lib
     if (!game->getAutomateCardEffects()) {
         return result;
     }
+    const serverrules::BoardEvalScope evalScope(game, library);
     auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(ownerId, nullptr));
     if (!owner) {
         return result;
@@ -2686,6 +2689,7 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                                            const QList<CombatAttack> &attacks,
                                            bool blockersDeclared)
 {
+    const serverrules::BoardEvalScope evalScope(game, library);
     Context ctx{game, library, {}, 0};
     return restrictionPass(ctx, attacks, blockersDeclared);
 }
@@ -2693,6 +2697,7 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
 QList<CombatIssue>
 attackRequirementIssues(Server_Game *game, const rules::CardScriptLibrary &library, const QList<CombatAttack> &attacks)
 {
+    const serverrules::BoardEvalScope evalScope(game, library);
     Context ctx{game, library, {}, 0};
     ctx.requirementsOnly = true;
     return restrictionPass(ctx, attacks, false);
@@ -2705,6 +2710,7 @@ QHash<const Server_Card *, AttackRequirementMarker> attackRequirementMarkers(Ser
     if (!game || !game->getAutomateCardEffects()) {
         return markers;
     }
+    const serverrules::BoardEvalScope evalScope(game, library);
     const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
     QHash<int, Server_CardZone *> tableByPlayer;
     for (Server_Player *player : livePlayers) {
@@ -2820,6 +2826,7 @@ static BlockVerdict judgeBlock(Server_Game *game,
     if (!game->getAutomateCardEffects() || !attacker || !blocker) {
         return {BlockVerdict::Unknown, {}};
     }
+    const serverrules::BoardEvalScope evalScope(game, library);
     const QString evasion = evasionReason(game, library, attacker, blocker);
     if (!evasion.isEmpty()) {
         return {BlockVerdict::Illegal, evasion};
@@ -2863,6 +2870,7 @@ bool canBeMadeToBlock(Server_Game *game,
                       const Server_Card *attacker,
                       const Server_Card *blocker)
 {
+    const serverrules::BoardEvalScope evalScope(game, library);
     if (!blocker || blocker->isSuspected() ||
         combatKeywordsOf(library, blocker).contains(QString::fromLatin1(rules::kPumpCantBlock))) {
         return false;
@@ -2893,6 +2901,7 @@ bool staticAppliesTo(Server_Game *game,
     if (!game->getAutomateCardEffects()) {
         return false;
     }
+    const serverrules::BoardEvalScope evalScope(game, library);
     // A mandatory static wins; an `Optional$ True` one counts only when the caller asks for it (optionalOut).
     bool found = false;
     if (optionalOut) {
@@ -3017,6 +3026,7 @@ bool combatAttacksAsThoughHaste(Server_Game *game,
                                 int defenderPlayerId,
                                 int defenderCardId)
 {
+    const serverrules::BoardEvalScope evalScope(game, library);
     if (defenderCardId >= 0) {
         // ValidTarget$ Opponent,Planeswalker.OppCtrl names no battle (CR 310): among permanents only a planeswalker
         // passes. A static with no target filter reads no defender.

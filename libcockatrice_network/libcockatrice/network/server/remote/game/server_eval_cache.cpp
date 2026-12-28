@@ -25,6 +25,9 @@ namespace
 {
 thread_local BoardEvalCache *t_evalCache = nullptr;
 thread_local std::optional<bool> t_evalCacheOverride;
+thread_local int t_explicitEvalScopes = 0;
+thread_local quint64 t_boardIndexBuilds = 0;
+thread_local quint64 t_unscopedBoardIndexBuilds = 0;
 
 bool defaultEvalCacheEnabled()
 {
@@ -47,10 +50,14 @@ bool isEvalCacheEnabled()
     return t_evalCacheOverride.value_or(defaultEvalCacheEnabled());
 }
 
-BoardEvalScope::BoardEvalScope(Server_Game *game, const rules::CardScriptLibrary &library)
+BoardEvalScope::BoardEvalScope(Server_Game *game, const rules::CardScriptLibrary &library, Origin origin)
 {
     if (!game || !isEvalCacheEnabled()) {
         return;
+    }
+    if (origin == Origin::Explicit) {
+        explicitScope = true;
+        ++t_explicitEvalScopes;
     }
     if (t_evalCache && t_evalCache->game == game && t_evalCache->library == &library) {
         return; // nested read-only scope reuses the active outer cache
@@ -67,6 +74,19 @@ BoardEvalScope::~BoardEvalScope()
     if (storage) {
         t_evalCache = prev;
     }
+    if (explicitScope) {
+        --t_explicitEvalScopes;
+    }
+}
+
+quint64 boardIndexBuiltCount()
+{
+    return t_boardIndexBuilds;
+}
+
+quint64 unscopedBoardIndexBuiltCount()
+{
+    return t_unscopedBoardIndexBuilds;
 }
 
 BoardEvalCache *activeEvalCache(Server_Game *game)
@@ -112,6 +132,10 @@ void ensureStaticIndex(BoardEvalCache &cache)
         return;
     }
     cache.staticIndexBuilt = true;
+    ++t_boardIndexBuilds;
+    if (t_explicitEvalScopes == 0) {
+        ++t_unscopedBoardIndexBuilds;
+    }
 
     const QList<Server_Player *> players = livePlayers(cache.game);
     const QList<EffectStaticSource> effects = effectStaticSources(cache.game, *cache.library);
