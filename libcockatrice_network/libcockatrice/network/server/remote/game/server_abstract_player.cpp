@@ -2663,12 +2663,12 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
         card->setCloaked(false); // #1986: turned face down by hand, it is not cloaked (no ward {2}, CR 701.58)
     }
     card->setManualPtDelta(0, 0); // #1212: a hand adjustment belonged to the face that was showing
-    if (faceDown && card->isTempCopy() && card->getTempCopyUntilPlayer() == -2) {
+    if (faceDown && card->isTempCopy()) {
         // T8-511: a copy made as it turned up (Duration$ UntilFacedown) ends when the permanent is turned face down.
-        card->clearTempCopy();
-        card->setCopyOf(card->getTempBeforeCopyOf());
-        card->setCopyMods(card->getTempBeforeMods());
-        setCardAttrHelper(ges, playerId, zone->getName(), card->getId(), AttrAnnotation, card->getTempBeforeNote());
+        serverrules::DurationMoment faceDownMoment;
+        faceDownMoment.kind = serverrules::DurationMoment::FaceDown;
+        faceDownMoment.subject = card;
+        game->sweepDurations(faceDownMoment, ges);
     }
 
     // Automated card effects: turning a face-down permanent on a battlefield face up (special action, no stack).

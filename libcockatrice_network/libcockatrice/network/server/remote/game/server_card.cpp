@@ -212,6 +212,11 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     departedZoneChanges = zoneChanges;
     copyOf.clear();
     copyMods = {};
+    tempCopy = false;
+    tempCopyDuration = {};
+    tempBeforeCopyOf.clear();
+    tempBeforeNote.clear();
+    tempBeforeMods = {};
     etbReplacementApplied = false;
     etbCountersApplied = false;
     enteredWith.clear();

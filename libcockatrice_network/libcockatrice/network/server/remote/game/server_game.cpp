@@ -4203,7 +4203,9 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
         return;
     }
     followBuffTargets(rules->eotBuffs);
-    endSourceTempCopies(ges); // T8-506: before the layers are computed
+    serverrules::DurationMoment sourceCheck;
+    sourceCheck.kind = serverrules::DurationMoment::SourceCheck;
+    sweepDurations(sourceCheck, ges); // T8-506: before the layers are computed
     // Drop buffs whose card is no longer on a live player's battlefield (concede, leave).
     const int eotBefore1 = rules->eotBuffs.size();
     for (int i = rules->eotBuffs.size() - 1; i >= 0; --i) {
@@ -5704,61 +5706,6 @@ void Server_Game::runDuties(DutyMoment moment, bool begins, bool again)
     ges.sendToGame(this);
 }
 
-/// Puts every temporary Clone back to what the card was: with @p untilPlayers empty, those that last until end of turn;
-/// otherwise those that last until the turn of one of those players begins. True when any ended.
-bool Server_Game::endSourceTempCopies(GameEventStorage &ges)
-{
-    bool ended = false;
-    for (Server_AbstractPlayer *abstractPlayer : getPlayers().values()) {
-        auto *player = qobject_cast<Server_Player *>(abstractPlayer);
-        const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            if (!card->isTempCopyTiedToSource()) {
-                continue;
-            }
-            const auto *source = qobject_cast<const Server_Card *>(card->getTempCopySource());
-            const bool holds = source && source->getZoneChanges() == card->getTempCopySourceZoneChanges() &&
-                               source->getZone() && source->getZone()->getName() == ZoneNames::TABLE &&
-                               (!card->getTempCopySourceAttached() || source->getParentCard() == card);
-            if (holds) {
-                continue;
-            }
-            card->clearTempCopy();
-            card->setCopyOf(card->getTempBeforeCopyOf());
-            card->setCopyMods(card->getTempBeforeMods());
-            player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
-                                      card->getTempBeforeNote());
-            ended = true;
-        }
-    }
-    return ended;
-}
-
-bool Server_Game::endTempCopies(GameEventStorage &ges, const QList<int> &untilPlayers)
-{
-    bool ended = false;
-    for (Server_AbstractPlayer *abstractPlayer : getPlayers().values()) {
-        auto *player = qobject_cast<Server_Player *>(abstractPlayer);
-        const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            if (!card->isTempCopy()) {
-                continue;
-            }
-            const int until = card->getTempCopyUntilPlayer();
-            if (untilPlayers.isEmpty() ? until >= 0 : !untilPlayers.contains(until)) {
-                continue;
-            }
-            card->clearTempCopy();
-            card->setCopyOf(card->getTempBeforeCopyOf());
-            card->setCopyMods(card->getTempBeforeMods());
-            player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
-                                      card->getTempBeforeNote());
-            ended = true;
-        }
-    }
-    return ended;
-}
-
 void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, GameEventStorage &ges)
 {
     using serverrules::DurationMoment;
@@ -5798,11 +5745,78 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
         ges.flushToGame(this);
     };
 
+    // Temporary copies last by a serverrules::Duration too: every sweep checks expiredAt() and, for a copy tied to its
+    // source, whether the source still holds. What ended goes back to what the card was before the copy.
+    const auto sweepTempCopies = [&](const QList<DurationMoment> &moments) {
+        QHash<quintptr, const Server_Card *> onTable;
+        for (Server_Player *player : serverrules::livePlayers(this)) {
+            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+            for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                onTable.insert(reinterpret_cast<quintptr>(card), card);
+            }
+        }
+        int ended = 0;
+        for (Server_AbstractPlayer *abstractPlayer : getPlayers().values()) {
+            auto *player = qobject_cast<Server_Player *>(abstractPlayer);
+            const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                if (!card->isTempCopy()) {
+                    continue;
+                }
+                const serverrules::Duration duration = card->getTempCopyDuration();
+                bool expired = false;
+                for (const DurationMoment &when : moments) {
+                    if (when.kind == DurationMoment::FaceDown && when.subject && when.subject != card) {
+                        continue;
+                    }
+                    if (serverrules::expiredAt(duration, when)) {
+                        expired = true;
+                        break;
+                    }
+                }
+                if (!expired && duration.tiedToSource()) {
+                    DurationMoment sourceCheck;
+                    sourceCheck.kind = DurationMoment::SourceCheck;
+                    const Server_Card *source = onTable.value(duration.sourceKey, nullptr);
+                    sourceCheck.sourceHolds = source && source->getZoneChanges() == duration.sourceZoneChanges &&
+                                              (!duration.sourceAttached || source->getParentCard() == card);
+                    expired = serverrules::expiredAt(duration, sourceCheck);
+                }
+                if (!expired) {
+                    continue;
+                }
+                const QString beforeCopy = card->getTempBeforeCopyOf();
+                const CardRulesState::CopyMods beforeMods = card->getTempBeforeMods();
+                const QString beforeNote = card->getTempBeforeNote();
+                std::optional<ResolveUndoStep> undoStep;
+                if (!isUndoingResolve() && (activeResolveRecord || undoentries::commandMadeResolve(this))) {
+                    undoStep = effecthandlers::makeTempCopyEndedStep(card, player->getPlayerId());
+                }
+                card->clearTempCopy();
+                card->setCopyOf(beforeCopy);
+                card->setCopyMods(beforeMods);
+                player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
+                                          beforeNote);
+                if (undoStep) {
+                    if (activeResolveRecord) {
+                        activeResolveRecord->steps.append(*undoStep);
+                    } else if (const int last = lastRecordIndex(rules->resolveHistory); last >= 0) {
+                        rules->resolveHistory[last].steps.append(*undoStep);
+                    }
+                }
+                ++ended;
+            }
+        }
+        return ended;
+    };
+
     const QList<DurationMoment> passing = moment.kind == DurationMoment::TurnEnd     ? turnEndMoments()
                                           : moment.kind == DurationMoment::TurnStart ? turnStartMoments()
                                                                                      : QList<DurationMoment>{moment};
-    for (const DurationMoment &when : passing) {
-        noteMoment({.kind = int(when.kind), .playerId = when.activePlayer, .turn = when.turn});
+    if (moment.kind != DurationMoment::FaceDown && moment.kind != DurationMoment::SourceCheck) {
+        for (const DurationMoment &when : passing) {
+            noteMoment({.kind = int(when.kind), .playerId = when.activePlayer, .turn = when.turn});
+        }
     }
 
     switch (moment.kind) {
@@ -5813,7 +5827,7 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
             const QList<DurationMoment> &ends = passing;
             const int buffsEnded = dropBuffs(ends);
             // A Clone `Duration$ UntilEndOfTurn` ends with the turn: each such permanent goes back to what it was.
-            if (endTempCopies(ges, {})) {
+            if (sweepTempCopies(ends) > 0) {
                 recomputeStatics(ges);
                 ges.flushToGame(this);
             }
@@ -5847,12 +5861,8 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
             // DURATIONS: `UntilYourNextTurn` ends at its controller's next untap. CR 800.4m: so does what a player who
             // has left made, when the turn of their seat would have begun.
             const QList<DurationMoment> &starts = passing;
-            QList<int> startingPlayers;
-            for (const DurationMoment &when : starts) {
-                startingPlayers.append(when.activePlayer);
-            }
             // A Clone `Duration$ UntilYourNextTurn` ends as its controller's turn begins.
-            if (endTempCopies(ges, startingPlayers)) {
+            if (sweepTempCopies(starts) > 0) {
                 recomputeStatics(ges);
                 ges.flushToGame(this);
             }
@@ -5876,6 +5886,10 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
         case DurationMoment::UpkeepEnd: {
             // R1: `UntilYourNextUpkeep` ends as its owner's upkeep begins. That hop (untap to upkeep) has no undo of
             // its own, like the turn change before it.
+            if (sweepTempCopies({moment}) > 0) {
+                recomputeStatics(ges);
+                ges.flushToGame(this);
+            }
             int ended = 0;
             for (int i = rules->effectStatics.size() - 1; i >= 0; --i) {
                 if (lapsesAt(rules->effectStatics[i].duration, {moment})) {
@@ -5891,6 +5905,10 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
             break;
         }
         case DurationMoment::EndOfCombat: {
+            if (sweepTempCopies({moment}) > 0) {
+                recomputeStatics(ges);
+                ges.flushToGame(this);
+            }
             if (expireControlEffects({moment})) {
                 // `LoseControl$ EndOfCombat`: the permanent goes back as the combat phase ends.
                 evaluateLayer2(ges, "returned");
@@ -5923,7 +5941,28 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
             announce(Event_GameLogNotice::EFFECT_STATICS_ENDED, int(ids.size() + buffs.size()));
             break;
         }
+        case DurationMoment::FaceDown: {
+            if (sweepTempCopies({moment}) > 0) {
+                recomputeStatics(ges);
+                ges.flushToGame(this);
+            }
+            break;
+        }
+        case DurationMoment::SourceCheck: {
+            sweepTempCopies({moment}); // recomputeStatics is already running: the layers follow
+            break;
+        }
     }
+}
+
+void Server_Game::setActiveResolveRecord(ResolveRecord *record)
+{
+    activeResolveRecord = record;
+}
+
+ResolveRecord *Server_Game::getActiveResolveRecord() const
+{
+    return activeResolveRecord;
 }
 
 void Server_Game::setActivePlayer(int _activePlayer)

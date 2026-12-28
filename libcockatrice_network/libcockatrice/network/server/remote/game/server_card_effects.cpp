@@ -16986,6 +16986,24 @@ QString runResolveSegment(SegmentContext &seg,
     evalScope.reset();
     ResolveRecord localRecord;
     ResolveRecord &record = seg.existingRecord ? *seg.existingRecord : localRecord;
+    struct ActiveResolveRecordScope
+    {
+        Server_Game *game;
+        ResolveRecord *previous;
+        ActiveResolveRecordScope(Server_Game *_game, ResolveRecord *_record)
+            : game(_game), previous(_game ? _game->getActiveResolveRecord() : nullptr)
+        {
+            if (game) {
+                game->setActiveResolveRecord(_record);
+            }
+        }
+        ~ActiveResolveRecordScope()
+        {
+            if (game) {
+                game->setActiveResolveRecord(previous);
+            }
+        }
+    } activeResolveRecordScope(game, &record);
     if (!seg.isResume) {
         record.casterPlayerId = caster->getPlayerId();
         record.spellCardId = card->getId();
@@ -18011,6 +18029,9 @@ QString runResolveSegment(SegmentContext &seg,
             record.resolvedLimitUses.append(use);
         }
     }
+    serverrules::DurationMoment sourceCheck;
+    sourceCheck.kind = serverrules::DurationMoment::SourceCheck;
+    game->sweepDurations(sourceCheck, ges);
     if (!seg.isResume && recordOut) {
         *recordOut = std::move(record);
     }
