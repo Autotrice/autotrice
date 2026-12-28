@@ -155,13 +155,21 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
     record.cardId = card->getId();
     record.cardName = card->getName();
     record.turnedUpRecorded = true;
-    record.megamorphRecorded = spec.megamorph;
     recordManaAction(record);
     const Response::ResponseCode flipped = Server_AbstractPlayer::cmdFlipCard(cmd, rc, ges);
+    QList<std::pair<QString, int>> megamorphCounters;
+    if (spec.megamorph && flipped == Response::RespOk && !card->getFaceDown()) {
+        // CR 702.37b, 614.1e: a permanent turned face up for its megamorph cost gets a +1/+1 counter from its own
+        // replacement effect, or what the board's counter lines make of it.
+        const QString plusOne = QStringLiteral("+1/+1");
+        const int landing =
+            effectsupport::replacedCounterCount(*library, serverrules::livePlayers(game), card, this, plusOne, 1, this);
+        megamorphCounters = effectsupport::applyTurnFaceUpCounters(ges, this, table, card, {{plusOne, landing}});
+    }
     if (flipped == Response::RespOk && !manaHistory.isEmpty() && manaHistory.last().turnedUpRecorded &&
         manaHistory.last().cardId == card->getId()) {
-        // The counters the turn-up replacement put on are part of this payment's undo: turning it down takes them off.
-        manaHistory.last().turnUpCounters = getLastFlipCounters();
+        // The counters it got as it turned up are part of this payment's undo: turning it down takes them off.
+        manaHistory.last().turnUpCounters = getLastFlipCounters() + megamorphCounters;
     }
     if (!changed.isEmpty() && flipped == Response::RespOk) {
         QString spent = paid.spend.spend.toString();
@@ -173,14 +181,6 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
         event.set_value(paid.spend.spend.total());
         event.set_reason(QStringLiteral("%1; %2").arg(spent, changed).toStdString());
         ges.enqueueGameEvent(event, playerId);
-    }
-    if (spec.megamorph && flipped == Response::RespOk && !card->getFaceDown()) {
-        // CR 702.37b: a Megamorph permanent turned face up gets a +1/+1 counter. Command_UndoMana takes it off again.
-        const QString plusOne = QStringLiteral("+1/+1");
-        const int id = card->counterIdForType(plusOne);
-        if (id >= 0) {
-            mutators::setCardCounterByType(ges, playerId, table, card, plusOne, card->getCounter(id) + 1);
-        }
     }
     return flipped;
 }

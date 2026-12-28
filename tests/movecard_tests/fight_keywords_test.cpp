@@ -101,6 +101,19 @@ const char *kScripts[][2] = {
     {"spark",
      "Name:Test Spark\nManaCost:1 R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 7 "
      "| ExcessSVar$ Excess | SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ Excess\n"},
+    {"sparkany",
+     "Name:Test Spark Any\nManaCost:1 R\nTypes:Sorcery\n"
+     "A:SP$ DealDamage | ValidTgts$ Creature,Planeswalker,Battle | NumDmg$ 7 | ExcessSVar$ Excess "
+     "| SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ Excess\n"},
+    {"basilisk", "Name:Test Basilisk\nManaCost:2 G\nTypes:Creature Basilisk\nPT:3/6\nK:Deathtouch\n"},
+    {"sourcedspark",
+     "Name:Test Sourced Spark\nManaCost:1 R\nTypes:Sorcery\n"
+     "A:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl | SubAbility$ DBDamage\n"
+     "SVar:DBDamage:DB$ DealDamage | ValidTgts$ Creature.OppCtrl | NumDmg$ 3 | DamageSource$ ParentTarget "
+     "| ExcessSVar$ Excess | SubAbility$ DBGain\n"
+     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ Excess\n"},
+    {"walker", "Name:Test Walker\nManaCost:3\nTypes:Planeswalker Tester\nLoyalty:4\n"},
+    {"siege", "Name:Test Siege\nManaCost:3 R\nTypes:Battle Siege\nDefense:5\n"},
     {"spill", "Name:Test Spill\nManaCost:1 R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 7 "
               "| ExcessDamage$ TargetedController\n"},
     {"clash", "Name:Test Clash\nManaCost:1 G\nTypes:Sorcery\nA:SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 "
@@ -152,6 +165,20 @@ const char *kScripts[][2] = {
      "SVar:DBBranch:DB$ Branch | BranchConditionSVar$ N | TrueSubAbility$ DBTrue | BranchConditionSVarCompare$ "
      "GE2\nSVar:DBTrue:DB$ GainLife | "
      "Defined$ You | LifeAmount$ 5 | ConditionCheckSVar$ N | ConditionSVarCompare$ GE1\nSVar:N:Count$Valid Creature\n"},
+    // Lines the server can't apply to a fight, each about other damage than most fights deal.
+    {"ward", "Name:Test Ward\nManaCost:2\nTypes:Artifact\nR:Event$ DamageDone | ActiveZones$ Battlefield "
+             "| ValidTarget$ You | ReplaceWith$ Odd | Description$ x\nSVar:Odd:DB$ RollDice | Sides$ 6\n"},
+    {"battleward", "Name:Test Battleward\nManaCost:2\nTypes:Artifact\nR:Event$ DamageDone | ActiveZones$ Battlefield "
+                   "| IsCombat$ True | ValidTarget$ Permanent,Player | ReplaceWith$ Odd | Description$ x\n"
+                   "SVar:Odd:DB$ RollDice | Sides$ 6\n"},
+    {"fury", "Name:Test Fury\nManaCost:2 R\nTypes:Enchantment\nR:Event$ DamageDone | ActiveZones$ Battlefield "
+             "| ValidSource$ Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Permanent,Player | ReplaceWith$ DmgTwice "
+             "| Description$ x\nSVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
+             "SVar:X:ReplaceCount$DamageAmount/Twice\n"},
+    {"hydra", "Name:Test Hydra\nManaCost:2 G\nTypes:Creature Hydra\nPT:3/3\nR:Event$ DamageDone "
+              "| ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | PreventionEffect$ True "
+              "| Description$ x\nSVar:Counters:DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ P1P1 "
+              "| CounterNum$ X\nSVar:X:ReplaceCount$DamageAmount\n"},
     {"torture", "Name:Test Torture\nManaCost:2 R\nTypes:Artifact\nS:Mode$ CantPreventDamage | Description$ No.\n"},
 };
 
@@ -159,10 +186,12 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Duel",    "Test Bear",     "Test Golem",     "Test Leech",     "Test Snake",    "Test Blight",
-          "Test Phyrex",  "Test Banner",   "Test Spark",     "Test Spill",     "Test Clash",    "Test Phantom",
-          "Test Barrage", "Test Trample",  "Test Stomp",     "Test Rampage",   "Test Magnet",   "Test Brancher",
-          "Test Torture", "Test Boarding", "Test Headcount", "Test Lifecount", "Test Killcount"}) {
+         {"Test Duel",       "Test Bear",     "Test Golem",     "Test Leech",     "Test Snake",     "Test Blight",
+          "Test Phyrex",     "Test Banner",   "Test Spark",     "Test Spill",     "Test Clash",     "Test Phantom",
+          "Test Barrage",    "Test Trample",  "Test Stomp",     "Test Rampage",   "Test Magnet",    "Test Brancher",
+          "Test Torture",    "Test Boarding", "Test Headcount", "Test Lifecount", "Test Killcount", "Test Ward",
+          "Test Battleward", "Test Fury",     "Test Hydra",     "Test Spark Any", "Test Basilisk",  "Test Sourced Spark",
+          "Test Walker",     "Test Siege"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -484,6 +513,54 @@ TEST_F(FightKeywordsTest, FightExcessIsStoredAndUndoTakesTheLifeBack)
     EXPECT_EQ(life(players[0]), before);
 }
 
+TEST_F(FightKeywordsTest, ExcessDamageFromADeathtouchSourceIsEverythingPastOnePoint)
+{
+    startGame();
+    Server_Card *basilisk = put(players[0], "Test Basilisk");
+    Server_Card *golem = put(players[2], "Test Golem");
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Sourced Spark", {basilisk, golem}, ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before + 2); // 3 deathtouch damage to a 4/4: 1 lethal, 2 excess
+    EXPECT_FALSE(onTable(players[2], golem));
+    EXPECT_TRUE(onTable(players[0], basilisk));
+}
+
+TEST_F(FightKeywordsTest, FightExcessWithDeathtouchIsEverythingPastOnePoint)
+{
+    startGame();
+    Server_Card *basilisk = put(players[1], "Test Basilisk");
+    Server_Card *golem = put(players[2], "Test Golem");
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Clash", {golem, basilisk}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before + 2); // Basilisk's 3 deathtouch damage on a 4/4: 2 excess
+    EXPECT_FALSE(onTable(players[2], golem));
+    EXPECT_TRUE(onTable(players[1], basilisk)); // it took 4 of its 6 toughness
+}
+
+TEST_F(FightKeywordsTest, ExcessDamageToAPlaneswalkerAndBattleUsesLoyaltyAndDefenseLeft)
+{
+    startGame();
+    Server_Card *walker = put(players[2], "Test Walker");
+    ASSERT_NE(walker, nullptr);
+    ASSERT_TRUE(walker->setCounterByType(QStringLiteral("loyalty"), 4));
+    Server_Card *siege = put(players[2], "Test Siege");
+    ASSERT_NE(siege, nullptr);
+    ASSERT_TRUE(siege->setCounterByType(QStringLiteral("defense"), 5));
+    const int before = life(players[0]);
+    GameEventStorage g1;
+    ASSERT_EQ(cast("Test Spark Any", {walker}, g1), Response::RespOk) << refusalOf(g1).toStdString();
+    EXPECT_EQ(life(players[0]), before + 3); // 7 damage to 4 loyalty: 3 excess
+    EXPECT_EQ(walker->getCounter(walker->counterIdForType(QStringLiteral("loyalty"))), 0);
+    const int middle = life(players[0]);
+    GameEventStorage g2;
+    ASSERT_EQ(cast("Test Spark Any", {siege}, g2), Response::RespOk) << refusalOf(g2).toStdString();
+    EXPECT_EQ(life(players[0]), middle + 2); // 7 damage to 5 defense: 2 excess
+    EXPECT_EQ(siege->getCounter(siege->counterIdForType(QStringLiteral("defense"))), 0);
+}
+
 TEST_F(FightKeywordsTest, FightIntoAFlameCounterCreatureRemovesACounterAndUndoRestoresIt)
 {
     startGame();
@@ -726,3 +803,63 @@ TEST_F(FightKeywordsTest, UnpreventableEachDamageIsStillDealtToThePhantom)
 }
 
 } // namespace
+
+/// #4372: a line the server can't apply only stops the damage it may be about.
+TEST_F(FightKeywordsTest, AFightAsksEachLineAboutTheDamageItDeals)
+{
+    const struct
+    {
+        const char *line;
+        int holder;
+        bool stops;
+    } cases[] = {
+        {"Test Ward", 1, false},       // damage to its controller
+        {"Test Battleward", 1, false}, // combat damage
+        {"Test Fury", 0, false},       // damage by the sources of a player with no fighter
+        {"Test Fury", 1, true},        {"Test Fury", 2, true},
+    };
+    for (const auto &each : cases) {
+        SCOPED_TRACE(std::string(each.line) + " of player " + std::to_string(each.holder));
+        delete game;
+        startGame();
+        put(players[each.holder], each.line);
+        Server_Card *bear = put(players[1], "Test Bear");
+        Server_Card *golem = put(players[2], "Test Golem");
+        GameEventStorage ges;
+        duel(bear, golem, ges);
+        EXPECT_EQ(refusalOf(ges).contains(QStringLiteral("changes how damage is dealt")), each.stops)
+            << refusalOf(ges).toStdString();
+        EXPECT_EQ(golem->getDamage(), each.stops ? 0 : 2);
+    }
+}
+
+/// The fight doesn't turn damage into counters, so a fighter that would get them stays with the players.
+TEST_F(FightKeywordsTest, AFighterThatGetsCountersInsteadStaysManual)
+{
+    startGame();
+    Server_Card *hydra = put(players[1], "Test Hydra");
+    Server_Card *bear = put(players[2], "Test Bear");
+    GameEventStorage ges;
+    duel(hydra, bear, ges);
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(hydra->getDamage(), 0);
+    EXPECT_EQ(bear->getDamage(), 0);
+}
+
+TEST_F(FightKeywordsTest, EachDamageAsksEachLineAboutTheDamageItDeals)
+{
+    for (const int holder : {0, 1}) {
+        SCOPED_TRACE(holder);
+        delete game;
+        startGame();
+        put(players[0], "Test Bear");
+        put(players[1], "Test Ward");
+        put(players[holder], "Test Fury");
+        Server_Card *golem = put(players[2], "Test Golem");
+        GameEventStorage ges;
+        cast("Test Barrage", {golem}, ges);
+        EXPECT_EQ(refusalOf(ges).contains(QStringLiteral("changes how damage is dealt")), holder == 0)
+            << refusalOf(ges).toStdString();
+        EXPECT_EQ(golem->getDamage(), holder == 0 ? 0 : 3);
+    }
+}

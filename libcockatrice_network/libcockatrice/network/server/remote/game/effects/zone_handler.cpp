@@ -656,10 +656,12 @@ QString enterCountersRefusal(const EffectPlanContext &ctx, const QString &destin
     if (amount <= 0 || destination != QLatin1String(ZoneNames::TABLE) || !ctx.library) {
         return {};
     }
-    if (const Server_Card *replacer = effectsupport::counterBlocker(
-            *ctx.library, ctx.players,
-            effectsupport::CounterPlacement::onNewPermanent(nullptr, type, nullptr, ctx.spell))) {
-        return QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
+    for (const QString &eachType : type.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        if (const Server_Card *replacer = effectsupport::counterBlocker(
+                *ctx.library, ctx.players,
+                effectsupport::CounterPlacement::onNewPermanent(nullptr, eachType.trimmed(), nullptr, ctx.spell))) {
+            return QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
+        }
     }
     return {};
 }
@@ -737,11 +739,8 @@ public:
             // visit, so undo needs no step of its own: moving the card back to the graveyard clears them.
             // W13-COUNTERS-MULTI: a comma list puts the amount of each named type.
             for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                const int landing = enterCounterCount(game, card, enterer, eachType.trimmed(), counterAmount);
-                if (landing > 0) {
-                    (void)mutators::setCardCounterByType(ges, enterer->getPlayerId(), to, card, eachType.trimmed(),
-                                                         landing);
-                }
+                effecthandlers::addCounters(ges, enterer, to, card, eachType.trimmed(),
+                                            enterCounterCount(game, card, enterer, eachType.trimmed(), counterAmount));
             }
         } else if (destination == QLatin1String(ZoneNames::EXILE)) {
             // Q2d: a card exiled with counters keeps them in exile.
@@ -940,11 +939,8 @@ public:
             // visit, so undo needs no step of its own: moving the card back to the hand clears them with the rest of
             // its state. W13-COUNTERS-MULTI: a comma list puts the amount of each named type.
             for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                const int landing = enterCounterCount(game, card, enterer, eachType.trimmed(), counterAmount);
-                if (landing > 0) {
-                    (void)mutators::setCardCounterByType(ges, enterer->getPlayerId(), to, card, eachType.trimmed(),
-                                                         landing);
-                }
+                effecthandlers::addCounters(ges, enterer, to, card, eachType.trimmed(),
+                                            enterCounterCount(game, card, enterer, eachType.trimmed(), counterAmount));
             }
         } else if (destination == QLatin1String(ZoneNames::EXILE)) {
             // Q2d: a card exiled with counters keeps them in exile.
@@ -1337,11 +1333,8 @@ public:
             // of its own: moving the card back clears them.
             // W13-COUNTERS-MULTI: a comma list puts the amount of each named type.
             for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                const int landing = enterCounterCount(game, card, enterer, eachType.trimmed(), counterAmount);
-                if (landing > 0) {
-                    (void)mutators::setCardCounterByType(ges, enterer->getPlayerId(), to, card, eachType.trimmed(),
-                                                         landing);
-                }
+                effecthandlers::addCounters(ges, enterer, to, card, eachType.trimmed(),
+                                            enterCounterCount(game, card, enterer, eachType.trimmed(), counterAmount));
             }
         } else if (destination == QLatin1String(ZoneNames::EXILE)) {
             // Q2d: a card exiled with counters keeps them in exile.
@@ -5168,9 +5161,7 @@ private:
             }
             // T8-601: `Card.IsImprinted`: the cards an earlier link of this resolve imprinted (e.g. Invasion of Alara).
             facts.imprintedKnown = ctx.remembered != nullptr;
-            facts.isImprinted = facts.imprintedKnown &&
-                                (ctx.remembered->imprinted.contains(card) ||
-                                 (ctx.sourcePermanent && ctx.sourcePermanent->getImprintedCards().contains(card)));
+            facts.isImprinted = facts.imprintedKnown && definedresolver::isImprinted(ctx, card);
             // #2527: a RepeatEach pass frames its player as the remembered one, so a ChangeType$ selector's
             // RememberedPlayerCtrl reads the cards that player holds.
             effectsupport::applyRememberedPlayers(facts, ctx.remembered, holderOf(card));

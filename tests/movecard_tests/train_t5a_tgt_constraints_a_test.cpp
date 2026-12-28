@@ -276,8 +276,9 @@ TEST_F(TgtConstraintsATest, RandomTargetIsPickedByTheServer)
     EXPECT_EQ(second->getZone()->getName(), QString::fromLatin1(ZoneNames::TABLE));
 }
 
-// ExchangeControl compares its target with the parent target: a Bear and a Rock share no card type.
-TEST_F(TgtConstraintsATest, SecondTargetMustShareACardType)
+// ExchangeControl compares its target with the parent target: a Bear and a Rock share no card type, so the
+// exchange does nothing (CR 701.12b), the spell still resolves, and a notice says why nothing was exchanged.
+TEST_F(TgtConstraintsATest, SecondTargetWithoutSharedCardTypeDoesNotExchange)
 {
     startGame();
     Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
@@ -286,8 +287,20 @@ TEST_F(TgtConstraintsATest, SecondTargetMustShareACardType)
     ASSERT_EQ(arrow(players[0], spell, mine), Response::RespOk);
     ASSERT_EQ(arrow(players[0], spell, theirs), Response::RespOk);
     GameEventStorage ges;
-    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
-    EXPECT_TRUE(refusalOf(ges).contains("share a card type")) << refusalOf(ges).toStdString();
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_TRUE(refusalOf(ges).isEmpty()) << refusalOf(ges).toStdString();
+    bool noticed = false;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
+                Event_GameLogNotice::CARD_PARTIALLY_RESOLVED &&
+            QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason())
+                .contains(QLatin1String("do not share a card type"))) {
+            noticed = true;
+        }
+    }
+    EXPECT_TRUE(noticed) << "a notice must say why nothing was exchanged";
     EXPECT_EQ(mine->getZone()->getPlayer(), players[0]);
     EXPECT_EQ(theirs->getZone()->getPlayer(), players[1]);
 }

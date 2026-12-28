@@ -435,7 +435,7 @@ TEST_F(DamageSourceFlowTest, AnyNotATypeStillTargetsPlayersAndUndoRestores)
     EXPECT_EQ(life(players[1]), before);
 }
 
-TEST_F(DamageSourceFlowTest, DeathtouchOfTheEnteringCreatureIsRefused)
+TEST_F(DamageSourceFlowTest, DeathtouchOfTheEnteringCreatureIsLethal)
 {
     startGame();
     put(players[0], "Test Pinger", ZoneNames::TABLE);
@@ -446,9 +446,12 @@ TEST_F(DamageSourceFlowTest, DeathtouchOfTheEnteringCreatureIsRefused)
     ASSERT_NE(trigger, nullptr);
     ASSERT_EQ(arrow(players[0], trigger, golem), Response::RespOk);
     GameEventStorage ges;
-    resolve(players[0], trigger, ges);
-    EXPECT_TRUE(refusalOf(ges).contains("Deathtouch")) << refusalOf(ges).toStdString();
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 0); // 2 deathtouch damage (CR 702.2b)
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Golem"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(golem->getDamage(), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
 }
 
 TEST_F(DamageSourceFlowTest, AutomationOffOffersNothing)
@@ -554,20 +557,24 @@ TEST_F(DamageSourceDiesTest, DeadCreatureDealsItsPowerAndUndoRestores)
     EXPECT_EQ(life(players[1]), before);
 }
 
-TEST_F(DamageSourceDiesTest, DeadLifelinkCreatureIsRefusedNotDealtWithoutLifelink)
+TEST_F(DamageSourceDiesTest, DeadLifelinkCreatureDealsItsDamageAndGainsLife)
 {
     startGame();
     put(players[0], "Test Avenger", ZoneNames::TABLE);
     Server_Card *leech = put(players[0], "Test Leech", ZoneNames::TABLE);
     const int before = life(players[1]);
+    const int mine = life(players[0]);
     kill(players[0], leech);
     Server_Card *trigger = offer(players[0]);
     ASSERT_NE(trigger, nullptr);
     ASSERT_EQ(arrow(players[0], trigger, players[1]), Response::RespOk);
     GameEventStorage ges;
-    resolve(players[0], trigger, ges);
-    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), before - 2);
+    EXPECT_EQ(life(players[0]), mine + 2) << "the dead 2/2 had Lifelink as it last was";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(life(players[1]), before);
+    EXPECT_EQ(life(players[0]), mine);
 }
 
 TEST_F(DamageSourceDiesTest, RealStalkingVengeanceVivienAndThorinNoLongerReportDamageSource)

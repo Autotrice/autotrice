@@ -564,8 +564,9 @@ namespace
 /// MANA-SPENT-TRIGGER (CR 106.6, 603.2, 605.1a): a spell paid with mana its source tagged with `TriggersWhenSpent$`
 /// raises that source's SpellCast line once per mana spent, controlled by the caster, when the line's `ValidCard$` and
 /// `ValidActivatingPlayer$` accept the spell. The offer is a granted-trigger token named for the source (the face
-/// holding the SVars). Only mana tapped for this very payment is counted (low > 0); mana floated earlier, and a
-/// payment made by hand, tag nothing.
+/// holding the SVars). A source is counted only when it is certain its tagged mana was spent (low > 0): mana tapped for
+/// this payment, or floating mana that was all spent. A mixed pool that can't tell which mana went, and a payment made
+/// by hand, offer nothing.
 void offerSpentManaTriggers(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             const QList<TriggerEvent> &events,
@@ -831,14 +832,10 @@ void offerTriggers(Server_Game *game,
                                 {quintptr(source), source->getZoneChanges()});
         }
     }
-    const QList<int> &seats = game->getSeatOrder();
-    const int active = seats.indexOf(game->getActivePlayer());
-    auto rankOf = [&](int playerId) -> int {
-        const int seat = seats.indexOf(playerId);
-        if (seat < 0 || active < 0) {
-            return 0;
-        }
-        return int((seat - active + seats.size()) % seats.size());
+    const QList<int> seats = game->seatsFrom(game->getActivePlayer(), game->turnOrderStep());
+    auto rankOf = [&seats](int playerId) -> int {
+        const qsizetype at = seats.indexOf(playerId);
+        return at < 0 ? 0 : int(at);
     };
 
     QHash<QString, Prepared> prepared;
@@ -3517,6 +3514,19 @@ void offerTriggers(Server_Game *game,
                     }
                 }
             }
+        }
+    }
+    // A payment waits for the undo of a static line that remembered its tapped cards: tell it when none did.
+    for (int e = 0; e < events.size(); ++e) {
+        const TriggerEvent &event = events[e];
+        if (!event.tappedCostPaid ||
+            std::any_of(candidates.cbegin(), candidates.cend(), [e](const Candidate &c) { return c.event == e; })) {
+            continue;
+        }
+        auto *payer = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId, nullptr));
+        const auto *ability = qobject_cast<const Server_Card *>(event.abilityToken.data());
+        if (payer && ability) {
+            payer->clearTappedNote(ability->getId());
         }
     }
     // Every offer, enters triggers included, goes through this APNAP ordering and the flood caps below. Intended.

@@ -164,6 +164,7 @@ bool changeController(Server_Game *game,
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/hand_size_static.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -1230,8 +1231,7 @@ Server_Player *Server_Game::searchControllerOf(const Server_Player *searcher) co
                 }
                 const QString affected = ability.param(QStringLiteral("Affected")).trimmed();
                 if ((affected != QLatin1String("Opponent") && affected != QLatin1String("Player.Opponent")) ||
-                    ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed() !=
-                        QLatin1String("Battlefield")) {
+                    !rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
                     continue;
                 }
                 if (!found || card->getTimestamp() >= latest) {
@@ -2366,7 +2366,7 @@ void Server_Game::noteDoorUnlocked(QObject *cardObject)
     noteCardEvent(rules::TriggerSpec::Event::DoorUnlocked, card);
 }
 
-void Server_Game::noteTransformed(QObject *cardObject, const QString &oldFace)
+void Server_Game::noteTransformed(QObject *cardObject, const QString &oldFace, bool manual)
 {
     auto *card = qobject_cast<Server_Card *>(cardObject);
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
@@ -2388,6 +2388,11 @@ void Server_Game::noteTransformed(QObject *cardObject, const QString &oldFace)
     }
     const rules::FaceLayout layout = rules::FaceLayout::of(*lookup.script);
     if (!layout.doubleFaced) {
+        return;
+    }
+    // Changing a modal double-faced card's face by hand (a card placed wrongly) is not a transform, even though a
+    // modal permanent with a creature back face can transform through an effect.
+    if (manual && layout.alternateMode == QLatin1String("Modal")) {
         return;
     }
     const auto faceOf = [&](const QString &face) { return face.isEmpty() ? layout.faceNames.value(0) : face; };
@@ -8409,6 +8414,82 @@ bool standingSkipsExtraTurn(const Server_Game &game, const rules::CardScriptLibr
 }
 } // namespace
 
+namespace
+{
+/// Whether @p id is a player still in the game (not conceded).
+bool livePlayerId(const QMap<int, Server_AbstractPlayer *> &players, int id)
+{
+    const Server_AbstractPlayer *p = players.value(id, nullptr);
+    return p && !p->getConceded();
+}
+} // namespace
+
+QList<int> Server_Game::liveSeatOrder() const
+{
+    if (seatOrder.isEmpty()) {
+        return {};
+    }
+    const QMap<int, Server_AbstractPlayer *> players = getPlayers();
+    QList<int> seats;
+    for (int id : seatOrder) {
+        if (livePlayerId(players, id)) {
+            seats.append(id);
+        }
+    }
+    // A live player without a seat follows the seated ones by id, as nextTurn() does.
+    for (auto it = players.cbegin(); it != players.cend(); ++it) {
+        if (it.value() && !it.value()->getConceded() && !seats.contains(it.key())) {
+            seats.append(it.key());
+        }
+    }
+    return seats;
+}
+
+QList<int> Server_Game::seatsFrom(int fromId, int step) const
+{
+    if (seatOrder.isEmpty() || (step != SEAT_STEP_LEFT && step != SEAT_STEP_RIGHT)) {
+        return {};
+    }
+    const QMap<int, Server_AbstractPlayer *> players = getPlayers();
+    // The seat history still places a player who just left (CR 800.4m); otherwise the seat order does.
+    QList<int> base = seatOrder;
+    if (!base.contains(fromId) && seatHistory.contains(fromId)) {
+        base = seatHistory;
+    }
+    for (auto it = players.cbegin(); it != players.cend(); ++it) {
+        if (it.value() && !it.value()->getConceded() && !base.contains(it.key())) {
+            base.append(it.key());
+        }
+    }
+    const qsizetype count = base.size();
+    const qsizetype anchor = base.indexOf(fromId);
+    if (count == 0 || anchor < 0) {
+        return {};
+    }
+    const bool anchorLive = livePlayerId(players, fromId);
+    QList<int> out;
+    for (qsizetype offset = anchorLive ? 0 : 1; offset < count + (anchorLive ? 0 : 1); ++offset) {
+        const qsizetype at = ((anchor + step * offset) % count + count) % count;
+        const int id = base.at(at);
+        if (livePlayerId(players, id)) {
+            out.append(id);
+        }
+    }
+    return out;
+}
+
+int Server_Game::nextSeatFrom(int fromId, int step) const
+{
+    const QList<int> seats = seatsFrom(fromId, step);
+    if (seats.isEmpty()) {
+        return -1;
+    }
+    if (seats.first() == fromId) {
+        return seats.size() > 1 ? seats.at(1) : -1;
+    }
+    return seats.first();
+}
+
 void Server_Game::nextTurn(bool force)
 {
     QMutexLocker locker(&gameMutex);
@@ -10265,12 +10346,21 @@ void Server_Game::noteDamageTally(const TriggerEvent &event)
         }
         damage.recipientControllerId = event.damagedPlayerId;
         damage.recipientFacts = event.damagedFacts;
-        // How much of this was excess (CR 120.4a): the marked damage is on the card by now, so anything over its
-        // toughness is damage beyond lethal. Only creatures have a toughness the facts read.
+        // How much of this was excess (CR 120.4a): the marked damage is on the card by now, so what this event added
+        // past the damage still needed for lethal is excess. Only creatures have a toughness the facts read.
+        const rules::CardScriptLibrary *library =
+            room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
         if (const auto *victim = qobject_cast<const Server_Card *>(event.damagedCard.data());
-            victim && event.damagedFacts.powerKnown) {
-            damage.excess = qMax(0, victim->getDamage() - event.damagedFacts.toughness);
-            damage.excessKnown = true;
+            victim && event.damagedFacts.powerKnown && library) {
+            const bool deathtouchSource =
+                event.facts.keywordsKnown && effectsupport::keywordDamageOf(event.facts.keywords).deathtouch;
+            const int before = qMax(0, victim->getDamage() - event.eventAmount);
+            const creaturedamage::LethalLeft lethal =
+                creaturedamage::lethalLeft(*library, victim, deathtouchSource, before, 0, false, &event.damagedFacts);
+            if (lethal.status == creaturedamage::LethalLeftStatus::Known) {
+                damage.excess = qMax(0, event.eventAmount - lethal.left);
+                damage.excessKnown = true;
+            }
         }
     }
     history.addDamageEvent(damage);

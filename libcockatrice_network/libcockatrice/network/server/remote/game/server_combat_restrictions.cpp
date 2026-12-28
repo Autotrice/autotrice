@@ -24,6 +24,7 @@
 #include <libcockatrice/rules/combat_restriction.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/goad_static.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
@@ -56,8 +57,7 @@ bool landwalkIgnored(Server_Game *game,
                 if (ability.api != QLatin1String("IgnoreLandWalk")) {
                     continue;
                 }
-                const QString effectZone = ability.param(QStringLiteral("EffectZone")).trimmed();
-                if (!effectZone.isEmpty() && effectZone != QLatin1String("Battlefield")) {
+                if (!rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
                     continue;
                 }
                 const QString validKeyword = ability.param(QStringLiteral("ValidKeyword")).trimmed();
@@ -958,20 +958,9 @@ bool defenderNotNearestChosen(Context &ctx, const CombatAttack &attack, const Se
             return false;
         }
     }
-    const QList<Server_Player *> seats =
-        effectsupport::playersInSeatOrder(ctx.game, serverrules::livePlayers(ctx.game));
-    int from = -1;
-    for (int i = 0; i < seats.size(); ++i) {
-        if (seats[i]->getPlayerId() == attack.attackerPlayerId) {
-            from = i;
-        }
-    }
-    if (from < 0 || seats.size() < 2) {
-        return false;
-    }
-    const int step = serverrules::chosenDirectionSeatStep(chosen == QLatin1String("Right"));
-    const int nearest = (from + step + int(seats.size())) % int(seats.size());
-    return seats[nearest]->getPlayerId() != attack.defenderPlayerId;
+    const int step = chosen == QLatin1String("Right") ? Server_Game::SEAT_STEP_RIGHT : Server_Game::SEAT_STEP_LEFT;
+    const int nearest = ctx.game->nextSeatFrom(attack.attackerPlayerId, step);
+    return nearest >= 0 && nearest != attack.defenderPlayerId;
 }
 
 } // namespace

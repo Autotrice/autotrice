@@ -4590,6 +4590,20 @@ bool Servatrice_DatabaseInterface::userEmailMatches(const QString &userName, con
     return validateTableColumnStringData("{prefix}_users", "email", userName, email);
 }
 
+QString Servatrice_DatabaseInterface::getUserEmail(const QString &userName)
+{
+    if (!checkSql() || userName.isEmpty()) {
+        return {};
+    }
+
+    QSqlQuery *query = prepareQuery("select email from {prefix}_users where name = :user_name");
+    query->bindValue(":user_name", userName);
+    if (!execSqlQuery(query) || !query->next()) {
+        return {};
+    }
+    return query->value(0).toString();
+}
+
 namespace
 {
 // The user level the protocol expects for a report's reported user, resolved from the

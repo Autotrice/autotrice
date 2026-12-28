@@ -7396,6 +7396,17 @@ bool CountExpr::countsRememberedInZone() const
            });
 }
 
+bool CountExpr::usesEarlierMemory() const
+{
+    return root && anyNode(*root, [](const Node &node) {
+               if (node.kind != Node::ListProp) {
+                   return false;
+               }
+               return node.listName == QLatin1String("Remembered") || node.listName == QLatin1String("ChosenCard") ||
+                      node.listName == QLatin1String("Revealed") || node.listName == QLatin1String("Imprinted");
+           });
+}
+
 bool CountExpr::usesRevealedHand() const
 {
     return root && anyNode(*root, [](const Node &node) { return node.targetHand; });

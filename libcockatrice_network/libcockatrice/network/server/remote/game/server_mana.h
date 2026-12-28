@@ -38,24 +38,32 @@ QString producingReplacer(Server_Game *game,
                           Server_Player *activator,
                           std::optional<int> amount);
 
+/// What makes the mana a ProduceMana line is judged for.
+enum class MadeBy
+{
+    Tap,     ///< the ability of the permanent tapped for mana
+    Trigger, ///< a triggered mana ability that adds a bonus to it (Wild Growth)
+};
+
 /// MANA-PRODUCE-REPLACE: what the readable ProduceMana lines do to the mana @p source makes for @p activator.
 struct ManaReplacement
 {
-    QString own;             ///< the ability's own mana after the replacement
-    QString bonus;           ///< the bonus mana (a suffix of the produced string) after it
+    QString mana;            ///< the ability's mana after the replacement
     QString refuse;          ///< non-empty: a line applies that the server can't judge or apply; the tap is refused
     bool needsColor = false; ///< a "colour of your choice" line applies and no colour was given: ask for one
 };
-/// Applies every ProduceMana replacement that covers @p source's mana (own and bonus kept apart for provenance).
+/// Applies every ProduceMana replacement that covers @p mana, made by one ability of @p source for @p activator.
 /// @p amount: how much the ability makes, nullopt when unknown. A replacement that needs a choice among several
-/// results is refused rather than guessed.
+/// results is refused rather than guessed. The bonus of a triggered mana ability is not made by the tapped permanent
+/// (CR 605.1b), so it takes its own call: MadeBy::Trigger, with the trigger's source (null when it is gone) and
+/// controller. Only a line about the abilities a player controls (`ValidSA$`, False Dawn) covers it.
 ManaReplacement replaceProduced(Server_Game *game,
                                 const rules::CardScriptLibrary &library,
                                 const Server_Card *source,
                                 Server_Player *activator,
-                                const QString &own,
-                                const QString &bonus,
+                                const QString &mana,
                                 std::optional<int> amount,
+                                MadeBy madeBy,
                                 int chosenColor = -1);
 
 /// True when a tap of @p source for @p activator would not be refused by a ProduceMana line (the auto-payer lists
@@ -187,8 +195,6 @@ struct ManaRecord
     /// PayCost (KW-MORPH): the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
     /// pay_cost); undoing it turns the permanent face down again, while it is still face up there.
     bool turnedUpRecorded = false;
-    /// PayCost (Megamorph): the turn-up put a +1/+1 counter on `cardId`; undoing it takes the counter off again.
-    bool megamorphRecorded = false;
     /// PayCost (ROOM-UNLOCK): the payment unlocked a door of Room `cardId`; undoing it puts the door list
     /// `doorsBefore` and the active face `doorFaceBefore` back, while the door is still unlocked.
     bool unlockedRecorded = false;
@@ -197,14 +203,15 @@ struct ManaRecord
     /// PayCost (`IgnoreEffectCost$`): the payment let the payer ignore the statics of permanent `cardId` of player
     /// `ignoredControllerId`; undoing it restores them, while that is unused.
     int ignoredControllerId = -1;
-    /// PayCost (T8-412): the counters a `Event$ TurnFaceUp` replacement put on `cardId` as it turned up; undoing the
-    /// payment takes them off again (one unit with the turn-down).
+    /// PayCost (T8-412): the counters `cardId` got as it turned up (a `Event$ TurnFaceUp` replacement, Megamorph);
+    /// undoing the payment takes them off again (one unit with the turn-down).
     QList<std::pair<QString, int>> turnUpCounters;
     bool manaSpentRecorded =
         false; ///< PayCost (K-TAIL): the payment recorded the mana spent on the spell; undoing it forgets it
     /// CS3: the payment recorded whether the alternative cost was the one paid (`Count$AltCost`); undoing it forgets
     /// it.
     bool altCostRecorded = false;
+    bool cleaveLine = false; ///< PayCost: the card has a cleave line, so paying either cost rejudges its arrows
     /// PayCost (FORETELL-PAY): the payment was the {2} for foretelling card `cardId` (face down in the payer's exile);
     /// undoing it returns the card to hand, while it is still there foretold.
     bool foretoldRecorded = false;
@@ -217,8 +224,9 @@ struct ManaRecord
     /// sideboard; undoing it returns the card to the sideboard and gives the once-per-game action back.
     bool companionRecorded = false;
     bool kickRecorded = false; ///< PayCost: the payment set the spell's kick count or Buyback; undoing it clears them
-    /// A tap cost's cards were noted for a static AbilityCast line: the newest resolve record then (-1: none). Any
-    /// record after it is that line's run, and has to be undone before this payment.
+    /// A tap cost's cards were noted for a static AbilityCast line: the newest resolve record then (-1: none). A
+    /// record after it may be that line's run, which has to be undone before this payment. Cleared again when the
+    /// trigger offers find no line that reads the note (Server_Player::clearTappedNote).
     bool tappedNoted = false;
     int tappedNoteResolveId = -1;
     bool paidRecorded =
@@ -619,6 +627,7 @@ struct CostPayResult
     QString backFaceCharged; ///< altCharged, and the alternative cost casts the card as this back face (CastFace$ Back)
     bool faceDownCharged = false; ///< KW-MORPH: the spell is face down and was priced {3} (Morph or Disguise)
     bool altCharged = false;      ///< the plan's cost is the spell's alternative cost
+    bool cleaveCharged = false;   ///< altCharged, and the alternative cost is the spell's Cleave line
     QString altCostText; ///< altCharged: the alternative cost as written (`0`, `PayLife<1> ExileFromHand<1/..>`)
     /// ALT-COST-PICK: the payment is ready but the alternative cost needs the payer's pick first (nothing was paid).
     struct AltPickOption

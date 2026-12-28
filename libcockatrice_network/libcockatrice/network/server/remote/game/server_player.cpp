@@ -112,6 +112,7 @@
 #include <libcockatrice/rules/commander_pairing.h>
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -1116,9 +1117,7 @@ PlotStatics specialActionStaticsFor(Server_Game *game,
                 if (!st.param(QStringLiteral("ValidSpell")).contains(QLatin1String(word))) {
                     continue;
                 }
-                const QString effectZone = st.param(QStringLiteral("EffectZone")).trimmed();
-                if (!effectZone.isEmpty() && effectZone != QLatin1String("Battlefield") &&
-                    effectZone != QLatin1String("All")) {
+                if (!rules::effectZoneNames(st, QStringLiteral("Battlefield"))) {
                     continue;
                 }
                 const rules::CostModifier mod = rules::CostModifier::parse(st, face->svars);
@@ -1218,9 +1217,7 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
             }
             for (const rules::ScriptAbility &st : face->statics) {
                 // Only a static working on the battlefield (or everywhere) applies while its source is there.
-                const QString effectZone = st.param(QStringLiteral("EffectZone")).trimmed();
-                if (!effectZone.isEmpty() && effectZone != QLatin1String("Battlefield") &&
-                    effectZone != QLatin1String("All")) {
+                if (!rules::effectZoneNames(st, QStringLiteral("Battlefield"))) {
                     continue;
                 }
                 if (st.api == QLatin1String("ForetellAnyTurn")) {
@@ -3665,6 +3662,16 @@ void Server_Player::markRiderAsked(int tokenId, bool asked)
     for (ManaRecord &record : manaHistory) {
         if (record.riderTokenId == tokenId) {
             record.riderAsked = asked;
+        }
+    }
+}
+
+void Server_Player::clearTappedNote(int tokenId)
+{
+    for (auto it = manaHistory.rbegin(); it != manaHistory.rend(); ++it) {
+        if (it->kind == ManaRecord::PayCost && it->cardId == tokenId) {
+            it->tappedNoted = false;
+            return;
         }
     }
 }

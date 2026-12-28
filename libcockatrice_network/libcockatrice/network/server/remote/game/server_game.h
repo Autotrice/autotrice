@@ -518,6 +518,31 @@ public:
     {
         return seatOrder;
     }
+    /// Steps around the table: +1 is the next seat to the left (CR 101.4 / 103.1: turns pass to the left), -1 the
+    /// seat to the right. A reversed turn order (Aeon Engine) changes whose turn is next, not where players sit.
+    static constexpr int SEAT_STEP_LEFT = 1;
+    static constexpr int SEAT_STEP_RIGHT = -1;
+    /// Whether the seats can be read: a seat order has been set for this game.
+    bool hasSeatOrder() const
+    {
+        return !seatOrder.isEmpty();
+    }
+    /// The step turns go in from one seat to the next: left, or right while the turn order is reversed.
+    int turnOrderStep() const
+    {
+        return turnOrderReversed ? SEAT_STEP_RIGHT : SEAT_STEP_LEFT;
+    }
+    /// The players still in the game in seat order; a live player without a seat follows, by id, as in nextTurn().
+    /// Empty when no seat order has been set.
+    QList<int> liveSeatOrder() const;
+    /// The players still in the game, walking the seats from @p fromId in @p step direction (SEAT_STEP_LEFT or
+    /// SEAT_STEP_RIGHT), wrapping round. @p fromId is first when it is live; players who have left are skipped,
+    /// though the seat history still anchors a player who just left (CR 800.4m). Empty when the seat order cannot
+    /// be read or @p fromId has no seat.
+    QList<int> seatsFrom(int fromId, int step) const;
+    /// The next player still in the game from @p fromId in @p step direction, or -1 when the seat order cannot be
+    /// read or there is nobody else at the table.
+    int nextSeatFrom(int fromId, int step) const;
     int getGameId() const
     {
         return gameId;
@@ -925,7 +950,7 @@ public:
     /// AttrActiveFace as it was, empty for the front). Notes a Transformed event. Does nothing for a face-down
     /// permanent, a token or copy, a card that is not a two-faced transforming card (a Room or split card), an
     /// unchanged face, or with card effects not automated.
-    void noteTransformed(QObject *card, const QString &oldFace);
+    void noteTransformed(QObject *card, const QString &oldFace, bool manual = false);
     /// Remembers an event about @p card (a Server_Card) as it is now, e.g. it became tapped or targeted.
     /// @p originZone (LandPlayed: the zone the land was played from) and @p counterType (CounterAddedOnce: the kind put
     /// on).

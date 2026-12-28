@@ -617,6 +617,51 @@ bool takesOneTarget(const CardFace &face, QList<ScriptAbility> steps)
 }
 } // namespace
 
+int spellAbilityIndexForCast(const CardFace &face, bool cleave, bool *multiple)
+{
+    QList<int> spells;
+    for (int i = 0; i < face.abilities.size(); ++i) {
+        if (face.abilities[i].kind == QLatin1String("SP")) {
+            spells.append(i);
+        }
+    }
+    if (multiple) {
+        *multiple = false;
+    }
+    if (spells.isEmpty()) {
+        return -1;
+    }
+    if (spells.size() == 1) {
+        return cleave ? -1 : spells.first();
+    }
+    if (spells.size() == 2) {
+        int normal = -1;
+        int cleaveIndex = -1;
+        for (int index : spells) {
+            const bool markedCleave = face.abilities[index]
+                                          .param(QStringLiteral("NonBasicSpell"))
+                                          .trimmed()
+                                          .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+            if (markedCleave && cleaveIndex < 0) {
+                cleaveIndex = index;
+            } else if (!markedCleave && normal < 0) {
+                normal = index;
+            } else {
+                normal = -1;
+                cleaveIndex = -1;
+                break;
+            }
+        }
+        if (normal >= 0 && cleaveIndex >= 0) {
+            return cleave ? cleaveIndex : normal;
+        }
+    }
+    if (multiple) {
+        *multiple = true;
+    }
+    return -1;
+}
+
 bool spellTakesOneTarget(const CardFace &face)
 {
     QList<ScriptAbility> steps;

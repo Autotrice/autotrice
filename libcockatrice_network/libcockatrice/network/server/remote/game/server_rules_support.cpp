@@ -1663,8 +1663,7 @@ AddColorStatic parseAddColorStatic(const rules::ScriptAbility &ability, const QM
     if (!result.zones.isSupported() || !result.zones.names(QStringLiteral("Battlefield"))) {
         return result; // the battlefield reader, and the cross-zone one reads All on the card's facts
     }
-    if (ability.has(QStringLiteral("EffectZone")) &&
-        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+    if (!rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
         return result;
     }
     static const QSet<QString> known = {QStringLiteral("White"), QStringLiteral("Blue"), QStringLiteral("Black"),

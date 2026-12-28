@@ -123,6 +123,12 @@ struct ExpansionState
     /// t8-796a: false while expanding the one link a plan reached late: its UnlessCost$ is asked now, with the picked
     /// number visible (expansionRemembered), instead of being recorded as a late link again.
     bool lateUnlessAllowed = true;
+    /// UNLESS-MEMORY (#2882): the targeted spell's controller (and target) for a late unless whose payer is
+    /// `TargetedController`, read from the link's targets when the plan reaches it.
+    Server_Player *lateTargetedPayer = nullptr;
+    Server_Card *lateTargetedTargetCard = nullptr;
+    Server_Player *lateTargetedTargetController = nullptr;
+    Server_Player *lateTargetedTargetPlayer = nullptr;
     /// t8-796c: the next link expandLink takes is a RepeatEach pass body the chain walk judged (its picker is the
     /// payer), so its late unless may sit on a store link. Only that link reads it, not the links behind it.
     bool unlessPerPassNext = false;
@@ -151,6 +157,10 @@ struct ExpansionState
                         bool mayAskAgain,
                         QStringList &keys,
                         bool &paid);
+    /// Takes the answers to earlier re-asks of @p question that are still stored (the pool was short on an earlier plan,
+    /// so the payer was asked to tap mana first), in order; the last one decides and ends up in @p keys as pay or
+    /// decline. Returns false while a question is open.
+    bool takeLeftoverRetryAnswers(const PromptSpec &spec, const QString &costText, Server_Player *payer, int question, QStringList &keys);
     /// The players a `Defined$` value names, read with the planning state.
     QList<Server_Player *> definedPlayers(const QString &defined);
     /// Records why a trigger cost that needs the trigger's own source can't be paid.

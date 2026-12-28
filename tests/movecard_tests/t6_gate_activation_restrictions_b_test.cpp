@@ -80,10 +80,10 @@ TEST(T6GateActivationRestrictionsB, ChainedLinksIgnoreActivationOnlyKeys)
     expectSupported("A:SP$ Draw | NumCards$ 1 | SubAbility$ DBDraw\n"
                     "SVar:DBDraw:DB$ Draw | NumCards$ 1 | PlayerTurn$ True");
     // #2464: AlterAttribute's `Activate$` is not an activation key: it is the effect (False un-suspects), which the
-    // handler leaves to the player, so the chain stays manual.
-    EXPECT_FALSE(reasonsOf("A:SP$ Draw | NumCards$ 1 | SubAbility$ DBAlter\n"
-                           "SVar:DBAlter:DB$ AlterAttribute | Defined$ Self | Attributes$ Suspected | Activate$ False")
-                     .isEmpty());
+    // handler now runs, so the chain is supported.
+    EXPECT_TRUE(reasonsOf("A:SP$ Draw | NumCards$ 1 | SubAbility$ DBAlter\n"
+                          "SVar:DBAlter:DB$ AlterAttribute | Defined$ Self | Attributes$ Suspected | Activate$ False")
+                    .isEmpty());
 }
 
 TEST(T6GateActivationRestrictionsB, RegisteredFamiliesAcceptInterpretedActivationKeys)

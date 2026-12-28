@@ -122,6 +122,7 @@ struct SegmentContext
     QMap<QString, QString> splicedSvars;
     QHash<int, QList<Server_Card *>> tokenGroupCards;
     QList<QPair<QPointer<Server_Card>, int>> priorDealt;
+    QList<QPointer<Server_Card>> priorDeathtouch;
     bool chapterResolvedNoted = false;
 
     bool hasCursor = false;

@@ -508,9 +508,16 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
         static const QRegularExpression word(QStringLiteral("[A-Za-z_][A-Za-z0-9_]*"));
         auto names = word.globalMatch(costText);
         while (names.hasNext()) {
-            if (svars->value(names.next().captured()).contains(QLatin1String("ChosenNumber"))) {
+            const QString name = names.next().captured();
+            const QString body = svars->value(name);
+            if (body.contains(QLatin1String("ChosenNumber"))) {
                 spec.readsChosenNumber = true;
-                break;
+            }
+            if (!spec.readsEarlierMemory && svars->contains(name)) {
+                const CountExpr named = CountExpr::parseAmount(name, *svars);
+                if (named.isSupported() && named.usesEarlierMemory()) {
+                    spec.readsEarlierMemory = true;
+                }
             }
         }
     }
@@ -520,6 +527,7 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
         if (expr.isSupported()) {
             spec.variable = true;
             spec.amountText = costText;
+            spec.readsEarlierMemory = spec.readsEarlierMemory || expr.usesEarlierMemory();
             if (link.has(QStringLiteral("UnlessTriggerCost")) &&
                 svars->value(costText).trimmed() == QLatin1String("Count$xPaid")) {
                 spec.xText = costText; // G9c: a paid X the payer picks

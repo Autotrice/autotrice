@@ -10,7 +10,6 @@
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_keyword_statics.h"
-#include "server_mutators.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 #include "server_trigger_offers.h"
@@ -138,13 +137,22 @@ QString readAheadAnnotation(const QString &name)
         .arg(name);
 }
 
-/// Puts @p amount lore counters on @p saga and sends the counter event. Lore counters are added, never offered: as a
-/// Saga enters (714.3a) and as its controller's precombat main phase begins (714.3b) neither uses the stack. The
-/// chapter abilities the new count reaches are what trigger.
-void addLoreCounters(Server_Player *controller, Server_Card *saga, int amount, GameEventStorage &ges)
+/// Puts the lore counter on @p saga that its controller's precombat main phase brings (714.3c), or what the board's
+/// counter lines make of it. Lore counters are added, never offered: neither this one nor the one a Saga enters with
+/// (714.3a) uses the stack. The chapter abilities the new count reaches are what trigger.
+void addTurnLore(const rules::CardScriptLibrary &library,
+                 Server_Player *controller,
+                 Server_Card *saga,
+                 GameEventStorage &ges)
 {
-    mutators::setCardCounter(ges, controller->getPlayerId(), saga->getZone(), saga, loreCounterId(),
-                             QStringLiteral("lore"), saga->getCounter(loreCounterId()) + amount);
+    const QString lore = QStringLiteral("lore");
+    effectsupport::CounterPlacement placement =
+        effectsupport::CounterPlacement::onCard(saga, controller, lore, controller);
+    placement.byGameRule = true;
+    const int amount =
+        effectsupport::replacedCounterCount(library, serverrules::livePlayers(controller->getGame()), placement, 1);
+    effecthandlers::addCounters(ges, controller, saga->getZone(), saga, lore, amount, nullptr, controller, false,
+                                placement.byGameRule);
 }
 
 /// What a Saga's controller does as it enters: pick a chapter (Read ahead, an offer) or put a lore counter on it.
@@ -367,7 +375,7 @@ void offerSagaDrawLore(Server_Game *game, int turnPlayerId, GameEventStorage &ge
         }
         rules::SagaSpec spec;
         if (isSaga(*library, card, &spec) && card->getCounter(loreCounterId()) < spec.chapterCount) {
-            addLoreCounters(controller, card, 1, ges);
+            addTurnLore(*library, controller, card, ges);
         }
     }
     if (own) {

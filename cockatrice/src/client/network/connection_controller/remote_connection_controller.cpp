@@ -594,6 +594,10 @@ void ConnectionController::onForgotPasswordError(int responseCode)
             message = tr("The server did not accept the reset request. Check the user name, or contact "
                          "the server operator to reset your password.");
             break;
+        case Response::RespAccountHasNoEmail:
+            message = tr("This account has no email address on file, so a reset link cannot be sent. "
+                         "Contact the server operator to reset your password.");
+            break;
         default:
             message = tr("Failed to reset user account password, please contact the server operator to reset your "
                          "password.");

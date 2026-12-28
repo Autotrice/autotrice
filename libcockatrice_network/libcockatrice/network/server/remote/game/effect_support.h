@@ -452,12 +452,44 @@ void imprintMadeTokens(Server_Card *source, const QList<Server_Card *> &tokens, 
 /// Forge's name for one of our zones, for matching `Origin$` / `Destination$`; empty when there is none.
 QString forgeZone(const QString &zone);
 
-/// #4372: what an event is about when it isn't a card, for the lines that name a player or a step.
+/// One piece of damage, as the lines about damage see it. What isn't known stays empty and no line is ruled out by it.
+struct DamageParties
+{
+    const Server_Card *source = nullptr;   ///< null when the server doesn't have the card
+    int sourceControllerId = -1;           ///< whoever controls @ref source
+    const Server_Player *victim = nullptr; ///< the damaged player, or the controller of @ref victimCard
+    const Server_Card *victimCard = nullptr;
+    bool combat = false;
+};
+
+/// #4372: what an event is about when it isn't a card, for the lines that name a player, a step or damage.
 struct EventSubject
 {
+    static EventSubject ofDamage(const QList<DamageParties> &hits)
+    {
+        EventSubject subject;
+        subject.damage = hits;
+        return subject;
+    }
+
     const Server_Player *player = nullptr; ///< who gains or loses the life, begins the turn, ...; null when not known
     QList<int> phases;                     ///< the steps that would begin; empty when not known
+    /// A damage event: every hit of it. Empty when the caller doesn't know them yet: then every damage line counts that
+    /// isn't only about its own card.
+    QList<DamageParties> damage;
+    /// The caller applies "prevent that damage and remove a counter" lines (damagecounters::decide), so they don't
+    /// block.
+    bool appliesCounterRemoval = false;
 };
+
+/// Whether the damage line @p spec, on @p holder (controlled by @p controller, in @p holderZone; Forge's name, empty
+/// for a line an Effect holds) certainly leaves @p hit alone.
+bool damageLineRuledOut(const rules::CardScriptLibrary &library,
+                        const rules::ReplacementSpec &spec,
+                        const Server_Player *controller,
+                        const Server_Card *holder,
+                        const QString &holderZone,
+                        const DamageParties &hit);
 
 /// A face-up permanent with a replacement effect the server can't apply, for any of the event kinds
 /// in @p events (rules::ReplacementSpec::EventKind bits). A line counts unless its filters certainly rule out
@@ -600,6 +632,9 @@ struct CounterPlacement
     QSet<const Server_Card *> entering;
     /// The caller puts a number fixed now, so a line the server could apply later blocks as well.
     bool amountFixed = false;
+    /// A rule of the game puts them, not an effect (a Saga's lore counter each turn): "if an effect would put" lines
+    /// (`EffectOnly$ True`, Doubling Season) leave them alone.
+    bool byGameRule = false;
 };
 
 /// #4372: the card whose line keeps @p placement by hand: a counter line the server can't apply that is, or may be,
@@ -638,6 +673,11 @@ int replacedCounterCount(const rules::CardScriptLibrary &library,
                          int count,
                          const Server_Player *sourceController,
                          const QSet<const Server_Card *> &entering = {});
+/// The same for a placement on a card that says more than who puts the counters.
+int replacedCounterCount(const rules::CardScriptLibrary &library,
+                         const QList<Server_Player *> &players,
+                         const CounterPlacement &placement,
+                         int count);
 
 /// REPLACE-QW-2: the same for @p count counters called @p counterName (rules::playerCounterName) that
 /// @p sourceController puts on player @p target: lines about their controller as a player (`ValidPlayer$ You`,
@@ -1121,13 +1161,9 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
 /// Left unknown for any spell that is not an offered trigger, or when the particular field is unset on its event.
 void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer, int controllerId);
 
-/// The players of @p players still in the game, in seat order (`Server_Game::getSeatOrder()`, which a shuffle or a
-/// reseat changes while the player ids stay). A live player without a seat comes last, by id, as in nextTurn().
-/// A reversed turn order doesn't change where players sit, so it isn't read here.
-QList<Server_Player *> playersInSeatOrder(const Server_Game *game, const QList<Server_Player *> &players);
-
-/// The seat after @p caster's in `Server_Game::getSeatOrder()` among @p players (conceded seats skipped), the player
-/// `ControlledBy NextOpponentToYourLeft` names; -1 for a table of one or an unseated caster.
+/// The player `ControlledBy NextOpponentToYourLeft` names: the seat to @p caster's left in
+/// `Server_Game::seatsFrom`, skipping players who have left; -1 for a table of one or an unreadable seat order.
+/// @p players is kept for the existing callers; the game's seat order is authoritative.
 int nextOpponentLeftOf(const Server_Game *game, const QList<Server_Player *> &players, const Server_Player *caster);
 
 /// Target legality (`ValidTgts$`): fills the player references a selector reads by id or by the offer's memory, for a

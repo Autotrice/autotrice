@@ -597,6 +597,9 @@ struct CardRulesState
     /// manual cast), 0 the printed cost was paid, 1 an alternative cost was. Z, R as xPaid; U: yes (whole-struct
     /// snapshot, and undoing the PayCost clears it).
     int altCostPaid = -1;
+    /// CLEAVE, server-only: CostPayer charged this spell's cleave cost (the second `SP$` line), not another
+    /// alternative cost such as a granted Harmonize. Z, R, U as altCostPaid.
+    bool cleaveCast = false;
     /// ALT-S3, server-only: times CostPayer charged the kicker (-1: unknown) and whether it charged Buyback. Z, R, U
     /// as xPaid.
     int timesKicked = -1;
@@ -845,6 +848,11 @@ struct CardRulesState
     /// LKI (CR 608.2h / 400.7): on an ability or trigger token, the number its source had chosen when the token was put
     /// on the stack (t8-742); unset when the source had none. Z: cleared with the token; R: no (server-only); U: yes.
     std::optional<int> offeredChosenNumber;
+    /// LKI (CR 113.7a / 608.2h): on an ability or trigger token, the source permanent's facts as they were when it
+    /// last left the battlefield (or when an activated ability was put on the stack, before its cost was paid). Kept so
+    /// a source that has left still deals damage with the keywords it had there. Z: cleared with the token; R: no
+    /// (server-only); U: yes (restore() copies the struct).
+    std::optional<rules::CardFacts> offeredSourceFacts;
     /// DIG-WITHMAYLOOK: the players who may look at this card while it is face down in exile (Forge's
     /// addMayLookFaceDownExile, for WithMayLook$). Their zone view shows the real card; everyone else keeps a card
     /// back. Z: any zone change; R: no (server-only); U: yes (the move back to the library clears it).
@@ -1199,6 +1207,14 @@ public:
     void setOfferedSourceZoneChanges(int n)
     {
         rules.offeredSourceZoneChanges = n;
+    }
+    const std::optional<rules::CardFacts> &getOfferedSourceFacts() const
+    {
+        return rules.offeredSourceFacts;
+    }
+    void setOfferedSourceFacts(const rules::CardFacts &facts)
+    {
+        rules.offeredSourceFacts = facts;
     }
     quint64 getStackStamp() const
     {
@@ -1621,6 +1637,14 @@ public:
     void setAltCostPaid(int value)
     {
         rules.altCostPaid = value;
+    }
+    bool isCleaveCast() const
+    {
+        return rules.cleaveCast;
+    }
+    void setCleaveCast(bool value)
+    {
+        rules.cleaveCast = value;
     }
     int getLoyaltyPaidEpoch() const
     {

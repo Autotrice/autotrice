@@ -167,6 +167,21 @@ public:
     QMap<Server_Card *, Server_Player *> damageController;
     // T8-543: the source's keywords, as the damageRefusal read them, so the planned damage applies Infect and Wither.
     QStringList damageKeywords;
+    /// Creatures a planned damage hit with Deathtouch dealt damage to (the lethal pass sees them as lethal, CR 702.2b).
+    QSet<Server_Card *> deathtouchDamaged;
+    void markDeathtouchDamage(Server_Card *card);
+    /// Adds @p amount dealt by the current damage source to the lifelink life gain of the current damage event
+    /// (CR 702.15b). All hits one source deals at once are one gain: flushLifelink appends its step.
+    void gainLifelink(int amount);
+    void clearLifelink();
+    void flushLifelink();
+    struct PendingLifelink
+    {
+        const Server_Card *source = nullptr;
+        int controllerId = -1;
+        int amount = 0;
+    };
+    QList<PendingLifelink> pendingLifelink;
     // Set while a link's remembered DamageSource$ deals the damage, so its steps name it to DamageDone triggers.
     bool eventSourceNamed = false;
     // The victim player's id is set when the damage was to a player (Mode$ DamagePreventedOnce), else -1.
@@ -209,6 +224,10 @@ public:
                           bool sourceMine = true,
                           const QString &damageApi = {},
                           const rules::CardFacts *lastKnown = nullptr);
+    /// The refusal for one hit of the damage damageRefusal let through: a replacement line the server can't apply may
+    /// be about it. The planners below ask it themselves; a caller that sends a player's damage elsewhere or prevents
+    /// it first asks before that. Empty for no damage.
+    QString hitRefusal(const Server_Player *victim, const Server_Card *victimCard, int amount) const;
     void nameEventSource(Step &step);
     bool preventedByEffect(Server_Player *victim, Server_Card *victimCard, int amount);
     int replacedByPermanents(Server_Player *victim,
@@ -273,6 +292,10 @@ private:
     QList<Step> &steps;
     const QSet<const Server_Card *> &leaving;
     std::function<bool(const PromptSpec &, QStringList &)> ask;
+    // The damage damageRefusal let through last, for hitRefusal.
+    bool gateHits = false;
+    bool gateSourceKnown = false; ///< effectDamageSource is the source it was asked about, read live
+    QString gateApi;
 };
 
 } // namespace damageplanner

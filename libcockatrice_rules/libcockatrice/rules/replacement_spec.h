@@ -481,7 +481,7 @@ struct ReplacementSpec
             HalfUp,   ///< `ReplaceCount$CounterNum/HalfUp`: half, rounded up
         };
         Mode mode = PlusOne;
-        bool effectOnly = false; ///< `EffectOnly$ True`: informational, every placement the server makes is an effect
+        bool effectOnly = false; ///< `EffectOnly$ True`: not for counters a rule of the game puts
 
         /// The new count for @p count counters. PlusOne adds one, Twice doubles, HalfDown/HalfUp halve it and MinusOne
         /// takes one away (never below 0).

@@ -44,6 +44,10 @@ struct UnlessSpec
     /// (`DefinedCost_ChosenCard`, `DefinedCost_Remembered_Minus2`). Like readsChosenNumber, what is owed is known only
     /// when the plan reaches the link, so the link is planned late.
     bool pricesEarlierCard = false;
+    /// UNLESS-MEMORY (#2882): the cost amount's SVar reads memory an earlier link of the same resolve produces
+    /// (`Remembered$Amount`, `ChosenCard$...`, `Revealed$...`, `Imprinted$...`). The amount is known only once that
+    /// link has run, so the link is planned late like readsChosenNumber.
+    bool readsEarlierMemory = false;
     Cost cost; ///< the mana cost offered (a literal cost; empty when variable)
     /// UNLESS-VARIABLE-MANA: `UnlessCost$ X` / `Y` with an SVar CountExpr reads. The generic mana amount is worked out
     /// from amountText when the unless is planned; cost stays empty.
