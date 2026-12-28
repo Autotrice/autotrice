@@ -950,7 +950,7 @@ public:
     /// AttrActiveFace as it was, empty for the front). Notes a Transformed event. Does nothing for a face-down
     /// permanent, a token or copy, a card that is not a two-faced transforming card (a Room or split card), an
     /// unchanged face, or with card effects not automated.
-    void noteTransformed(QObject *card, const QString &oldFace);
+    void noteTransformed(QObject *card, const QString &oldFace, bool manual = false);
     /// Remembers an event about @p card (a Server_Card) as it is now, e.g. it became tapped or targeted.
     /// @p originZone (LandPlayed: the zone the land was played from) and @p counterType (CounterAddedOnce: the kind put
     /// on).

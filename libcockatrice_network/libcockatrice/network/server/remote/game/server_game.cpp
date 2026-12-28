@@ -2305,7 +2305,7 @@ void Server_Game::noteEntered(QObject *card)
     }
     noteCardEvent(rules::TriggerSpec::Event::Entered, card);
     noteTokenBatch(TriggerEvent(pendingTriggerEvents.last())); // a copy: the batch joins the same list
-    noteDoorUnlocked(card); // a Room cast as one half enters with that door unlocked
+    noteDoorUnlocked(card);                                    // a Room cast as one half enters with that door unlocked
 }
 
 void Server_Game::noteTokenBatch(const TriggerEvent &entered)
@@ -2366,7 +2366,7 @@ void Server_Game::noteDoorUnlocked(QObject *cardObject)
     noteCardEvent(rules::TriggerSpec::Event::DoorUnlocked, card);
 }
 
-void Server_Game::noteTransformed(QObject *cardObject, const QString &oldFace)
+void Server_Game::noteTransformed(QObject *cardObject, const QString &oldFace, bool manual)
 {
     auto *card = qobject_cast<Server_Card *>(cardObject);
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
@@ -2388,6 +2388,11 @@ void Server_Game::noteTransformed(QObject *cardObject, const QString &oldFace)
     }
     const rules::FaceLayout layout = rules::FaceLayout::of(*lookup.script);
     if (!layout.doubleFaced) {
+        return;
+    }
+    // Changing a modal double-faced card's face by hand (a card placed wrongly) is not a transform, even though a
+    // modal permanent with a creature back face can transform through an effect.
+    if (manual && layout.alternateMode == QLatin1String("Modal")) {
         return;
     }
     const auto faceOf = [&](const QString &face) { return face.isEmpty() ? layout.faceNames.value(0) : face; };

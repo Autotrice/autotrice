@@ -855,8 +855,7 @@ static void noteUnknownPrototype(Server_Game *game, const Server_Card *spell, in
 {
     // A copy token carries the copied spell's prototyped state, so it is never in question.
     noteUnknownCastRider(
-        game, spell, playerId, ges, QStringLiteral("Prototype"), spell->isPrototyped(),
-        spell->getDestroyOnZoneChange(),
+        game, spell, playerId, ges, QStringLiteral("Prototype"), spell->isPrototyped(), spell->getDestroyOnZoneChange(),
         QStringLiteral("if it was cast for its prototype cost, by hand: give it the prototype power and toughness and "
                        "treat it as the prototype colour and mana value"),
         [](Server_Game *, const rules::CardScriptLibrary &, const Server_Card *) { return false; });
@@ -3405,7 +3404,7 @@ Server_AbstractPlayer::cmdSetCardAttr(const Command_SetCardAttr &cmd, ResponseCo
     if (response == Response::RespOk && cmd.attribute() == AttrActiveFace && zoneName == ZoneNames::TABLE) {
         if (Server_CardZone *table = zones.value(zoneName)) {
             unlockDoorAndNoteFully(game, table->getCard(cmd.card_id()));
-            game->noteTransformed(table->getCard(cmd.card_id()), faceBefore);
+            game->noteTransformed(table->getCard(cmd.card_id()), faceBefore, true);
         }
     }
     return response;
