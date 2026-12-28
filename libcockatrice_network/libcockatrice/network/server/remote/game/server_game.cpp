@@ -375,6 +375,7 @@ void Server_Game::pingClockTimeout()
             allPlayersInactive = false;
         }
     }
+    flushRewindResync(ges); // a timed-out search question ends its CR 722.2 view with the commandless tick
     ges.sendToGame(this);
 
     const int maxTime = room->getServer()->getMaxGameInactivityTime();
@@ -492,6 +493,9 @@ void Server_Game::openPrompt(const PendingResolve &pending, GameEventStorage &ge
     }
     rules->pendingResolve = pending;
     undoentries::notePromptOpened(this, *rules->pendingResolve);
+    if (pending.spec.searchSearcherId >= 0) {
+        markRewindResync(); // CR 722.2: the controller's view of the searcher's hidden cards changed
+    }
     // The hand goes out before the question, so the chooser has seen every card (not only the legal picks).
     if (auto *owner = getPlayers().value(pending.spec.shownHandOf, nullptr)) {
         if (Server_CardZone *hand = owner->getZones().value(ZoneNames::HAND)) {
@@ -503,7 +507,12 @@ void Server_Game::openPrompt(const PendingResolve &pending, GameEventStorage &ge
     fillPrompt(full.mutable_prompt(), pending, true);
     Event_PromptRequest stripped;
     fillPrompt(stripped.mutable_prompt(), pending, false);
-    ges.enqueueGameEvent(full, pending.casterId, GameEventStorageItem::SendToPrivate, pending.responderId);
+    // CR 722.2: on a controlled search the full question goes to everyone who may see private events of the searcher
+    // OR the responder (the responder, its turn/test controller included). Keying it to the searcher reaches both
+    // through canSeePrivateEventsFor/controlsSearchOf; everyone else gets the stripped prompt.
+    const int promptPrivateId =
+        pending.spec.searchSearcherId >= 0 ? pending.spec.searchSearcherId : pending.responderId;
+    ges.enqueueGameEvent(full, pending.casterId, GameEventStorageItem::SendToPrivate, promptPrivateId);
     ges.enqueueGameEvent(stripped, pending.casterId, GameEventStorageItem::SendToOthers);
 }
 
@@ -722,6 +731,9 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
     const PendingResolve pending = *rules->pendingResolve;
     rules->pendingResolve.reset();
     undoentries::notePromptClosed(this, pending);
+    if (pending.spec.searchSearcherId >= 0) {
+        markRewindResync(); // CR 722.2: an ended search control no longer shows the searcher's hidden cards
+    }
     const GameEventStorage::ResolvedByScope resolvedBy(ges, pending.casterId, pending.resolvedById);
     Event_PromptClosed closed;
     closed.set_prompt_id(pending.promptId);
@@ -892,7 +904,11 @@ void Server_Game::syncSpliceOffers(GameEventStorage &ges)
         if (covered) {
             Event_PromptRequest request;
             fillPrompt(request.mutable_prompt(), pending, true);
-            ges.enqueuePrivateAside(request, pending.casterId, pending.responderId);
+            // CR 722.2: as openPrompt, the searcher's private audience includes the responder and whoever acts for
+            // the responder on a controlled search.
+            const int promptPrivateId =
+                pending.spec.searchSearcherId >= 0 ? pending.spec.searchSearcherId : pending.responderId;
+            ges.enqueuePrivateAside(request, pending.casterId, promptPrivateId);
         }
     } else if (rules->spliceOfferHidden) {
         QMap<int, int> newest; // responder -> index
@@ -1162,10 +1178,14 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
     }
     fillResolveHistoryEntries(rules->resolveHistory, event.mutable_resolve_history(), viewerId, viewerSeesEverything);
     if (rules->pendingResolve) {
-        fillPrompt(event.mutable_pending_prompt(), *rules->pendingResolve,
-                   omniscient || (recipient && (recipient->getPlayerId() == rules->pendingResolve->responderId ||
-                                                controlsTestPlayer(recipient, rules->pendingResolve->responderId) ||
-                                                controlsTurnOf(recipient, rules->pendingResolve->responderId))));
+        const PendingResolve &pending = *rules->pendingResolve;
+        const int promptPrivateId =
+            pending.spec.searchSearcherId >= 0 ? pending.spec.searchSearcherId : pending.responderId;
+        const bool fullPrompt =
+            recipient && (canSeePrivateEventsFor(recipient, promptPrivateId) ||
+                          (pending.spec.searchSearcherId >= 0 &&
+                           canSeePrivateEventsFor(recipient, pending.responderId)));
+        fillPrompt(event.mutable_pending_prompt(), pending, omniscient || fullPrompt);
     } else {
         // A splice offer is in the state of those who may know of it, and in nobody else's (not even stripped).
         for (auto it = rules->spliceOffers.crbegin(); it != rules->spliceOffers.crend(); ++it) {
@@ -2198,6 +2218,31 @@ bool Server_Game::controlsTurnOf(const Server_AbstractParticipant *viewer, int p
 int Server_Game::turnControlledBy(const Server_AbstractParticipant *viewer) const
 {
     return viewer && controlsTurnOf(viewer, rules->turnControlledId) ? rules->turnControlledId : -1;
+}
+
+bool Server_Game::controlsSearchOf(const Server_AbstractParticipant *viewer, int playerId) const
+{
+    if (!gameStarted || !viewer || viewer->isSpectator() || viewer->getPlayerId() == playerId ||
+        !rules->pendingResolve || rules->pendingResolve->spec.searchSearcherId != playerId) {
+        return false;
+    }
+    const int responderId = rules->pendingResolve->responderId;
+    return viewer->getPlayerId() == responderId || controlsTurnOf(viewer, responderId) ||
+           controlsTestPlayer(viewer, responderId);
+}
+
+int Server_Game::searchControlledBy(const Server_AbstractParticipant *viewer) const
+{
+    if (!gameStarted || !viewer || viewer->isSpectator() || !rules->pendingResolve ||
+        rules->pendingResolve->spec.searchSearcherId < 0) {
+        return -1;
+    }
+    const PendingResolve &pending = *rules->pendingResolve;
+    const int responderId = pending.responderId;
+    return viewer->getPlayerId() == responderId || controlsTurnOf(viewer, responderId) ||
+                   controlsTestPlayer(viewer, responderId)
+               ? pending.spec.searchSearcherId
+               : -1;
 }
 
 Server_AbstractParticipant *Server_Game::turnControlledSeat(const Server_AbstractParticipant *controller,
@@ -3759,6 +3804,15 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
     }
     for (int i = rules->effectStatics.size() - 1; i >= 0; --i) {
         if (rules->effectStatics[i].exileLink || rules->effectStatics[i].exiledWith) {
+            // An empty exiledWith record is a known-empty one: the host exiled only tokens that ceased to exist
+            // (CR 111.7). It stays while the host object exists so its leaves trigger resolves without a card to
+            // return.
+            if (rules->effectStatics[i].exiledWith && rules->effectStatics[i].remembered.isEmpty()) {
+                if (rules->effectStatics[i].sourceRecorded && rules->effectStatics[i].sourceObject.isNull()) {
+                    rules->effectStatics.removeAt(i);
+                }
+                continue;
+            }
             // CHANGEZONE-DURATION: kept while the exiled card sits in exile, even once its host (or a token's object)
             // is gone; exilelinks::returnOrphaned acts on it.
             if (rules->effectStatics[i].remembered.isEmpty() ||
@@ -9490,6 +9544,7 @@ bool Server_Game::canSeePrivateEventsFor(const Server_AbstractParticipant *parti
            || participant->isJudge()                                  // judges see everything
            || (participant->isSpectator() && spectatorsSeeEverything) // spectators see everything
            || controlsTurnOf(participant, privatePlayerId)            // CR 722
+           || controlsSearchOf(participant, privatePlayerId)          // CR 722.2: controller of a search
            || controlsTestPlayer(participant, privatePlayerId);       // #2325: the admin controlling a test player
 }
 
@@ -10018,11 +10073,84 @@ gaplog::GapRecorder &Server_Game::gapRecorder() const
     return *rules->gapRecorderPtr;
 }
 
+namespace
+{
+bool enterWorkEmpty(const ResolveRecord &work)
+{
+    return work.steps.isEmpty() && work.endedEffects.empty() && work.droppedObjects.isEmpty() &&
+           work.offeredTokens.isEmpty() && work.resolvedLimitUses.isEmpty() && work.citysBlessingGrantedTo.isEmpty();
+}
+
+void appendEnterWork(ResolveRecord &into, const ResolveRecord &work)
+{
+    into.steps.append(work.steps);
+    into.endedEffects.insert(into.endedEffects.end(), work.endedEffects.begin(), work.endedEffects.end());
+    into.droppedObjects.append(work.droppedObjects);
+    into.offeredTokens.append(work.offeredTokens);
+    into.resolvedLimitUses.append(work.resolvedLimitUses);
+    into.citysBlessingGrantedTo.append(work.citysBlessingGrantedTo);
+}
+
+void prependEnterWork(ResolveRecord &into, const ResolveRecord &work)
+{
+    if (into.steps.isEmpty()) {
+        into.steps = work.steps;
+    } else if (!work.steps.isEmpty()) {
+        QList<ResolveUndoStep> steps = work.steps;
+        steps.append(into.steps);
+        into.steps = std::move(steps);
+    }
+    into.endedEffects.insert(into.endedEffects.begin(), work.endedEffects.begin(), work.endedEffects.end());
+    into.droppedObjects.append(work.droppedObjects);
+    into.offeredTokens.append(work.offeredTokens);
+    into.resolvedLimitUses.append(work.resolvedLimitUses);
+    into.citysBlessingGrantedTo.append(work.citysBlessingGrantedTo);
+}
+} // namespace
+
+void Server_Game::clearPendingEnterWork()
+{
+    pendingEnterWork.reset();
+}
+
+void Server_Game::recordEnterWork(const ResolveRecord &work)
+{
+    if (enterWorkEmpty(work)) {
+        return;
+    }
+    if (enterWorkCollectorPtr) {
+        appendEnterWork(*enterWorkCollectorPtr, work);
+        return;
+    }
+    if (activeResolveRecord) {
+        appendEnterWork(*activeResolveRecord, work);
+        return;
+    }
+    if (undoentries::scopeActive(this)) {
+        if (undoentries::commandMadeResolve(this) && hasResolveHistory()) {
+            joinToLastResolve(work);
+            return;
+        }
+        if (!pendingEnterWork) {
+            pendingEnterWork = std::make_unique<ResolveRecord>(work);
+        } else {
+            appendEnterWork(*pendingEnterWork, work);
+        }
+        return;
+    }
+    pushResolveRecord(work);
+}
+
 void Server_Game::pushResolveRecord(const ResolveRecord &record)
 {
+    ResolveRecord merged = record;
+    if (pendingEnterWork) {
+        prependEnterWork(merged, *pendingEnterWork);
+        pendingEnterWork.reset();
+    }
     ++rules->resolvesRecorded;
     ++rules->resolveDepth;
-    ResolveRecord entry = record;
+    ResolveRecord entry = std::move(merged);
     entry.id = rules->nextResolveRecordId++;
     entry.activePlayerId = activePlayer;
     entry.turn = turnNumber;
@@ -10399,6 +10527,7 @@ void Server_Game::clearResolveHistory()
         releaseEntry(entry);
     }
     rules->resolveHistory.clear();
+    pendingEnterWork.reset();
     undoentries::clearKeyframes(this); // they name entries that are gone
 }
 

@@ -21,4 +21,6 @@ message Command_DeclareAttacker {
     optional bool remove = 4;
     // Declare even though a check failed ("Declare anyway")
     optional bool force = 5;
+    // CR 702.22c: do not form a band with other attacking creatures (the attacker's controller's choice)
+    optional bool no_band = 6;
 }

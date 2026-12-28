@@ -944,13 +944,20 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                     hostChanges = entries[i].sourceZoneChanges;
                 }
             }
+            bool recorded = false;
             for (const EffectStatic &entry : entries) {
                 const bool hostMatches = delayedId >= 0 ? true : (host && entry.sourceCard == host);
                 const bool sameObject = hostChanges >= 0 && entry.sourceZoneChanges >= 0
                                             ? entry.sourceZoneChanges == hostChanges
                                             : entry.sourceCardId == hostId;
-                if (!hostMatches || !entry.exiledWith || !sameObject || entry.remembered.isEmpty() ||
-                    !serverrules::rememberedObjectPresent(ctx.game, entry.remembered.first())) {
+                if (!hostMatches || !entry.exiledWith || !sameObject) {
+                    continue;
+                }
+                recorded = true;
+                if (entry.remembered.isEmpty()) {
+                    continue; // a known-empty record: the host exiled only tokens that ceased to exist
+                }
+                if (!serverrules::rememberedObjectPresent(ctx.game, entry.remembered.first())) {
                     continue;
                 }
                 if (const QString reason = add(serverrules::findCardByObject(ctx.game, entry.remembered.first().card));
@@ -959,7 +966,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 }
             }
             if (out.isEmpty()) {
-                return kNoExiledWithRecord;
+                return recorded ? QString() : kNoExiledWithRecord;
             }
             return {};
         }

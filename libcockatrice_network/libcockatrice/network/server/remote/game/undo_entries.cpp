@@ -233,6 +233,8 @@ void closeChainSegment(Server_Game *game,
     }
     std::shared_ptr<gamestate::GameStateSnapshot> old = state.cursor;
     game->pushSnapshotEntry(actorId, label, std::move(delta), false, labelHidden, card.name, card.providerId);
+    // The Snapshot now owns whatever enter work happened since the cursor; don't also prepend it to a later record.
+    game->clearPendingEnterWork();
     if (state.lastBefore && state.lastBefore != old) {
         game->snapshotRegistry().release(state.lastBefore.get());
     }
@@ -329,6 +331,7 @@ void Scope::finish(bool keep)
                           card);
     }
     finishRecordCapture(game);
+    game->clearPendingEnterWork();
     releaseChain(game, state);
     if (state.promptBefore) {
         // The pending prompt still carries it: hold it again after releaseChain dropped the scope's own hold.
@@ -378,6 +381,8 @@ void closeStep(Server_Game *game, const QString &label)
         state.lastBefore = old;
         state.lastId = game->nextUndoEntryId() - 1;
     }
+    // The step entry (or the one it joins) now owns whatever enter work happened since the cursor.
+    game->clearPendingEnterWork();
     game->snapshotRegistry().hold(now.get(), now->referencedCards());
     state.cursor = std::move(now);
     state.stepEntry = false;
@@ -385,7 +390,11 @@ void closeStep(Server_Game *game, const QString &label)
 
 bool needsApprovalFrom(const ResolveRecord &entry, int playerId)
 {
-    return entry.casterPlayerId != SYSTEM_ACTOR && entry.casterPlayerId != playerId;
+    if (entry.casterPlayerId == SYSTEM_ACTOR || entry.casterPlayerId == playerId) {
+        return false;
+    }
+    // OptionalDecider$: the decider holds the offer on their stack; they may take their resolve back too.
+    return entry.stackOwnerPlayerId < 0 || entry.stackOwnerPlayerId != playerId;
 }
 
 int newGroupId(Server_Game *game)
@@ -752,6 +761,11 @@ void keepEntry(Server_Game *game, int payerId, int serial)
 bool keepsEntry(Server_Game *game)
 {
     return game->undoState().keepsEntry;
+}
+
+bool scopeActive(Server_Game *game)
+{
+    return game->undoState().scopeDepth > 0;
 }
 
 bool commandMadeResolve(Server_Game *game)

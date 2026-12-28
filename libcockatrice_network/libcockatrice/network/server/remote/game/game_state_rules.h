@@ -331,7 +331,8 @@ inline bool rsame(const PromptOption &a, const PromptOption &b)
 
 inline bool rsame(const PromptSpec &a, const PromptSpec &b)
 {
-    return a.kind == b.kind && a.responderId == b.responderId && a.valid == b.valid && a.text == b.text &&
+    return a.kind == b.kind && a.responderId == b.responderId && a.searchSearcherId == b.searchSearcherId &&
+           a.valid == b.valid && a.text == b.text &&
            a.min == b.min && a.max == b.max && a.total == b.total && a.step == b.step && a.charmMode == b.charmMode &&
            a.repeatable == b.repeatable && a.budget == b.budget && a.budgeted == b.budgeted &&
            a.nameFilter == b.nameFilter && a.declinesOffer == b.declinesOffer && a.shownHandOf == b.shownHandOf &&
@@ -503,13 +504,14 @@ inline bool rsame(const serverrules::SpendAllowance &a, const serverrules::Spend
            rsame(a.flash, b.flash) && rsame(a.altManaCost, b.altManaCost) && rsame(a.castMode, b.castMode);
 }
 
-/// CombatAttack: every field (7).
+/// CombatAttack: every field (10).
 inline bool rsame(const CombatAttack &a, const CombatAttack &b)
 {
     return rsame(a.attackerPlayerId, b.attackerPlayerId) && rsame(a.attackerCardId, b.attackerCardId) &&
            rsame(a.defenderPlayerId, b.defenderPlayerId) && rsame(a.defenderCardId, b.defenderCardId) &&
            rsame(a.blockers, b.blockers) && rsame(a.blocked, b.blocked) &&
-           rsame(a.enteredAttacking, b.enteredAttacking) && rsame(a.bandId, b.bandId);
+           rsame(a.enteredAttacking, b.enteredAttacking) && rsame(a.bandId, b.bandId) &&
+           rsame(a.declineBanding, b.declineBanding) && rsame(a.declaredBlockers, b.declaredBlockers);
 }
 
 /// CombatIssue: every field (3).

@@ -240,6 +240,9 @@ TEST(GapGuardTest, RefusalHelpersLiveOnlyWhereTheWrappersRecord)
          QStringLiteral("refusal = \"asked\" is a pending question, not a refusal; the resolver reports it")},
         {QStringLiteral("damage_counter_removal.cpp"),
          QStringLiteral("the resolve wrapper records it for spells, CombatResolver::deal for combat damage")},
+        {QStringLiteral("damage_planner.cpp"),
+         QStringLiteral("returns the plan's refusal to the resolve wrapper, CombatResolver::deal or "
+                        "RedirectDamageEffect, which record it")},
         {QStringLiteral("server_rules_capabilities.cpp"),
          QStringLiteral("checkAbility reason codes, recorded by callers via recordGaps")},
         {QStringLiteral("effect_support.cpp"),

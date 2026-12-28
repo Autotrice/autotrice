@@ -117,6 +117,23 @@ const char *kScripts[][2] = {
                 "SVar:DBTurn:DB$ SetState | ConditionPresent$ Card.Self+counters_GE1_ICE | Defined$ Self | "
                 "Mode$ Transform\n"
                 "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Iced Gate\nTypes:Creature Werewolf\nPT:3/3\n"},
+    // Edgar Markov's Coffin: a gated RemoveCounter that remembers the removed counters, then a SetState gated on their
+    // count. The guards read the live counters and remembered size when their steps run.
+    {"coffin",
+     "Name:Test Coffin\nManaCost:no cost\nTypes:Artifact\n"
+     "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigToken | "
+     "TriggerDescription$ At the beginning of your upkeep, create a 1/1 white and black Vampire creature token with "
+     "lifelink and put a bloodline counter on CARDNAME. Then if there are three or more bloodline counters on it, "
+     "remove those counters and transform it.\n"
+     "SVar:TrigToken:DB$ Token | TokenScript$ wb_1_1_vampire_lifelink | SubAbility$ DBPutCounter\n"
+     "SVar:DBPutCounter:DB$ PutCounter | CounterType$ BLOODLINE | CounterNum$ 1 | SubAbility$ DBRemoveCounters\n"
+     "SVar:DBRemoveCounters:DB$ RemoveCounter | ConditionPresent$ Card.Self+counters_GE3_BLOODLINE | "
+     "CounterType$ BLOODLINE | CounterNum$ All | RememberRemoved$ True | SubAbility$ DBTransform\n"
+     "SVar:DBTransform:DB$ SetState | Defined$ Self | Mode$ Transform | ConditionCheckSVar$ X | "
+     "ConditionSVarCompare$ GE3 | SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+     "SVar:X:Count$RememberedSize\n"
+     "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Coffin Back\nManaCost:no cost\nTypes:Artifact\n"},
     {"sleuth", "Name:Test Sleuth\nManaCost:1 U\nTypes:Creature Human\nPT:1/1\n"
                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
                "Execute$ TrigDraw | TriggerDescription$ When this enters, draw two cards; then if you have two cards "
@@ -165,9 +182,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Hatchery", "Test Hatchery Four", "Test Icebox", "Test Icebox Gate", "Test Sleuth", "Test Bear",
-          "Test Trinket", "Test Recall", "Test Raise", "Test Revive", "Test Revive Big", "Test Revive Ask"}) {
+    for (const char *name : {"Test Hatchery", "Test Hatchery Four", "Test Icebox", "Test Icebox Gate", "Test Coffin",
+                             "Test Sleuth", "Test Bear", "Test Trinket", "Test Recall", "Test Raise", "Test Revive",
+                             "Test Revive Big", "Test Revive Ask"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -238,6 +255,9 @@ protected:
         server.library.addTokenScript("c_a_clue_draw", "Name:Clue Token\nManaCost:no cost\nTypes:Artifact Clue\n");
         server.library.addTokenScript(
             "g_1_1_snake_test", "Name:Snake Token\nManaCost:no cost\nTypes:Creature Snake\nPT:1/1\nColors:green\n");
+        server.library.addTokenScript("wb_1_1_vampire_lifelink",
+                                      "Name:Vampire Token\nManaCost:no cost\nTypes:Creature Vampire\nPT:1/1\n"
+                                      "Colors:white,black\nK:Lifelink\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -495,6 +515,27 @@ TEST_F(GuardedEffectTest, AConditionPresentGateIsMeasuredWhenTheStepRuns)
     EXPECT_EQ(icebox->getActiveFace(), QString());
 }
 
+/// Edgar Markov's Coffin: with two bloodline counters the upkeep puts the third on, removes all three (remembering
+/// three), and transforms; the whole resolve undoes back to two counters on the front face.
+TEST_F(GuardedEffectTest, RememberedSizeGateTransformsAtThreeAndUndoes)
+{
+    startGame();
+    Server_Card *coffin = put(players[0], "Test Coffin", ZoneNames::TABLE);
+    ASSERT_NE(coffin, nullptr);
+    ASSERT_TRUE(coffin->setCounterByType(QStringLiteral("BLOODLINE"), 2));
+    const int bloodline = coffin->counterIdForType(QStringLiteral("BLOODLINE"));
+    game->setActivePlayer(0);
+    game->setActivePhase(1); // Upkeep
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    EXPECT_EQ(coffin->getCounter(bloodline), 0);
+    EXPECT_EQ(coffin->getActiveFace(), "Test Coffin Back");
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(coffin->getCounter(bloodline), 2);
+    EXPECT_EQ(coffin->getActiveFace(), QString());
+}
+
 /// The planning-time question of the design: a registered family's ConditionCheckSVar$ behind a draw. Read when the
 /// chain is planned the hand is still empty and nothing would happen; read when the step runs it holds two.
 TEST_F(GuardedEffectTest, ARegisteredFamilyConditionIsNotReadBeforeTheEarlierStepRuns)
@@ -636,6 +677,19 @@ const QMap<QString, QString> kReflexSvars = {{"TrigDamage", "DB$ DamageAll | Val
                                              {"TrigCount", "DB$ DamageAll | ValidCards$ Creature | NumDmg$ X"},
                                              {"X", "Remembered$Amount"}};
 
+/// A Sacrifice carrying a ConditionCheckSVar$ gate is guardable only as a Branch arm (where the arm gate is part of
+/// the shared Branch verdict). An ordinary gated Sacrifice is still planned with its gate read once, so adding a
+/// guard for it would turn links that used to work into link-after refusals.
+TEST(GuardedBranchArm, ASacrificeConditionGateIsGuardableOnlyAsABranchArm)
+{
+    const QMap<QString, QString> svars = {{"X", "TriggeredCard$CastTotalManaSpent"}};
+    const QList<QPair<QString, QString>> gate = {{"ConditionCheckSVar", "X"}, {"ConditionSVarCompare", "GE8"}};
+    const rules::ScriptAbility sacrifice = linkOf("Sacrifice", gate);
+    EXPECT_FALSE(guardedeffect::canGuardBuiltIn(sacrifice, &svars));
+    EXPECT_FALSE(guardedeffect::canGuard(sacrifice, &svars));
+    EXPECT_TRUE(guardedeffect::canGuardArm(sacrifice, &svars));
+}
+
 /// REFLEX-BOUND: a guarded "sacrifice this, remembering it" may be followed by a reflexive "when you do" trigger gated
 /// only on the memory having a card: the trigger is bound to the step's verdict, so it fires exactly when the step ran.
 TEST(GuardedReflexiveTrigger, AReflexiveTriggerAfterAGuardedRememberingSacrificeIsBound)
@@ -685,6 +739,54 @@ TEST(GuardedReflexiveTrigger, OtherReadersOfAGuardedStepsMemoryStillRefuse)
     const QList<rules::ScriptAbility> writerAfter = {linkOf("Sacrifice", kSacSelfRemembering), destroy,
                                                      linkOf("ImmediateTrigger", kReflexive)};
     EXPECT_FALSE(guardedeffect::laterLinksAgree(writerAfter, 0, &kReflexSvars, true));
+}
+
+/// REMEMBERED-SIZE-GATE: a guarded remembering step may be followed by a link gated on the remembered size when the
+/// step is the only writer: a skipped step leaves the set empty and the gate then reads 0. Other memory reads and
+/// second writers still refuse.
+TEST(GuardedRememberedSizeGate, ASizeGatedStepAfterTheOnlyRememberingStepIsAllowed)
+{
+    const QList<QPair<QString, QString>> removeCounters = {{"ConditionPresent", "Card.Self+counters_GE3_BLOODLINE"},
+                                                           {"CounterType", "BLOODLINE"},
+                                                           {"CounterNum", "All"},
+                                                           {"RememberRemoved", "True"},
+                                                           {"SubAbility", "DBTransform"}};
+    const QList<QPair<QString, QString>> transform = {{"Defined", "Self"},
+                                                      {"Mode", "Transform"},
+                                                      {"ConditionCheckSVar", "X"},
+                                                      {"ConditionSVarCompare", "GE3"},
+                                                      {"SubAbility", "DBCleanup"}};
+    const QMap<QString, QString> svars = {{"X", "Count$RememberedSize"}};
+    const QList<rules::ScriptAbility> links = {linkOf("RemoveCounter", removeCounters), linkOf("SetState", transform),
+                                               linkOf("Cleanup", {{"ClearRemembered", "True"}})};
+    EXPECT_TRUE(guardedeffect::canGuard(links.at(0), &svars, true, true));
+    EXPECT_TRUE(guardedeffect::rememberedSizeGate(links.at(1), &svars));
+    EXPECT_TRUE(guardedeffect::laterLinksAgree(links, 0, &svars, true));
+
+    // An earlier writer of the memory means a skipped step would not leave the set empty.
+    const rules::ScriptAbility putCounters =
+        linkOf("PutCounter",
+               {{"Defined", "Self"}, {"CounterType", "BLOODLINE"}, {"CounterNum", "1"}, {"RememberPut", "True"}});
+    EXPECT_FALSE(guardedeffect::laterLinksAgree(
+        {putCounters, linkOf("RemoveCounter", removeCounters), linkOf("SetState", transform)}, 1, &svars, true));
+    // A second writer after the size-gated step refuses too.
+    EXPECT_FALSE(guardedeffect::laterLinksAgree(
+        {linkOf("RemoveCounter", removeCounters), linkOf("SetState", transform), putCounters}, 0, &svars, true));
+    // Only the size is read: a remembered-card gate or another remembered read stays refused.
+    EXPECT_FALSE(guardedeffect::rememberedSizeGate(
+        linkOf(
+            "SetState",
+            {{"Defined", "Self"}, {"Mode", "Transform"}, {"ConditionCheckSVar", "Y"}, {"ConditionSVarCompare", "GE3"}}),
+        &svars));
+    EXPECT_FALSE(guardedeffect::rememberedSizeGate(linkOf("SetState", {{"Defined", "Remembered"},
+                                                                       {"Mode", "Transform"},
+                                                                       {"ConditionCheckSVar", "X"},
+                                                                       {"ConditionSVarCompare", "GE3"}}),
+                                                   &svars));
+    EXPECT_FALSE(guardedeffect::laterLinksAgree(
+        {linkOf("RemoveCounter", removeCounters),
+         linkOf("Draw", {{"NumCards", "1"}, {"ConditionDefined", "Remembered"}, {"ConditionPresent", "Card"}})},
+        0, &svars, true));
 }
 
 /// REFLEX-BOUND: when the guarded step could not be checked (the empty "do it by hand" guard, or a step never

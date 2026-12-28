@@ -81,6 +81,11 @@ struct TriggerEventRecord
     /// The player the event was about (TriggerEvent::controllerId: who drew, gained life, cast...; for a Ward offer
     /// the controller of the targeting spell). Defined$ TriggeredPlayer / TriggeredCardController, UnlessPayer$.
     int player = -1;
+    /// The controller of the triggered ability when it differs from the player whose stack holds the offer token
+    /// (OptionalDecider$ with another player deciding): CR 603.3a the ability is controlled by its source's controller.
+    /// -1: the offer token's stack owner is also the controller. Used for targeting and turn order. Z: the token;
+    /// R: no; U: yes (part of offeredEvent in the card snapshot).
+    int abilityController = -1;
     /// The mana value of the triggering spell (TriggerRemembered$CardManaCost).
     int cmc = -1;
     /// The owner of the card the event was about (Defined$ TriggeredCardOwner).
