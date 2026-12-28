@@ -1110,10 +1110,7 @@ void Server_Card::setParentCard(Server_Card *_parentCard)
             event.kind = rules::TriggerSpec::Event::Unattached;
             event.subject = this;
             event.subjectZoneChanges = getZoneChanges();
-            event.name = getName();
-            event.activeFace = getActiveFace();
-            event.providerId = getProviderId();
-            event.faceDown = getFaceDown();
+            serverrules::applyPublicIdentity(event, this);
             event.controllerId = zone->getPlayer()->getPlayerId();
             event.attachedTo = parentCard;
             event.attachedToZoneChanges = parentCard->getZoneChanges();

@@ -6259,7 +6259,7 @@ private:
             prompt.text = QStringLiteral("Choose a creature you control to encode the card on");
             Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE);
             for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                if (permanent->isOfferedTrigger() || permanent->getFaceDown()) {
+                if (permanent->isOfferedTrigger()) {
                     continue;
                 }
                 const rules::Match m = hostSelector.matches(serverrules::factsOf(*ctx.library, permanent, true));

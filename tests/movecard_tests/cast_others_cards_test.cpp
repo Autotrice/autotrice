@@ -233,6 +233,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         const int active = players[0]->getPlayerId() == game->getActivePlayer()   ? 0
                            : players[1]->getPlayerId() == game->getActivePlayer() ? 1
                                                                                   : 2;

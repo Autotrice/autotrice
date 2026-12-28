@@ -1,5 +1,6 @@
 #include "token_replace.h"
 
+#include "../effect_handler.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_effect_statics.h"
@@ -605,9 +606,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
             return QStringLiteral("c%1:%2").arg(card->getZone()->getPlayer()->getPlayerId()).arg(card->getId());
         };
         // A face-down permanent's real name is hidden from the other players.
-        auto shownName = [](const Server_Card *card) {
-            return card->getFaceDown() ? QStringLiteral("a face-down card") : card->getName();
-        };
+        auto shownName = [](const Server_Card *card) { return effecthandlers::nameOf(card); };
         QList<Server_Card *> pickable;
         if (lines[i].spec.tokenAmount.copyPicked) {
             // t8-438c: the permanents the selector allows; none means nothing to copy (the line doesn't apply).

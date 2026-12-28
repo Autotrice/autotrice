@@ -2,6 +2,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "effect_handler.h"
 #include "server_abstract_participant.h"
 #include "server_abstract_player.h"
 #include "server_card.h"
@@ -11,6 +12,7 @@
 #include "server_journal.h"
 #include "server_player.h"
 #include "server_response_containers.h"
+#include "server_rules_support.h"
 
 #include <QMap>
 #include <QStringList>
@@ -49,7 +51,7 @@ QMap<int, PlayerSnap> snapshot(const Server_Game *game)
         }
         if (const Server_CardZone *table = base->getZones().value(ZoneNames::TABLE, nullptr)) {
             for (const Server_Card *card : table->getCards()) {
-                ++snap.permanents[card->getFaceDown() ? QStringLiteral("a face-down card") : card->getName()];
+                ++snap.permanents[effecthandlers::nameOf(card)];
             }
         }
         out.insert(base->getPlayerId(), snap);
@@ -124,7 +126,8 @@ bool refsHold(const Server_Game *game, const JournalEntry &entry)
         const Server_AbstractPlayer *player = game->getPlayer(ref.playerId);
         Server_CardZone *zone = player ? player->getZones().value(ref.zone, nullptr) : nullptr;
         const Server_Card *card = zone ? zone->getCard(ref.cardId) : nullptr;
-        if (!card || card->getName() != ref.name || card->getZoneChanges() != ref.zoneChanges) {
+        if (!card || serverrules::publicIdentityOf(card).name != ref.name ||
+            card->getZoneChanges() != ref.zoneChanges) {
             return false;
         }
     }

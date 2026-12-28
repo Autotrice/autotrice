@@ -202,6 +202,7 @@ struct GameScalars
     QSet<int> enduringStory;           ///< Storied latch
     bool enduringStoryTracked = false; ///< whether the game tracks the latch
     int startingPlayerId = -1;
+    int pregameStartingPlayerId = -1;
     QHash<int, int> turnsTaken;
     int rolledFirstPlayer = -1;
     bool turnOrderReversed = false;
