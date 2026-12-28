@@ -5010,6 +5010,7 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
         tapper.tap(card, cmd.ability_index(), choice, ges, QString::fromStdString(cmd.ability_key()));
 
     auto *re = new Response_TapForMana;
+    re->set_card_id(card->getId());
     re->set_ability_index(result.abilityIndex);
     if (!result.abilityKey.isEmpty()) {
         re->set_ability_key(result.abilityKey.toStdString());
