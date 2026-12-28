@@ -16,7 +16,9 @@
 #include "game/server_mana.h"
 #include "game/server_counter.h"
 #include "../sim/game_invariants.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "libcockatrice/server/dev/servatrice_in_memory_database_interface.h"
 #include "server.h"
 #include "server_abstractuserinterface.h"
@@ -42,6 +44,11 @@
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
+#include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
+#include <libcockatrice/protocol/pb/command_shuffle.pb.h>
+#include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
@@ -281,6 +288,8 @@ private:
     Event_PromptRequest lastPrompt;
     std::unique_ptr<Response_CombatDamagePlan> lastPlan; ///< the plan the last preview answered with
     QString lastRefusal;
+    std::unique_ptr<Response_ValidTargets> lastTargets; ///< the answer to the last query_targets
+    Event_PromptRequest openUnless;                     ///< the newest unanswered UNLESS_PAY prompt
     QString lastActivateReason; ///< reason of the last ABILITY_ACTIVATED notice (the server's payment issues)
     QMap<QString, QString> snapshots; ///< "snapshot" verb: name -> board()
     int initialCards[MAX_PLAYERS] = {}; ///< non-token cards per seat once setup is done (invariant 2)
@@ -350,7 +359,7 @@ private:
                 }
                 for (const QJsonValue &v : all[seat].toObject()[zone].toArray()) {
                     const QString owner = v.isObject() ? v.toObject()["owner"].toString(seat) : seat;
-                    if (owner == QString::fromLatin1(player)) {
+                    if (owner == QString::fromLatin1(player) && !v.toObject().contains("token")) {
                         deck.addCard(baseName(v.isObject() ? v.toObject()["name"].toString() : v.toString()), "main");
                     }
                 }
@@ -460,6 +469,51 @@ private:
         return nullptr;
     }
 
+    static Server_Counter *counterNamed(Server_Player *player, const QString &name)
+    {
+        for (Server_Counter *c : player->getCounters()) {
+            if (c->getName().compare(name, Qt::CaseInsensitive) == 0) {
+                return c;
+            }
+        }
+        return nullptr;
+    }
+
+    static bool addMana(Server_Player *player, const QString &letter, int count)
+    {
+        static const QString letters = "wubrgc";
+        if (letter.size() != 1 || !letters.contains(letter)) {
+            return false;
+        }
+        Server_Counter *ctr =
+            player->getCounters().value(ManaTapper::counterIdFor(player, letter[0].toUpper()), nullptr);
+        if (!ctr) {
+            return false;
+        }
+        (void)ctr->setCount(ctr->getCount() + count);
+        return true;
+    }
+
+    /// The client's "create token" command with a token script.
+    Server_Card *createToken(Server_Player *player, const QString &script, const char *to)
+    {
+        Server_CardZone *z = zone(player, to);
+        const QList<Server_Card *> before = z->getCards();
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_CreateToken::ext);
+        cmd->set_zone(to);
+        cmd->set_card_name(script.toStdString());
+        cmd->set_token_script(script.toStdString());
+        cmd->set_x(-1);
+        send(player, command);
+        for (Server_Card *card : z->getCards()) {
+            if (!before.contains(card)) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
     QString setup()
     {
         const QJsonObject setup = scenario["setup"].toObject();
@@ -498,7 +552,24 @@ private:
                     if (!ownerPlayer) {
                         return "setup: unknown owner " + ownerSeat;
                     }
-                    Server_Card *card = place(ownerPlayer, baseName(ref), zoneOf(key), 0, player);
+                    Server_Card *card = nullptr;
+                    if (v.toObject().contains("token")) { // a token from a script named in "tokens"
+                        card = createToken(player, v.toObject()["token"].toString(), zoneOf(key));
+                        if (!card) {
+                            return "setup: no token " + v.toObject()["token"].toString();
+                        }
+                    } else if (ownerPlayer != player && key != "battlefield") {
+                        // moveCard sends a card back to its owner outside the battlefield: place it at home, then
+                        // hand the object to this seat's zone.
+                        card = place(ownerPlayer, baseName(ref), zoneOf(key));
+                        if (card) {
+                            (void)card->getZone()->removeCard(card);
+                            card->setId(player->newCardId());
+                            zone(player, zoneOf(key))->insertCard(card, key == "stack" ? 0 : -1, 0);
+                        }
+                    } else {
+                        card = place(ownerPlayer, baseName(ref), zoneOf(key), 0, player);
+                    }
                     if (!card) {
                         return "setup: no " + baseName(ref) + " in " + ownerSeat + "'s library";
                     }
@@ -511,6 +582,15 @@ private:
                     if (v.isObject() && v.toObject().contains("attach_to")) {
                         attaches.append({card, who, v.toObject()["attach_to"].toString(),
                                          v.toObject()["attach_owner"].toString(who)});
+                    }
+                    const QJsonObject counters = v.toObject()["counters"].toObject();
+                    for (auto it = counters.begin(); it != counters.end(); ++it) {
+                        if (!card->setCounterByType(it.key(), it.value().toInt())) {
+                            return "setup: cannot put " + it.key() + " counters on " + card->getName();
+                        }
+                    }
+                    if (v.toObject()["prepared"].toBool()) {
+                        card->setPrepared(true);
                     }
                     if (v.isObject() && v.toObject()["tapped"].toBool()) {
                         card->setTapped(true);
@@ -531,6 +611,20 @@ private:
                     return "setup: no " + counterKey + " counter";
                 }
                 (void)ctr->setCount(mine[counterKey].toInt());
+            }
+            const QJsonObject playerCounters = mine["counters"].toObject();
+            for (auto it = playerCounters.begin(); it != playerCounters.end(); ++it) {
+                if (Server_Counter *ctr = counterNamed(player, it.key())) {
+                    (void)ctr->setCount(it.value().toInt());
+                } else {
+                    GameCommand create;
+                    auto *cmd = create.MutableExtension(Command_CreateCounter::ext);
+                    cmd->set_counter_name(it.key().toStdString());
+                    cmd->set_value(it.value().toInt());
+                    if (send(player, create) != Response::RespOk) {
+                        return "setup: cannot create the " + it.key() + " counter";
+                    }
+                }
             }
             // library_top[0] ends up on top: place the list from the back, each to position 0.
             const QJsonArray top = mine["library_top"].toArray();
@@ -579,6 +673,31 @@ private:
             }
             game->setActivePhase(phase);
         }
+        // Mana floats only now: setting the phase empties the pools.
+        for (int pi = 0; pi < nPlayers; ++pi) {
+            const QString who(QChar('A' + pi));
+            Server_Player *player = playerOf(who);
+            const QJsonObject mine = setup[who].toObject();
+            // "mana_pool" floats plain mana; "restricted_mana" floats mana with a RestrictValid text.
+            const QJsonObject pool = mine["mana_pool"].toObject();
+            for (auto it = pool.begin(); it != pool.end(); ++it) {
+                if (!addMana(player, it.key(), it.value().toInt())) {
+                    return "setup: no mana pool " + it.key();
+                }
+            }
+            for (const QJsonValue &v : mine["restricted_mana"].toArray()) {
+                const QJsonObject m = v.toObject();
+                rules::ManaLot lot;
+                lot.type = QString("wubrgc").indexOf(m["color"].toString());
+                lot.count = m["count"].toInt(1);
+                lot.restriction = rules::ManaRestriction::parse(m["restriction"].toString());
+                lot.sourceName = m["source"].toString();
+                if (lot.type < 0 || !addMana(player, m["color"].toString(), lot.count)) {
+                    return "setup: bad restricted_mana colour " + m["color"].toString();
+                }
+                player->restrictedMana().add(lot);
+            }
+        }
         for (int i = 0; i < nPlayers; ++i) {
             initialCards[i] = gameinv::cardCount(players, nPlayers, i);
         }
@@ -611,6 +730,13 @@ private:
             }
         }
         return out;
+    }
+
+    /// The card_id a command carries for @p card: a hidden zone (library) addresses a card by position.
+    static int wireId(Server_Card *card)
+    {
+        const Server_CardZone *z = card->getZone();
+        return z->getType() == ServerInfo_Zone::HiddenZone ? int(z->getCards().indexOf(card)) : card->getId();
     }
 
     /// The card a step names: "#k" picks the k-th copy.
@@ -675,6 +801,7 @@ private:
         g_noticeTypes.clear();
         ResponseContainer reply(0);
         lastPlan.reset();
+        lastTargets.reset();
         lastCode = player->processGameCommand(command, reply, ges);
         lastPaySeen = false;
         if (const auto *pay = dynamic_cast<Response_PayCost *>(reply.getResponseExtension())) {
@@ -694,6 +821,13 @@ private:
         }
         if (auto *plan = dynamic_cast<Response_CombatDamagePlan *>(reply.getResponseExtension())) {
             lastPlan = std::make_unique<Response_CombatDamagePlan>(*plan);
+        }
+        if (auto *targets = dynamic_cast<Response_ValidTargets *>(reply.getResponseExtension())) {
+            lastTargets = std::make_unique<Response_ValidTargets>(*targets);
+        }
+        if (lastCode == Response::RespOk && command.HasExtension(Command_PromptResponse::ext) &&
+            command.GetExtension(Command_PromptResponse::ext).prompt_id() == openUnless.prompt().prompt_id()) {
+            openUnless = {};
         }
         ges.sendToGame(game);
         lastRefusal.clear();
@@ -727,6 +861,10 @@ private:
             if (event.HasExtension(Event_PromptRequest::ext) &&
                 !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers) && !lastPrompt.has_prompt()) {
                 lastPrompt = event.GetExtension(Event_PromptRequest::ext);
+            }
+            if (event.HasExtension(Event_PromptRequest::ext) &&
+                event.GetExtension(Event_PromptRequest::ext).prompt().kind() == ServerInfo_Prompt::UNLESS_PAY) {
+                openUnless = event.GetExtension(Event_PromptRequest::ext);
             }
         }
         return lastCode;
@@ -766,7 +904,7 @@ private:
             cmd->set_start_player_id(player->getPlayerId());
             cmd->set_start_zone(zoneOf(from));
             CardToMove *item = cmd->mutable_cards_to_move()->add_card();
-            item->set_card_id(card->getId());
+            item->set_card_id(wireId(card));
             if (s.contains("face_down")) {
                 item->set_face_down(s["face_down"].toBool());
             }
@@ -828,7 +966,10 @@ private:
             }
             auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
             cmd->set_zone(zoneOf(from));
-            cmd->set_card_id(card->getId());
+            cmd->set_card_id(wireId(card));
+            if (s["cast_prepared"].toBool(false)) {
+                cmd->set_cast_prepared(true);
+            }
             if (s.contains("key")) {
                 // "{id:Name#2}" in a key stands for that battlefield card's id.
                 QString key = s["key"].toString();
@@ -878,9 +1019,39 @@ private:
             }
             auto *cmd = command.MutableExtension(Command_SetCardCounter::ext);
             cmd->set_zone(zoneOf(from));
-            cmd->set_card_id(card->getId());
+            cmd->set_card_id(wireId(card));
             cmd->set_counter_type(s["counter"].toString().toStdString());
             cmd->set_counter_value(s["value"].toInt());
+        } else if (verb == "shuffle") {
+            auto *cmd = command.MutableExtension(Command_Shuffle::ext);
+            cmd->set_zone_name(ZoneNames::DECK);
+            cmd->set_start(s["start"].toInt(0));
+            cmd->set_end(s["end"].toInt(-1));
+        } else if (verb == "query_targets") {
+            const QString from = s["from"].toString("hand");
+            Server_Card *card = find(s, "card", by, from);
+            if (!card || !zoneOf(from)) {
+                return "no card " + s["card"].toString() + " in " + from;
+            }
+            auto *cmd = command.MutableExtension(Command_QueryValidTargets::ext);
+            cmd->set_card_id(wireId(card));
+            cmd->set_zone(zoneOf(from));
+        } else if (verb == "unless") {
+            // Answers the open "pay X or else" prompt: {"by": payer, "pay": true|false}.
+            if (!openUnless.has_prompt()) {
+                return "no unless-cost prompt is open";
+            }
+            const bool pay = s["pay"].toBool(true);
+            int index = -1;
+            for (int i = 0; i < openUnless.prompt().options_size(); ++i) {
+                const QString label = QString::fromStdString(openUnless.prompt().options(i).label());
+                if (label.startsWith(pay ? "pay" : "decline", Qt::CaseInsensitive)) {
+                    index = i;
+                }
+            }
+            auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+            cmd->set_prompt_id(openUnless.prompt().prompt_id());
+            cmd->add_option(unsigned(index >= 0 ? index : (pay ? 0 : 1)));
         } else if (verb == "snapshot") {
             snapshots[s["name"].toString()] = board();
             log << QString("step %1: snapshot %2").arg(number).arg(s["name"].toString());
@@ -1117,6 +1288,9 @@ private:
                    .arg(int(code))
                    .arg(lastRefusal.isEmpty() ? "" : " refused: " + lastRefusal)
                    .arg(lastPrompt.has_prompt() ? " prompt kind " + QString::number(lastPrompt.prompt().kind()) : "");
+        if (lastTargets) {
+            log << "  targets: " + QString::fromStdString(lastTargets->ShortDebugString());
+        }
         if (lastPlan) {
             log << "  plan: " + QString::fromStdString(lastPlan->ShortDebugString());
         }
@@ -1274,8 +1448,54 @@ private:
             if (c.contains("damage") && card->getDamage() != c["damage"].toInt()) {
                 return QString("%1 damage is %2").arg(c["name"].toString()).arg(card->getDamage());
             }
-            if (c.contains("pt") && card->getPT() != c["pt"].toString()) {
-                return QString("%1 pt is '%2'").arg(c["name"].toString(), card->getPT());
+            if (c.contains("face_down") && card->getFaceDown() != c["face_down"].toBool()) {
+                return QString("%1 face_down is %2").arg(c["name"].toString()).arg(card->getFaceDown());
+            }
+            const rules::CardFacts facts = serverrules::factsOf(server.library, card, true);
+            if (c.contains("pt")) { // off the battlefield the card carries no P/T: the rules facts answer
+                QString pt = card->getPT();
+                if (pt.isEmpty() && facts.powerKnown) {
+                    pt = QString("%1/%2").arg(facts.power).arg(facts.toughness);
+                }
+                if (pt != c["pt"].toString()) {
+                    return QString("%1 pt is '%2'").arg(c["name"].toString(), pt);
+                }
+            }
+            for (const char *key : {"keywords", "lacks_keywords", "types"}) {
+                const bool isTypes = QString(key) == "types";
+                const bool lacks = QString(key) == "lacks_keywords";
+                if (!c.contains(key)) {
+                    continue;
+                }
+                if (isTypes ? !facts.typesKnown : !facts.keywordsKnown) {
+                    return QString("%1 %2 are unknown to the server").arg(c["name"].toString(), key);
+                }
+                const QStringList have = isTypes ? facts.types : facts.keywords;
+                for (const QJsonValue &w : c[key].toArray()) {
+                    if (have.contains(w.toString(), Qt::CaseInsensitive) == lacks) {
+                        return QString("%1 %2 are [%3], expected %4 '%5'")
+                            .arg(c["name"].toString(), isTypes ? "types" : "keywords", have.join(", "),
+                                 lacks ? "no" : "", w.toString());
+                    }
+                }
+            }
+            if (c.contains("colors")) { // exact set, e.g. ["green","white"]; [] is colorless
+                if (!facts.colorsKnown) {
+                    return c["name"].toString() + " colors are unknown to the server";
+                }
+                QStringList want;
+                for (const QJsonValue &w : c["colors"].toArray()) {
+                    want << w.toString().toLower();
+                }
+                QStringList have;
+                for (const QString &h : facts.colors) {
+                    have << h.toLower();
+                }
+                want.sort();
+                have.sort();
+                if (have != want) {
+                    return QString("%1 colors are [%2]").arg(c["name"].toString(), have.join(", "));
+                }
             }
             if (c.contains("annotation") && !card->getAnnotation().contains(c["annotation"].toString())) {
                 return QString("%1 annotation is '%2'").arg(c["name"].toString(), card->getAnnotation());
@@ -1293,9 +1513,121 @@ private:
             if (c.contains("counters")) {
                 const QJsonObject counters = c["counters"].toObject();
                 for (auto it = counters.begin(); it != counters.end(); ++it) {
-                    if (card->getCounter(it.key().toInt()) != it.value().toInt()) {
-                        return QString("%1 counter %2 is %3").arg(c["name"].toString(), it.key()).arg(card->getCounter(it.key().toInt()));
+                    bool numeric = false;
+                    int id = it.key().toInt(&numeric);
+                    if (!numeric) {
+                        id = card->counterIdForType(it.key());
                     }
+                    if (card->getCounter(id) != it.value().toInt()) {
+                        return QString("%1 counter %2 is %3").arg(c["name"].toString(), it.key()).arg(card->getCounter(id));
+                    }
+                }
+            }
+        }
+        const QJsonObject counterExp = e["counters"].toObject(); // {"A": {"Energy": 2}}: player counters by name
+        for (auto it = counterExp.begin(); it != counterExp.end(); ++it) {
+            Server_Player *p = playerOf(it.key());
+            const QJsonObject want = it.value().toObject();
+            for (auto n = want.begin(); n != want.end(); ++n) {
+                const Server_Counter *ctr = p ? counterNamed(p, n.key()) : nullptr;
+                if ((ctr ? ctr->getCount() : 0) != n.value().toInt()) {
+                    return QString("%1 counter %2 is %3").arg(it.key(), n.key()).arg(ctr ? ctr->getCount() : 0);
+                }
+            }
+        }
+        const QJsonObject lotExp = e["restricted_mana"].toObject(); // {"A": [{color, count, restriction}]}: exact
+        for (auto it = lotExp.begin(); it != lotExp.end(); ++it) {
+            Server_Player *p = playerOf(it.key());
+            if (!p) {
+                return "unknown player " + it.key();
+            }
+            QStringList have;
+            QStringList want;
+            for (const rules::ManaLot &lot : p->restrictedMana().lots()) {
+                have << QString("%1 %2 %3").arg(lot.count).arg(QString("wubrgc").at(lot.type)).arg(lot.restriction.text());
+            }
+            for (const QJsonValue &v : it.value().toArray()) {
+                const QJsonObject m = v.toObject();
+                want << QString("%1 %2 %3").arg(m["count"].toInt(1)).arg(m["color"].toString(), m["restriction"].toString());
+            }
+            have.sort();
+            want.sort();
+            if (have != want) {
+                return QString("%1 restricted mana is [%2], expected [%3]").arg(it.key(), have.join(" | "), want.join(" | "));
+            }
+        }
+        if (e.contains("targets")) { // the answer of a query_targets step
+            const QJsonObject want = e["targets"].toObject();
+            if (!lastTargets) {
+                return "expected a valid-targets answer, none came";
+            }
+            static const QStringList statuses = {"OK", "NO_SCRIPT", "NO_TARGETS", "UNSUPPORTED"};
+            const QString status = statuses.value(int(lastTargets->status()));
+            if (status != want["status"].toString("OK")) {
+                return QString("targets status is %1 %2").arg(status, QString::fromStdString(lastTargets->reason()));
+            }
+            if (want.contains("cards")) {
+                QStringList have;
+                QStringList wantCards;
+                for (const auto &ref : lastTargets->legal_cards()) {
+                    for (int p = 0; p < nPlayers; ++p) {
+                        if (players[p]->getPlayerId() != ref.player_id()) {
+                            continue;
+                        }
+                        Server_CardZone *z = zone(players[p], ref.zone() == "stack" ? ZoneNames::STACK : ZoneNames::TABLE);
+                        const Server_Card *card = z->getCard(ref.card_id());
+                        have << QString(QChar('A' + p)) + ":" + (card ? card->getName() : QString("?"));
+                    }
+                }
+                for (const QJsonValue &v : want["cards"].toArray()) {
+                    wantCards << v.toString();
+                }
+                have.sort();
+                wantCards.sort();
+                if (have != wantCards) {
+                    return QString("legal target cards are [%1], expected [%2]").arg(have.join(", "), wantCards.join(", "));
+                }
+            }
+            if (want.contains("players")) {
+                QStringList have;
+                QStringList wantPlayers;
+                for (int p = 0; p < nPlayers; ++p) {
+                    for (const int id : lastTargets->legal_player_ids()) {
+                        if (players[p]->getPlayerId() == id) {
+                            have << QString(QChar('A' + p));
+                        }
+                    }
+                }
+                for (const QJsonValue &v : want["players"].toArray()) {
+                    wantPlayers << v.toString();
+                }
+                wantPlayers.sort();
+                if (have != wantPlayers) {
+                    return QString("legal target players are [%1]").arg(have.join(", "));
+                }
+            }
+        }
+        if (e.contains("gaps")) {
+            // The game's gap records: each listed entry must match one record by substring; [] means no record.
+            const auto records = game->gapRecorder().snapshot().gaps;
+            QStringList have;
+            for (const auto &g : records) {
+                have << QString("code=%1 card=%2 api=%3 site=%4 detail=%5").arg(g.code, g.card, g.api, g.site, g.detail);
+            }
+            const QJsonArray want = e["gaps"].toArray();
+            if (want.isEmpty() && !have.isEmpty()) {
+                return "expected no gap records, got: " + have.join(" | ");
+            }
+            for (const QJsonValue &v : want) {
+                const QJsonObject w = v.toObject();
+                bool hit = false;
+                for (const auto &g : records) {
+                    hit = hit || (g.code.contains(w["code"].toString()) && g.card.contains(w["card"].toString()) &&
+                                  g.api.contains(w["api"].toString()) && g.site.contains(w["site"].toString()) &&
+                                  g.detail.contains(w["detail"].toString()));
+                }
+                if (!hit) {
+                    return "no matching gap record; records: " + (have.isEmpty() ? QString("(none)") : have.join(" | "));
                 }
             }
         }

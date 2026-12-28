@@ -84,3 +84,10 @@ Verbs and keys added for the still-manual probe (2026-12-28):
 - `declare_attacker` and `declare_blocker` take `force` ("Declare anyway"). `expect.combat_issues: ["substr", ...]` checks the advisory issues of the newest Event_CombatChanged (each substring must appear in some issue; `[]` means no issue at all).
 - Pregame: scenario key `pregame: true` skips the automatic Command_KeepHand. Verbs `mulligan {number?}` and `keep_hand`.
 - Not possible without server changes: fuse (no protocol field for casting both halves), omen/other alt faces beyond `active_face`.
+
+Round 2 (2026-12-28):
+- Library cards are sent by position (`move`, `activate`, `set_counter`, `query_targets`), as the server addresses hidden zones.
+- Setup entry keys: `counters {"time": 3}` (any zone), `prepared: true`, `token: "c_a_treasure_sac"` (battlefield; also list it in `tokens`), `owner` now works in hand and stack too. Seat keys: `counters {"energy": 3}`, `mana_pool {"g": 2}`, `restricted_mana [{color, count, restriction, source?}]`.
+- Verbs: `shuffle {start?, end?}`, `query_targets {card, from?}` (default hand), `unless {pay: true|false}` (by the payer), `activate {cast_prepared: true}`.
+- Expects: `targets {status?, cards ["B:Name"], players ["A"]}` (status OK, NO_SCRIPT, NO_TARGETS, UNSUPPORTED), `gaps [{code?, card?, api?, site?, detail?}]` (substrings; `[]` = none), `counters {"A": {"energy": 3}}`, `restricted_mana {"A": [..]}` (exact), and in `cards[]` `face_down`, `keywords`, `lacks_keywords`, `types`, `colors` (exact), `pt` (any zone), `counters` by name.
+- `set_counter` outside the battlefield is refused by the server (the zone has no coordinates); use setup `counters`.
