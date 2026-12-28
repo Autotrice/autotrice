@@ -1364,6 +1364,10 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
                     result.cascadeGrantors.append(line.source);
                     result.cascadeFaces.append(line.face); // each grantor is its own trigger (CR 702.85)
                 }
+                if (keyword == QLatin1String("Storm") && line.source) {
+                    result.stormGrantors.append(line.source);
+                    result.stormFaces.append(line.face); // each grant is its own Storm trigger (CR 702.40a)
+                }
                 if (!result.keywords.contains(keyword)) {
                     result.keywords.append(keyword);
                 } else if (keyword.startsWith(QLatin1String("Affinity")) ||

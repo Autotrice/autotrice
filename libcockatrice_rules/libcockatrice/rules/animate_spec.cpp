@@ -1119,7 +1119,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 // T6-KW-COMBAT-TEXT: the animation puts the keywords on a battlefield permanent, so the
                 // parameterised keywords the keyword walk reads from the board (Bushido:1, Toxic:9, ...) are as
                 // readable as on a permanent's own static line.
-                const KeywordGrant parsed = KeywordGrant::parse(grant, {}, true);
+                const KeywordGrant parsed = KeywordGrant::parse(grant, {}, true, false, true);
                 for (const QString &keyword : parsed.keywords) {
                     if (!spec.keywords.contains(keyword)) {
                         spec.keywords.append(keyword);

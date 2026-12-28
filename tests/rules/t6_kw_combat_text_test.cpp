@@ -29,14 +29,15 @@ QStringList animateReasons(const QString &line, const QMap<QString, QString> &sv
 } // namespace
 
 // Animate's `Keywords$` grants to a battlefield permanent, so a parameterised combat keyword a static grant
-// carries is readable here too. The trigger or number behind it stays with the players.
+// carries is readable here too. Toxic is read; Bushido's trigger is not, so it reports the manual family.
 TEST(T6KwCombatText, AnimateKeywordsCarryParameterisedCombatKeywords)
 {
-    for (const char *kw : {"Bushido:1", "Toxic:9"}) {
-        const QStringList reasons = animateReasons(
-            QStringLiteral("SP$ Animate | Defined$ Self | Keywords$ %1 | Duration$ Permanent").arg(QLatin1String(kw)));
-        EXPECT_TRUE(reasons.isEmpty()) << kw << ": " << reasons.join(',').toStdString();
-    }
+    const QStringList toxic =
+        animateReasons(QStringLiteral("SP$ Animate | Defined$ Self | Keywords$ Toxic:9 | Duration$ Permanent"));
+    EXPECT_TRUE(toxic.isEmpty()) << toxic.join(',').toStdString();
+    const QStringList bushid =
+        animateReasons(QStringLiteral("SP$ Animate | Defined$ Self | Keywords$ Bushido:1 | Duration$ Permanent"));
+    EXPECT_TRUE(bushid.contains(QStringLiteral("granted-kw-manual:Bushido"))) << bushid.join(',').toStdString();
 }
 
 // Bloodthirst puts its counters on as the creature enters, and the server reads that from printed keywords only, so a

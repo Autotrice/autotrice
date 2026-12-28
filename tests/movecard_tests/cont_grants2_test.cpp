@@ -532,10 +532,10 @@ const char *kZoneScripts[][2] = {
                            "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AffectedZone$ All | AddType$ Artifact\n"},
     {"test_table_booster", "Name:Test Table Booster\nManaCost:2\nTypes:Enchantment\n"
                            "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddType$ Artifact\n"},
-    {"test_flash_grant", "Name:Test Flash Grant\nManaCost:2\nTypes:Enchantment\n"
-                         "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ All | AddKeyword$ Flash\n"},
-    {"test_table_flash", "Name:Test Table Flash\nManaCost:2\nTypes:Enchantment\n"
-                         "S:Mode$ Continuous | Affected$ Card.YouCtrl | AddKeyword$ Flash\n"},
+    {"test_flash_grant", "Name:Test Haste Grant\nManaCost:2\nTypes:Enchantment\n"
+                         "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ All | AddKeyword$ Haste\n"},
+    {"test_table_flash", "Name:Test Table Haste\nManaCost:2\nTypes:Enchantment\n"
+                         "S:Mode$ Continuous | Affected$ Card.YouCtrl | AddKeyword$ Haste\n"},
     {"test_painting", "Name:Test Painting\nManaCost:2\nTypes:Enchantment\n"
                       "S:Mode$ Continuous | Affected$ Card | AffectedZone$ All | AddColor$ ChosenColor\n"},
     {"test_colorless", "Name:Test Colorless\nManaCost:2\nTypes:Enchantment\n"
@@ -551,7 +551,7 @@ std::string makeZoneDeck()
     DeckList deck;
     for (int i = 0; i < 8; ++i) {
         for (const char *name :
-             {"Test Adaptation", "Test Artifactifier", "Test Table Booster", "Test Flash Grant", "Test Table Flash",
+             {"Test Adaptation", "Test Artifactifier", "Test Table Booster", "Test Haste Grant", "Test Table Haste",
               "Test Painting", "Test Colorless", "Test Two Zones", "Test Bear"}) {
             deck.addCard(name, "main");
         }
@@ -686,25 +686,25 @@ TEST_F(ContGrants2ZoneTest, AllZoneSetColorOverwritesInOtherZones)
 TEST_F(ContGrants2ZoneTest, AllZoneKeywordGrantReachesOtherZones)
 {
     startZoneGame();
-    ASSERT_NE(put(players[0], "Test Flash Grant"), nullptr);
+    ASSERT_NE(put(players[0], "Test Haste Grant"), nullptr);
     Server_Card *inHand = moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
     Server_Card *inGrave = moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::GRAVE);
     ASSERT_NE(inHand, nullptr);
     ASSERT_NE(inGrave, nullptr);
-    EXPECT_TRUE(grantedKeywordsOf(game, server.library, inHand).keywords.contains("Flash"));
-    EXPECT_TRUE(grantedKeywordsOf(game, server.library, inGrave).keywords.contains("Flash"));
-    moveTo(players[0], "Test Flash Grant", ZoneNames::TABLE, ZoneNames::GRAVE);
-    EXPECT_FALSE(grantedKeywordsOf(game, server.library, inHand).keywords.contains("Flash"));
-    EXPECT_FALSE(grantedKeywordsOf(game, server.library, inGrave).keywords.contains("Flash"));
+    EXPECT_TRUE(grantedKeywordsOf(game, server.library, inHand).keywords.contains("Haste"));
+    EXPECT_TRUE(grantedKeywordsOf(game, server.library, inGrave).keywords.contains("Haste"));
+    moveTo(players[0], "Test Haste Grant", ZoneNames::TABLE, ZoneNames::GRAVE);
+    EXPECT_FALSE(grantedKeywordsOf(game, server.library, inHand).keywords.contains("Haste"));
+    EXPECT_FALSE(grantedKeywordsOf(game, server.library, inGrave).keywords.contains("Haste"));
 }
 
 TEST_F(ContGrants2ZoneTest, BattlefieldOnlyKeywordGrantDoesNotReachOtherZones)
 {
     startZoneGame();
-    ASSERT_NE(put(players[0], "Test Table Flash"), nullptr);
+    ASSERT_NE(put(players[0], "Test Table Haste"), nullptr);
     Server_Card *inHand = moveTo(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
     ASSERT_NE(inHand, nullptr);
-    EXPECT_FALSE(grantedKeywordsOf(game, server.library, inHand).keywords.contains("Flash"));
+    EXPECT_FALSE(grantedKeywordsOf(game, server.library, inHand).keywords.contains("Haste"));
 }
 
 TEST_F(ContGrants2ZoneTest, AllZoneParserReadsTheZoneWithoutAVeto)

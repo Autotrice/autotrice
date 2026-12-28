@@ -3397,6 +3397,38 @@ void offerTriggers(Server_Game *game,
                 watchers.append(watcher);
                 candidates.append({e, int(watchers.size()) - 1, 0, rankOf(caster->getPlayerId())});
             }
+            // STACK-STORM: the same for an `AffectedZone$ Stack | AddKeyword$ Storm` static (Ral, Crackling Wit's
+            // emblem, Storm, Force of Nature, Crackling Spellslinger): offer the spell's Storm trigger in the
+            // grantor's name. One offer per grant line; the count is taken when the spell was cast.
+            for (int g = 0; g < stackGrants.stormGrantors.size(); ++g) {
+                const Server_Card *grantor = stackGrants.stormGrantors[g];
+                const rules::CardFace *grantFace = stackGrants.stormFaces.value(g, nullptr);
+                if (!grantFace) {
+                    grantFace = prepare(grantor->getName(), grantor->getActiveFace()).face;
+                }
+                if (!grantFace || !grantFace->svars.contains(QString::fromLatin1(rules::kStackStormTrigger))) {
+                    continue;
+                }
+                struct
+                {
+                    const rules::CardFace *face;
+                } granter{grantFace};
+                Watcher watcher{nullptr, -1, event.name, event.providerId, event.activeFace, caster};
+                watcher.granted = true;
+                watcher.grantSvars = {QString::fromLatin1(rules::kStackStormTrigger)};
+                watcher.grantName = grantFace->name.isEmpty() ? grantor->getName() : grantFace->name;
+                watcher.grantProviderId = grantor->getProviderId();
+                watcher.effectPrep.face = granter.face;
+                const rules::ScriptAbility trigger =
+                    rules::effectTriggerLine(granter.face->svars.value(watcher.grantSvars.first()));
+                rules::TriggerSpec spec = rules::TriggerSpec::parse(trigger);
+                if (!rules::checkTriggerLine(*granter.face, trigger).isEmpty()) {
+                    spec.unsupported.append(QStringLiteral("chain")); // never matches
+                }
+                watcher.effectPrep.specs.append(spec);
+                watchers.append(watcher);
+                candidates.append({e, int(watchers.size()) - 1, 0, rankOf(caster->getPlayerId())});
+            }
         }
         const Prepared &prep = prepare(event.name, event.activeFace);
         if (!prep.face) {

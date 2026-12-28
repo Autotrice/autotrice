@@ -65,10 +65,17 @@ TEST(PumpZoneSpecTest, GrantedPersistUndyingMyriadAreSupported)
     }
 }
 
-TEST(PumpZoneSpecTest, GrantedSuspendAndReboundAreShownWhileTheirRulesStayManual)
+TEST(PumpZoneSpecTest, GrantedSuspendAndReboundReportTheirManualReason)
 {
-    // PUMP-COST-KW: the keyword is granted (shown on the card); its cast permission is the player's to apply.
-    EXPECT_TRUE(supported("Pump | Defined$ Self | KW$ Suspend | PumpZone$ Exile | Duration$ Permanent"));
-    EXPECT_TRUE(supported("Pump | ValidTgts$ Creature | KW$ Rebound"));
+    // PUMP-KW-MANUAL: the keyword is granted (shown on the card); its cast permission or trigger is the player's to
+    // apply, so the face no longer counts as automated.
+    EXPECT_FALSE(supported("Pump | Defined$ Self | KW$ Suspend | PumpZone$ Exile | Duration$ Permanent"));
+    EXPECT_FALSE(supported("Pump | ValidTgts$ Creature | KW$ Rebound"));
+    EXPECT_TRUE(
+        rules::checkAbilityLink(rules::ScriptAbility::parse(
+                                    "SP$ Pump | Defined$ Self | KW$ Suspend | PumpZone$ Exile | Duration$ Permanent"))
+            .contains(QStringLiteral("pump-kw-manual:Suspend")));
+    EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | KW$ Rebound"))
+                    .contains(QStringLiteral("pump-kw-manual:Rebound")));
     EXPECT_FALSE(supported("Pump | ValidTgts$ Creature | KW$ NotAKeyword"));
 }

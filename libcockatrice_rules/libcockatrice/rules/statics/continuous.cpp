@@ -759,7 +759,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // generic AffectedDefined / AddKeyword reasons would only repeat that refusal, so the card's sole blocker stays
     // the specific keyword.
     const bool keywordNamed = std::any_of(reasons.cbegin(), reasons.cend(), [](const QString &why) {
-        return why.startsWith(QLatin1String("keyword:")) || why.startsWith(QLatin1String("zone-keyword:"));
+        return why.startsWith(QLatin1String("keyword:")) || why.startsWith(QLatin1String("zone-keyword:")) ||
+               why.startsWith(QLatin1String("granted-kw-manual:")) || why.startsWith(QLatin1String("pump-kw-manual:"));
     });
     if (reasons.size() == reasonsBefore && !keywordNamed) {
         if (genericAffectedDefined) {

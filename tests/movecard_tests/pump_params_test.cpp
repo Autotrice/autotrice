@@ -380,10 +380,12 @@ TEST_F(PumpParamsTest, SupportCheck)
                              "SP$ PumpAll | ValidCards$ Creature | NumAtt$ +1 | Duration$ EndOfTurn"}) {
         EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(line), false, nullptr).isEmpty()) << line;
     }
-    // A cost-bearing keyword such as Suspend is granted as written, its rules left to the players (#1918).
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | KWChoice$ Flying,Suspend"),
-                                 false, nullptr)
-                    .isEmpty());
+    // A cost-bearing keyword such as Suspend is granted as written, its rules left to the players (#1918), and the
+    // link now names the manual family so the support badge tells the player (PUMP-KW-MANUAL).
+    const QStringList suspendChoice = checkAbilityLink(
+        ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | KWChoice$ Flying,Suspend"), false, nullptr);
+    EXPECT_TRUE(suspendChoice.contains(QStringLiteral("pump-kw-manual:Suspend")))
+        << suspendChoice.join(',').toStdString();
     // A choice with a keyword the server can't grant names that keyword.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
                                      "SP$ Pump | ValidTgts$ Creature | KWChoice$ Flying,Protection from everything"),

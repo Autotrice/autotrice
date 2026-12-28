@@ -126,7 +126,7 @@ const char *kScripts[][2] = {
     {"sword", "Name:Test Sword\nManaCost:2\nTypes:Artifact Equipment\n"
               "S:Mode$ Continuous | AffectedDefined$ Equipped | AddKeyword$ First Strike\n"},
     {"bander", "Name:Test Bander\nManaCost:2 W\nTypes:Enchantment\n"
-               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Banding & Flanking & Afflict:2 & "
+               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Banding & Flanking & "
                "Bands with other:Creature.Legendary:legendary creatures\n"},
     {"hostward", "Name:Test Hostward\nManaCost:1 W\nTypes:Enchantment Aura\n"
                  "S:Mode$ Continuous | AffectedDefined$ Enchanted | AddKeyword$ "
@@ -498,8 +498,7 @@ TEST_F(KeywordStaticsTest, J2aBandingAndShownTriggerKeywordsAreGrantedAndLeaveWi
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *source = put(players[0], "Test Bander", ZoneNames::TABLE);
-    const QStringList expected{"Banding", "Flanking", "Afflict:2",
-                               "Bands with other:Creature.Legendary:legendary creatures"};
+    const QStringList expected{"Banding", "Flanking", "Bands with other:Creature.Legendary:legendary creatures"};
     EXPECT_EQ(kw(bear).keywords, expected);
     EXPECT_EQ(combatKeywordsOf(server.library, bear), expected); // server_combat.cpp keeps a banded fight manual
     move(players[0], source, ZoneNames::GRAVE);

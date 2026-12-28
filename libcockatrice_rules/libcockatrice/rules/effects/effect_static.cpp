@@ -242,16 +242,10 @@ ScriptAbility effectStaticLine(const QString &svarValue)
 
 bool effectStackKeywordGrantSupported(const ZoneKeywordGrant &grant)
 {
-    if (!grant.present || !grant.stack || grant.keywords.isEmpty()) {
-        return false;
-    }
-    for (const QString &why : grant.unsupported) {
-        // A keyword the stack readers don't run is applied by the player: the grant is still carried.
-        if (!why.startsWith(QLatin1String("zone-keyword:"))) {
-            return false;
-        }
-    }
-    return true;
+    // Only a stack keyword the server actually reads (Convoke, Improvise, Delve, Affinity, Undaunted, Cascade, Storm,
+    // Lifelink, Deathtouch, Blitz's notice) is accepted here. A keyword the stack readers don't run used to be carried
+    // anyway and silently did nothing; ZoneKeywordGrant now names it `zone-keyword:<family>` and the effect is refused.
+    return grant.present && grant.stack && !grant.keywords.isEmpty() && grant.unsupported.isEmpty();
 }
 
 namespace
@@ -2523,7 +2517,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         scratch.abilities.append(link);
         bool chosenShield = false;
         bool amountShield = false;
-        bool targetShield = false; // t8-459: a once-only shield on the link's target
+        bool targetShield = false;      // t8-459: a once-only shield on the link's target
         bool splitToRemembered = false; // t8-919: the line sends part of the damage to the link's remembered target
         if (names.isEmpty() || names.size() > 8) {
             spec.reasons.append(QStringLiteral("replacement:count"));
@@ -2705,9 +2699,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 continue;
             }
             spec.replacements.append(name);
-            splitToRemembered = splitToRemembered ||
-                                (parsed.kind == ReplacementSpec::DamageBodyLine && parsed.damageBody.split > 0 &&
-                                 parsed.damageBody.redirectTo == ReplacementSpec::DamageBody::Remembered);
+            splitToRemembered =
+                splitToRemembered || (parsed.kind == ReplacementSpec::DamageBodyLine && parsed.damageBody.split > 0 &&
+                                      parsed.damageBody.redirectTo == ReplacementSpec::DamageBody::Remembered);
             chosenShield = chosenShield || parsed.prevention.chosenSource;
             amountShield = amountShield || parsed.prevention.shieldAmount > 0;
         }

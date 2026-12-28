@@ -112,8 +112,6 @@ TEST(KeywordGrantsRestSpecTest, UnimplementedAndUnsupportedFormsStayExplicitlyRe
                                          "Protection:Card.IsRingbearer:Ring-bearers",
                                          "Protection from cardColors",
                                          "Protection from colorsYouCtrl",
-                                         "Afterlife:1",
-                                         "Annihilator:2",
                                          "Flanking",
                                          "Protection:Card.nonColorless:each color:Aura",
                                          "Landwalk:Land.nonBasic:Nonbasic land",

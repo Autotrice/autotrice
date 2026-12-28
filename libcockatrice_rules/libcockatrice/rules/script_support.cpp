@@ -541,6 +541,13 @@ bool graveyardKeywordPump(const ScriptAbility &ability)
         return true; // Embalm / Encore: offered as the ability they stand for (grantedGraveyardKeywordAbilities)
     }
     const AltCastSpec spec = AltCastSpec::parse(text);
+    if (spec.kind == AltCastSpec::Flashback) {
+        // Flashback stays the plain-mana form PlayPermissionStatic reads (bare or a plain mana cost, no X).
+        if (text.trimmed() == QLatin1String("Flashback")) {
+            return true;
+        }
+        return spec.isSupported() && spec.cost.parts.isEmpty() && spec.cost.mana.xCount() == 0;
+    }
     return (spec.kind == AltCastSpec::Escape || spec.kind == AltCastSpec::Unearth ||
             spec.kind == AltCastSpec::Harmonize || spec.kind == AltCastSpec::JumpStart) &&
            spec.isSupported();
@@ -3839,22 +3846,35 @@ void checkParams(const ScriptAbility &ability,
         }
         if (key == QLatin1String("KW") && allowed.contains(key)) {
             QStringList unsupported;
-            pumpKeywords(value, &unsupported);
+            const QStringList granted = pumpKeywords(value, &unsupported);
             for (const QString &keyword : unsupported) {
                 reasons.append(QStringLiteral("pump-param:KW.") + keyword);
+            }
+            for (const QString &keyword : granted) {
+                const QString manual = pumpKeywordManualReason(ability, keyword);
+                if (!manual.isEmpty()) {
+                    reasons.append(manual);
+                }
             }
             continue;
         }
         if (key == QLatin1String("KWChoice") && allowed.contains(key)) {
             // PUMP-PARAMS: `KWChoice$ Flying,Deathtouch`: the controller picks one keyword as the pump resolves.
             QStringList unsupported;
+            const QString replaced = QString(value).replace(QLatin1Char(','), QLatin1Char('&'));
+            const QStringList granted = pumpKeywords(replaced, &unsupported);
             // One choice can't stand for two keywords: the can't-attack-or-block text stays manual here.
-            if (value.contains(QLatin1String("can't attack or block")) ||
-                pumpKeywords(QString(value).replace(QLatin1Char(','), QLatin1Char('&')), &unsupported).isEmpty()) {
+            if (value.contains(QLatin1String("can't attack or block")) || granted.isEmpty()) {
                 reasons.append(QStringLiteral("param:%1.KWChoice").arg(ability.api));
             }
             for (const QString &keyword : unsupported) {
                 reasons.append(QStringLiteral("pump-param:KW.") + keyword);
+            }
+            for (const QString &keyword : granted) {
+                const QString manual = pumpKeywordManualReason(ability, keyword);
+                if (!manual.isEmpty()) {
+                    reasons.append(manual);
+                }
             }
             continue;
         }
@@ -8192,9 +8212,9 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
     // A Branch arm link keeps its own gate under hidden keys (BranchPlan::armGateKeys): judge the Branch's gate with
     // the link, and the link's own gate as the plain one. Both must be readable (CR 608.2c).
     if (BranchPlan::hasArmGate(withUnless)) {
-        QStringList both = checkAbilityLinkInChain(BranchPlan::withoutArmGate(withUnless), playerChosen, faceSvars,
-                                                   triggerScope, hasTarget, loneParentTarget, numberChooser, lateStore,
-                                                   earlierMemory);
+        QStringList both =
+            checkAbilityLinkInChain(BranchPlan::withoutArmGate(withUnless), playerChosen, faceSvars, triggerScope,
+                                    hasTarget, loneParentTarget, numberChooser, lateStore, earlierMemory);
         ScriptAbility own = BranchPlan::armGateAsPlain(withUnless);
         own.params.removeIf(
             [](const QPair<QString, QString> &p) { return p.first == QLatin1String("BranchSideDescription"); });
@@ -8305,20 +8325,19 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
                               pair.first == QLatin1String("OptionalDecider") || pair.first == QLatin1String("Announce");
             }
             const bool readsMemoryLate = unless.readsEarlierMemory && earlierMemory;
-            const bool late =
-                (unless.pricesEarlierCard || readsMemoryLate ||
-                 (!numberChooser.isEmpty() && numberChooser == unless.payerText)) &&
-                !conditioned &&
-                // StoreSVar is plan-local (DBReset clears it before a later step reads it), so the
-                // payment of Power Leak / Errant Minion feeds nothing: they stay manual.
-                // t8-796c: a RepeatEach pass body (join forces) reads the SVar it stores in the links
-                // after the loop, in the same plan, so its store may carry the late unless.
-                (lateStore || withUnless.api != QLatin1String("StoreSVar")) &&
-                (unless.payer == UnlessSpec::Payer::You || unless.payer == UnlessSpec::Payer::Defined ||
-                 (unless.readsEarlierMemory && unless.payer == UnlessSpec::Payer::Targeted)) &&
-                unless.resolveSubs == UnlessSpec::SubsRun::Always && unless.perCounter.isEmpty() &&
-                !unless.stopsChain && !unless.activator && unless.xText.isEmpty() &&
-                !withUnless.has(QStringLiteral("UnlessTriggerCost"));
+            const bool late = (unless.pricesEarlierCard || readsMemoryLate ||
+                               (!numberChooser.isEmpty() && numberChooser == unless.payerText)) &&
+                              !conditioned &&
+                              // StoreSVar is plan-local (DBReset clears it before a later step reads it), so the
+                              // payment of Power Leak / Errant Minion feeds nothing: they stay manual.
+                              // t8-796c: a RepeatEach pass body (join forces) reads the SVar it stores in the links
+                              // after the loop, in the same plan, so its store may carry the late unless.
+                              (lateStore || withUnless.api != QLatin1String("StoreSVar")) &&
+                              (unless.payer == UnlessSpec::Payer::You || unless.payer == UnlessSpec::Payer::Defined ||
+                               (unless.readsEarlierMemory && unless.payer == UnlessSpec::Payer::Targeted)) &&
+                              unless.resolveSubs == UnlessSpec::SubsRun::Always && unless.perCounter.isEmpty() &&
+                              !unless.stopsChain && !unless.activator && unless.xText.isEmpty() &&
+                              !withUnless.has(QStringLiteral("UnlessTriggerCost"));
             if (!late) {
                 reasons.append(unless.readsEarlierMemory && !unless.readsChosenNumber && !unless.pricesEarlierCard
                                    ? QStringLiteral("unless:cost:EarlierMemory")
@@ -8959,8 +8978,8 @@ QStringList checkAbilityLink(const ScriptAbility &ability,
         // the same chain picks (the chain walk judged that the picker is the payer); it is judged with that picker
         // known.
         return checkAbilityLinkInChain(ability, playerChosen, svars, triggerScope, hasTarget, true,
-                                       UnlessSpec::parse(ability, svars).payerText,
-                                       lateUnless == LateUnless::LateStore, true);
+                                       UnlessSpec::parse(ability, svars).payerText, lateUnless == LateUnless::LateStore,
+                                       true);
     }
     // No chain walk: there is no parent link to judge, so a target of any count stands for ParentTarget, as before.
     return checkAbilityLinkInChain(ability, playerChosen, svars, triggerScope, hasTarget, true);
@@ -9297,6 +9316,94 @@ static bool costBearingPumpKeyword(const QString &keyword)
         return noParam || (spec.kind != AltCastSpec::None && spec.isSupported());
     }
     return false;
+}
+
+namespace
+{
+/// Whether a Pump's target is on the battlefield (its default zone, or one named beside it).
+bool pumpReachesBattlefield(const ScriptAbility &ability)
+{
+    const QString zones = ability.param(QStringLiteral("PumpZone")).trimmed();
+    if (zones.isEmpty()) {
+        return true;
+    }
+    for (const QString &part : zones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString zone = part.trimmed();
+        if (zone == QLatin1String("Battlefield") || zone == QLatin1String("All")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// PUMP-COST-KW: the rules a Pump's granted cost-bearing keyword gives are actually run only for the forms the server
+/// reads from the buff or the graveyard cast book: a battlefield Equip (GRANTED-EQUIP) and the PumpZone$ Graveyard
+/// permissions the FlashbackGrantHandler records (Flashback, Escape, Unearth, Harmonize, Jump-start, Embalm, Encore).
+bool pumpKeywordAutomated(const ScriptAbility &ability, const QString &keyword)
+{
+    const QString trimmed = keyword.trimmed();
+    if (graveyardKeywordPump(ability) && trimmed == ability.param(QStringLiteral("KW")).trimmed()) {
+        return true;
+    }
+    if (trimmed.section(QLatin1Char(':'), 0, 0).trimmed() == QLatin1String("Equip") &&
+        pumpReachesBattlefield(ability)) {
+        return true;
+    }
+    return false;
+}
+} // namespace
+
+QString pumpKeywordManualReason(const ScriptAbility &ability, const QString &keyword)
+{
+    if (!costBearingPumpKeyword(keyword) || pumpKeywordAutomated(ability, keyword)) {
+        return {};
+    }
+    const QString family = keyword.trimmed().section(QLatin1Char(':'), 0, 0).trimmed();
+    return family.isEmpty() ? QString() : QStringLiteral("pump-kw-manual:") + family;
+}
+
+QString grantedKeywordManualFamily(const QString &keyword, const QMap<QString, QString> &svars, bool buffGrant)
+{
+    const QString family = keyword.trimmed().section(QLatin1Char(':'), 0, 0).trimmed();
+    if (buffGrant && family == QLatin1String("Equip")) {
+        return {}; // an Animate/Pump buff's Equip is an activated ability the server runs (GRANTED-EQUIP)
+    }
+    // Cost-bearing and triggered families that only show the granted keyword: the printed line expands into a
+    // trigger, cost or permission at parse time, and the granted copy never re-creates it.
+    static const QSet<QString> manual = {QStringLiteral("Suspend"),     QStringLiteral("Rebound"),
+                                         QStringLiteral("Paradigm"),    QStringLiteral("Cipher"),
+                                         QStringLiteral("Epic"),        QStringLiteral("Decayed"),
+                                         QStringLiteral("Flash"),       QStringLiteral("Jump-start"),
+                                         QStringLiteral("Storm"),       QStringLiteral("Gravestorm"),
+                                         QStringLiteral("Vanishing"),   QStringLiteral("Afterlife"),
+                                         QStringLiteral("Casualty"),    QStringLiteral("Cumulative upkeep"),
+                                         QStringLiteral("Echo"),        QStringLiteral("Embalm"),
+                                         QStringLiteral("Encore"),      QStringLiteral("Equip"),
+                                         QStringLiteral("Eternalize"),  QStringLiteral("Fortify"),
+                                         QStringLiteral("Offspring"),   QStringLiteral("Warp"),
+                                         QStringLiteral("Blitz"),       QStringLiteral("Flashback"),
+                                         QStringLiteral("Unearth"),     QStringLiteral("Escape"),
+                                         QStringLiteral("Harmonize"),   QStringLiteral("Afflict"),
+                                         QStringLiteral("Annihilator"), QStringLiteral("Modular"),
+                                         QStringLiteral("Poisonous"),   QStringLiteral("Absorb"),
+                                         QStringLiteral("Bushido"),     QStringLiteral("Bloodthirst"),
+                                         QStringLiteral("Firebending"), QStringLiteral("Fabricate"),
+                                         QStringLiteral("Soulshift"),   QStringLiteral("Crew"),
+                                         QStringLiteral("Saddle"),      QStringLiteral("Outlast"),
+                                         QStringLiteral("Mobilize"),    QStringLiteral("Morph"),
+                                         QStringLiteral("Megamorph"),   QStringLiteral("Disguise")};
+    if (!manual.contains(family)) {
+        return {};
+    }
+    // A cost-bearing family keeps its shape check: a malformed form is already refused by `keyword:`.
+    if (family == QLatin1String("Equip") || family == QLatin1String("Crew") || family == QLatin1String("Saddle") ||
+        family == QLatin1String("Outlast") || family == QLatin1String("Mobilize") || family == QLatin1String("Morph") ||
+        family == QLatin1String("Megamorph") || family == QLatin1String("Disguise")) {
+        if (!grantedCostKeywordReadable(keyword, svars)) {
+            return {};
+        }
+    }
+    return family;
 }
 
 /// PUMP-SIMPLE-KW: the markers a plain `can't ...` Pump text stands for, or empty. Forge writes the HIDDEN restrictions
