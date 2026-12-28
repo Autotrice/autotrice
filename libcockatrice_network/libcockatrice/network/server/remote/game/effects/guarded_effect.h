@@ -25,6 +25,7 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_facts.h>
 #include <libcockatrice/rules/memory_spec.h>
+#include <libcockatrice/rules/paused_pick.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
@@ -207,7 +208,7 @@ canGuardHandlerArm(const rules::ScriptAbility &link, const QMap<QString, QString
              pair.second.trimmed() != QLatin1String("False")) ||
             (value.contains(QLatin1String("Remembered")) && !memoryReadable) ||
             value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard")) ||
-            (pair.first == QLatin1String("Mode") && pair.second.trimmed() == QLatin1String("TgtChoose"))) {
+            (pair.first == QLatin1String("Mode") && rules::discardModeIs(pair.second, "TgtChoose"))) {
             return false;
         }
     }

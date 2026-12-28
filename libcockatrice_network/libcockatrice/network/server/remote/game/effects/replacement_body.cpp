@@ -28,6 +28,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
+#include <libcockatrice/rules/paused_pick.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -2046,7 +2047,7 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
             // t8-911: "each opponent discards a card instead": every named player, in seat order, discards the
             // card(s) they pick from their own hand (all of it when it holds no more than the amount).
             int amount = 0;
-            if (link.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose") ||
+            if (!rules::discardModeIs(link, "TgtChoose") ||
                 !effectsupport::amountOf(link, QStringLiteral("NumCards"), ctx, &amount, QStringLiteral("1")) ||
                 amount < 1) {
                 return refuse(request, link.api,

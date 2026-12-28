@@ -4179,58 +4179,6 @@ bool pausableChain(const rules::CardFace &face,
     return !step.isValid();
 }
 
-/// F1-4: the parameters of a Discard or Sacrifice link that ask nobody; the parser's unpromptedPick reads the same list
-/// (paused_pick.h), and a link with anything else stays manual.
-bool onlyUnpromptedParams(const rules::ScriptAbility &link)
-{
-    static const QSet<QString> common = {"SubAbility", "StackDescription", "SpellDescription", "AILogic"};
-    const bool discard = link.api == QLatin1String("Discard");
-    const QString mode = link.param(QStringLiteral("Mode")).trimmed();
-    for (const auto &pair : link.params) {
-        const QString value = pair.second.trimmed();
-        bool ok = false;
-        if (common.contains(pair.first)) {
-            continue;
-        }
-        // A Branch arm link carries its gate (`ConditionCheckSVar$` / `ConditionSVarCompare$`) and a side
-        // description; neither asks anyone anything.
-        if (pair.first.startsWith(QLatin1String("Condition")) || pair.first.endsWith(QLatin1String("Description"))) {
-            continue;
-        }
-        if (discard) {
-            if ((pair.first == QLatin1String("Mode") &&
-                 (value == QLatin1String("Hand") || value == QLatin1String("Random"))) ||
-                (pair.first == QLatin1String("Defined") &&
-                 (value == QLatin1String("You") || value == QLatin1String("Player") ||
-                  rules::PlayerSpec::parse(value).isOpponentsOnly() || rules::isRememberedPlayer(value))) ||
-                (pair.first == QLatin1String("NumCards") && mode == QLatin1String("Random") && value.toInt(&ok) >= 0 &&
-                 ok) ||
-                (pair.first == QLatin1String("RememberDiscarded") && value == QLatin1String("True"))) {
-                // Q8a: a RepeatEach iteration's player is fixed, and remembering the discard asks nothing.
-                continue;
-            }
-            return false;
-        }
-        // T6: a gate is read by the resolver when the step runs (LinkGate), and wording or display parameters
-        // ask nothing: only the sacrificed cards matter here (mirrors the parser's unpromptedPick).
-        if (pair.first.startsWith(QLatin1String("Condition")) || pair.first.endsWith(QLatin1String("Description")) ||
-            (pair.first == QLatin1String("ShowSacrificedCards") && value == QLatin1String("True"))) {
-            continue;
-        }
-        if ((pair.first == QLatin1String("SacValid") &&
-             (value == QLatin1String("Self") || value == QLatin1String("Card.Self"))) ||
-            (pair.first == QLatin1String("Defined") &&
-             (value == QLatin1String("Self") || value == QLatin1String("Card.Self"))) ||
-            (pair.first == QLatin1String("Amount") && value == QLatin1String("1")) ||
-            (pair.first == QLatin1String("RememberSacrificed") && value == QLatin1String("True"))) {
-            continue;
-        }
-        return false;
-    }
-    // A missing Defined$ is the effect's controller, as the resolver reads it.
-    return !discard || mode == QLatin1String("Hand") || mode == QLatin1String("Random");
-}
-
 } // namespace
 
 // The LeaveBattlefield step of a resolve, also run by the last pick of a paused one (F1-6).
@@ -14910,10 +14858,10 @@ QString runResolveSegment(SegmentContext &seg,
                                   : (boardChangedBy.isEmpty() ? landMoveBlockedBy : boardChangedBy));
             // F1-4: a pick that asks nobody is made when its step runs, against the board as it is then.
             const bool discardLink = api == QLatin1String("Discard");
-            const bool randomLink =
-                discardLink && link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Random");
+            const rules::DiscardModeRule *discardRule = discardLink ? rules::discardModeRule(link) : nullptr;
+            const bool randomLink = discardRule && discardRule->random;
             const rules::PlayerSpec pickSpec = rules::PlayerSpec::parse(defined);
-            if (targeted || !onlyUnpromptedParams(link) ||
+            if (targeted || !rules::unpromptedPick(rules::LinkGate::without(link)) ||
                 (discardLink && (pickSpec.kind == rules::PlayerSpec::Kind::TargetedPlayer ||
                                  pickSpec.kind == rules::PlayerSpec::Kind::TargetedOrController)) ||
                 (!discardLink && (!sourcePermanent || !sourcePermanent->getZone() ||
