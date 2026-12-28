@@ -523,6 +523,47 @@ TEST_F(CommanderRulesTest, SideboardLegendsAreTheCommandersWhenScriptsSayWhichCa
     EXPECT_EQ(zone(playerA, ZoneNames::SIDEBOARD)->getCards().size(), 1);
 }
 
+TEST_F(CommanderRulesTest, SideboardCompanionStaysOutOfCommandZoneWhenCommanderIsAlsoThere)
+{
+    // #3886: companions are legendary creatures too, so the sideboard must not treat one as a second commander.
+    server.hasLibrary = true;
+    server.library.addScript("atraxa",
+                             QString("Name:%1\nTypes:Legendary Creature Phyrexian Angel Horror\n").arg(COMMANDER_A));
+    server.library.addScript("companion", "Name:Test Companion\nTypes:Legendary Creature Bird\n"
+                                          "K:Companion:YourStartingDeckContainsOnlyCreatures\n");
+    playerADeck = sideboardDeck({COMMANDER_A, "Test Companion"});
+    startGame(true);
+
+    Server_CardZone *command = zone(playerA, ZoneNames::COMMAND);
+    ASSERT_EQ(command->getCards().size(), 1);
+    EXPECT_EQ(command->getCards().first()->getName(), COMMANDER_A);
+    EXPECT_TRUE(command->getCards().first()->isCommander());
+    EXPECT_EQ(playerA->getCommanders().size(), 1);
+    EXPECT_NE(playerA->getCommanderTaxCounterId(command->getCards().first()), -1);
+
+    Server_CardZone *sideboard = zone(playerA, ZoneNames::SIDEBOARD);
+    ASSERT_EQ(sideboard->getCards().size(), 1);
+    EXPECT_EQ(sideboard->getCards().first()->getName(), "Test Companion");
+    EXPECT_FALSE(sideboard->getCards().first()->isCommander());
+    EXPECT_EQ(playerA->getCommanderTaxCounterId(sideboard->getCards().first()), -1);
+}
+
+TEST_F(CommanderRulesTest, LoneSideboardCompanionStillBecomesCommander)
+{
+    server.hasLibrary = true;
+    server.library.addScript("companion", "Name:Test Companion\nTypes:Legendary Creature Bird\n"
+                                          "K:Companion:YourStartingDeckContainsOnlyCreatures\n");
+    playerADeck = sideboardDeck({"Test Companion"});
+    startGame(true);
+
+    Server_CardZone *command = zone(playerA, ZoneNames::COMMAND);
+    ASSERT_EQ(command->getCards().size(), 1);
+    EXPECT_EQ(command->getCards().first()->getName(), "Test Companion");
+    EXPECT_TRUE(command->getCards().first()->isCommander());
+    EXPECT_EQ(playerA->getCommanders().size(), 1);
+    EXPECT_TRUE(zone(playerA, ZoneNames::SIDEBOARD)->getCards().isEmpty());
+}
+
 TEST_F(CommanderRulesTest, AmbiguousSideboardStaysManual)
 {
     // Two names and no scripts to tell them apart: nothing is guessed.
