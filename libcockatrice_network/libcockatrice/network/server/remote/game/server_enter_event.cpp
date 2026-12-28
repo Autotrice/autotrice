@@ -738,6 +738,13 @@ enum class EnterLineGate
     Unknown,
 };
 
+/// False when an enter choice is certainly not for this entry ("escapes with your choice of ..." on a card cast from
+/// a hand).
+bool choiceMayApply(const rules::EtbChooseSpec &spec, const rules::CardFacts &facts)
+{
+    return spec.gate.isEmpty() || rules::ValidSelector::parse(spec.gate).matches(facts) != rules::Match::No;
+}
+
 EnterLineGate selfEnterLineGate(const rules::ReplacementSpec &spec,
                                 const Server_Card *card,
                                 const rules::CardFacts &facts,
@@ -3669,7 +3676,7 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
         card->resetOnEnterBattlefield();
         plan.etbResetDone = true;
     }
-    if (plan.manualFallback || card->getFaceDown()) {
+    if ((plan.manualFallback && !plan.onlyHostLeft) || card->getFaceDown()) {
         return std::nullopt;
     }
     const rules::CardFace *face = serverrules::printedFaceOf(library, card);
@@ -3686,6 +3693,23 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
     const bool etbVetoed = rules::checkSupport(*face).etbVetoed;
     const EnterLookahead lookahead =
         evaluateEnterLookahead(game, library, controller, card, face, nullptr, &plan, enteringWith(game, card));
+
+    // CR 303.4f: an Aura entering the battlefield without being cast chooses what it enchants. Asked last.
+    const auto askAuraHost = [&]() -> std::optional<PendingResolve> {
+        const QString hostKey = QStringLiteral("attachHost:%1").arg(prof);
+        if (!plan.usedLines.contains(hostKey)) {
+            if (std::optional<PendingResolve> q = auraHostPrompt(game, library, controller, card)) {
+                plan.pendingLineKey = hostKey;
+                return q;
+            }
+            plan.usedLines.insert(hostKey); // nothing to ask, now or after a re-evaluation
+        }
+        return std::nullopt;
+    };
+
+    if (plan.onlyHostLeft) {
+        return askAuraHost();
+    }
 
     // CR 616.1c: an Effect's "the next time a creature or planeswalker enters, it enters as a copy of <the chosen
     // creature>" (Mystic Reflection) applies to every matching card of this event before the card's own lines.
@@ -3734,17 +3758,18 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
     const QString chooseKey = QStringLiteral("choose:%1").arg(prof);
     if (!plan.usedLines.contains(chooseKey)) {
         const rules::EtbChooseSpec chooseSpec = rules::EtbChooseSpec::parse(*face);
-        if (chooseSpec.present && !etbVetoed) {
-            if (lookahead.losesOwnEtbAbilities()) {
+        if (chooseSpec.present) {
+            if (lookahead.losesOwnEtbAbilities() || !choiceMayApply(chooseSpec, lookahead.facts)) {
                 plan.usedLines.insert(chooseKey);
             } else if (lookahead.abilityLossUncertain()) {
-                emitPreMoveRefusal(
-                    game, controller, card,
-                    {lookahead.uncertaintyReason, QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")},
-                    ges);
+                emitPreMoveRefusal(game, controller, card,
+                                   {chooseSpec.refusalReason(card->getName(), lookahead.uncertaintyReason),
+                                    QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")},
+                                   ges);
                 plan.usedLines.insert(chooseKey);
                 plan.manualFallback = true;
-                return std::nullopt;
+                plan.onlyHostLeft = true;
+                return askAuraHost();
             }
         }
         if (!plan.usedLines.contains(chooseKey)) {
@@ -3760,7 +3785,8 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
             }
             if (refused) {
                 plan.manualFallback = true;
-                return std::nullopt;
+                plan.onlyHostLeft = true;
+                return askAuraHost();
             }
         }
     }
@@ -3863,17 +3889,7 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
         }
     }
 
-    // CR 303.4f: an Aura entering the battlefield without being cast chooses what it enchants.
-    const QString hostKey = QStringLiteral("attachHost:%1").arg(prof);
-    if (!plan.usedLines.contains(hostKey)) {
-        if (std::optional<PendingResolve> q = auraHostPrompt(game, library, controller, card)) {
-            plan.pendingLineKey = hostKey;
-            return q;
-        }
-        plan.usedLines.insert(hostKey); // nothing to ask, now or after a re-evaluation
-    }
-
-    return std::nullopt;
+    return askAuraHost();
 }
 
 std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
@@ -5175,39 +5191,28 @@ bool EnterBatch::planPreMove(Server_Game *game,
             const QString chooseKey = QStringLiteral("choose:%1").arg(prof);
             if (!plan.usedLines.contains(chooseKey)) {
                 const rules::EtbChooseSpec spec = rules::EtbChooseSpec::parse(*face);
-                if (spec.present && etbVetoed) {
-                    plan.usedLines.insert(chooseKey);
-                    plan.manualFallback = true;
-                    plan.deferredNotices.append(
-                        {spec.unsupported.isEmpty()
-                             ? QStringLiteral("other enter lines of the card are not automated; make this choice "
-                                              "by hand")
-                             : spec.unsupported.join(QStringLiteral(", ")),
-                         QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")});
-                    break;
-                }
                 if (spec.present) {
-                    if (lookahead.losesOwnEtbAbilities()) {
+                    if (lookahead.losesOwnEtbAbilities() || !choiceMayApply(spec, lookahead.facts)) {
                         plan.usedLines.insert(chooseKey);
                     } else if (lookahead.abilityLossUncertain()) {
                         plan.usedLines.insert(chooseKey);
                         plan.manualFallback = true;
-                        plan.deferredNotices.append({lookahead.uncertaintyReason,
+                        plan.deferredNotices.append({spec.refusalReason(cardLabel, lookahead.uncertaintyReason),
                                                      QStringLiteral("enters with a choice"),
                                                      QStringLiteral("enter-copy")});
+                        break;
+                    } else if (etbVetoed || (!spec.coinFlip && spec.sacrificeAll.isEmpty() && !spec.isReadable())) {
+                        plan.usedLines.insert(chooseKey);
+                        plan.manualFallback = true;
+                        plan.deferredNotices.append(
+                            {spec.refusalReason(cardLabel, etbVetoed ? kVetoedChoice : QString()),
+                             QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")});
                         break;
                     } else if (spec.coinFlip) {
                         // Asks nothing: the coin is flipped once the card is there.
                         plan.coinFlipPending = true;
                     } else if (!spec.sacrificeAll.isEmpty()) {
                         plan.sacrificeAllPending = true;
-                    } else if (!spec.isReadable()) {
-                        plan.usedLines.insert(chooseKey);
-                        plan.manualFallback = true;
-                        plan.deferredNotices.append({spec.unsupported.join(QStringLiteral(", ")),
-                                                     QStringLiteral("enters with a choice"),
-                                                     QStringLiteral("enter-copy")});
-                        break;
                     } else if (!spec.branchSvars.isEmpty() && riotBranchesOnly(*face, spec)) {
                         // KW-RIOT: a counter or haste, asked like the Command_MoveCard enter prompt.
                         PromptSpec pspec;

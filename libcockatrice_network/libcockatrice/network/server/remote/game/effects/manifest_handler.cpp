@@ -374,8 +374,7 @@ public:
                 return QStringLiteral("%1 needs the controller of one earlier target").arg(link.api);
             }
             manifesters = {ctx.parentTargetController};
-        } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player") ||
-                   who == QLatin1String("Player.Opponent")) {
+        } else if (who == QLatin1String("Player") || rules::PlayerSpec::parse(who).isOpponentsOnly()) {
             if (!ctx.definedPlayers) {
                 return QStringLiteral("%1 can't name its players here yet").arg(link.api);
             }

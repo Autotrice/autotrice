@@ -25,6 +25,7 @@
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
+#include "server_cast_options.h"
 #include "server_cast_restrictions.h"
 #include "server_combat.h"
 #include "server_counter.h"
@@ -1651,6 +1652,16 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
             }
         }
         card->setCastInfo(startzone->getName(), taxOwed); // X and the kicker were reset by resetOnZoneChange
+        // CAST-OPTION: every route onto the stack stores the cast option; CostPayer replaces it with the chosen one.
+        if (!card->isOfferedTrigger() && !card->isOfferedAbility()) {
+            if (game->getAutomateCardEffects() && game->getRoom() && game->getRoom()->getServer() &&
+                game->getRoom()->getServer()->getCardScriptLibrary()) {
+                serverrules::storeDefaultCastOption(game, game->getRoom()->getServer()->getCardScriptLibrary(), this,
+                                                    card, startzone->getName());
+            } else {
+                card->setCastOption(QStringLiteral("normal"));
+            }
+        }
         // CS6: a `ForgetOnCast$` effect this player runs binds to the first spell it matches, before any cost is
         // priced.
         if (game->getAutomateCardEffects() && !restoringSpell && targetzone->getPlayer() == this &&
@@ -4633,6 +4644,7 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
     copy->setCopyOf(spellName);
     copy->setActiveFace(spellName);
     copy->setCastInfo(ZoneNames::EXILE, 0); // CR 723.3c: the copy is cast from exile
+    copy->setCastOption(QStringLiteral("copy"));
     copy->setCastInOwnMainPhase(game->getActivePlayer() == getPlayerId() &&
                                 (game->getActivePhase() == 3 || game->getActivePhase() == 9));
     const int copyId = copy->getId();
@@ -5050,6 +5062,7 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
         tapper.tap(card, cmd.ability_index(), choice, ges, QString::fromStdString(cmd.ability_key()));
 
     auto *re = new Response_TapForMana;
+    re->set_card_id(card->getId());
     re->set_ability_index(result.abilityIndex);
     if (!result.abilityKey.isEmpty()) {
         re->set_ability_key(result.abilityKey.toStdString());
@@ -5321,6 +5334,9 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     request.kicks = cmd.kicks();
     request.buyback = cmd.buyback();
     request.altCost = cmd.alt_cost();
+    request.hasAltCostFlag = cmd.has_alt_cost();
+    request.hasCastOption = cmd.has_cast_option() && !cmd.cast_option().empty();
+    request.castOption = QString::fromStdString(cmd.cast_option());
     for (const Command_PayCost::Source &source : cmd.sources()) {
         CostPayRequest::Tap tap;
         tap.cardId = source.card_id();
@@ -5343,7 +5359,19 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         // judge the back face, not the front face the card sits as (the payer flips the face only once it pays).
         const QString faceBeforeChecks = spell->getActiveFace();
         bool faceSwapped = false;
-        if (request.altCost && !spell->getFaceDown()) {
+        bool altTiming = request.altCost;
+        if (library && request.hasCastOption && !spell->getFaceDown() && !spell->isOfferedAbility() &&
+            !spell->isOfferedTrigger()) {
+            const QList<serverrules::CastOption> opts = serverrules::castOptionsFor(game, *library, this, spell);
+            for (const serverrules::CastOption &opt : opts) {
+                if (opt.key == request.castOption) {
+                    altTiming = opt.kind == serverrules::CastOptionKind::Alternative ||
+                                opt.kind == serverrules::CastOptionKind::GrantedAlternative;
+                    break;
+                }
+            }
+        }
+        if (altTiming && !spell->getFaceDown()) {
             const serverrules::FaceChoice chosenFace = serverrules::chooseFace(*library, spell);
             if (chosenFace && chosenFace.face == 0 && chosenFace.script->faces.size() > 1 &&
                 chosenFace.script->alternateMode == QLatin1String("DoubleFaced")) {
@@ -5358,7 +5386,7 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         }
         QString why = serverrules::castRestriction(game, *library, getPlayerId(), spell, castFrom, alreadyCounted);
         if (why.isEmpty()) {
-            why = serverrules::castTimingRefusal(game, *library, getPlayerId(), spell, request.altCost,
+            why = serverrules::castTimingRefusal(game, *library, getPlayerId(), spell, altTiming,
                                                  request.hasX ? request.x : -1); // FLASH-TIMING
         }
         if (faceSwapped) {
@@ -5400,6 +5428,9 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
             break;
     }
     re->set_paid(result.outcome == CostPayResult::Paid);
+    if (!result.castOption.isEmpty()) {
+        re->set_cast_option(result.castOption.toStdString());
+    }
     auto costText = [](const rules::Cost &cost) {
         QStringList shards;
         for (const rules::ManaShard &shard : cost.mana.shards) {

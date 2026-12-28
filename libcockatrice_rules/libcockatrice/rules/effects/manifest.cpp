@@ -126,19 +126,19 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
     // check in script_support.cpp insists that target exists). Others stay manual.
     if (ability.has(QStringLiteral("DefinedPlayer"))) {
         const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
-        static const QSet<QString> players = {"You", "Opponent", "Player", "Player.Opponent"};
+        const PlayerSpec spec = PlayerSpec::parse(who);
         // t8-084: the owner or controller of the cards an earlier link remembered (Unexplained Absence: each exiled
         // permanent's controller cloaks); the chain check in script_support.cpp insists something was remembered.
-        const PlayerSpec::Kind kind = PlayerSpec::parse(who).kind;
         const bool ofRemembered =
             !ability.has(QStringLiteral("ValidTgts")) &&
-            (kind == PlayerSpec::Kind::RememberedController || kind == PlayerSpec::Kind::RememberedOwner) &&
-            !PlayerSpec::parse(who).negated;
+            (spec.kind == PlayerSpec::Kind::RememberedController || spec.kind == PlayerSpec::Kind::RememberedOwner) &&
+            !spec.negated;
         // T8-815: "the exiled card's owner": the players with a card in exile that the source exiled.
         const bool ofExiledWithSource = who == QLatin1String("Player.HasCardsInExile_Card.ExiledWithSource_GE1") &&
                                         !ability.has(QStringLiteral("ValidTgts"));
-        if (ability.api == QLatin1String("Incubate") ||
-            !(players.contains(who) || who == QLatin1String("Targeted") || ofRemembered || ofExiledWithSource)) {
+        const bool namedPlayers = who == QLatin1String("You") || who == QLatin1String("Player") ||
+                                  spec.isOpponentsOnly() || who == QLatin1String("Targeted");
+        if (ability.api == QLatin1String("Incubate") || !(namedPlayers || ofRemembered || ofExiledWithSource)) {
             reasons.append(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
         }
     }

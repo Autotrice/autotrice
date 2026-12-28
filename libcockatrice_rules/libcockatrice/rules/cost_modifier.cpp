@@ -3,6 +3,7 @@
 #include "cost_modifier.h"
 
 #include "line_filters.h"
+#include "player_spec.h"
 
 #include <QSet>
 
@@ -208,8 +209,7 @@ void parseActivator(const QString &text, CostModifier &mod)
         mod.activator = Activator::You;
     } else if (mod.activatorText == QLatin1String("Player")) {
         mod.activator = Activator::Any; // W23-1: every player who casts or activates
-    } else if (mod.activatorText == QLatin1String("Opponent") ||
-               mod.activatorText == QLatin1String("Player.Opponent")) {
+    } else if (PlayerSpec::parse(mod.activatorText).isOpponentsOnly()) {
         mod.activator = Activator::Opponent;
     } else if (mod.activatorText == QLatin1String("You.Active")) {
         // Professor Hojo: the static's controller, during their own turn.

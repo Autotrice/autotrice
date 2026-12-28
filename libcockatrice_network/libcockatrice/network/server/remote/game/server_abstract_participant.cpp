@@ -383,6 +383,28 @@ Response::ResponseCode Server_AbstractParticipant::cmdQueryCardSupport(const Com
         if (ownCard) {
             serverrules::appendGrantedAbilities(game, getPlayerId(), ownCard, *re);
         }
+        if (asker) {
+            Server_Card *castCard = nullptr;
+            QString castZone;
+            const QString wanted = QString::fromStdString(cmd.card_name());
+            const int id = static_cast<int>(cmd.card_id());
+            for (const char *zoneName : {ZoneNames::HAND, ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::TABLE,
+                                         ZoneNames::COMMAND, ZoneNames::STACK}) {
+                Server_CardZone *zone = asker->getZones().value(zoneName, nullptr);
+                Server_Card *card = zone ? zone->getCard(id) : nullptr;
+                if (card && !card->getFaceDown() && card->getName() == wanted) {
+                    castCard = card;
+                    castZone = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
+                                       !card->getCastFromZone().isEmpty()
+                                   ? card->getCastFromZone()
+                                   : QString::fromLatin1(zoneName);
+                    break;
+                }
+            }
+            if (castCard) {
+                serverrules::appendCastOptions(game, getPlayerId(), castCard, castZone, *re);
+            }
+        }
     }
     rc.setResponseExtension(re);
     return Response::RespOk;

@@ -518,6 +518,56 @@ void syncEotBuffsOnControlChange(Server_Game *game, int fromPlayerId, int oldCar
     }
 }
 
+/// The player an "Owner: name" line of @p annotation names, or nothing.
+static QString ownerNameIn(const QString &annotation)
+{
+    static const QRegularExpression ownerRegex{QStringLiteral("Owner: ?([^\n]+)")};
+    return ownerRegex.match(annotation).captured(1).trimmed();
+}
+
+/// @p annotation without any "Owner: name" line, keeping the other lines. The note is added as the first line with a
+/// blank line after it; removing it drops that separator too.
+static QString annotationWithoutOwner(const QString &annotation)
+{
+    if (!annotation.contains(QLatin1String("Owner:"))) {
+        return annotation;
+    }
+    static const QRegularExpression ownerLineRegex{QStringLiteral("^[ \\t]*Owner: ?[^\\n]*(?:\\n{1,2})?"),
+                                                   QRegularExpression::MultilineOption};
+    QString cleaned = annotation;
+    cleaned.remove(ownerLineRegex);
+    while (cleaned.startsWith(QLatin1Char('\n'))) {
+        cleaned.remove(0, 1);
+    }
+    while (cleaned.endsWith(QLatin1Char('\n'))) {
+        cleaned.chop(1);
+    }
+    return cleaned;
+}
+
+/// Whether no card in any of @p player's zones currently uses id @p cardId.
+static bool cardIdIsFree(const Server_AbstractPlayer *player, int cardId)
+{
+    if (!player || cardId < 0) {
+        return false;
+    }
+    for (const Server_CardZone *zone : player->getZones()) {
+        for (const Server_Card *each : zone->getCards()) {
+            if (each && each->getId() == cardId) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// The id @p card had while @p to controlled it, when that id is free there now; -1 otherwise.
+static int rememberedCardIdFor(const Server_Card *card, const Server_AbstractPlayer *to)
+{
+    const int previous = card->previousCardIdOf(to->getPlayerId());
+    return previous >= 0 && cardIdIsFree(to, previous) ? previous : -1;
+}
+
 void noteOwnerAnnotation(GameEventStorage &ges,
                          Server_Card *card,
                          const QString &recordedOwner,
@@ -525,15 +575,24 @@ void noteOwnerAnnotation(GameEventStorage &ges,
                          const Server_CardZone *targetzone)
 {
     const QString priorAnnotation = card->getAnnotation();
-    if (startzone->getPlayer() == targetzone->getPlayer() || priorAnnotation.contains(QLatin1String("Owner:"))) {
-        return;
-    }
     const auto nameOf = [](const Server_CardZone *zone) {
         return QString::fromStdString(zone->getPlayer()->getUserInfo()->name());
     };
-    const QString owner = recordedOwner.isEmpty() ? nameOf(startzone) : recordedOwner;
-    if (owner == nameOf(targetzone)) {
-        return; // back with its owner
+    const bool otherPlayer = startzone->getPlayer() != targetzone->getPlayer();
+    const QString namedOwner = recordedOwner.isEmpty() ? ownerNameIn(priorAnnotation) : recordedOwner;
+    const QString owner = namedOwner.isEmpty() && otherPlayer ? nameOf(startzone) : namedOwner;
+    if (!owner.isEmpty() && owner == nameOf(targetzone)) {
+        // Back with its owner: an "Owner:" note is stale and only gets in the way.
+        const QString cleaned = annotationWithoutOwner(priorAnnotation);
+        if (cleaned != priorAnnotation) {
+            targetzone->getPlayer()->setCardAttrHelper(ges, targetzone->getPlayer()->getPlayerId(),
+                                                       targetzone->getName(), card->getId(), AttrAnnotation, cleaned,
+                                                       card);
+        }
+        return;
+    }
+    if (!otherPlayer || priorAnnotation.contains(QLatin1String("Owner:")) || owner.isEmpty()) {
+        return;
     }
     const QString ownerAnnotation = QStringLiteral("Owner: ") + owner;
     targetzone->getPlayer()->setCardAttrHelper(
@@ -1159,13 +1218,6 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
     return Response::RespOk;
 }
 
-/// The player an "Owner: name" line of @p annotation names, or nothing.
-static QString ownerNameIn(const QString &annotation)
-{
-    static const QRegularExpression ownerRegex{QStringLiteral("Owner: ?([^\n]+)")};
-    return ownerRegex.match(annotation).captured(1).trimmed();
-}
-
 /// KW-MUTATE (CR 730.3): a merged permanent that leaves the battlefield puts every component into the zone it went to,
 /// each as its own card. The host remembers them (Server_Card::departedMerge) so undoing the leave merges them back.
 static void splitMergedComponents(GameEventStorage &ges, Server_Card *host, Server_CardZone *targetzone, int hostIndex)
@@ -1415,8 +1467,19 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
 
         // The new id comes first: the zone reports the card to the stack order under the id it is inserted with.
         const int oldCardId = card->getId();
+        const bool controlChange = targetzone->getPlayer() != startzone->getPlayer() && keepsArrows;
+        if (controlChange) {
+            // #4501: keep the id the card had for the player it leaves, so a return to that player can give it back.
+            card->rememberPreviousCardId(startzone->getPlayer()->getPlayerId(), oldCardId);
+        }
         if ((faceDown && (startzone != targetzone)) || (targetzone->getPlayer() != startzone->getPlayer())) {
-            card->setId(targetzone->getPlayer()->newCardId());
+            const int previousId = controlChange ? rememberedCardIdFor(card, targetzone->getPlayer()) : -1;
+            if (previousId >= 0) {
+                card->setId(previousId);
+                game->markRewindResync();
+            } else {
+                card->setId(targetzone->getPlayer()->newCardId());
+            }
         }
         targetzone->insertCard(card, newX, yCoord);
         if (!keepsArrows && startzone->getName() != targetzone->getName() &&
@@ -1604,6 +1667,8 @@ bool serverrules::changeController(Server_Game *game,
 
     const int oldCardId = card->getId();
     const QString recordedOwner = ownerNameIn(card->getAnnotation());
+    // #4501: remember the id the card has for the player it leaves, so a return can give it back when it is free.
+    card->rememberPreviousCardId(fromPlayer->getPlayerId(), oldCardId);
 
     // Preserve incident arrows around Event_MoveCard without bumping vanishedTargets.
     const QList<PreservedArrow> preservedArrows = collectAndDeleteArrowsBeforeMove(game, card, ges);
@@ -1623,7 +1688,13 @@ bool serverrules::changeController(Server_Game *game,
     // CR 701.54c: a Ring-bearer another player gains control of stops being the Ring-bearer.
     card->setRingBearer(false);
     card->setFreePosition(-1, -1);
-    card->setId(to->newCardId());
+    const int previousId = rememberedCardIdFor(card, to);
+    if (previousId >= 0) {
+        card->setId(previousId);
+        game->markRewindResync();
+    } else {
+        card->setId(to->newCardId());
+    }
     target->insertCard(card, newX, yCoord);
 
     enqueueMoveCardEvents(ges, fromPlayer->getPlayerId(), from, target, card, oldCardId, -1, false, false, faceDown,

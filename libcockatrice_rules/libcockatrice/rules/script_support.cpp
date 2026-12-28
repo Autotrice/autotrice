@@ -8891,7 +8891,13 @@ bool chooserNamesOnePlayer(const QString &who)
     // The server reads Forge's spelling of the attacked player as the trigger's defending player.
     const QString specForm =
         form == QLatin1String("DefendingPlayer") ? QStringLiteral("TriggeredDefendingPlayer") : form;
-    return PlayerSpec::parse(specForm).namesOnePlayer();
+    const PlayerSpec spec = PlayerSpec::parse(specForm);
+    // review-G1 (#4426): a property on an opponent base (`Opponent.withMoreLandsThanYou`) names some opponents, not
+    // one chooser; the zone gate and the server chooser refuse it alike.
+    if (spec.isNarrowedOpponents()) {
+        return false;
+    }
+    return spec.namesOnePlayer();
 }
 
 bool definedBesidePlayerTarget(const ScriptAbility &ability)

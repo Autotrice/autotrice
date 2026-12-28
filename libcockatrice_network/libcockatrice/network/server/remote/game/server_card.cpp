@@ -300,6 +300,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         costRollResult = -1;
         costRollName.clear();
         castInOwnMainPhase = -1;
+        castOption.clear();
+        castOptionExilesOnLeave = false;
+        castOptionLeaveReason.clear();
         manaSpent.clear();
         convoked = -1;
         convokedObjects.clear();
@@ -357,6 +360,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         castFromZone.clear();
         castTaxOwed = 0;
         castInOwnMainPhase = -1;
+        castOption.clear();
+        castOptionExilesOnLeave = false;
+        castOptionLeaveReason.clear();
     }
     if (!toTable && !toStack) {
         costCountersRemoved = -1;
@@ -546,6 +552,9 @@ void CardRulesState::restore(const CardRulesState &snap)
 
 void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZone, bool resetsCard)
 {
+    if (fromZone != toZone) {
+        previousCardIds.clear(); // #4501: a new object (CR 400.7) has no controller to return to
+    }
     const QString priorActiveFace = rules.activeFace;
     // CR 608.2h: keep the permanent's last known power, toughness and counters as it leaves the battlefield, keyed by
     // the zone-change count of this leaving (the count before the move).

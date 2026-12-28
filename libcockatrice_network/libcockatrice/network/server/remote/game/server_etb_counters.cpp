@@ -52,7 +52,7 @@ bool enteredBefore(const Server_Card *card, const Server_Card *other)
 /// The player has something to choose as a permanent with this face enters.
 bool choosesAsItEnters(const rules::CardFace &face)
 {
-    if (rules::EtbCopySpec::parse(face).present || rules::EtbChooseSpec::parse(face).present) {
+    if (rules::EtbCopySpec::parse(face).present || rules::EtbChooseSpec::parse(face).isReadable()) {
         return true;
     }
     for (const QString &keyword : face.keywords) {

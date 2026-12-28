@@ -232,7 +232,7 @@ inline bool randomSacrificeAsksNobody(const ScriptAbility &ability)
              value == QLatin1String("True")) ||
             (pair.first == QLatin1String("Defined") &&
              (value == QLatin1String("Targeted") || value == QLatin1String("You") || value == QLatin1String("Player") ||
-              value == QLatin1String("Player.Opponent"))) ||
+              PlayerSpec::parse(value).isOpponentsOnly())) ||
             (pair.first == QLatin1String("Amount") && value.toInt(&literal) >= 0 && literal)) {
             continue;
         }
@@ -288,7 +288,7 @@ inline bool unpromptedPick(const ScriptAbility &ability)
         }
         if (pair.first == QLatin1String("Defined") &&
             (value == QLatin1String("You") || value == QLatin1String("Player") ||
-             value == QLatin1String("Player.Opponent") || isRememberedPlayer(value))) {
+             PlayerSpec::parse(value).isOpponentsOnly() || isRememberedPlayer(value))) {
             // Q8a: a RepeatEach iteration's player is fixed, like the plain player groups.
             continue;
         }

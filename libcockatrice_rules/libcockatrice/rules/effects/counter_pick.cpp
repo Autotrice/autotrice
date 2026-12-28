@@ -15,6 +15,7 @@
 
 #include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../player_spec.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -34,8 +35,7 @@ bool removesPlayerCounters(const ScriptAbility &ability)
     }
     if (ability.has(QStringLiteral("Defined")) && !ability.has(QStringLiteral("ValidTgts"))) {
         // Final Act: "each opponent loses all counters" names the players, no target.
-        const QString who = ability.param(QStringLiteral("Defined")).trimmed();
-        return who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent");
+        return PlayerSpec::parse(ability.param(QStringLiteral("Defined"))).isOpponentsOnly();
     }
     if (!ability.has(QStringLiteral("ValidTgts"))) {
         return false;
