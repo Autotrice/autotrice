@@ -28,6 +28,7 @@ inline bool same(const CardRulesState &a, const CardRulesState &b);
 inline bool same(const OfferedMember &a, const OfferedMember &b);
 inline bool same(const CardRulesState::CopyMods &a, const CardRulesState::CopyMods &b);
 inline bool same(const CardRulesState::DepartedMemory &a, const CardRulesState::DepartedMemory &b);
+inline bool same(const CardRulesState::DepartedStats &a, const CardRulesState::DepartedStats &b);
 inline bool same(const CardRef &a, const CardRef &b);
 
 template <class T> bool same(const T &a, const T &b);
@@ -193,22 +194,22 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.imprintedCards, b.imprintedCards) && same(a.rememberedCards, b.rememberedCards) &&
            same(a.rememberedPlayers, b.rememberedPlayers) && same(a.rememberedKnown, b.rememberedKnown) &&
            same(a.rememberedMissed, b.rememberedMissed) && same(a.departedMemory, b.departedMemory) &&
-           same(a.notedCards, b.notedCards) && same(a.castFromZone, b.castFromZone) &&
-           same(a.castTaxOwed, b.castTaxOwed) && same(a.castInOwnMainPhase, b.castInOwnMainPhase) &&
-           same(a.madness, b.madness) && same(a.foretoldEpoch, b.foretoldEpoch) &&
-           same(a.foretoldGrantedCost, b.foretoldGrantedCost) && same(a.plottedEpoch, b.plottedEpoch) &&
-           same(a.cloaked, b.cloaked) && same(a.suspendCastBy, b.suspendCastBy) &&
-           same(a.exileInsteadOfGrave, b.exileInsteadOfGrave) && same(a.escapeCast, b.escapeCast) &&
-           same(a.enteredCastFrom, b.enteredCastFrom) && same(a.enteredAnnouncedCounts, b.enteredAnnouncedCounts) &&
-           same(a.castModes, b.castModes) && same(a.castModesChosen, b.castModesChosen) &&
-           same(a.extraCostChoice, b.extraCostChoice) && same(a.announcedNumber, b.announcedNumber) &&
-           same(a.announcedCounts, b.announcedCounts) && same(a.splicedCardIds, b.splicedCardIds) &&
-           same(a.splicedCardNames, b.splicedCardNames) && same(a.spliceChosen, b.spliceChosen) &&
-           same(a.unearthed, b.unearthed) && same(a.xPaid, b.xPaid) && same(a.manaSpent, b.manaSpent) &&
-           same(a.costCountersRemoved, b.costCountersRemoved) && same(a.costRollResult, b.costRollResult) &&
-           same(a.costRollName, b.costRollName) && same(a.convoked, b.convoked) &&
-           same(a.convokedObjects, b.convokedObjects) && same(a.spentFrom, b.spentFrom) &&
-           same(a.altCostPaid, b.altCostPaid) && same(a.cleaveCast, b.cleaveCast) &&
+           same(a.departedStats, b.departedStats) && same(a.notedCards, b.notedCards) &&
+           same(a.castFromZone, b.castFromZone) && same(a.castTaxOwed, b.castTaxOwed) &&
+           same(a.castInOwnMainPhase, b.castInOwnMainPhase) && same(a.madness, b.madness) &&
+           same(a.foretoldEpoch, b.foretoldEpoch) && same(a.foretoldGrantedCost, b.foretoldGrantedCost) &&
+           same(a.plottedEpoch, b.plottedEpoch) && same(a.cloaked, b.cloaked) &&
+           same(a.suspendCastBy, b.suspendCastBy) && same(a.exileInsteadOfGrave, b.exileInsteadOfGrave) &&
+           same(a.escapeCast, b.escapeCast) && same(a.enteredCastFrom, b.enteredCastFrom) &&
+           same(a.enteredAnnouncedCounts, b.enteredAnnouncedCounts) && same(a.castModes, b.castModes) &&
+           same(a.castModesChosen, b.castModesChosen) && same(a.extraCostChoice, b.extraCostChoice) &&
+           same(a.announcedNumber, b.announcedNumber) && same(a.announcedCounts, b.announcedCounts) &&
+           same(a.splicedCardIds, b.splicedCardIds) && same(a.splicedCardNames, b.splicedCardNames) &&
+           same(a.spliceChosen, b.spliceChosen) && same(a.unearthed, b.unearthed) && same(a.xPaid, b.xPaid) &&
+           same(a.manaSpent, b.manaSpent) && same(a.costCountersRemoved, b.costCountersRemoved) &&
+           same(a.costRollResult, b.costRollResult) && same(a.costRollName, b.costRollName) &&
+           same(a.convoked, b.convoked) && same(a.convokedObjects, b.convokedObjects) &&
+           same(a.spentFrom, b.spentFrom) && same(a.altCostPaid, b.altCostPaid) && same(a.cleaveCast, b.cleaveCast) &&
            same(a.timesKicked, b.timesKicked) && same(a.timesReplicated, b.timesReplicated) &&
            same(a.timesCostRepeated, b.timesCostRepeated) && same(a.optionalCostPaid, b.optionalCostPaid) &&
            same(a.bargained, b.bargained) && same(a.teamwork, b.teamwork) && same(a.giftPromisedTo, b.giftPromisedTo) &&
@@ -268,6 +269,12 @@ inline bool same(const CardRulesState::DepartedMemory &a, const CardRulesState::
 {
     return same(a.zoneChanges, b.zoneChanges) && same(a.cards, b.cards) && same(a.imprinted, b.imprinted) &&
            same(a.players, b.players) && same(a.known, b.known);
+}
+
+inline bool same(const CardRulesState::DepartedStats &a, const CardRulesState::DepartedStats &b)
+{
+    return same(a.zoneChanges, b.zoneChanges) && same(a.powerKnown, b.powerKnown) && same(a.power, b.power) &&
+           same(a.toughness, b.toughness) && same(a.countersKnown, b.countersKnown) && same(a.counters, b.counters);
 }
 
 } // namespace gamestate

@@ -516,6 +516,11 @@ void noteRecordPushed(Server_Game *game, ResolveRecord &record)
         record.delta =
             std::make_shared<const gamestate::GameStateDelta>(gamestate::GameStateDelta::diff(*baseline, *atPush));
     }
+    // Hold the delta's cards before releasing the baseline: without an open Scope, release() deletes every parked
+    // card nothing else names, and the delta still points at the card an ability token or token the resolve used up.
+    if (record.delta) {
+        game->snapshotRegistry().hold(record.delta.get(), record.delta->referencedCards());
+    }
     record.beforeCapture.reset();
     if (state.scopeDepth > 0) {
         state.lastRecordId = record.id;

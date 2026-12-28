@@ -1165,10 +1165,7 @@ int counterLeast(const Server_Player *player, int counterId)
     return player && player->manaTypeForCounter(counterId) >= 0 ? 0 : std::numeric_limits<int>::min();
 }
 
-int counterTarget(const Server_Player *player,
-                  const CounterValue &before,
-                  int afterCount,
-                  int baseCount)
+int counterTarget(const Server_Player *player, const CounterValue &before, int afterCount, int baseCount)
 {
     const qint64 count = qint64(baseCount) + before.count - afterCount;
     return int(qBound(qint64(counterLeast(player, before.id)), count, qint64(std::numeric_limits<int>::max())));
@@ -1266,8 +1263,8 @@ bool GameStateDelta::reconcile(Server_Game *game,
                            curState.value().destroyOnZoneChange &&
                            before->cardRef.name == curState.value().cardRef.name;
                 });
-            if (!replaced) {
-                cards.append(card); // a card that arrived after the record stays
+            if (!replaced && !added.contains(card)) {
+                cards.append(card); // a card that arrived after the record stays; one the record added does not
             }
         }
         target.cards = cards;
@@ -1304,8 +1301,7 @@ bool GameStateDelta::reconcile(Server_Game *game,
         if (before.ps && !(cur.ps == *before.ps)) {
             pd.ps = before.ps;
         }
-        const Server_Player *livePlayer =
-            qobject_cast<Server_Player *>(game->getPlayers().value(it.key(), nullptr));
+        const Server_Player *livePlayer = qobject_cast<Server_Player *>(game->getPlayers().value(it.key(), nullptr));
         const PlayerState *basePlayer = &cur;
         if (const auto baseIt = base.players.constFind(it.key()); baseIt != base.players.constEnd()) {
             basePlayer = &baseIt.value();
@@ -1325,15 +1321,13 @@ bool GameStateDelta::reconcile(Server_Game *game,
                     before.mana->actionsRecorded + (baseMana.actionsRecorded - afterMana.actionsRecorded);
                 for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
                     target.persistent.at(i) =
-                        qMax(0, baseMana.persistent.at(i) + before.mana->persistent.at(i) -
-                                    afterMana.persistent.at(i));
+                        qMax(0, baseMana.persistent.at(i) + before.mana->persistent.at(i) - afterMana.persistent.at(i));
                     target.combat.at(i) =
                         qBound(0, baseMana.combat.at(i) + before.mana->combat.at(i) - afterMana.combat.at(i),
                                target.persistent.at(i));
                 }
                 target.restricted = before.mana->restricted;
-                for (const rules::ManaLot &lot :
-                     lotsOnlyIn(baseMana.restricted.lots(), afterMana.restricted.lots())) {
+                for (const rules::ManaLot &lot : lotsOnlyIn(baseMana.restricted.lots(), afterMana.restricted.lots())) {
                     target.restricted.add(lot);
                 }
                 const QList<rules::ManaLot> spentLots =
@@ -1440,8 +1434,8 @@ bool GameStateDelta::reconcile(Server_Game *game,
     if (remaining.isEmpty()) {
         return true;
     }
-    const bool visibleChange = !remaining.cards.isEmpty() || !remaining.added.isEmpty() ||
-                               !remaining.zones.isEmpty() || !remaining.players.isEmpty() || remaining.game.has_value();
+    const bool visibleChange = !remaining.cards.isEmpty() || !remaining.added.isEmpty() || !remaining.zones.isEmpty() ||
+                               !remaining.players.isEmpty() || remaining.game.has_value();
     remaining.places = places;
     for (auto it = now.zones.constBegin(); it != now.zones.constEnd(); ++it) {
         for (Server_Card *card : it.value().cards) {
