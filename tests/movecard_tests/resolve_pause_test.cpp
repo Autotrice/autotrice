@@ -1077,7 +1077,8 @@ TEST_F(ResolvePauseTest, CasterConcedesFlushesTheOthersTriggers)
     EXPECT_EQ(partialNotices(done), 1);
 }
 
-/// Somebody else leaving changes nothing for the question, and takes only their own trigger along.
+/// Somebody else leaving changes nothing for the question, and takes only their own trigger along. The resolve's
+/// undo must not name the zones of the player who is gone.
 TEST_F(ResolvePauseTest, BystanderLeavesKeepsThePrompt)
 {
     startGame();
@@ -1088,6 +1089,34 @@ TEST_F(ResolvePauseTest, BystanderLeavesKeepsThePrompt)
     ASSERT_EQ(answer(players[0], named(players[0], ZoneNames::TABLE, "Test Bear")->getId(), ges), Response::RespOk);
     EXPECT_EQ(offers(players[0]), 1);
     EXPECT_EQ(names(players[0], ZoneNames::GRAVE), (QStringList{"Test Bear", "Test Levy"}));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(names(players[0], ZoneNames::TABLE), (QStringList{"Test Bear", "Test Witness"}));
+    EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Levy"});
+    EXPECT_TRUE(names(players[0], ZoneNames::GRAVE).isEmpty());
+    EXPECT_EQ(snakesOn(players[0]), 0);
+    EXPECT_EQ(offers(players[0]), 0);
+    EXPECT_FALSE(game->hasResolveHistory());
+}
+
+/// The same when the bystander concedes: their zones are deleted while the question is still open.
+TEST_F(ResolvePauseTest, BystanderConcedesKeepsThePrompt)
+{
+    startGame();
+    pauseLevyWithWatchers();
+    GameEventStorage done;
+    ASSERT_EQ(concede(players[2], done), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(answer(players[0], named(players[0], ZoneNames::TABLE, "Test Bear")->getId(), ges), Response::RespOk);
+    EXPECT_EQ(offers(players[0]), 1);
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), (QStringList{"Test Bear", "Test Levy"}));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(names(players[0], ZoneNames::TABLE), (QStringList{"Test Bear", "Test Witness"}));
+    EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Levy"});
+    EXPECT_TRUE(names(players[0], ZoneNames::GRAVE).isEmpty());
+    EXPECT_EQ(snakesOn(players[0]), 0);
+    EXPECT_EQ(offers(players[0]), 0);
+    EXPECT_FALSE(game->hasResolveHistory());
 }
 
 TEST_F(ResolvePauseTest, TimeoutFlushesHeldTriggersOnce)

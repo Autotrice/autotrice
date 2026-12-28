@@ -765,19 +765,45 @@ void forgetHistory(Server_Game *game)
     game->clearResolveHistory();
     State &state = game->undoState();
     state.forgetting = state.scopeDepth > 0;
-    if (state.scopeDepth <= 0) {
+    PendingResolve *open = const_cast<PendingResolve *>(game->getPendingResolve());
+    if (state.scopeDepth <= 0 && !open) {
         return;
     }
     // The captures kept for records of the forgotten history name zones that are gone. Records made after this
     // (the exile returns and state-based actions a concession or unconcede leaves) start from the table as it is now.
-    const QSet<const gamestate::GameStateSnapshot *> stale = state.temporaryBaselines;
+    // So does an open question waiting while the history went: the resolve it will finish must not name zones or a
+    // player that are no longer there, and another player leaving while it waits does not belong to its undo.
+    auto fresh = std::make_shared<const gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));
+    game->snapshotRegistry().hold(fresh.get(), fresh->referencedCards());
+    QSet<const gamestate::GameStateSnapshot *> stale = state.temporaryBaselines;
     state.temporaryBaselines.clear();
-    for (const gamestate::GameStateSnapshot *snapshot : stale) {
-        if (snapshot != state.promptBefore.get()) {
-            game->snapshotRegistry().release(snapshot);
-        } else {
-            state.temporaryBaselines.insert(snapshot);
+    if (open) {
+        if (state.promptBefore) {
+            stale.insert(state.promptBefore.get());
         }
+        if (open->beforeCapture) {
+            stale.insert(open->beforeCapture.get());
+        }
+        if (open->paused && open->paused->record.beforeCapture) {
+            stale.insert(open->paused->record.beforeCapture.get());
+        }
+        open->beforeCapture = fresh;
+        if (open->paused) {
+            open->paused->record.beforeCapture = fresh;
+            open->paused->committedDelta.reset();
+        }
+        state.promptBefore = fresh;
+    } else if (state.promptBefore && stale.contains(state.promptBefore.get())) {
+        stale.remove(state.promptBefore.get());
+        state.temporaryBaselines.insert(state.promptBefore.get());
+    }
+    for (const gamestate::GameStateSnapshot *snapshot : std::as_const(stale)) {
+        if (snapshot != fresh.get()) {
+            game->snapshotRegistry().release(snapshot);
+        }
+    }
+    if (state.scopeDepth <= 0) {
+        return;
     }
     state.lastRecordId = -1;
     state.lastRecordBefore.reset();
@@ -786,8 +812,6 @@ void forgetHistory(Server_Game *game)
     state.tailBefore.reset();
     state.joinedRecord = false;
     state.joinedRecordId = -1;
-    auto fresh = std::make_shared<const gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));
-    game->snapshotRegistry().hold(fresh.get(), fresh->referencedCards());
     state.temporaryBaselines.insert(fresh.get());
     state.commandBefore = fresh;
     state.recordBefore = fresh;
