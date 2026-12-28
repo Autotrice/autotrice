@@ -828,6 +828,23 @@ void forgetHistory(Server_Game *game)
         open->beforeCapture = question;
         if (open->paused) {
             open->paused->record.beforeCapture = question;
+            if (open->paused->pausedDelta && open->paused->pausedDelta->delta) {
+                auto filtered = std::make_shared<const gamestate::GameStateDelta>(
+                    open->paused->pausedDelta->delta->withoutGone(game));
+                auto hold = std::make_shared<resolvepause::PausedDeltaHold>();
+                hold->game = game;
+                hold->delta = filtered;
+                game->snapshotRegistry().hold(filtered.get(), filtered->referencedCards());
+                open->paused->pausedDelta = hold;
+            }
+            if (open->paused->committedDelta) {
+                open->paused->committedDelta = std::make_shared<const gamestate::GameStateDelta>(
+                    open->paused->committedDelta->withoutGone(game));
+            }
+            if (open->paused->record.delta) {
+                open->paused->record.delta = std::make_shared<const gamestate::GameStateDelta>(
+                    open->paused->record.delta->withoutGone(game));
+            }
         }
         state.promptBefore = question;
     } else if (state.promptBefore && stale.contains(state.promptBefore.get())) {

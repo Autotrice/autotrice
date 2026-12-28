@@ -4199,7 +4199,8 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         std::optional<undoentries::KeptGame> stepKept;
         const int stepEventsBefore = int(ges.getGameEventList().size());
         const bool reconcileMain = !paused && record.kind != ResolveRecord::Snapshot && record.delta;
-        if (reconcileMain) {
+        const bool pausedReconcile = paused && bool(record.beforeCapture);
+        if (reconcileMain || pausedReconcile) {
             stepKept.emplace(game);
         }
         // UNDO-S3: an entry of a command that made no record is undone by applying its reverse delta.

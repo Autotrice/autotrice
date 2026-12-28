@@ -317,6 +317,9 @@ struct GameStateDelta
     /// This reverse delta followed by @p later: what was changed first keeps its before-value, the rest comes from
     /// @p later. Used when a later command's work joins an earlier record.
     [[nodiscard]] GameStateDelta mergedWith(const GameStateDelta &later) const;
+    /// A copy without the entries naming cards, zones or players that @p game no longer has (a player who left or
+    /// conceded while a resolve waited).
+    [[nodiscard]] GameStateDelta withoutGone(const Server_Game *game) const;
 };
 
 } // namespace gamestate
