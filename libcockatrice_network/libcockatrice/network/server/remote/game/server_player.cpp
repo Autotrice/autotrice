@@ -70,6 +70,7 @@
 #include <libcockatrice/protocol/pb/command_del_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_keep_hand.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_mulligan.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
@@ -1951,6 +1952,21 @@ Server_Player::cmdShuffle(const Command_Shuffle &cmd, ResponseContainer & /*rc*/
 }
 
 Response::ResponseCode
+Server_Player::cmdKeepHand(const Command_KeepHand & /*cmd*/, ResponseContainer & /*rc*/, GameEventStorage & /*ges*/)
+{
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded) {
+        return Response::RespContextError;
+    }
+    if (!game->keepOpeningHand(playerId) && !game->isPregameComplete()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    return Response::RespOk;
+}
+
+Response::ResponseCode
 Server_Player::cmdMulligan(const Command_Mulligan &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
 {
     if (!game->getGameStarted()) {
@@ -1958,6 +1974,9 @@ Server_Player::cmdMulligan(const Command_Mulligan &cmd, ResponseContainer & /*rc
     }
     if (conceded) {
         return Response::RespContextError;
+    }
+    if (!game->canMulligan(playerId)) {
+        return Response::RespFunctionNotAllowed; // the pregame is over, or this player already kept
     }
 
     Server_CardZone *hand = zones.value(ZoneNames::HAND);

@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_keep_hand.pb.h>
 #include <libcockatrice/protocol/pb/command_leave_game.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_mulligan.pb.h>
@@ -340,6 +341,13 @@ protected:
         return -1;
     }
 
+    Response::ResponseCode keep(TestHandler &h, Server_Game *game, int acting = -1)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_KeepHand::ext);
+        return gameCommand(h, game, command, acting);
+    }
+
     static void startGame(Server_Game *game)
     {
         // The server queues the start on the event loop; there is none here, so run what that slot would run.
@@ -556,6 +564,8 @@ TEST_F(TestPlayersTest, ThreePlayerGameWithTwoTestPlayersReachesTurnTwo)
     plain.gameEvents.clear();
     startGame(game);
     ASSERT_TRUE(game->getGameStarted());
+    ASSERT_EQ(keep(admin, game), Response::RespOk);
+    ASSERT_EQ(keep(admin, game, secondTest), Response::RespOk);
 
     // The test players start with an opening hand (#2584); the admin draws their own. The admin sees the test player's
     // cards; the spectator sees only how many were drawn.
@@ -579,6 +589,13 @@ TEST_F(TestPlayersTest, ThreePlayerGameWithTwoTestPlayersReachesTurnTwo)
     EXPECT_EQ(drawnCardsSeen(admin), 7);
     EXPECT_EQ(drawnCardsSeen(plain), 0);
 
+    // An opening hand can still be mulliganed while its player has not kept; the new hand is the one kept.
+    GameCommand mulligan;
+    mulligan.MutableExtension(Command_Mulligan::ext)->set_number(6);
+    ASSERT_EQ(gameCommand(admin, game, mulligan, firstTest), Response::RespOk);
+    EXPECT_EQ(game->getPlayer(firstTest)->getZones().value(ZoneNames::HAND)->getCards().size(), 6);
+    ASSERT_EQ(keep(admin, game, firstTest), Response::RespOk);
+
     // The admin draws for a test player and sees the card; the spectator sees only that a card was drawn.
     admin.gameEvents.clear();
     plain.gameEvents.clear();
@@ -587,12 +604,6 @@ TEST_F(TestPlayersTest, ThreePlayerGameWithTwoTestPlayersReachesTurnTwo)
     ASSERT_EQ(gameCommand(admin, game, draw, firstTest), Response::RespOk);
     EXPECT_EQ(drawnCardsSeen(admin), 1);
     EXPECT_EQ(drawnCardsSeen(plain), 0);
-
-    // An opening hand can still be mulliganed.
-    GameCommand mulligan;
-    mulligan.MutableExtension(Command_Mulligan::ext)->set_number(6);
-    ASSERT_EQ(gameCommand(admin, game, mulligan, firstTest), Response::RespOk);
-    EXPECT_EQ(game->getPlayer(firstTest)->getZones().value(ZoneNames::HAND)->getCards().size(), 6);
 
     // Pass turns, each by the seat whose turn it is, until turn 2.
     for (int guard = 0; guard < 10 && game->getTurnNumber() < 2; ++guard) {
@@ -637,6 +648,10 @@ TEST_F(TestPlayersTest, AdminLeavingOnTheTestPlayersTurnPassesTheTurnOn)
     }
     startGame(game);
     ASSERT_TRUE(game->getGameStarted());
+    ASSERT_EQ(keep(admin, game), Response::RespOk);
+    ASSERT_EQ(keep(admin, game, testId), Response::RespOk);
+    ASSERT_EQ(keep(plain, game), Response::RespOk);
+    ASSERT_EQ(keep(otherAdmin, game), Response::RespOk);
 
     for (int guard = 0; guard < 10 && game->getActivePlayer() != testId; ++guard) {
         const int active = game->getActivePlayer();
@@ -696,6 +711,8 @@ TEST_F(TestPlayersTest, GiselaChangesCombatDamageForATestPlayersSeat)
     ASSERT_EQ(gameCommand(admin, game, ready), Response::RespOk);
     startGame(game);
     ASSERT_TRUE(game->getGameStarted());
+    ASSERT_EQ(keep(admin, game), Response::RespOk);
+    ASSERT_EQ(keep(admin, game, test), Response::RespOk);
 
     const auto seat = [&](int id) { return qobject_cast<Server_Player *>(game->getPlayer(id)); };
     ASSERT_NE(seat(me), nullptr);

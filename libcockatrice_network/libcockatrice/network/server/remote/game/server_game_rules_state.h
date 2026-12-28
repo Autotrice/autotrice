@@ -205,7 +205,8 @@ struct Server_Game::RulesState
     bool turnStartPending = false; ///< a turn began since the last command ended; NEXT_TURN runs the begin chain
     std::shared_ptr<CombatAdvance> combatAdvance;
     QList<std::pair<int, int>> untapHolds;
-    bool openingHandOffered = false; ///< KW-OPENING-HAND: the pre-turn-one offers were made
+    bool openingHandOffered = false; ///< KW-OPENING-HAND: the pre-pregame-over offers were made
+    QSet<int> keptPlayers;           ///< KW-OPENING-HAND: players who kept their opening hand
     QList<std::pair<int, int>>
         openingHandAsk; ///< KW-OPENING-HAND: (owner, card) still to be asked about; card -1 is a hand exile owed
     QList<int> optionalUntapAsk; ///< OPTIONAL-UNTAP: held permanents of the active player still to be asked about

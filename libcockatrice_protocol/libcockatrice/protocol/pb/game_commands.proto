@@ -315,6 +315,11 @@ message GameCommand {
         /// Server: Server_AbstractParticipant::cmdKeepHandSize
         /// Client: Event_GameLogNotice HAND_SIZE_KEPT, then the turn change
         KEEP_HAND_SIZE = 1372;
+
+        /// Pregame: the sender keeps their opening hand and finishes mulliganing. Game actions other than mulligan,
+        /// keep and concede are refused until every player has kept. Server: Server_Player::cmdKeepHand.
+        /// Client: reflected via game state
+        KEEP_HAND = 1373;
     }
 
     extensions 100 to max;

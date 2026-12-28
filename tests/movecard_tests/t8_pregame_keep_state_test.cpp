@@ -1,0 +1,395 @@
+/** @file t8_pregame_keep_state_test.cpp
+ *  @brief Pregame keep state: no game action runs until every player has kept, then opening hands and the starting
+ *         player are fixed and opening-hand effects are asked from the starting player.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_arrow.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_cast_restrictions.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "game/server_prompt.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QFile>
+#include <QList>
+#include <QProcessEnvironment>
+#include <QString>
+#include <gtest/gtest.h>
+#include <iostream>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
+#include <libcockatrice/protocol/pb/command_keep_hand.pb.h>
+#include <libcockatrice/protocol/pb/command_mulligan.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+// Standalone test: provides the rng the server library references.
+RNG_Abstract *rng = nullptr;
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"leyline", "Name:Test Leyline\nManaCost:2 W W\nTypes:Enchantment\nK:MayEffectFromOpeningHand:FromHand\n"
+                "SVar:FromHand:DB$ ChangeZone | Defined$ Self | Origin$ Hand | Destination$ Battlefield | "
+                "SpellDescription$ Begin the game with it on the battlefield.\n"},
+    {"gemstone",
+     "Name:Test Gemstone\nManaCost:\nTypes:Land\nK:MayEffectFromOpeningHand:FromOpeningHand:!PlayFirst\n"
+     "SVar:FromOpeningHand:DB$ ChangeZone | Defined$ Self | Origin$ Hand | Destination$ Battlefield | "
+     "SubAbility$ LuckCounter\n"
+     "SVar:LuckCounter:DB$ PutCounter | CounterType$ LUCK | CounterNum$ 1 | Defined$ Self | SubAbility$ ExileFromHand\n"
+     "SVar:ExileFromHand:DB$ ChangeZone | Origin$ Hand | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | "
+     "Mandatory$ True\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    deck.addCard("Test Leyline", "main");
+    deck.addCard("Test Gemstone", "main");
+    deck.addCard("Test Bear", "main");
+    for (int i = 0; i < 24; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class PregameKeepStateTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[4];
+    QuietUserInterface *uis[4] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[2] = {};
+    ResponseContainer rc{0};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (int i = 0; i < 4; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame()
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = true,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        game->addPlayer(uis[0], rc, GameRoleInfo{}, false);
+        game->addPlayer(uis[1], rc, GameRoleInfo{}, false);
+        game->addPlayer(uis[2], rc, GameRoleInfo{.isJudge = false, .isSpectator = true}, false);
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 2; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    /// Moves the first card called @p name from the deck to the hand outside any command (a draw).
+    Server_Card *toHand(Server_Player *player, const QString &name)
+    {
+        for (Server_Card *c : zone(player, ZoneNames::HAND)->getCards()) {
+            if (c->getName() == name) {
+                return c;
+            }
+        }
+        const QList<Server_Card *> cards = zone(player, ZoneNames::DECK)->getCards();
+        for (int index = 0; index < cards.size(); ++index) {
+            if (cards[index]->getName() != name) {
+                continue;
+            }
+            const QList<Server_Card *> before = zone(player, ZoneNames::HAND)->getCards();
+            CardToMove cm;
+            cm.set_card_id(index);
+            GameEventStorage ges;
+            EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::DECK), {&cm}, zone(player, ZoneNames::HAND), 0, 0),
+                      Response::RespOk);
+            for (Server_Card *c : zone(player, ZoneNames::HAND)->getCards()) {
+                if (!before.contains(c)) {
+                    return c;
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    Response::ResponseCode send(Server_Player *player, const GameCommand &command)
+    {
+        GameEventStorage ges;
+        const auto response = player->processGameCommand(command, rc, ges);
+        ges.sendToGame(game);
+        return response;
+    }
+
+    Response::ResponseCode keep(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_KeepHand::ext);
+        return send(player, command);
+    }
+
+    Response::ResponseCode draw(Server_Player *player, int number)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_DrawCards::ext)->set_number(number);
+        return send(player, command);
+    }
+
+    Response::ResponseCode answer(Server_Player *p, const QList<quint32> &options)
+    {
+        const PendingResolve *open = game->getPendingResolve();
+        EXPECT_NE(open, nullptr);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(open ? open->promptId : 0);
+        for (const quint32 option : options) {
+            cmd->add_option(option);
+        }
+        return send(p, command);
+    }
+};
+
+TEST_F(PregameKeepStateTest, DrawBeforeTheFirstStepChangeIsNotAnOpeningHandCard)
+{
+    startGame();
+    ASSERT_EQ(keep(players[0]), Response::RespOk);
+    ASSERT_EQ(keep(players[1]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "no opening hand had a Leyline";
+
+    // The hands were fixed at the keeps; a card drawn before the first step change is not in the opening hand.
+    ASSERT_NE(toHand(players[0], "Test Leyline"), nullptr);
+    GameCommand phase;
+    phase.MutableExtension(Command_SetActivePhase::ext)->set_phase(1);
+    ASSERT_EQ(send(players[0], phase), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 1) << "the Leyline stayed in hand";
+}
+
+TEST_F(PregameKeepStateTest, FirstTurnPassStillAsksTheStartingPlayerFirstAndGemstoneOnlyForOthers)
+{
+    startGame();
+    const int first = game->getActivePlayer();
+    const int second = 1 - first;
+    const int firstId = players[first]->getPlayerId();
+    const int secondId = players[second]->getPlayerId();
+    ASSERT_NE(toHand(players[first], "Test Leyline"), nullptr);
+    ASSERT_NE(toHand(players[first], "Test Gemstone"), nullptr);
+    ASSERT_NE(toHand(players[first], "Test Bear"), nullptr);
+    ASSERT_NE(toHand(players[second], "Test Gemstone"), nullptr);
+    ASSERT_NE(toHand(players[second], "Test Bear"), nullptr);
+
+    ASSERT_EQ(keep(players[first]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "not everyone has kept";
+    ASSERT_EQ(keep(players[second]), Response::RespOk);
+    const PendingResolve *open = game->getPendingResolve();
+    ASSERT_NE(open, nullptr);
+    EXPECT_EQ(open->responderId, firstId) << "the starting player is asked first";
+    ASSERT_EQ(open->spec.options.size(), 1) << "the starting player is not offered Gemstone Caverns";
+    EXPECT_EQ(open->spec.options.first().label, QString("Test Leyline"));
+
+    // First turn pass moves activePlayer to the second player, but the fixed starting player still comes first and
+    // the Gemstone offer still compares against the fixed starting player.
+    GameCommand pass;
+    pass.MutableExtension(Command_NextTurn::ext);
+    ASSERT_EQ(send(players[first], pass), Response::RespOk);
+    EXPECT_EQ(game->getActivePlayer(), secondId);
+    EXPECT_EQ(open->responderId, firstId);
+
+    ASSERT_EQ(answer(players[first], {}), Response::RespOk);
+    open = game->getPendingResolve();
+    ASSERT_NE(open, nullptr);
+    EXPECT_EQ(open->responderId, secondId);
+    ASSERT_EQ(open->spec.options.size(), 1);
+    EXPECT_EQ(open->spec.options.first().label, QString("Test Gemstone"));
+    ASSERT_EQ(answer(players[second], {0}), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the Gemstone asks which card to exile";
+    ASSERT_EQ(answer(players[second], {0}), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zone(players[second], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[second], ZoneNames::TABLE)->getCards().first()->getName(), QString("Test Gemstone"));
+    EXPECT_EQ(zone(players[first], ZoneNames::TABLE)->getCards().size(), 0);
+}
+
+TEST_F(PregameKeepStateTest, MulliganAfterAnotherPlayerKeptAsksAboutTheNewHand)
+{
+    startGame();
+    const int first = game->getActivePlayer();
+    const int second = 1 - first;
+    ASSERT_EQ(keep(players[first]), Response::RespOk);
+
+    // The second player has not kept yet, so a mulligan is still allowed.
+    GameCommand mulligan;
+    mulligan.MutableExtension(Command_Mulligan::ext)->set_number(1);
+    ASSERT_EQ(send(players[second], mulligan), Response::RespOk);
+    EXPECT_EQ(zone(players[second], ZoneNames::HAND)->getCards().size(), 1);
+
+    ASSERT_NE(toHand(players[second], "Test Leyline"), nullptr);
+    ASSERT_EQ(keep(players[second]), Response::RespOk);
+    const PendingResolve *open = game->getPendingResolve();
+    ASSERT_NE(open, nullptr);
+    EXPECT_EQ(open->responderId, players[second]->getPlayerId());
+    ASSERT_EQ(open->spec.options.size(), 1);
+    EXPECT_EQ(open->spec.options.first().label, QString("Test Leyline"));
+
+    // Once a player has kept, or once everyone has kept, another mulligan is refused.
+    GameCommand afterKeep;
+    afterKeep.MutableExtension(Command_Mulligan::ext)->set_number(1);
+    EXPECT_EQ(send(players[first], afterKeep), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(send(players[second], afterKeep), Response::RespFunctionNotAllowed);
+}
+
+TEST_F(PregameKeepStateTest, GameActionsAreRefusedBeforeEveryoneKept)
+{
+    startGame();
+    const int first = game->getActivePlayer();
+    const int second = 1 - first;
+    const int firstId = players[first]->getPlayerId();
+
+    // A draw before anyone kept is refused and does not run, but records the player's keep.
+    EXPECT_EQ(draw(players[first], 1), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(zone(players[first], ZoneNames::HAND)->getCards().size(), 0);
+    EXPECT_TRUE(game->hasKeptOpeningHand(firstId));
+    EXPECT_FALSE(game->isPregameComplete());
+    EXPECT_EQ(game->getStartingPlayer(), -1);
+
+    // Step change and turn pass are refused while the other player has not kept.
+    GameCommand phase;
+    phase.MutableExtension(Command_SetActivePhase::ext)->set_phase(1);
+    EXPECT_EQ(send(players[first], phase), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(game->getActivePhase(), 0);
+    GameCommand pass;
+    pass.MutableExtension(Command_NextTurn::ext);
+    EXPECT_EQ(send(players[first], pass), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(game->getActivePlayer(), firstId);
+
+    // The other player's refused first action records their keep and fixes the pregame state, but still does not run.
+    EXPECT_EQ(draw(players[second], 1), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(zone(players[second], ZoneNames::HAND)->getCards().size(), 0);
+    EXPECT_TRUE(game->isPregameComplete());
+    EXPECT_EQ(game->getStartingPlayer(), firstId);
+    EXPECT_EQ(game->getActivePlayer(), firstId);
+
+    // Now game actions run.
+    EXPECT_EQ(draw(players[first], 1), Response::RespOk);
+    EXPECT_EQ(zone(players[first], ZoneNames::HAND)->getCards().size(), 1);
+}
+
+} // namespace

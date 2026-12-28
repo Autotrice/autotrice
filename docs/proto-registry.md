@@ -34,6 +34,7 @@ Numbers reserved by unmerged branches are in the shared `cockatrice-plans/proto-
 | | 1368 | `Command_CommanderParty` |
 | | 1370, 1371 | `Command_AddTestPlayer`, `Command_RemoveTestPlayer` (TEST-PLAYERS) |
 | | 1372 | `Command_KeepHandSize` |
+| | 1373 | `Command_KeepHand` |
 | `extend Response` | 1300 | `Response_ValidTargets` |
 | | 1305 | `Response_CardSupport` |
 | | 1310 | `Response_TapForMana` (`TAP_FOR_MANA`) |

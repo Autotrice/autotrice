@@ -59,6 +59,7 @@
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_keep_hand.pb.h>
 #include <libcockatrice/protocol/pb/command_keep_hand_size.pb.h>
 #include <libcockatrice/protocol/pb/command_kick_from_game.pb.h>
 #include <libcockatrice/protocol/pb/command_leave_game.pb.h>
@@ -651,6 +652,13 @@ Response::ResponseCode Server_AbstractParticipant::cmdShuffle(const Command_Shuf
     return Response::RespFunctionNotAllowed;
 }
 
+Response::ResponseCode Server_AbstractParticipant::cmdKeepHand(const Command_KeepHand & /*cmd*/,
+                                                               ResponseContainer & /*rc*/,
+                                                               GameEventStorage & /*ges*/)
+{
+    return Response::RespFunctionNotAllowed;
+}
+
 Response::ResponseCode Server_AbstractParticipant::cmdMulligan(const Command_Mulligan & /*cmd*/,
                                                                ResponseContainer & /*rc*/,
                                                                GameEventStorage & /*ges*/)
@@ -915,6 +923,14 @@ bool isReadOnlyOrUiPrefCommand(GameCommand::GameCommandType type, const GameComm
            type == GameCommand::SET_SIDEBOARD_LOCK || type == GameCommand::SET_CARD_PRINTING;
 }
 
+/// Before every player has kept, only keeping, mulliganing and conceding (and non-game commands) are allowed: no draw,
+/// step change, turn pass or other game action may happen first.
+bool isAllowedBeforePregameEnds(GameCommand::GameCommandType type)
+{
+    return type == GameCommand::MULLIGAN || type == GameCommand::KEEP_HAND || type == GameCommand::CONCEDE ||
+           type == GameCommand::UNCONCEDE || type == GameCommand::GAME_SAY;
+}
+
 qint64 slowCommandThresholdMs()
 {
     static const qint64 threshold = []() -> qint64 {
@@ -1112,6 +1128,15 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         }
         return response;
     }
+    // KW-OPENING-HAND: until every player has kept, game actions other than mulligan, keep and concede are refused. A
+    // player's first such action records their keep (for clients without an explicit keep command), but is not run.
+    if (game->getGameStarted() && !game->isPregameComplete() && !isSpectator() && !isAllowedBeforePregameEnds(type)) {
+        game->keepOpeningHand(playerId);
+        if (game->isPregameComplete()) {
+            game->offerOpeningHandEffects(ges);
+        }
+        return Response::RespFunctionNotAllowed;
+    }
     // UNDO-S4: any other state-changing command cancels a pending rewind request.
     const bool isUndo = type == GameCommand::UNDO_RESOLVE || type == GameCommand::REWIND_VOTE;
     if (!isUndo && type != GameCommand::GAME_SAY && !isSpectator()) {
@@ -1144,7 +1169,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     // #2445: chat changes nothing on the board; an entry for its post-command recompute would make Undo take back the
     // chat instead of the last action.
     if (!isUndo && type != GameCommand::UNDO_MANA && type != GameCommand::TAP_FOR_MANA &&
-        type != GameCommand::GAME_SAY) {
+        type != GameCommand::GAME_SAY && type != GameCommand::KEEP_HAND) {
         bool labelHidden = false;
         undoentries::CardIdentity card;
         const QString label = undoentries::labelForCommand(g, getPlayerId(), command, &labelHidden, &card);
@@ -1291,8 +1316,9 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     g->flushRulesState(ges);
     const qint64 flushNs = stageTimer.nsecsElapsed();
     if (response == Response::RespOk) {
-        // KW-OPENING-HAND: the first step change or turn pass is when the mulligans are over (once per game).
-        if (type == GameCommand::SET_ACTIVE_PHASE || type == GameCommand::NEXT_TURN) {
+        // KW-OPENING-HAND: once every player has kept, the opening hands and the starting player are fixed and the
+        // opening-hand effects are asked in turn order from the starting player (once per game).
+        if (g->isPregameComplete()) {
             g->offerOpeningHandEffects(ges);
         }
         // Step auto-advance, once this command's offers and prompts are in place so "nothing waits" is accurate.
@@ -1411,6 +1437,9 @@ Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const Gam
             break;
         case GameCommand::MULLIGAN:
             return cmdMulligan(command.GetExtension(Command_Mulligan::ext), rc, ges);
+            break;
+        case GameCommand::KEEP_HAND:
+            return cmdKeepHand(command.GetExtension(Command_KeepHand::ext), rc, ges);
             break;
         case GameCommand::ROLL_DIE:
             return cmdRollDie(command.GetExtension(Command_RollDie::ext), rc, ges);

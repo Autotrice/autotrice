@@ -1968,6 +1968,7 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
     if (game->getGameStarted() && (game->getActivePlayer() == playerId)) {
         game->nextTurn();
     }
+    game->finishPregameIfReady(); // a conceding player no longer delays the others' keeps
 
     return Response::RespOk;
 }
