@@ -209,10 +209,10 @@ public:
     /// LIVE-LIMIT: gives the slot of @p card back (a cast that was actually taken back), so it may be played again
     /// this turn.
     void giveBackLimit(const Server_Card *card);
-    /// Replaces the grants of live limit @p group with @p fresh: the board as it is right now. A permanent
-    /// static's permissions are never stored past the moment they are computed, so every call that still offers
-    /// them replaces what the previous call put there.
-    void setLiveLimitGrants(int group, const QList<PlayPermission> &fresh);
+    /// LIVE-LIMIT: records the live static's current @p fresh offers as the members of @p group (so a play, or its
+    /// undo, is seen) and returns the ones not already spent. The offers are not stored in grants: they are derived
+    /// from the board on every read, so a source that left, or a resolve that was undone, leaves nothing behind.
+    [[nodiscard]] QList<PlayPermission> liveLimitOffers(int group, const QList<PlayPermission> &fresh);
     /// MANA-CONVERT: what the permission @p spell was cast with lets @p playerId do with mana for it. Call after
     /// pruneExpired().
     [[nodiscard]] rules::ManaConversion castSpendOf(int playerId, const Server_Card *spell) const;
