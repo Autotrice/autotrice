@@ -5021,6 +5021,9 @@ struct CastFacts
     /// The ability being priced is an Equip keyword ability (read only when @ref known: the ability kind is then
     /// known).
     bool equipAbility = false;
+    /// The mana cost whose symbols a `ForEachShard$` line counts: the spell's own, or the ability's activation cost.
+    /// Unset when it isn't known.
+    std::optional<rules::ManaCost> printedMana;
 };
 
 /// What is being priced: a spell, an activated ability, or a special action (turning a face-down permanent face up).
@@ -5200,6 +5203,23 @@ void considerCostStatic(CostChanges &out,
     if (mod.applies == (forAbility ? rules::CostModifier::Applies::Spell : rules::CostModifier::Applies::Ability)) {
         return;
     }
+    // Drought: a cost without a symbol of that colour isn't touched.
+    if (!mod.forEachShard.isEmpty() && castFacts.printedMana &&
+        std::none_of(castFacts.printedMana->shards.cbegin(), castFacts.printedMana->shards.cend(),
+                     [&](const rules::ManaShard &shard) { return shard.colors.contains(mod.forEachShard); })) {
+        return;
+    }
+    // Activator$: a line about another player's spells touches nothing here, whether or not the rest can be read.
+    using Activator = rules::CostModifier::Activator;
+    const bool casterIsActive = caster && caster->getPlayerId() == game->getActivePlayer();
+    if ((mod.activator == Activator::You && controller != caster) ||
+        (mod.activator == Activator::Opponent && controller == caster) ||
+        // You.Active / Player.Active / Player.!Active: the caster's turn decides.
+        (mod.activator == Activator::YouActive && (controller != caster || !casterIsActive)) ||
+        (mod.activator == Activator::Active && !casterIsActive) ||
+        (mod.activator == Activator::NotActive && casterIsActive)) {
+        return;
+    }
     if (forAbility && !mod.validSpell.isEmpty()) {
         // `ValidSpell$ Activated.Equip`: a static whose `ValidCard$` rules this ability's card out (`Card.Self` on
         // another permanent) prices nothing. Otherwise the filter is judged when the priced ability's kind is known
@@ -5249,11 +5269,6 @@ void considerCostStatic(CostChanges &out,
             return;
         }
     }
-    // An ability never gets here with a `ValidSpell$` union (vetoed above), so only a spell reads its spell half.
-    if (!mod.pricesSpells() || mod.activator == rules::CostModifier::Activator::Other) {
-        veto();
-        return;
-    }
     if (mod.activator == rules::CostModifier::Activator::Remembered) {
         // `Activator$ Player.IsRemembered`: the caster must be a player the hosting effect remembers. A static with
         // no effect behind it has no remembered players to read, so it can't be judged.
@@ -5270,23 +5285,6 @@ void considerCostStatic(CostChanges &out,
         if (!caster || source->getEnchantedPlayerId() != caster->getPlayerId()) {
             return;
         }
-    }
-    if (mod.activator == rules::CostModifier::Activator::You && controller != caster) {
-        return;
-    }
-    if (mod.activator == rules::CostModifier::Activator::Opponent && controller == caster) {
-        return;
-    }
-    // Activator$ You.Active / Player.Active / Player.!Active: the caster's turn decides.
-    const bool casterIsActive = caster && caster->getPlayerId() == game->getActivePlayer();
-    if (mod.activator == rules::CostModifier::Activator::YouActive && (controller != caster || !casterIsActive)) {
-        return;
-    }
-    if (mod.activator == rules::CostModifier::Activator::Active && !casterIsActive) {
-        return;
-    }
-    if (mod.activator == rules::CostModifier::Activator::NotActive && casterIsActive) {
-        return;
     }
     rules::CardFacts facts = serverrules::factsOf(library, spell, controller == caster, spell == source, false, source);
     // CR 109.2: a card whose own ability is priced from hand or graveyard (Cycling, Unearth) is not on the battlefield,
@@ -5349,6 +5347,12 @@ void considerCostStatic(CostChanges &out,
             veto();
             return;
         }
+    }
+    // The line may be about this cost, and some of it can't be read. An ability never gets here with a `ValidSpell$`
+    // union (vetoed above), so only a spell reads its spell half.
+    if (!mod.pricesSpells() || mod.activator == Activator::Other) {
+        veto();
+        return;
     }
     if (!forAbility && !mod.validSpell.isEmpty() && mod.validSpell != QLatin1String("Spell")) {
         // The shared spell/ability filter on the spell being priced. Its chosen targets come from the arrows drawn
@@ -5494,11 +5498,14 @@ void considerCostStatic(CostChanges &out,
             any = any || m == rules::Match::Yes;
             unknown = unknown || m == rules::Match::Unknown;
         }
+        if (mod.unlessValidTarget && !seen && !spell->getFaceDown() && neverTargets(library, spell->getName())) {
+            seen = true; // it will never have a target, so none that matches either
+        }
         if (!any && (!seen || unknown)) {
             veto();
             return;
         }
-        if (!any) {
+        if (any == mod.unlessValidTarget) {
             return;
         }
     }
@@ -5536,12 +5543,16 @@ CostChanges costChanges(Server_Game *game,
                         const rules::CardFace &spellFace,
                         bool optionalCostsChosen = false,
                         PricedFor pricedFor = PricedFor::Spell,
-                        const CastFacts &castFacts = {},
+                        const CastFacts &howCast = {},
                         int assistAmount = -1)
 {
     CostChanges out;
     const bool forAbility = pricedFor == PricedFor::Ability;
     const bool forSpell = pricedFor == PricedFor::Spell;
+    CastFacts castFacts = howCast;
+    if (forSpell) {
+        castFacts.printedMana = rules::ManaCost::parse(spellFace.manaCost);
+    }
     QStringList keywords = forSpell ? spellFace.keywords : QStringList();
     // CAST-AFFINITY: plus what this spell has for having been cast through a play permission (CR 702.41b: cumulative).
     if (forSpell) {
@@ -7279,6 +7290,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             // Cycling and unearth are activated abilities, so the statics that price abilities change them too.
             static const rules::CardFace noFace;
             const rules::CardFace *printed = serverrules::faceOf(*library, spell);
+            castFacts.printedMana = cost.mana;
             changes = costChanges(game, *library, spell, player, printed ? *printed : noFace, false, PricedFor::Ability,
                                   castFacts);
         }
@@ -7372,6 +7384,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         index != rules::kGrantedAbilityOffer && index >= spellFace->abilities.size() &&
                         rules::AttachSpec::activatedAbility(*spellFace, index, keywordAbility, &equipKeyword) &&
                         !equipKeyword.costText.isEmpty() && !equipKeyword.fortify;
+                    castFacts.printedMana = cost.mana;
                     changes =
                         costChanges(game, *library, spell, player, *spellFace, false, PricedFor::Ability, castFacts);
                     // REDUCE-COST: the ability's own ReduceCost$ (a count taken from the payer's side of the table
