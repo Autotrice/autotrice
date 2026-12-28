@@ -808,6 +808,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     record.spellName = QStringLiteral("State-based actions");
     ResolveRecord *const previousSbaRecord = game->sbaRecord;
     game->sbaRecord = &record;
+    const Server_Game::UndoStepsScope undoScope(game, &record.steps);
     struct Moved
     {
         int controllerId;

@@ -17369,6 +17369,7 @@ QString runResolveSegment(SegmentContext &seg,
             }
         }
     } activeResolveRecordScope(game, &record);
+    const Server_Game::UndoStepsScope undoScope(game, &record.steps);
     if (!seg.isResume) {
         Server_Player *stackOwner = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
         if (!stackOwner) {
