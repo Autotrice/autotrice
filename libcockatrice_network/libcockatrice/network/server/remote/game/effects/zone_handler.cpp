@@ -1759,8 +1759,8 @@ private:
 class DroppedTargetNoticeEffect : public PlannedEffect
 {
 public:
-    DroppedTargetNoticeEffect(Server_Player *_caster, QString _name, QString _reason)
-        : caster(_caster), name(std::move(_name)), reason(std::move(_reason))
+    DroppedTargetNoticeEffect(Server_Game *_game, Server_Player *_caster, QString _name, QString _reason)
+        : game(_game), caster(_caster), name(std::move(_name)), reason(std::move(_reason))
     {
     }
 
@@ -1769,6 +1769,8 @@ public:
         if (!caster || reason.isEmpty()) {
             return;
         }
+        gaplog::noteResolveGap(game, QStringLiteral("partial:step-skipped"), name, {}, QStringLiteral("ChangeZone"),
+                               reason, QStringLiteral("resolve"));
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
         notice.set_card_name(name.toStdString());
@@ -1777,6 +1779,7 @@ public:
     }
 
 private:
+    Server_Game *game;
     Server_Player *caster;
     QString name;
     QString reason;
@@ -3596,8 +3599,8 @@ public:
                         : QStringLiteral("%1 were outside the zone of the player this effect names and were skipped; "
                                          "change the arrows")
                               .arg(skipped.join(QStringLiteral(", ")));
-                out.effects.append(
-                    std::make_shared<DroppedTargetNoticeEffect>(ctx.caster, ctx.sourceLabel(), reason));
+                out.effects.append(std::make_shared<DroppedTargetNoticeEffect>(ctx.game, ctx.caster,
+                                                                               ctx.sourceLabel(), reason));
             }
             targets = kept;
         }
