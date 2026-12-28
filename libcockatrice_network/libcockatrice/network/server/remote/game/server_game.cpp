@@ -3759,6 +3759,15 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
     }
     for (int i = rules->effectStatics.size() - 1; i >= 0; --i) {
         if (rules->effectStatics[i].exileLink || rules->effectStatics[i].exiledWith) {
+            // An empty exiledWith record is a known-empty one: the host exiled only tokens that ceased to exist
+            // (CR 111.7). It stays while the host object exists so its leaves trigger resolves without a card to
+            // return.
+            if (rules->effectStatics[i].exiledWith && rules->effectStatics[i].remembered.isEmpty()) {
+                if (rules->effectStatics[i].sourceRecorded && rules->effectStatics[i].sourceObject.isNull()) {
+                    rules->effectStatics.removeAt(i);
+                }
+                continue;
+            }
             // CHANGEZONE-DURATION: kept while the exiled card sits in exile, even once its host (or a token's object)
             // is gone; exilelinks::returnOrphaned acts on it.
             if (rules->effectStatics[i].remembered.isEmpty() ||

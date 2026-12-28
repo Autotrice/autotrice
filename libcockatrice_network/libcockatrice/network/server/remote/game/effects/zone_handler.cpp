@@ -40,6 +40,7 @@
 #include "library_moves.h"
 #include "server_response_containers.h"
 
+#include <QPointer>
 #include <QRegularExpression>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -90,6 +91,20 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("ChangeZone");
+
+/// Whether @p card is a token (CR 111.1): it carries the token script or the flag that makes it cease to exist when it
+/// changes zones. A token copy has a copyOf too, but it is still a token.
+bool isTokenCard(const Server_Card *card)
+{
+    return card->getDestroyOnZoneChange() || !card->getTokenScript().isEmpty();
+}
+
+/// A real copy is a card that became a copy of another card (Clone and the like), not a token copy: it keeps
+/// existing in the zone it moves to, so the server leaves its move to the players.
+bool isRealCopy(const Server_Card *card)
+{
+    return !card->getCopyOf().isEmpty() && !isTokenCard(card);
+}
 
 /// The zone (ZoneNames) a Forge zone moves cards to or from, or an empty string for zones not automated.
 QString zoneNameFor(rules::ZoneMoveSpec::Zone zone)
@@ -535,44 +550,61 @@ QList<Server_Card *> cardsInExile(Server_Game *game)
     return cards;
 }
 
-/// EXILED-WITH: runs before a link's moves to exile, noting what is already there.
+/// EXILED-WITH: runs before a link's moves to exile, noting what is already there (and the tokens on the battlefields,
+/// so a token that ceases in exile instead of arriving there is still known).
 class ExileSnapshotEffect : public PlannedEffect
 {
 public:
-    ExileSnapshotEffect(Server_Game *_game, std::shared_ptr<QList<Server_Card *>> _before)
-        : game(_game), before(std::move(_before))
+    ExileSnapshotEffect(Server_Game *_game,
+                        std::shared_ptr<QList<Server_Card *>> _before,
+                        std::shared_ptr<QList<QPointer<Server_Card>>> _tokensBefore = nullptr)
+        : game(_game), before(std::move(_before)), tokensBefore(std::move(_tokensBefore))
     {
     }
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &) override
     {
         *before = cardsInExile(game);
+        if (!tokensBefore) {
+            return;
+        }
+        tokensBefore->clear();
+        for (Server_AbstractPlayer *each : game->getPlayers()) {
+            const Server_CardZone *table = each->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                if (card->getDestroyOnZoneChange()) {
+                    tokensBefore->append(card);
+                }
+            }
+        }
     }
 
 private:
     Server_Game *game;
     std::shared_ptr<QList<Server_Card *>> before;
+    std::shared_ptr<QList<QPointer<Server_Card>>> tokensBefore;
 };
 
-/// EXILED-WITH: runs after them: every card that arrived in exile is recorded as exiled with @p host. Undo drops the
-/// records the same way as an exile link's.
+/// EXILED-WITH: runs after them: every card that arrived in exile is recorded as exiled with @p host. A token that was
+/// exiled ceases to exist instead of arriving (CR 111.7); it gets a known-empty record (no remembered card) so a
+/// leaves trigger asking for what was exiled with the host resolves as returning nothing. Undo drops the records the
+/// same way as an exile link's.
 class ExiledWithRecordEffect : public PlannedEffect
 {
 public:
     ExiledWithRecordEffect(Server_Game *_game,
                            Server_Card *_host,
                            Server_Player *_controller,
-                           std::shared_ptr<QList<Server_Card *>> _before)
-        : game(_game), host(_host), controller(_controller), before(std::move(_before))
+                           std::shared_ptr<QList<Server_Card *>> _before,
+                           std::shared_ptr<QList<QPointer<Server_Card>>> _tokensBefore = nullptr)
+        : game(_game), host(_host), controller(_controller), before(std::move(_before)),
+          tokensBefore(std::move(_tokensBefore))
     {
     }
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
-        for (Server_Card *card : cardsInExile(game)) {
-            if (card == host || before->contains(card)) {
-                continue;
-            }
+        const auto record = [&](Server_Card *card) {
             EffectStatic entry;
             entry.controllerId = controller->getPlayerId();
             entry.sourcePlayerId = controller->getPlayerId();
@@ -581,13 +613,30 @@ public:
             entry.exiledWith = true;
             entry.sourceZoneChanges = host->getZoneChanges();
             entry.duration = serverrules::Duration::permanent();
-            entry.remembered.append({card, card->getId(), ZoneNames::EXILE});
+            if (card) {
+                entry.remembered.append({card, card->getId(), ZoneNames::EXILE});
+            }
             ResolveUndoStep undoStep;
             undoStep.kind = ResolveUndoStep::Handler;
             undoStep.handler = kFamily;
             undoStep.playerId = controller->getPlayerId();
             undoStep.data.insert(QStringLiteral("exileLinkId"), game->addEffectStatic(entry));
             undoSteps.append(undoStep);
+        };
+        for (Server_Card *card : cardsInExile(game)) {
+            if (card == host || before->contains(card)) {
+                continue;
+            }
+            record(card);
+        }
+        if (!tokensBefore) {
+            return;
+        }
+        for (const QPointer<Server_Card> &token : *tokensBefore) {
+            if (token && token->getZone()) {
+                continue; // still on the battlefield: this move did not exile it
+            }
+            record(nullptr); // a token exiled from the battlefield ceased to exist (CR 111.7)
         }
     }
 
@@ -596,6 +645,7 @@ private:
     Server_Card *host;
     Server_Player *controller;
     std::shared_ptr<QList<Server_Card *>> before;
+    std::shared_ptr<QList<QPointer<Server_Card>>> tokensBefore;
 };
 
 /// CHANGEZONE-STATIC: after the moves, the cards that reached the battlefield get the permanent animation a
@@ -2362,9 +2412,10 @@ public:
             }
         }
         // Exile the materials (their undo steps are LeaveBattlefield / this family's), then record them as exiled
-        // with the source.
+        // with the source. A token material ceases in exile (CR 111.7) and is noted too.
         const auto before = std::make_shared<QList<Server_Card *>>();
-        out.effects.append(std::make_shared<ExileSnapshotEffect>(ctx.game, before));
+        const auto tokensBefore = std::make_shared<QList<QPointer<Server_Card>>>();
+        out.effects.append(std::make_shared<ExileSnapshotEffect>(ctx.game, before, tokensBefore));
         for (Server_Card *card : chosen) {
             Server_CardZone *from = card->getZone();
             if (!from || !from->getPlayer()) {
@@ -2383,7 +2434,8 @@ public:
                     std::make_shared<LeaveGraveyardEffect>(ctx.game, card, owner, QString(ZoneNames::EXILE), 0));
             }
         }
-        out.effects.append(std::make_shared<ExiledWithRecordEffect>(ctx.game, source, ctx.caster, before));
+        out.effects.append(
+            std::make_shared<ExiledWithRecordEffect>(ctx.game, source, ctx.caster, before, tokensBefore));
         const EffectHandler *setState = EffectHandlerRegistry::instance().find(QStringLiteral("SetState"));
         if (!setState) {
             return QStringLiteral("turning the card over is not available; craft by hand");
@@ -4625,7 +4677,7 @@ private:
             return QStringLiteral("the permanent to exile is no longer on the battlefield; resolve it by hand");
         }
         Server_Player *controller = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
-        if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
+        if (isRealCopy(card) || card->getFaceDown()) {
             return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
         }
         if (spec.rememberChanged) {
@@ -5614,7 +5666,7 @@ private:
         }
         QHash<const Server_Card *, QString> manualEnterReasons;
         for (Server_Card *card : chosen) {
-            if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
+            if (isRealCopy(card) || card->getFaceDown()) {
                 return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
             }
             if (const Server_Card *replacer =
@@ -6014,8 +6066,9 @@ private:
         for (Server_Card *card : chosen) {
             Server_Player *controller =
                 card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
-            // A token may be picked too: it leaves and ceases to exist. Only one that would be brought back is left.
-            if (card->getFaceDown() || (card->getDestroyOnZoneChange() && spec.untilHostLeaves)) {
+            // A token may be picked too: it leaves and ceases to exist, even when linked to return (nothing comes
+            // back). Only a real copy or a face-down permanent is left to the players.
+            if (card->getFaceDown() || isRealCopy(card)) {
                 return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
             }
             if (const QString reason = mergedReturnReason(spec, card); !reason.isEmpty()) {
@@ -6378,7 +6431,7 @@ private:
             const bool faceDownOutsideExile =
                 card->getFaceDown() &&
                 !(card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::EXILE));
-            if (card->getDestroyOnZoneChange() || faceDownOutsideExile) {
+            if (isRealCopy(card) || faceDownOutsideExile) {
                 return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
             }
             // On the battlefield the owner is found from the card; in any other zone the zone's player owns it.
@@ -6609,7 +6662,7 @@ private:
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         // t8-934: a face-down card in exile (Ugin, the Ineffable) is no copy: it turns face up as it leaves.
-        if (card->getDestroyOnZoneChange()) {
+        if (isRealCopy(card)) {
             return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
         }
         if (const Server_Card *replacer =
@@ -6671,7 +6724,7 @@ private:
         if (destination == QLatin1String(ZoneNames::GRAVE) || destination.isEmpty()) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
-        if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
+        if (isRealCopy(card) || card->getFaceDown()) {
             return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
         }
         if (const Server_Card *replacer =
@@ -7133,9 +7186,10 @@ QString effecthandlers::planRecordingExile(const rules::ScriptAbility &link,
         return planMove();
     }
     const auto before = std::make_shared<QList<Server_Card *>>();
-    out.effects.append(std::make_shared<ExileSnapshotEffect>(ctx.game, before));
+    const auto tokensBefore = std::make_shared<QList<QPointer<Server_Card>>>();
+    out.effects.append(std::make_shared<ExileSnapshotEffect>(ctx.game, before, tokensBefore));
     const QString reason = planMove();
-    out.effects.append(std::make_shared<ExiledWithRecordEffect>(ctx.game, host, ctx.caster, before));
+    out.effects.append(std::make_shared<ExiledWithRecordEffect>(ctx.game, host, ctx.caster, before, tokensBefore));
     return reason;
 }
 
