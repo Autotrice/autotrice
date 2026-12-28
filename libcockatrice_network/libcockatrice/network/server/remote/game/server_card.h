@@ -590,6 +590,9 @@ struct CardRulesState
     /// manual cast), 0 the printed cost was paid, 1 an alternative cost was. Z, R as xPaid; U: yes (whole-struct
     /// snapshot, and undoing the PayCost clears it).
     int altCostPaid = -1;
+    /// CLEAVE, server-only: CostPayer charged this spell's cleave cost (the second `SP$` line), not another
+    /// alternative cost such as a granted Harmonize. Z, R, U as altCostPaid.
+    bool cleaveCast = false;
     /// ALT-S3, server-only: times CostPayer charged the kicker (-1: unknown) and whether it charged Buyback. Z, R, U
     /// as xPaid.
     int timesKicked = -1;
@@ -1614,6 +1617,14 @@ public:
     void setAltCostPaid(int value)
     {
         rules.altCostPaid = value;
+    }
+    bool isCleaveCast() const
+    {
+        return rules.cleaveCast;
+    }
+    void setCleaveCast(bool value)
+    {
+        rules.cleaveCast = value;
     }
     int getLoyaltyPaidEpoch() const
     {

@@ -142,6 +142,21 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
                 facts.rememberedKnown = true;
                 facts.isRemembered = sourcePermanent->getRememberedCards().contains(permanent);
             }
+            // An attachment selector (`Aura.AttachedTo Card.IsRemembered`, Gauntlets of Chaos) judges the host:
+            // carry the same memory answer onto the host's facts.
+            if (facts.attachedToFacts) {
+                auto host = std::make_shared<rules::CardFacts>(*facts.attachedToFacts);
+                const Server_Card *hostCard = permanent->getParentCard();
+                if (remembered.produced || !remembered.pendingTokenGroups.isEmpty()) {
+                    host->rememberedKnown = true;
+                    host->isRemembered = remembered.cards.contains(const_cast<Server_Card *>(hostCard));
+                } else if (sourcePermanent && sourcePermanent->isRememberedKnown()) {
+                    host->rememberedKnown = true;
+                    host->isRemembered =
+                        sourcePermanent->getRememberedCards().contains(const_cast<Server_Card *>(hostCard));
+                }
+                facts.attachedToFacts = std::move(host);
+            }
             // T8-820 / IMPRINT-TOKENS: `Card.IsImprinted` is this resolve's imprinted set while it has one (the cards
             // earlier links imprinted or the tokens their ImprintTokens$ links made), else the cards the source
             // permanent kept.

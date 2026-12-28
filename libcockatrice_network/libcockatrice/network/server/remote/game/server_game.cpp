@@ -10339,12 +10339,21 @@ void Server_Game::noteDamageTally(const TriggerEvent &event)
         }
         damage.recipientControllerId = event.damagedPlayerId;
         damage.recipientFacts = event.damagedFacts;
-        // How much of this was excess (CR 120.4a): the marked damage is on the card by now, so anything over its
-        // toughness is damage beyond lethal. Only creatures have a toughness the facts read.
+        // How much of this was excess (CR 120.4a): the marked damage is on the card by now, so what this event added
+        // past the damage still needed for lethal is excess. Only creatures have a toughness the facts read.
+        const rules::CardScriptLibrary *library =
+            room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
         if (const auto *victim = qobject_cast<const Server_Card *>(event.damagedCard.data());
-            victim && event.damagedFacts.powerKnown) {
-            damage.excess = qMax(0, victim->getDamage() - event.damagedFacts.toughness);
-            damage.excessKnown = true;
+            victim && event.damagedFacts.powerKnown && library) {
+            const bool deathtouchSource =
+                event.facts.keywordsKnown && effectsupport::keywordDamageOf(event.facts.keywords).deathtouch;
+            const int before = qMax(0, victim->getDamage() - event.eventAmount);
+            const creaturedamage::LethalLeft lethal =
+                creaturedamage::lethalLeft(*library, victim, deathtouchSource, before, 0, false, &event.damagedFacts);
+            if (lethal.status == creaturedamage::LethalLeftStatus::Known) {
+                damage.excess = qMax(0, event.eventAmount - lethal.left);
+                damage.excessKnown = true;
+            }
         }
     }
     history.addDamageEvent(damage);

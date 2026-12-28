@@ -12,9 +12,12 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QList>
 #include <QProcessEnvironment>
+#include <QRegularExpression>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -125,6 +128,8 @@ const char *kScripts[][2] = {
     {"brute", "Name:Test Brute\nManaCost:3\nTypes:Creature Giant\nPT:3/3\n"},
     {"ward", "Name:Test Ward\nManaCost:2 W\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ Creature | AddKeyword$ Indestructible\n"},
+    {"walker", "Name:Test Walker\nManaCost:3\nTypes:Planeswalker Tester\nLoyalty:3\n"},
+    {"siege", "Name:Test Siege\nManaCost:3 R\nTypes:Battle Siege\nDefense:4\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -133,7 +138,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Giant", "Test Shield", "Test Bear", "Test Bear", "Test Bear", "Test Rock", "Test Warden", "Test Banner",
-          "Test Lord", "Test Sweep", "Test Dirge", "Test Brute", "Test Ward"}) {
+          "Test Lord", "Test Sweep", "Test Dirge", "Test Brute", "Test Ward", "Test Walker", "Test Siege"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -743,11 +748,69 @@ TEST_F(LethalTest, LethalVerdictIsTheOneDecisionBehindTheLadderAndTheSbaFinder)
     // Deathtouch is lethal with any damage, or none (-1/-1 counters).
     EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 0, 3, 0, true), LethalVerdict::Lethal);
     // The verdict keeps develop's `damage >= toughness`: a creature with no toughness and damage is lethal (the
-    // ladder guards "nothing marked" itself; the SBA finder uses lethalDamageReached, which skips toughness <= 0).
+    // ladder guards "nothing marked" itself; the SBA finder uses lethalLeft, which skips toughness <= 0).
     EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 1, 0, 1, false), LethalVerdict::Lethal);
     EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 1, -1, 1, false), LethalVerdict::Lethal);
     EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 0, 0, 0, false), LethalVerdict::Lethal);
-    EXPECT_TRUE(creaturedamage::lethalDamageReached(3, 3));
-    EXPECT_FALSE(creaturedamage::lethalDamageReached(0, 0));
-    EXPECT_FALSE(creaturedamage::lethalDamageReached(2, 3));
+}
+
+TEST_F(LethalTest, LethalLeftReadsToughnessDeathtouchLoyaltyAndDefense)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    const rules::CardScriptLibrary &lib = server.library;
+    using creaturedamage::LethalLeftStatus;
+    const auto leftOf = [&](const Server_Card *card, bool deathtouch, int damage, int toughnessDelta = 0,
+                            bool alreadyLethal = false) {
+        return creaturedamage::lethalLeft(lib, card, deathtouch, damage, toughnessDelta, alreadyLethal);
+    };
+    EXPECT_EQ(leftOf(bear, false, 0).status, LethalLeftStatus::Known);
+    EXPECT_EQ(leftOf(bear, false, 0).left, 2);
+    EXPECT_EQ(leftOf(bear, false, 1).left, 1);
+    EXPECT_EQ(leftOf(bear, false, 2).left, 0);
+    EXPECT_EQ(leftOf(bear, false, 0, 1).left, 3) << "a planned toughness pump counts";
+    EXPECT_EQ(leftOf(bear, true, 0).left, 1) << "CR 702.2c: deathtouch needs only one point, even on a 2/2";
+    EXPECT_EQ(leftOf(bear, true, 1).left, 1);
+    EXPECT_EQ(leftOf(bear, true, 2).left, 0);
+    EXPECT_EQ(leftOf(bear, false, 0, 0, true).left, 0) << "an earlier hit already dealt lethal damage";
+
+    Server_Card *walker = put(players[1], "Test Walker", ZoneNames::TABLE);
+    ASSERT_NE(walker, nullptr);
+    ASSERT_TRUE(walker->setCounterByType(QStringLiteral("loyalty"), 2));
+    EXPECT_EQ(leftOf(walker, false, 0).status, LethalLeftStatus::Known);
+    EXPECT_EQ(leftOf(walker, false, 0).left, 2);
+    EXPECT_EQ(leftOf(walker, true, 0).left, 2) << "deathtouch does not shorten a planeswalker's loyalty";
+
+    Server_Card *siege = put(players[1], "Test Siege", ZoneNames::TABLE);
+    ASSERT_NE(siege, nullptr);
+    ASSERT_TRUE(siege->setCounterByType(QStringLiteral("defense"), 3));
+    EXPECT_EQ(leftOf(siege, false, 0).status, LethalLeftStatus::Known);
+    EXPECT_EQ(leftOf(siege, false, 0).left, 3);
+}
+
+TEST(LethalLeftSourceTest, ExcessDamageComesFromTheOneLethalLeftHelper)
+{
+    QDir root = QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir(); // tests/movecard_tests
+    root.cdUp();
+    root.cdUp();
+    const QString gameDir = QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game/");
+    const QStringList sites = {
+        QStringLiteral("effect_support.cpp"),
+        QStringLiteral("effects/damage_planner.cpp"),
+        QStringLiteral("effects/fight_handler.cpp"),
+        QStringLiteral("server_game.cpp"),
+        QStringLiteral("server_sba.cpp"),
+    };
+    const QRegularExpression subtractsDamageFromToughness(
+        QStringLiteral("toughness\\s*-\\s*[^;\\n]*(?:[Dd]amage|before|dealt|marked|planned)"));
+    for (const QString &relative : sites) {
+        QFile file(root.filePath(gameDir + relative));
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << file.fileName().toStdString();
+        const QString text = QString::fromUtf8(file.readAll());
+        EXPECT_TRUE(text.contains(QStringLiteral("creaturedamage::lethalLeft")))
+            << relative.toStdString() << " must use the shared lethalLeft helper";
+        EXPECT_FALSE(subtractsDamageFromToughness.match(text).hasMatch())
+            << relative.toStdString() << " subtracts damage from toughness outside lethalLeft";
+    }
 }

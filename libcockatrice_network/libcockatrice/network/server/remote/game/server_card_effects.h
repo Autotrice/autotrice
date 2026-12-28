@@ -28,6 +28,7 @@ struct GameStateDelta;
 namespace rules
 {
 class CountExpr;
+struct CardFacts;
 }
 
 class CombatState;
@@ -767,9 +768,36 @@ struct Damaged
 /// The creature's toughness from its displayed P/T, else its script; false when unknown.
 bool toughnessOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &toughness);
 
-/// Whether @p damage is lethal to a creature with @p toughness (CR 704.5g): needs a positive toughness (a creature
-/// with none is the zero-toughness pass's) and damage that reaches it. The SBA finder uses this alone.
-bool lethalDamageReached(int damage, int toughness);
+/// What lethalLeft() could read about a permanent.
+enum class LethalLeftStatus
+{
+    Known,     ///< left is the damage still needed to be lethal (0 when it already has lethal damage)
+    Unknown,   ///< its type or toughness could not be read; reason says why
+    NotTracked ///< not a creature, planeswalker or battle (no lethal threshold this helper tracks)
+};
+
+/// The result of lethalLeft(): how much more damage is needed for lethal (CR 120.4a, 702.2c, 704.5g, 704.5i, 704.5v).
+struct LethalLeft
+{
+    LethalLeftStatus status = LethalLeftStatus::NotTracked;
+    int left = 0;      ///< damage still needed to be lethal (0 when lethal already)
+    QString reason;    ///< when Unknown: the refusal to show ("...; resolve it by hand")
+};
+
+/// The damage still needed to be lethal to @p card after @p damageAlready (default: the damage marked on it), with
+/// @p toughnessDelta the toughness change planned earlier in this resolve. A creature needs its toughness left, or
+/// one point from a source with @p deathtouchSource while it has taken no lethal damage yet; a planeswalker or
+/// battle needs its loyalty or defense counters left. @p alreadyLethal is for a damage batch whose earlier hits
+/// already dealt lethal damage (a deathtouch hit, say): every further point is excess. When @p facts are given and
+/// know its P/T, their toughness is used instead of reading the live card (damage offers run after the victim may
+/// have died and lost its counters).
+LethalLeft lethalLeft(const rules::CardScriptLibrary &library,
+                      const Server_Card *card,
+                      bool deathtouchSource,
+                      int damageAlready = -1,
+                      int toughnessDelta = 0,
+                      bool alreadyLethal = false,
+                      const rules::CardFacts *facts = nullptr);
 
 /// What the lethal-damage decision says about one creature.
 enum class LethalVerdict

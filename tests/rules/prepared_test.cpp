@@ -32,7 +32,8 @@ TEST(PreparedSpec, OtherAttributesAndOddActivateValuesStayManual)
     EXPECT_TRUE(
         reasonsOf("DB$ AlterAttribute | Attributes$ Commander | Activate$ False").contains("attribute:Commander"));
     EXPECT_EQ(reasonsOf("DB$ AlterAttribute | Attributes$ Bogus"), QStringList{"attribute:Bogus"});
-    EXPECT_FALSE(reasonsOf("DB$ AlterAttribute | Attributes$ Suspected | Activate$ False").isEmpty());
+    EXPECT_TRUE(reasonsOf("DB$ AlterAttribute | Attributes$ Suspected | Activate$ False").isEmpty());
+    EXPECT_FALSE(reasonsOf("DB$ AlterAttribute | Attributes$ Suspected | Activate$ X").isEmpty());
     EXPECT_FALSE(reasonsOf("DB$ AlterAttribute | Attributes$ Prepared | Activate$ True").isEmpty());
     EXPECT_FALSE(reasonsOf("DB$ AlterAttribute | Attributes$ Prepared | Activate$ X").isEmpty());
 }

@@ -401,16 +401,16 @@ TEST_F(TargetDamageSourceFlowTest, CounterPutEarlierCountsTowardTheSourcesPower)
     EXPECT_EQ(counters, 0);
 }
 
-TEST_F(TargetDamageSourceFlowTest, DeathtouchOfTheChosenSourceIsRefused)
+TEST_F(TargetDamageSourceFlowTest, DeathtouchOfTheChosenSourceIsLethal)
 {
     startGame();
     Server_Card *snake = put(players[0], "Test Snake", ZoneNames::TABLE);
     Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
     Server_Card *spell = cast("Test Bite", {snake, golem});
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
-    EXPECT_TRUE(refusalOf(ges).contains("Deathtouch")) << refusalOf(ges).toStdString();
-    EXPECT_EQ(golem->getDamage(), 0);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 0); // 1 deathtouch damage (CR 702.2b)
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Golem"), 1);
 }
 
 TEST_F(TargetDamageSourceFlowTest, IllegalSourceDealsNoDamageButTheSpellStillResolves)

@@ -630,6 +630,10 @@ public:
     /// The expression counts the remembered cards found in some zone (`Count$ValidGraveyard Land.IsRemembered`), so its
     /// answer changes when a remembered card moves. `Remembered$Amount` reads the list itself and is not one of these.
     [[nodiscard]] bool countsRememberedInZone() const;
+    /// UNLESS-MEMORY: the expression reads memory an earlier link of the same resolve produces (`Remembered$...`,
+    /// `ChosenCard$...`, `Revealed$...`, `Imprinted$...`). Its amount is known only once that link has run, so a cost
+    /// reading it is planned late.
+    [[nodiscard]] bool usesEarlierMemory() const;
     /// The expression looks inside the targeted player's hand, which only an earlier link that revealed it makes
     /// readable (`Count$ValidHand Mountain.TargetedPlayerCtrl`).
     [[nodiscard]] bool usesRevealedHand() const;

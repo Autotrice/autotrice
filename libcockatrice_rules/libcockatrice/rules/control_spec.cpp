@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "control_spec.h"
 
+#include "count_expr.h"
 #include "defined_spec.h"
 #include "player_spec.h"
 #include "script_support.h"
@@ -80,22 +81,38 @@ void addReason(ControlSpec &s, const QString &reason)
     }
 }
 
-void readTargetCounts(const ScriptAbility &line, ControlSpec &s)
+void readTargetCounts(const ScriptAbility &line, ControlSpec &s, const QMap<QString, QString> *svars = nullptr)
 {
     for (const char *key : {"TargetMin", "TargetMax"}) {
         const QString k = QString::fromLatin1(key);
         if (!line.has(k)) {
             continue;
         }
+        const QString value = line.param(k).trimmed();
         bool ok = false;
-        const int v = line.param(k).trimmed().toInt(&ok);
-        if (!ok || v < 0) {
-            addReason(s, attributedParamReason(line.api, QStringLiteral("param:") + k));
-        } else if (k == QLatin1String("TargetMin")) {
-            s.targetMin = v;
-        } else {
-            s.targetMax = v;
+        const int v = value.toInt(&ok);
+        if (ok && v >= 0) {
+            if (k == QLatin1String("TargetMin")) {
+                s.targetMin = v;
+            } else {
+                s.targetMax = v;
+            }
+            continue;
         }
+        // TGT-COUNT-BOUNDS: a target bound the resolve works out (`OneEach` from `PlayerCountOpponents$Amount`)
+        // is read when the face's SVars make it a count that names no target. The server's target-range reader
+        // computes the real number; the resolve only needs to know the form is readable.
+        const CountExpr expr =
+            svars && line.has(QStringLiteral("ValidTgts")) ? CountExpr::parseAmount(value, *svars) : CountExpr();
+        if (svars && line.has(QStringLiteral("ValidTgts")) && expr.isSupported() && !expr.usesTarget()) {
+            if (k == QLatin1String("TargetMin")) {
+                s.targetMinComputed = true;
+            } else {
+                s.targetMaxComputed = true;
+            }
+            continue;
+        }
+        addReason(s, attributedParamReason(line.api, QStringLiteral("param:") + k));
     }
 }
 
@@ -239,7 +256,7 @@ ControlSpec parseGainControl(const ScriptAbility &line,
         // S1a2: another player picking a target player is a different choice; the server reads card targets only.
         addReason(s, QStringLiteral("shape:playerTargetWithTargetingPlayer"));
     }
-    readTargetCounts(line, s);
+    readTargetCounts(line, s, svars);
     s.defined = line.param(QStringLiteral("Defined")).trimmed();
     readLoseControl(line, s);
     s.untap = isTrue(line, "Untap");

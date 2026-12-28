@@ -3,6 +3,7 @@
 #include "damage_planner.h"
 
 #include "../server_card.h"
+#include "../server_card_effects.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
@@ -217,20 +218,26 @@ QString DamagePlanner::damageRefusal(const Server_Card *source,
     if (serverrules::witherDamageActive(game, library)) {
         damageKeywords.append(QStringLiteral("Wither")); // T8-848: a WitherDamage static
     }
-    if (const effectsupport::KeywordDamage kind = effectsupport::keywordDamageOf(sourceKeywords);
-        kind.lifelink || kind.deathtouch) {
-        return QStringLiteral("this spell has %1; resolve it by hand")
-            .arg(kind.lifelink ? QStringLiteral("Lifelink") : QStringLiteral("Deathtouch"));
+    if (const effectsupport::KeywordDamage kind = effectsupport::keywordDamageOf(sourceKeywords); kind.lifelink) {
+        return QStringLiteral("this spell has Lifelink; resolve it by hand");
     }
-    if (!bodyFirst) {
-        if (const effectsupport::EventGateResult gate =
-                effectsupport::eventGate(game, library, players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {},
-                                         true, true, nameOf(card), damageApi, QStringLiteral("resolve"));
-            !gate.allowed()) {
-            return gate.reason;
-        }
-    }
+    gateHits = !bodyFirst; // who is hit isn't known yet: hitRefusal asks the lines for each hit
+    gateApi = damageApi;
+    gateSourceKnown = !lastKnown && (!source || source == effectDamageSource);
     return QString();
+}
+
+QString DamagePlanner::hitRefusal(const Server_Player *victim, const Server_Card *victimCard, int amount) const
+{
+    if (!gateHits || amount <= 0) {
+        return {};
+    }
+    const effectsupport::DamageParties hit{gateSourceKnown ? effectDamageSource : nullptr, effectDamageSourceController,
+                                           victim, victimCard};
+    const effectsupport::EventGateResult gate = effectsupport::eventGate(
+        game, library, players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true, true, nameOf(card), gateApi,
+        QStringLiteral("resolve"), nullptr, effectsupport::EventSubject::ofDamage({hit}));
+    return gate.allowed() ? QString() : gate.reason;
 }
 
 void DamagePlanner::nameEventSource(Step &step)
@@ -412,6 +419,9 @@ bool DamagePlanner::divideAmong(const QList<Target> &hit,
 
 QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *battlefield, int amount)
 {
+    if (const QString refused = hitRefusal(battlefield, permanent, amount); !refused.isEmpty()) {
+        return refused;
+    }
     if (leaving.contains(permanent)) {
         return QStringLiteral("%1 would be damaged after leaving the battlefield; resolve it by hand")
             .arg(nameOf(permanent));
@@ -472,22 +482,17 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
     // REPL-S4: prevention shields on the permanent were used above, ordered with the other lines.
     // EXCESS-DAMAGE: damage past what would be lethal (CR 120.4a: the toughness left, or the one loyalty/defense
     // counter) is stored for later links, or dealt to the permanent's controller instead.
+    const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(damageKeywords);
     if (amount > 0 && (!excessSVar.isEmpty() || !excessDamageTo.isEmpty())) {
-        int capacity = 0;
-        bool known = false;
-        if (isCreature(library, permanent)) {
-            const rules::CardFacts facts =
-                factsOf(library, permanent, battlefield == caster, sourcePermanent && permanent == sourcePermanent);
-            if (!facts.powerKnown) {
-                return QStringLiteral("the toughness of %1 is not known; resolve it by hand").arg(nameOf(permanent));
-            }
-            capacity = qMax(0, facts.toughness - permanent->getDamage() - plannedDamage.value(permanent));
-            known = true;
-        } else if (int counterId = 0; loyaltyCounterOf(library, permanent, counterId)) {
-            capacity = qMax(0, permanent->getCounter(counterId));
-            known = true;
+        const creaturedamage::LethalLeft lethal =
+            creaturedamage::lethalLeft(library, permanent, keywordDamage.deathtouch,
+                                       permanent->getDamage() + plannedDamage.value(permanent));
+        if (lethal.status == creaturedamage::LethalLeftStatus::Unknown) {
+            return lethal.reason;
         }
-        const int excess = known ? qMax(0, amount - capacity) : 0;
+        const int excess = lethal.status == creaturedamage::LethalLeftStatus::Known
+                               ? qMax(0, amount - lethal.left)
+                               : 0;
         if (!excessSVar.isEmpty()) {
             bool stores = excessSVarCondition.isEmpty();
             if (!stores) {
@@ -544,7 +549,6 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
         if (amount > 0) {
             // T8-543: Infect and Wither deal damage to a creature as -1/-1 counters (CR 120.3d, 120.3h), put
             // through the counter replacement lines as a fight's damage is.
-            const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(damageKeywords);
             if (keywordDamage.minusCounters) {
                 Server_Player *sourceController = findLivePlayer(game, effectDamageSourceController);
                 if (const Server_Card *replacer = effectsupport::counterBlocker(
@@ -569,10 +573,13 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
                 steps.append(step);
                 damageDealtByLink += amount;
                 // The counters, not marked damage, decide lethality (the toughness already counts them), so the
-                // card joins the lethal pass without planned damage.
+                // card joins the lethal pass without planned damage; deathtouch damage is still lethal (CR 702.2b).
                 if (!damageOrder.contains(permanent)) {
                     damageOrder.append(permanent);
                     damageController.insert(permanent, battlefield);
+                }
+                if (keywordDamage.deathtouch) {
+                    plannedDeathtouch.insert(permanent);
                 }
                 if (!damagedByLink.contains(permanent)) {
                     damagedByLink.append(permanent);
@@ -585,6 +592,9 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
             }
             plannedDamage[permanent] += amount;
             plannedMaxSingle[permanent] = qMax(plannedMaxSingle.value(permanent), amount);
+            if (keywordDamage.deathtouch) {
+                plannedDeathtouch.insert(permanent);
+            }
             damageDealtByLink += amount;
             if (!damagedByLink.contains(permanent)) {
                 damagedByLink.append(permanent);
@@ -624,6 +634,11 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
 
 QString DamagePlanner::applyPlayerDamage(const QList<Server_Player *> &to, int hurt)
 {
+    for (const Server_Player *p : to) {
+        if (const QString refused = hitRefusal(p, nullptr, hurt); !refused.isEmpty()) {
+            return refused;
+        }
+    }
     const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(damageKeywords);
     if (keywordDamage.poison) {
         // #2992: a counter line the server can't apply (Melira, the Living Cure) keeps the damage by hand.
@@ -709,6 +724,10 @@ void DamagePlanner::markPlannedDamage(Server_Card *c, int amount)
 
 QString DamagePlanner::damageCard(Server_Card *permanent, Server_Player *battlefield, int amount)
 {
+    // Before a redirection sends it elsewhere; damageCardDirect asks again for where it ends up.
+    if (const QString refused = hitRefusal(battlefield, permanent, amount); !refused.isEmpty()) {
+        return refused;
+    }
     if (amount > 0 && bodyFirst) {
         // S2b/t8-482: a DamageBodyLine of a permanent or Effect replaces damage to a card too. The body's links
         // read the damaged card as `Remembered` when they name `Defined$ ReplacedTarget`.
