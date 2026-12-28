@@ -1399,6 +1399,34 @@ std::optional<QString> grantedForetellCostText(const GrantedKeywords &granted, c
     }
     return std::nullopt;
 }
+
+/// KW-FORETELL: whether @p card can be foretold from @p handZone, and the foretell cost a hand grant gives it.
+/// Reads a face-down card after the move as it was in hand, where the grant applied.
+struct ForetellHandInfo
+{
+    bool foretellable = false;
+    std::optional<QString> grantedCost;
+};
+
+ForetellHandInfo foretellHandInfoOf(Server_Game *game,
+                                    const rules::CardScriptLibrary &library,
+                                    Server_Card *card,
+                                    const Server_CardZone *handZone,
+                                    const rules::CardFace &face)
+{
+    ForetellHandInfo info;
+    if (rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Foretell).kind == rules::AltCastSpec::None) {
+        const bool faceDown = card->getFaceDown();
+        card->setFaceDown(false);
+        const GrantedKeywords granted = grantedHandKeywordsOf(game, library, card, handZone);
+        card->setFaceDown(faceDown);
+        info.grantedCost = grantedForetellCostText(granted, face);
+    }
+    info.foretellable =
+        rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Foretell).kind != rules::AltCastSpec::None ||
+        info.grantedCost.has_value();
+    return info;
+}
 } // namespace
 
 void Server_Player::onCardsMoved(GameEventStorage &ges,
@@ -1452,244 +1480,8 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
 
     Server_Card *card = cardStruct.card;
 
-    // KW-FORETELL (CR 702.143): a card with `K:Foretell` that its owner puts from their hand into exile face down
-    // during their own turn (CR 702.143a, or any turn with a ForetellAnyTurn static such as Cosmos Charger) is
-    // foretold; cast from exile on a later turn it is priced with its foretell cost (CostPayer). FORETELL-PAY: the
-    // {2} that foretelling costs, reduced by the ReduceCost statics that name Static.Foretelling, is spent from the
-    // pool when it can be paid one way; otherwise a notice says to pay it by hand (the move is never refused).
-    // Command_UndoMana refunds it and returns the card to hand. Any other move of the card ends it
-    // (CardRulesState::resetOnZoneChange).
-    if (game->getAutomateCardEffects() && startzone->getName() == ZoneNames::HAND &&
-        targetzone->getName() == ZoneNames::EXILE && startzone->getPlayer() == this &&
-        targetzone->getPlayer() == this && card->getFaceDown() && !card->getDestroyOnZoneChange() &&
-        !card->isOfferedTrigger()) {
-        if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
-            const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
-            if (choice) {
-                const rules::CardFace &spellFace = choice.script->faces[choice.face];
-                std::optional<QString> grantedCost;
-                if (rules::AltCastSpec::firstSupported(spellFace, rules::AltCastSpec::Foretell).kind ==
-                    rules::AltCastSpec::None) {
-                    // The move already exiled the card face down: for this one look it is read as it was in hand,
-                    // where the grant applied.
-                    const bool faceDown = card->getFaceDown();
-                    card->setFaceDown(false);
-                    const GrantedKeywords granted = grantedHandKeywordsOf(game, *library, card, startzone);
-                    card->setFaceDown(faceDown);
-                    grantedCost = grantedForetellCostText(granted, spellFace);
-                }
-                const bool foretellable =
-                    rules::AltCastSpec::firstSupported(spellFace, rules::AltCastSpec::Foretell).kind !=
-                        rules::AltCastSpec::None ||
-                    grantedCost.has_value();
-                if (foretellable) {
-                    const ForetellStatics statics = foretellStaticsFor(game, *library, this);
-                    // CR 702.143a: only during your own turn, unless a ForetellAnyTurn static says otherwise.
-                    if (game->getActivePlayer() == playerId || statics.anyTurn) {
-                        card->setForetoldEpoch(game->getTurnEpoch());
-                        card->setForetoldGrantedCost(grantedCost.value_or(QString()));
-                        const int amount = qMax(0, 2 + statics.raise - statics.reduce);
-                        CostPayRequest request;
-                        request.hasCost = true;
-                        request.purposeKind = rules::SpendPurpose::Foretell; // a special action (CR 702.143a, 116.2h)
-                        request.cost = rules::Cost::parse(QString::number(amount));
-                        const CostPayResult paid =
-                            statics.unknown ? CostPayResult()
-                                            : CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
-                        Event_GameLogNotice notice; // the card is face down: no notice names it
-                        notice.set_card_id(card->getId());
-                        notice.set_zone_name(ZoneNames::EXILE);
-                        if (paid.outcome == CostPayResult::Paid) {
-                            ManaRecord record = paid.record;
-                            record.cardId = card->getId();
-                            record.cardName.clear();
-                            record.foretoldRecorded = true;
-                            recordManaAction(record);
-                            notice.set_notice_type(Event_GameLogNotice::COST_PAID);
-                            notice.set_value(paid.spend.spend.total());
-                            notice.set_reason(
-                                QStringLiteral("foretold: %1").arg(paid.spend.spend.toString()).toStdString());
-                        } else {
-                            QStringList why = paid.issues;
-                            if (!paid.reason.isEmpty()) {
-                                why.prepend(paid.reason);
-                            }
-                            if (statics.unknown) {
-                                why << QStringLiteral("a foretelling cost change applies");
-                                // The server does not price every foretelling cost changer: a coverage gap. Too little
-                                // mana is the player's own state, not a gap.
-                                gaplog::noteResolveGap(game, QStringLiteral("refused:foretell-cost"), card->getName(),
-                                                       QStringLiteral("foretell"), {}, why.last(),
-                                                       QStringLiteral("activate"));
-                            }
-                            notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-                            notice.set_reason(QStringLiteral("foretold: pay {%1} by hand (%2)")
-                                                  .arg(amount)
-                                                  .arg(why.join(QStringLiteral("; ")))
-                                                  .toStdString());
-                        }
-                        ges.enqueueGameEvent(notice, playerId);
-                        // Mode$ Foretell: the card really was foretold (it sits face down in exile), whether the {2}
-                        // was taken from the pool or the notice asked the player to pay it by hand.
-                        game->notePlayerEvent(rules::TriggerSpec::Event::Foretell, playerId, 1);
-                    }
-                }
-            }
-        }
-    }
-
-    // COMPANION (CR 702.139a): "{3}: put your companion from outside the game into your hand", a special action its
-    // owner takes at sorcery speed (main phase of their own turn, empty stack), once per game. A card with
-    // `K:Companion` that its owner moves from their sideboard to their hand is that action: the {3} is spent from the
-    // pool when it can be paid one way; otherwise a notice says to pay it by hand. Outside sorcery timing, or when the
-    // action was already used, the move is a manual one and a notice says so (the move is never refused).
-    // Command_UndoMana refunds the {3}, returns the card to the sideboard and gives the action back.
-    if (game->getAutomateCardEffects() && startzone->getName() == ZoneNames::SIDEBOARD &&
-        targetzone->getName() == ZoneNames::HAND && startzone->getPlayer() == this && targetzone->getPlayer() == this &&
-        !card->getDestroyOnZoneChange() && !card->isOfferedTrigger() && !effectsupport::serverIsMovingCards()) {
-        if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
-            const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
-            bool isCompanion = false;
-            if (choice) {
-                for (const QString &keyword : choice.script->faces[choice.face].keywords) {
-                    isCompanion = isCompanion || keyword.trimmed() == QLatin1String("Companion") ||
-                                  keyword.startsWith(QLatin1String("Companion:"));
-                }
-            }
-            if (isCompanion) {
-                Event_GameLogNotice notice;
-                notice.set_card_id(card->getId());
-                notice.set_card_name(effecthandlers::nameOf(card).toStdString());
-                notice.set_zone_name(ZoneNames::HAND);
-                const int phase = game->getActivePhase(); // the two main phases are 3 and 9
-                if (companionActionUsed) {
-                    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-                    notice.set_reason("companion action already used this game; nothing was paid for this move");
-                } else if (game->getActivePlayer() != playerId || (phase != 3 && phase != 9) ||
-                           !game->getStackOrder().isEmpty()) {
-                    gaplog::noteResolveGap(
-                        game, QStringLiteral("refused:companion-timing"), card->getName(), QStringLiteral("companion"),
-                        {}, QStringLiteral("not your main phase with an empty stack"), QStringLiteral("activate"));
-                    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-                    notice.set_reason("companion: only in your main phase with an empty stack; pay {3} by hand");
-                } else {
-                    CostPayRequest request;
-                    request.hasCost = true;
-                    request.purposeKind = rules::SpendPurpose::Other; // a special action (CR 702.139a, 116.2g)
-                    request.cost = rules::Cost::parse(QStringLiteral("3"));
-                    const CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
-                    if (paid.outcome == CostPayResult::Paid) {
-                        companionActionUsed = true;
-                        ManaRecord record = paid.record;
-                        record.cardId = card->getId();
-                        record.cardName.clear();
-                        record.companionRecorded = true;
-                        recordManaAction(record);
-                        notice.set_notice_type(Event_GameLogNotice::COST_PAID);
-                        notice.set_value(paid.spend.spend.total());
-                        notice.clear_card_id(); // as below: no notice to all names it
-                        notice.clear_card_name();
-                        notice.set_reason(
-                            QStringLiteral("companion: %1").arg(paid.spend.spend.toString()).toStdString());
-                    } else {
-                        QStringList why = paid.issues;
-                        if (!paid.reason.isEmpty()) {
-                            why.prepend(paid.reason);
-                        }
-                        gaplog::noteResolveGap(game, QStringLiteral("refused:companion-cost"), card->getName(),
-                                               QStringLiteral("companion"), {}, why.join(QStringLiteral("; ")),
-                                               QStringLiteral("activate"));
-                        notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-                        notice.set_reason(QStringLiteral("companion: pay {3} by hand (%1)")
-                                              .arg(why.join(QStringLiteral("; ")))
-                                              .toStdString());
-                    }
-                }
-                // Nothing marks the real companion, so this can be a card the others may not know (a wish by hand).
-                if (notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
-                    game->enqueueRefusal(notice, playerId, card, ges);
-                } else {
-                    ges.enqueueGameEvent(notice, playerId);
-                }
-            }
-        }
-    }
-
-    // KW-PLOT (CR 702.170a): a card with `K:Plot:<cost>` that its owner moves face up from their hand into exile, in
-    // their own main phase with an empty stack (a special action at sorcery speed), is plotted (not when the server
-    // exiles it to pay a cost or for an effect): the plot cost is
-    // spent from the pool (when it can be paid one way; otherwise a notice says to pay it by hand) and the card
-    // may be cast without paying its mana cost on a later turn (priced in server_mana.cpp). Command_UndoMana refunds
-    // the cost and returns the card to hand. Any other move of the card ends it.
-    // PLOT-ZONE: the top card of the library is plotted the same way when a PlotZone static allows it.
-    const bool fromLibraryTop = startzone->getName() == ZoneNames::DECK && cardStruct.position == 0;
-    if (game->getAutomateCardEffects() && (startzone->getName() == ZoneNames::HAND || fromLibraryTop) &&
-        targetzone->getName() == ZoneNames::EXILE && startzone->getPlayer() == this &&
-        targetzone->getPlayer() == this && !card->getFaceDown() && !card->getDestroyOnZoneChange() &&
-        !card->isOfferedTrigger() && !effectsupport::serverIsMovingCards()) {
-        if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
-            const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
-            if (choice) {
-                rules::AltCastSpec plot =
-                    rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Plot);
-                if (fromLibraryTop) {
-                    const rules::CardFace &face = choice.script->faces[choice.face];
-                    plot = rules::AltCastSpec();
-                    if (!face.manaCost.isEmpty() && libraryPlotAllowed(game, *library, this, face)) {
-                        plot.kind = rules::AltCastSpec::Plot;
-                        plot.cost = rules::Cost::parse(face.manaCost);
-                    }
-                }
-                const int phase = game->getActivePhase(); // the two main phases are 3 and 9
-                if (plot.kind != rules::AltCastSpec::None && game->getActivePlayer() == playerId &&
-                    (phase == 3 || phase == 9) && game->getStackOrder().isEmpty()) {
-                    card->setPlottedEpoch(game->getTurnEpoch());
-                    card->setPlotted(true);
-                    CostPayRequest request;
-                    request.hasCost = true;
-                    request.purposeKind = rules::SpendPurpose::Plot; // a special action (CR 702.170a, 116.2)
-                    const PlotStatics plotStatics = plotStaticsFor(game, *library, this);
-                    request.cost = rules::applyCostModifiers(plot.cost, plotStatics.mods);
-                    const bool costChanges = plotStatics.unknown;
-                    const CostPayResult paid =
-                        costChanges ? CostPayResult()
-                                    : CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
-                    Event_GameLogNotice notice;
-                    notice.set_card_id(card->getId());
-                    notice.set_zone_name(ZoneNames::EXILE);
-                    if (paid.outcome == CostPayResult::Paid) {
-                        ManaRecord record = paid.record;
-                        record.cardId = card->getId();
-                        record.cardName.clear();
-                        record.plotRecorded = true;
-                        record.plotFromLibrary = fromLibraryTop;
-                        recordManaAction(record);
-                        notice.set_notice_type(Event_GameLogNotice::COST_PAID);
-                        notice.set_value(paid.spend.spend.total());
-                        notice.set_reason(QStringLiteral("plotted: %1").arg(paid.spend.spend.toString()).toStdString());
-                    } else {
-                        QStringList why = paid.issues;
-                        if (!paid.reason.isEmpty()) {
-                            why.prepend(paid.reason);
-                        }
-                        if (costChanges) {
-                            why << QStringLiteral("a plotting cost change applies");
-                        }
-                        gaplog::noteResolveGap(game, QStringLiteral("refused:plot-cost"), card->getName(),
-                                               QStringLiteral("plot"), {}, why.join(QStringLiteral("; ")),
-                                               QStringLiteral("activate"));
-                        notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-                        notice.set_reason(QStringLiteral("plotted: pay the plot cost by hand (%1)")
-                                              .arg(why.join(QStringLiteral("; ")))
-                                              .toStdString());
-                    }
-                    ges.enqueueGameEvent(notice, playerId);
-                    game->noteCardEvent(rules::TriggerSpec::Event::BecomesPlotted, card); // Mode$ BecomesPlotted
-                }
-            }
-        }
-    }
-
+    // Special actions (plot, foretell, companion) and commander casts are applied by applyMoveCardIntent() only
+    // when the command carries the matching explicit intent; moving a card never guesses one from its zones.
     // Automated card effects: remember cards that enter this player's own battlefield by their own move, so
     // the command handler can offer their enters-the-battlefield triggers once the whole move is done.
     if (game->getAutomateCardEffects() && targetzone->getName() == ZoneNames::TABLE &&
@@ -1698,8 +1490,9 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
         game->noteEntered(card);
     }
 
-    // Cast info for CostPayer: where a card came onto a stack from and the commander tax it owed before the bump
-    // below. Reordering within a stack keeps it; leaving the stack clears it.
+    // Cast info: where a card came onto a stack from and the commander tax it owed before the cast's tax bump (the
+    // explicit cast intent handler / noteCommanderCast). Reordering within a stack keeps it; leaving the stack clears
+    // it.
     if (targetzone->getName() == ZoneNames::STACK && startzone->getName() != ZoneNames::STACK) {
         int taxOwed = 0;
         auto *taxOwner = qobject_cast<Server_Player *>(startzone->getPlayer());
@@ -1711,7 +1504,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
             }
         }
         card->setCastInfo(startzone->getName(), taxOwed); // X and the kicker were reset by resetOnZoneChange
-        // CAST-OPTION: every route onto the stack stores the cast option; CostPayer replaces it with the chosen one.
+        // CAST-OPTION: every route onto the stack stores the cast option; the chosen option replaces it.
         if (!card->isOfferedTrigger() && !card->isOfferedAbility()) {
             if (game->getAutomateCardEffects() && game->getRoom() && game->getRoom()->getServer() &&
                 game->getRoom()->getServer()->getCardScriptLibrary()) {
@@ -1787,15 +1580,6 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
     }
 
     if (game->getCommanderRules()) {
-        // Casting a commander from the command zone increases its tax. Only displayed, not enforced.
-        if (card->isCommander() && startzone->getName() == ZoneNames::COMMAND && !commanderMoveIsNotACast &&
-            (targetzone->getName() == ZoneNames::STACK || targetzone->getName() == ZoneNames::TABLE)) {
-            auto *owner = qobject_cast<Server_Player *>(startzone->getPlayer());
-            int taxId = owner ? owner->getCommanderTaxCounterId(card) : -1;
-            if (Server_Counter *tax = owner ? owner->counters.value(taxId, nullptr) : nullptr) {
-                owner->setCounterValue(tax, tax->getCount() + COMMANDER_TAX_PER_CAST, ges);
-            }
-        }
         // Putting a card into your own command zone designates it as a commander (partners, backgrounds,
         // or a deck without a banner card). Ignore cards already designated as a commander so a stolen
         // commander dropped into an opponent's command zone is not registered twice.
@@ -1816,6 +1600,552 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                 drawOffers.remove(lastDrawList.at(i)); // their draws can no longer be undone
             }
             lastDrawList.erase(lastDrawList.begin(), lastDrawList.begin() + index);
+        }
+    }
+}
+
+void Server_Player::noteCommanderCast(const Server_Card *card, const Server_CardZone *fromZone, GameEventStorage &ges)
+{
+    if (!game->getCommanderRules() || !card || !fromZone || !card->isCommander() ||
+        fromZone->getName() != ZoneNames::COMMAND) {
+        return;
+    }
+    auto *owner = qobject_cast<Server_Player *>(fromZone->getPlayer());
+    if (!owner) {
+        return;
+    }
+    const int taxId = owner->getCommanderTaxCounterId(card);
+    if (Server_Counter *tax = owner->counters.value(taxId, nullptr)) {
+        owner->setCounterValue(tax, tax->getCount() + COMMANDER_TAX_PER_CAST, ges);
+    }
+}
+
+Response::ResponseCode
+Server_Player::cmdMoveCard(const Command_MoveCard &cmd, ResponseContainer &rc, GameEventStorage &ges)
+{
+    // Capture the cards and their positions before the move: a hidden zone addresses cards by position, and a move
+    // may change a card's id. The explicit intent is applied only after the base command succeeded.
+    Server_AbstractPlayer *startPlayer = game->getPlayer(cmd.has_start_player_id() ? cmd.start_player_id() : playerId);
+    Server_CardZone *startZone =
+        startPlayer ? startPlayer->getZones().value(nameFromStdString(cmd.start_zone())) : nullptr;
+    Server_AbstractPlayer *targetPlayer = game->getPlayer(cmd.target_player_id());
+    Server_CardZone *targetZone =
+        targetPlayer ? targetPlayer->getZones().value(nameFromStdString(cmd.target_zone())) : nullptr;
+    QList<QPair<Server_Card *, int>> intentCards;
+    if (startZone) {
+        for (int i = 0; i < cmd.cards_to_move().card_size(); ++i) {
+            const CardToMove &entry = cmd.cards_to_move().card(i);
+            int position = -1;
+            Server_Card *card = startZone->getCard(entry.card_id(), &position);
+            if (!card) {
+                continue;
+            }
+            const bool already =
+                std::any_of(intentCards.cbegin(), intentCards.cend(),
+                            [card](const QPair<Server_Card *, int> &each) { return each.first == card; });
+            if (!already) {
+                intentCards.append({card, position});
+            }
+        }
+    }
+
+    if (intentCards.isEmpty()) {
+        return Server_AbstractPlayer::cmdMoveCard(cmd, rc, ges);
+    }
+    if (game->getGameStarted() && !conceded) {
+        // Check who may move from the start zone before judging the intent: a move of another player's hand or
+        // library must be refused by the base command without naming (or confirming) any card it holds.
+        const bool mayMoveFromStart =
+            startPlayer == this || startZone->getPlayersWithWritePermission().contains(playerId) || isJudge();
+        const bool movesBetweenOthers = startPlayer != this && targetPlayer != this && !isJudge();
+        if (!mayMoveFromStart || movesBetweenOthers) {
+            return Server_AbstractPlayer::cmdMoveCard(cmd, rc, ges);
+        }
+        if (const QString refusal = moveCardIntentRefusal(cmd, startZone, targetZone); !refusal.isEmpty()) {
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            notice.set_reason(refusal.toStdString());
+            Server_Card *card = intentCards.first().first;
+            if (card) {
+                // A library card is hidden even from its owner until drawn: the reason says enough, never its name
+                // or id, so a refused plot cannot be repeated to read the top card.
+                if (startZone->getName() != ZoneNames::DECK) {
+                    notice.set_card_id(card->getId());
+                    notice.set_card_name(effecthandlers::nameOf(card).toStdString());
+                }
+                notice.set_zone_name(startZone->getName().toStdString());
+            }
+            game->enqueueRefusal(notice, playerId, card, ges);
+            return Response::RespContextError;
+        }
+    }
+
+    const Response::ResponseCode response = Server_AbstractPlayer::cmdMoveCard(cmd, rc, ges);
+    if (response == Response::RespOk && startZone && targetZone) {
+        applyMoveCardIntent(ges, cmd, startZone, targetZone, intentCards);
+    }
+    return response;
+}
+
+QString Server_Player::moveCardIntentRefusal(const Command_MoveCard &cmd,
+                                             Server_CardZone *startzone,
+                                             Server_CardZone *targetzone)
+{
+    const Command_MoveCard::Intent intent = cmd.intent();
+    if (intent != Command_MoveCard::INTENT_PLOT && intent != Command_MoveCard::INTENT_FORETELL &&
+        intent != Command_MoveCard::INTENT_COMPANION) {
+        return {};
+    }
+    if (!startzone || !targetzone || cmd.cards_to_move().card_size() == 0) {
+        return {};
+    }
+    const QString startName = startzone->getName();
+    const QString targetName = targetzone->getName();
+    const bool ownMove = startzone->getPlayer() == this && targetzone->getPlayer() == this;
+    const bool automation = game->getAutomateCardEffects();
+    const rules::CardScriptLibrary *library = game->getRoom() && game->getRoom()->getServer()
+                                                  ? game->getRoom()->getServer()->getCardScriptLibrary()
+                                                  : nullptr;
+
+    for (const CardToMove &entry : cmd.cards_to_move().card()) {
+        int position = -1;
+        Server_Card *card = startzone->getCard(entry.card_id(), &position);
+        if (!card) {
+            continue;
+        }
+        if (intent == Command_MoveCard::INTENT_FORETELL) {
+            if (!automation || !library) {
+                return QStringLiteral("foretell is not automated in this game");
+            }
+            if (!ownMove || startName != ZoneNames::HAND || targetName != ZoneNames::EXILE) {
+                return QStringLiteral("foretell: the card must move from your hand to your exile");
+            }
+            if (!entry.face_down()) {
+                return QStringLiteral("foretell: the card must be exiled face down");
+            }
+            if (card->getDestroyOnZoneChange() || card->isOfferedTrigger()) {
+                return QStringLiteral("foretell: this card cannot be foretold");
+            }
+            const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
+            if (!choice) {
+                return QStringLiteral("foretell: this card's script cannot be read");
+            }
+            const ForetellHandInfo foretell =
+                foretellHandInfoOf(game, *library, card, startzone, choice.script->faces[choice.face]);
+            if (!foretell.foretellable) {
+                return QStringLiteral("foretell: this card has no foretell cost");
+            }
+            const ForetellStatics statics = foretellStaticsFor(game, *library, this);
+            if (game->getActivePlayer() != playerId && !statics.anyTurn) {
+                return QStringLiteral("foretell: only during your own turn");
+            }
+        } else if (intent == Command_MoveCard::INTENT_PLOT) {
+            if (!automation || !library) {
+                return QStringLiteral("plot is not automated in this game");
+            }
+            const bool fromLibraryTop = startName == ZoneNames::DECK && position == 0;
+            if (!ownMove || !((startName == ZoneNames::HAND || fromLibraryTop) && targetName == ZoneNames::EXILE)) {
+                return QStringLiteral("plot: the card must move from your hand or the top of your library to exile");
+            }
+            if (entry.face_down()) {
+                return QStringLiteral("plot: the card must be exiled face up");
+            }
+            if (card->getDestroyOnZoneChange() || card->isOfferedTrigger()) {
+                return QStringLiteral("plot: this card cannot be plotted");
+            }
+            const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
+            if (!choice) {
+                return QStringLiteral("plot: this card's script cannot be read");
+            }
+            const rules::CardFace &face = choice.script->faces[choice.face];
+            rules::AltCastSpec plot = rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Plot);
+            if (fromLibraryTop) {
+                plot = rules::AltCastSpec();
+                if (!face.manaCost.isEmpty() && libraryPlotAllowed(game, *library, this, face)) {
+                    plot.kind = rules::AltCastSpec::Plot;
+                    plot.cost = rules::Cost::parse(face.manaCost);
+                }
+            }
+            if (plot.kind == rules::AltCastSpec::None) {
+                return fromLibraryTop ? QStringLiteral("plot: the top card of the library cannot be plotted")
+                                      : QStringLiteral("plot: this card has no plot cost");
+            }
+            const int phase = game->getActivePhase();
+            if (game->getActivePlayer() != playerId || (phase != 3 && phase != 9) || !game->getStackOrder().isEmpty()) {
+                return QStringLiteral("plot: only in your main phase with an empty stack");
+            }
+        } else if (intent == Command_MoveCard::INTENT_COMPANION) {
+            if (!automation || !library) {
+                return QStringLiteral("companion is not automated in this game");
+            }
+            if (!ownMove || startName != ZoneNames::SIDEBOARD || targetName != ZoneNames::HAND) {
+                return QStringLiteral("companion: the card must move from your sideboard to your hand");
+            }
+            if (card->getDestroyOnZoneChange() || card->isOfferedTrigger()) {
+                return QStringLiteral("companion: this card cannot be taken");
+            }
+            const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
+            bool isCompanion = false;
+            if (choice) {
+                for (const QString &keyword : choice.script->faces[choice.face].keywords) {
+                    isCompanion = isCompanion || keyword.trimmed() == QLatin1String("Companion") ||
+                                  keyword.startsWith(QLatin1String("Companion:"));
+                }
+            }
+            if (!isCompanion) {
+                return QStringLiteral("companion: this card has no Companion keyword");
+            }
+            if (companionActionUsed) {
+                return QStringLiteral("companion: the companion action was already used this game");
+            }
+            const int phase = game->getActivePhase();
+            if (game->getActivePlayer() != playerId || (phase != 3 && phase != 9) || !game->getStackOrder().isEmpty()) {
+                return QStringLiteral("companion: only in your main phase with an empty stack");
+            }
+        }
+    }
+    return {};
+}
+
+void Server_Player::applyMoveCardIntent(GameEventStorage &ges,
+                                        const Command_MoveCard &cmd,
+                                        Server_CardZone *startzone,
+                                        Server_CardZone *targetzone,
+                                        const QList<QPair<Server_Card *, int>> &cards)
+{
+    if (!startzone || !targetzone) {
+        return;
+    }
+    const QString startName = startzone->getName();
+    const QString targetName = targetzone->getName();
+    const Command_MoveCard::Intent intent = cmd.intent();
+    const bool automation = game->getAutomateCardEffects();
+    const rules::CardScriptLibrary *library = game->getRoom() && game->getRoom()->getServer()
+                                                  ? game->getRoom()->getServer()->getCardScriptLibrary()
+                                                  : nullptr;
+
+    // Explicit cast: a cast starting in the command zone raises commander tax here (or from a Play effect's cast,
+    // which calls the same noteCommanderCast()). A client with "play to stack" off still plays the commander to the
+    // battlefield as a cast, so an explicit cast intent there counts too.
+    if (intent == Command_MoveCard::INTENT_CAST && startName == ZoneNames::COMMAND &&
+        (targetName == ZoneNames::STACK || targetName == ZoneNames::TABLE)) {
+        for (const auto &[card, originalPosition] : cards) {
+            Q_UNUSED(originalPosition);
+            if (card && card->isCommander() && card->getZone() == targetzone) {
+                noteCommanderCast(card, startzone, ges);
+            }
+        }
+    }
+
+    // KW-FORETELL (CR 702.143): only the explicit Foretell action foretells a card. The move itself is never guessed
+    // to be foretell; the {2} (reduced by Static.Foretelling statics) is spent from the pool when it can be paid one
+    // way, otherwise a notice says to pay it by hand. Command_UndoMana refunds it and returns the card to hand.
+    if (automation && library && intent == Command_MoveCard::INTENT_FORETELL) {
+        for (const auto &[card, originalPosition] : cards) {
+            Q_UNUSED(originalPosition);
+            if (!card || card->getZone() != targetzone || startName != ZoneNames::HAND ||
+                targetName != ZoneNames::EXILE || startzone->getPlayer() != this || targetzone->getPlayer() != this ||
+                !card->getFaceDown() || card->getDestroyOnZoneChange() || card->isOfferedTrigger()) {
+                continue;
+            }
+            const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
+            if (!choice) {
+                continue;
+            }
+            const rules::CardFace &spellFace = choice.script->faces[choice.face];
+            const ForetellHandInfo foretell = foretellHandInfoOf(game, *library, card, startzone, spellFace);
+            if (!foretell.foretellable) {
+                continue;
+            }
+            const ForetellStatics statics = foretellStaticsFor(game, *library, this);
+            // CR 702.143a: only during your own turn, unless a ForetellAnyTurn static says otherwise.
+            if (game->getActivePlayer() != playerId && !statics.anyTurn) {
+                continue;
+            }
+            card->setForetoldEpoch(game->getTurnEpoch());
+            card->setForetoldGrantedCost(foretell.grantedCost.value_or(QString()));
+            const int amount = qMax(0, 2 + statics.raise - statics.reduce);
+            CostPayRequest request;
+            request.hasCost = true;
+            request.purposeKind = rules::SpendPurpose::Foretell; // a special action (CR 702.143a, 116.2h)
+            request.cost = rules::Cost::parse(QString::number(amount));
+            const CostPayResult paid = statics.unknown
+                                           ? CostPayResult()
+                                           : CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
+            Event_GameLogNotice notice; // the card is face down: no notice names it
+            notice.set_card_id(card->getId());
+            notice.set_zone_name(ZoneNames::EXILE);
+            if (paid.outcome == CostPayResult::Paid) {
+                ManaRecord record = paid.record;
+                record.cardId = card->getId();
+                record.cardName.clear();
+                record.foretoldRecorded = true;
+                recordManaAction(record);
+                notice.set_notice_type(Event_GameLogNotice::COST_PAID);
+                notice.set_value(paid.spend.spend.total());
+                notice.set_reason(QStringLiteral("foretold: %1").arg(paid.spend.spend.toString()).toStdString());
+            } else {
+                QStringList why = paid.issues;
+                if (!paid.reason.isEmpty()) {
+                    why.prepend(paid.reason);
+                }
+                if (statics.unknown) {
+                    why << QStringLiteral("a foretelling cost change applies");
+                    // The server does not price every foretelling cost changer: a coverage gap. Too little mana is the
+                    // player's own state, not a gap.
+                    gaplog::noteResolveGap(game, QStringLiteral("refused:foretell-cost"), card->getName(),
+                                           QStringLiteral("foretell"), {}, why.last(), QStringLiteral("activate"));
+                }
+                notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+                notice.set_reason(QStringLiteral("foretold: pay {%1} by hand (%2)")
+                                      .arg(amount)
+                                      .arg(why.join(QStringLiteral("; ")))
+                                      .toStdString());
+            }
+            ges.enqueueGameEvent(notice, playerId);
+            // Mode$ Foretell: the card really was foretold (it sits face down in exile), whether the {2} was taken
+            // from the pool or the notice asked the player to pay it by hand.
+            game->notePlayerEvent(rules::TriggerSpec::Event::Foretell, playerId, 1);
+        }
+    }
+
+    // COMPANION (CR 702.139a): only the explicit "Put companion into hand" action takes the companion action. A card
+    // with `K:Companion` is checked by the server, but a plain sideboard -> hand move is never guessed to be it. The
+    // {3} is spent from the pool when it can be paid one way; otherwise a notice says to pay it by hand.
+    if (automation && library && intent == Command_MoveCard::INTENT_COMPANION) {
+        for (const auto &[card, originalPosition] : cards) {
+            Q_UNUSED(originalPosition);
+            if (!card || card->getZone() != targetzone || startName != ZoneNames::SIDEBOARD ||
+                targetName != ZoneNames::HAND || startzone->getPlayer() != this || targetzone->getPlayer() != this ||
+                card->getDestroyOnZoneChange() || card->isOfferedTrigger()) {
+                continue;
+            }
+            const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
+            bool isCompanion = false;
+            if (choice) {
+                for (const QString &keyword : choice.script->faces[choice.face].keywords) {
+                    isCompanion = isCompanion || keyword.trimmed() == QLatin1String("Companion") ||
+                                  keyword.startsWith(QLatin1String("Companion:"));
+                }
+            }
+            if (!isCompanion) {
+                continue;
+            }
+            Event_GameLogNotice notice;
+            notice.set_card_id(card->getId());
+            notice.set_card_name(effecthandlers::nameOf(card).toStdString());
+            notice.set_zone_name(ZoneNames::HAND);
+            const int phase = game->getActivePhase(); // the two main phases are 3 and 9
+            if (companionActionUsed) {
+                notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+                notice.set_reason("companion action already used this game; nothing was paid for this move");
+            } else if (game->getActivePlayer() != playerId || (phase != 3 && phase != 9) ||
+                       !game->getStackOrder().isEmpty()) {
+                gaplog::noteResolveGap(
+                    game, QStringLiteral("refused:companion-timing"), card->getName(), QStringLiteral("companion"), {},
+                    QStringLiteral("not your main phase with an empty stack"), QStringLiteral("activate"));
+                notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+                notice.set_reason("companion: only in your main phase with an empty stack; pay {3} by hand");
+            } else {
+                CostPayRequest request;
+                request.hasCost = true;
+                request.purposeKind = rules::SpendPurpose::Other; // a special action (CR 702.139a, 116.2g)
+                request.cost = rules::Cost::parse(QStringLiteral("3"));
+                const CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
+                if (paid.outcome == CostPayResult::Paid) {
+                    companionActionUsed = true;
+                    ManaRecord record = paid.record;
+                    record.cardId = card->getId();
+                    record.cardName.clear();
+                    record.companionRecorded = true;
+                    recordManaAction(record);
+                    notice.set_notice_type(Event_GameLogNotice::COST_PAID);
+                    notice.set_value(paid.spend.spend.total());
+                    notice.clear_card_id(); // as below: no notice to all names it
+                    notice.clear_card_name();
+                    notice.set_reason(QStringLiteral("companion: %1").arg(paid.spend.spend.toString()).toStdString());
+                } else {
+                    QStringList why = paid.issues;
+                    if (!paid.reason.isEmpty()) {
+                        why.prepend(paid.reason);
+                    }
+                    gaplog::noteResolveGap(game, QStringLiteral("refused:companion-cost"), card->getName(),
+                                           QStringLiteral("companion"), {}, why.join(QStringLiteral("; ")),
+                                           QStringLiteral("activate"));
+                    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+                    notice.set_reason(QStringLiteral("companion: pay {3} by hand (%1)")
+                                          .arg(why.join(QStringLiteral("; ")))
+                                          .toStdString());
+                }
+            }
+            // Nothing marks the real companion, so this can be a card the others may not know (a wish by hand).
+            if (notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                game->enqueueRefusal(notice, playerId, card, ges);
+            } else {
+                ges.enqueueGameEvent(notice, playerId);
+            }
+        }
+    }
+
+    // KW-PLOT (CR 702.170a): only the explicit Plot action plots a card. A card with `K:Plot:<cost>` goes face up from
+    // hand to exile, or the top card of the library goes when a PlotZone static allows it, in the owner's main phase
+    // with an empty stack. The plot cost is spent from the pool when it can be paid one way; otherwise a notice says
+    // to pay it by hand. Command_UndoMana refunds the cost and returns the card.
+    if (automation && library && intent == Command_MoveCard::INTENT_PLOT) {
+        for (const auto &[card, originalPosition] : cards) {
+            const bool fromLibraryTop = startName == ZoneNames::DECK && originalPosition == 0;
+            if (!card || card->getZone() != targetzone ||
+                !((startName == ZoneNames::HAND || fromLibraryTop) && targetName == ZoneNames::EXILE &&
+                  startzone->getPlayer() == this && targetzone->getPlayer() == this && !card->getFaceDown() &&
+                  !card->getDestroyOnZoneChange() && !card->isOfferedTrigger())) {
+                continue;
+            }
+            const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
+            if (!choice) {
+                continue;
+            }
+            rules::AltCastSpec plot =
+                rules::AltCastSpec::firstSupported(choice.script->faces[choice.face], rules::AltCastSpec::Plot);
+            if (fromLibraryTop) {
+                const rules::CardFace &face = choice.script->faces[choice.face];
+                plot = rules::AltCastSpec();
+                if (!face.manaCost.isEmpty() && libraryPlotAllowed(game, *library, this, face)) {
+                    plot.kind = rules::AltCastSpec::Plot;
+                    plot.cost = rules::Cost::parse(face.manaCost);
+                }
+            }
+            const int phase = game->getActivePhase(); // the two main phases are 3 and 9
+            if (plot.kind == rules::AltCastSpec::None || game->getActivePlayer() != playerId ||
+                (phase != 3 && phase != 9) || !game->getStackOrder().isEmpty()) {
+                continue;
+            }
+            card->setPlottedEpoch(game->getTurnEpoch());
+            card->setPlotted(true);
+            CostPayRequest request;
+            request.hasCost = true;
+            request.purposeKind = rules::SpendPurpose::Plot; // a special action (CR 702.170a, 116.2)
+            const PlotStatics plotStatics = plotStaticsFor(game, *library, this);
+            request.cost = rules::applyCostModifiers(plot.cost, plotStatics.mods);
+            const bool costChanges = plotStatics.unknown;
+            const CostPayResult paid =
+                costChanges ? CostPayResult() : CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
+            Event_GameLogNotice notice;
+            notice.set_card_id(card->getId());
+            notice.set_zone_name(ZoneNames::EXILE);
+            if (paid.outcome == CostPayResult::Paid) {
+                ManaRecord record = paid.record;
+                record.cardId = card->getId();
+                record.cardName.clear();
+                record.plotRecorded = true;
+                record.plotFromLibrary = fromLibraryTop;
+                recordManaAction(record);
+                notice.set_notice_type(Event_GameLogNotice::COST_PAID);
+                notice.set_value(paid.spend.spend.total());
+                notice.set_reason(QStringLiteral("plotted: %1").arg(paid.spend.spend.toString()).toStdString());
+            } else {
+                QStringList why = paid.issues;
+                if (!paid.reason.isEmpty()) {
+                    why.prepend(paid.reason);
+                }
+                if (costChanges) {
+                    why << QStringLiteral("a plotting cost change applies");
+                }
+                gaplog::noteResolveGap(game, QStringLiteral("refused:plot-cost"), card->getName(),
+                                       QStringLiteral("plot"), {}, why.join(QStringLiteral("; ")),
+                                       QStringLiteral("activate"));
+                notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+                notice.set_reason(QStringLiteral("plotted: pay the plot cost by hand (%1)")
+                                      .arg(why.join(QStringLiteral("; ")))
+                                      .toStdString());
+            }
+            ges.enqueueGameEvent(notice, playerId);
+            game->noteCardEvent(rules::TriggerSpec::Event::BecomesPlotted, card); // Mode$ BecomesPlotted
+        }
+    }
+
+    // A plain move is never guessed to be a special action or a cast. When its shape could have been one, tell the
+    // moving player it was left as a plain move so they can use the action or apply it by hand.
+    if (intent == Command_MoveCard::INTENT_NONE) {
+        for (const auto &[card, originalPosition] : cards) {
+            if (!card || card->getZone() != targetzone) {
+                continue;
+            }
+            const auto tellPlainMove = [this, &ges, card](QString reason) {
+                Event_GameLogNotice notice;
+                notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+                notice.set_card_id(card->getId());
+                notice.set_zone_name(card->getZone() ? card->getZone()->getName().toStdString() : std::string());
+                notice.set_reason(reason.toStdString());
+                ges.enqueueGameEvent(notice, playerId, GameEventStorageItem::SendToPrivate, playerId);
+            };
+            if (game->getCommanderRules() && startName == ZoneNames::COMMAND && card->isCommander()) {
+                if (targetName == ZoneNames::STACK) {
+                    // Compatibility with clients that do not send an explicit cast intent yet (the web client):
+                    // moving a commander from the command zone onto a stack is the legacy cast shape, so keep the
+                    // tax until every client sends INTENT_CAST.
+                    noteCommanderCast(card, startzone, ges);
+                    continue;
+                }
+                if (targetName == ZoneNames::TABLE) {
+                    tellPlainMove(QStringLiteral("manual move: this commander was put onto the battlefield without "
+                                                 "being cast, so no commander tax was added; use Cast or add the tax "
+                                                 "by hand"));
+                    continue;
+                }
+            }
+            if (!automation || !library) {
+                continue;
+            }
+            const bool ownMove = startzone->getPlayer() == this && targetzone->getPlayer() == this;
+            if (!ownMove) {
+                continue;
+            }
+            const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
+            if (!choice) {
+                continue;
+            }
+            const rules::CardFace &face = choice.script->faces[choice.face];
+            if (startName == ZoneNames::HAND && targetName == ZoneNames::EXILE && card->getFaceDown()) {
+                const ForetellHandInfo foretell = foretellHandInfoOf(game, *library, card, startzone, face);
+                if (foretell.foretellable) {
+                    const ForetellStatics statics = foretellStaticsFor(game, *library, this);
+                    if (game->getActivePlayer() == playerId || statics.anyTurn) {
+                        tellPlainMove(QStringLiteral("manual move: this face-down card was not foretold; use "
+                                                     "Foretell or apply it by hand"));
+                    }
+                }
+                continue;
+            }
+            if (startName == ZoneNames::SIDEBOARD && targetName == ZoneNames::HAND) {
+                bool isCompanion = false;
+                for (const QString &keyword : face.keywords) {
+                    isCompanion = isCompanion || keyword.trimmed() == QLatin1String("Companion") ||
+                                  keyword.startsWith(QLatin1String("Companion:"));
+                }
+                if (isCompanion) {
+                    tellPlainMove(QStringLiteral("manual move: this card was not taken as the companion action; use "
+                                                 "Put companion into hand or apply it by hand"));
+                }
+                continue;
+            }
+            const bool fromLibraryTop = startName == ZoneNames::DECK && originalPosition == 0;
+            if (targetName == ZoneNames::EXILE && !card->getFaceDown() &&
+                (startName == ZoneNames::HAND || fromLibraryTop)) {
+                rules::AltCastSpec plot = rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Plot);
+                if (fromLibraryTop) {
+                    plot = rules::AltCastSpec();
+                    if (!face.manaCost.isEmpty() && libraryPlotAllowed(game, *library, this, face)) {
+                        plot.kind = rules::AltCastSpec::Plot;
+                        plot.cost = rules::Cost::parse(face.manaCost);
+                    }
+                }
+                const int phase = game->getActivePhase();
+                if (plot.kind != rules::AltCastSpec::None && game->getActivePlayer() == playerId &&
+                    (phase == 3 || phase == 9) && game->getStackOrder().isEmpty()) {
+                    tellPlainMove(QStringLiteral("manual move: this card was not plotted; use Plot or plot it by "
+                                                 "hand"));
+                }
+            }
         }
     }
 }

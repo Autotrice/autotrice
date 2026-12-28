@@ -283,7 +283,9 @@ void collectCandidates(Server_Game *game,
             if (zone == ZoneNames::SIDEBOARD && (owner != host || owner->getPlayerId() != forPlayerId)) {
                 continue; // an opponent's sideboard is hidden: only the host's own is "outside the game" to them
             }
-            QList<Server_Card *> candidates = z->getCards();
+            // PHASING: a phased-out permanent on the battlefield is not a card of the battlefield for rules reads.
+            QList<Server_Card *> candidates =
+                zone == ZoneNames::TABLE ? permanentsOf(owner) : z->getCards();
             if (zoneWord.trimmed() == QLatin1String("Library")) {
                 if (candidates.isEmpty()) {
                     continue;
@@ -393,7 +395,10 @@ void addStaticPermissions(Server_Game *game,
             if (!hostZone) {
                 continue;
             }
-            QList<Server_Card *> hosts = hostZone->getCards();
+            // PHASING: a phased-out permanent is treated as though it doesn't exist, so its static grants nothing
+            // (CR 702.26b). The battlefield walk goes through permanentsOf.
+            QList<Server_Card *> hosts =
+                hostZoneName == ZoneNames::TABLE ? permanentsOf(host) : hostZone->getCards();
             if (hostZoneName == ZoneNames::DECK) {
                 // Only the top card of a library hosts anything, and only where everyone can see it.
                 if (hosts.isEmpty() || !hostZone->getAlwaysRevealTopCard()) {
@@ -1676,7 +1681,8 @@ CastPrice castPriceThroughStatic(Server_Game *game,
             if (!hostZone) {
                 continue;
             }
-            QList<Server_Card *> hosts = hostZone->getCards();
+            QList<Server_Card *> hosts =
+                hostZoneName == ZoneNames::TABLE ? permanentsOf(host) : hostZone->getCards();
             if (hostZoneName == ZoneNames::DECK) {
                 if (hosts.isEmpty() || !hostZone->getAlwaysRevealTopCard()) {
                     continue;
@@ -1684,9 +1690,6 @@ CastPrice castPriceThroughStatic(Server_Game *game,
                 hosts = {hosts.first()};
             }
             for (const Server_Card *source : hosts) {
-                if (hostZoneName == ZoneNames::TABLE && !exists(source)) {
-                    continue;
-                }
                 if (source->getFaceDown()) {
                     continue;
                 }
@@ -1811,7 +1814,8 @@ QList<CastOption> castPermissionOptions(Server_Game *game,
             if (!hostZone) {
                 continue;
             }
-            QList<Server_Card *> hosts = hostZone->getCards();
+            QList<Server_Card *> hosts =
+                hostZoneName == ZoneNames::TABLE ? permanentsOf(host) : hostZone->getCards();
             if (hostZoneName == ZoneNames::DECK) {
                 if (hosts.isEmpty() || !hostZone->getAlwaysRevealTopCard()) {
                     continue;
@@ -1819,9 +1823,6 @@ QList<CastOption> castPermissionOptions(Server_Game *game,
                 hosts = {hosts.first()};
             }
             for (const Server_Card *source : hosts) {
-                if (hostZoneName == ZoneNames::TABLE && (!exists(source) || source->getPhasedOut())) {
-                    continue;
-                }
                 if (source->getFaceDown()) {
                     continue;
                 }

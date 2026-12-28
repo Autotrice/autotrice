@@ -229,8 +229,7 @@ QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link)
                 .arg(who);
         }
         for (Server_Player *p : arm.players) {
-            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
+            for (Server_Card *c : serverrules::permanentsOf(p)) {
                 if (arm.handlerContext.isDamaged && arm.handlerContext.isDamaged(c) && isCreature(c)) {
                     marked.append({c, p});
                 }

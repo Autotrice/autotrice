@@ -63,6 +63,7 @@ LibraryMenu::LibraryMenu(PlayerGraphicsItem *_player, QWidget *parent) : TearOff
 
     topLibraryMenu->addAction(aMoveTopToPlay);
     topLibraryMenu->addAction(aMoveTopToPlayFaceDown);
+    topLibraryMenu->addAction(aPlotTopCard);
     topLibraryMenu->addAction(aMoveTopCardToBottom);
     topLibraryMenu->addSeparator();
     topLibraryMenu->addAction(aMoveTopCardToGraveyard);
@@ -150,6 +151,8 @@ void LibraryMenu::createMoveActions()
         aMoveTopToPlayFaceDown = new QAction(this);
         connect(aMoveTopToPlayFaceDown, &QAction::triggered, playerActions,
                 &PlayerActions::actMoveTopCardToPlayFaceDown);
+        aPlotTopCard = new QAction(this);
+        connect(aPlotTopCard, &QAction::triggered, playerActions, &PlayerActions::actPlotTopCard);
         aMoveTopCardToGraveyard = new QAction(this);
         connect(aMoveTopCardToGraveyard, &QAction::triggered, playerActions, &PlayerActions::actMoveTopCardToGrave);
         aMoveTopCardToExile = new QAction(this);
@@ -245,6 +248,7 @@ void LibraryMenu::retranslateUi()
 
         aMoveTopToPlay->setText(tr("&Play top card"));
         aMoveTopToPlayFaceDown->setText(tr("Play top card &face down"));
+        aPlotTopCard->setText(tr("Plot top card"));
         aMoveTopCardToBottom->setText(tr("Put top card on &bottom"));
         aMoveTopCardToGraveyard->setText(tr("Move top card to grave&yard"));
         aMoveTopCardToExile->setText(tr("Move top card to e&xile"));

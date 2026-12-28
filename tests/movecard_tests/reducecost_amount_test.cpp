@@ -331,8 +331,23 @@ protected:
         return nullptr;
     }
 
-    static void move(Server_Player *player, Server_Card *card, const char *from, const char *to)
+    static void move(Server_Player *player, Server_Card *card, const char *from, const char *to, bool cast = false)
     {
+        if (cast) {
+            Command_MoveCard cmd;
+            cmd.set_start_player_id(player->getPlayerId());
+            cmd.set_start_zone(from);
+            cmd.set_target_player_id(player->getPlayerId());
+            cmd.set_target_zone(to);
+            cmd.set_x(-1);
+            cmd.set_y(0);
+            cmd.set_intent(Command_MoveCard::INTENT_CAST);
+            cmd.mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+            ResponseContainer rc(0);
+            GameEventStorage ges;
+            ASSERT_EQ(player->cmdMoveCard(cmd, rc, ges), Response::RespOk);
+            return;
+        }
         CardToMove cardToMove;
         cardToMove.set_card_id(card->getId());
         GameEventStorage ges;
@@ -513,7 +528,7 @@ TEST_F(ReduceCostAmountTest, ACommandersOwnEarlierCastsDoNotCountTheCurrentOne)
     put(p, "Test Unbound");
     auto *leader = const_cast<Server_Card *>(p->getCommanders().first());
     p->getCounters().value(p->getCommanderTaxCounterId(leader))->setCount(4);
-    move(p, leader, ZoneNames::COMMAND, ZoneNames::STACK);
+    move(p, leader, ZoneNames::COMMAND, ZoneNames::STACK, /*cast=*/true);
     // {5}{W} less {2} for the two earlier casts, plus the {4} tax.
     EXPECT_EQ(priced(p, zone(p, ZoneNames::STACK)->getCards().first()), "3 W 4");
 }

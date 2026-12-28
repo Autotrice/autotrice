@@ -422,7 +422,8 @@ protected:
                                    const char *from,
                                    const char *to,
                                    int faceDown = -1,
-                                   const QString &activeFace = {})
+                                   const QString &activeFace = {},
+                                   bool cast = false)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -440,6 +441,9 @@ protected:
         cmd->set_target_zone(to);
         cmd->set_x(0);
         cmd->set_y(0);
+        if (cast) {
+            cmd->set_intent(Command_MoveCard::INTENT_CAST);
+        }
         GameEventStorage ges;
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
@@ -557,7 +561,7 @@ protected:
     /// plus {2} of tax for each earlier cast).
     Server_Card *castCommander(Server_Card *commander, Server_Card *source, int forests)
     {
-        EXPECT_EQ(moveCmd(players[0], commander, ZoneNames::COMMAND, ZoneNames::STACK), Response::RespOk);
+        EXPECT_EQ(moveCmd(players[0], commander, ZoneNames::COMMAND, ZoneNames::STACK, -1, {}, true), Response::RespOk);
         Server_Card *spell = onStack(players[0], "Test Elf Commander");
         if (!spell) {
             ADD_FAILURE() << "commander not cast";
@@ -685,7 +689,7 @@ TEST_F(SpentCommanderTest, StudyHallCountsOnlyTheCastCommanderNotItsPartner)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->processGameCommand(setTax, rc, ges), Response::RespOk);
     Server_Card *source = place(players[0], "Test Study Land", ZoneNames::TABLE);
-    ASSERT_EQ(moveCmd(players[0], partner, ZoneNames::COMMAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], partner, ZoneNames::COMMAND, ZoneNames::STACK, -1, {}, true), Response::RespOk);
     Server_Card *spell = onStack(players[0], "Test Elf Partner");
     ASSERT_NE(spell, nullptr);
     QList<Server_Card *> sources{source, place(players[0], "Forest", ZoneNames::TABLE)};
