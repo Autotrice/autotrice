@@ -1100,6 +1100,47 @@ bool unlessManaShort(const rules::Cost &cost, const rules::ManaPool &pool, const
     return rules::planPayment(mana, pool, 0, {}, conversion).status == rules::PaymentPlan::Insufficient;
 }
 
+/// #4238: whether @p payer might still pay a short mana pool while asked. A permanent can make mana if it is untapped
+/// and has a mana ability the server knows or cannot read, or if it is tapped but has a mana ability that does not
+/// tap it (a sacrificed Eldrazi Spawn, for example). A non-empty hand also counts: asking whenever the hand is not
+/// empty keeps the question from revealing which card they hold (Elvish Spirit Guide can pay from hand).
+bool unlessPayerMightPayMana(const Server_Player *payer, const rules::CardScriptLibrary &library)
+{
+    const Server_CardZone *hand = payer->getZones().value(ZoneNames::HAND, nullptr);
+    if (hand && !hand->getCards().isEmpty()) {
+        return true;
+    }
+    for (const Server_Card *each : serverrules::permanentsOf(payer)) {
+        if (each->getFaceDown()) {
+            if (!each->getTapped()) {
+                return true; // can't tell what an untapped face-down permanent could do
+            }
+            continue; // a tapped face-down permanent has no abilities (CR 708.2)
+        }
+        const rules::CardFacts facts = serverrules::factsOf(library, each, true);
+        if (each->getTapped()) {
+            if (!facts.manaFactsKnown) {
+                return true; // can't tell whether a non-tap ability could still make mana
+            }
+            const serverrules::FaceChoice chosen = serverrules::chooseFace(library, each);
+            if (!chosen) {
+                return true;
+            }
+            const rules::CardFace &face = chosen.script->faces[chosen.face];
+            for (const rules::ManaAbility &ability : rules::manaAbilities(face)) {
+                if (!ability.taps || ability.untaps) {
+                    return true; // e.g. Eldrazi Spawn: sacrifice this permanent for mana while tapped
+                }
+            }
+            continue;
+        }
+        if (!facts.manaFactsKnown || facts.hasManaAbility || !facts.producedMana.isEmpty()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// The mana a payable cost takes when the plan leaves the generic part open: several types could pay it, so
 /// planPayment says NeedsChoice and chooses nothing. The fixed shards are paid first, from mana that may pay them, and
 /// generic from what is left (colourless first). Empty when no such reading pays @p cost.
@@ -8824,6 +8865,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // G9c: an amount named by an SVar (`PayLife<X>`, `Sac<X/Creature>`) is worked out now. A free X
                 // (`Count$xPaid`) is asked below, once the payer has said they pay, up to what they can pay.
                 bool askedBefore = false;
+                // Asked while the pool was short, so takeUnlessMana may re-ask for mana.
+                bool askedWithShortMana = false;
                 int waterbendTaps = 0; // t8-1037: permanents the payer taps toward a Waterbend cost
                 bool amountsKnown = true;
                 // t8-796b: energy an earlier link of this chain gives (or takes from) the caster is already held when
@@ -9045,10 +9088,14 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     const QString raw = link.param(QStringLiteral("UnlessCost")).trimmed();
                     bool othersPayable = unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent,
                                                            plannedEnergy, unlessGraveTaken.value(payer->getPlayerId()));
-                    if (unless.hasMana) {
-                        othersPayable =
-                            othersPayable && !unlessManaShort(unless.cost, unlessPoolLeft[payer->getPlayerId()],
-                                                              unlessConv(payer, library));
+                    const bool shortPool =
+                        unless.hasMana &&
+                        unlessManaShort(unless.cost, unlessPoolLeft[payer->getPlayerId()], unlessConv(payer, library));
+                    if (shortPool) {
+                        // #4238: a short floating pool does not mean the payer can't pay; they may tap sources
+                        // first. Ask them like the plain mana-only UnlessCost, declining only when nothing they
+                        // control could pay.
+                        othersPayable = othersPayable && unlessPayerMightPayMana(payer, library);
                     }
                     if (capacity < 1 || !othersPayable) {
                         keys = QStringList{QStringLiteral("decline")}; // nothing can be paid: nothing asked
@@ -9096,6 +9143,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                 all = all && resolveAmount(each);
                             }
                             amountsKnown = all;
+                        }
+                        askedWithShortMana = shortPool && keys.first() == QLatin1String("pay");
+                        if (!shortPool && !state.takeLeftoverRetryAnswers(whole, raw, payer, question, keys)) {
+                            return; // a re-ask answer from a plan where the pool was short decides
                         }
                     }
                     askedBefore = true;
@@ -9168,7 +9219,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 }
                 paid = keys.first() == QLatin1String("pay");
                 if (paid && !owedFree) {
-                    if (!takeUnlessMana(spec, owedCost, costText, payer, question, !askedBefore, keys, paid)) {
+                    if (!takeUnlessMana(spec, owedCost, costText, payer, question, !askedBefore || askedWithShortMana,
+                                        keys, paid)) {
                         return;
                     }
                 }
