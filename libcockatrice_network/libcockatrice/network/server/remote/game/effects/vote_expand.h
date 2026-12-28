@@ -22,6 +22,8 @@
 // ValidSelector pool, judged as the effect's controller sees it ("you" is the controller, CR 701.38), the cards with
 // the most votes are remembered for VoteSubAbility$ (all of a tie), and a voter with no card to vote for casts no
 // vote. The caller gathers the pool and writes the memory (cardVote's poolOf / remember).
+// VOTE-REVEAL: once every vote is in, the table is told who voted for what (spliceVoteReveal), in both open and
+// secret votes; nothing is shown before that in a secret vote.
 //
 // ASSIGN-GROUP: AssignGroup puts every player in one of two groups instead of voting. The caster (only the caster)
 // answers one PICK_MODE prompt per player ("<player>: friend or foe"), then each Choices$ SVar runs once per player
@@ -173,6 +175,23 @@ inline rules::ScriptAbility withVotes(rules::ScriptAbility link, int count)
         }
     }
     return link;
+}
+
+/// VOTE-REVEAL: tells the table who voted for what once every vote is in, before the vote's branches run. Each
+/// entry is "<voter>: <choice>" (as shown in an open vote's prompt), in voting order; it is base64-encoded so a
+/// card or player name with a comma or an equals sign survives the marker param. A vote nobody cast a vote in
+/// plans none.
+inline void spliceVoteReveal(const QStringList &cast,
+                             const std::function<void(const rules::ScriptAbility &)> &spliceLink)
+{
+    if (cast.isEmpty()) {
+        return;
+    }
+    QStringList encoded;
+    for (const QString &entry : cast) {
+        encoded.append(QString::fromLatin1(entry.toUtf8().toBase64()));
+    }
+    spliceLink(rules::ScriptAbility::parse(QStringLiteral("DB$ VoteDone | VoteReveal$ %1").arg(encoded.join(','))));
 }
 
 /// VOTE-DONE: the marker link a finished vote plans after its branches: it notes who voted for what (@p voters and
@@ -388,6 +407,9 @@ bool splice(const rules::ScriptAbility &link,
             }
         }
     }
+    if (!cast.isEmpty()) {
+        spliceVoteReveal(cast, [&](const rules::ScriptAbility &marker) { spliceLink(marker); });
+    }
     QStringList winners;
     if (eachVote) {
         // EachVote$: each vote runs its choice once, with the voter remembered, in Choices$ order.
@@ -546,6 +568,9 @@ bool cardVote(const rules::ScriptAbility &link,
                                                      effecthandlers::nameOf(picked)));
         }
     }
+    if (!cast.isEmpty()) {
+        spliceVoteReveal(cast, [&](const rules::ScriptAbility &marker) { spliceLink(marker); });
+    }
     int most = 0;
     for (int count : std::as_const(votes)) {
         most = qMax(most, count);
@@ -660,6 +685,9 @@ bool playerVote(const rules::ScriptAbility &link,
             cast.append(QStringLiteral("%1: %2").arg(QString::fromStdString(voter->getUserInfo()->name()),
                                                      QString::fromStdString(picked->getUserInfo()->name())));
         }
+    }
+    if (!cast.isEmpty()) {
+        spliceVoteReveal(cast, [&](const rules::ScriptAbility &marker) { spliceLink(marker); });
     }
     remember(votes);
     const QString sub = link.param(QStringLiteral("VoteSubAbility")).trimmed();

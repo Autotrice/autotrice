@@ -756,7 +756,8 @@ bool auraSpellLink(const rules::CardFace &face, rules::ScriptAbility &link);
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
 std::shared_ptr<const EffectHandler> makeDayTimeHandler();
-/// The marker a vote plans after its branches (`VoteDone | VoteResults$ ...`): notes the finished vote for Mode$ Vote.
+/// The markers a vote plans (voteexpand): `VoteDone | VoteReveal$ ...` before its branches tells the table the votes,
+/// and `VoteDone | VoteResults$ ...` after them notes the finished vote for Mode$ Vote.
 std::shared_ptr<const EffectHandler> makeVoteDoneHandler();
 std::shared_ptr<const EffectHandler> makeRestartGameHandler();
 std::shared_ptr<const EffectHandler> makeChangeSpeedHandler();
