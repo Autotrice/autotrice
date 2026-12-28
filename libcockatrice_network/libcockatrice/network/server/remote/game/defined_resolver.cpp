@@ -260,6 +260,12 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
     }
     switch (spec.kind) {
         case Kind::Self: {
+            // CR 400.7 / 608.2b: a source that has left the battlefield, or left and came back as a new object, is not
+            // the permanent this ability came from. The part that names it does nothing; the other links resolve.
+            if (ctx.spell && ctx.spell->isOfferedTrigger() &&
+                effectsupport::offeredSourceState(ctx.spell) == effectsupport::ObjectState::Gone) {
+                return {};
+            }
             Server_Card *self = ctx.sourcePermanent;
             if (!self && spec.effectSource && ctx.spell && ctx.spell->isOfferedTrigger()) {
                 // EffectSource also names a source that has left the battlefield (the offer still records it).
@@ -610,6 +616,11 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             Server_Card *spell = event ? event->spellPtr() : nullptr;
             Server_CardZone *stackZone = spell ? spell->getZone() : nullptr;
             auto *caster = stackZone ? qobject_cast<Server_Player *>(stackZone->getPlayer()) : nullptr;
+            // CR 608.2b: the triggering spell has left the stack (or was a copy that ceased to exist): the part that
+            // needs it does nothing instead of refusing the whole ability.
+            if (event && (!spell || !stackZone || stackZone->getName() != QLatin1String(ZoneNames::STACK))) {
+                return {};
+            }
             if (!spell || !caster) {
                 return QStringLiteral("the triggering spell is no longer on the stack; resolve it by hand");
             }
@@ -1841,8 +1852,8 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
             if (!ctx.game || !ctx.caster) {
                 return QStringLiteral("Defined$ %1 needs the seat order; resolve it by hand").arg(spec.form);
             }
-            const int step = spec.kind == Kind::NextPlayerToYourRight ? Server_Game::SEAT_STEP_RIGHT
-                                                                       : Server_Game::SEAT_STEP_LEFT;
+            const int step =
+                spec.kind == Kind::NextPlayerToYourRight ? Server_Game::SEAT_STEP_RIGHT : Server_Game::SEAT_STEP_LEFT;
             const QList<int> seats = ctx.game->seatsFrom(ctx.caster->getPlayerId(), step);
             if (seats.isEmpty()) {
                 return QStringLiteral("Defined$ %1 can't read where %2 sits; resolve it by hand")

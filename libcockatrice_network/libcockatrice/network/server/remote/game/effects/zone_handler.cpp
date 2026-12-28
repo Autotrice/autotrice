@@ -2240,7 +2240,7 @@ public:
         Server_CardZone *zone = card->getZone();
         auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
         if (!holder || zone->getName() != QLatin1String(ZoneNames::STACK)) {
-            return QStringLiteral("%1 is no longer on the stack; resolve it by hand").arg(nameOf(card));
+            return {}; // CR 608.2b: the spell has left the stack: nothing to move
         }
         int counterAmount = 0;
         if (!spec.withCountersType.isEmpty() && !counterAmountOf(spec, ctx, counterAmount)) {
@@ -4531,9 +4531,11 @@ private:
     /// ones are remembered; also when nothing moves.
     static void forgetOthers(const rules::ZoneMoveSpec &spec, const EffectPlanContext &ctx)
     {
-        if (!spec.forgetOtherRemembered || !ctx.remembered) {
+        if (!ctx.remembered || (!spec.forgetOtherRemembered && !spec.rememberChanged)) {
             return;
         }
+        // #4209 / CR 608.2b: a RememberChanged$ link that moves or remembers nothing still leaves a known, empty
+        // remembered set, so a later link reading `Remembered` sees nothing instead of refusing.
         ctx.remembered->cards.clear();
         ctx.remembered->amount.reset();
         ctx.remembered->pendingTokenGroups.clear();
