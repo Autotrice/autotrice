@@ -285,6 +285,22 @@ public:
         QList<ResolveUndoStep> *previous;
     };
 
+    /// Keeps the loss batch open for the lifetime of the scope and ends it on every exit, including early returns.
+    /// Call finish() before pushing an undo record that the held loss bodies' steps belong to.
+    class LossBatchScope
+    {
+    public:
+        LossBatchScope(Server_Game *game, GameEventStorage *ges);
+        ~LossBatchScope();
+        void finish();
+        LossBatchScope(const LossBatchScope &) = delete;
+        LossBatchScope &operator=(const LossBatchScope &) = delete;
+
+    private:
+        Server_Game *game;
+        GameEventStorage *ges;
+    };
+
 public:
     /// The registry that keeps destroyed cards alive while a snapshot or delta still names them (created on first use).
     SnapshotRegistry &snapshotRegistry();

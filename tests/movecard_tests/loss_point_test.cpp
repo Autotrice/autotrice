@@ -30,6 +30,7 @@
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -141,6 +142,7 @@ const char *kScripts[][2] = {
      "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"
      "SVar:DBExile:DB$ ChangeZone | Defined$ Self | Origin$ Stack | Destination$ Exile\n"},
     {"colossus", "Name:Test Colossus\nManaCost:4\nTypes:Creature Giant\nPT:5/5\n"},
+    {"lifelink", "Name:Test Lifelink Knight\nManaCost:2 W\nTypes:Creature Knight\nPT:3/3\nK:Lifelink\n"},
     {"drain", "Name:Test Drain\nManaCost:1\nTypes:Sorcery\nA:SP$ SetLife | Defined$ You | LifeAmount$ 0\n"},
     {"poison", "Name:Test Poison\nManaCost:1\nTypes:Sorcery\nA:SP$ Poison | Defined$ You | Num$ 10\n"},
     {"cantlose", "Name:Test CantLose\nManaCost:2\nTypes:Artifact\n"
@@ -165,8 +167,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Nira", "Test Stunning Reversal", "Test Colossus", "Test Drain", "Test Poison",
-                             "Test CantLose", "Test ZeroLifeOnly", "Test Unclear Shield", "Test Unrunnable Loss"}) {
+    for (const char *name :
+         {"Test Nira", "Test Stunning Reversal", "Test Colossus", "Test Lifelink Knight", "Test Drain", "Test Poison",
+          "Test CantLose", "Test ZeroLifeOnly", "Test Unclear Shield", "Test Unrunnable Loss"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -409,7 +412,9 @@ protected:
         return card;
     }
 
-    void attackWithTwoAndDeal(const QList<Server_Card *> &attackers)
+    void attackWithTwoAndDeal(const QList<Server_Card *> &attackers,
+                              Server_Card *blocker = nullptr,
+                              Server_Card *blocked = nullptr)
     {
         game->setActivePhase(5); // declare attackers
         for (Server_Card *attacker : attackers) {
@@ -428,6 +433,15 @@ protected:
             ASSERT_EQ(players[0]->cmdConfirmCombat(cmd, container, ges), Response::RespOk);
         }
         game->setActivePhase(6); // declare blockers
+        if (blocker && blocked) {
+            Command_DeclareBlocker cmd;
+            cmd.set_card_id(blocker->getId());
+            cmd.set_attacker_player_id(players[0]->getPlayerId());
+            cmd.set_attacker_card_id(blocked->getId());
+            ResponseContainer container(0);
+            GameEventStorage ges;
+            ASSERT_EQ(players[1]->cmdDeclareBlocker(cmd, container, ges), Response::RespOk);
+        }
         {
             Command_ConfirmCombat cmd;
             cmd.set_step(Command_ConfirmCombat::BLOCKERS);
@@ -525,6 +539,33 @@ TEST_F(LossPointTest, HeldBodyReplacesTwoCombatHitsOnce)
     EXPECT_EQ(players[1]->getLifeTotal(), 1) << "both hits are one event; the body runs once after it";
     EXPECT_EQ(size(players[1], ZoneNames::HAND), hand + 7);
     EXPECT_EQ(heldLossReplacements(players[1]), 0);
+    EXPECT_EQ(uis[1]->count(Event_GameLogNotice::LIFE_LETHAL), 0);
+}
+
+TEST_F(LossPointTest, LifelinkGainInSameCombatDropsZeroLifeReason)
+{
+    startGame();
+    castAndSend(players[1], QStringLiteral("Test Stunning Reversal"));
+    ASSERT_EQ(heldLossReplacements(players[1]), 1);
+    clearNotices();
+    {
+        GameEventStorage ges;
+        players[1]->changeLife(-35, ges);
+        send(ges);
+    }
+    ASSERT_EQ(players[1]->getLifeTotal(), 5);
+    const int hand = size(players[1], ZoneNames::HAND);
+    Server_Card *unblocked = putCreature(players[0], QStringLiteral("Test Colossus"), QStringLiteral("5/5"));
+    Server_Card *blocked = putCreature(players[0], QStringLiteral("Test Colossus"), QStringLiteral("5/5"));
+    Server_Card *blocker = putCreature(players[1], QStringLiteral("Test Lifelink Knight"), QStringLiteral("3/3"));
+    ASSERT_NE(unblocked, nullptr);
+    ASSERT_NE(blocked, nullptr);
+    ASSERT_NE(blocker, nullptr);
+    // The unblocked hit takes life to 0; the blocker's lifelink gain in the same damage event takes it back to 3.
+    attackWithTwoAndDeal({unblocked, blocked}, blocker, blocked);
+    EXPECT_EQ(players[1]->getLifeTotal(), 3);
+    EXPECT_EQ(size(players[1], ZoneNames::HAND), hand) << "no loss, so the held body did not run";
+    EXPECT_EQ(heldLossReplacements(players[1]), 1) << "the Effect is still held";
     EXPECT_EQ(uis[1]->count(Event_GameLogNotice::LIFE_LETHAL), 0);
 }
 

@@ -8085,6 +8085,25 @@ bool lossLineMayApply(const rules::ScriptAbility &line,
     return why.isEmpty() || why == reasonText;
 }
 
+/// Whether a reason noted while an event was being applied still means the player would lose at the event's end
+/// (CR 704.5a/c: a lifelink gain can take life back above 0 before state-based actions are checked).
+bool lossReasonStillApplies(const Server_Player *player, Server_Game::GameLossReason reason)
+{
+    if (!player) {
+        return false;
+    }
+    switch (reason) {
+        case Server_Game::GameLossReason::LifeReachedZero:
+            return player->getLifeTotal() <= 0;
+        case Server_Game::GameLossReason::Poisoned: {
+            const Server_Counter *poison = player->getCounters().value(player->getPoisonCounterId(), nullptr);
+            return poison && poison->getCount() >= Server_Player::POISON_LETHAL;
+        }
+        default:
+            return true;
+    }
+}
+
 } // namespace
 
 QString Server_Game::gameLossReasonName(GameLossReason reason)
@@ -8117,6 +8136,30 @@ Server_Game::UndoStepsScope::~UndoStepsScope()
     if (game) {
         game->activeUndoSteps = previous;
     }
+}
+
+Server_Game::LossBatchScope::LossBatchScope(Server_Game *_game, GameEventStorage *_ges) : game(_game), ges(_ges)
+{
+    if (game) {
+        game->beginLossBatch();
+    }
+}
+
+Server_Game::LossBatchScope::~LossBatchScope()
+{
+    finish();
+}
+
+void Server_Game::LossBatchScope::finish()
+{
+    if (!game || !ges) {
+        return;
+    }
+    Server_Game *const ending = game;
+    GameEventStorage *const endingGes = ges;
+    game = nullptr;
+    ges = nullptr;
+    ending->endLossBatch(*endingGes);
 }
 
 Server_Game::GameEndShieldResult
@@ -8397,7 +8440,15 @@ void Server_Game::flushPendingLossReasons(GameEventStorage &ges)
         if (!getPlayer(player->getPlayerId())) {
             continue;
         }
-        playerWouldLose(player, byPlayer.value(player), ges);
+        QList<GameLossReason> stillLosing;
+        for (GameLossReason reason : byPlayer.value(player)) {
+            if (lossReasonStillApplies(player, reason)) {
+                stillLosing.append(reason);
+            }
+        }
+        if (!stillLosing.isEmpty()) {
+            playerWouldLose(player, stillLosing, ges);
+        }
     }
 }
 
