@@ -59,6 +59,8 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_keep_hand.pb.h>
+#include <libcockatrice/protocol/pb/command_mulligan.pb.h>
+#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -92,6 +94,8 @@ QString g_transcripts;
 
 // Notice types any player was sent since the last command started (the runner's per-command log of notices).
 static QSet<int> g_noticeTypes;
+// The issues of the newest Event_CombatChanged ("combat does not check ..." advisories), "card id: reason".
+static QStringList g_combatIssues;
 
 class LowestRng : public RNG_Abstract
 {
@@ -128,6 +132,12 @@ public:
         for (const GameEvent &event : container.event_list()) {
             if (event.HasExtension(Event_GameLogNotice::ext)) {
                 g_noticeTypes.insert(int(event.GetExtension(Event_GameLogNotice::ext).notice_type()));
+            }
+            if (event.HasExtension(Event_CombatChanged::ext)) {
+                g_combatIssues.clear();
+                for (const auto &issue : event.GetExtension(Event_CombatChanged::ext).combat().issue()) {
+                    g_combatIssues << QString::fromStdString(issue.reason());
+                }
             }
         }
     }
@@ -275,6 +285,9 @@ private:
     QMap<QString, QString> snapshots; ///< "snapshot" verb: name -> board()
     int initialCards[MAX_PLAYERS] = {}; ///< non-token cards per seat once setup is done (invariant 2)
     QSet<int> lastNotices; // notice types the last command sent
+    bool lastPayPaid = false;   ///< the last Command_PayCost answer's `paid`
+    bool lastPaySeen = false;   ///< the last command was answered with a Response_PayCost
+    QString lastPayWhy;         ///< its status, reasons and issues, for the failure text
     Response::ResponseCode lastCode = Response::RespOk;
 
     // ----- loading -------------------------------------------------------------------------------------------------
@@ -351,6 +364,7 @@ private:
 
     QString startGame()
     {
+        g_combatIssues.clear();
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
                           .description = QString(),
@@ -390,7 +404,7 @@ private:
         if (!game->getGameStarted()) {
             return "the game did not start";
         }
-        for (int i = 0; i < nPlayers; ++i) {
+        for (int i = 0; i < nPlayers && !scenario["pregame"].toBool(false); ++i) {
             GameCommand keep;
             keep.MutableExtension(Command_KeepHand::ext);
             ResponseContainer keepRc(0);
@@ -662,6 +676,22 @@ private:
         ResponseContainer reply(0);
         lastPlan.reset();
         lastCode = player->processGameCommand(command, reply, ges);
+        lastPaySeen = false;
+        if (const auto *pay = dynamic_cast<Response_PayCost *>(reply.getResponseExtension())) {
+            lastPaySeen = true;
+            lastPayPaid = pay->paid();
+            QStringList why{QString("status %1").arg(int(pay->status()))};
+            for (const std::string &r : pay->reasons()) {
+                why << QString::fromStdString(r);
+            }
+            for (const std::string &r : pay->issues()) {
+                why << QString::fromStdString(r);
+            }
+            if (pay->has_shortfall()) {
+                why << QString("shortfall %1").arg(pay->shortfall());
+            }
+            lastPayWhy = why.join("; ");
+        }
         if (auto *plan = dynamic_cast<Response_CombatDamagePlan *>(reply.getResponseExtension())) {
             lastPlan = std::make_unique<Response_CombatDamagePlan>(*plan);
         }
@@ -747,6 +777,18 @@ private:
             cmd->set_target_zone(zoneOf(s["to"].toString()));
             cmd->set_x(s["x"].toInt(0));
             cmd->set_y(s["y"].toInt(0));
+            if (s.contains("intent")) { // cast | plot | foretell | companion | none: what the gesture means
+                const QString intent = s["intent"].toString();
+                const QMap<QString, Command_MoveCard::Intent> intents = {{"none", Command_MoveCard::INTENT_NONE},
+                                                                         {"cast", Command_MoveCard::INTENT_CAST},
+                                                                         {"plot", Command_MoveCard::INTENT_PLOT},
+                                                                         {"foretell", Command_MoveCard::INTENT_FORETELL},
+                                                                         {"companion", Command_MoveCard::INTENT_COMPANION}};
+                if (!intents.contains(intent)) {
+                    return "unknown intent " + intent;
+                }
+                cmd->set_intent(intents[intent]);
+            }
         } else if (verb == "flip") {
             // Command_FlipCard: turn_up (default) is a morph or disguise permanent turned face up as the special
             // action, its cost paid from the mana pool (pay_cost, default true); turn_down is a manual flip face down.
@@ -770,16 +812,22 @@ private:
             cmd->set_card_id(card->getId());
             cmd->set_defender_player_id(defender->getPlayerId());
             cmd->set_defender_card_id(-1);
+            if (s.contains("force")) {
+                cmd->set_force(s["force"].toBool());
+            }
         } else if (verb == "confirm_combat") {
             auto *cmd = command.MutableExtension(Command_ConfirmCombat::ext);
             cmd->set_step(Command_ConfirmCombat::ATTACKERS);
             cmd->set_unconfirm(false);
         } else if (verb == "activate") {
-            Server_Card *card = find(s, "card", by, "battlefield");
-            if (!card) {
-                return "no card " + s["card"].toString() + " on the battlefield";
+            // "from" names the zone the card is in (default battlefield); the command's zone is that zone.
+            const QString from = s["from"].toString("battlefield");
+            Server_Card *card = find(s, "card", by, from);
+            if (!card || !zoneOf(from)) {
+                return "no card " + s["card"].toString() + " in " + from;
             }
             auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
+            cmd->set_zone(zoneOf(from));
             cmd->set_card_id(card->getId());
             if (s.contains("key")) {
                 // "{id:Name#2}" in a key stands for that battlefield card's id.
@@ -823,12 +871,13 @@ private:
             }
             cmd->mutable_arrow_color()->set_r(255);
         } else if (verb == "set_counter") {
-            Server_Card *card = find(s, "card", by, "battlefield");
-            if (!card) {
-                return "no card " + s["card"].toString() + " on the battlefield";
+            const QString from = s["from"].toString("battlefield");
+            Server_Card *card = find(s, "card", by, from);
+            if (!card || !zoneOf(from)) {
+                return "no card " + s["card"].toString() + " in " + from;
             }
             auto *cmd = command.MutableExtension(Command_SetCardCounter::ext);
-            cmd->set_zone(ZoneNames::TABLE);
+            cmd->set_zone(zoneOf(from));
             cmd->set_card_id(card->getId());
             cmd->set_counter_type(s["counter"].toString().toStdString());
             cmd->set_counter_value(s["value"].toInt());
@@ -917,6 +966,13 @@ private:
             command.MutableExtension(Command_NextTurn::ext);
         } else if (verb == "concede") {
             command.MutableExtension(Command_Concede::ext);
+        } else if (verb == "keep_hand") {
+            command.MutableExtension(Command_KeepHand::ext);
+        } else if (verb == "mulligan") {
+            auto *cmd = command.MutableExtension(Command_Mulligan::ext);
+            if (s.contains("number")) {
+                cmd->set_number(unsigned(s["number"].toInt()));
+            }
         } else if (verb == "pay_cost") {
             Server_Card *card = find(s, "card", by, s["from"].toString("stack"));
             if (!card) {
@@ -933,6 +989,27 @@ private:
             }
             if (s.contains("buyback")) {
                 cmd->set_buyback(s["buyback"].toBool());
+            }
+            if (s.contains("alt_cost")) {
+                cmd->set_alt_cost(s["alt_cost"].toBool());
+            }
+            if (s.contains("force")) {
+                cmd->set_force(s["force"].toBool());
+            }
+            if (s.contains("cast_option")) { // "normal", "alt:0", "granted-alt:0", "kw:Flashback:0", "perm:...", "cleave"
+                cmd->set_cast_option(s["cast_option"].toString().toStdString());
+            }
+            if (s.contains("zone")) { // preview a card still in this zone of the sender (hand, command, grave, rfg)
+                cmd->set_zone(s["zone"].toString().toStdString());
+            }
+            if (s.contains("active_face")) {
+                cmd->set_active_face(s["active_face"].toString().toStdString());
+            }
+            if (s.contains("life")) {
+                cmd->set_life(s["life"].toInt());
+            }
+            if (s["restriction_refusals"].toBool(false)) {
+                cmd->set_understands_restriction_refusal(true);
             }
             if (s.contains("payment")) {
                 const QJsonObject pay = s["payment"].toObject();
@@ -971,6 +1048,9 @@ private:
             cmd->set_attacker_player_id(attackerOwner->getPlayerId());
             cmd->set_attacker_card_id(attacker->getId());
             cmd->set_remove(s["remove"].toBool(false));
+            if (s.contains("force")) {
+                cmd->set_force(s["force"].toBool());
+            }
         } else if (verb == "confirm_blockers") {
             auto *cmd = command.MutableExtension(Command_ConfirmCombat::ext);
             cmd->set_step(Command_ConfirmCombat::BLOCKERS);
@@ -1044,6 +1124,13 @@ private:
         const QStringList offers = offerList();
         if (!offers.isEmpty()) {
             log << "  offers: " + offers.join(", ");
+        }
+        // pay_cost is strict when `strict` is true, or by default when it names mana sources (and is not a preview):
+        // a payment the server did not make (paid false: the pool is short, a choice is open) fails the step, unless
+        // the step says "strict": false.
+        if (verb == "pay_cost" && !s["preview"].toBool(false) && code == Response::RespOk && lastPaySeen &&
+            s["strict"].toBool(!s["sources"].toArray().isEmpty()) && !lastPayPaid && !s["expect"].toObject().contains("paid")) {
+            return "payment not accepted: " + lastPayWhy;
         }
         if (verb == "activate" && s["pay_cost"].toBool(false) && code == Response::RespOk &&
             lastActivateReason.contains("cost not paid")) {
@@ -1293,6 +1380,31 @@ private:
             Server_Player *p = playerOf(it.key());
             if (!p || p->getConceded() != it.value().toBool()) {
                 return QString("%1 conceded is %2, expected %3").arg(it.key()).arg(p && p->getConceded()).arg(it.value().toBool());
+            }
+        }
+        if (e.contains("paid")) { // the last pay_cost answered paid true/false
+            if (!lastPaySeen || lastPayPaid != e["paid"].toBool()) {
+                return QString("pay_cost paid is %1 (%2), expected %3")
+                    .arg(lastPaySeen ? (lastPayPaid ? "true" : "false") : "not answered", lastPayWhy)
+                    .arg(e["paid"].toBool());
+            }
+        }
+        if (e.contains("combat_issues")) {
+            // The advisory issues of the combat as last announced: each listed substring must be in some issue; an
+            // empty list means no issue at all.
+            const QJsonArray want = e["combat_issues"].toArray();
+            if (want.isEmpty() && !g_combatIssues.isEmpty()) {
+                return "expected no combat issues, got: " + g_combatIssues.join(" | ");
+            }
+            for (const QJsonValue &w : want) {
+                bool hit = false;
+                for (const QString &issue : g_combatIssues) {
+                    hit = hit || issue.contains(w.toString());
+                }
+                if (!hit) {
+                    return QString("no combat issue containing '%1'; issues: %2")
+                        .arg(w.toString(), g_combatIssues.isEmpty() ? QString("(none)") : g_combatIssues.join(" | "));
+                }
             }
         }
         const QJsonObject noticeExp = e["notices"].toObject(); // {"COMMANDER_DAMAGE_LETHAL": true}: sent by the last command
