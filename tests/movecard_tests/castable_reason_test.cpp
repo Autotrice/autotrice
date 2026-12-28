@@ -350,12 +350,23 @@ TEST_F(CastableReasonTest, RetraceIsListedWhetherOrNotALandIsInHandForEveryPlaye
     Server_Player *p = activePlayer();
     Server_Player *other = players[1 - p->getPlayerId()];
     Server_Card *retrace = place(p, "Retrace Bear", ZoneNames::DECK, ZoneNames::GRAVE);
-    // The opponent's copy must not reveal whether the owner holds a land.
     EXPECT_EQ(reasonOf(p, retrace, ZoneNames::GRAVE), ServerInfo_PlayPermission::RETRACE);
-    EXPECT_EQ(reasonOf(other, retrace, ZoneNames::GRAVE), ServerInfo_PlayPermission::RETRACE);
+    // The opponent's own list never names the owner's card.
+    EXPECT_EQ(reasonOf(other, retrace, ZoneNames::GRAVE), 0);
+    ServerInfo_PlayerProperties propsBefore;
+    p->getProperties(propsBefore, false);
+    ServerInfo_PlayerProperties otherBefore;
+    other->getProperties(otherBefore, false);
+    // The play_state broadcast for the owner (which every player receives) must not change when the owner draws a land.
     place(p, "Forest", ZoneNames::DECK, ZoneNames::HAND);
     EXPECT_EQ(reasonOf(p, retrace, ZoneNames::GRAVE), ServerInfo_PlayPermission::RETRACE);
-    EXPECT_EQ(reasonOf(other, retrace, ZoneNames::GRAVE), ServerInfo_PlayPermission::RETRACE);
+    EXPECT_EQ(reasonOf(other, retrace, ZoneNames::GRAVE), 0);
+    ServerInfo_PlayerProperties propsAfter;
+    p->getProperties(propsAfter, false);
+    ServerInfo_PlayerProperties otherAfter;
+    other->getProperties(otherAfter, false);
+    EXPECT_EQ(propsBefore.play_state().SerializeAsString(), propsAfter.play_state().SerializeAsString());
+    EXPECT_EQ(otherBefore.play_state().SerializeAsString(), otherAfter.play_state().SerializeAsString());
 }
 
 TEST_F(CastableReasonTest, JumpStartAndHarmonizeAreListedInTheGraveyard)
@@ -364,6 +375,9 @@ TEST_F(CastableReasonTest, JumpStartAndHarmonizeAreListedInTheGraveyard)
     Server_Player *p = activePlayer();
     Server_Card *jump = place(p, "Jump Bear", ZoneNames::DECK, ZoneNames::GRAVE);
     Server_Card *harmonize = place(p, "Harmonize Bear", ZoneNames::DECK, ZoneNames::GRAVE);
+    // Jump-start needs a card to discard: not offered with an empty hand, offered once one is in hand.
+    EXPECT_EQ(reasonOf(p, jump, ZoneNames::GRAVE), 0);
+    place(p, "Plain Bear", ZoneNames::DECK, ZoneNames::HAND);
     EXPECT_EQ(reasonOf(p, jump, ZoneNames::GRAVE), ServerInfo_PlayPermission::JUMP_START);
     EXPECT_EQ(reasonOf(p, harmonize, ZoneNames::GRAVE), ServerInfo_PlayPermission::HARMONIZE);
 }
