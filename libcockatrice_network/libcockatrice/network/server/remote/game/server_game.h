@@ -247,6 +247,8 @@ public:
 private:
     SnapshotRegistry *snapshotRegistryPtr = nullptr; ///< a child of this game, deleted with it
     undoentries::State *undoStatePtr = nullptr;      ///< keyframes and the open capture scope (undo_entries.h)
+    ResolveRecord *enterWorkCollectorPtr = nullptr;  ///< the batch whose per-card enter work is being collected
+    std::unique_ptr<ResolveRecord> pendingEnterWork; ///< enter work a command keeps until its record or Snapshot
     struct RulesState;
     std::unique_ptr<RulesState> rules;
     ServerJournal journal; ///< L1: this turn's gated commands
@@ -629,6 +631,19 @@ public:
     /// temporary copy can record the undo step on that resolve.
     void setActiveResolveRecord(ResolveRecord *record);
     ResolveRecord *getActiveResolveRecord() const;
+    /// One event, one undo entry: per-card enter work (copies, choices, used-up effects) joins the resolve that is
+    /// running, the record the open command pushes, or the command's own Snapshot entry, never a record per card.
+    void recordEnterWork(const ResolveRecord &work);
+    /// Collects enter work of one enter-event batch into one record before recordEnterWork routes it.
+    void setEnterWorkCollector(ResolveRecord *collector)
+    {
+        enterWorkCollectorPtr = collector;
+    }
+    ResolveRecord *enterWorkCollector() const
+    {
+        return enterWorkCollectorPtr;
+    }
+    void clearPendingEnterWork();
     /// The resolve waiting for an answer, or nullptr. Manual play is never blocked by it.
     const PendingResolve *getPendingResolve() const;
     int newPromptId();

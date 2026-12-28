@@ -135,6 +135,10 @@ void closeStep(Server_Game *game, const QString &label);
 /// A step entry's actor: the server, not a player.
 constexpr int SYSTEM_ACTOR = -1;
 
+/// True while a capture Scope is open (a command or a pacing action is running): work that pushes no record of its
+/// own is taken back by that scope's Snapshot delta.
+[[nodiscard]] bool scopeActive(Server_Game *game);
+
 /// True when undoing @p entry needs @p playerId's approval: another player's action. The server's own step entries
 /// (system actor) never do, nor do the player's own.
 [[nodiscard]] bool needsApprovalFrom(const ResolveRecord &entry, int playerId);
