@@ -51,9 +51,11 @@ struct CastOption
 
     // Graveyard keyword
     rules::AltCastSpec spec;
+    bool grantedKeyword = false; ///< granted (Underworld Breach, a Pump) rather than printed
 
     // Permission static / grant
     bool free = false; ///< MayPlayWithoutManaCost$ True
+    bool priceOnly = false; ///< MayPlayDontGrantZonePermissions$ True: only a price, never picked unnamed
     QString altMana;   ///< MayPlayAltManaCost$ plain mana
     QString castMode;  ///< ValidSA$ Spell.<mode>
     bool plainPermission = false;

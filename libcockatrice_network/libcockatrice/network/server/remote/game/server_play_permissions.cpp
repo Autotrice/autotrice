@@ -1634,6 +1634,7 @@ QList<CastOption> castPermissionOptions(Server_Game *game,
         opt.sourcePlayerId = sourcePlayerId;
         opt.sourceCardId = sourceCardId;
         opt.sourceZone = sourceZone;
+        opt.priceOnly = spec.costOnly;
         opt.castMode = spec.castMode;
         opt.exileAfter = exileAfter || spec.exileAfter;
         opt.text = spec.withoutManaCost      ? QStringLiteral("Cast without paying its mana cost")

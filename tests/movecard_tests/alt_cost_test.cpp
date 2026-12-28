@@ -193,6 +193,14 @@ const char *kScripts[][2] = {
      "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | MayPlay$ True | EffectZone$ Battlefield | "
      "AffectedZone$ Exile\n"},
     {"bigbeast", "Name:Test Big Beast\nManaCost:4 G G\nTypes:Creature Beast\nPT:6/6\n"},
+    // Price-only MayPlay line (Fires of Invention shape): it names a price, never a permission to cast from the zone.
+    {"priceonly",
+     "Name:Test Price Only\nManaCost:1\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | AffectedZone$ Hand,Graveyard,Exile | MayPlay$ True | "
+     "MayPlayWithoutManaCost$ True | MayPlayDontGrantZonePermissions$ True | EffectZone$ Battlefield\n"},
+    // A printed Escape card (Underworld Breach grants it a second Escape).
+    {"escapespell", "Name:Test Escape Spell\nManaCost:R\nTypes:Sorcery\nK:Escape:2 R ExileFromGrave<2/Card.Other>\n"
+                    "A:SP$ Draw | NumCards$ 1\n"},
 };
 
 /// The real script of @p file ("f/fierce_guardianship.txt"), or an empty string.
@@ -227,7 +235,7 @@ std::string makeDeck()
                              "Test Omni",           "Test Flash Spell", "Test Shoulder",
                              "Test Beamer",         "Test Own Alt Bear", "Test Voidwalker",
                              "Test Free Caster",    "Test Two Caster",  "Test Plain Exile Caster",
-                             "Test Big Beast"}) {
+                             "Test Big Beast",      "Test Price Only",  "Test Escape Spell"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -262,6 +270,7 @@ struct Pay
     bool preview = false;
     int kicks = -1; ///< times kicked; negative sends none
     bool alt = false;
+    bool altFalse = false; ///< send alt_cost = false explicitly
     QString castOption; ///< CAST-OPTION key; empty sends none
     bool buyback = false;
     int x = -1; ///< announced X; negative sends none
@@ -471,6 +480,8 @@ protected:
         }
         if (p.alt) {
             cmd.set_alt_cost(true);
+        } else if (p.altFalse) {
+            cmd.set_alt_cost(false);
         }
         if (!p.castOption.isEmpty()) {
             cmd.set_cast_option(p.castOption.toStdString());
@@ -1948,10 +1959,11 @@ TEST_F(AltCostTest, BreachEscapeOfAFlashbackCardIsChosenAndGoesToTheGraveyard)
     });
     ASSERT_FALSE(escapeKey.isEmpty()) << keys.join(',').toStdString();
 
-    GameEventStorage ambiguous;
-    Paid noOption = pay(p, spell, ambiguous, Pay{.preview = true});
-    EXPECT_NE(noOption.code, Response::RespOk) << "two possible options with none named is refused";
-    EXPECT_TRUE(noOption.hasIssueContaining("choose how to cast it"));
+    GameEventStorage unnamedGes;
+    Paid noOption = pay(p, spell, unnamedGes, Pay{.preview = true});
+    ASSERT_EQ(noOption.code, Response::RespOk) << noOption.response.DebugString();
+    EXPECT_EQ(noOption.response.cost(), "2 R") << "nothing named keeps develop's order: Flashback comes first";
+    EXPECT_EQ(noOption.response.cast_option(), "kw:Flashback:0");
 
     GameEventStorage choosePreview;
     Paid chosen = pay(p, spell, choosePreview, Pay{.preview = true, .castOption = escapeKey});
@@ -2182,6 +2194,114 @@ TEST_F(AltCostTest, CheaperAltManaPermissionIsChargedWithoutACastOption)
     ASSERT_EQ(cheaper.code, Response::RespOk) << cheaper.response.DebugString();
     EXPECT_EQ(cheaper.response.cost(), "2");
     EXPECT_EQ(cheaper.response.cast_option(), altKey.toStdString());
+}
+
+TEST_F(AltCostTest, ExplicitAltCostFalseKeepsTheGraveyardKeyword)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = castFromGrave(p, "Test Flash Spell");
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    Paid preview = pay(p, spell, ges, Pay{.preview = true, .altFalse = true});
+    ASSERT_EQ(preview.code, Response::RespOk) << preview.response.DebugString();
+    EXPECT_EQ(preview.response.cost(), "2 R");
+    EXPECT_EQ(preview.response.cast_option(), "kw:Flashback:0") << "alt_cost = false means the same as leaving it out";
+}
+
+TEST_F(AltCostTest, PriceOnlyFreeLineDoesNotOverrideFlashback)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Price Only");
+    Server_Card *card = put(p, "Test Flash Spell", ZoneNames::GRAVE);
+    ASSERT_NE(card, nullptr);
+    move(p, card, ZoneNames::GRAVE, ZoneNames::STACK);
+    Server_Card *spell = zone(p, ZoneNames::STACK)->getCard(card->getId());
+    ASSERT_NE(spell, nullptr);
+    const QList<serverrules::CastOption> options = serverrules::castOptionsFor(game, server.library, p, spell);
+    EXPECT_FALSE(optionKey(options, [](const serverrules::CastOption &o) { return o.priceOnly && o.free; }).isEmpty())
+        << optionKeys(options).join(',').toStdString();
+    GameEventStorage previewGes;
+    Paid preview = pay(p, spell, previewGes, Pay{.preview = true});
+    ASSERT_EQ(preview.code, Response::RespOk) << preview.response.DebugString();
+    EXPECT_EQ(preview.response.cost(), "2 R") << "the Flashback cost, not 0";
+    EXPECT_EQ(preview.response.cast_option(), "kw:Flashback:0");
+    setPool(p, "r", 3);
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{});
+    ASSERT_EQ(paid.code, Response::RespOk) << paid.response.DebugString();
+    EXPECT_TRUE(paid.response.paid()) << paid.response.DebugString();
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(p, spell, resolveGes), Response::RespOk);
+    EXPECT_NE(zone(p, ZoneNames::EXILE)->getCard(card->getId()), nullptr)
+        << "a Flashback cast is exiled after resolving";
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCard(card->getId()), nullptr);
+}
+
+TEST_F(AltCostTest, PriceOnlyFreeLineDoesNotWaiveANormalCast)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Price Only");
+    Server_Card *card = put(p, "Test Blue Card", ZoneNames::EXILE);
+    ASSERT_NE(card, nullptr);
+    move(p, card, ZoneNames::EXILE, ZoneNames::STACK);
+    Server_Card *spell = zone(p, ZoneNames::STACK)->getCard(card->getId());
+    ASSERT_NE(spell, nullptr);
+    const QList<serverrules::CastOption> options = serverrules::castOptionsFor(game, server.library, p, spell);
+    EXPECT_FALSE(optionKey(options, [](const serverrules::CastOption &o) { return o.priceOnly && o.free; }).isEmpty())
+        << "it stays in the list for a client that names it";
+    GameEventStorage ges;
+    Paid preview = pay(p, spell, ges, Pay{.preview = true});
+    ASSERT_EQ(preview.code, Response::RespOk) << preview.response.DebugString();
+    EXPECT_EQ(preview.response.cost(), "U");
+    EXPECT_EQ(preview.response.cast_option(), "normal");
+}
+
+TEST_F(AltCostTest, PrintedEscapeIsChosenOverABreachGrant)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Breach");
+    Server_Card *card = put(p, "Test Escape Spell", ZoneNames::GRAVE);
+    ASSERT_NE(card, nullptr);
+    ASSERT_NE(put(p, "Test Bear", ZoneNames::GRAVE), nullptr);
+    ASSERT_NE(put(p, "Test Scout", ZoneNames::GRAVE), nullptr);
+    move(p, card, ZoneNames::GRAVE, ZoneNames::STACK);
+    Server_Card *spell = zone(p, ZoneNames::STACK)->getCard(card->getId());
+    ASSERT_NE(spell, nullptr);
+    const QList<serverrules::CastOption> options = serverrules::castOptionsFor(game, server.library, p, spell);
+    const QStringList keys = optionKeys(options);
+    EXPECT_TRUE(keys.contains(QStringLiteral("kw:Escape:0"))) << keys.join(',').toStdString();
+    EXPECT_TRUE(keys.contains(QStringLiteral("kw:Escape:g0"))) << keys.join(',').toStdString();
+    GameEventStorage ges;
+    Paid preview = pay(p, spell, ges, Pay{.preview = true});
+    ASSERT_EQ(preview.code, Response::RespOk) << preview.response.DebugString();
+    EXPECT_EQ(preview.response.cost(), "2 R") << "the printed Escape cost";
+    EXPECT_EQ(preview.response.cast_option(), "kw:Escape:0");
+}
+
+TEST_F(AltCostTest, HarmonizeCastWithoutTheAlternativeKeepsItsExile)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = castFromGrave(p, "Test Harmonize");
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage previewGes;
+    Paid preview = pay(p, spell, previewGes, Pay{.preview = true});
+    ASSERT_EQ(preview.code, Response::RespOk) << preview.response.DebugString();
+    EXPECT_EQ(preview.response.cost(), "5 G");
+    setPool(p, "g", 5);
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.hasPayment = true, .g = 5});
+    ASSERT_EQ(paid.code, Response::RespOk) << paid.response.DebugString();
+    EXPECT_TRUE(paid.response.paid()) << paid.response.DebugString();
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(p, spell, resolveGes), Response::RespOk);
+    EXPECT_NE(zone(p, ZoneNames::EXILE)->getCard(spell->getId()), nullptr)
+        << "the stored Harmonize exile is kept when nothing is named";
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCard(spell->getId()), nullptr);
 }
 
 TEST_F(AltCostTest, AutomationOffRefusesANamedCastOption)

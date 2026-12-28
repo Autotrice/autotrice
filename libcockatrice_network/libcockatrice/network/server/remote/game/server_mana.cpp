@@ -6365,7 +6365,7 @@ QList<CastOption> castOptionsFor(Server_Game *game,
             plainPermissionExiles = plainPermissionExiles || p.exileAfter || p.exilesOnLeave;
             continue;
         }
-        if (p.automated && p.available && (p.free || !p.altMana.isEmpty() || !p.castMode.isEmpty())) {
+        if (!p.priceOnly && p.automated && p.available && (p.free || !p.altMana.isEmpty() || !p.castMode.isEmpty())) {
             richPermission = true;
         }
         // Non-automated options are kept so a client sees them; choosing one is refused with its reason.
@@ -6479,6 +6479,7 @@ QList<CastOption> castOptionsFor(Server_Game *game,
             opt.key = key;
             opt.zone = from;
             opt.spec = spec;
+            opt.grantedKeyword = grantedKeyword;
             opt.automated = spec.isSupported();
             if (!spec.isSupported()) {
                 opt.reason = QStringLiteral("a graveyard cost the server cannot read (%1)")
@@ -6563,10 +6564,11 @@ QList<CastOption> castOptionsFor(Server_Game *game,
 
     // The normal cost: always possible from hand/command; from a graveyard/exile it is possible when a permission
     // lets the card be cast from there, or as the fallback when this list would otherwise be empty.
-    const bool nonKeywordOption = std::any_of(options.cbegin(), options.cend(),
-                                              [](const CastOption &o) { return o.kind != CastOptionKind::Normal; });
+    const bool nonKeywordOption = std::any_of(options.cbegin(), options.cend(), [](const CastOption &o) {
+        return o.kind != CastOptionKind::Normal && !o.priceOnly;
+    });
     const bool anyAvailableNonNormal = std::any_of(options.cbegin(), options.cend(), [](const CastOption &o) {
-        return o.kind != CastOptionKind::Normal && o.automated && o.available;
+        return o.kind != CastOptionKind::Normal && !o.priceOnly && o.automated && o.available;
     });
     const bool normalZone = !onBackFace && (from == QLatin1String(ZoneNames::HAND) ||
                                             from == QLatin1String(ZoneNames::COMMAND) || from.isEmpty());
@@ -6587,8 +6589,9 @@ QList<CastOption> castOptionsFor(Server_Game *game,
     // option is possible). A free or cheaper permission takes precedence there, as on develop. A card put on the
     // stack from the library by hand without a richer permission keeps pricing its normal cost as before.
     const bool deckWithoutRichPermission = from == QLatin1String(ZoneNames::DECK) && !richPermission;
-    const bool includeNormal = !onBackFace && (normalZone || plainPermission || deckWithoutRichPermission ||
-                                               !nonKeywordOption || !anyAvailableNonNormal);
+    const bool includeNormal =
+        !onBackFace && (normalZone || plainPermission || deckWithoutRichPermission || !nonKeywordOption ||
+                        !anyAvailableNonNormal || (fromGrave && printedAftermath));
     if (includeNormal) {
         options.prepend(normal);
     }
@@ -6888,24 +6891,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 selectedOption = altCandidates.first();
                 forcedAlt = selectedOption->alt;
                 altSelected = true;
-            } else if (request.hasAltCostFlag) {
-                // The legacy alt_cost = false explicitly asks for the normal cost; it never falls back to an
-                // alternative cost (the normal pricing path refuses a back face with no normal cost).
-                for (const serverrules::CastOption &o : options) {
-                    if (o.kind == serverrules::CastOptionKind::Normal && o.automated && o.available) {
-                        selectedOption = o;
-                        break;
-                    }
-                }
-                altSelected = false;
             } else {
                 const auto possibleOption = [](const serverrules::CastOption &o) { return o.automated && o.available; };
                 QList<serverrules::CastOption> possible;
                 for (const serverrules::CastOption &o : options) {
-                    // Printed and granted alternative costs are never guessed: the player must name them (or use
-                    // `alt_cost`), otherwise the normal cost is priced when it is possible.
-                    if (possibleOption(o) && o.kind != serverrules::CastOptionKind::Alternative &&
-                        o.kind != serverrules::CastOptionKind::GrantedAlternative) {
+                    // Printed and granted alternative costs, a permission for one cast mode, and a price-only line
+                    // are never guessed: the player must name them (or use `alt_cost`), otherwise the normal cost is
+                    // priced when it is possible.
+                    if (possibleOption(o) && !o.priceOnly && o.kind != serverrules::CastOptionKind::Alternative &&
+                        o.kind != serverrules::CastOptionKind::GrantedAlternative &&
+                        !(o.kind == serverrules::CastOptionKind::Permission && !o.castMode.isEmpty())) {
                         possible.append(o);
                     }
                 }
@@ -6925,11 +6920,45 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     return o.kind == serverrules::CastOptionKind::Permission && o.free;
                 };
                 const auto isAltPermission = [](const serverrules::CastOption &o) {
-                    return o.kind == serverrules::CastOptionKind::Permission && !o.free &&
-                           (!o.altMana.isEmpty() || !o.castMode.isEmpty());
+                    return o.kind == serverrules::CastOptionKind::Permission && !o.free && !o.altMana.isEmpty();
                 };
-                const auto isGraveyardKeyword = [](const serverrules::CastOption &o) {
-                    return o.kind == serverrules::CastOptionKind::GraveyardKeyword;
+                const auto keywordRank = [](const serverrules::CastOption &o) {
+                    int kind = 5;
+                    switch (o.spec.kind) {
+                        case rules::AltCastSpec::Flashback:
+                            kind = 0;
+                            break;
+                        case rules::AltCastSpec::Escape:
+                            kind = 1;
+                            break;
+                        case rules::AltCastSpec::JumpStart:
+                            kind = 2;
+                            break;
+                        case rules::AltCastSpec::Retrace:
+                            kind = 3;
+                            break;
+                        case rules::AltCastSpec::BeamMeUp:
+                            kind = 4;
+                            break;
+                        default:
+                            break;
+                    }
+                    return kind * 2 + (o.grantedKeyword ? 1 : 0);
+                };
+                const auto pickGraveyardKeyword = [&]() -> std::optional<serverrules::CastOption> {
+                    std::optional<serverrules::CastOption> best;
+                    int bestRank = 0;
+                    for (const serverrules::CastOption &o : possible) {
+                        if (o.kind != serverrules::CastOptionKind::GraveyardKeyword) {
+                            continue;
+                        }
+                        const int rank = keywordRank(o);
+                        if (!best || rank < bestRank) {
+                            best = o;
+                            bestRank = rank;
+                        }
+                    }
+                    return best;
                 };
                 QString from = spell->getCastFromZone();
                 if (from.isEmpty() && spell->getZone()) {
@@ -6951,7 +6980,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 } else {
                     // Outside hand/command a free or alternative-mana permission wins over the plain permission's
                     // normal cost, as on develop. A graveyard keyword cost takes precedence over a permission's
-                    // alternative mana cost.
+                    // alternative mana cost; with several keywords develop's order (Flashback, Escape, Jump-start,
+                    // Retrace, Beam me up; printed before granted) picks the first.
                     selectedOption = pickOption(isFreePermission);
                     if (!selectedOption) {
                         const bool altPermission = pickOption(isAltPermission).has_value();
@@ -6959,20 +6989,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                             selectedOption = pickOption(isNormal);
                         }
                         if (!selectedOption && altPermission) {
-                            int keywords = 0;
-                            for (const serverrules::CastOption &o : possible) {
-                                if (isGraveyardKeyword(o)) {
-                                    ++keywords;
-                                }
-                            }
-                            if (keywords == 1) {
-                                selectedOption = pickOption(isGraveyardKeyword);
-                            } else if (keywords > 1) {
-                                return refusedPayment(result,
-                                                      QStringLiteral("choose how to cast it, or pay it by hand"));
-                            } else {
+                            selectedOption = pickGraveyardKeyword();
+                            if (!selectedOption) {
                                 selectedOption = pickOption(isAltPermission);
                             }
+                        }
+                        if (!selectedOption) {
+                            selectedOption = pickGraveyardKeyword();
                         }
                         if (!selectedOption) {
                             if (possible.size() == 1) {
@@ -6986,10 +7009,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
                 if (!selectedOption) {
                     // Nothing was named and only alternative costs exist: price the normal cost instead of guessing
-                    // an alternative cost the player did not choose (the normal path refuses a back face).
+                    // an alternative cost the player did not choose (the normal path refuses a back face). Keep the
+                    // leave decision stored when the card was cast (Harmonize, Aftermath, ...).
                     serverrules::CastOption fallbackNormal;
                     fallbackNormal.kind = serverrules::CastOptionKind::Normal;
                     fallbackNormal.key = QStringLiteral("normal");
+                    if (!spell->getCastOption().isEmpty()) {
+                        fallbackNormal.exilesOnLeave = spell->getCastOptionExilesOnLeave();
+                        fallbackNormal.leaveReason = spell->getCastOptionLeaveReason();
+                    }
                     selectedOption = fallbackNormal;
                 }
             }
