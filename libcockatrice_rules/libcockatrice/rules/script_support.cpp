@@ -1798,6 +1798,36 @@ static bool branchGuardable(const CardFace &face,
     return next.isEmpty();
 }
 
+/// True when @p ability is gated on the size of the resolve's remembered set (`ConditionCheckSVar$ X` with
+/// `X:Count$RememberedSize`, compared by `ConditionSVarCompare$`) and reads that memory in no other way. Mirrors
+/// guardedeffect::rememberedSizeGate on the server.
+static bool rememberedSizeGate(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    if (!ability.has(QStringLiteral("ConditionCheckSVar"))) {
+        return false;
+    }
+    const QString body = svars.value(ability.param(QStringLiteral("ConditionCheckSVar")).trimmed()).trimmed();
+    if (body != QLatin1String("Count$RememberedSize") && body != QLatin1String("Remembered$Amount")) {
+        return false;
+    }
+    for (const auto &pair : ability.params) {
+        if (pair.first == QLatin1String("ConditionCheckSVar") || pair.first == QLatin1String("ConditionSVarCompare") ||
+            pair.first == QLatin1String("OrOtherConditionSVarCompare") || pair.first == QLatin1String("SubAbility") ||
+            pair.first.endsWith(QLatin1String("Description"))) {
+            continue;
+        }
+        const QString value = pair.second.trimmed() + QLatin1Char(' ') + svars.value(pair.second.trimmed());
+        if (pair.first.startsWith(QLatin1String("Condition")) ||
+            pair.first.startsWith(QLatin1String("OrOtherCondition")) ||
+            pair.first.startsWith(QLatin1String("Remember")) || pair.first.startsWith(QLatin1String("Imprint")) ||
+            pair.first.startsWith(QLatin1String("Forget")) || value.contains(QLatin1String("Remembered")) ||
+            value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard"))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// F1-3: true when the resolver wraps @p ability in a guard that reads its condition when the step runs: a registered
 /// family, whose later links (along SubAbility$) change nothing a condition can read or are guarded by the very same
 /// condition. Mirrors guardedeffect::laterLinksAgree on the server. The caller still refuses what the guard can't
@@ -1828,6 +1858,7 @@ static bool guardedWhenReached(const CardFace &face,
     const QString condition = conditionTextOf(ability);
     ScriptAbility current = ability;
     bool rememberedElsewhere = rememberedBefore; // another link remembers cards too
+    bool sizeGateSeen = false;
     const bool remembersStep = [&ability] {
         for (const auto &pair : ability.params) {
             if (pair.first.startsWith(QLatin1String("Remember")) && pair.first != QLatin1String("RememberObjects") &&
@@ -1852,6 +1883,9 @@ static bool guardedWhenReached(const CardFace &face,
             return false;
         }
         const bool tailRemembers = linkfacts::Writes::remembersCards(current);
+        if (sizeGateSeen && tailRemembers) {
+            return false; // a second writer: a skipped step would not leave the memory empty
+        }
         if (linkfacts::Writes::tailNeutral(current) || linkfacts::Writes::independentTail(ability, current) ||
             (!damageCount && linkfacts::Writes::rememberedTail(ability, current, rememberedElsewhere))) {
             rememberedElsewhere = rememberedElsewhere || tailRemembers;
@@ -1867,10 +1901,17 @@ static bool guardedWhenReached(const CardFace &face,
         const bool boundKind =
             current.api == QLatin1String("ImmediateTrigger") || (current.api == QLatin1String("Play") && boundCopy) ||
             (current.api == QLatin1String("NameCard") && !nameList.isEmpty() && !nameList.contains(QLatin1Char(',')));
+        const bool sizeGate = remembersStep && !rememberedElsewhere &&
+                              EffectRegistry::instance().find(current.api) != nullptr &&
+                              !plainFormOutsideHandler(current.api) && rememberedSizeGate(current, face.svars);
         if (remembersStep && !ability.has(QStringLiteral("ConditionCheckSVar")) &&
             !(boundKind && current.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered") &&
-              current.param(QStringLiteral("ConditionPresent")).trimmed() == QLatin1String("Card"))) {
+              current.param(QStringLiteral("ConditionPresent")).trimmed() == QLatin1String("Card")) &&
+            !sizeGate) {
             return false;
+        }
+        if (sizeGate) {
+            sizeGateSeen = true;
         }
         // H8: a later link may carry a gate of its own when its amounts are literals (mirrors standsAlone).
         bool standsAlone = !conditionTextOf(current).isEmpty();

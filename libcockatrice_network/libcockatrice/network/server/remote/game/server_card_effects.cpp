@@ -15024,6 +15024,9 @@ QString runResolveSegment(SegmentContext &seg,
                 continue;
             }
         }
+        // A link gated on the size of what a guarded remembering step remembers follows that step's verdict: when the
+        // step was skipped the set is empty, and the guard measures its size as 0.
+        const bool followsRememberedStep = rememberBound && guardedeffect::rememberedSizeGate(link, &face.svars);
         if (link.has(QStringLiteral("ConditionCheckSVar")) && !pausedBranchRead) {
             int left = 0;
             if (!guardedeffect::conditionAmount(link, handlerContext, &left)) {
@@ -15210,10 +15213,11 @@ QString runResolveSegment(SegmentContext &seg,
         guardedeffect::Reader sharedGuard;
         guardedeffect::VerdictCell sharedMeasured; // the guarded link's own reading; empty for a tail
         if (guardCheckSvar || guardGate) {
-            const guardedeffect::Reader checkReader = armGuard ? armGuard
-                                                      : guardCheckSvar
-                                                          ? guardedeffect::checkSvarReader(link, handlerContext)
-                                                          : guardedeffect::Reader();
+            const guardedeffect::Reader checkReader =
+                armGuard         ? armGuard
+                : guardCheckSvar ? guardedeffect::checkSvarReader(link, handlerContext,
+                                                                  followsRememberedStep ? rememberBound : nullptr)
+                                 : guardedeffect::Reader();
             const guardedeffect::Reader gateReaderNow =
                 guardGate ? guardedeffect::gateReader(linkGates, linkIndex, handlerContext) : guardedeffect::Reader();
             // Read once, at the link's first step: that step can change what the condition counts. An unreadable
@@ -15633,7 +15637,9 @@ QString runResolveSegment(SegmentContext &seg,
                 plan.counts = true;
                 guardedeffect::Reader emptyGuard =
                     [reader = armGuard ? armGuard
-                                       : guardedeffect::checkSvarReader(link, handlerContext)](GameEventStorage &ges) {
+                                       : guardedeffect::checkSvarReader(
+                                             link, handlerContext, followsRememberedStep ? rememberBound : nullptr)](
+                        GameEventStorage &ges) {
                         return reader(ges) == guardedeffect::Verdict::Skip ? guardedeffect::Verdict::Skip
                                                                            : guardedeffect::Verdict::Unreadable;
                     };
