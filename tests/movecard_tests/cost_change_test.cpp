@@ -136,6 +136,24 @@ const char *kScripts[][2] = {
             "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | EffectZone$ All | CheckSVar$ X | "
             "SVarCompare$ GE1\n"
             "SVar:X:Count$xPaid\n"},
+    {"yourturn", "Name:Test Your Turn\nManaCost:2 W\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"
+                 "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | PlayerTurn$ You | "
+                 "EffectZone$ All\n"},
+    {"yourend", "Name:Test Your End\nManaCost:3 W\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"
+                "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | Phases$ End of Turn | "
+                "PlayerTurn$ You | EffectZone$ All\n"},
+    {"advocate", "Name:Test Advocate\nManaCost:2\nTypes:Artifact\n"
+                 "S:Mode$ RaiseCost | ValidCard$ Instant | ValidTarget$ Creature.YouCtrl+inZoneBattlefield | "
+                 "UnlessValidTarget$ True | Activator$ You | Type$ Spell | Amount$ 8\n"},
+    {"nudge", "Name:Test Nudge\nManaCost:W\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1\n"},
+    {"drought", "Name:Test Drought\nManaCost:2 W W\nTypes:Enchantment\n"
+                "S:Mode$ RaiseCost | Type$ Spell | ForEachShard$ Black | Cost$ Sac<1/Swamp> | EffectZone$ All\n"
+                "S:Mode$ RaiseCost | Type$ Ability | ForEachShard$ Black | Cost$ Sac<1/Swamp> | EffectZone$ All\n"},
+    {"inkwell", "Name:Test Inkwell\nManaCost:1\nTypes:Artifact\n"
+                "A:AB$ Draw | Cost$ B | NumCards$ 1\nA:AB$ Draw | Cost$ 2 | NumCards$ 1\n"},
+    {"madeup", "Name:Test Made Up\nManaCost:1\nTypes:Artifact\n"
+               "S:Mode$ RaiseCost | ValidCard$ Instant | Type$ Spell | Activator$ You | Amount$ 1 | OnlyIfRaining$ "
+               "True\n"},
     {"aimed", "Name:Test Aimed\nManaCost:3 W\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1\n"
               "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | EffectZone$ All | ValidTarget$ "
               "Creature.Bear\n"},
@@ -234,6 +252,13 @@ std::string makeDeck(bool withBanner)
                              "Test Chk",
                              "Test Unk",
                              "Test Aimed",
+                             "Test Your Turn",
+                             "Test Your End",
+                             "Test Advocate",
+                             "Test Nudge",
+                             "Test Drought",
+                             "Test Inkwell",
+                             "Test Made Up",
                              "Test Taxed",
                              "Test Wizard",
                              "Test Warrior",
@@ -969,6 +994,109 @@ TEST_F(CostChangeTest, AConditionTheServerCannotMeasureVetoesAutoPay)
     Server_Card *spell = put(p, "Test Unk", ZoneNames::STACK);
     GameEventStorage g;
     EXPECT_TRUE(pay(p, spell, g, Pay{.preview = true}).hasIssueContaining("Test Unk"));
+}
+
+// #4455: "during your turn" and "during your end step" are conditions of the discount.
+TEST_F(CostChangeTest, ADiscountOnYourTurnOrInYourEndStepNeedsThatTurnAndStep)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *turn = put(p, "Test Your Turn", ZoneNames::STACK);
+    Server_Card *end = put(p, "Test Your End", ZoneNames::STACK);
+    const auto price = [&](const Server_Card *spell) {
+        GameEventStorage g;
+        const Paid planned = pay(p, spell, g, Pay{.preview = true});
+        EXPECT_FALSE(planned.hasIssueContaining("may be changed"));
+        return planned.response.cost();
+    };
+    game->setActivePlayer(p->getPlayerId());
+    game->setActivePhase(3);
+    EXPECT_EQ(price(turn), "1 W");
+    EXPECT_EQ(price(end), "3 W");
+    game->setActivePhase(10);
+    EXPECT_EQ(price(turn), "1 W");
+    EXPECT_EQ(price(end), "1 W");
+    game->setActivePlayer(players[1]->getPlayerId());
+    game->setActivePhase(10);
+    EXPECT_EQ(price(turn), "2 W");
+    EXPECT_EQ(price(end), "3 W");
+}
+
+// `UnlessValidTarget$ True`: {8} more unless the spell targets a creature you control.
+TEST_F(CostChangeTest, ATaxUnlessTheSpellTargetsYourCreature)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Advocate");
+    Server_Card *mine = put(p, "Test King");
+    Server_Card *theirs = put(players[1], "Test King");
+    Server_Card *spell = put(p, "Test Nudge", ZoneNames::STACK);
+    GameEventStorage g1;
+    EXPECT_TRUE(pay(p, spell, g1, Pay{.preview = true}).hasIssueContaining("Test Advocate")); // no target yet
+    ASSERT_EQ(aimAt(p, spell, theirs), Response::RespOk);
+    GameEventStorage g2;
+    const Paid away = pay(p, spell, g2, Pay{.preview = true});
+    EXPECT_EQ(away.response.cost(), "8 W");
+    EXPECT_FALSE(away.hasIssueContaining("may be changed"));
+
+    Server_Card *second = put(p, "Test Nudge", ZoneNames::STACK);
+    ASSERT_EQ(aimAt(p, second, mine), Response::RespOk);
+    GameEventStorage g3;
+    const Paid home = pay(p, second, g3, Pay{.preview = true});
+    EXPECT_EQ(home.response.cost(), "W");
+    EXPECT_FALSE(home.hasIssueContaining("may be changed"));
+
+    // A spell that never has a target doesn't target a creature you control.
+    Server_Card *charm = put(p, "Test Charm", ZoneNames::STACK);
+    GameEventStorage g4;
+    EXPECT_EQ(pay(p, charm, g4, Pay{.preview = true}).response.cost(), "10 W");
+}
+
+// Drought: only a cost with a black symbol is touched, and that one is paid by hand.
+TEST_F(CostChangeTest, ACostWithoutTheSymbolALineCountsIsNormal)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(players[1], "Test Drought");
+    GameEventStorage g1;
+    const Paid white = pay(p, put(p, "Test Charm", ZoneNames::STACK), g1, Pay{.preview = true});
+    EXPECT_EQ(white.response.cost(), "2 W");
+    EXPECT_FALSE(white.hasIssueContaining("may be changed"));
+    GameEventStorage g2;
+    EXPECT_TRUE(pay(p, put(p, "Test Edict", ZoneNames::STACK), g2, Pay{.preview = true})
+                    .hasIssueContaining("changed by Test Drought"));
+    Server_Card *inkwell = put(p, "Test Inkwell");
+    for (const int ability : {0, 1}) {
+        Command_ActivateAbility act;
+        act.set_card_id(inkwell->getId());
+        act.set_ability_index(ability);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(p->cmdActivateAbility(act, rc, ges), Response::RespOk);
+        GameEventStorage g3;
+        const Paid planned = pay(p, zone(p, ZoneNames::STACK)->getCards().last(), g3, Pay{.preview = true});
+        EXPECT_EQ(planned.hasIssueContaining("changed by Test Drought"), ability == 0);
+    }
+}
+
+// A parameter nobody reads may be a condition: the line isn't applied without it, and only the costs it can be about
+// are left to the payer.
+TEST_F(CostChangeTest, AnUnreadParameterLeavesOnlyTheCostsItMayTouch)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Made Up");
+    GameEventStorage g1;
+    const Paid mine = pay(p, put(p, "Test Charm", ZoneNames::STACK), g1, Pay{.preview = true});
+    EXPECT_EQ(mine.response.cost(), "2 W");
+    EXPECT_TRUE(mine.hasIssueContaining("changed by Test Made Up"));
+    GameEventStorage g2;
+    const Paid sorcery = pay(p, put(p, "Test Edict", ZoneNames::STACK), g2, Pay{.preview = true});
+    EXPECT_FALSE(sorcery.hasIssueContaining("may be changed")); // the line is about instants
+    GameEventStorage g3;
+    Server_Player *other = players[1];
+    const Paid theirs = pay(other, put(other, "Test Charm", ZoneNames::STACK), g3, Pay{.preview = true});
+    EXPECT_FALSE(theirs.hasIssueContaining("may be changed")); // and about its controller's spells
 }
 
 TEST_F(CostChangeTest, ValidTargetReductionIsPricedOnceTargetsAreChosen)

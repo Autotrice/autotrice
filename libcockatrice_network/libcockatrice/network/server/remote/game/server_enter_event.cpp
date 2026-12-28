@@ -3697,7 +3697,11 @@ static bool applyEffectEnterCopy(Server_Game *game,
         record.spellName = QStringLiteral("Enters as a copy");
         record.casterPlayerId = controller->getPlayerId();
         effecthandlers::applyCloneCopy(card, controller, outcome.copiedName, ges, record.steps);
-        game->pushResolveRecord(record);
+        if (game->enterWorkCollector() || game->getActiveResolveRecord()) {
+            game->recordEnterWork(record);
+        } else {
+            game->pushResolveRecord(record);
+        }
         useUp();
         ++plan.copyCount;
     }
@@ -6174,6 +6178,28 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
         return;
     }
 
+    // One enter event, one undo entry: the per-card copies, choices and the used-up Effect retire into one batch,
+    // which recordEnterWork joins into the event's own record (or the command's Snapshot).
+    ResolveRecord batchWork;
+    batchWork.noSpell = true;
+    batchWork.spellName = QStringLiteral("Enter battlefield");
+    struct BatchCollector
+    {
+        Server_Game *game;
+        ResolveRecord *previous;
+        ResolveRecord *work;
+        BatchCollector(Server_Game *_game, ResolveRecord *_work)
+            : game(_game), previous(_game->enterWorkCollector()), work(_work)
+        {
+            game->setEnterWorkCollector(work);
+        }
+        ~BatchCollector()
+        {
+            game->setEnterWorkCollector(previous);
+            game->recordEnterWork(*work);
+        }
+    } batchCollector(game, &batchWork);
+
     struct PendingItem
     {
         int eventIndex = -1;
@@ -6263,7 +6289,7 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
                 }
             }
             if (!record.steps.isEmpty()) {
-                game->pushResolveRecord(record);
+                game->recordEnterWork(record);
             }
         }
         for (const PendingItem &item : batch) {

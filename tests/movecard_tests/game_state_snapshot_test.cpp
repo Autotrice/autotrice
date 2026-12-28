@@ -457,6 +457,23 @@ TEST_F(GameStateSnapshotTest, DiffThenApplyEqualsCapture)
     EXPECT_TRUE(GameStateDelta::diff(before, GameStateSnapshot::capture(game)).isEmpty());
 }
 
+TEST(CombatAttackSame, DeclineBandingAndDeclaredBlockersAreCompared)
+{
+    CombatAttack a;
+    a.attackerPlayerId = 0;
+    a.attackerCardId = 1;
+    a.defenderPlayerId = 1;
+    CombatAttack b = a;
+    EXPECT_TRUE(gamestate::rsame(a, b));
+
+    b.declineBanding = true;
+    EXPECT_FALSE(gamestate::rsame(a, b));
+
+    b = a;
+    b.declaredBlockers.append({1, 2});
+    EXPECT_FALSE(gamestate::rsame(a, b));
+}
+
 TEST_F(GameStateSnapshotTest, TwoCapturesOfAnIdleGameAreTheSame)
 {
     const GameStateSnapshot a = GameStateSnapshot::capture(game);

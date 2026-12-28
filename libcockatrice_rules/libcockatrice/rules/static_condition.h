@@ -102,7 +102,8 @@ struct StaticCondition
     /// graveyard, they are the monarch, 5 or less life, they have the city's blessing, it is night), plus `Revolt`,
     /// `Bargain` and `Foretold` (cast flags) and `Evolve` (the entering creature against the source); empty for none.
     QString named;
-    /// `Phases$ <name>[,<name>...]` on a Continuous static: the phases the static applies in, each a name
+    /// `Phases$ <name>[,<name>...]` on a Continuous static or a cost line: the phases the static applies in, each a
+    /// name
     /// (`End of Turn`, `Main1`, ...) or an `A->B` range. Empty for none.
     QStringList phases;
     /// A trigger's `CheckOnTriggeredCard$` gate: the expressions are counted for the card the event is about (the
@@ -116,7 +117,8 @@ struct StaticCondition
 
     /// Whether @p key is a gate parameter this type reads, so a static's reader may leave it to condition.
     static bool isGateKey(const QString &key);
-    /// As above for a reader of Continuous lines: also `Phases$`, which parseParams reads on those lines only.
+    /// As above for a reader of Continuous or cost lines: also `Phases$`, and on a cost line `PlayerTurn$`, which
+    /// parseParams reads on those lines only.
     static bool isGateKey(const QString &key, const ScriptAbility &ability);
 
     /// `Kicked <n>` (`n` >= 1): how many times the spell must have been kicked for the condition to hold; 0 when
