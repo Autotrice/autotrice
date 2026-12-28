@@ -382,6 +382,9 @@ struct EffectPlanContext
     /// the same link once per iteration, so a draw kept for a replan is keyed by this and every planned invocation
     /// draws its own value. Stable across replans of one resolve (the expansion is deterministic); -1 outside one.
     int plannedLinkIndex = -1;
+    /// True while planning a token-fight RepeatEach pass body the resolver defers as a group (all tokens first, then
+    /// the fights, then their lethal-token aftermath): only there can a token that dies in its fight be destroyed.
+    bool tokenFightDeathModeled = false;
     /// When set, a Choose link without its own chooser asks this player instead of the one resolving (t8-411: an
     /// Equipment's controller makes its `Event$ Attached` choice even when another player's effect attaches it).
     int promptResponderId = -1;
@@ -663,6 +666,9 @@ void applyCloneCopy(Server_Card *card,
                     GameEventStorage &ges,
                     QList<ResolveUndoStep> &undoSteps,
                     const rules::CopySpec *exceptions = nullptr);
+/// Undo step for a temporary copy that @p card ended (its duration or its source's presence lapsed); undo puts the
+/// copy back when the resolve that ended it is taken back.
+ResolveUndoStep makeTempCopyEndedStep(const Server_Card *card, int playerId);
 
 /// Stores a ChooseType / ChooseColor answer on @p card (a permanent on @p controller's battlefield) and appends the
 /// undo step (the Choose effect, and a card entering with a choice).
@@ -750,7 +756,8 @@ bool auraSpellLink(const rules::CardFace &face, rules::ScriptAbility &link);
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
 std::shared_ptr<const EffectHandler> makeDayTimeHandler();
-/// The marker a vote plans after its branches (`VoteDone | VoteResults$ ...`): notes the finished vote for Mode$ Vote.
+/// The markers a vote plans (voteexpand): `VoteDone | VoteReveal$ ...` before its branches tells the table the votes,
+/// and `VoteDone | VoteResults$ ...` after them notes the finished vote for Mode$ Vote.
 std::shared_ptr<const EffectHandler> makeVoteDoneHandler();
 std::shared_ptr<const EffectHandler> makeRestartGameHandler();
 std::shared_ptr<const EffectHandler> makeChangeSpeedHandler();
@@ -971,6 +978,24 @@ void addCounters(GameEventStorage &ges,
                  const Server_Player *source = nullptr,
                  bool asItEnters = true,
                  bool byGameRule = false);
+
+/// Why the late-bound token fight of a RepeatEach pass (`Defined$ Imprinted & Remembered`) cannot be resolved, or an
+/// empty string. Reads the board, checking only the statics that can reach the fighter or @p tokenFacts, and never
+/// asks a question, so the RepeatEach splice can run it before its ChooseOrder prompt.
+QString tokenFightRefusal(const EffectPlanContext &ctx,
+                          const rules::ScriptAbility &link,
+                          Server_Card *fighter,
+                          Server_Player *fighterController,
+                          const rules::CardFacts &tokenFacts,
+                          int tokenCount,
+                          bool tokenHasCounters);
+
+/// Aftermath of the token-fight loop whose passes made @p tokenGroups: once every token exists and every fight has run,
+/// tokens lethally damaged in the fights are destroyed (they are not state-based actions until the whole spell is
+/// done).
+std::shared_ptr<PlannedEffect> makeTokenFightAftermathEffect(Server_Game *game,
+                                                             const rules::CardScriptLibrary &library,
+                                                             const QList<int> &tokenGroups);
 } // namespace effecthandlers
 
 #endif

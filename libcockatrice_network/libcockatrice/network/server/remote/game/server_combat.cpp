@@ -3409,6 +3409,44 @@ QList<QList<int>> legalDivisions(int power, const QList<int> &lethal, bool tramp
     go(0, power);
     return out;
 }
+
+/// Asks @p responderId to divide exactly @p power damage among @p recipients: one amount per recipient, each at
+/// least 0, together @p power. The answer is checked by PromptCursor (and when it is submitted); the amounts land
+/// in @p chosen. Returns a refusal, or an empty string when answered or when cursor.needed holds the question.
+QString askDividePrompt(int responderId,
+                        int power,
+                        const QString &question,
+                        const QList<PromptOption> &recipients,
+                        QList<int> &chosen,
+                        PromptCursor &cursor)
+{
+    chosen.clear();
+    PromptSpec spec;
+    spec.kind = PromptSpec::Divide;
+    spec.responderId = responderId;
+    spec.min = 0;
+    spec.max = power;
+    spec.total = power;
+    spec.text = question;
+    spec.options = recipients;
+    const int count = int(spec.options.size());
+    for (int i = 0; i < count; ++i) {
+        spec.options[i].suggested = power / count + (i < power % count ? 1 : 0);
+    }
+    QStringList amountsText;
+    if (!cursor.ask(spec, amountsText)) {
+        return cursor.needed.valid ? QString() : cursor.refusal;
+    }
+    QList<int> amounts;
+    for (const QString &text : amountsText) {
+        amounts.append(text.toInt());
+    }
+    if (amounts.size() != count) {
+        return QStringLiteral("that division is not one of the choices");
+    }
+    chosen = amounts;
+    return {};
+}
 } // namespace
 
 QString CombatResolver::askUnblocked(const Command_DealCombatDamage &cmd, PromptCursor &cursor)
@@ -3496,67 +3534,66 @@ QString CombatResolver::askKeywordDivision(const Command_DealCombatDamage &cmd, 
         if (creatures.isEmpty()) {
             continue; // only the player can take it: nothing to choose
         }
-        // Every way to assign: index 0 is the defending player, then the creatures. A free division lists each split
-        // (the player's share first); the unblocked-to-creature sentence is the player as usual or all to one creature.
-        QList<QList<int>> divisions;
-        const int recipients = int(creatures.size()) + 1;
-        if (toCreature) {
-            // The usual (all to the player) first, then all to one creature.
-            for (int i = 0; i < recipients; ++i) {
-                QList<int> split(recipients, 0);
-                split[i] = power;
-                divisions.append(split);
+        // Index 0 is the defending player, then the creatures in battlefield order.
+        if (any) {
+            QList<PromptOption> recipients;
+            PromptOption defenderOption;
+            defenderOption.key = QStringLiteral("p%1").arg(attack.defenderPlayerId);
+            defenderOption.label = defender->getPlayerName();
+            defenderOption.playerId = attack.defenderPlayerId;
+            recipients.append(defenderOption);
+            for (const Server_Card *creature : creatures) {
+                PromptOption option;
+                option.key = effectsupport::cardOptionKey(creature);
+                option.label = nameOf(creature);
+                const Server_CardZone *zone = creature->getZone();
+                option.playerId =
+                    zone && zone->getPlayer() ? zone->getPlayer()->getPlayerId() : attack.defenderPlayerId;
+                option.zoneName = ZoneNames::TABLE;
+                option.cardId = creature->getId();
+                recipients.append(option);
             }
-        } else {
-            QList<int> current;
-            const int limit = 200;
-            std::function<void(int, int)> go = [&](int index, int left) {
-                if (divisions.size() > limit) {
-                    return;
-                }
-                if (index + 1 == recipients) {
-                    QList<int> done = current;
-                    done.append(left);
-                    divisions.append(done);
-                    return;
-                }
-                for (int amount = 0; amount <= left; ++amount) {
-                    current.append(amount);
-                    go(index + 1, left - amount);
-                    current.removeLast();
-                }
-            };
-            go(0, power);
-            if (divisions.size() > limit) {
-                gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), nameOf(card), {}, {},
-                                       QStringLiteral("division keyword with too many splits"),
-                                       QStringLiteral("combat"));
-                return QStringLiteral("%1's damage has too many ways to divide; send the damage by hand")
-                    .arg(nameOf(card));
+            QList<int> amounts;
+            const QString problem = askDividePrompt(
+                pid, power,
+                QStringLiteral("Divide %1's %2 combat damage among the defending player and their creatures")
+                    .arg(nameOf(card))
+                    .arg(power),
+                recipients, amounts, cursor);
+            if (!problem.isEmpty()) {
+                return problem;
             }
+            if (cursor.needed.valid) {
+                return {};
+            }
+            QList<QPair<int, int>> targets;
+            for (const Server_Card *creature : creatures) {
+                targets.append({attack.defenderPlayerId, creature->getId()});
+            }
+            keywordDivision.insert({pid, card->getId()}, amounts);
+            keywordDivisionTargets.insert({pid, card->getId()}, targets);
+            continue;
         }
+        // The unblocked-to-creature sentence offers the usual assignment (all to the player) or all to one creature.
         const QString prefix = QStringLiteral("kd:%1:%2:").arg(pid).arg(card->getId());
+        const int recipients = int(creatures.size()) + 1;
         PromptSpec spec;
         spec.kind = PromptSpec::PickMode;
         spec.responderId = pid;
         spec.min = 1;
         spec.max = 1;
-        spec.text =
-            toCreature
-                ? QStringLiteral("Assign %1's %2 combat damage to a creature instead?").arg(nameOf(card)).arg(power)
-                : QStringLiteral("Divide %1's %2 combat damage among the defending player and their "
-                                 "creatures")
-                      .arg(nameOf(card))
-                      .arg(power);
-        for (const QList<int> &amounts : divisions) {
+        spec.text = QStringLiteral("Assign %1's %2 combat damage to a creature instead?").arg(nameOf(card)).arg(power);
+        for (int i = 0; i < recipients; ++i) {
+            QList<int> split(recipients, 0);
+            split[i] = power;
             QStringList parts;
             QStringList numbers;
-            for (int i = 0; i < amounts.size(); ++i) {
-                numbers.append(QString::number(amounts[i]));
-                if (amounts[i] > 0) {
+            for (int j = 0; j < split.size(); ++j) {
+                numbers.append(QString::number(split[j]));
+                if (split[j] > 0) {
                     parts.append(QStringLiteral("%1 to %2")
-                                     .arg(amounts[i])
-                                     .arg(i == 0 ? QStringLiteral("the defending player") : nameOf(creatures[i - 1])));
+                                     .arg(split[j])
+                                     .arg(j == 0 ? QStringLiteral("the defending player") : nameOf(creatures[j - 1])));
                 }
             }
             PromptOption option;
@@ -3737,9 +3774,9 @@ QString CombatResolver::askDivision(const Command_DealCombatDamage &cmd, PromptC
             if (attackers.size() < 2 || !groupHandsOverDamage(library, attackers)) {
                 continue;
             }
-            const QString problem = askFreeDivision(
-                first.attackerPlayerId, QStringLiteral("b:%1:%2:").arg(key.first).arg(key.second), blocker, power,
-                attackers, QStringLiteral("attackers it blocks"), blockerDivisionChosen[key], cursor);
+            const QString problem =
+                askFreeDivision(first.attackerPlayerId, blocker, power, attackers,
+                                QStringLiteral("attackers it blocks"), blockerDivisionChosen[key], cursor);
             if (!problem.isEmpty() || cursor.needed.valid) {
                 return problem;
             }
@@ -3767,14 +3804,11 @@ QString CombatResolver::askBandedDivision(const CombatAttack &attack, Server_Car
     if (blockerCards.size() < 2) {
         return {};
     }
-    return askFreeDivision(attack.blockers.first().first,
-                           QStringLiteral("c:%1:%2:").arg(attack.attackerPlayerId).arg(attack.attackerCardId), card,
-                           power, blockerCards, QStringLiteral("blockers"),
+    return askFreeDivision(attack.blockers.first().first, card, power, blockerCards, QStringLiteral("blockers"),
                            divisionChosen[{attack.attackerPlayerId, attack.attackerCardId}], cursor);
 }
 
 QString CombatResolver::askFreeDivision(int responderId,
-                                        const QString &prefix,
                                         const Server_Card *source,
                                         int power,
                                         const QList<const Server_Card *> &recipients,
@@ -3782,76 +3816,25 @@ QString CombatResolver::askFreeDivision(int responderId,
                                         QList<int> &chosen,
                                         PromptCursor &cursor)
 {
-    // Every split of the damage; the choice is the banding player's, not bound to lethal-first order.
-    QList<QList<int>> divisions;
-    QList<int> current;
-    std::function<void(int, int)> go = [&](int index, int left) {
-        if (divisions.size() > 24) {
-            return;
-        }
-        if (index + 1 == recipients.size()) {
-            QList<int> done = current;
-            done.append(left);
-            divisions.append(done);
-            return;
-        }
-        for (int amount = 0; amount <= left; ++amount) {
-            current.append(amount);
-            go(index + 1, left - amount);
-            current.removeLast();
-        }
-    };
-    go(0, power);
+    // The choice is the banding player's, not bound to lethal-first order.
     chosen.clear();
-    if (divisions.size() < 2 || divisions.size() > 24) {
-        if (divisions.size() > 24) {
-            gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), nameOf(source), {}, {},
-                                   QStringLiteral("banding division with too many splits"), QStringLiteral("combat"));
-            return QStringLiteral("%1's damage has too many ways to divide among its %2; send the damage by hand")
-                .arg(nameOf(source), what);
-        }
+    if (recipients.size() < 2) {
         return {};
     }
-    PromptSpec spec;
-    spec.kind = PromptSpec::PickMode;
-    spec.responderId = responderId;
-    spec.min = 1;
-    spec.max = 1;
-    spec.text =
-        QStringLiteral("Divide %1's %2 combat damage among its %3 (banding)").arg(nameOf(source)).arg(power).arg(what);
-    for (const QList<int> &amounts : divisions) {
-        QStringList parts;
-        QStringList numbers;
-        for (int i = 0; i < amounts.size(); ++i) {
-            parts.append(QStringLiteral("%1 to %2").arg(amounts[i]).arg(nameOf(recipients[i])));
-            numbers.append(QString::number(amounts[i]));
-        }
+    QList<PromptOption> options;
+    for (const Server_Card *recipient : recipients) {
         PromptOption option;
-        option.key = prefix + numbers.join(QLatin1Char(','));
-        option.label = parts.join(QStringLiteral(", "));
-        option.playerId = responderId;
+        option.key = effectsupport::cardOptionKey(recipient);
+        option.label = nameOf(recipient);
+        const Server_CardZone *zone = recipient->getZone();
+        option.playerId = zone && zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
         option.zoneName = ZoneNames::TABLE;
-        option.cardId = source->getId();
-        spec.options.append(option);
+        option.cardId = recipient->getId();
+        options.append(option);
     }
-    QStringList keys;
-    if (!cursor.ask(spec, keys)) {
-        return cursor.needed.valid ? QString() : cursor.refusal;
-    }
-    const QString key = keys.value(0);
-    QList<int> amounts;
-    int total = 0;
-    if (key.startsWith(prefix)) {
-        for (const QString &text : key.mid(prefix.size()).split(QLatin1Char(','))) {
-            amounts.append(text.toInt());
-            total += amounts.last();
-        }
-    }
-    if (amounts.size() != recipients.size() || total != power || amounts.contains(-1)) {
-        return QStringLiteral("that division is not one of the choices");
-    }
-    chosen = amounts;
-    return {};
+    const QString question =
+        QStringLiteral("Divide %1's %2 combat damage among its %3 (banding)").arg(nameOf(source)).arg(power).arg(what);
+    return askDividePrompt(responderId, power, question, options, chosen, cursor);
 }
 
 QString CombatResolver::deal(Server_Player *dealer,

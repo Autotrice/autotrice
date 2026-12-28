@@ -116,7 +116,8 @@ inline bool same(const rules::SpentProvenance &a, const rules::SpentProvenance &
     for (qsizetype i = 0; i < a.sources.size(); ++i) {
         const auto &x = a.sources.at(i);
         const auto &y = b.sources.at(i);
-        if (x.id != y.id || x.zoneChanges != y.zoneChanges || x.low != y.low || x.high != y.high) {
+        if (x.id != y.id || x.zoneChanges != y.zoneChanges || x.low != y.low || x.high != y.high ||
+            x.spentSvar != y.spentSvar) {
             return false;
         }
     }
@@ -178,9 +179,7 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.departedAttachedToZoneChanges, b.departedAttachedToZoneChanges) &&
            same(a.departedAttachedToHostZoneChanges, b.departedAttachedToHostZoneChanges) &&
            same(a.copyMods, b.copyMods) && same(a.tempCopy, b.tempCopy) &&
-           same(a.tempCopyUntilPlayer, b.tempCopyUntilPlayer) && same(a.tempCopySource, b.tempCopySource) &&
-           same(a.tempCopySourceZoneChanges, b.tempCopySourceZoneChanges) &&
-           same(a.tempCopySourceAttached, b.tempCopySourceAttached) && same(a.tempBeforeCopyOf, b.tempBeforeCopyOf) &&
+           same(a.tempCopyDuration, b.tempCopyDuration) && same(a.tempBeforeCopyOf, b.tempBeforeCopyOf) &&
            same(a.tempBeforeNote, b.tempBeforeNote) && same(a.tempBeforeMods, b.tempBeforeMods) &&
            same(a.etbReplacementApplied, b.etbReplacementApplied) && same(a.etbCountersApplied, b.etbCountersApplied) &&
            same(a.enteredWith, b.enteredWith) && same(a.monstrous, b.monstrous) && same(a.ringBearer, b.ringBearer) &&
@@ -202,16 +201,17 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.foretoldEpoch, b.foretoldEpoch) && same(a.foretoldGrantedCost, b.foretoldGrantedCost) &&
            same(a.plottedEpoch, b.plottedEpoch) && same(a.cloaked, b.cloaked) &&
            same(a.suspendCastBy, b.suspendCastBy) && same(a.exileInsteadOfGrave, b.exileInsteadOfGrave) &&
-           same(a.escapeCast, b.escapeCast) && same(a.enteredCastFrom, b.enteredCastFrom) &&
-           same(a.enteredAnnouncedCounts, b.enteredAnnouncedCounts) && same(a.castModes, b.castModes) &&
-           same(a.castModesChosen, b.castModesChosen) && same(a.extraCostChoice, b.extraCostChoice) &&
-           same(a.announcedNumber, b.announcedNumber) && same(a.announcedCounts, b.announcedCounts) &&
-           same(a.splicedCardIds, b.splicedCardIds) && same(a.splicedCardNames, b.splicedCardNames) &&
-           same(a.spliceChosen, b.spliceChosen) && same(a.unearthed, b.unearthed) && same(a.xPaid, b.xPaid) &&
-           same(a.manaSpent, b.manaSpent) && same(a.costCountersRemoved, b.costCountersRemoved) &&
-           same(a.costRollResult, b.costRollResult) && same(a.costRollName, b.costRollName) &&
-           same(a.convoked, b.convoked) && same(a.convokedObjects, b.convokedObjects) &&
-           same(a.spentFrom, b.spentFrom) && same(a.altCostPaid, b.altCostPaid) && same(a.cleaveCast, b.cleaveCast) &&
+           same(a.escapeCast, b.escapeCast) && same(a.spellResolved, b.spellResolved) &&
+           same(a.enteredCastFrom, b.enteredCastFrom) && same(a.enteredAnnouncedCounts, b.enteredAnnouncedCounts) &&
+           same(a.castModes, b.castModes) && same(a.castModesChosen, b.castModesChosen) &&
+           same(a.extraCostChoice, b.extraCostChoice) && same(a.announcedNumber, b.announcedNumber) &&
+           same(a.announcedCounts, b.announcedCounts) && same(a.splicedCardIds, b.splicedCardIds) &&
+           same(a.splicedCardNames, b.splicedCardNames) && same(a.spliceChosen, b.spliceChosen) &&
+           same(a.unearthed, b.unearthed) && same(a.xPaid, b.xPaid) && same(a.manaSpent, b.manaSpent) &&
+           same(a.costCountersRemoved, b.costCountersRemoved) && same(a.costRollResult, b.costRollResult) &&
+           same(a.costRollName, b.costRollName) && same(a.convoked, b.convoked) &&
+           same(a.convokedObjects, b.convokedObjects) && same(a.spentFrom, b.spentFrom) &&
+           same(a.altCostPaid, b.altCostPaid) && same(a.cleaveCast, b.cleaveCast) &&
            same(a.altCostKind, b.altCostKind) && same(a.timesKicked, b.timesKicked) &&
            same(a.timesReplicated, b.timesReplicated) && same(a.timesCostRepeated, b.timesCostRepeated) &&
            same(a.optionalCostPaid, b.optionalCostPaid) && same(a.bargained, b.bargained) &&

@@ -125,6 +125,9 @@ struct TriggerContext
     // ChangesZoneAll events: one batch of cards moved together from one zone to another.
     QString originZone;      ///< zone name the batch left ("table", "grave", ...)
     QString destinationZone; ///< zone name it arrived in
+    /// ChangesZone (ZoneChanged): the spell resolved off the stack (`SpellResolved$ True`), rather than being countered
+    /// or fizzling.
+    bool spellResolved = false;
     QList<CardFacts> batch;  ///< each card as the watcher sees it (youControl, youOwn, isSource set)
     // Attacks events: what the attacker attacked, as the watcher's controller sees it.
     bool attackedKnown = false;          ///< the attacked player or planeswalker is known (a battle is not)

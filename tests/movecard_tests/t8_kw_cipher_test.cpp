@@ -101,6 +101,10 @@ const char *kScripts[][2] = {
     {"cipher_spell", "Name:Test Cipher\nManaCost:1 U\nTypes:Sorcery\nK:Cipher\n"
                      "A:SP$ GainLife | Cost$ 1 U | Defined$ You | LifeAmount$ 3\n"},
     {"cipher_creature", "Name:Test Cipher Creature\nManaCost:1 U\nTypes:Creature Bear\nPT:2/2\nK:Cipher\n"},
+    {"cipher_removal", "Name:Test Cipher Removal\nManaCost:B\nTypes:Sorcery\nK:Cipher\n"
+                       "A:SP$ Destroy | ValidTgts$ Creature\n"},
+    {"counterspell", "Name:Test Counterspell\nManaCost:U U\nTypes:Instant\n"
+                     "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -110,6 +114,11 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Cipher", "Test Bear"}) {
         for (int i = 0; i < 6; ++i) {
+            deck.addCard(name, "main");
+        }
+    }
+    for (const char *name : {"Test Cipher Removal", "Test Counterspell"}) {
+        for (int i = 0; i < 2; ++i) {
             deck.addCard(name, "main");
         }
     }
@@ -348,6 +357,7 @@ TEST(T8CipherScript, ExpandsIntoEncodeAndCombatDamageTriggers)
     const rules::CardFace &face = script.faces[0];
     ASSERT_EQ(face.triggers.size(), 2);
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("Origin")), QStringLiteral("Stack"));
+    EXPECT_EQ(face.triggers[0].param(QStringLiteral("SpellResolved")), QStringLiteral("True"));
     EXPECT_EQ(face.triggers[1].param(QStringLiteral("ValidSource")), QStringLiteral("Creature.HauntedBy"));
     EXPECT_EQ(face.triggers[1].param(QStringLiteral("TriggerZones")), QStringLiteral("Exile"));
     EXPECT_TRUE(face.svars.value(QStringLiteral("CipherExile")).contains(QStringLiteral("Haunting$ True")));
@@ -422,17 +432,48 @@ TEST_F(CipherTest, EncodingIsOptionalAndTheControllerMayDecline)
     EXPECT_TRUE(hauntLinks(game).isEmpty());
 }
 
-TEST_F(CipherTest, WithNoCreatureTheSpellStaysInTheGraveyard)
+TEST_F(CipherTest, ACounteredSpellOffersNoEncode)
+{
+    startGame();
+    ASSERT_NE(put(players[0], QStringLiteral("Test Bear")), nullptr);
+    put(players[0], QStringLiteral("Test Cipher"), ZoneNames::HAND);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Cipher"), ZoneNames::STACK);
+    Server_Card *counter = put(players[0], QStringLiteral("Test Counterspell"), ZoneNames::STACK);
+    ASSERT_TRUE(spell && counter);
+    ASSERT_EQ(arrow(players[0], counter, spell), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], counter, ges), Response::RespOk);
+    EXPECT_EQ(offerOn(players[0]), nullptr) << "a countered Cipher spell offers no encode";
+    EXPECT_TRUE(hauntLinks(game).isEmpty());
+}
+
+TEST_F(CipherTest, AFizzledSpellOffersNoEncode)
+{
+    startGame();
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"));
+    ASSERT_NE(bear, nullptr);
+    put(players[0], QStringLiteral("Test Cipher Removal"), ZoneNames::HAND);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Cipher Removal"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    die(players[0], bear); // every target is gone when the spell resolves
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(offerOn(players[0]), nullptr) << "a fizzled Cipher spell offers no encode";
+    EXPECT_TRUE(hauntLinks(game).isEmpty());
+}
+
+TEST_F(CipherTest, WithNoCreatureTheSpellStaysInTheGraveyardAndAsksNothing)
 {
     startGame();
     put(players[0], QStringLiteral("Test Cipher"), ZoneNames::HAND);
     Server_Card *spell = put(players[0], QStringLiteral("Test Cipher"), ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
-    if (Server_Card *offer = offerOn(players[0])) {
-        GameEventStorage ges;
-        resolve(players[0], offer, ges);
-    }
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr) << "the resolved spell offers the encode";
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "the may is skipped when no creature can be picked";
     EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
     EXPECT_TRUE(hauntLinks(game).isEmpty());
 }

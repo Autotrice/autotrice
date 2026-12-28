@@ -148,6 +148,12 @@ struct CostModifier
     bool validTargetEnchantedPlayer = false;
     /// `ValidTarget$ You,...`: the target may be the static's controller (a player word, matched on player arrows).
     bool validTargetController = false;
+    /// `UnlessValidTarget$ True`: the other way round, the modifier applies when no target matches ValidTarget$
+    /// (Mavinda: {8} more unless the spell targets a creature you control).
+    bool unlessValidTarget = false;
+    /// `ForEachShard$ Black` (Drought): once for each symbol of this colour letter in the cost being priced. How often
+    /// isn't worked out (the line keeps its reason); a cost without such a symbol isn't touched. Empty for none.
+    QString forEachShard;
     /// Why this can't be applied unconditionally: `amount:X`, `cond:IsPresent`, `valid:cmcLE3`, ...
     QStringList reasons;
 
@@ -162,7 +168,8 @@ struct CostModifier
     }
 
     /// Parses an `S:` line with `Mode$ ReduceCost` or `RaiseCost`. kind-less (not valid) otherwise: check
-    /// isCostModifier first. @p svars resolves `Amount$ X` when the SVar is a plain integer.
+    /// isCostModifier first. @p svars resolves `Amount$ X` when the SVar is a plain integer. A parameter that isn't
+    /// read here is a reason: it may be a condition.
     static CostModifier parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 
     /// Parses the supported `SetCost RaiseTo$ True | Type$ Spell | Amount$ N` form (Trinisphere). Other forms get

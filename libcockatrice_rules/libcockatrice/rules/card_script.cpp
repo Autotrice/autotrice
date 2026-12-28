@@ -3073,8 +3073,8 @@ CardScript CardScript::parse(const QString &text)
                           QStringLiteral("DB$ Play | Defined$ Self | CopyCard$ True | WithoutManaCost$ True | "
                                          "Optional$ True"));
         face.triggers.append(ScriptAbility::parse(QStringLiteral(
-            "Mode$ ChangesZone | Origin$ Stack | Destination$ Graveyard | ValidCard$ Card.Self | TriggerZones$ "
-            "Graveyard | "
+            "Mode$ ChangesZone | Origin$ Stack | Destination$ Graveyard | ValidCard$ Card.Self | SpellResolved$ True | "
+            "TriggerZones$ Graveyard | "
             "Execute$ CipherExile | TriggerDescription$ Cipher (Then you may exile this spell card encoded on a "
             "creature you control.)")));
         face.triggers.append(ScriptAbility::parse(QStringLiteral(

@@ -73,11 +73,12 @@ const QString kCopyNote = QStringLiteral("copyNote");
 const QString kCopyBefore = QStringLiteral("copyBefore");
 const QString kCopyBeforeMods = QStringLiteral("copyBeforeMods");
 const QString kCopyBeforeNote = QStringLiteral("copyBeforeNote");
+const QString kCopyDuration = QStringLiteral("copyDuration");
 
 /// A copy that lasts until the permanent is turned face down (Vesuvan Shapeshifter).
 bool copyEndsFaceDown(const Server_Card *card)
 {
-    return card->isTempCopy() && card->getTempCopyUntilPlayer() == -2;
+    return card->isTempCopy() && card->getTempCopyDuration().kind == serverrules::Duration::Kind::UntilFaceDown;
 }
 
 /// `FaceDownSetType$` beyond the face-down "Creature": the types the set-types buff adds (empty when there are none).
@@ -234,6 +235,7 @@ public:
             undoStep.data.insert(kCopyBefore, card->getTempBeforeCopyOf());
             undoStep.data.insert(kCopyBeforeMods, QVariant::fromValue(card->getTempBeforeMods()));
             undoStep.data.insert(kCopyBeforeNote, card->getTempBeforeNote());
+            undoStep.data.insert(kCopyDuration, serverrules::toVariant(card->getTempCopyDuration()));
         }
         Command_FlipCard cmd;
         cmd.set_zone(ZoneNames::TABLE);
@@ -1533,9 +1535,12 @@ private:
         if (step.data.contains(kCopyOf)) {
             card->setCopyOf(step.data.value(kCopyOf).toString());
             card->setCopyMods(step.data.value(kCopyMods).value<CardRulesState::CopyMods>());
+            const serverrules::Duration copyDuration = step.data.contains(kCopyDuration)
+                                                           ? serverrules::durationFrom(step.data.value(kCopyDuration))
+                                                           : serverrules::Duration::untilFaceDown();
             card->setTempCopy(step.data.value(kCopyBefore).toString(),
                               step.data.value(kCopyBeforeMods).value<CardRulesState::CopyMods>(),
-                              step.data.value(kCopyBeforeNote).toString(), -2);
+                              step.data.value(kCopyBeforeNote).toString(), copyDuration);
             p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
                                  step.data.value(kCopyNote).toString());
         }
