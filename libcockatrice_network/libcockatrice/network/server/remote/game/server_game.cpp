@@ -5469,11 +5469,13 @@ unspentManaFor(Server_Game *game, const rules::CardScriptLibrary &library, const
 
 /// The mana type a player's LoseMana replacement turns unspent mana into (Horizon Stone, Kruphix, Omnath, Ozai), or
 /// -1. Exactly one applied `ReplaceMana` line must cover @p target: several different types are the affected
-/// player's choice, which the server does not ask, so @p ambiguous is set and the pool stays as it is.
+/// player's choice, which the server does not ask, so @p ambiguous is set, @p ambiguousCard names the replacement
+/// whose line conflicts, and the pool stays as it is.
 int loseManaConvertFor(Server_Game *game,
                        const rules::CardScriptLibrary &library,
                        const Server_Player *target,
-                       bool &ambiguous)
+                       bool &ambiguous,
+                       QString *ambiguousCard = nullptr)
 {
     int type = -1;
     ambiguous = false;
@@ -5505,6 +5507,9 @@ int loseManaConvertFor(Server_Game *game,
                 }
                 if (type >= 0 && type != spec.loseManaConvert.type) {
                     ambiguous = true;
+                    if (ambiguousCard) {
+                        *ambiguousCard = card->getName();
+                    }
                     return -1;
                 }
                 type = spec.loseManaConvert.type;
@@ -5551,10 +5556,13 @@ void emptyManaPools(Server_Game *game)
                 continue;
             }
             bool ambiguous = false;
-            convertTo = loseManaConvertFor(game, *library, player, ambiguous);
+            QString ambiguousCard;
+            convertTo = loseManaConvertFor(game, *library, player, ambiguous, &ambiguousCard);
             if (ambiguous) {
-                // No single card is at fault, so the record has none.
-                gaplog::noteResolveGap(game, QStringLiteral("manual:lose-mana"), {}, {}, QStringLiteral("LoseMana"),
+                // Name the replacement that conflicts with the one already seen, since a record without a card is
+                // not written.
+                gaplog::noteResolveGap(game, QStringLiteral("manual:lose-mana"), ambiguousCard, {},
+                                       QStringLiteral("LoseMana"),
                                        QStringLiteral("several LoseMana replacements apply and the player chooses one"),
                                        QStringLiteral("emptyManaPools"));
                 continue;
