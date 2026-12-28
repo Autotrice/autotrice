@@ -103,7 +103,7 @@ public:
         }
         if (top) {
             notice.set_card_id(top->getId());
-            notice.set_card_name(top->getName().toStdString());
+            notice.set_card_name(nameOf(top).toStdString());
             // CR 701.44a: the revealed card is public, so send the actual reveal too (the notice alone is not
             // enough for a client to show the card). card_id 0 addresses the top of the library by position, the
             // same shape a "reveal the top card" uses elsewhere; the default recipients reach everyone.
@@ -185,10 +185,8 @@ public:
             event.kind = rules::TriggerSpec::Event::Explores;
             event.subject = subject;
             event.subjectZoneChanges = subject->getZoneChanges();
+            serverrules::applyPublicIdentity(event, subject);
             event.controllerId = controller->getPlayerId();
-            event.name = subject->getName();
-            event.activeFace = subject->getActiveFace();
-            event.providerId = subject->getProviderId();
             event.exploredCard = top;
             event.exploredFacts = exploredFacts;
             event.exploredKnown = exploredKnown;

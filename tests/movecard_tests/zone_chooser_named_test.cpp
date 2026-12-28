@@ -209,6 +209,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         // Start from empty hands so the counts are exact.
         for (int i = 0; i < players_; ++i) {
             Server_CardZone *hand = players[i]->getZones().value(ZoneNames::HAND);

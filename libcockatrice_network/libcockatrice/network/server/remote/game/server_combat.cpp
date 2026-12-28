@@ -1163,7 +1163,7 @@ QString declareAttacker(Server_Game *game,
         return QStringLiteral("that creature is not on your battlefield");
     }
     const int playerId = owner->getPlayerId();
-    cardName = card->getFaceDown() ? QString() : card->getName();
+    cardName = serverrules::publicIdentityOf(card).name;
     const QString name = nameOf(card);
     if (state.getAttackersConfirmed()) {
         return QStringLiteral("the attackers are confirmed; unconfirm them to change the declaration");
@@ -1553,7 +1553,7 @@ QString declareBlocker(Server_Game *game,
         return QStringLiteral("that creature is not on your battlefield");
     }
     const int playerId = owner->getPlayerId();
-    cardName = card->getFaceDown() ? QString() : card->getName();
+    cardName = serverrules::publicIdentityOf(card).name;
     const QString name = nameOf(card);
     if (state.getBlockersConfirmed() || state.getBlockConfirmedBy().contains(playerId)) {
         return QStringLiteral("your blockers are confirmed; unconfirm them to change the declaration");
@@ -1952,13 +1952,10 @@ static void offerAttackTriggers(Server_Game *game,
         }
         // CR 508.3a: the trigger is judged on the declaration, not the face; a face-down card keeps its identity
         // hidden (its facts say 2/2 creature).
-        const bool hidden = card->getFaceDown();
         TriggerEvent event;
         event.kind = rules::TriggerSpec::Event::Attacks;
         event.subject = card;
-        event.name = hidden ? QString() : card->getName();
-        event.activeFace = hidden ? QString() : card->getActiveFace();
-        event.providerId = card->getProviderId();
+        serverrules::applyPublicIdentity(event, card);
         event.controllerId = attack.attackerPlayerId;
         noteDefender(game, library, event, attack);
         event.facts = serverrules::factsOf(library, card, true); // EVENT-CARD-AMOUNTS: the attacker as declared
@@ -2043,12 +2040,9 @@ void offerBlockTriggers(Server_Game *game,
             continue;
         }
         // CR 509.3a: judged on the declaration, not the face; a face-down card keeps its identity hidden.
-        const bool hidden = card->getFaceDown();
         TriggerEvent event;
         event.subject = card;
-        event.name = hidden ? QString() : card->getName();
-        event.activeFace = hidden ? QString() : card->getActiveFace();
-        event.providerId = card->getProviderId();
+        serverrules::applyPublicIdentity(event, card);
         event.controllerId = attack.attackerPlayerId;
         // noteDefender sets defenderPlayerId, defenderCardId and defenderIsPlaneswalker/defenderIsBattle, as the
         // Attacks path does.
@@ -2098,11 +2092,8 @@ void offerBlockTriggers(Server_Game *game,
             // Mode$ Blocks: the blocker is the subject and the attacker it blocks is the other party.
             TriggerEvent blocks;
             blocks.kind = rules::TriggerSpec::Event::Blocks;
-            const bool blockerHidden = blocker->getFaceDown();
             blocks.subject = blocker;
-            blocks.name = blockerHidden ? QString() : blocker->getName();
-            blocks.activeFace = blockerHidden ? QString() : blocker->getActiveFace();
-            blocks.providerId = blocker->getProviderId();
+            serverrules::applyPublicIdentity(blocks, blocker);
             blocks.controllerId = record.controllerId;
             blocks.blockerCard = card;
             blocks.blockerControllerId = attack.attackerPlayerId;

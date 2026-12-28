@@ -863,6 +863,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -5317,6 +5318,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Puts a Test Dirge on @p player's battlefield; it was not moved there by a gated command, so no offer yet.
@@ -6165,14 +6167,14 @@ TEST_F(PtStaticsTest, AnOpponentsUnscriptedCardDoesNotMakeACdaCardManual)
     EXPECT_EQ(pt(swarm), "1/1");
 }
 
-TEST_F(PtStaticsTest, FaceDownCreatureMakesACdaCardManual)
+TEST_F(PtStaticsTest, FaceDownCreatureCountsAsACreatureForACdaCard)
 {
     startGame();
     Server_Card *swarm = enter(players[0], "Test Swarm");
     GameEventStorage ges;
     Server_Card *down = enter(players[0], "Test Bear", ges, {}, true);
     ASSERT_NE(down, nullptr);
-    EXPECT_EQ(pt(swarm), "*/*");
+    EXPECT_EQ(pt(swarm), "2/2") << "CR 708.2: the face-down Bear is a creature, so Test Swarm counts two";
 }
 
 // #1212: a hand edit on a card that counts something is kept on top of the count, which still follows the board.

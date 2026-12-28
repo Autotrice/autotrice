@@ -58,6 +58,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_player.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_keep_hand.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -386,7 +387,20 @@ private:
             players[i]->setReadyStart(true);
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        return game->getGameStarted() ? QString() : QString("the game did not start");
+        if (!game->getGameStarted()) {
+            return "the game did not start";
+        }
+        for (int i = 0; i < nPlayers; ++i) {
+            GameCommand keep;
+            keep.MutableExtension(Command_KeepHand::ext);
+            ResponseContainer keepRc(0);
+            GameEventStorage keepGes;
+            if (players[i]->processGameCommand(keep, keepRc, keepGes) != Response::RespOk) {
+                return "Command_KeepHand refused";
+            }
+            keepGes.sendToGame(game);
+        }
+        return {};
     }
 
     // ----- board access --------------------------------------------------------------------------------------------
