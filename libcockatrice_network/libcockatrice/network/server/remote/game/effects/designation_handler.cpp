@@ -588,9 +588,9 @@ public:
             if (named.size() != 1 || !named.first()) {
                 const QString reason =
                     QStringLiteral("venturing for %1 is not automated; venture by hand").arg(defined);
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"),
-                                  ctx.spell ? ctx.spell->getName() : QString(), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"),
+                                       ctx.spell ? ctx.spell->getName() : QString(), {}, link.api, reason,
+                                       QStringLiteral("resolve"));
                 return reason;
             }
             venturer = named.first();

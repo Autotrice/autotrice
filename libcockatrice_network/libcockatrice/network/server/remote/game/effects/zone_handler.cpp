@@ -2143,8 +2143,8 @@ public:
     {
         Server_Card *spell = ctx.spell;
         auto refuse = [&](const QString &reason) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         };
         QStringList unsupported = spec.unsupported;
@@ -3579,14 +3579,14 @@ public:
                 if (!manaValueForLimit(ctx, each.card, value)) {
                     const QString reason =
                         QStringLiteral("can't tell the mana value of %1; resolve it by hand").arg(each.card->getName());
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                      reason, QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                           reason, QStringLiteral("resolve"));
                     return reason;
                 }
                 if (seenCmcs.contains(value)) {
                     const QString reason = QStringLiteral("targets must have different mana values; change an arrow");
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                      reason, QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                           reason, QStringLiteral("resolve"));
                     return reason;
                 }
                 seenCmcs.insert(value);

@@ -314,14 +314,14 @@ bool DamagePlanner::preventedByEffect(Server_Player *victim, Server_Card *victim
         return false;
     }
     if (once.contested) {
-        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {},
-                          QStringLiteral("once-effect:order"), QStringLiteral("resolve"));
+        gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {},
+                               QStringLiteral("once-effect:order"), QStringLiteral("resolve"));
         effectRefusal = QStringLiteral("%1 and another prevention would both stop this damage; resolve it by "
                                        "hand")
                             .arg(by);
     } else if (once.contested) {
-        gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {},
-                          QStringLiteral("once-effect:order"), QStringLiteral("resolve"));
+        gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {},
+                               QStringLiteral("once-effect:order"), QStringLiteral("resolve"));
         effectRefusal = QStringLiteral("%1 and another prevention would both stop this damage; resolve it by "
                                        "hand")
                             .arg(by);
@@ -653,8 +653,8 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
                                                                 sourceController ? sourceController : caster, card))) {
                     const QString reason =
                         QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
-                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
-                                      QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
+                                           QStringLiteral("resolve"));
                     return reason;
                 }
                 const int landing = effectsupport::replacedCounterCount(library, players, permanent, battlefield,
@@ -753,16 +753,16 @@ QString DamagePlanner::applyPlayerDamage(const QList<Server_Player *> &to, int h
                     effectsupport::CounterPlacement::onPlayer(p, QStringLiteral("poison"), caster, card))) {
                 const QString reason =
                     QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
-                gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
+                                       QStringLiteral("resolve"));
                 return reason;
             }
         }
         for (Server_Player *p : to) {
             if (p->getPoisonCounterId() < 0) {
                 const QString reason = QStringLiteral("%1 has no poison counter").arg(p->getPlayerName());
-                gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
+                                       QStringLiteral("resolve"));
                 return reason;
             }
             const int landing =
@@ -921,9 +921,9 @@ planCombatRedirects(Server_Game *game,
                 refused = QStringLiteral("%1 would redirect the damage of more than one source at once; "
                                          "send the damage by hand")
                               .arg(redirect.name);
-                gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), redirect.name, {},
-                                  QStringLiteral("DamageDone"), QStringLiteral("once-effect:order"),
-                                  QStringLiteral("combat"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), redirect.name, {},
+                                       QStringLiteral("DamageDone"), QStringLiteral("once-effect:order"),
+                                       QStringLiteral("combat"));
             } else {
                 redirectingEffects.append(redirect.effectId);
             }
@@ -934,8 +934,8 @@ planCombatRedirects(Server_Game *game,
             refused = QStringLiteral("%1 redirects this damage and a counter-removal line also applies; "
                                      "send the damage by hand")
                           .arg(redirect.holder->getName());
-            gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), redirect.holder->getName(), {},
-                              QStringLiteral("DamageDone"), refused, QStringLiteral("combat"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), redirect.holder->getName(), {},
+                                   QStringLiteral("DamageDone"), refused, QStringLiteral("combat"));
         }
         if (!refused.isEmpty()) {
             return refused;
@@ -994,8 +994,9 @@ QString planCombatOnceOnly(Server_Game *game, const rules::CardScriptLibrary &li
                                        : QStringLiteral("%1 would stop the damage of more than one source at once; "
                                                         "send the damage by hand")
                                              .arg(byEffect);
-            gaplog::recordGap(game, QStringLiteral("refused:combat-damage"), byEffect, {}, QStringLiteral("DamageDone"),
-                              QStringLiteral("once-effect:order"), QStringLiteral("combat"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), byEffect, {},
+                                   QStringLiteral("DamageDone"), QStringLiteral("once-effect:order"),
+                                   QStringLiteral("combat"));
             return reason;
         }
         seen.append(once.effectId);

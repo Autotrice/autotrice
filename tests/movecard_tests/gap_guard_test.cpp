@@ -121,7 +121,8 @@ bool anyContains(const QStringList &lines, int from, int to, const QStringList &
 
 const QString kGameDir = QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game");
 const QString kRulesDir = QStringLiteral("libcockatrice_rules/libcockatrice/rules");
-const QStringList kRecorderCalls{QStringLiteral("recordGap"), QStringLiteral("reportGap")};
+const QStringList kRecorderCalls{QStringLiteral("noteResolveGap"), QStringLiteral("noteResolveGaps"),
+                                 QStringLiteral("recordGap"), QStringLiteral("reportGap")};
 
 } // namespace guard
 
@@ -147,6 +148,9 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
         // ones with reason codes.
         {QStringLiteral("server_player.cpp|event.set_reason(partialWarning.toStdString());"),
          QStringLiteral("partial resolve warning already recorded by resolve wrapper codes")},
+        {QStringLiteral("server_player.cpp|event.set_reason(reason.toStdString());"),
+         QStringLiteral("a refusal the resolve wrapper already recorded at its one recording point; this notice "
+                        "only shows it to the player")},
         {QStringLiteral("server_trigger_offers.cpp|notice.set_reason(warning.toStdString());"),
          QStringLiteral("the partial-resolve warning repeats the skipped links' codes, each already recorded by the "
                         "resolve wrapper")},
@@ -275,6 +279,28 @@ TEST(GapGuardTest, RefusalHelpersLiveOnlyWhereTheWrappersRecord)
     EXPECT_TRUE(contains(guard::kRulesDir + QStringLiteral("/valid_selector.cpp"), QStringLiteral("valid:unknown")));
     EXPECT_TRUE(contains(guard::kRulesDir + QStringLiteral("/restricted_mana.cpp"),
                          QStringLiteral("mana-restriction:unknown")));
+}
+
+// Handlers never write gap records themselves: they note a refusal for the one recording point, and only
+// server_gap_recorder.cpp calls the low-level recorder.
+TEST(GapGuardTest, HandlersDoNotWriteGapRecordsDirectly)
+{
+    QStringList bad;
+    for (const QString &path : guard::sourcesUnder(guard::kGameDir)) {
+        const QString name = QFileInfo(path).fileName();
+        if (name == QLatin1String("server_gap_recorder.cpp") || name == QLatin1String("server_gap_recorder.h")) {
+            continue;
+        }
+        const QStringList lines = guard::linesOf(path);
+        for (int i = 0; i < lines.size(); ++i) {
+            if (lines[i].contains(QLatin1String("recordGap(")) || lines[i].contains(QLatin1String("recordGaps("))) {
+                bad << name + QLatin1Char('|') + lines[i].trimmed();
+            }
+        }
+    }
+    EXPECT_TRUE(bad.isEmpty())
+        << "handlers must go through the shared point (noteResolveGap / brokers) instead of recordGap:\n"
+        << bad.join(QLatin1Char('\n')).toStdString();
 }
 
 // A producer of Match::Unknown outside the selector's central exit must report it itself.

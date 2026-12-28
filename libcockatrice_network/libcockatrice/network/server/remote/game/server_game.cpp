@@ -727,8 +727,8 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
     if (!why.isEmpty()) {
         if (reason == Event_PromptClosed::STALE) {
             // GAP-LOG-3: an answer the board no longer fits; the effect is left to the players
-            gaplog::recordGap(this, QStringLiteral("refused:prompt-stale"), pending.cardName, {}, {}, why,
-                              QStringLiteral("prompt"));
+            gaplog::noteResolveGap(this, QStringLiteral("refused:prompt-stale"), pending.cardName, {}, {}, why,
+                                   QStringLiteral("prompt"));
         }
         enqueuePromptNotice(
             pending, why,
@@ -5534,9 +5534,9 @@ void emptyManaPools(Server_Game *game)
             continue;
         }
         if (retention.unreadableSource) {
-            gaplog::recordGap(game, QStringLiteral("manual:unspent-mana"), retention.unreadableSource->getName(), {},
-                              QStringLiteral("UnspentMana"), retention.unreadableDetail,
-                              QStringLiteral("emptyManaPools"));
+            gaplog::noteResolveGap(game, QStringLiteral("manual:unspent-mana"), retention.unreadableSource->getName(),
+                                   {}, QStringLiteral("UnspentMana"), retention.unreadableDetail,
+                                   QStringLiteral("emptyManaPools"));
             continue;
         }
         int convertTo = -1;
@@ -5554,9 +5554,9 @@ void emptyManaPools(Server_Game *game)
             convertTo = loseManaConvertFor(game, *library, player, ambiguous);
             if (ambiguous) {
                 // No single card is at fault, so the record has none.
-                gaplog::recordGap(game, QStringLiteral("manual:lose-mana"), {}, {}, QStringLiteral("LoseMana"),
-                                  QStringLiteral("several LoseMana replacements apply and the player chooses one"),
-                                  QStringLiteral("emptyManaPools"));
+                gaplog::noteResolveGap(game, QStringLiteral("manual:lose-mana"), {}, {}, QStringLiteral("LoseMana"),
+                                       QStringLiteral("several LoseMana replacements apply and the player chooses one"),
+                                       QStringLiteral("emptyManaPools"));
                 continue;
             }
         }
@@ -6639,12 +6639,12 @@ void Server_Game::offerOpeningHandEffects(GameEventStorage &ges)
                     const bool preDraw = line.startsWith(QLatin1String("Before drawing your opening hand"));
                     const bool handSize = line.startsWith(QLatin1String("Your starting hand size is"));
                     if (deckEffect || preDraw || handSize) {
-                        gaplog::recordGap(this,
-                                          deckEffect ? QStringLiteral("manual:opening-deck-effect")
-                                          : preDraw  ? QStringLiteral("manual:pre-draw-choice")
-                                                     : QStringLiteral("manual:starting-hand-size"),
-                                          card->getName(), {}, {},
-                                          QStringLiteral("the pre-game step is not automated"));
+                        gaplog::noteResolveGap(this,
+                                               deckEffect ? QStringLiteral("manual:opening-deck-effect")
+                                               : preDraw  ? QStringLiteral("manual:pre-draw-choice")
+                                                          : QStringLiteral("manual:starting-hand-size"),
+                                               card->getName(), {}, {},
+                                               QStringLiteral("the pre-game step is not automated"));
                     }
                 }
             }
@@ -6660,8 +6660,8 @@ void Server_Game::offerOpeningHandEffects(GameEventStorage &ges)
                 // forms (reveal it, an effect at the first upkeep) stay manual.
                 const OpeningHandForm form = readOpeningHandForm(*face, line);
                 if (form.kind == OpeningHandForm::Unreadable) {
-                    gaplog::recordGap(this, QStringLiteral("manual:opening-hand-effect"), card->getName(), {}, {},
-                                      QStringLiteral("only the begin-on-the-battlefield form is automated"));
+                    gaplog::noteResolveGap(this, QStringLiteral("manual:opening-hand-effect"), card->getName(), {}, {},
+                                           QStringLiteral("only the begin-on-the-battlefield form is automated"));
                 } else if (form.kind != OpeningHandForm::NotFirst || ownerId != activePlayer) {
                     rules->openingHandAsk.append({owner->getPlayerId(), card->getId()});
                 }
@@ -7171,7 +7171,7 @@ bool beginPhaseAllowed(Server_Game *game, const rules::CardScriptLibrary &librar
 {
     const auto refuse = [&](const Server_Card *holder) {
         if (!gaplog::QuietProbe::active()) {
-            gaplog::recordGap(
+            gaplog::noteResolveGap(
                 game, QStringLiteral("refused:replacement"), holder->getName(), {}, QStringLiteral("BeginPhase"),
                 QStringLiteral("%1 changes how this happens; resolve it by hand").arg(holder->getName()), site);
         }
@@ -7416,7 +7416,7 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
         }
         return false;
     };
-    // "T5 · Upkeep (Alice)": the step the server is leaving, for the rewind list.
+    // "T5 ï¿½ Upkeep (Alice)": the step the server is leaving, for the rewind list.
     const auto stepLabel = [this](int phase) {
         static const char *const names[] = {"Untap",
                                             "Upkeep",
@@ -7915,8 +7915,8 @@ void Server_Game::runEndStepHooks()
         if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
             const effectsupport::OutsideDraw plan = effectsupport::planDrawOutside(this, *library, monarch, {});
             if (plan.kind == effectsupport::OutsideDraw::Refused) {
-                gaplog::recordGap(this, QStringLiteral("refused:monarch-draw"), plan.cardName, {}, plan.api,
-                                  plan.reason, QStringLiteral("monarch"));
+                gaplog::noteResolveGap(this, QStringLiteral("refused:monarch-draw"), plan.cardName, {}, plan.api,
+                                       plan.reason, QStringLiteral("monarch"));
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
                 notice.set_card_name("Monarch draw");

@@ -778,8 +778,8 @@ QString planCloneDefinedSource(const rules::CopySpec &spec,
                                bool askMay = true)
 {
     const auto refuse = [&](const QString &why) {
-        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), source ? nameOf(source) : QString(), {},
-                          QStringLiteral("Clone"), why, QStringLiteral("resolve"));
+        gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), source ? nameOf(source) : QString(), {},
+                               QStringLiteral("Clone"), why, QStringLiteral("resolve"));
         return why;
     };
     if (spec.defined == QLatin1String("Self")) {
@@ -1648,8 +1648,8 @@ QString planChoicesAmongDefinedCopy(const rules::CopySpec &spec, const EffectPla
         return reason;
     }
     const auto refuse = [&](const QString &why) {
-        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), ctx.spell ? nameOf(ctx.spell) : QString(), {},
-                          QStringLiteral("CopyPermanent"), why, QStringLiteral("resolve"));
+        gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), ctx.spell ? nameOf(ctx.spell) : QString(),
+                               {}, QStringLiteral("CopyPermanent"), why, QStringLiteral("resolve"));
         return why;
     };
     QList<Server_Card *> candidates;
@@ -2078,8 +2078,8 @@ QString planCloneOntoNamed(const rules::CopySpec &spec, const EffectPlanContext 
 {
     Server_Card *const source = ctx.sourcePermanent;
     const auto refuse = [&](const QString &reason) {
-        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), source ? nameOf(source) : QString(), {},
-                          QStringLiteral("Clone"), reason, QStringLiteral("resolve"));
+        gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), source ? nameOf(source) : QString(), {},
+                               QStringLiteral("Clone"), reason, QStringLiteral("resolve"));
         return reason;
     };
     QList<Server_Card *> named;
@@ -2377,9 +2377,9 @@ public:
             if (triggers.isEmpty()) {
                 const QString why =
                     QStringLiteral("the trigger that runs this %1 is not on the source; copy by hand").arg(link.api);
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"),
-                                  ctx.sourcePermanent ? nameOf(ctx.sourcePermanent) : QString(), {}, link.api, why,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"),
+                                       ctx.sourcePermanent ? nameOf(ctx.sourcePermanent) : QString(), {}, link.api, why,
+                                       QStringLiteral("resolve"));
                 return why;
             }
             spec.grantedAbility = triggers.join(QLatin1Char('\n')) + QLatin1Char('\n') + spec.grantedAbility;
@@ -2471,8 +2471,8 @@ public:
             // POOL-COPY: a random card of the scripts whose front face passes the selector; the copy is then the named
             // card's token. The draw is kept on the spell, so a replan or an undo plans the same card again.
             const auto refuse = [&](const QString &reason) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             };
             if (!ctx.spell || !rng || !ctx.library) {
@@ -2659,9 +2659,9 @@ public:
             if (spec.tokensGatedLater && face && face->types.contains(QLatin1String("Aura"))) {
                 const QString why =
                     QStringLiteral("a token copy of %1 must choose what it enchants; copy by hand").arg(nameOf(copied));
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"),
-                                  ctx.sourcePermanent ? nameOf(ctx.sourcePermanent) : QString(), {}, link.api, why,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"),
+                                       ctx.sourcePermanent ? nameOf(ctx.sourcePermanent) : QString(), {}, link.api, why,
+                                       QStringLiteral("resolve"));
                 return why;
             }
             int attackPlayer = -1;

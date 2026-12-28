@@ -99,7 +99,7 @@ Response::ResponseCode refuse(Server_Game *game,
                               const QString &reason,
                               Response::ResponseCode code = Response::RespContextError)
 {
-    gaplog::recordGap(game, QStringLiteral("refused:shortcut"), name, {}, {}, reason, QStringLiteral("shortcut"));
+    gaplog::noteResolveGap(game, QStringLiteral("refused:shortcut"), name, {}, {}, reason, QStringLiteral("shortcut"));
     Event_GameLogNotice event;
     event.set_notice_type(Event_GameLogNotice::SHORTCUT_REFUSED);
     event.set_card_name(name.toStdString());

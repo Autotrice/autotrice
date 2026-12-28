@@ -1599,8 +1599,8 @@ ManaTapResult ManaTapper::tap(Server_Card *card,
                                                  : check(card, abilityIndex, choice);
     if (result.status == ManaTapResult::Refused && result.unsupported && card) {
         // GAP-LOG: a mana ability the server does not model (every refusal of a tap passes through here).
-        gaplog::recordGap(game, QStringLiteral("refused:mana"), card->getName(),
-                          QStringLiteral("A:%1").arg(abilityIndex), {}, result.reason, QStringLiteral("mana"));
+        gaplog::noteResolveGap(game, QStringLiteral("refused:mana"), card->getName(),
+                               QStringLiteral("A:%1").arg(abilityIndex), {}, result.reason, QStringLiteral("mana"));
     }
     if (result.status == ManaTapResult::Done) {
         applyRecording(result, ges);
@@ -1673,7 +1673,8 @@ void noteRiderNotRun(const Server_Game *game,
                      const QString &cardName,
                      const QString &reason)
 {
-    gaplog::recordGap(game, QStringLiteral("refused:mana"), cardName, {}, {}, reason, QStringLiteral("mana-rider"));
+    gaplog::noteResolveGap(game, QStringLiteral("refused:mana"), cardName, {}, {}, reason,
+                           QStringLiteral("mana-rider"));
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
     notice.set_card_name(cardName.toStdString());
@@ -5769,9 +5770,9 @@ void applyAltPicks(Server_Game *game,
             if (!host || !host->getZone() || !host->getZone()->getPlayer() || !card->getZone() ||
                 !card->getZone()->getPlayer()) {
                 issues << QStringLiteral("the card to unattach is no longer attached");
-                gaplog::recordGap(game, QStringLiteral("refused:cost"), card ? card->getName() : QString(),
-                                  QStringLiteral("Unattach"), QStringLiteral("the card is no longer attached"),
-                                  QStringLiteral("pay"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), card ? card->getName() : QString(),
+                                       QStringLiteral("Unattach"), QStringLiteral("the card is no longer attached"),
+                                       QStringLiteral("pay"));
                 continue;
             }
             ManaRecord::UnattachedForCost recordPart;
@@ -5786,8 +5787,9 @@ void applyAltPicks(Server_Game *game,
             ResponseContainer attachRc(0);
             if (player->cmdAttachCard(cmd, attachRc, ges) != Response::RespOk) {
                 issues << QStringLiteral("%1 could not be unattached").arg(card->getName());
-                gaplog::recordGap(game, QStringLiteral("refused:cost"), card->getName(), QStringLiteral("Unattach"),
-                                  QStringLiteral("the card could not be unattached"), QStringLiteral("pay"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), card->getName(),
+                                       QStringLiteral("Unattach"), QStringLiteral("the card could not be unattached"),
+                                       QStringLiteral("pay"));
                 continue;
             }
             record.unattachedForCost.append(recordPart);
@@ -6522,9 +6524,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 spellAbility = spellLine;
                 cost = rules::Cost::forSpell(*spellFace, spellLine);
                 if (onBackFace && !request.altCost) {
-                    gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
-                                      QStringLiteral("back face cast without a CastFace$ Back alternative cost"),
-                                      QStringLiteral("mana"));
+                    gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                           QStringLiteral("back face cast without a CastFace$ Back alternative cost"),
+                                           QStringLiteral("mana"));
                     return refusedPayment(
                         result, QStringLiteral("%1 is the back face of %2: it is cast only for its Disturb or More "
                                                "Than Meets the Eye cost")
@@ -6542,9 +6544,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     std::any_of(chosen.script->faces.cbegin(), chosen.script->faces.cend(), hasAftermath);
                 const bool castFromGrave = spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE);
                 if (aftermathThisHalf && !castFromGrave) {
-                    gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
-                                      QStringLiteral("aftermath half cast from the wrong zone"),
-                                      QStringLiteral("mana"));
+                    gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                           QStringLiteral("aftermath half cast from the wrong zone"),
+                                           QStringLiteral("mana"));
                     return refusedPayment(
                         result,
                         QStringLiteral("%1 has Aftermath: it is cast only from the graveyard").arg(spellFace->name));
@@ -6639,9 +6641,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                             if (otherPick || !rules::graveyardKeywordPick(alt, discard)) {
                                 // Two pick parts (a Sac in the card's own cost plus the discard) can't be paid as
                                 // one unit: the cast stays with the player.
-                                gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
-                                                  QStringLiteral("another part of the cost needs a pick as well"),
-                                                  QStringLiteral("mana"));
+                                gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                                       QStringLiteral("another part of the cost needs a pick as well"),
+                                                       QStringLiteral("mana"));
                                 return refusedPayment(
                                     result,
                                     QStringLiteral("%1 has another cost to pick as well as the discard: pay by hand")
@@ -6790,9 +6792,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         }
                     }
                     if (!permitted) {
-                        gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
-                                          QStringLiteral("aftermath half cast from the wrong zone"),
-                                          QStringLiteral("mana"));
+                        gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                               QStringLiteral("aftermath half cast from the wrong zone"),
+                                               QStringLiteral("mana"));
                         return refusedPayment(result,
                                               QStringLiteral("%1 can't be cast from the graveyard: only the Aftermath "
                                                              "half of the card can")
@@ -6873,9 +6875,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (!permissionMode.isEmpty() && !request.altCost && !request.hasCost) {
         // A permission that names a cast mode only lets the card be played through that mode: the normal cost is not
         // an option (a blitz permission from a graveyard is not a normal cast from there).
-        gaplog::recordGap(game, QStringLiteral("refused:cast-mode"), spell->getName(), {}, {},
-                          QStringLiteral("the permission is for the %1 cast only").arg(permissionMode),
-                          QStringLiteral("mana"));
+        gaplog::noteResolveGap(game, QStringLiteral("refused:cast-mode"), spell->getName(), {}, {},
+                               QStringLiteral("the permission is for the %1 cast only").arg(permissionMode),
+                               QStringLiteral("mana"));
         return refusedPayment(result, QStringLiteral("cast it with the %1 mode: the permission does not allow its "
                                                      "normal cost")
                                           .arg(permissionMode));
@@ -6896,9 +6898,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             rules::AlternativeCostStatic::forSpell(onBackFace ? *frontFace : *spellFace);
         if (cleaveAlt) {
             if (!alts.isEmpty()) {
-                gaplog::recordGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
-                                  QStringLiteral("cleave beside another alternative cost: the payer can't pick which"),
-                                  QStringLiteral("mana"));
+                gaplog::noteResolveGap(
+                    game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
+                    QStringLiteral("cleave beside another alternative cost: the payer can't pick which"),
+                    QStringLiteral("mana"));
                 return refusedPayment(result, QStringLiteral("alt-cost: cleave and another alternative cost can't be "
                                                              "told apart: pay by hand"));
             }
@@ -6925,19 +6928,20 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (const QList<rules::AlternativeCostStatic> granted = grantedAltCostsFor(game, *library, player, spell);
             !granted.isEmpty()) {
             if (!alts.isEmpty()) {
-                gaplog::recordGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
-                                  QStringLiteral("a granted alternative cost beside the spell's own: the payer can't "
-                                                 "pick which"),
-                                  QStringLiteral("mana"));
+                gaplog::noteResolveGap(
+                    game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
+                    QStringLiteral("a granted alternative cost beside the spell's own: the payer can't "
+                                   "pick which"),
+                    QStringLiteral("mana"));
                 return refusedPayment(result, QStringLiteral("alt-cost: a granted alternative cost and the spell's "
                                                              "own are both possible: pay by hand"));
             }
             // Several sources (Fist of Suns + Rooftop Storm), or one whose cost can't be read (Dream Halls): which
             // one the payer means is not known, and an unreadable one can't be paid.
             if (granted.size() > 1 || !granted.first().isSupported()) {
-                gaplog::recordGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
-                                  QStringLiteral("several granted alternative costs, or one that can't be read"),
-                                  QStringLiteral("mana"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
+                                       QStringLiteral("several granted alternative costs, or one that can't be read"),
+                                       QStringLiteral("mana"));
                 return refusedPayment(result, QStringLiteral("alt-cost: several granted alternative costs or one "
                                                              "that isn't automated: pay by hand"));
             }
@@ -6966,10 +6970,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 return alt.dash || alt.impending || alt.prototype || alt.warp;
             })) {
             // The request only says "an alternative cost": with dash beside another, which one is meant is not known.
-            gaplog::recordGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
-                              QStringLiteral("dash, impending, prototype or warp beside another alternative "
-                                             "cost: the payer can't pick which"),
-                              QStringLiteral("mana"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:alt-cost-choice"), spell->getName(), {}, {},
+                                   QStringLiteral("dash, impending, prototype or warp beside another alternative "
+                                                  "cost: the payer can't pick which"),
+                                   QStringLiteral("mana"));
             return refusedPayment(
                 result, QStringLiteral("alt-cost: dash, impending, prototype or warp beside another alternative "
                                        "cost: pay by hand"));
@@ -6986,18 +6990,18 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 continue;
             }
             if (!permissionMode.isEmpty() && !alt.isCastMode(permissionMode)) {
-                gaplog::recordGap(game, QStringLiteral("refused:cast-mode"), spell->getName(), {}, {},
-                                  QStringLiteral("the permission is for the %1 cast only").arg(permissionMode),
-                                  QStringLiteral("mana"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:cast-mode"), spell->getName(), {}, {},
+                                       QStringLiteral("the permission is for the %1 cast only").arg(permissionMode),
+                                       QStringLiteral("mana"));
                 unavailable << QStringLiteral("alt-cost: the permission is for the %1 cast only").arg(permissionMode);
                 continue;
             }
             if (alt.mutate && !serverrules::mutateLeavingSupported()) {
                 // KW-MUTATE (CR 702.140): the merged card can't leave with its host yet (the zone-change split is a
                 // later slice), so a mutate cast would lose it for the game: pay by hand until then.
-                gaplog::recordGap(game, QStringLiteral("refused:mutate"), spell->getName(), {}, {},
-                                  QStringLiteral("mutate: a merged card can't yet leave with its host"),
-                                  QStringLiteral("mana"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:mutate"), spell->getName(), {}, {},
+                                       QStringLiteral("mutate: a merged card can't yet leave with its host"),
+                                       QStringLiteral("mana"));
                 unavailable << QStringLiteral("mutate: merging isn't automated yet; pay by hand");
                 continue;
             }
@@ -7074,8 +7078,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 break;
             }
             if (!whyNot.isEmpty()) {
-                gaplog::recordGap(game, QStringLiteral("refused:sneak"), spell->getName(), {}, {}, whyNot,
-                                  QStringLiteral("mana"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:sneak"), spell->getName(), {}, {}, whyNot,
+                                       QStringLiteral("mana"));
                 unavailable << whyNot;
             } else {
                 unavailable << (holds == rules::Match::No
@@ -7291,9 +7295,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         defenderLive = defenderLive || (attack && other->getPlayerId() == attack->defenderPlayerId);
                     }
                     if (!attack || !defenderLive) {
-                        gaplog::recordGap(game, QStringLiteral("refused:sneak"), spell->getName(), {}, {},
-                                          QStringLiteral("the returned attacker's defender is gone"),
-                                          QStringLiteral("mana"));
+                        gaplog::noteResolveGap(game, QStringLiteral("refused:sneak"), spell->getName(), {}, {},
+                                               QStringLiteral("the returned attacker's defender is gone"),
+                                               QStringLiteral("mana"));
                         return refusedPayment(result, QStringLiteral("sneak: the attacker's defender is gone, so the "
                                                                      "permanent can't enter attacking: pay by hand"));
                     }
@@ -7317,9 +7321,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             const rules::CardFacts facts =
                 sacrificed ? serverrules::factsOf(*library, sacrificed, true) : rules::CardFacts();
             if (!sacrificed || !facts.cmcKnown || sacrificed->getFaceDown()) {
-                gaplog::recordGap(game, QStringLiteral("refused:emerge"), spell->getName(), {}, {},
-                                  QStringLiteral("the sacrificed permanent's mana value is not known"),
-                                  QStringLiteral("mana"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:emerge"), spell->getName(), {}, {},
+                                       QStringLiteral("the sacrificed permanent's mana value is not known"),
+                                       QStringLiteral("mana"));
                 return refusedPayment(result, QStringLiteral("emerge: the sacrificed permanent's mana value can't be "
                                                              "read: pay by hand"));
             }
@@ -7427,8 +7431,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (candidates.size() < graveyardPick->count) {
             if (graveyardPick->kind == rules::AltCostPick::Discard ||
                 graveyardPick->kind == rules::AltCostPick::ReturnToHand) {
-                gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
-                                  QStringLiteral("no card to discard or return for it"), QStringLiteral("mana"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                       QStringLiteral("no card to discard or return for it"), QStringLiteral("mana"));
                 return refusedPayment(
                     result,
                     QStringLiteral("%1: nothing to discard or return for it: pay by hand").arg(result.cardName));
@@ -7506,8 +7510,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
                 if (targets == 0) {
                     // The target count is not known yet: never charge the printed cost for it.
-                    gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
-                                      QStringLiteral("the targets are not drawn yet"), QStringLiteral("mana"));
+                    gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                           QStringLiteral("the targets are not drawn yet"), QStringLiteral("mana"));
                     costProblems << QStringLiteral("cost:targets");
                     result.issues << QStringLiteral("draw the targets first");
                     break;
@@ -7515,8 +7519,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 times = targets - 1;
             } else {
                 if (!spell->getCastModesChosen()) {
-                    gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
-                                      QStringLiteral("the modes are not chosen yet"), QStringLiteral("mana"));
+                    gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                           QStringLiteral("the modes are not chosen yet"), QStringLiteral("mana"));
                     costProblems << QStringLiteral("cost:modes");
                     result.issues << QStringLiteral("choose the spell's modes first");
                     break;
@@ -7549,8 +7553,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                                          spliceFacts.types)
                     : rules::AltCastSpec();
             if (spec.kind != rules::AltCastSpec::Splice) {
-                gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
-                                  QStringLiteral("a card spliced onto it can't be read"), QStringLiteral("mana"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                       QStringLiteral("a card spliced onto it can't be read"), QStringLiteral("mana"));
                 costProblems << QStringLiteral("cost:splice");
                 result.issues
                     << QStringLiteral("a card spliced onto %1 can't be read: pay by hand").arg(result.cardName);
@@ -7877,8 +7881,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             if (candidates.size() != 1) {
                 const QString why = candidates.isEmpty() ? QStringLiteral("there is nothing to exile for %1")
                                                          : QStringLiteral("choose what to exile for %1");
-                gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), QStringLiteral("Exile"),
-                                  why.arg(part.raw), QStringLiteral("pay"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), spell->getName(), QStringLiteral("Exile"),
+                                       why.arg(part.raw), QStringLiteral("pay"));
                 return refusedPayment(result, why.arg(result.cardName) + QStringLiteral(": pay by hand"));
             }
             exileCostIds << candidates.first()->getId();
@@ -8342,9 +8346,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             refusedSome = refusedSome || pool.at(i) > sourceAllowed.at(i);
         }
         if (refusedSome) {
-            gaplog::recordGap(game, QStringLiteral("refused:mana"), spell->getName(), QStringLiteral("ManaRestriction"),
-                              {}, QStringLiteral("floating mana from a source the rule doesn't allow"),
-                              QStringLiteral("mana"));
+            gaplog::noteResolveGap(
+                game, QStringLiteral("refused:mana"), spell->getName(), QStringLiteral("ManaRestriction"), {},
+                QStringLiteral("floating mana from a source the rule doesn't allow"), QStringLiteral("mana"));
             result.issues << QStringLiteral(
                 "some floating mana is not spent here: the spell may use only mana from certain sources");
         }
@@ -9107,9 +9111,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         auto *helper = qobject_cast<Server_Player *>(game->getPlayer(request.assistPayerId));
         if (!helper || helper == player || CostPayer::poolOf(helper).total() < request.assistAmount ||
             request.assistAmount > assistGeneric) {
-            gaplog::recordGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
-                              QStringLiteral("the assisting player can no longer pay that much"),
-                              QStringLiteral("cast"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:cost"), spell->getName(), {}, {},
+                                   QStringLiteral("the assisting player can no longer pay that much"),
+                                   QStringLiteral("cast"));
             return refusedPayment(result, QStringLiteral("the assisting player can no longer pay that much"));
         }
     }

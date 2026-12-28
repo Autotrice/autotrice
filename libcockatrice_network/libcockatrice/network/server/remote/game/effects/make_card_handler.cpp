@@ -163,8 +163,8 @@ public:
             // source permanent, which may hold an older choice).
             if (!ctx.remembered || !ctx.remembered->plannedChosenName) {
                 const QString reason = QStringLiteral("no card name was chosen for this MakeCard; make it by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             name = *ctx.remembered->plannedChosenName;
@@ -182,8 +182,8 @@ public:
             }
             if (!event) {
                 const QString reason = QStringLiteral("the triggering card is gone; make the duplicate by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             name = event->getName();
@@ -192,8 +192,8 @@ public:
             // A duplicate of the permanent running this effect (Double team): its name.
             if (!ctx.sourcePermanent) {
                 const QString reason = QStringLiteral("the source card is gone; make the duplicate by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             // A copy of another card is that card (CR 707.2), so its copiable name wins over its own.
@@ -219,8 +219,8 @@ public:
                 const QString reason = why.isEmpty() ? QStringLiteral("no card was chosen for this MakeCard; make the "
                                                                       "duplicate by hand")
                                                      : why;
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             name = chosenNames.first();
@@ -239,8 +239,8 @@ public:
                 }
             }
             if (!why.isEmpty()) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       why, QStringLiteral("resolve"));
                 return why;
             }
             if (chosenNames.isEmpty()) {
@@ -266,8 +266,8 @@ public:
         }
         const bool onTop = link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("0");
         if (link.has(QStringLiteral("LibraryPosition")) && !(onTop && zoneName == QLatin1String(ZoneNames::DECK))) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                              QStringLiteral("param:MakeCard.LibraryPosition"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                   QStringLiteral("param:MakeCard.LibraryPosition"), QStringLiteral("resolve"));
             return manual;
         }
         // MADE-CARD-ATTACKING: the made card does not exist while the chain is planned, so only the chain that
@@ -280,8 +280,8 @@ public:
             const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
             if (!svars || !ctx.remembered ||
                 !(rules::makeCardEntersAttacking(link, *svars) || rules::makeCardDuplicatesSelf(link, *svars))) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                  QStringLiteral("param:MakeCard.RememberMade"), QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       QStringLiteral("param:MakeCard.RememberMade"), QStringLiteral("resolve"));
                 return manual; // the made cards don't exist while the chain is planned
             }
         }
@@ -331,8 +331,8 @@ public:
         }
         if (pool.isEmpty()) {
             const QString reason = QStringLiteral("the card database has none of the spellbook's cards; draft by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         quint64 seed = ctx.game ? ctx.game->getDraftSecret() : 0;

@@ -94,8 +94,8 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
     {
-        gaplog::recordGap(game, QStringLiteral("partial:step-skipped"), cardName, {}, QStringLiteral("ExchangeControl"),
-                          reason, QStringLiteral("resolve"));
+        gaplog::noteResolveGap(game, QStringLiteral("partial:step-skipped"), cardName, {},
+                               QStringLiteral("ExchangeControl"), reason, QStringLiteral("resolve"));
         effecthandlers::notice(ges, playerId, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, cardName,
                                QStringLiteral("nothing was exchanged: %1").arg(reason));
     }
@@ -655,9 +655,9 @@ public:
             targetedPlayer = ctx.targeted && ctx.targets.size() <= 1 ? ctx.targetPlayer : nullptr;
             if (!targetedPlayer || targetedPlayer->getConceded() ||
                 (spec.opponentOnly && targetedPlayer == ctx.caster)) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
-                                  QStringLiteral("GainControl"), QStringLiteral("no usable target player"),
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
+                                       QStringLiteral("GainControl"), QStringLiteral("no usable target player"),
+                                       QStringLiteral("resolve"));
                 return QStringLiteral("this effect needs a player as its target");
             }
         } else if (massTake && (ctx.targets.size() > 0 || ctx.caster->getConceded())) {
@@ -949,8 +949,8 @@ public:
                 QString why;
                 taker = newControllerOf(spec.newController, ctx, why);
                 if (!taker) {
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
-                                      QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                           why, QStringLiteral("resolve"));
                     return why;
                 }
             }
@@ -1018,8 +1018,8 @@ public:
             return QStringLiteral("this effect needs a player as its target");
         }
         if (!taker) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                                   QStringLiteral("resolve"));
             return why;
         }
         const bool untilNextTurnEnd = spec.duration == rules::ControlSpec::Duration::UntilYourNextTurnEnd;

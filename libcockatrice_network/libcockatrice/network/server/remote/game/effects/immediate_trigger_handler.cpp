@@ -205,8 +205,8 @@ private:
     TriggerEventRecord spawnerEvent;                   ///< the spawning trigger's record (see Server_Card)
 public:
     QPointer<Server_Player> requireController; ///< offer only if the source is then controlled by this player
-    bool carriedKnown = false; ///< the offer carries @ref carried and @ref carriedPlayers
-    QList<int> tokenGroups;    ///< remembered tokens an earlier link makes as the plan runs
+    bool carriedKnown = false;                 ///< the offer carries @ref carried and @ref carriedPlayers
+    QList<int> tokenGroups;                    ///< remembered tokens an earlier link makes as the plan runs
 
     void bindTokens(const QHash<int, QList<Server_Card *>> &groups) override
     {
@@ -457,7 +457,8 @@ public:
                                                  "resolve it by hand");
                         return -1;
                     }
-                    // Count the self card regardless of its zone - a resolving spell is on the stack, not the battlefield.
+                    // Count the self card regardless of its zone - a resolving spell is on the stack, not the
+                    // battlefield.
                     if (const QString why = tally(self, false); !why.isEmpty()) {
                         *reason = why;
                         return -1;
@@ -503,8 +504,9 @@ public:
                 deferredController = ctx.parentTargets.first().player;
             }
             if (!deferredController || !ctx.sourcePermanent) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                  QStringLiteral("param:ImmediateTrigger.ConditionPresent"), QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       QStringLiteral("param:ImmediateTrigger.ConditionPresent"),
+                                       QStringLiteral("resolve"));
                 return QStringLiteral("this reflexive trigger reads who controls the source, and the player an earlier "
                                       "link targeted isn't known; resolve it by hand");
             }
@@ -567,8 +569,8 @@ public:
         const QString triggerAmount = link.param(QStringLiteral("TriggerAmount")).trimmed();
         if (!triggerAmount.isEmpty() &&
             !effectsupport::amountOf(link, QStringLiteral("TriggerAmount"), ctx, &eventAmount)) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                              QStringLiteral("param:ImmediateTrigger.TriggerAmount"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                   QStringLiteral("param:ImmediateTrigger.TriggerAmount"), QStringLiteral("resolve"));
             return QStringLiteral("this reflexive trigger's amount (%1) can't be read; resolve it by hand")
                 .arg(triggerAmount);
         }
@@ -579,8 +581,9 @@ public:
         const QString rememberSVar = link.param(QStringLiteral("RememberSVarAmount")).trimmed();
         if (!rememberSVar.isEmpty() &&
             !effectsupport::amountOf(link, QStringLiteral("RememberSVarAmount"), ctx, &rememberedAmount)) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                              QStringLiteral("param:ImmediateTrigger.RememberSVarAmount"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                   QStringLiteral("param:ImmediateTrigger.RememberSVarAmount"),
+                                   QStringLiteral("resolve"));
             return QStringLiteral("this reflexive trigger's remembered amount (%1) can't be read; resolve it by hand")
                 .arg(rememberSVar);
         }
@@ -595,8 +598,8 @@ public:
         // count when it is read (CR 400.7). The support check (rules/effects/immediate_trigger.cpp) vets the same
         // forms; keep the two in step.
         const auto refuse = [&](const QString &why) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                              QStringLiteral("param:ImmediateTrigger.RememberObjects"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                   QStringLiteral("param:ImmediateTrigger.RememberObjects"), QStringLiteral("resolve"));
             return why;
         };
         const auto readsRemembered = [&]() {

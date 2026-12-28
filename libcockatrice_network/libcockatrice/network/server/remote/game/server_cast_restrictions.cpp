@@ -358,8 +358,9 @@ bool spellCmcExceeds(Server_Game *game,
         if (anyTypeChangingStatic(livePlayers(game), library)) {
             // Fails open (the cast stays allowed), but on record: a static may have turned permanents into or out of
             // lands.
-            gaplog::recordGap(game, QStringLiteral("refused:cast"), providerName(p), {}, QStringLiteral("CantBeCast"),
-                              QStringLiteral("cmcGT$ Land: a static changes permanent types"), QStringLiteral("cast"));
+            gaplog::noteResolveGap(
+                game, QStringLiteral("refused:cast"), providerName(p), {}, QStringLiteral("CantBeCast"),
+                QStringLiteral("cmcGT$ Land: a static changes permanent types"), QStringLiteral("cast"));
             return false;
         }
         limit = -1;
@@ -372,7 +373,7 @@ bool spellCmcExceeds(Server_Game *game,
                 const rules::CardFacts facts = factsOf(library, card, true, false, false, card);
                 if (!facts.typesKnown || facts.typesMutable) {
                     // Fails open (the cast stays allowed), but on record: the land count can't be read.
-                    gaplog::recordGap(
+                    gaplog::noteResolveGap(
                         game, QStringLiteral("refused:cast"), providerName(p), {}, QStringLiteral("CantBeCast"),
                         QStringLiteral("cmcGT$ Land: a permanent's types can't be read"), QStringLiteral("cast"));
                     return false;
@@ -381,8 +382,9 @@ bool spellCmcExceeds(Server_Game *game,
             }
         }
         if (limit < 0) {
-            gaplog::recordGap(game, QStringLiteral("refused:cast"), providerName(p), {}, QStringLiteral("CantBeCast"),
-                              QStringLiteral("cmcGT$ Land: the caster was not found"), QStringLiteral("cast"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:cast"), providerName(p), {},
+                                   QStringLiteral("CantBeCast"),
+                                   QStringLiteral("cmcGT$ Land: the caster was not found"), QStringLiteral("cast"));
             return false;
         }
     }

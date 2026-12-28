@@ -340,8 +340,8 @@ QString planEndOfTurn(const EffectPlanContext &ctx, const rules::ScriptAbility &
         if (!rules::ConditionCompare::parse(link.param(QStringLiteral("ConditionActivationLimit")).trimmed(),
                                             compare) ||
             !compare.operandSVar.isEmpty() || compare.op == rules::ConditionCompare::Mod || index < 0 || !activated) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                              QStringLiteral("ConditionActivationLimit:no-activation"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                   QStringLiteral("ConditionActivationLimit:no-activation"), QStringLiteral("resolve"));
             return QStringLiteral("EndOfTurn counts activations of an ability that was not activated here; resolve it "
                                   "by hand");
         }

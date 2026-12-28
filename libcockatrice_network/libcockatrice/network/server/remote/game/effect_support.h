@@ -541,7 +541,7 @@ QString stunRemovalRefusal(Server_Game *game,
                            const QString &gapSource = {});
 
 /// S1-I: shared replacement gate for automated events. Consults blockingReplacer() for @p events and,
-/// when blocked, produces a clear refusal reason and records the gap via gaplog::recordGap() when @p game
+/// when blocked, produces a clear refusal reason and records the gap via gaplog::noteResolveGap() when @p game
 /// is non-null (unless gaplog::QuietProbe::active()).
 EventGateResult eventGate(Server_Game *game,
                           const rules::CardScriptLibrary &library,
@@ -624,7 +624,7 @@ struct CounterPlacement
     const Server_Card *card = nullptr;
     const Server_Player *controller = nullptr;
     const Server_Player *player = nullptr;
-    QString counterType; ///< any spelling; empty or a comma list when the kind isn't one known kind
+    QString counterType;         ///< any spelling; empty or a comma list when the kind isn't one known kind
     bool unnamedCounter = false; ///< a counter without a name, as a plain coloured one: not a kind a line can name
     const Server_Player *source = nullptr;
     const Server_Card *ability = nullptr;
