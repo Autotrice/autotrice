@@ -404,19 +404,19 @@ bool equipFirstFree(Server_Game *game,
     return true;
 }
 
-/// A face-up permanent whose statics can change what a land taps for (Blood Moon, Urborg, Chromatic Lantern ...).
-/// The server does not compute those, so it refuses to guess while one is out.
-QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary &library)
+/// A board-wide ManaConvert that takes ways to spend away (or can't be read) could make an ability's own mana cost
+/// unpayable, so it vetoes every tap. The answer is the same for every card; callers check it once per command.
+QString manaSpendRestriction(Server_Game *game, const rules::CardScriptLibrary &library)
 {
-    static const QStringList typeChanging = {
-        QStringLiteral("AddType"),         QStringLiteral("RemoveType"),         QStringLiteral("SetType"),
-        QStringLiteral("RemoveLandTypes"), QStringLiteral("RemoveAllAbilities"), QStringLiteral("AddAbility")};
+    if (!game) {
+        return {};
+    }
     for (Server_Player *other : serverrules::livePlayers(game)) {
-        for (const Server_Card *card : serverrules::permanentsOf(other)) {
-            if (card->getFaceDown()) {
+        for (const Server_Card *permanent : serverrules::permanentsOf(other)) {
+            if (permanent->getFaceDown()) {
                 continue;
             }
-            const rules::CardFace *face = serverrules::textBoxFaceOf(library, card);
+            const rules::CardFace *face = serverrules::textBoxFaceOf(library, permanent);
             if (!face) {
                 continue;
             }
@@ -424,29 +424,92 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
                 // MANA-CONVERT: how mana is spent, not what is made. One that takes ways to spend away (or can't be
                 // read) could make an ability's own mana cost unpayable.
                 const rules::ManaConvertStatic convert = rules::ManaConvertStatic::parse(s);
-                bool changes = convert.present && (convert.conversion.isIdentity() || convert.restricts);
-                // MANA-S7: a plain AddType$ is read (grantedTypesOf), so it no longer vetoes.
-                // LOSE-ABILITIES: a supported RemoveAllAbilities$ True static is handled per-permanent in
-                // manaAbilitiesOf, so it does not blanket-veto all lands.
-                const bool plainGrant = s.api == QLatin1String("Continuous") && s.has(QStringLiteral("AddType")) &&
-                                        serverrules::typeGrantOf(*face, s).supported() &&
-                                        !s.has(QStringLiteral("AddAbility")) &&
-                                        !s.has(QStringLiteral("RemoveAllAbilities"));
-                const bool plainLoss =
-                    s.api == QLatin1String("Continuous") && rules::cachedLoseAbilitiesStatic(*face, s).supported();
-                if (!plainGrant && !plainLoss && s.api == QLatin1String("Continuous") &&
-                    s.param(QStringLiteral("Affected")).contains(QLatin1String("Land"))) {
-                    for (const QString &key : typeChanging) {
-                        changes = changes || s.has(key);
-                    }
-                }
-                if (changes) {
-                    return card->getName();
+                if (convert.present && (convert.conversion.isIdentity() || convert.restricts)) {
+                    return permanent->getName();
                 }
             }
         }
     }
     return {};
+}
+
+/// A face-up permanent whose static can change what @p card taps for and that the server can't read per land
+/// (Blood Moon and Urborg's types and Chromatic Lantern's grant are read by typeGrantsOf and grantedManaOf, so those
+/// don't veto any more).
+QString manaChangingStatic(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (!game || !card || card->getFaceDown()) {
+        return {};
+    }
+    ContinuousWalk walk(game, library, card);
+    QString changer;
+    const auto judge = [&](const ContinuousStatic &line, const rules::ValidSelector &affected,
+                           const rules::StaticCondition &condition, bool readable) {
+        if (!changer.isEmpty()) {
+            return;
+        }
+        const rules::Match match = walk.affects(line, affected);
+        if (match == rules::Match::No) {
+            return;
+        }
+        if (condition.conditional) {
+            const rules::Match gate = walk.gate(line, condition);
+            if (gate == rules::Match::No) {
+                return;
+            }
+            if (gate == rules::Match::Unknown) {
+                changer = line.source ? line.source->getName() : card->getName();
+                return;
+            }
+        }
+        if (match == rules::Match::Unknown || !readable) {
+            changer = line.source ? line.source->getName() : card->getName();
+        }
+    };
+    walk.forEach([&](const ContinuousStatic &line) {
+        if (!changer.isEmpty()) {
+            return;
+        }
+        const rules::ScriptAbility &s = *line.ability;
+        if (s.api != QLatin1String("Continuous")) {
+            return;
+        }
+        // MANA-S7 / LOSE-ABILITIES: a supported AddType$ is read by typeGrantsOf and a RemoveAllAbilities$ line by
+        // abilityLossOf (per permanent); only an unreadable type/ability grant affecting this card still vetoes.
+        // An added ability never takes a printed mana ability away, so an unreadable AddAbility$ keeps the old limit
+        // to a line that names Land (a creature under an unreadable equipment grant still taps for its own mana).
+        if (s.has(QStringLiteral("AddAbility")) &&
+            s.param(QStringLiteral("Affected")).contains(QLatin1String("Land"))) {
+            const rules::AbilityGrant grant = rules::AbilityGrant::parse(s, *line.face);
+            if (grant.present) {
+                judge(line, grant.affected, grant.condition, grant.supported() && grant.runs);
+            }
+        }
+        if (rules::TypeGrant::isOn(s) || s.has(QStringLiteral("SetType"))) {
+            bool removesLandTypes = false;
+            const rules::TypeGrant grant = serverrules::typeGrantOf(*line.face, s, &removesLandTypes);
+            if (!grant.present) {
+                return;
+            }
+            // SET-PT-STATION: `Station$ N` grants only while the source has N or more charge counters.
+            if (grant.station > 0 && (!line.source || line.source->getCounter(line.source->counterIdForType(
+                                                          QStringLiteral("CHARGE"))) < grant.station)) {
+                return;
+            }
+            const bool readable = !s.has(QStringLiteral("SetType")) && (grant.supported() || removesLandTypes);
+            judge(line, grant.affected, grant.condition, readable);
+        }
+    });
+    return changer;
+}
+
+/// Both checks a mana tap needs: a board-wide spend restriction, then a static changing what @p card taps for.
+QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (const QString restriction = manaSpendRestriction(game, library); !restriction.isEmpty()) {
+        return restriction;
+    }
+    return manaChangingStatic(game, library, card);
 }
 
 /// The ways mana may be spent on one ability a `GainsAbilitiesOf$` static gave @p receiver (`ManaConversion$`). Read
@@ -2162,7 +2225,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     const rules::CardFace &checkFace = bareLand ? kBareFace : chosen.script->faces[chosen.face];
     const AbilityLoss loss = game->getAutomateCardEffects() ? abilityLossOf(game, library, card) : AbilityLoss{};
     if (loss.kind == AbilityLossKind::Unknown) {
-        if (const QString changer = manaChangingPermanent(game, library); !changer.isEmpty()) {
+        if (const QString changer = manaChangingPermanent(game, library, card); !changer.isEmpty()) {
             return refused(QStringLiteral("%1 may change what this taps for; tap it by hand").arg(changer), true);
         }
         return refused(QStringLiteral("%1 may have lost its abilities; tap it by hand").arg(card->getName()), true);
@@ -2252,7 +2315,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         // `Upkeep->Main2`). Play by hand still works.
         return refused(QStringLiteral("%1 can't tap for mana in this phase").arg(card->getName()));
     }
-    const QString changer = manaChangingPermanent(game, library);
+    const QString changer = manaChangingPermanent(game, library, card);
     if (!changer.isEmpty()) {
         return refused(QStringLiteral("%1 may change what this taps for; tap it by hand").arg(changer), true);
     }
@@ -3420,7 +3483,7 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
     const rules::CardFace &face = bareLand ? kBareFace : chosen.script->faces[chosen.face];
     const AbilityLoss loss = game->getAutomateCardEffects() ? abilityLossOf(game, library, card) : AbilityLoss{};
     if (loss.kind == AbilityLossKind::Unknown) {
-        if (const QString changer = manaChangingPermanent(game, library); !changer.isEmpty()) {
+        if (const QString changer = manaChangingPermanent(game, library, card); !changer.isEmpty()) {
             return refused(QStringLiteral("%1 may change what this taps for; tap it by hand").arg(changer), true);
         }
         return refused(QStringLiteral("%1 may have lost its abilities; tap it by hand").arg(card->getName()), true);
@@ -3566,8 +3629,8 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
 {
     serverrules::BoardEvalScope evalScope(game, library);
     QList<ManaSource> result;
-    if (!manaChangingPermanent(game, library).isEmpty()) {
-        return result;
+    if (!manaSpendRestriction(game, library).isEmpty()) {
+        return result; // a board-wide ManaConvert that restricts how mana is spent
     }
     for (const Server_Card *card : serverrules::permanentsOf(player)) {
         if (card->getFaceDown() || card->getTapped()) {
@@ -3588,6 +3651,12 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
                 ? 0
                 : selfTapTriggerDamage(face);
         const QList<rules::ManaAbility> abilities = manaAbilitiesOf(game, library, card, face);
+        if (abilities.isEmpty()) {
+            continue;
+        }
+        if (!manaChangingStatic(game, library, card).isEmpty()) {
+            continue; // an unreadable static changes what this permanent taps for
+        }
         for (int i = 0; i < abilities.size(); ++i) {
             const rules::ManaAbility &ability = abilities[i];
             if (!ability.isSupported() || ability.lifeCost > 0 || ability.selfDamage > 0 ||
@@ -4334,6 +4403,7 @@ QString ManaTapper::undo(Server_Game *game,
                     if (record.cleaveLine) {
                         rejudgeArrows(game, player, spell);
                     }
+                    spell->setAltCostKind({});
                 }
                 if (record.evokeRecorded) {
                     spell->setEvoked(false);
@@ -5828,6 +5898,7 @@ struct CostPaidCards
     QList<rules::CardFacts> exiled;
     QList<rules::CardFacts> returned;
     QList<rules::CardFacts> tapped;
+    QList<rules::CardFacts> revealed;
     QList<RememberedObject> sacrificedObjects;
     QList<RememberedObject> discardedObjects;
     QList<RememberedObject> exiledObjects;
@@ -5911,6 +5982,10 @@ void applyAltPicks(Server_Game *game,
                 player->revealCards(hand, cards, ids, false, -1, false, ges);
                 for (const Server_Card *card : cards) {
                     issues << QStringLiteral("revealed %1").arg(card->getName());
+                    if (paid) {
+                        // PAID-REVEALED: `Revealed$CardPower` reads the card shown for the cost as it was then.
+                        paid->revealed.append(serverrules::factsOf(library, card, true, false));
+                    }
                 }
             }
         }
@@ -7831,6 +7906,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         result.altCharged = true;
         result.cleaveCharged = cleaveAlt;
+        result.altCostKind = chosen->prowl                 ? QStringLiteral("Prowl")
+                             : chosen->sneak               ? QStringLiteral("Sneak")
+                             : chosen->mayhem              ? QStringLiteral("Mayhem")
+                             : chosen->warp                ? QStringLiteral("Warp")
+                             : chosen->freerunning         ? QStringLiteral("Freerunning")
+                             : !chosen->castMode.isEmpty() ? chosen->castMode
+                                                           : QString();
         if (chosen->manaRestriction.present) {
             altSourceRule = chosen->manaRestriction;
         }
@@ -10130,6 +10212,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         record.manaSpentRecorded = true;
         spell->setAltCostPaid(result.altCharged ? 1 : 0); // CS3: Count$AltCost.A.B
         spell->setCleaveCast(result.cleaveCharged);
+        spell->setAltCostKind(result.altCostKind);
         spell->setSpendMatchesPrintedCost(result.spendMatchesPrintedCost);
         record.altCostRecorded = true;
         record.cleaveLine = spellFace && rules::spellAbilityIndexForCast(*spellFace, true) >= 0;
@@ -10413,6 +10496,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             spell->setPaidReturned(std::optional<QList<rules::CardFacts>>(paidCards.returned));
         }
         record.paidRecorded = true;
+    }
+    if (!paidCards.revealed.isEmpty()) {
+        // PAID-REVEALED: a reveal moves nothing, so there is nothing to undo, but what was shown is remembered for
+        // `Revealed$CardPower` (Titan's Presence).
+        spell->setPaidRevealed(std::optional<QList<rules::CardFacts>>(paidCards.revealed));
     }
     if (!request.hasCost) {
         game->noteCastKicks(player->getPlayerId(), spell, std::max(0, spell->getTimesKicked()));

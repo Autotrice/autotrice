@@ -190,8 +190,7 @@ Match colorMatch(const SpellFacts &spell, const QString &prop)
 }
 
 /// An alternative-cost kind of the cast (`Spell.Warp` on a ValidSA$, `CastSa Spell.Mayhem`, `prowled`, ...). The
-/// cast path records no such kind yet (CardFacts::altCostKind is never filled), so the selector would answer Unknown
-/// for every cast and the trigger would never be offered: the prop stays unsupported until it is recorded (#2447).
+/// cast path records CardFacts::altCostKind through the cost payment; a cast that didn't record it stays unknown.
 bool readsUnrecordedAltCostKind(const QString &raw)
 {
     static const QSet<QString> words = {"Mayhem",  "Warp",    "Prowl",   "Sneak",    "Spectacle",

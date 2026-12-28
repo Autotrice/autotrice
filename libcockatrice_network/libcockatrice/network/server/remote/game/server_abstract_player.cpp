@@ -788,7 +788,8 @@ static void recordOfferedSourceFacts(Server_Game *game, const Server_Card *sourc
             continue;
         }
         for (Server_Card *token : stack->getCards()) {
-            if (token && token->isOfferedTrigger() && token->getOfferedTriggerSource() == source) {
+            if (token && token->isOfferedTrigger() && token->getOfferedTriggerSource() == source &&
+                token->getOfferedSourceZoneChanges() == source->getZoneChanges()) {
                 token->setOfferedSourceFacts(facts);
             }
         }
@@ -2282,6 +2283,8 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
     }
 
     // The card is back as the object it was: only its id is new.
+    // Live-limit offers are derived from the board and not stored among cast->grants: give back their slot too.
+    game->getPlayBook().giveBackLimit(card);
     for (const BorrowedCast::Grant &grant : cast->grants) {
         const auto *granted = qobject_cast<const Server_Card *>(grant.card.data());
         if (granted != card && (!granted || granted->getZoneChanges() != grant.zoneChanges)) {

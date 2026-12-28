@@ -554,6 +554,7 @@ TEST(EtbReplacementCopyKeyword, LinesAreRecognisedAndJudgedByEtbCopySpec)
 
     // Other ETBReplacement kinds are untouched by this branch.
     face.keywords = {"ETBReplacement:Other:Something"};
+    face.svars.insert("Something", "DB$ Mill | Defined$ You | NumCards$ 4");
     s = checkSupport(face);
     EXPECT_FALSE(s.keywordLines[0].recognised);
 }

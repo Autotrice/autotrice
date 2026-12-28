@@ -923,14 +923,19 @@ bool cloneTargetIsSupported(const rules::CopySpec &spec)
     if (spec.cloneTarget == QLatin1String("Targeted")) {
         return spec.defined.isEmpty() && !spec.choices.isEmpty();
     }
-    const bool copiesTarget = spec.choices.isEmpty() && spec.targetMin != 0 && !spec.optional;
-    if (spec.cloneTarget == QLatin1String("Self") || spec.cloneTarget == QLatin1String("ParentTarget")) {
+    const bool copiesTarget = spec.choices.isEmpty() && !spec.optional;
+    if (spec.cloneTarget == QLatin1String("Self")) {
+        return copiesTarget && spec.targetMin != 0 && spec.defined.isEmpty();
+    }
+    if (spec.cloneTarget == QLatin1String("ParentTarget")) {
+        // "Up to one target" (`TargetMin$ 0`) is legal here: with no target chosen the link is skipped as a no-op.
         return copiesTarget && spec.defined.isEmpty();
     }
     if (spec.cloneTarget == QLatin1String("ThisTargetedCard")) {
         // The link's own target becomes the copy and `Defined$` names the card being copied: planCloneTarget reads
         // the two separately. Keep this in step with the checkCopy allowance in effects/copy_permanent.cpp.
-        return copiesTarget && !spec.defined.isEmpty() && rules::DefinedSpec::parse(spec.defined).isSupported();
+        return copiesTarget && spec.targetMin != 0 && !spec.defined.isEmpty() &&
+               rules::DefinedSpec::parse(spec.defined).isSupported();
     }
     return false;
 }

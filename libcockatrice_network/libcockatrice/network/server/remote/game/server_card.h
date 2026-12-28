@@ -623,6 +623,9 @@ struct CardRulesState
     /// CLEAVE, server-only: CostPayer charged this spell's cleave cost (the second `SP$` line), not another
     /// alternative cost such as a granted Harmonize. Z, R, U as altCostPaid.
     bool cleaveCast = false;
+    /// The alternative-cost kind CostPayer charged (`Prowl`, `Sneak`, `Spectacle`, `Mayhem`, ...), empty for the
+    /// printed cost or when no payment was recorded. Z, R, U as altCostPaid.
+    QString altCostKind;
     /// ALT-S3, server-only: times CostPayer charged the kicker (-1: unknown) and whether it charged Buyback. Z, R, U
     /// as xPaid.
     int timesKicked = -1;
@@ -717,6 +720,9 @@ struct CardRulesState
     /// The cards an ExileFromGrave cost exiled from a graveyard (`Exiled$CardManaCost`), as they were when paid. Z, R,
     /// U: as paidSacrificed.
     std::optional<QList<rules::CardFacts>> paidExiled;
+    /// The cards a `Reveal<N/...>` cost revealed from hand (`Revealed$CardPower`), as they were when paid. Z, R, U: as
+    /// paidSacrificed.
+    std::optional<QList<rules::CardFacts>> paidRevealed;
     /// The creatures this permanent devoured as it entered (`Count$Devoured`), as they were. Z: cleared when it leaves
     /// the battlefield; R: no (server-only); U: yes (whole-struct snapshot).
     std::optional<QList<rules::CardFacts>> devoured;
@@ -868,6 +874,9 @@ struct CardRulesState
     /// so a history lookup keyed by the source object still finds it after the source has left; -1 when unknown (a
     /// grouped offer moved on to another member). Z: cleared with the token; R: no (server-only); U: yes (restore()).
     int offeredSourceZoneChanges = -1;
+    /// LKI (CR 113.7a): on an ability or trigger token, whether its source was a permanent on the battlefield when the
+    /// token was put on the stack. A non-battlefield source that later changes zone reads where it is, not as left.
+    bool offeredSourceOnBattlefield = false;
     /// LKI (CR 608.2h / 400.7): on an ability or trigger token, the number its source had chosen when the token was put
     /// on the stack (t8-742); unset when the source had none. Z: cleared with the token; R: no (server-only); U: yes.
     std::optional<int> offeredChosenNumber;
@@ -1230,6 +1239,10 @@ public:
     void setOfferedSourceZoneChanges(int n)
     {
         rules.offeredSourceZoneChanges = n;
+    }
+    bool isOfferedSourceOnBattlefield() const
+    {
+        return rules.offeredSourceOnBattlefield;
     }
     const std::optional<rules::CardFacts> &getOfferedSourceFacts() const
     {
@@ -1688,6 +1701,14 @@ public:
     {
         rules.cleaveCast = value;
     }
+    const QString &getAltCostKind() const
+    {
+        return rules.altCostKind;
+    }
+    void setAltCostKind(const QString &value)
+    {
+        rules.altCostKind = value;
+    }
     int getLoyaltyPaidEpoch() const
     {
         return rules.loyaltyPaidEpoch;
@@ -1962,6 +1983,14 @@ public:
     const std::optional<QList<rules::CardFacts>> &getPaidReturned() const
     {
         return rules.paidReturned;
+    }
+    const std::optional<QList<rules::CardFacts>> &getPaidRevealed() const
+    {
+        return rules.paidRevealed;
+    }
+    void setPaidRevealed(std::optional<QList<rules::CardFacts>> revealed)
+    {
+        rules.paidRevealed = std::move(revealed);
     }
     const std::optional<QList<rules::CardFacts>> &getPaidTapped() const
     {
@@ -2701,16 +2730,7 @@ public:
     }
     /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count
     /// (LKI, CR 400.7) stays, instead of the source's count now.
-    void setOfferedAbility(int index, Server_Card *source, bool keepZoneChanges = false)
-    {
-        offeredAbility = index;
-        offeredTriggerSource = source;
-        if (!keepZoneChanges) {
-            rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
-            rules.offeredChosenNumber = source ? source->getChosenNumber() : std::nullopt;
-        }
-        offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
-    }
+    void setOfferedAbility(int index, Server_Card *source, bool keepZoneChanges = false);
     int getOfferedTrigger() const
     {
         return offeredTrigger;
@@ -2953,16 +2973,7 @@ public:
     }
     /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count
     /// (LKI, CR 400.7) stays, instead of the source's count now.
-    void setOfferedTrigger(int index, Server_Card *source, bool keepZoneChanges = false)
-    {
-        offeredTrigger = index;
-        offeredTriggerSource = source;
-        if (!keepZoneChanges) {
-            rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
-            rules.offeredChosenNumber = source ? source->getChosenNumber() : std::nullopt;
-        }
-        offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
-    }
+    void setOfferedTrigger(int index, Server_Card *source, bool keepZoneChanges = false);
     const QString &getActiveFace() const
     {
         return rules.activeFace;

@@ -3076,6 +3076,25 @@ ValidSelector ValidSelector::parse(const QString &text,
                 term.props = props;
             }
         }
+        // `TargetedCard.sameName` / `Targeted.sameName` compare the candidate's name with the effect's target.
+        if (!term.stackAbility &&
+            (term.base == QLatin1String("Targeted") || term.base == QLatin1String("TargetedCard")) &&
+            !term.props.isEmpty()) {
+            QStringList props;
+            bool rewritten = false;
+            for (const QString &prop : std::as_const(term.props)) {
+                if (prop == QLatin1String("sameName")) {
+                    props.append(QStringLiteral("sharesNameWith Targeted"));
+                    rewritten = true;
+                } else {
+                    props.append(prop);
+                }
+            }
+            if (rewritten) {
+                term.base = QStringLiteral("Card");
+                term.props = props;
+            }
+        }
         // A `Remembered` base is the remembered cards of this resolve, narrowed by its properties
         // (`ChangeType$ Remembered.Aura+White`, `ValidCards$ Remembered.Equipment+Attached`): matchTerm reads the
         // base from the resolve memory and applies the properties to each remembered card.
