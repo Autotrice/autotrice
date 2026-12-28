@@ -284,6 +284,8 @@ struct AltCostPick
     bool self = false; ///< COST-PAID-LKI, ability costs only: `Sac<N/CARDNAME>`, the ability's own permanent
     /// R6a: ability costs only: `Sac<N/OriginalHost/...>` names the grantor, not the receiving permanent.
     bool originalHost = false;
+    /// `Exile<N/valid>` (kind ReturnToHand, the battlefield pick path): the permanent goes to exile, not to hand.
+    bool exileDestination = false;
     /// `Unattach<Equipment.Attached+cmcEQX/...>`: the payer picks one matching permanent attached to the ability's own
     /// permanent, which comes off it. Set only for kind Unattach.
     bool attachedToSource = false;

@@ -321,10 +321,10 @@ public:
             // or ability, an activated ability).
             Server_Card *named =
                 spec.defined == QLatin1String("TriggeredSourceSA") ? ctx.triggeredSourceSa : ctx.triggeredSpell;
-            if (!named || !named->getZone() || named->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
-                return QStringLiteral("the spell is no longer on the stack; change its target by hand");
-            }
-            addSpell(named);
+            if (named && named->getZone() && named->getZone()->getName() == QLatin1String(ZoneNames::STACK)) {
+                addSpell(named);
+            } // CR 608.2b: a spell that has left the stack has nothing to change
+
         } else if (spec.defined == QLatin1String("Targeted")) {
             // What an earlier link of this chain targeted (this link has no target of its own: the support check
             // refuses Defined$ together with ValidTgts$).

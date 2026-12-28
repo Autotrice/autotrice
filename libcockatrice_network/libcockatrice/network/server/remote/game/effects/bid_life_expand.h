@@ -101,8 +101,8 @@ bool expand(const rules::ScriptAbility &link,
     const auto refuse = [&](const QString &why) {
         halted = true;
         refusal = why;
-        gaplog::recordGap(caster->getGame(), QStringLiteral("refused:resolve"), face.name, {}, link.api, why,
-                          QStringLiteral("resolve"));
+        gaplog::noteResolveGap(caster->getGame(), QStringLiteral("refused:resolve"), face.name, {}, link.api, why,
+                               QStringLiteral("resolve"));
         return true;
     };
     const rules::ScriptAbility sub =

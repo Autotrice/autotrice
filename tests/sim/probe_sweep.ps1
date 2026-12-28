@@ -22,6 +22,9 @@ param(
     [int]$N = 30,
     [string[]]$Known = @(),
     [int]$TimeoutSec = 60,
+    [string]$LedgerPath = '',
+    [string]$FoundDir = '',
+    [string[]]$Policies = @('first', 'alt'),
     [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 )
 $ErrorActionPreference = 'Stop'
@@ -29,8 +32,9 @@ if (-not $CardList -and (-not $Picks -or -not $Shapes)) { throw 'give -Picks and
 if ($CardList -and -not (Test-Path $CardList)) { throw "-CardList file not found: $CardList" }
 $sim = Join-Path $Build 'tests\sim\sim_runner.exe'
 $scn = Join-Path $Build 'tests\scenarios\scenario_runner.exe'
-$ledger = Join-Path $Repo 'tests\sim\issues.jsonl'
-$found = Join-Path $Repo 'tests\scenarios\found'
+$ledger = if ($LedgerPath) { $LedgerPath } else { Join-Path $Repo 'tests\sim\issues.jsonl' }
+$found = if ($FoundDir) { $FoundDir } else { Join-Path $Repo 'tests\scenarios\found' }
+if ($FoundDir -and -not (Test-Path $found)) { New-Item -ItemType Directory $found | Out-Null }
 $env:FORGE_CARDSFOLDER = $Cards
 
 # Windows PowerShell 5.1 turns a native command's stderr into a terminating error under 'Stop' when it is redirected
@@ -50,7 +54,7 @@ function Invoke-Native([string]$exe, [string[]]$arguments) {
 
 function Read-Ledger {
     if (-not (Test-Path $ledger)) { return @() }
-    @(Get-Content $ledger -Encoding UTF8 | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json })
+    @(Get-Content $ledger -Encoding UTF8 | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_ -and $_.id })
 }
 $before = Read-Ledger
 $seen = @{}
@@ -125,7 +129,7 @@ function Invoke-Probe($card, $policy, $lore, $file) {
 
 $results = @()
 foreach ($w in $work) {
-    foreach ($policy in 'first', 'alt') {
+    foreach ($policy in $Policies) {
         $r = Invoke-Probe $w.Card $policy $w.Lore $w.File
         $results += [pscustomobject]@{ Card = $w.Card; Policy = $policy; Why = $w.Why; Outcome = $r.outcome; Detail = [string]$r.detail; RewindVotes = [int]$r.rewind_votes
             Silent = @($r.triggers_silent | Where-Object { $_ }); Unexercised = @($r.triggers_unexercised | Where-Object { $_ }) }
@@ -152,10 +156,16 @@ foreach ($f in $emitted) {
         Remove-Item $f.FullName
         $rel = "tests/scenarios/found/$($f.Name)"
         # the ledger entry loses its scenario link (its signature stays until someone re-probes it)
+        # Edit the raw lines: parsing and re-serializing every entry rewrote first_seen (date objects) and shapes. Entries merge by id,
+        # so each line other than the one whose scenario was dropped stays byte for byte as it was.
         $lines = @(Get-Content $ledger -Encoding UTF8 | Where-Object { $_.Trim() } | ForEach-Object {
-            $e = $_ | ConvertFrom-Json
-            if ($e.PSObject.Properties['scenario'] -and ([string]$e.scenario -replace '\\', '/').EndsWith($rel)) { $e.PSObject.Properties.Remove('scenario') }
-            $e | ConvertTo-Json -Compress -Depth 8
+            $raw = $_
+            $e = $raw | ConvertFrom-Json
+            if (-not ($e -and $e.id)) { return }  # a stray {"id":null} line crashed the summary step and the next sweep (2026-12-27)
+            if ($e.PSObject.Properties['scenario'] -and ([string]$e.scenario -replace '\\', '/').EndsWith($rel)) {
+                $raw = [regex]::Replace($raw, ',"scenario":(null|"(?:[^"\\]|\\.)*")', '')
+            }
+            $raw
         })
         [IO.File]::WriteAllLines($ledger, [string[]]$lines, (New-Object Text.UTF8Encoding($false)))
     } else {
@@ -210,4 +220,8 @@ foreach ($p in $problems) { [void]$sb.AppendLine("- kept, NOT xfail (failed, err
 [void]$sb.AppendLine("## All probes")
 foreach ($r in $results) { [void]$sb.AppendLine("- $($r.Card) [$($r.Policy), $($r.Why)] $($r.Outcome) $($r.Detail)") }
 Set-Content -Path $Summary -Value $sb.ToString() -Encoding UTF8
+# One tab-separated line per probe with its full detail (a summary line's "[first, list]" tag is easy to mis-parse).
+$tsv = @('card' + "`t" + 'policy' + "`t" + 'outcome' + "`t" + 'detail')
+foreach ($r in $results) { $tsv += (($r.Card, $r.Policy, $r.Outcome, (($r.Detail -replace '[\t\r\n]+', ' ').Trim())) -join "`t") }
+[IO.File]::WriteAllLines(([IO.Path]::ChangeExtension($Summary, 'details.tsv')), [string[]]$tsv, (New-Object Text.UTF8Encoding($false)))
 Write-Host "summary: $Summary"

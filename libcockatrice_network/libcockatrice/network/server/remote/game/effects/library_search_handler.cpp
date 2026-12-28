@@ -848,8 +848,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
     if (!spec.sameNameAsEach.isEmpty()) {
         references = QStringList();
         if (const QString reason = referencedNames(spec.sameNameAsEach, ctx, *references); !reason.isEmpty()) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         wanted = int(references->size());
@@ -1497,15 +1497,15 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
         if ((!bottom && !plain) || !spec.changeType.isEmpty() || (spec.hasLibraryPosition && !bottom) ||
             (spec.exileFaceDown && spec.destination != Zone::Exile) ||
             (fromBottom && (!plain || spec.hasLibraryPosition || spec.exileFaceDown))) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                              QStringLiteral("zone:ChangeZone.TopOfLibrary"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                   QStringLiteral("zone:ChangeZone.TopOfLibrary"), QStringLiteral("resolve"));
             return manual;
         }
     } else if ((!randomBottom && spec.destination != Zone::Battlefield && spec.destination != Zone::Hand &&
                 spec.destination != Zone::Graveyard && spec.destination != Zone::Exile) ||
                !spec.changeType.isEmpty() || (!randomBottom && spec.hasLibraryPosition)) {
-        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                          QStringLiteral("zone:ChangeZone.Library.Defined"), QStringLiteral("resolve"));
+        gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                               QStringLiteral("zone:ChangeZone.Library.Defined"), QStringLiteral("resolve"));
         return manual;
     }
     const rules::LinkCondition condition = rules::LinkCondition::parse(link);
@@ -1547,8 +1547,8 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
         int value = 0;
         if (!effectsupport::evalAmount(spec.destAltSVar, ctx, &value)) {
             const QString reason = QStringLiteral("can't work out where the card goes; resolve it by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         bool useAlternative = spec.destAltSVarCompare.test(value, spec.destAltSVarCompare.value);

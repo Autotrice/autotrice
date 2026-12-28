@@ -94,9 +94,10 @@ public:
         if ((topCardId < 0) != (top == nullptr) || (top && top->getId() != topCardId)) {
             rules::reportGap(QStringLiteral("manual:library-changed"), QStringLiteral("Explore")); // GAP-LOG-2
             notice.set_value(0);
-            notice.set_reason(QStringLiteral("explore was skipped because the top of %1's library changed; do it by hand")
-                                  .arg(controller->getPlayerName())
-                                  .toStdString());
+            notice.set_reason(
+                QStringLiteral("explore was skipped because the top of %1's library changed; do it by hand")
+                    .arg(controller->getPlayerName())
+                    .toStdString());
             ges.enqueueGameEvent(notice, controller->getPlayerId());
             return;
         }
@@ -222,8 +223,8 @@ public:
         if (!ctx.library) {
             return QStringLiteral("Explore needs the card scripts; resolve it by hand");
         }
-        const QString defined = link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined"))
-                                                                      : QStringLiteral("Self");
+        const QString defined =
+            link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined")) : QStringLiteral("Self");
         QList<EffectTarget> named;
         if (link.has(QStringLiteral("ValidTgts"))) {
             // W23: "target creature you control explores". A target that has gone leaves nothing to explore.
@@ -275,8 +276,8 @@ public:
             if (unknown) {
                 const QString reason =
                     QStringLiteral("%1 changes how a creature explores; resolve it by hand").arg(nameOf(unknown));
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             perEntry.append(times * repeat);
@@ -360,11 +361,11 @@ public:
             }
             if (top && destination != ExploreEffect::Top) {
                 // The revealed card moves out of the library: a replacement that changes that move stays manual.
-                const QString to = destination == ExploreEffect::Hand ? QString(ZoneNames::HAND)
-                                                                       : QString(ZoneNames::GRAVE);
-                if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                        *ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, top,
-                        QStringLiteral("Library"), effectsupport::forgeZone(to))) {
+                const QString to =
+                    destination == ExploreEffect::Hand ? QString(ZoneNames::HAND) : QString(ZoneNames::GRAVE);
+                if (const Server_Card *replacer =
+                        effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent,
+                                                        top, QStringLiteral("Library"), effectsupport::forgeZone(to))) {
                     return QStringLiteral("%1 changes where the revealed card goes; resolve it by hand")
                         .arg(nameOf(replacer));
                 }
@@ -397,9 +398,9 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *from =
-            p->getZones().value(step.data.value(QStringLiteral("to")).toString() == QLatin1String("hand") ? ZoneNames::HAND
-                                                                                                        : ZoneNames::GRAVE);
+        Server_CardZone *from = p->getZones().value(
+            step.data.value(QStringLiteral("to")).toString() == QLatin1String("hand") ? ZoneNames::HAND
+                                                                                      : ZoneNames::GRAVE);
         Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
         CardToMove move;
         move.set_card_id(step.data.value(QStringLiteral("card")).toInt());

@@ -147,6 +147,12 @@ const char *kScripts[][2] = {
                "A:SP$ ChangeZone | Origin$ Stack | Destination$ Exile | TargetValidTargeting$ You | "
                "ValidTgts$ Card.Instant,Card.Sorcery\n"},
     {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 2\n"},
+    {"badfilter", "Name:Test Bad Filter\nManaCost:1 B\nTypes:Sorcery\n"
+                  "A:SP$ DestroyAll | ValidCards$ Creature.IsRemembered\n"},
+    {"badtrigger", "Name:Test Bad Trigger\nManaCost:1\nTypes:Enchantment\n"
+                   "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                   "ValidCard$ Creature.IsRemembered | Execute$ TrigDraw | TriggerZones$ Battlefield\n"
+                   "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
     {"bargain", "Name:Test Bargain\nManaCost:1 B\nTypes:Sorcery\n"
                 "A:SP$ GainLife | LifeAmount$ 3 | SubAbility$ DBDrain\n"
                 "SVar:DBDrain:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 2\n"},
@@ -536,6 +542,17 @@ const char *kScripts[][2] = {
      "SVar:TrigRock:DB$ Token | TokenAmount$ 1 | TokenScript$ c_a_rock_test | TokenOwner$ TriggeredCardController\n"},
     {"hulk", "Name:Test Hulk\nManaCost:5\nTypes:Creature Human\nPT:6/6\n"},
     {"elfling", "Name:Test Elfling\nManaCost:1 G\nTypes:Creature Elf\nPT:3/3\n"},
+    {"brigand",
+     "Name:Test Brigand\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDamage | "
+     "TriggerDescription$ When this enters, it deals 1 damage to target opponent.\n"
+     "SVar:TrigDamage:DB$ DealDamage | ValidTgts$ Opponent | NumDmg$ 1\n"},
+    {"courage",
+     "Name:Test Courage\nManaCost:1 R\nTypes:Enchantment\n"
+     "T:Mode$ DamageDone | ValidSource$ Creature.YouCtrl | ValidTarget$ Player.Opponent | CombatDamage$ False | "
+     "TriggerZones$ Battlefield | Execute$ TrigLife | TriggerDescription$ Whenever a source you control deals "
+     "noncombat damage to an opponent, you gain 1 life.\n"
+     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -709,9 +726,13 @@ std::string makeDeck()
                              "Test Kinbearer",
                              "Test Hulk",
                              "Test Elfling",
+                             "Test Brigand",
+                             "Test Courage",
                              "Test Inspiration",
                              "Test Maybe Two",
-                             "Test Counter Mode"}) {
+                             "Test Counter Mode",
+                             "Test Bad Filter",
+                             "Test Bad Trigger"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -2179,6 +2200,26 @@ TEST_F(CardEffectsTest, OnlyRefusalsTheServerCausesAreGaps)
     GameEventStorage noScript;
     EXPECT_EQ(resolve(players[0], mystery, noScript), Response::RespContextError);
     EXPECT_GT(game->gapRecorder().total(), before);
+}
+
+TEST_F(CardEffectsTest, UnknownValidSelectorRecordsCardAndSelectorText)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Bad Filter", ZoneNames::STACK);
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    bool found = false;
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        if (gap.code != QLatin1String("valid:unknown")) {
+            continue;
+        }
+        found = true;
+        EXPECT_EQ(gap.card, QStringLiteral("Test Bad Filter"));
+        EXPECT_FALSE(gap.ability.isEmpty());
+        EXPECT_TRUE(gap.detail.contains(QStringLiteral("Creature.IsRemembered"))) << gap.detail.toStdString();
+    }
+    EXPECT_TRUE(found) << "an unknown Valid selector should be recorded with its card and selector text";
 }
 
 // Every target is optional, so drawing none was legal: the refusal is the server's and stays in the gap log.
@@ -4858,6 +4899,56 @@ TEST_F(OfferedTriggersTest, TriggeredAbilityReadsGrantedKeywordsOfItsSourcePerma
         << "the Stinger's granted Deathtouch made 1 damage lethal";
 }
 
+TEST_F(OfferedTriggersTest, TriggeredAbilityWhoseSourceLeftKeepsItsGrantedKeywords)
+{
+    startGame();
+    put(players[0], "Test Venom", ZoneNames::TABLE);
+    Server_Card *titan = put(players[1], "Test Titan", ZoneNames::TABLE);
+    handCards(players[0], "Test Stinger");
+    GameEventStorage enterGes;
+    const QList<Server_Card *> tokens = enter("Test Stinger", enterGes);
+    ASSERT_EQ(tokens.size(), 1);
+    Server_Card *stinger = tokens[0]->getOfferedTriggerSource();
+    ASSERT_NE(stinger, nullptr);
+    ASSERT_EQ(arrow(players[0], tokens[0], titan), Response::RespOk);
+    // Destroy the trigger's source while the trigger is still on the stack.
+    GameEventStorage killGes;
+    ASSERT_EQ(moveOne(players[0], stinger, ZoneNames::TABLE, ZoneNames::GRAVE, killGes), Response::RespOk);
+    ASSERT_EQ(count(players[0], ZoneNames::GRAVE, "Test Stinger"), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], tokens[0], ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), 41) << "the departed Stinger still had the Venom's granted Lifelink";
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Titan"), 1)
+        << "the departed Stinger's granted Deathtouch made 1 damage lethal";
+}
+
+TEST_F(OfferedTriggersTest, DamageDoneEventFromATriggerWhoseSourceLeftNamesTheDepartedCard)
+{
+    startGame();
+    put(players[0], "Test Courage", ZoneNames::TABLE);
+    handCards(players[0], "Test Brigand");
+    GameEventStorage enterGes;
+    const QList<Server_Card *> tokens = enter("Test Brigand", enterGes);
+    ASSERT_EQ(tokens.size(), 1);
+    Server_Card *brigand = tokens[0]->getOfferedTriggerSource();
+    ASSERT_NE(brigand, nullptr);
+    ASSERT_EQ(arrow(players[0], tokens[0], players[1]), Response::RespOk);
+    // Destroy the trigger's source while the trigger is still on the stack.
+    GameEventStorage killGes;
+    ASSERT_EQ(moveOne(players[0], brigand, ZoneNames::TABLE, ZoneNames::GRAVE, killGes), Response::RespOk);
+    ASSERT_EQ(count(players[0], ZoneNames::GRAVE, "Test Brigand"), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], tokens[0], ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 39);
+    const QList<Server_Card *> damageOffers = offers(players[0]);
+    ASSERT_EQ(damageOffers.size(), 1) << "the departed Brigand is still the source of the damage event";
+    EXPECT_EQ(damageOffers[0]->getName(), "Test Courage");
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(players[0], damageOffers[0], resolveGes), Response::RespOk)
+        << refusalOf(resolveGes).toStdString();
+    EXPECT_EQ(life(players[0]), 41) << "the Courage trigger resolved for the departed Brigand's damage";
+}
+
 TEST_F(OfferedTriggersTest, LifelinkDamageAllGainsLifeOnceForTheDamageEvent)
 {
     startGame();
@@ -5844,6 +5935,24 @@ protected:
         return card->getPT();
     }
 };
+
+TEST_F(PtStaticsTest, UnknownValidTriggerFilterNamesTheTriggerCard)
+{
+    startGame();
+    EXPECT_NE(enter(players[0], "Test Bad Trigger"), nullptr);
+    EXPECT_NE(enter(players[0], "Test Bear"), nullptr);
+    bool found = false;
+    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
+        if (gap.code != QLatin1String("valid:unknown")) {
+            continue;
+        }
+        found = true;
+        EXPECT_EQ(gap.card, QStringLiteral("Test Bad Trigger"));
+        EXPECT_FALSE(gap.ability.isEmpty());
+        EXPECT_TRUE(gap.detail.contains(QStringLiteral("Creature.IsRemembered"))) << gap.detail.toStdString();
+    }
+    EXPECT_TRUE(found) << "the trigger's unknown ValidCard filter should name the card and filter text";
+}
 
 TEST_F(PtStaticsTest, CreatureEntersUnderAnAnthemWithOneEvent)
 {

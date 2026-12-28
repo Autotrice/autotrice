@@ -198,7 +198,7 @@ public:
                                            controller, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
                                            effectsupport::DiscardCause::Effect, false, {}, controller->getPlayerId());
             if (verdict.blocker) {
-                gaplog::recordGap(
+                gaplog::noteResolveGap(
                     controller->getGame(), QStringLiteral("partial:step-skipped"),
                     subject ? subject->getName() : QStringLiteral("Connive"), {}, QStringLiteral("Connive"),
                     QStringLiteral("a replacement effect changes where discarded cards go"), QStringLiteral("resolve"));
@@ -323,8 +323,8 @@ public:
         if (counters > 1 && num > 1) {
             const QString reason =
                 QStringLiteral("connive %1 needs no counter replacement; resolve it by hand").arg(num);
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         const auto makeDraw = [this, &ctx](Server_Player *who, int amount) -> std::shared_ptr<PlannedEffect> {
@@ -382,8 +382,8 @@ public:
             }
         }
         const auto refuse = [&](const QString &reason, const QString &api) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         };
         if (!controller) {
@@ -450,8 +450,8 @@ public:
         Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
         if (!hand || !table) {
             const QString reason = QStringLiteral("the player who connives has left the game; resolve it by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         const int num = qMax(1, link.param(QStringLiteral("ConniveNum"), QStringLiteral("1")).toInt());
@@ -477,8 +477,8 @@ public:
         if (counters > 1 && num > 1) {
             const QString reason =
                 QStringLiteral("connive %1 needs no counter replacement; resolve it by hand").arg(num);
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         if (hand->getCards().isEmpty() || !serverrules::canDiscard(controller, ctx.caster)) {
@@ -580,8 +580,8 @@ public:
                 const QString reason = QStringLiteral("several creatures connive and %1; resolve it by hand");
                 const auto refuseMany = [&](const QString &why) {
                     const QString text = reason.arg(why);
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                      text, QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                           text, QStringLiteral("resolve"));
                     return text;
                 };
                 if (named[i].controller != controller) {
@@ -596,8 +596,8 @@ public:
                 const QString text =
                     QStringLiteral("several creatures connive and the chain can't stop for each discard; resolve it "
                                    "by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, text,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       text, QStringLiteral("resolve"));
                 return text;
             }
         }
@@ -622,8 +622,8 @@ public:
             (!effectsupport::amountOf(link, QStringLiteral("ConniveNum"), ctx, &num) || num < 1)) {
             const QString reason =
                 QStringLiteral("Connive N has an amount the server can't work out; resolve it by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         // "If a creature you control would connive, instead you draw a card, then that creature connives": the holder
@@ -640,16 +640,16 @@ public:
             if (unknown) {
                 const QString reason = QStringLiteral("%1 changes how %2 connives; resolve it by hand")
                                            .arg(nameOf(unknown), nameOf(subject));
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
         }
         if (!rest.isEmpty() && extra > 0) {
             const QString text = QStringLiteral("a replacement changes how several creatures connive; resolve it by "
                                                 "hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, text,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, text,
+                                   QStringLiteral("resolve"));
             return text;
         }
         // CY3: a replacing body changes the hand the draw leaves in ways that are not known while planning, so with
@@ -659,8 +659,8 @@ public:
             ctx.libraryPlan ? ctx.libraryPlan->checkFor(controller) : effectsupport::DrawCheckContext(),
             recruit ? effectsupport::DrawBodies::Refuse : effectsupport::DrawBodies::Allow);
         if (drawPlan.refusedBy) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, drawPlan.gapApi,
-                              drawPlan.refusalReason, QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, drawPlan.gapApi,
+                                   drawPlan.refusalReason, QStringLiteral("resolve"));
             return drawPlan.refusalReason;
         }
         const int counters = recruit ? 0
@@ -676,15 +676,15 @@ public:
                           deck->getCards().size() < num + extra || (counters > 1 && num > 1) || !ctx.canPauseAfter)) {
             const QString reason = QStringLiteral("an extra draw before this connive can't be done here; resolve it "
                                                   "by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         if (!rest.isEmpty() && (!drawPlan.outcomes.isEmpty() || drawPlan.draws != 1 || deck->getCards().isEmpty())) {
             const QString text = QStringLiteral("a draw replacement or an empty library changes how several creatures "
                                                 "connive; resolve it by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, text,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, text,
+                                   QStringLiteral("resolve"));
             return text;
         }
         if (!drawPlan.outcomes.isEmpty()) {
@@ -696,8 +696,8 @@ public:
                 QStringLiteral(
                     "connive %1 needs %1 cards to draw and no draw or counter replacement; resolve it by hand")
                     .arg(num);
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         if (extra == 0 && num == 1 && drawPlan.draws > 1 && deck->getCards().size() > 1) {
@@ -705,8 +705,8 @@ public:
                 QStringLiteral("a draw replacement makes %1 draw %2 cards before discarding; resolve it by hand")
                     .arg(controller->getPlayerName())
                     .arg(drawPlan.draws);
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
-                              QStringLiteral("Draw"), reason, QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
+                                   QStringLiteral("Draw"), reason, QStringLiteral("resolve"));
             return reason;
         }
         // Recruit's token side, planned the way Endure plans its Spirit. The count is a doubler's, fixed now; whether
@@ -762,8 +762,8 @@ public:
             // The discard can't be asked up front here; a "can't discard" static stops it, so it stays manual.
             const QString reason =
                 QStringLiteral("a static stops %1 discarding; resolve it by hand").arg(controller->getPlayerName());
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         QList<int> discardIds;

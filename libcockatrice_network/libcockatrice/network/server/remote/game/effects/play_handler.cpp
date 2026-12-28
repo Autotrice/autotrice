@@ -1104,9 +1104,9 @@ public:
         if (ctx.remembered && copyCard &&
             link.param(QStringLiteral("RememberPlayed")).trimmed() == QLatin1String("True")) {
             if (!ctx.nextTokenGroup) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                  QStringLiteral("the copy's new card has nowhere to be remembered"),
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       QStringLiteral("the copy's new card has nowhere to be remembered"),
+                                       QStringLiteral("resolve"));
                 return QStringLiteral("this copy's new card can't be remembered here; copy by hand");
             }
             const int group = (*ctx.nextTokenGroup)++;

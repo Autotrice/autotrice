@@ -121,8 +121,45 @@ inline QString pointerViolation(Server_Player *const *players, int seats)
     return {};
 }
 
+/// Counter types a card may keep in exile because a rule puts them there: REBOUND (CR 702.88) and time counters
+/// (suspend, CR 702.62), plus @p scriptTypes, the types the scripts in the game name (an exile effect's
+/// WithCountersType$ HIT).
+inline bool exileCounterAllowed(const Server_Card *card, int counterId, const QStringList &scriptTypes)
+{
+    for (const QString &type : QStringList{QStringLiteral("REBOUND"), QStringLiteral("time")} + scriptTypes) {
+        if (counterId == card->counterIdForType(type)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The counter types a card script puts on cards in exile: only the lines that name the Exile zone count (an exile
+/// effect's WithCountersType$ HIT, a ChoiceZone$ Exile counter), each type once. A P1P1 counter on a creature that never
+/// leaves the battlefield with it is not allowed in exile. Read from the script text, never from the card's name.
+inline QStringList scriptCounterTypes(const QString &script)
+{
+    static const QRegularExpression typeRegex{QStringLiteral("(?:WithCountersType|CounterType|CounterTypes)\\$\\s*([A-Za-z0-9_+\\-]+)")};
+    static const QRegularExpression exileRegex{QStringLiteral("\\bExile\\b")};
+    QStringList out;
+    for (const QString &line : script.split('\n')) {
+        if (!line.contains(exileRegex)) {
+            continue;
+        }
+        QRegularExpressionMatchIterator it = typeRegex.globalMatch(line);
+        while (it.hasNext()) {
+            const QString type = it.next().captured(1);
+            if (!type.isEmpty() && !out.contains(type)) {
+                out << type;
+            }
+        }
+    }
+    return out;
+}
+
 /// Invariant 3: nothing off the battlefield keeps battlefield-only state. Returns "<rule>|<text>" or empty.
-inline QString lifecycleViolation(Server_Player *const *players, int seats)
+/// @p exileCounterTypes: counter types the card scripts in this game put on exiled cards (see exileCounterAllowed).
+inline QString lifecycleViolation(Server_Player *const *players, int seats, const QStringList &exileCounterTypes = {})
 {
     for (int i = 0; i < seats; ++i) {
         if (players[i]->getConceded()) {
@@ -145,10 +182,11 @@ inline QString lifecycleViolation(Server_Player *const *players, int seats)
                     dirty << "summoning sick";
                 if (card->getDamage() > 0)
                     dirty << "damage";
-                // Rebound deliberately exiles the spell with a REBOUND marker counter (CR 702.88).
-                const int reboundId = z->getName() == ZoneNames::EXILE ? card->counterIdForType(QStringLiteral("REBOUND")) : -1;
+                // A card's own rules may exile it with counters (rebound, suspend's time counters, a script's
+                // WithCountersType$).
+                const bool inExile = z->getName() == ZoneNames::EXILE;
                 for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
-                    if (it.value() > 0 && it.key() != reboundId) {
+                    if (it.value() > 0 && !(inExile && exileCounterAllowed(card, it.key(), exileCounterTypes))) {
                         dirty << "counters";
                         break;
                     }

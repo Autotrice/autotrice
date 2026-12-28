@@ -94,8 +94,8 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
     {
-        gaplog::recordGap(game, QStringLiteral("partial:step-skipped"), cardName, {}, QStringLiteral("ExchangeControl"),
-                          reason, QStringLiteral("resolve"));
+        gaplog::noteResolveGap(game, QStringLiteral("partial:step-skipped"), cardName, {},
+                               QStringLiteral("ExchangeControl"), reason, QStringLiteral("resolve"));
         effecthandlers::notice(ges, playerId, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, cardName,
                                QStringLiteral("nothing was exchanged: %1").arg(reason));
     }
@@ -655,9 +655,9 @@ public:
             targetedPlayer = ctx.targeted && ctx.targets.size() <= 1 ? ctx.targetPlayer : nullptr;
             if (!targetedPlayer || targetedPlayer->getConceded() ||
                 (spec.opponentOnly && targetedPlayer == ctx.caster)) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
-                                  QStringLiteral("GainControl"), QStringLiteral("no usable target player"),
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
+                                       QStringLiteral("GainControl"), QStringLiteral("no usable target player"),
+                                       QStringLiteral("resolve"));
                 return QStringLiteral("this effect needs a player as its target");
             }
         } else if (massTake && (ctx.targets.size() > 0 || ctx.caster->getConceded())) {
@@ -897,7 +897,7 @@ public:
         } else if (spec.defined == QLatin1String("TriggeredSpellAbility")) {
             addSpell(ctx.triggeredSpell);
             if (spells.isEmpty()) {
-                return QStringLiteral("the spell is no longer on the stack; take control of it by hand");
+                return {}; // CR 608.2b: the triggering spell has left the stack: nothing to take control of
             }
         } else if (spec.defined == QLatin1String("Targeted")) {
             for (const EffectTarget &each : ctx.targeted ? ctx.targets : ctx.parentTargets) {
@@ -925,7 +925,7 @@ public:
             Server_Player *holder = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
             if (!stack || stack->getName() != QLatin1String(ZoneNames::STACK) ||
                 stack->getCard(spell->getId()) != spell || !holder) {
-                return QStringLiteral("%1 is no longer on the stack; take control of it by hand").arg(nameOf(spell));
+                continue; // CR 608.2b: the spell has left the stack: nothing to take control of
             }
             if (spell == ctx.spell || spell->isOfferedTrigger() || spell->isOfferedAbility()) {
                 return QStringLiteral("%1 is not a spell whose controller can change; do it by hand")
@@ -949,8 +949,8 @@ public:
                 QString why;
                 taker = newControllerOf(spec.newController, ctx, why);
                 if (!taker) {
-                    gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
-                                      QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                           why, QStringLiteral("resolve"));
                     return why;
                 }
             }
@@ -1018,8 +1018,8 @@ public:
             return QStringLiteral("this effect needs a player as its target");
         }
         if (!taker) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                                   QStringLiteral("resolve"));
             return why;
         }
         const bool untilNextTurnEnd = spec.duration == rules::ControlSpec::Duration::UntilYourNextTurnEnd;

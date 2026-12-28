@@ -515,6 +515,36 @@ void CardRulesState::restore(const CardRulesState &snap)
 void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZone, bool resetsCard)
 {
     const QString priorActiveFace = rules.activeFace;
+    // CR 608.2h: keep the permanent's last known power, toughness and counters as it leaves the battlefield, keyed by
+    // the zone-change count of this leaving (the count before the move).
+    if (resetsCard && fromZone == ZoneNames::TABLE && toZone != ZoneNames::TABLE) {
+        CardRulesState::DepartedStats stats;
+        stats.zoneChanges = rules.zoneChanges;
+        if (int p = 0, t = 0; rules::parsePT(getPT(), p, t)) {
+            stats.powerKnown = true;
+            stats.power = p;
+            stats.toughness = t;
+        }
+        stats.countersKnown = true;
+        for (auto it = counters.cbegin(); it != counters.cend(); ++it) {
+            const QString type = getCounterType(it.key());
+            if (it.value() > 0 && type.isEmpty()) {
+                stats.countersKnown = false; // an unnamed counter may be of any kind
+            }
+            if (type.isEmpty() || it.value() <= 0) {
+                continue;
+            }
+            const QString forge = type == QLatin1String("+1/+1")   ? QStringLiteral("P1P1")
+                                  : type == QLatin1String("-1/-1") ? QStringLiteral("M1M1")
+                                                                   : type.toUpper();
+            stats.counters[forge] += it.value();
+        }
+        constexpr int kKeptDepartures = 4;
+        rules.departedStats.append(stats);
+        while (rules.departedStats.size() > kKeptDepartures) {
+            rules.departedStats.removeFirst();
+        }
+    }
     if (resetsCard) {
         resetState(toZone == ZoneNames::STACK);
     }
@@ -640,6 +670,19 @@ std::optional<Server_Card::DepartedView> Server_Card::departedMemoryAt(int zoneC
         }
     }
     return std::nullopt;
+}
+
+const CardRulesState::DepartedStats *Server_Card::departedStatsAt(int zoneChangesThen) const
+{
+    if (zoneChangesThen < 0) {
+        return nullptr;
+    }
+    for (int i = rules.departedStats.size() - 1; i >= 0; --i) {
+        if (rules.departedStats.at(i).zoneChanges == zoneChangesThen) {
+            return &rules.departedStats.at(i);
+        }
+    }
+    return nullptr;
 }
 
 void Server_Card::setDepartedAttachedTo(Server_Card *host)

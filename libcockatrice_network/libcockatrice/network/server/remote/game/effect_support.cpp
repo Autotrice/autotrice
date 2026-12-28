@@ -71,6 +71,44 @@ using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 using serverrules::faceOf;
 
+effectsupport::ObjectState effectsupport::objectState(const Server_Card *card, int recordedZoneChanges)
+{
+    if (!card || recordedZoneChanges < 0) {
+        return ObjectState::Unknown;
+    }
+    return card->getZoneChanges() == recordedZoneChanges ? ObjectState::Same : ObjectState::Gone;
+}
+
+effectsupport::ObjectState effectsupport::offeredSourceState(const Server_Card *spell)
+{
+    if (!spell || !spell->isOfferedTrigger()) {
+        return ObjectState::Unknown;
+    }
+    const int recorded = spell->getOfferedSourceZoneChanges();
+    if (recorded < 0) {
+        return ObjectState::Unknown;
+    }
+    const Server_Card *source = spell->getOfferedTriggerSource();
+    if (!source) {
+        return ObjectState::Gone; // it was recorded and has ceased to exist (a token)
+    }
+    return objectState(source, recorded);
+}
+
+Server_Card *effectsupport::departedOfferedSource(const Server_Card *spell)
+{
+    if (offeredSourceState(spell) != ObjectState::Gone) {
+        return nullptr;
+    }
+    Server_Card *source = spell->getOfferedTriggerSource();
+    const Server_CardZone *zone = source ? source->getZone() : nullptr;
+    if (!zone || zone->getName() == QLatin1String(ZoneNames::TABLE) ||
+        zone->getName() == QLatin1String(ZoneNames::STACK)) {
+        return nullptr; // the token ceased to exist, or it is a new object (CR 400.7)
+    }
+    return source;
+}
+
 Event_GameLogNotice effecthandlers::makeNotice(Event_GameLogNotice::NoticeType type,
                                                const QString &cardName,
                                                const QString &reason,
@@ -675,7 +713,19 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
 {
     const rules::CardScriptLibrary &library = *ctx.library;
     const bool typesMutable = serverrules::anyTypeChangingStatic(ctx.players, library);
-    const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+    const Server_Card *offeredSource =
+        ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedTriggerSource() : nullptr;
+    const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : (offeredSource ? offeredSource : ctx.spell);
+    const bool sourceIsLive = ctx.sourcePermanent && ctx.sourcePermanent == source && source->getZone() &&
+                              source->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+    const CardRulesState::DepartedStats *departedSource = nullptr;
+    if (!sourceIsLive && offeredSource && ctx.spell && ctx.spell->isOfferedTrigger() &&
+        ctx.spell->getOfferedSourceZoneChanges() >= 0 &&
+        effectsupport::offeredSourceState(ctx.spell) == ObjectState::Gone) {
+        // CR 608.2h: the offered ability's source is gone or a new object; its last known information answers.
+        departedSource = offeredSource->departedStatsAt(ctx.spell->getOfferedSourceZoneChanges());
+    }
+
     const Server_Card *triggerSource =
         ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().newCardPtr() : nullptr;
     // #1909: a card an earlier link of this resolve sends off the battlefield is gone by the time a later link's
@@ -1164,6 +1214,17 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
         }
     }
+    if (departedSource) {
+        // CR 608.2h: a source that left the battlefield is read as it last was there, not as the card in its new
+        // zone (cards leave their counters and printed P/T behind).
+        if (departedSource->powerKnown) {
+            board.sourcePower = departedSource->power;
+            board.sourceToughness = departedSource->toughness;
+        }
+        if (departedSource->countersKnown) {
+            board.sourceCounters = departedSource->counters;
+        }
+    }
     if (source && ctx.spell && ctx.sourcePermanent == source && ctx.spell->getPaidSacrificed() &&
         !(source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE))) {
         // CR 113.7a / 608.2h: a source its own cost sacrificed (`Sac<1/CARDNAME>`) has left the battlefield and lost
@@ -1177,7 +1238,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
         }
     }
-    if (ctx.spell && ctx.spell->isOfferedTrigger() && ctx.spell->getOfferedEvent().cardIsSource) {
+    if (!departedSource && ctx.spell && ctx.spell->isOfferedTrigger() && ctx.spell->getOfferedEvent().cardIsSource) {
         // CR 603.10a / 608.2h: a source that left the battlefield is read as it was there (`Count$CardPower` in a
         // dies trigger), not as the card now in the graveyard or exile.
         if (const auto &lki = ctx.spell->getOfferedEvent().cardLki) {
@@ -1564,6 +1625,21 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     };
     if (ctx.spell) {
         board.triggeredAttacker = liveFacts(ctx.spell->getOfferedEvent().attackerPtr());
+        if (!board.triggeredAttacker && ctx.spell->isOfferedTrigger()) {
+            // CR 608.2h: the attacking creature has left the battlefield (or is a new object). Read its last known
+            // power, toughness and counters from the permanent it was when the trigger fired.
+            const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+            const auto *attacker = static_cast<const Server_Card *>(event.attacker.data());
+            if (const auto *stats = attacker ? attacker->departedStatsAt(event.attackerZoneChanges) : nullptr) {
+                rules::CardFacts facts;
+                facts.powerKnown = stats->powerKnown;
+                facts.power = stats->power;
+                facts.toughness = stats->toughness;
+                facts.countersKnown = stats->countersKnown;
+                facts.counters = stats->counters;
+                board.triggeredAttacker = facts;
+            }
+        }
     }
     if (source) {
         board.attachedHostCard = liveFacts(source->getParentCard());
@@ -3268,7 +3344,7 @@ EventGateResult gateResult(Server_Game *game,
     out.reason = QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
     if (game && !gaplog::QuietProbe::active()) {
         const QString cardName = gapSource.isEmpty() ? nameOf(replacer) : gapSource;
-        gaplog::recordGap(game, QStringLiteral("refused:replacement"), cardName, {}, gapApi, out.reason, gapSite);
+        gaplog::noteResolveGap(game, QStringLiteral("refused:replacement"), cardName, {}, gapApi, out.reason, gapSite);
     }
     return out;
 }
@@ -4619,8 +4695,9 @@ int usePreventShields(Server_Game *game,
                     const QString reason =
                         unreadShield ? QStringLiteral("a prevention shield may change the reflected damage")
                                      : QStringLiteral("the source's damage keywords change the reflected damage");
-                    gaplog::recordGap(game, QStringLiteral("partial:reflected-damage"), buff.sourceName, {},
-                                      QStringLiteral("PreventDamage"), reason, QStringLiteral("usePreventShields"));
+                    gaplog::noteResolveGap(game, QStringLiteral("partial:reflected-damage"), buff.sourceName, {},
+                                           QStringLiteral("PreventDamage"), reason,
+                                           QStringLiteral("usePreventShields"));
                     Event_GameLogNotice notice;
                     notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
                     notice.set_card_name(buff.sourceName.toStdString());
@@ -5069,8 +5146,8 @@ bool effectPreventsDamage(Server_Game *game,
             return true;
         }
         if (colored == rules::Match::Unknown) {
-            gaplog::recordGap(game, QStringLiteral("keyword:Protection.unknown-source"),
-                              source ? source->getName() : QString());
+            gaplog::noteResolveGap(game, QStringLiteral("keyword:Protection.unknown-source"),
+                                   source ? source->getName() : QString());
         }
     }
     const auto lineHits = [&](const rules::ReplacementSpec::Prevention &p, const Server_Card *holder, int holderId,
@@ -5541,9 +5618,9 @@ int replacedDamageAmount(Server_Game *game,
                (!a.keepsDamage || a.holder == b.holder);
     };
     const auto refuseCounters = [&](const QString &reason) {
-        gaplog::recordGap(game, QStringLiteral("refused:damage-counters"),
-                          victimCard ? victimCard->getName() : QString(), {}, QStringLiteral("DamageDone"), reason,
-                          QStringLiteral("resolve"));
+        gaplog::noteResolveGap(game, QStringLiteral("refused:damage-counters"),
+                               victimCard ? victimCard->getName() : QString(), {}, QStringLiteral("DamageDone"), reason,
+                               QStringLiteral("resolve"));
         if (refusal) {
             *refusal = reason;
         }
@@ -5708,8 +5785,8 @@ DamageRedirect damageRedirect(Server_Game *game,
         scanPermanents = (cache->replacementEventsMask & rules::ReplacementSpec::DamageEvent) != 0;
     }
     const auto refuse = [&](const Server_Card *holder, const QString &reason) {
-        gaplog::recordGap(game, QStringLiteral("refused:damage-redirect"), holder ? holder->getName() : QString(), {},
-                          QStringLiteral("DamageDone"), reason, QStringLiteral("resolve"));
+        gaplog::noteResolveGap(game, QStringLiteral("refused:damage-redirect"), holder ? holder->getName() : QString(),
+                               {}, QStringLiteral("DamageDone"), reason, QStringLiteral("resolve"));
         out.refusal = reason;
     };
     int hits = 0;
@@ -5871,8 +5948,8 @@ DamageBodyHit damageBody(Server_Game *game,
         }
     }
     const auto refuse = [&](const Server_Card *holder, const QString &reason) {
-        gaplog::recordGap(game, QStringLiteral("refused:damage-body"), holder ? holder->getName() : QString(), {},
-                          QStringLiteral("DamageDone"), reason, QStringLiteral("resolve"));
+        gaplog::noteResolveGap(game, QStringLiteral("refused:damage-body"), holder ? holder->getName() : QString(), {},
+                               QStringLiteral("DamageDone"), reason, QStringLiteral("resolve"));
         out = {};
         out.refusal = reason;
     };
@@ -6486,7 +6563,7 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
             if (!hasWatcher() || !event.damagedFacts.types.contains(QStringLiteral("Creature"))) {
                 continue;
             }
-            gaplog::recordGap(
+            gaplog::noteResolveGap(
                 game, QStringLiteral("refused:excess-damage-toughness-unknown"), victim->getName(), {},
                 QStringLiteral("ExcessDamage"),
                 QStringLiteral("the toughness of %1 is not known; resolve it by hand").arg(victim->getName()),
@@ -6497,7 +6574,7 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
             event.facts.keywordsKnown && effectsupport::keywordDamageOf(event.facts.keywords).deathtouch;
         if (!event.facts.keywordsKnown && hasWatcher() &&
             event.damagedFacts.types.contains(QStringLiteral("Creature"))) {
-            gaplog::recordGap(
+            gaplog::noteResolveGap(
                 game, QStringLiteral("refused:excess-damage-keywords-unknown"), victim->getName(), {},
                 QStringLiteral("ExcessDamage"),
                 QStringLiteral("the keywords of %1 are not known; resolve it by hand").arg(event.name),
@@ -6510,9 +6587,9 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
                                        &event.damagedFacts);
         if (lethal.status == creaturedamage::LethalLeftStatus::Unknown) {
             if (hasWatcher() && event.damagedFacts.types.contains(QStringLiteral("Creature"))) {
-                gaplog::recordGap(game, QStringLiteral("refused:excess-damage-toughness-unknown"), victim->getName(),
-                                  {}, QStringLiteral("ExcessDamage"), lethal.reason,
-                                  QStringLiteral("offerDamage"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:excess-damage-toughness-unknown"),
+                                       victim->getName(), {}, QStringLiteral("ExcessDamage"), lethal.reason,
+                                       QStringLiteral("offerDamage"));
             }
             continue;
         }

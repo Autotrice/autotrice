@@ -227,8 +227,8 @@ public:
         const bool toItself = link.has(QStringLiteral("EachToItself"));
         const bool toEachOther = link.has(QStringLiteral("ToEachOther"));
         const auto refuse = [&](const QString &reason) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         };
 

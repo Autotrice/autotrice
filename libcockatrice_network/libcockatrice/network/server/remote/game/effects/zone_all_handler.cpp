@@ -497,8 +497,8 @@ public:
         }
         auto recordRefusal = [&](const QString &why) -> QString {
             if (!why.isEmpty()) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       why, QStringLiteral("resolve"));
             }
             return why;
         };
@@ -1311,8 +1311,8 @@ public:
         if (link.has(QStringLiteral("AtEOT")) && atEot == rules::TokenEffect::EndStep::None) {
             const QString reason =
                 QStringLiteral("this ChangeZoneAll ends with an effect the server does not run; resolve it by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         if (!counterType.isEmpty() && counterAmount > 0) {
