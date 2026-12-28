@@ -19431,6 +19431,15 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             restoredByLater.insert(restoredKeyOf(record.steps.at(i)));
         }
         const ResolveUndoStep &later = record.steps.at(i);
+        if (later.kind == ResolveUndoStep::LeaveBattlefield) {
+            // A card a later step moves off the battlefield is put back on the battlefield by that step's undo before
+            // this one is checked, so its move off the battlefield is not a reason for an earlier step to fail.
+            for (const ResolveSnapshotCard &snap : later.leftBattlefield) {
+                if (!snap.wasToken) {
+                    restoredByLater.insert(cardKey(snap.playerId, QString::fromLatin1(ZoneNames::TABLE), snap.cardId));
+                }
+            }
+        }
         addSweptCards(later, restoredByLater);
         if (later.kind == ResolveUndoStep::Discard) { // F1-4: a discard of cards an earlier step put in hand
             for (const QVariant &id : later.data.value(QStringLiteral("fromIds")).toList()) {
@@ -19672,6 +19681,8 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 const QMap<QPair<int, int>, int> ids = creaturedamage::undoLeaveStep(game, step, ges);
                 for (auto it = ids.cbegin(); it != ids.cend(); ++it) {
                     leftIds.insert(it.key(), it.value());
+                    restoredIds.insert(cardKey(it.key().first, QString::fromLatin1(ZoneNames::TABLE), it.key().second),
+                                       it.value());
                 }
                 break;
             }

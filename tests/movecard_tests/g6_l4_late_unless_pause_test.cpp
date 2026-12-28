@@ -118,8 +118,8 @@ const char *kScripts[][2] = {
                   "SVar:DBLife:DB$ GainLife | LifeAmount$ 2 | UnlessCost$ DefinedCost_Remembered | "
                   "UnlessPayer$ You | SubAbility$ DBCleanup\n"
                   "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    // Still refused: the late unless moves the remembered creature from the battlefield, but the creature only enters
-    // when the first link's steps run, so the plan can't find it there yet.
+    // The late unless moves the remembered creature from the battlefield, but the creature only enters when the
+    // first link's steps run: the link reads the planned battlefield, and declining moves it to the graveyard.
     {"flashzone", "Name:Test Flash Zone\nManaCost:U\nTypes:Sorcery\n"
                   "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ 1 | "
                   "Hidden$ True | Mandatory$ True | RememberChanged$ True | SubAbility$ DBDraw\n"
@@ -436,23 +436,44 @@ TEST_F(G6L4Game, APauseBeforeTheLateUnlessCarriesItAndTheCardItPrices)
     ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
 }
 
-/// Still refused: a late unless whose effect moves the remembered card from the battlefield, when that card only
-/// enters as the first link's steps run. Declining is refused with its reason and changes nothing.
+/// A late unless whose effect moves the remembered card from the battlefield, when that card only enters as the
+/// first link's steps run: the planned battlefield is read, declining moves the card to the graveyard, and undo puts
+/// it back in hand with the library.
 TEST_F(G6L4Game, ALateUnlessMovingACardNotYetOnTheBattlefieldStaysRefused)
 {
     START_SPELL("Test Flash Zone");
     ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
     const int life = lifeOf(players[0]);
     GameEventStorage declined;
-    EXPECT_NE(answer(1, declined), Response::RespOk);
-    EXPECT_TRUE(noticeText(declined).contains(QStringLiteral("a remembered card is not on the battlefield; resolve it "
-                                                             "by hand")))
-        << noticeText(declined).toStdString();
+    ASSERT_EQ(answer(1, declined), Response::RespOk) << noticeText(declined).toStdString();
+    const PendingResolve *scry = game->getPendingResolve();
+    ASSERT_NE(scry, nullptr) << noticeText(declined).toStdString();
+    ASSERT_NE(scry->spec.kind, PromptSpec::UnlessPay);
+    EXPECT_FALSE(onTable(players[0], bear));
+    ASSERT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().first()->getId(), bear);
+    EXPECT_EQ(handSize(players[0]), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().first()->getId(), library.at(0));
+    EXPECT_EQ(libraryIds(players[0]), library.mid(1));
+    EXPECT_EQ(lifeOf(players[0]), life);
+    ASSERT_EQ(scry->spec.options.size(), 1) << optionKeys(scry).toStdString();
+    EXPECT_TRUE(offers(scry, library.at(1))) << optionKeys(scry).toStdString();
+    EXPECT_FALSE(offers(scry, library.at(0))) << "not the card the draw took: " << optionKeys(scry).toStdString();
+    GameEventStorage bottomed;
+    ASSERT_EQ(answer(0, bottomed), Response::RespOk) << noticeText(bottomed).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(libraryIds(players[0]).last(), library.at(1)) << "the scried card went to the bottom";
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk) << noticeText(undo).toStdString();
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
+    EXPECT_FALSE(onTable(players[0], bear));
     EXPECT_EQ(handSize(players[0]), 1);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().first()->getId(), bear);
     EXPECT_EQ(libraryIds(players[0]), library);
     EXPECT_EQ(lifeOf(players[0]), life);
     ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().first()->getId(), spell->getId());
 }
 
 /// Paying the cost priced from the remembered card takes the floating mana, skips the effect, and undoes with the rest.
