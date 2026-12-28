@@ -1407,6 +1407,8 @@ public:
     bool endedEffectNoted(const ResolveRecord &record, int effectId) const;
     /// How many objects of @p effect are noted as dropped on @p record or on a newer record.
     int droppedObjectCount(const ResolveRecord &record, int effectId) const;
+    /// The record server_sba.cpp is building for the state-based actions now running, else null.
+    ResolveRecord *sbaRecord = nullptr;
     /// Notes on @p record each effect of @p before, what ran before it, that has ended with it and can run again.
     void keepEndedEffects(ResolveRecord &record, const EffectsBeforeDeaths &before);
     /// The combat damage just recorded may end effects of @p before. They end with the recompute and the state-based

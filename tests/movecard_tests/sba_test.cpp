@@ -379,7 +379,7 @@ protected:
         return nullptr;
     }
 
-    int addWatchingEffect(Server_Player *controller, Server_Card *source, Server_Card *watched)
+    int addWatchingEffect(Server_Player *controller, Server_Card *source, const QList<Server_Card *> &watched)
     {
         EffectStatic effect;
         effect.controllerId = controller->getPlayerId();
@@ -387,9 +387,16 @@ protected:
         effect.sourceCardId = source->getId();
         effect.sourceCard = source;
         effect.remembers = true;
-        effect.remembered = {recordObject(watched)};
+        for (Server_Card *card : watched) {
+            effect.remembered.append(recordObject(card));
+        }
         effect.exileOnMoved = true;
         return game->addEffectStatic(effect);
+    }
+
+    int addWatchingEffect(Server_Player *controller, Server_Card *source, Server_Card *watched)
+    {
+        return addWatchingEffect(controller, source, QList<Server_Card *>{watched});
     }
 
     bool effectRuns(int id) const
@@ -1118,6 +1125,47 @@ TEST_F(SbaTest, ADeathAfterACommandOwnsTheEndedEffectOnItsRecord)
     ASSERT_EQ(send(players[0], undo), Response::RespOk);
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_TRUE(effectRuns(effectId));
+}
+
+/// #4366: a plain command that drops one of two remembered cards notes the drop on its SBA record, so undo works.
+TEST_F(SbaTest, APlainCommandNotesTheCardAnEffectDropsOnTheSbaRecord)
+{
+    Server_Card *source = putQuiet(players[0], "Test Warden");
+    Server_Card *watched = putQuiet(players[1], "Test Bear");
+    ASSERT_NE(source, nullptr);
+    ASSERT_NE(watched, nullptr);
+    rawCounter(watched, "-1/-1", 2);
+    const int effectId = addWatchingEffect(players[0], source, QList<Server_Card *>{source, watched});
+    ASSERT_TRUE(effectRuns(effectId));
+
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
+    cmd->set_zone(ZoneNames::TABLE);
+    cmd->set_card_id(source->getId());
+    cmd->set_attribute(AttrTapped);
+    cmd->set_attr_value("1");
+    ASSERT_EQ(send(players[0], command), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_TRUE(effectRuns(effectId));
+    ASSERT_TRUE(game->hasResolveHistory());
+    const ResolveRecord &sba = game->lastResolveRecord();
+    EXPECT_EQ(sba.spellName, QStringLiteral("State-based actions"));
+    EXPECT_EQ(sba.casterPlayerId, players[0]->getPlayerId());
+    EXPECT_TRUE(sba.undoBlockedBy.isEmpty());
+    EXPECT_EQ(sba.droppedObjects.size(), 1);
+
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    ASSERT_TRUE(effectRuns(effectId));
+    int remembered = 0;
+    for (const EffectStatic &effect : game->getEffectStatics()) {
+        if (effect.id == effectId) {
+            remembered = int(effect.remembered.size());
+        }
+    }
+    EXPECT_EQ(remembered, 2);
 }
 
 /// #4366: a prompt answer that finishes A's resolve makes A's dying creature and ended effect A's to undo, not B's.

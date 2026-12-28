@@ -3854,8 +3854,12 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
         watchedLeft = watchedLeft || (endsWhenEmpty && entry.forgetUntapped);
         const int last =
             beforeDrop && undoentries::commandMadeResolve(this) ? lastRecordIndex(rules->resolveHistory) : -1;
-        if (last >= 0 && !(watchedLeft && entry.remembered.isEmpty())) {
-            rules->resolveHistory[last].droppedObjects.append(dropped);
+        if (!(watchedLeft && entry.remembered.isEmpty())) {
+            if (last >= 0) {
+                rules->resolveHistory[last].droppedObjects.append(dropped);
+            } else if (beforeDrop && sbaRecord) {
+                sbaRecord->droppedObjects.append(dropped);
+            }
         }
         if (watchedLeft && entry.remembered.isEmpty()) {
             if (last >= 0) {

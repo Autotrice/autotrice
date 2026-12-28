@@ -753,6 +753,60 @@ TEST_F(LethalTest, SbaDeathsAfterAConcessionBelongToTheSurvivorWhoseCreatureDied
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
 }
 
+/// #4366: A concedes with an exile link out; the return and the deaths of the same pass belong to a live player.
+TEST_F(LethalTest, ConcessionWithAnExiledCardLeavesTheReturnAndDeathsUndoable)
+{
+    startGame();
+    Server_Card *host = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *exiled = put(players[1], "Test Bear", ZoneNames::EXILE);
+    Server_Card *dying = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(host, nullptr);
+    ASSERT_NE(exiled, nullptr);
+    ASSERT_NE(dying, nullptr);
+    ASSERT_TRUE(dying->setCounterByType(QStringLiteral("-1/-1"), 2));
+    {
+        GameEventStorage ges;
+        game->recomputeStatics(ges);
+    }
+    EffectStatic link;
+    link.controllerId = players[0]->getPlayerId();
+    link.sourcePlayerId = players[0]->getPlayerId();
+    link.sourceCardId = host->getId();
+    link.sourceCard = host;
+    link.sourceZoneChanges = host->getZoneChanges();
+    link.exileLink = true;
+    link.remembers = true;
+    link.duration = serverrules::Duration::permanent();
+    link.remembered = {recordObject(exiled)};
+    game->addEffectStatic(link);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    ASSERT_EQ(countNamed(players[1], ZoneNames::EXILE, "Test Bear"), 1);
+    ASSERT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+
+    GameEventStorage ge;
+    GameCommand command;
+    command.MutableExtension(Command_Concede::ext);
+    ASSERT_EQ(send(players[0], command, ge), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::EXILE, "Test Bear"), 0);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    ASSERT_TRUE(game->hasResolveHistory());
+    const ResolveRecord &sba = game->lastResolveRecord();
+    EXPECT_EQ(sba.spellName, QStringLiteral("State-based actions"));
+    EXPECT_EQ(sba.casterPlayerId, players[1]->getPlayerId());
+    const ResolveRecord &returned = game->resolveRecordAt(game->resolveRecordCount() - 2);
+    EXPECT_EQ(returned.spellName, QStringLiteral("Exiled until the source left the battlefield"));
+    EXPECT_EQ(returned.casterPlayerId, players[1]->getPlayerId());
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undo(players[1], undoGes), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 2);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 0);
+    ASSERT_EQ(undo(players[1], undoGes), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::EXILE, "Test Bear"), 1);
+}
+
 TEST_F(LethalTest, DamagedCreatureDiesOnceItLosesIndestructible)
 {
     startGame();

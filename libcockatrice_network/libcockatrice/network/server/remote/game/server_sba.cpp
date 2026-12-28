@@ -792,8 +792,6 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         return;
     }
     SbaState &state = game->getSbaState();
-    const Server_Game::EndedEffectNotes notesBefore = game->endedEffectNotes();
-    const std::shared_ptr<const EffectsBeforeDeaths> effectsBefore = game->effectsBeforeDeaths();
     // CHANGEZONE-DURATION: cards exiled "until this leaves the battlefield" return once their host has gone.
     const int fxBefore = game->getEffectStatics().size();
     exilelinks::returnOrphaned(game, ges);
@@ -801,11 +799,15 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     if (game->getEffectStatics().size() != fxBefore) {
         serverrules::invalidateActiveEvalCache(game);
     }
+    const Server_Game::EndedEffectNotes notesBefore = game->endedEffectNotes();
+    const std::shared_ptr<const EffectsBeforeDeaths> effectsBefore = game->effectsBeforeDeaths();
 
     // Zero toughness the server can trust moves first; moving one can change what the others see, so go again.
     ResolveRecord record;
     record.noSpell = true;
     record.spellName = QStringLiteral("State-based actions");
+    ResolveRecord *const previousSbaRecord = game->sbaRecord;
+    game->sbaRecord = &record;
     struct Moved
     {
         int controllerId;
@@ -1102,20 +1104,24 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                                                             : cancelController;
         int owner = fallbackOwner;
         const undoentries::State &undo = game->undoState();
+        const auto inGame = [game](int playerId) {
+            const Server_AbstractPlayer *player = playerId >= 0 ? game->getPlayer(playerId) : nullptr;
+            return player && !player->getConceded();
+        };
         const bool command =
             undo.scopeDepth > 0 && undo.outerKind == undoentries::ScopeKind::Command && undo.outerActor >= 0;
+        bool owned = false;
         if (command && undoentries::commandMadeResolve(game) && game->hasResolveHistory()) {
             // #3653: the command finished a resolve, so the deaths belong to the resolve's caster, not the answerer.
             const ResolveRecord &finished = game->lastResolveRecord();
-            if (finished.casterPlayerId >= 0) {
+            if (inGame(finished.casterPlayerId)) {
                 owner = finished.casterPlayerId;
+                owned = true;
             }
-        } else if (command) {
+        }
+        if (command && !owned && inGame(undo.outerActor)) {
             // #2863: a state-based action belongs to the player whose command is open, while they are still here.
-            const Server_AbstractPlayer *actor = game->getPlayer(undo.outerActor);
-            if (actor && !actor->getConceded()) {
-                owner = undo.outerActor;
-            }
+            owner = undo.outerActor;
         }
         record.casterPlayerId = owner;
         // The deaths get their record only after the effects ended, so their notes are on the record before it.
@@ -1126,6 +1132,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         game->offerTriggers(ges); // dies triggers of what just left
         needFinalFindings = true;
     }
+    game->sbaRecord = previousSbaRecord;
 
     // Which cards the next pass may treat as a planeswalker that lost its loyalty.
     state.loyaltySeen.clear();
