@@ -660,6 +660,9 @@ void applyCloneCopy(Server_Card *card,
                     GameEventStorage &ges,
                     QList<ResolveUndoStep> &undoSteps,
                     const rules::CopySpec *exceptions = nullptr);
+/// Undo step for a temporary copy that @p card ended (its duration or its source's presence lapsed); undo puts the
+/// copy back when the resolve that ended it is taken back.
+ResolveUndoStep makeTempCopyEndedStep(const Server_Card *card, int playerId);
 
 /// Stores a ChooseType / ChooseColor answer on @p card (a permanent on @p controller's battlefield) and appends the
 /// undo step (the Choose effect, and a card entering with a choice).

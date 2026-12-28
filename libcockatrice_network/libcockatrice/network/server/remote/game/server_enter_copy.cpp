@@ -2679,8 +2679,8 @@ answerTurnUpChoice(Server_Game *game, const PendingResolve &pending, const QStri
         QList<ResolveUndoStep> steps; // the answer command's own snapshot is the undo unit
         effecthandlers::applyCloneCopy(card, controller, chosen->getName(), ges, steps, &spec.clone);
         if (spec.clone.duration == rules::CopySpec::Duration::UntilFaceDown) {
-            // -2: ends when it is turned face down (cmdFlipCard), not at cleanup or a turn start.
-            card->setTempCopy(beforeCopy, beforeMods, beforeNote, -2);
+            // Ends when it is turned face down (Server_Game::sweepDurations, FaceDown), not at cleanup or a turn start.
+            card->setTempCopy(beforeCopy, beforeMods, beforeNote, serverrules::Duration::untilFaceDown());
         }
     }
     game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);

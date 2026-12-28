@@ -300,9 +300,10 @@ private:
     bool shufflePlayers;
     bool commanderRules;
     bool automateCardEffects;
-    int destroyDepth = 0;     ///< DestroyScope nesting (#2269)
-    int destroyCauser = -1;   ///< the innermost DestroyScope's causer player (-1 unknown)
-    int resolveUndoDepth = 0; ///< ResolveUndoScope nesting (#3010)
+    int destroyDepth = 0;                         ///< DestroyScope nesting (#2269)
+    int destroyCauser = -1;                       ///< the innermost DestroyScope's causer player (-1 unknown)
+    int resolveUndoDepth = 0;                     ///< ResolveUndoScope nesting (#3010)
+    ResolveRecord *activeResolveRecord = nullptr; ///< the resolve being built, so sweepDurations can record undo steps
     QList<QPointer<const QObject>> *tokenFactsWaiting = nullptr; ///< the open TokenFactsBatch's tokens
     bool prereleaseEvent;                                        ///< this game is a prerelease event lobby
     bool draftEvent;             ///< this game runs a draft before it starts (Draft Commander or a regular draft event)
@@ -624,6 +625,10 @@ public:
     /// GAP-LOG: the per-server salt for pseudonymous player keys (empty when recording is off).
     QByteArray gapSalt() const;
     void pushResolveRecord(const ResolveRecord &record);
+    /// The resolve record being built by CardEffectResolver (null outside a resolve), so a sweep that ends a
+    /// temporary copy can record the undo step on that resolve.
+    void setActiveResolveRecord(ResolveRecord *record);
+    ResolveRecord *getActiveResolveRecord() const;
     /// The resolve waiting for an answer, or nullptr. Manual play is never blocked by it.
     const PendingResolve *getPendingResolve() const;
     int newPromptId();
@@ -1520,10 +1525,6 @@ public:
     /// the turn hooks, in that order, and include the seats of departed players the change passed over
     /// (turnEndMoments / turnStartMoments). EndOfCombat: see serverrules::expireEndOfCombatEffects.
     void sweepDurations(const serverrules::DurationMoment &moment, GameEventStorage &ges);
-    bool endTempCopies(GameEventStorage &ges, const QList<int> &untilPlayers);
-    /// T8-506: ends every temporary copy tied to a source (Clone `UntilUnattached` / `UntilHostLeavesPlay`) whose
-    /// source left the battlefield, changed zones since, or (UntilUnattached) is no longer attached to the copy.
-    bool endSourceTempCopies(GameEventStorage &ges);
     /// The moments at which the turn that just ended ended, in order: the outgoing player's turn, then the turn of
     /// every departed seat passed over (CR 800.4m: it would have begun and is over at once). Valid inside turn hooks.
     QList<serverrules::DurationMoment> turnEndMoments() const;
