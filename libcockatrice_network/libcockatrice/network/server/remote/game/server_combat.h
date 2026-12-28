@@ -557,10 +557,9 @@ public:
 
     /// BANDING (CR 702.22j): asks the defending player how a banded attacker divides its damage among its blockers.
     QString askBandedDivision(const CombatAttack &attack, Server_Card *card, PromptCursor &cursor);
-    /// Asks @p responderId to pick one split of @p power among @p recipients (any split); the answer lands in @p
-    /// chosen.
+    /// Asks @p responderId to divide @p power damage among @p recipients (any split) with a Divide prompt; the
+    /// answer lands in @p chosen.
     QString askFreeDivision(int responderId,
-                            const QString &prefix,
                             const Server_Card *source,
                             int power,
                             const QList<const Server_Card *> &recipients,
