@@ -71,14 +71,37 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                                 continue;
                             }
                             // The face-down characteristics this Affected$ reads can't be known: leave control as it
-                            // is (rather than drop the Aura and move the permanent) and record why.
+                            // is (rather than drop the Aura and move the permanent) and record why once per
+                            // situation (the existing effect carries the mark across recomputes and loop passes).
                             leaveControlAsIs = true;
-                            gaplog::noteResolveGap(
-                                game, QStringLiteral("manual:control-facedown"), source->getName(), {},
-                                QStringLiteral("GainControl"),
-                                QStringLiteral("a face-down permanent's characteristics can't be read for Affected$; "
-                                               "left control as it is"),
-                                QStringLiteral("control"));
+                            const quintptr sourceKey = reinterpret_cast<quintptr>(source);
+                            bool alreadyRecorded = false;
+                            const auto marksSituation = [&](const ControlEffect &entry) {
+                                return entry.leftControlAsIs && entry.staticSourceKey == sourceKey &&
+                                       entry.staticSourceZc == source->getZoneChanges() && entry.subject == target &&
+                                       entry.subjectZoneChanges == target->getZoneChanges();
+                            };
+                            for (const ControlEffect &existing : game->getControlEffects()) {
+                                if (existing.kind == ControlEffect::Kind::StaticAura && marksSituation(existing)) {
+                                    alreadyRecorded = true;
+                                    break;
+                                }
+                            }
+                            for (const ControlEffect &pending : activeAuras) {
+                                if (marksSituation(pending)) {
+                                    alreadyRecorded = true;
+                                    break;
+                                }
+                            }
+                            if (!alreadyRecorded) {
+                                gaplog::noteResolveGap(
+                                    game, QStringLiteral("manual:control-facedown"), source->getName(), {},
+                                    QStringLiteral("GainControl"),
+                                    QStringLiteral(
+                                        "a face-down permanent's characteristics can't be read for Affected$; "
+                                        "left control as it is"),
+                                    QStringLiteral("control"));
+                            }
                         }
                     }
                     quint64 timestamp = source->getTimestamp();
@@ -92,6 +115,7 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                     aura.subjectZoneChanges = target->getZoneChanges();
                     aura.timestamp = timestamp;
                     aura.controllerId = leaveControlAsIs ? target->getZone()->getPlayer()->getPlayerId() : controllerId;
+                    aura.leftControlAsIs = leaveControlAsIs;
                     aura.kind = ControlEffect::Kind::StaticAura;
                     aura.duration = serverrules::Duration::permanent();
                     aura.staticSourceKey = reinterpret_cast<quintptr>(source);
@@ -109,14 +133,21 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                 }
             }
             // PHASING: the static index leaves out phased-out cards, but a phased-out Aura still phases with its host
-            // and its control effect is kept until both phase in. Read every face-up table card the cache skipped
-            // for being phased out (or every one when there is no cache).
+            // and its control effect is kept until both phase in. Read face-up table cards the cache skipped (or
+            // every one when there is no cache), but a phased-out card is treated as though it doesn't exist
+            // (CR 702.26b): read it only when it is attached to a host that is phased out as well.
             for (Server_Player *player : serverrules::livePlayers(game)) {
                 Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
                 for (Server_Card *source : table ? table->getCards() : QList<Server_Card *>()) {
                     if (!source || visitedSources.contains(source) || source->getFaceDown() ||
                         (cache && serverrules::exists(source))) {
                         continue;
+                    }
+                    if (!serverrules::exists(source)) {
+                        const Server_Card *host = source->getParentCard();
+                        if (!host || !host->getPhasedOut()) {
+                            continue;
+                        }
                     }
                     const rules::CardFace *face = serverrules::textBoxFaceOf(library, source);
                     if (face) {

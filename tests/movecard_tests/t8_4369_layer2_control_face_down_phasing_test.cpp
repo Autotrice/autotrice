@@ -434,9 +434,16 @@ TEST_F(T8_4369Layer2ControlTest, UnreadableFaceDownAffectedLeavesControlAsItIsAn
     EXPECT_EQ(controllerOf(flyer), players[0]->getPlayerId())
         << "with the keywords unreadable face down, control is left as it is";
     EXPECT_GT(game->gapRecorder().total(), gapsBefore);
+    const int gapsAfterFirst = game->gapRecorder().total();
+    recompute();
+    recompute();
+    EXPECT_EQ(game->gapRecorder().total(), gapsAfterFirst) << "the same situation records the gap only once";
     bool recorded = false;
     for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
-        recorded = recorded || gap.code == QLatin1String("manual:control-facedown");
+        if (gap.code == QLatin1String("manual:control-facedown")) {
+            recorded = true;
+            EXPECT_EQ(gap.count, 1) << "recomputing while the situation lasts doesn't inflate the count";
+        }
     }
     EXPECT_TRUE(recorded);
 }
@@ -487,6 +494,38 @@ TEST_F(T8_4369Layer2ControlTest, ControlMagicOnBreezekeeperStaysOnItsControllerA
     EXPECT_EQ(controllerOf(breezekeeper), controller->getPlayerId());
     EXPECT_EQ(aura->getParentCard(), breezekeeper);
     EXPECT_FALSE(game->getControlEffects().isEmpty());
+}
+
+TEST_F(T8_4369Layer2ControlTest, ControlMagicPhasedOutAloneLetsTheCreatureReturnUntilItPhasesIn)
+{
+    if (!forgeLoaded) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame(2);
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *aura = put(players[0], "Control Magic");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(aura, nullptr);
+    ASSERT_EQ(attachCmd(players[0], aura, bear), Response::RespOk);
+    ASSERT_EQ(controllerOf(bear), players[0]->getPlayerId());
+
+    // Only the Aura phases out (e.g. Clever Concealment targeting Control Magic but not the creature). A phased-out
+    // permanent is treated as though it doesn't exist (CR 702.26b), so control ends while the host stays.
+    ASSERT_EQ(setPhasedOut(players[0], aura, true), Response::RespOk);
+    ASSERT_TRUE(aura->getPhasedOut());
+    ASSERT_FALSE(bear->getPhasedOut());
+    EXPECT_EQ(controllerOf(bear), players[1]->getPlayerId())
+        << "the owner gets the creature back while the Aura is out";
+    EXPECT_EQ(aura->getParentCard(), bear);
+
+    recompute();
+    EXPECT_EQ(controllerOf(bear), players[1]->getPlayerId()) << "recomputing keeps the Aura's effect off the creature";
+
+    // The Aura phases back in attached to the creature, so it takes control again.
+    ASSERT_EQ(setPhasedOut(players[0], aura, false), Response::RespOk);
+    ASSERT_FALSE(aura->getPhasedOut());
+    EXPECT_EQ(controllerOf(bear), players[0]->getPlayerId());
+    EXPECT_EQ(aura->getParentCard(), bear);
 }
 
 TEST_F(T8_4369Layer2ControlTest, BorrowedPhasedOutPermanentReturnsToOwnerWhenControllerConcedes)
