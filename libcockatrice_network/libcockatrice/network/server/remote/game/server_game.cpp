@@ -11040,7 +11040,13 @@ bool Server_Game::evaluateLayer2(GameEventStorage &ges, const char *noticeReason
         if (!card || !zone || zone->getName() != ZoneNames::TABLE || !holder) {
             continue;
         }
-        if (!liveById.contains(holder->getPlayerId()) && cardOwnedByPlayer(card, holder, holder)) {
+        const bool holderLive = liveById.contains(holder->getPlayerId());
+        if (!holderLive && cardOwnedByPlayer(card, holder, holder)) {
+            continue;
+        }
+        // CR 702.26 / 502.1: a phased-out permanent stays where it is until it phases in; its control and Aura
+        // effects are kept. A borrowed one whose holder leaves still goes back to its owner.
+        if (card->getPhasedOut() && holderLive) {
             continue;
         }
         const ControlEffect *winner = nullptr;
