@@ -17361,38 +17361,17 @@ QString runResolveSegment(SegmentContext &seg,
             case Step::Draw:
                 for (Server_Player *p : step.players) {
                     Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
-                    Server_CardZone *hand = p->getZones().value(ZoneNames::HAND);
                     const QList<Server_Card *> deckTop =
                         deck ? deck->getCards().mid(0, step.amount) : QList<Server_Card *>();
-                    QSet<int> beforeIds;
-                    if (hand) {
-                        for (const Server_Card *c : hand->getCards()) {
-                            beforeIds.insert(c->getId());
-                        }
-                    }
-                    p->drawCards(ges, step.amount);
-                    ResolveUndoStep undoStep;
-                    undoStep.kind = ResolveUndoStep::Draw;
-                    undoStep.playerId = p->getPlayerId();
-                    if (hand) {
-                        for (const Server_Card *c : hand->getCards()) {
-                            if (!beforeIds.contains(c->getId())) {
-                                undoStep.drawnCardIds.append(c->getId());
-                            }
-                        }
-                    }
+                    // The same Drawn events a hand-made draw raises (offered after the resolve, withdrawn by its
+                    // undo).
+                    const ResolveUndoStep undoStep = p->drawCardsWithUndo(ges, step.amount, &record.steps);
                     for (int i = 0; i < qMin(deckTop.size(), undoStep.drawnCardIds.size()); ++i) {
                         stepRemaps.insert(deckTop.at(i), {p->getPlayerId(), QString::fromLatin1(ZoneNames::HAND),
                                                           undoStep.drawnCardIds.at(i)});
                     }
-                    if (!undoStep.drawnCardIds.isEmpty()) {
-                        record.steps.append(undoStep);
-                        // The same Drawn events a hand-made draw raises (offered after the resolve, withdrawn by its
-                        // undo).
-                        p->noteDrawEvents(undoStep.drawnCardIds.size());
-                        if (step.reveal) {
-                            effectsupport::noteRevealedDraw(ges, p, undoStep.drawnCardIds);
-                        }
+                    if (step.reveal && !undoStep.drawnCardIds.isEmpty()) {
+                        effectsupport::noteRevealedDraw(ges, p, undoStep.drawnCardIds);
                     }
                 }
                 break;

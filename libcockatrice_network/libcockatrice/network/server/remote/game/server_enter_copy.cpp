@@ -267,9 +267,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         record.spellName = QStringLiteral("Enters with a choice");
         record.casterPlayerId = controller->getPlayerId();
         if (spec.payLife && value > 0 && controller->hasLifeCounter()) {
-            ResolveUndoStep lifeStep;
-            mutators::changeLife(controller, ges, -value, &lifeStep);
-            record.steps.append(lifeStep);
+            mutators::changeLife(controller, ges, -value, &record.steps);
         }
         effecthandlers::applyChosenNumber(card, controller, value, spec.secretNumber, ges, record.steps);
         game->pushResolveRecord(record);

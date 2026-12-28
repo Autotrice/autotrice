@@ -4376,9 +4376,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                 // Effect to retire but still gains the life.
                 if (once.gainLifePlayerId >= 0) {
                     if (auto *gainer = qobject_cast<Server_Player *>(game->getPlayers().value(once.gainLifePlayerId))) {
-                        ResolveUndoStep lifeStep;
-                        mutators::changeLife(gainer, ges, a.amount(), &lifeStep);
-                        record.steps.append(lifeStep);
+                        mutators::changeLife(gainer, ges, a.amount(), &record.steps);
                     }
                 }
                 effectsupport::noticeEffectPrevented(ges, game->getActivePlayer(), victimCard, a.amount(), byEffect);
@@ -4540,9 +4538,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                         continue;
                     }
                     if (body->hit.body.api == Body::GainLife) {
-                        ResolveUndoStep gain;
-                        mutators::changeLife(p, ges, body->amount, &gain);
-                        record.steps.append(gain);
+                        mutators::changeLife(p, ges, body->amount, &record.steps);
                         told.append(QStringLiteral("%1 gains %2 life").arg(p->getPlayerName()).arg(body->amount));
                         continue;
                     }
@@ -4701,8 +4697,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                 record.steps.append(undoStep);
             } else if (!poison) {
                 // S5c: combat damage, so `IsDamage$ True` life-loss replacements (Worship) apply.
-                mutators::changeLife(victim, ges, -dealtAmount, &undoStep, true);
-                record.steps.append(undoStep);
+                mutators::changeLife(victim, ges, -dealtAmount, &record.steps, true);
             }
             noteDamage(source, controller, victim, nullptr, dealtAmount);
             // KW-RENOWN (CR 702.111): combat damage to a player from a creature with Renown that is not renowned
@@ -4778,9 +4773,7 @@ QString CombatResolver::deal(Server_Player *dealer,
             }
         }
         if (a.lifelink()) {
-            ResolveUndoStep gain;
-            mutators::changeLife(controller, ges, dealtAmount, &gain);
-            record.steps.append(gain);
+            mutators::changeLife(controller, ges, dealtAmount, &record.steps);
         }
     }
     bool countersWent = false;

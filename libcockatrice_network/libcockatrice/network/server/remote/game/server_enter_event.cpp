@@ -4747,11 +4747,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
             const int loss =
                 spec.enterLoseLife.allLife ? qMax(0, controller->getLifeTotal()) : spec.enterLoseLife.amount;
             if (loss > 0 && controller->hasLifeCounter()) {
-                ResolveUndoStep lifeStep;
-                mutators::changeLife(controller, ges, -loss, &lifeStep);
-                if (undoSteps) {
-                    undoSteps->append(lifeStep);
-                }
+                mutators::changeLife(controller, ges, -loss, undoSteps);
             }
         }
 
@@ -5835,9 +5831,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
         }
 
         if (plan.payLifeTotal > 0 && controller->hasLifeCounter()) {
-            ResolveUndoStep lifeStep;
-            mutators::changeLife(controller, ges, -plan.payLifeTotal, &lifeStep);
-            undoSteps.append(lifeStep);
+            mutators::changeLife(controller, ges, -plan.payLifeTotal, &undoSteps);
         }
 
         // Shows everyone those of @p cards that are still in the controller's hand; returns how many.

@@ -12,6 +12,7 @@
 
 struct PendingResolve;
 struct CrewCandidate;
+struct ResolveUndoStep;
 
 namespace rules
 {
@@ -257,8 +258,17 @@ public:
     /// Draws @p number cards, fewer when the library is short; that shortfall is announced (EMPTY_LIBRARY_DRAW) unless
     /// @p announceEmptyLibrary is false (the mulligan) or a replacement may change the draw.
     Response::ResponseCode drawCards(GameEventStorage &ges, int number, bool announceEmptyLibrary = true);
+    /// The one game draw path: draws @p number cards through drawCards(), notes their Drawn trigger events, and makes
+    /// the ResolveUndoStep::Draw step for the cards actually drawn. The step is appended to @p undoSteps when given
+    /// and returned either way (its drawnCardIds are empty when nothing was drawn). @p miracleGes is for a hand-made
+    /// draw (the turn draw, Command_DrawCards); an effect draw leaves it null so a miracle waits for manual play.
+    /// The mulligan deliberately does not use this.
+    ResolveUndoStep drawCardsWithUndo(GameEventStorage &ges,
+                                      int number,
+                                      QList<ResolveUndoStep> *undoSteps = nullptr,
+                                      GameEventStorage *miracleGes = nullptr);
     /// Notes the trigger events of @p drawn cards this player just drew (one Drawn per card, numbered by the turn's
-    /// draw count, and the library-to-hand batch). A hand-made draw and a resolved Draw effect both call it.
+    /// draw count, and the library-to-hand batch): called by drawCardsWithUndo for every game draw.
     /// KW-MIRACLE: with @p miracleGes (a hand-made draw only) the first card drawn this turn asks its owner to cast it
     /// for its miracle cost; a Draw effect passes none and leaves that to manual play (it would open mid-resolve).
     void noteDrawEvents(int drawn, GameEventStorage *miracleGes = nullptr);
