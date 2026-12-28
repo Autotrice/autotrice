@@ -49,6 +49,57 @@ TEST_F(AgentSearchShapesTest, ASearchThatAlreadyExilesGrantsTheAgentsControllerP
     EXPECT_FALSE(permitted(b).contains(bear->getId()));
 }
 
+TEST_F(AgentSearchShapesTest, AFaceDownSearchIsExiledFaceUpAndPermittedToTheAgent)
+{
+    startGame();
+    ASSERT_NE(place(a, "Opposition Agent", ZoneNames::TABLE), nullptr);
+    Server_Card *bear = inLibrary(b, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    const int library = count(b, ZoneNames::DECK);
+    ASSERT_EQ(castSpell(b, QStringLiteral("Test Face Down Seek")), a->getPlayerId()) << reasons().toStdString();
+    ASSERT_EQ(answer(a, optionFor(bear)), Response::RespOk) << reasons().toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << reasons().toStdString();
+    EXPECT_EQ(bear->getZone(), zone(b, ZoneNames::EXILE)) << reasons().toStdString();
+    EXPECT_FALSE(bear->getFaceDown()) << "the Agent exiles the found card face up";
+    EXPECT_EQ(count(b, ZoneNames::DECK), library - 2);
+    EXPECT_TRUE(permitted(a).contains(bear->getId())) << "the Agent's controller may play it";
+    EXPECT_FALSE(permitted(b).contains(bear->getId()));
+    EXPECT_TRUE(reasons().contains(QStringLiteral("found Test Bear")))
+        << "the public search notice names the face-up card: " << reasons().toStdString();
+}
+
+TEST_F(AgentSearchShapesTest, ACardTakenByTheAgentIsNotRememberedByTheSearchersLaterLinks)
+{
+    startGame();
+    ASSERT_NE(place(a, "Opposition Agent", ZoneNames::TABLE), nullptr);
+    Server_Card *bear = inLibrary(b, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(castSpell(b, QStringLiteral("Test Remember Seek")), a->getPlayerId()) << reasons().toStdString();
+    ASSERT_EQ(answer(a, optionFor(bear)), Response::RespOk) << reasons().toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << reasons().toStdString();
+    EXPECT_EQ(bear->getZone(), zone(b, ZoneNames::EXILE)) << reasons().toStdString();
+    EXPECT_FALSE(bear->getFaceDown());
+    EXPECT_TRUE(permitted(a).contains(bear->getId())) << "the Agent's controller may play it";
+    EXPECT_FALSE(permitted(b).contains(bear->getId()))
+        << "the searcher's own play permission no longer sees the card the Agent took";
+}
+
+TEST_F(AgentSearchShapesTest, ACardTakenByTheAgentIsNotReturnedByTheSearchersLaterLink)
+{
+    startGame();
+    ASSERT_NE(place(a, "Opposition Agent", ZoneNames::TABLE), nullptr);
+    Server_Card *bear = inLibrary(b, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    const int hand = count(b, ZoneNames::HAND);
+    ASSERT_EQ(castSpell(b, QStringLiteral("Test Return Seek")), a->getPlayerId()) << reasons().toStdString();
+    ASSERT_EQ(answer(a, optionFor(bear)), Response::RespOk) << reasons().toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << reasons().toStdString();
+    EXPECT_EQ(bear->getZone(), zone(b, ZoneNames::EXILE)) << reasons().toStdString();
+    EXPECT_EQ(count(b, ZoneNames::HAND), hand) << "the searcher's later link did not put it into their hand";
+    EXPECT_TRUE(permitted(a).contains(bear->getId())) << "the Agent's controller may play it";
+    EXPECT_FALSE(permitted(b).contains(bear->getId()));
+}
+
 TEST_F(AgentSearchShapesTest, ACardGivenToAnotherPlayerIsExiledInItsOwnersZoneAndPermitted)
 {
     startGame();
