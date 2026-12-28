@@ -3457,9 +3457,7 @@ Server_Game::answerEnterTapUnlessLife(const PendingResolve &pending, const QStri
         record.noSpell = true;
         record.spellName = card->getName();
         record.casterPlayerId = playerId;
-        ResolveUndoStep lifeStep;
-        mutators::changeLife(controller, ges, -pending.enterTapUnlessLife, &lifeStep);
-        record.steps.append(lifeStep);
+        mutators::changeLife(controller, ges, -pending.enterTapUnlessLife, &record.steps);
         pushResolveRecord(record);
     }
     openDeferredEnterPrompt(ges);
@@ -7523,9 +7521,7 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
         }
         undoentries::Scope undoScope(this, undoentries::SYSTEM_ACTOR, QStringLiteral("Turn draw"),
                                      undoentries::ScopeKind::Pacing);
-        const int before = player->getZones().value(ZoneNames::HAND)->getCards().size();
-        player->drawCards(ges, 1);
-        player->noteDrawEvents(player->getZones().value(ZoneNames::HAND)->getCards().size() - before, &ges);
+        player->drawCardsWithUndo(ges, 1, nullptr, &ges);
         offerTriggers(ges); // the draw's own triggers, as a hand draw offers them
         undoScope.finish();
     };
@@ -7960,11 +7956,12 @@ void Server_Game::runEndStepHooks()
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::MONARCH_DRAW);
         ges.enqueueGameEvent(notice, rules->monarchId);
-        monarch->drawCards(ges, draws);
+        monarch->drawCardsWithUndo(ges, draws);
     }
     if (loseLife > 0) {
         mutators::changeLife(monarch, ges, -loseLife);
     }
+    offerTriggers(ges); // the draw's own triggers, as a hand draw offers them
     ges.sendToGame(this);
 }
 

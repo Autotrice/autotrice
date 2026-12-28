@@ -176,11 +176,7 @@ public:
         for (const Fighter *dealer : {&first, &second}) {
             const Fighter &victim = dealer == &first ? second : first;
             if (dealer->lifelink && victim.damage > 0) {
-                ResolveUndoStep gain;
-                mutators::changeLife(dealer->controller, ges, victim.damage, &gain);
-                if (gain.lifeDelta != 0) {
-                    undoSteps.append(gain);
-                }
+                mutators::changeLife(dealer->controller, ges, victim.damage, &undoSteps);
             }
         }
     }

@@ -4797,9 +4797,7 @@ int usePreventShields(Server_Game *game,
         // RX2: "you gain life equal to the damage prevented this way".
         if (buff.preventGainLifePlayerId >= 0 && taken > 0) {
             if (auto *gainer = qobject_cast<Server_Player *>(game->getPlayers().value(buff.preventGainLifePlayerId))) {
-                ResolveUndoStep lifeStep;
-                mutators::changeLife(gainer, ges, taken, &lifeStep);
-                record.steps.append(lifeStep);
+                mutators::changeLife(gainer, ges, taken, &record.steps);
             }
         }
         // Deflecting Palm: "CARDNAME deals that much damage to that source's controller". It is damage: the player's
@@ -4862,9 +4860,7 @@ int usePreventShields(Server_Game *game,
                     ges.enqueueGameEvent(notice, noticePlayerId);
                 }
                 if (dealt > 0) {
-                    ResolveUndoStep hurtStep;
-                    mutators::changeLife(reflected, ges, -dealt, &hurtStep, true);
-                    record.steps.append(hurtStep);
+                    mutators::changeLife(reflected, ges, -dealt, &record.steps, true);
                 }
             }
         }
@@ -4874,9 +4870,7 @@ int usePreventShields(Server_Game *game,
             if (buff.preventFollowUpGainLife) {
                 if (auto *gainer =
                         qobject_cast<Server_Player *>(game->getPlayers().value(buff.preventFollowUpPlayerId))) {
-                    ResolveUndoStep followStep;
-                    mutators::changeLife(gainer, ges, taken, &followStep);
-                    record.steps.append(followStep);
+                    mutators::changeLife(gainer, ges, taken, &record.steps);
                 }
             } else if (!buff.preventFollowUpCounterType.isEmpty() && card) {
                 auto *target = const_cast<Server_Card *>(card);
