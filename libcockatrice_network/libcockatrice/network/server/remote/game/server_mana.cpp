@@ -403,10 +403,9 @@ bool equipFirstFree(Server_Game *game,
     return true;
 }
 
-/// A face-up permanent whose static can change what @p card taps for and that the server can't read per land
-/// (Blood Moon and Urborg's types and Chromatic Lantern's grant are read by typeGrantsOf and grantedManaOf, so those
-/// don't veto any more). A board-wide ManaConvert that takes ways to spend away still vetoes every tap.
-QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+/// A board-wide ManaConvert that takes ways to spend away (or can't be read) could make an ability's own mana cost
+/// unpayable, so it vetoes every tap. The answer is the same for every card; callers check it once per command.
+QString manaSpendRestriction(Server_Game *game, const rules::CardScriptLibrary &library)
 {
     if (!game) {
         return {};
@@ -430,7 +429,15 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
             }
         }
     }
-    if (!card || card->getFaceDown()) {
+    return {};
+}
+
+/// A face-up permanent whose static can change what @p card taps for and that the server can't read per land
+/// (Blood Moon and Urborg's types and Chromatic Lantern's grant are read by typeGrantsOf and grantedManaOf, so those
+/// don't veto any more).
+QString manaChangingStatic(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (!game || !card || card->getFaceDown()) {
         return {};
     }
     ContinuousWalk walk(game, library, card);
@@ -468,7 +475,10 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
         }
         // MANA-S7 / LOSE-ABILITIES: a supported AddType$ is read by typeGrantsOf and a RemoveAllAbilities$ line by
         // abilityLossOf (per permanent); only an unreadable type/ability grant affecting this card still vetoes.
-        if (s.has(QStringLiteral("AddAbility"))) {
+        // An added ability never takes a printed mana ability away, so an unreadable AddAbility$ keeps the old limit
+        // to a line that names Land (a creature under an unreadable equipment grant still taps for its own mana).
+        if (s.has(QStringLiteral("AddAbility")) &&
+            s.param(QStringLiteral("Affected")).contains(QLatin1String("Land"))) {
             const rules::AbilityGrant grant = rules::AbilityGrant::parse(s, *line.face);
             if (grant.present) {
                 judge(line, grant.affected, grant.condition, grant.supported() && grant.runs);
@@ -490,6 +500,15 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
         }
     });
     return changer;
+}
+
+/// Both checks a mana tap needs: a board-wide spend restriction, then a static changing what @p card taps for.
+QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (const QString restriction = manaSpendRestriction(game, library); !restriction.isEmpty()) {
+        return restriction;
+    }
+    return manaChangingStatic(game, library, card);
 }
 
 /// The ways mana may be spent on one ability a `GainsAbilitiesOf$` static gave @p receiver (`ManaConversion$`). Read
@@ -3547,6 +3566,9 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
 {
     serverrules::BoardEvalScope evalScope(game, library);
     QList<ManaSource> result;
+    if (!manaSpendRestriction(game, library).isEmpty()) {
+        return result; // a board-wide ManaConvert that restricts how mana is spent
+    }
     for (const Server_Card *card : serverrules::permanentsOf(player)) {
         if (card->getFaceDown() || card->getTapped()) {
             continue;
@@ -3554,9 +3576,6 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
         const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card);
         if (!chosen) {
             continue;
-        }
-        if (!manaChangingPermanent(game, library, card).isEmpty()) {
-            continue; // an unreadable static changes what this permanent taps for
         }
         const AbilityLoss loss = game->getAutomateCardEffects() ? abilityLossOf(game, library, card) : AbilityLoss{};
         if (loss.kind == AbilityLossKind::Unknown) {
@@ -3569,6 +3588,12 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
                 ? 0
                 : selfTapTriggerDamage(face);
         const QList<rules::ManaAbility> abilities = manaAbilitiesOf(game, library, card, face);
+        if (abilities.isEmpty()) {
+            continue;
+        }
+        if (!manaChangingStatic(game, library, card).isEmpty()) {
+            continue; // an unreadable static changes what this permanent taps for
+        }
         for (int i = 0; i < abilities.size(); ++i) {
             const rules::ManaAbility &ability = abilities[i];
             if (!ability.isSupported() || ability.lifeCost > 0 || ability.selfDamage > 0 ||

@@ -125,6 +125,9 @@ const char *kScripts[][2] = {
     {"badgrant", "Name:Test Bad Grant\nManaCost:3\nTypes:Artifact\n"
                  "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ Bad\n"
                  "SVar:Bad:AB$ Wibble | Cost$ T\n"},
+    {"badcreaturegrant", "Name:Test Bad Creature Grant\nManaCost:3\nTypes:Artifact\n"
+                         "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Bad\n"
+                         "SVar:Bad:AB$ Wibble | Cost$ T\n"},
     {"spark", "Name:Test Spark Lord\nManaCost:2 G\nTypes:Enchantment\n"
               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Spark | Description$ Creatures you "
               "control have T: Add G. Target player gains 1 life.\n"
@@ -1123,6 +1126,20 @@ TEST_F(GrantedManaTest, AnUnreadableAddAbilityStaticStillRefusesTheAffectedLand)
     GameEventStorage theirGes;
     EXPECT_EQ(tap(players[1], theirForest, theirGes, 0).code, Response::RespOk) << "only lands it affects";
     EXPECT_EQ(pool(players[1], "g"), 1);
+}
+
+// #4497 an unreadable AddAbility$ affecting creatures never takes away a creature's own printed mana ability.
+TEST_F(GrantedManaTest, AnUnreadableCreatureAbilityGrantDoesNotStopAManaCreaturesOwnAbility)
+{
+    startGame();
+    put(players[0], "Test Bad Creature Grant");
+    Server_Card *mule = put(players[0], "Test Mule");
+    ASSERT_NE(mule, nullptr);
+    GameEventStorage ges;
+    const Tapped tapped = tap(players[0], mule, ges, 0);
+    EXPECT_EQ(tapped.code, Response::RespOk) << reasonOf(ges, Event_GameLogNotice::MANA_REFUSED).toStdString();
+    EXPECT_EQ(totalPool(players[0]), 1);
+    EXPECT_TRUE(mule->getTapped());
 }
 
 // #4497 payment planning lists a land whose only changing static is a readable grant.
