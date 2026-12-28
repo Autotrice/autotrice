@@ -1498,18 +1498,6 @@ ManaReplacement replaceProduced(Server_Game *game,
     }
     return out;
 }
-
-bool canReplaceProduced(Server_Game *game,
-                        const rules::CardScriptLibrary &library,
-                        const Server_Card *source,
-                        Server_Player *activator,
-                        std::optional<int> amount)
-{
-    // Only whether anything would be refused matters: the letters are not used. A source that must ask for a colour
-    // is left out too: the auto-payer sends no colour, so the tap would be refused.
-    const ManaReplacement replaced = replaceProduced(game, library, source, activator, QString(), amount, MadeBy::Tap);
-    return replaced.refuse.isEmpty() && !replaced.needsColor;
-}
 } // namespace manareplace
 
 namespace
@@ -2832,6 +2820,16 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             baseExact = false;
         }
     }
+    {
+        // Refuse before asking the ability's own colour question when a tap bonus can't be read (the question would
+        // send the player back to tap by hand after picking a colour).
+        QString unreadable;
+        QList<std::tuple<int, int, QString>> bonusRiders;
+        bonusesOf(game, player, card, library, baseProduced, baseExact, unreadable, bonusRiders, ability.taps);
+        if (!unreadable.isEmpty()) {
+            return refused(QStringLiteral("%1 may add mana when this taps; tap it by hand").arg(unreadable), true);
+        }
+    }
     QString produced =
         ability.counted && !ability.fixed.isEmpty() ? QString(qMax(0, amount), ability.fixed.at(0)) : ability.fixed;
     if (ability.eachColor) {
@@ -3748,15 +3746,28 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
                     continue;
                 }
             } else {
-                // The ability itself has a colour choice to make, so a replacement or bonus could change the result
-                // depending on the pick: leave it to the player.
-                QStringList noPicks;
-                QList<std::tuple<int, int, QString>> bonusRiders;
-                QString bonusUnreadable;
-                const QList<BonusMana> bonuses =
-                    bonusesOf(game, player, card, library, QString(), false, bonusUnreadable, bonusRiders);
-                const bool replaced = !manareplace::producingReplacer(game, library, card, player, *counted).isEmpty();
-                if (replaced || !bonuses.isEmpty() || !bonusRiders.isEmpty() || !bonusUnreadable.isEmpty()) {
+                // The ability itself has a colour choice to make: a replacement or bonus may settle differently for
+                // each pick. Keep the source as develop did when every possible pick resolves without another
+                // question or refusal; leave it to the player if any pick needs another question or can't be read.
+                bool picksSettle = true;
+                QSet<QChar> checkedPicks;
+                for (const QChar pick : source.produces) {
+                    if (checkedPicks.contains(pick)) {
+                        continue;
+                    }
+                    checkedPicks.insert(pick);
+                    QStringList noPicks;
+                    QList<std::tuple<int, int, QString>> bonusRiders;
+                    const TapManaOutcome resolved =
+                        resolveTapMana(game, library, player, card, /*tapsForMana=*/true, /*plainPick=*/false,
+                                       QString(pick), /*bonusBaseExact=*/true, QString(*counted, pick),
+                                       std::optional<int>(*counted), noPicks, bonusRiders);
+                    if (resolved.status != TapManaOutcome::Done || !bonusRiders.isEmpty()) {
+                        picksSettle = false;
+                        break;
+                    }
+                }
+                if (!picksSettle) {
                     continue;
                 }
             }

@@ -123,6 +123,9 @@ const char *kScripts[][2] = {
      "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidCard$ Land | ManaAmount$ GE2 | ReplaceWith$ C\n"
      "SVar:C:DB$ ReplaceMana | ReplaceMana$ C\n"},
     {"Test Grove", "Name:Test Grove\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G | Amount$ 2\n"},
+    {"Test Broken Bonus", "Name:Test Broken Bonus\nTypes:Enchantment\n"
+                          "T:Mode$ TapsForMana | ValidCard$ Land | Execute$ TrigMana | Static$ True | Bogus$ Yes\n"
+                          "SVar:TrigMana:DB$ Mana | Produced$ G | Defined$ You\n"},
 };
 
 const char *kRealCards[][2] = {
@@ -130,7 +133,7 @@ const char *kRealCards[][2] = {
     {"Ancient Tomb", "a/ancient_tomb.txt"},       {"Temple of the False God", "t/temple_of_the_false_god.txt"},
     {"Mana Reflection", "m/mana_reflection.txt"}, {"Mirari's Wake", "m/miraris_wake.txt"},
     {"Wild Growth", "w/wild_growth.txt"},         {"Pulse of Llanowar", "p/pulse_of_llanowar.txt"},
-    {"Fertile Ground", "f/fertile_ground.txt"},
+    {"Fertile Ground", "f/fertile_ground.txt"},   {"Breeding Pool", "b/breeding_pool.txt"},
 };
 
 QString cardsFolder()
@@ -350,15 +353,20 @@ protected:
                     const Server_Card *spell,
                     GameEventStorage &ges,
                     bool preview,
-                    const QList<int> &sourceIds)
+                    const QList<int> &sourceIds,
+                    const QStringList &choices = {},
+                    const QList<int> &abilityIndices = {})
     {
         Command_PayCost cmd;
         cmd.set_card_id(spell->getId());
         cmd.set_preview(preview);
-        for (const int id : sourceIds) {
+        for (int i = 0; i < sourceIds.size(); ++i) {
             auto *source = cmd.add_sources();
-            source->set_card_id(id);
-            source->set_ability_index(0);
+            source->set_card_id(sourceIds[i]);
+            source->set_ability_index(i < abilityIndices.size() ? abilityIndices[i] : 0);
+            if (i < choices.size()) {
+                source->add_choice(choices[i].toStdString());
+            }
         }
         ResponseContainer rc(0);
         Paid result;
@@ -564,12 +572,96 @@ TEST_F(PaymentManaPlanningTest, ReplacementOrBonusThatNeedsAChoiceLeavesTheSourc
     EXPECT_FALSE(sourceFor(p, forest->getId()).has_value());
     fertile->setParentCard(nullptr);
 
-    // Mirari's Wake with an ability whose own colour is still a choice: leave the source out.
+    // Mirari's Wake with an ability whose own colour is still a choice: either pick settles to that colour, so the
+    // source stays offered (as on develop).
     Server_Card *wake = put(p, "Mirari's Wake");
     ASSERT_NE(wake, nullptr);
     Server_Card *tower = put(p, "Test Tower");
     ASSERT_NE(tower, nullptr);
+    const std::optional<ManaSource> towerSource = sourceFor(p, tower->getId());
+    ASSERT_TRUE(towerSource.has_value());
+    EXPECT_TRUE(towerSource->choose);
+    EXPECT_EQ(towerSource->produces, QStringLiteral("WU"));
+
+    // A choice source where one possible pick needs another question is still left out: any-colour bonus.
+    Server_Card *any = put(p, "Test Any Bonus");
+    ASSERT_NE(any, nullptr);
+    any->setParentCard(tower);
     EXPECT_FALSE(sourceFor(p, tower->getId()).has_value());
+    any->setParentCard(nullptr);
+
+    // A fixed bonus adds the same extra mana whichever colour is picked, so the source stays offered too.
+    Server_Card *growth = put(p, "Test Growth");
+    ASSERT_NE(growth, nullptr);
+    growth->setParentCard(tower);
+    EXPECT_TRUE(sourceFor(p, tower->getId()).has_value());
+    growth->setParentCard(nullptr);
+}
+
+TEST_F(PaymentManaPlanningTest, MirariWakeWithBreedingPoolOffersItAndPaysAGreenSpell)
+{
+    requireRealCards();
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Mirari's Wake"), nullptr);
+    Server_Card *pool = put(p, "Breeding Pool");
+    ASSERT_NE(pool, nullptr);
+
+    // Breeding Pool has a green and a blue mana ability; with Mirari's Wake each is offered and makes two mana of
+    // its colour.
+    QList<ManaSource> poolSources;
+    for (const ManaSource &source : ManaTapper(game, p, server.library).sources()) {
+        if (source.cardId == pool->getId()) {
+            poolSources.append(source);
+        }
+    }
+    ASSERT_EQ(poolSources.size(), 2);
+    int greenAbility = -1;
+    for (const ManaSource &source : poolSources) {
+        EXPECT_FALSE(source.choose);
+        if (source.produces == QStringLiteral("GG")) {
+            EXPECT_EQ(source.amount, 2);
+            greenAbility = source.abilityIndex;
+        } else {
+            EXPECT_EQ(source.produces, QStringLiteral("UU"));
+            EXPECT_EQ(source.amount, 2);
+        }
+    }
+    ASSERT_GE(greenAbility, 0) << "the green mana ability is offered";
+
+    Server_Card *green = put(p, "Test Green", ZoneNames::STACK);
+    ASSERT_NE(green, nullptr);
+    GameEventStorage previewGes;
+    const Paid preview = pay(p, green, previewGes, true, {pool->getId()}, {}, {greenAbility});
+    ASSERT_EQ(preview.code, Response::RespOk);
+    EXPECT_EQ(preview.response.status(), Response_PayCost::FORCED);
+    EXPECT_EQ(preview.response.pool().g(), 2);
+    EXPECT_FALSE(preview.response.paid());
+    EXPECT_FALSE(pool->getTapped());
+
+    GameEventStorage payGes;
+    const Paid paid = pay(p, green, payGes, false, {pool->getId()}, {}, {greenAbility});
+    ASSERT_EQ(paid.code, Response::RespOk);
+    EXPECT_TRUE(paid.response.paid());
+    EXPECT_TRUE(pool->getTapped());
+    EXPECT_EQ(poolString(p), QStringLiteral("G")) << "the bonus G stays in the pool after paying {G}";
+}
+
+TEST_F(PaymentManaPlanningTest, UnreadableBonusRefusesBeforeTheColourQuestion)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *tower = put(p, "Test Tower");
+    ASSERT_NE(tower, nullptr);
+    // With no bonus the dual land asks for its colour.
+    ManaTapper tapper(game, p, server.library);
+    ManaTapResult asked = tapper.check(tower, 0, {}, QString());
+    ASSERT_EQ(asked.status, ManaTapResult::NeedsChoice);
+    // An unreadable bonus is refused straight away, not after the player has picked a colour.
+    ASSERT_NE(put(p, "Test Broken Bonus"), nullptr);
+    ManaTapResult refusedTap = tapper.check(tower, 0, {}, QString());
+    EXPECT_EQ(refusedTap.status, ManaTapResult::Refused);
+    EXPECT_NE(refusedTap.reason.indexOf(QStringLiteral("may add mana when this taps")), -1);
 }
 
 TEST_F(PaymentManaPlanningTest, ScriptedReplacementsPlanWhatTheTapMakes)

@@ -65,14 +65,6 @@ ManaReplacement replaceProduced(Server_Game *game,
                                 std::optional<int> amount,
                                 MadeBy madeBy,
                                 int chosenColor = -1);
-
-/// True when a tap of @p source for @p activator would not be refused by a ProduceMana line (the auto-payer lists
-/// such a source). @p amount: how much it makes, nullopt when unknown.
-bool canReplaceProduced(Server_Game *game,
-                        const rules::CardScriptLibrary &library,
-                        const Server_Card *source,
-                        Server_Player *activator,
-                        std::optional<int> amount);
 } // namespace manareplace
 
 /// One reversible mana action by a player, kept in that player's own history (plan-mana-costs.md decision 10).
