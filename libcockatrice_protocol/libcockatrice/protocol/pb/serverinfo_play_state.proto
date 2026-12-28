@@ -12,6 +12,10 @@ message ServerInfo_PlayPermission {
         WHILE_SOURCE = 3;
         // Until the end of the permitted player's next turn (impulse draw: "until the end of your next turn").
         UNTIL_END_OF_YOUR_NEXT_TURN = 4;
+        // Until the permitted player's next end step begins.
+        UNTIL_YOUR_NEXT_END_STEP = 5;
+        // Until the end of combat on the permitted player's next turn.
+        UNTIL_END_OF_COMBAT_OF_YOUR_NEXT_TURN = 6;
     }
 
     // The player whose zone holds the card, and the zone name (graveyard, rfg, deck).
@@ -24,8 +28,8 @@ message ServerInfo_PlayPermission {
     optional Duration duration = 6;
 }
 
-// What a player may play beyond the usual (PLAY-PERMISSION). Sent in ServerInfo_PlayerProperties.play_state and replaced
-// whole by Event_PlayerPropertiesChanged whenever it changes. Only produced while automation is on.
+// What a player may play beyond the usual (PLAY-PERMISSION). Sent in ServerInfo_PlayerProperties.play_state and
+// replaced whole by Event_PlayerPropertiesChanged whenever it changes. Only produced while automation is on.
 message ServerInfo_PlayState {
     // Lands the player has played this turn (cleared when a turn begins) and how many they may play (-1: any number).
     optional sint32 lands_played = 1;

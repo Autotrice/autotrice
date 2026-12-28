@@ -616,6 +616,7 @@ struct Result
     int probesAttack = 0; ///< --probe-card: attacks made to test the card's own attack trigger
     int probesMana = 0;
     int probeUndoRefused = 0; ///< undo refused (and verified to change nothing)
+    int probeUndoPartial = 0; ///< multi-record undo stopped at a record it can't undo: a partial rewind, a probe limit
     int probeRewindVotes = 0; ///< undo opened a rewind vote: the probe approved it as the other seats
     QStringList promptUndoWarnings; ///< prompt-resumed resolves whose undo/redo did not restore the state (soft)
     QStringList xfails;             ///< known server bugs the probe hit (see kXfails), not failures
@@ -651,6 +652,12 @@ int findingStepFor(const QList<QJsonObject> &steps, const QString &detail)
         while (step > 0 && !steps[step]["do"].toString().startsWith("resolve")) {
             --step;
         }
+    } else if (detail.contains("MANA_REFUSED")) { // the refused tap is the finding: the scenario ends there
+        for (int i = step; i >= 0; --i) {
+            if (steps[i]["do"].toString() == "tap_for_mana") {
+                return i;
+            }
+        }
     } else if (detail.startsWith("unpaid")) { // cast() undoes the mana after the refusal: the step is the payment
         for (int i = step; i >= 0; --i) {
             if (steps[i]["do"].toString() == "pay_cost") {
@@ -659,6 +666,49 @@ int findingStepFor(const QList<QJsonObject> &steps, const QString &detail)
         }
     }
     return step;
+}
+
+/// A refused undo of several records (to_record_id) may have rewound the records after the blocking one; a single-record
+/// refusal must change nothing.
+bool refusedUndoIsPartialRewind(int recordsUndone)
+{
+    return recordsUndone >= 2;
+}
+
+/// True when @p detail names a refusal the rules require, so the probe reached a limit of its own (it tried something a
+/// player may not do) and the server is right: a cost nobody can pay, a forbidden timing, an activation condition that
+/// is not met, an ability that works only from another zone, or an illegal or missing target. Matched on the server's
+/// refusal text ("server: ..." or the pay/cast issue), never on a card name. "... by hand" refusals (the engine's own
+/// gaps, such as "can only be activated by hand: its activation limit can't be counted") are not matched.
+bool refusalIsByTheRules(const QString &detail, bool arrowFromServerList = false)
+{
+    // The probe drew the arrow from the server's own legal-target list: "is not a legal target" then means two server
+    // checks disagree, which is a real gap.
+    if (arrowFromServerList && detail.contains(QLatin1String("is not a legal target"), Qt::CaseInsensitive)) {
+        return false;
+    }
+    static const QRegularExpression byTheRules(
+        QStringLiteral(
+            // a cost that cannot be paid: nothing to discard, sacrifice, reveal or tap
+            "isn't there to pay with"
+            // a forbidden timing
+            "|can't be cast in this phase|forbids casting|can only be cast (in its owner's main phase|during)"
+            "|can only be activated as a sorcery|can only (?:\\w+ )?(?:before or )?during combat|can only tap for mana "
+            "in your main phase"
+            "|cast it only during|can only boast if|can only be activated in a Commander game|already used "
+            "that|already used a loyalty"
+            "|can only activate this ability (?:once|\\d+ time)|can't be activated: .* forbids it"
+            // an activation or cast condition that is not met
+            "|can only be activated if |its condition is not met"
+            // an ability that works only from another zone
+            "|can only be activated from |it is cast only from the graveyard|can't be cast from the graveyard"
+            // illegal or missing targets
+            "|is not a legal target|no legal target for|not enough legal targets|can't be targeted: .* forbids it"
+            "|targets must have different controllers|the targets have different controllers|they have different "
+            "controllers"
+            "|this Aura needs a target|targets share only|no legal choice of modes"),
+        QRegularExpression::CaseInsensitiveOption);
+    return byTheRules.match(detail).hasMatch();
 }
 
 /// One simulated game. Everything the bot does is a GameCommand sent through Server_Player::processGameCommand.
@@ -727,6 +777,10 @@ private:
     int turnActions = 0;
     int phaseActions = 0;
     int turnsDone = 0;
+    int promptsAccepted = 0; ///< answerPrompts: answers the server accepted (a cancel is not one)
+    int promptsRejected = 0; ///< answerPrompts: prompts it could only cancel or that a refused answer closed
+    QStringList
+        exileCounterTypes; ///< counter types the loaded scripts name: their cards may keep them in exile (invariant 3)
     bool failed = false;
     Response::ResponseCode lastCode = Response::RespOk;
     ResponseContainer *lastRc = nullptr;
@@ -1232,10 +1286,15 @@ private:
             }
             newHistoryRecords = newCount;
         }
+        const int undoRecords = newHistoryRecords;
         if (send(seat, undo, "probe: undo " + subject) != Response::RespOk) {
             // A refused undo must change nothing.
             const QString diff = compareDumps(post, dumpState(), true);
-            if (!diff.isEmpty()) {
+            if (!diff.isEmpty() && refusedUndoIsPartialRewind(undoRecords)) {
+                // By design a multi-record undo stops at the record it can't undo and the later ones stay undone. The probe keeps
+                // no per-record snapshots to check where it stopped, so this is a probe limit, not a gap.
+                ++result.probeUndoPartial;
+            } else if (!diff.isEmpty()) {
                 reportProbe("refused-undo-changed-state", subject, diff, soft);
             } else {
                 ++result.probeUndoRefused;
@@ -1451,9 +1510,17 @@ private:
     /// Sends one command as @p seat. The response container of the last call stays readable until the next send.
     Response::ResponseCode send(int seat, const GameCommand &command, const QString &note = QString())
     {
-        ++turnActions;
-        ++phaseActions;
-        if (phaseActions > PHASE_BUDGET) {
+        // A card probe plays one card through many commands of its own (undo and redo of mana, every prompt answer): the budget
+        // only guards against a loop, so the probe's own bookkeeping commands are not counted and the limits are wider.
+        const bool probing = !opt.probeCard.isEmpty();
+        const bool ownStep = probing && note.startsWith("probe:");
+        const int phaseBudget = probing ? PHASE_BUDGET * 4 : PHASE_BUDGET;
+        const int turnBudget = probing ? TURN_BUDGET * 4 : TURN_BUDGET;
+        if (!ownStep) {
+            ++turnActions;
+            ++phaseActions;
+        }
+        if (phaseActions > phaseBudget) {
             // Say what the bot is stuck on: an unanswerable prompt blocks every later command.
             QString pending;
             const Event_GameStateChanged snap = SimGameAccess::snapshot(game, players[viewerSeat()], true);
@@ -1471,10 +1538,10 @@ private:
                               .arg(p.max())
                               .arg(QString::fromStdString(p.text()), opts.join(QLatin1String(" | ")));
             }
-            fail("1 hang", QString("more than %1 actions in one phase%2").arg(PHASE_BUDGET).arg(pending));
+            fail("1 hang", QString("more than %1 actions in one phase%2").arg(phaseBudget).arg(pending));
         }
-        if (turnActions > TURN_BUDGET) {
-            fail("1 hang", QString("more than %1 actions in one turn").arg(TURN_BUDGET));
+        if (turnActions > turnBudget) {
+            fail("1 hang", QString("more than %1 actions in one turn").arg(turnBudget));
         }
         if (recordSteps) {
             recordStep(seat, command);
@@ -1544,6 +1611,11 @@ private:
                 return "no script " + file + " in " + opt.cards;
             }
             server.library.addScript(file, text);
+            for (const QString &type : gameinv::scriptCounterTypes(text)) {
+                if (!exileCounterTypes.contains(type)) {
+                    exileCounterTypes << type;
+                }
+            }
             facts[name] = parseFacts(name, text);
         }
         // The real server indexes <cardsfolder>/../tokenscripts; without it token-making cards probe as "no token script".
@@ -1639,12 +1711,15 @@ private:
 
     // ----- single-card probe (--probe-card) -------------------------------------------------------------------------
 
+    bool arrowFromServerList = false; ///< an arrow of this probe was drawn from the server's legal-target list
     QString finding; ///< first soft finding of the probe: "<outcome>|<detail>"
 
     void probeFinding(const QString &outcome, const QString &detail)
     {
         if (finding.isEmpty()) {
-            finding = outcome + "|" + detail;
+            // A refusal the rules require is a limit of the probe, not a gap: no scenario, no ledger entry.
+            const bool limit = outcome == "support_mismatch" && refusalIsByTheRules(detail, arrowFromServerList);
+            finding = (limit ? QString("probe_limit") : outcome) + "|" + detail;
             result.findingStep = findingStepFor(result.probeSteps, detail);
         }
     }
@@ -1766,7 +1841,7 @@ private:
         const bool needsSpell = probeScript.contains("TargetType$ Spell") || probeScript.contains("ValidTgts$ Card.inZoneStack");
         // A counterspell needs a spell to aim at: cast one first and leave it on the stack. A creature spell when the script
         // targets creature spells, else a bolt.
-        const bool needsCreatureSpell = needsSpell && QRegularExpression("TargetType\\$ Spell[^\\n]*ValidTgts\\$ [^|\\n]*(Creature|Permanent)|ValidTgts\\$ [^|\\n]*(Creature|Permanent)[^\\n]*TargetType\\$ Spell").match(probeScript).hasMatch();
+        const bool needsCreatureSpell = needsSpell && QRegularExpression("TargetType\\$ Spell[^\\n]*ValidTgts\\$ [^|\\n]*(?<!non)(Creature|Permanent)|ValidTgts\\$ [^|\\n]*(?<!non)(Creature|Permanent)[^\\n]*TargetType\\$ Spell").match(probeScript).hasMatch();
         const QString precastName = needsCreatureSpell ? "Grizzly Bears" : "Lightning Bolt";
         if (needsSpell) {
             a[precastName] += 1;
@@ -1858,6 +1933,18 @@ private:
         resolveStack(); // enters-the-battlefield offers of the second copy
         answerPrompts();
         Server_Card *inHand = bring(0, card, ZoneNames::HAND);
+        if (!inHand) {
+            // The second copy's enters-the-battlefield effect (draw, then discard the hand) can have taken the copy meant for the hand: take it back from the graveyard.
+            if (Server_Card *gone = findNamed(0, card, {ZoneNames::GRAVE}, {})) {
+                const QSet<int> before = [&]() { QSet<int> ids; for (Server_Card *h : zone(0, ZoneNames::HAND)->getCards()) { ids.insert(h->getId()); } return ids; }();
+                send(0, moveCmd(0, ZoneNames::GRAVE, ZoneNames::HAND, gone->getId()), "setup " + card + " back from the graveyard");
+                for (Server_Card *h : zone(0, ZoneNames::HAND)->getCards()) {
+                    if (!before.contains(h->getId()) && h->getName() == card) {
+                        inHand = h;
+                    }
+                }
+            }
+        }
         if (!inHand) {
             fail("setup", "card not found in the deck");
             return;
@@ -2160,7 +2247,8 @@ private:
                 if (send(0, act, "activate " + label) != Response::RespOk) {
                     probeFinding(ab.automated() ? "support_mismatch" : "manual",
                                  label + " refused, code " + QString::number(int(lastCode)) +
-                                     (ab.reason().empty() ? "" : ": " + QString::fromStdString(ab.reason())));
+                                     (lastRefusalReason.isEmpty() ? "" : ": server: " + lastRefusalReason) +
+                                     (ab.reason().empty() ? "" : ": support: " + QString::fromStdString(ab.reason())));
                     for (int i = 0; i < tapped; ++i) {
                         GameCommand undo;
                         undo.MutableExtension(Command_UndoMana::ext);
@@ -3386,7 +3474,10 @@ private:
                     }
                     default: {
                         // A card probe takes the first option even where "none" is legal, so a search actually finds something.
-                        const bool takeOne = prompt.kind() == ServerInfo_Prompt::CONFIRM || (!opt.probeCard.isEmpty() && prompt.max() > 0);
+                        // The probed card stays in the hand it is cast from: "begin the game with it on the battlefield" (Leylines) is declined.
+                        const bool declineOpeningHand = !opt.probeCard.isEmpty() && QString::fromStdString(prompt.text()).contains("opening hand", Qt::CaseInsensitive);
+                        // Only the probing seat takes an optional choice: another seat taking "you may copy / discard / pay" each time feeds a chain that never ends.
+                        const bool takeOne = !declineOpeningHand && ((prompt.kind() == ServerInfo_Prompt::CONFIRM && (opt.probeCard.isEmpty() || seat == 0)) || (!opt.probeCard.isEmpty() && prompt.max() > 0 && seat == 0));
                         const int want = qMax(int(prompt.min()), takeOne ? 1 : 0);
                         for (int i = 0; i < want && i < optionCount; ++i) {
                             cmd->add_option(unsigned((first + i) % optionCount));
@@ -3461,8 +3552,13 @@ private:
                         answerPicks << picks;
                     }
                     answered = true;
-                    if (ai == attempts.size() - 1 && attempt.GetExtension(Command_PromptResponse::ext).cancel()) {
-                        refusedByHand("no option of the prompt could be answered (cancelled)");
+                    if (attempt.GetExtension(Command_PromptResponse::ext).cancel()) {
+                        ++promptsRejected;
+                        if (ai == attempts.size() - 1) {
+                            refusedByHand("no option of the prompt could be answered (cancelled)");
+                        }
+                    } else {
+                        ++promptsAccepted;
                     }
                     break;
                 }
@@ -3470,6 +3566,7 @@ private:
                 const Event_GameStateChanged after = SimGameAccess::snapshot(game, players[viewerSeat()], true);
                 if (!after.has_pending_prompt() || after.pending_prompt().prompt_id() != prompt.prompt_id()) {
                     ++promptsClosedByRefusal;
+                    ++promptsRejected;
                     answered = true;
                     if (!lastRefusalReason.isEmpty()) {
                         refusedByHand(lastRefusalReason);
@@ -3999,6 +4096,13 @@ private:
             auto *p = pay.MutableExtension(Command_PayCost::ext);
             p->set_card_id(cardId);
             *p->mutable_payment() = payment;
+            if (!opt.probeCard.isEmpty() && name == opt.probeCard &&
+                QRegularExpression("(?:^|\\n)K:(?:Multi)?[Kk]icker")
+                    .match(readFile(opt.cards + "/" + scriptFile(name)))
+                    .hasMatch()) {
+                p->set_kicks(0); // cast unkicked: without a count the server leaves "was it kicked" unknown and the
+                                 // spell resolves by hand
+            }
             if (f.xCount > 0) {
                 p->set_x(xValue);
             } else if (!opt.probeCard.isEmpty() && scriptPaysX(name)) {
@@ -4006,13 +4110,48 @@ private:
             }
             const int poolBeforePay = poolTotal(me);
             paid = send(me, pay, "pay " + name) == Response::RespOk;
-            if (paid) {
+            bool paidByPrompt = false;
+            // A pick cost (sacrifice, discard...) answers paid=false and opens a prompt for the spell: answer it, then pay again.
+            for (int again = 0; again < 3 && paid && !failed; ++again) {
+                const auto *pre = dynamic_cast<Response_PayCost *>(lastRc->getResponseExtension());
+                if (pre && pre->paid()) {
+                    break;
+                }
+                const Event_GameStateChanged snap = SimGameAccess::snapshot(game, players[viewerSeat()], true);
+                if (!snap.has_pending_prompt() || int(snap.pending_prompt().source_card_id()) != cardId) {
+                    break;
+                }
+                promptsAccepted = promptsRejected = 0;
+                answerPrompts();
+                if (promptsAccepted == 0 || promptsRejected > 0) {
+                    break; // the server did not take the answer: the cost is not paid (the cancel or refusal is the
+                           // finding, below)
+                }
+                // The answer finishes the payment on the server (a second PayCost is refused as "already paid for"):
+                // the spell staying on the stack with the prompt gone is the paid state.
+                const Event_GameStateChanged after = SimGameAccess::snapshot(game, players[viewerSeat()], true);
+                if (!after.has_pending_prompt() && zone(me, ZoneNames::STACK) && zone(me, ZoneNames::STACK)->getCard(cardId)) {
+                    paidByPrompt = true;
+                    result.manaSpent += qMax(0, poolBeforePay - poolTotal(me));
+                    break;
+                }
+                paid = send(me, pay, "pay " + name + " again after its cost prompt") == Response::RespOk;
+            }
+            if (paidByPrompt) {
+                paid = true;
+            } else if (paid) {
                 const auto *re = dynamic_cast<Response_PayCost *>(lastRc->getResponseExtension());
                 paid = re && re->paid();
                 if (!paid) {
                     ++result.manaFailures;
                     ++result.payRefused;
-                    const QString line = QString("PAY_NOT_PAID: %1 status %2").arg(name).arg(re ? int(re->status()) : -1);
+                    QStringList issues;
+                    if (re) {
+                        for (const std::string &issue : re->issues()) {
+                            issues << QString::fromStdString(issue);
+                        }
+                    }
+                    const QString line = QString("PAY_NOT_PAID: %1 status %2%3").arg(name).arg(re ? int(re->status()) : -1).arg(issues.isEmpty() ? "" : ": " + issues.join("; "));
                     notes << line;
                     result.refusals << line;
                 } else {
@@ -4109,6 +4248,7 @@ private:
                 a->set_target_card_id(picks[i].second);
             }
             a->mutable_arrow_color()->set_r(255);
+            arrowFromServerList = true;
             send(seat, arrow, "arrow for the stack object");
         }
         return !picks.isEmpty();
@@ -4422,7 +4562,7 @@ private:
     /// Invariant 3: nothing off the battlefield keeps battlefield-only state.
     void checkLifecycle()
     {
-        failViolation(gameinv::lifecycleViolation(players, SEATS));
+        failViolation(gameinv::lifecycleViolation(players, SEATS, exileCounterTypes));
     }
 
     /// Invariant 4: the reconnect snapshot each seat would get matches the live state and hides what it must.
@@ -4557,6 +4697,7 @@ QJsonObject telemetryOf(const Options &opt, const Result &r, const QString &tier
     probe["attack"] = r.probesAttack;
     probe["mana"] = r.probesMana;
     probe["undo_refused"] = r.probeUndoRefused;
+    probe["undo_partial"] = r.probeUndoPartial;
     probe["rewind_votes"] = r.probeRewindVotes;
     probe["prompt_undo_warnings"] = QJsonArray::fromStringList(r.promptUndoWarnings);
     probe["xfails"] = QJsonArray::fromStringList(r.xfails);
@@ -4686,6 +4827,65 @@ QString failureKey(const QJsonObject &scenario, const QString &card)
     return m.hasMatch() ? normalizeDetail(m.captured(1), card) : QString();
 }
 
+/// True when the first failure @p key of a scenario ("(verb): normalized error") is the finding it was written for
+/// (class
+/// @p cls, normalized detail @p detail) and not a mistake of the scenario itself: a step the runner cannot play ("no
+/// card X in stack", "no offered trigger", an undo with nothing to undo) or a failure of another kind. An empty @p cls
+/// skips the check.
+bool failureFitsFinding(const QString &key, const QString &cls, const QString &detail)
+{
+    if (cls.isEmpty()) {
+        return true;
+    }
+    static const QRegularExpression runnerSide(
+        QStringLiteral("^\\([a-z_]+\\): (no card |no offered trigger|no prompt is open|no snapshot|no mana source|no "
+                       "target |no arrow target"
+                       "|no attacker|no blocker|no source|bad zone|no Forge script|expected a prompt)"));
+    if (runnerSide.match(key).hasMatch()) {
+        return false;
+    }
+    if (key.contains("no resolved spell to undo") && !detail.contains("no resolved spell to undo")) {
+        return false;
+    }
+    if (cls == "undo_mismatch") {
+        return key.contains("state differs from snapshot");
+    }
+    if (cls.startsWith("invariant:")) {
+        return key.contains("invariant ") || key.contains("snapshot is not reproducible") || key.contains("reconnect");
+    }
+    if (cls == "support_mismatch") {
+        // a refusal must give the finding's reason: the text after "code N" (digits are already stripped from both)
+        for (const QString &lead : {QStringLiteral("command refused: code"),
+                                    QStringLiteral("the command was accepted but refused to resolve: ")}) {
+            const int at = key.indexOf(lead);
+            if (at >= 0) {
+                static const QRegularExpression codeDigits(QStringLiteral("^\\d*\\s*"));
+                QString reason = key.mid(at + lead.size()).simplified();
+                reason.remove(codeDigits); // "command refused: code 3 <reason>" (the key is trimmed, so it may end at "code")
+                reason = reason.left(30);
+                // a refused tap's notice reason is not in the finding's text: the tap is the finding's own step
+                if (detail.contains("MANA_REFUSED")) {
+                    return key.startsWith("(tap_for_mana):");
+                }
+                // an empty reason (a trimmed key) fits only the payment of an unpaid finding
+                if (reason.isEmpty()) {
+                    return detail.startsWith("unpaid") && key.startsWith("(pay_cost):");
+                }
+                return detail.contains(reason);
+            }
+        }
+        return key.contains("tapped") || key.contains("expected");
+    }
+    return true;
+}
+
+/// Verbs that resolve, activate or attack: what an undo takes back and a resolve_offer answers.
+bool stepMakesState(const QString &verb)
+{
+    return verb == "resolve" || verb == "resolve_offer" || verb == "activate" || verb == "declare_attacker" ||
+           verb == "confirm_combat" || verb == "deal_combat_damage";
+}
+
 QJsonObject sizesOf(const QJsonObject &o)
 {
     int entries = 0;
@@ -4698,15 +4898,34 @@ QJsonObject sizesOf(const QJsonObject &o)
     return {{"cards", o["cards"].toArray().size()}, {"setup", entries}, {"steps", o["steps"].toArray().size()}};
 }
 
-/// Removes, one at a time, setup entries (opponent first, then your own, from the end of each zone), steps and unused card
-/// names, keeping a removal only when the scenario still fails with the same key. At most @p cap scenario_runner runs.
-/// Returns false when the unshrunk scenario does not reproduce (nothing changed then).
-bool shrinkScenario(QJsonObject &o, const QString &card, int cap, int *attempts)
+/// Removes, one at a time, setup entries (opponent first, then your own, from the end of each zone), steps and unused
+/// card names, keeping a removal only when the scenario still fails with the same key. At most @p cap scenario_runner
+/// runs. Returns false when the unshrunk scenario does not reproduce, or (with @p cls) its first failure is not the
+/// finding
+/// @p cls / @p detail (nothing changed then); @p firstFailure gets that failure.
+bool shrinkScenario(QJsonObject &o,
+                    const QString &card,
+                    int cap,
+                    int *attempts,
+                    const QString &cls = {},
+                    const QString &detail = {},
+                    QString *firstFailure = nullptr)
 {
     const QString want = failureKey(o, card);
     *attempts = 1;
-    if (want.isEmpty()) {
+    if (firstFailure) {
+        *firstFailure = want;
+    }
+    if (want.isEmpty() || !failureFitsFinding(want, cls, detail)) {
         return false;
+    }
+    // The steps a finding is about stay: an undo takes back a resolve, a resolve_offer answers what a resolve, an
+    // activation or an attack put there. Dropping one leaves a scenario that fails for another reason (the same error
+    // text, or none to compare).
+    bool dependsOnSteps = false;
+    for (const QJsonValue &v : o["steps"].toArray()) {
+        const QString verb = v.toObject()["do"].toString();
+        dependsOnSteps = dependsOnSteps || verb == "undo" || verb == "resolve_offer";
     }
     const QJsonObject before = sizesOf(o);
     bool changed = true;
@@ -4757,6 +4976,9 @@ bool shrinkScenario(QJsonObject &o, const QString &card, int cap, int *attempts)
             }
             if (steps[i].toObject().contains("expect") || verb == "snapshot" || verb == "assert_reconnect_parity") {
                 continue; // what the scenario checks, and the snapshot a check compares with
+            }
+            if (dependsOnSteps && stepMakesState(verb)) {
+                continue; // the resolve, activation or attack an undo or resolve_offer depends on
             }
             steps.removeAt(i);
             QJsonObject cand = o;
@@ -4873,13 +5095,23 @@ QString emitScenario(const Options &opt, const Result &r, const QString &policy,
     if (!r.probeSkipped.isEmpty()) {
         o["skipped_commands"] = QJsonArray::fromStringList(r.probeSkipped);
     }
+    const QString detail = normalizeDetail(r.outcomeDetail, opt.probeCard);
+    QString firstFailure;
     if (!g_noShrink) {
         int attempts = 0;
-        if (!shrinkScenario(o, opt.probeCard, 200, &attempts)) {
-            *why = "the emitted scenario does not reproduce under scenario_runner (" + g_scenarioRunner + ")";
+        if (!shrinkScenario(o, opt.probeCard, 200, &attempts, cls, detail, &firstFailure)) {
+            *why = firstFailure.isEmpty()
+                       ? "the emitted scenario does not reproduce under scenario_runner (" + g_scenarioRunner + ")"
+                       : "the emitted scenario fails for another reason than the finding: " + firstFailure.left(160);
             return {};
         }
         std::cerr << "shrunk " << name.toStdString() << " in " << attempts << " runs" << std::endl;
+    } else {
+        firstFailure = failureKey(o, opt.probeCard);
+        if (firstFailure.isEmpty() || !failureFitsFinding(firstFailure, cls, detail)) {
+            *why = "the emitted scenario does not reproduce the finding (" + firstFailure.left(160) + ")";
+            return {};
+        }
     }
     QDir().mkpath(dir);
     const QString path = d.filePath(name + ".json");
@@ -5083,6 +5315,100 @@ TEST(ShrinkerTest, FindingStepOfUnpaidSpellIsItsPayment)
     EXPECT_EQ(findingStepFor(steps, "unpaid: PAY_REFUSED: Shock code 3 "), 2);
 }
 
+/// A refused mana tap's finding is the tap itself, not the move that undoes the spell afterwards.
+TEST(ShrinkerTest, FindingStepOfRefusedTapIsTheTap)
+{
+    const QList<QJsonObject> steps{{{"do", "move"}}, {{"do", "tap_for_mana"}}, {{"do", "move"}}};
+    EXPECT_EQ(findingStepFor(steps, "unpaid: MANA_REFUSED: code , A tapping # for G (X)"), 1);
+}
+
+/// A refusal the rules require is a limit of the probe, not a gap; the engine's own "by hand" gaps stay findings.
+TEST(ProbeLimitTest, RefusalsTheRulesRequireAreProbeLimits)
+{
+    for (const QString &why :
+         {"unpaid: PAY_REFUSED: X code Discard</Card> isn't there to pay with: pay by hand",
+          "unpaid: PAY_REFUSED: X code X can't be cast in this phase",
+          "unpaid: PAY_REFUSED: X code Y forbids casting X",
+          "X refused, code 3: server: X can only be activated from the graveyard",
+          "X refused, code 3: server: X can only be activated as a sorcery (your main phase, empty stack)",
+          "X refused, code 3: server: X can only boast if it attacked this turn",
+          "X refused, code 3: server: X can't be cast now (its condition is not met)",
+          "RESOLVE_REFUSED: X code 3: no legal target for X",
+          "RESOLVE_REFUSED: X code 3: this spell has no legal choice of modes",
+          "RESOLVE_REFUSED: X code 3: this spell's targets must have different controllers; change an arrow"}) {
+        EXPECT_TRUE(refusalIsByTheRules(why)) << why.toStdString();
+    }
+    for (const QString &why :
+         {"RESOLVE_REFUSED: X code 3: this spell has no damage amount the server can read",
+          "X refused, code 3: server: X can only be activated by hand: its activation limit can't be counted ",
+          "RESOLVE_REFUSED: X code 3: not automated yet ()"}) {
+        EXPECT_FALSE(refusalIsByTheRules(why)) << why.toStdString();
+    }
+}
+
+/// "is not a legal target" stays a finding when the arrow came from the server's own legal-target list.
+TEST(ProbeLimitTest, IllegalTargetFromServerListIsAFinding)
+{
+    const QString why = "RESOLVE_REFUSED: X code 3: Y is not a legal target (Z)";
+    EXPECT_TRUE(refusalIsByTheRules(why));
+    EXPECT_FALSE(refusalIsByTheRules(why, true));
+    EXPECT_TRUE(refusalIsByTheRules("no legal target for X", true));
+}
+
+/// A refused multi-record undo is a partial rewind (probe limit); a refused single-record undo must change nothing.
+TEST(ProbeLimitTest, RefusedMultiRecordUndoIsPartialRewind)
+{
+    EXPECT_TRUE(refusedUndoIsPartialRewind(2));
+    EXPECT_TRUE(refusedUndoIsPartialRewind(5));
+    EXPECT_FALSE(refusedUndoIsPartialRewind(1));
+    EXPECT_FALSE(refusedUndoIsPartialRewind(0));
+}
+
+/// A scenario that fails for another reason than the finding is not written.
+TEST(ShrinkerTest, FailureMustBeTheFinding)
+{
+    EXPECT_FALSE(failureFitsFinding("(move): no card Foo in stack", "support_mismatch", "Foo refused"));
+    EXPECT_FALSE(failureFitsFinding("(resolve_offer): no offered trigger from Foo", "support_mismatch",
+                                    "attack trigger not offered"));
+    EXPECT_FALSE(failureFitsFinding("(undo): command refused: code there is no resolved spell to undo", "undo_mismatch",
+                                    "5 undo probe: state"));
+    EXPECT_TRUE(failureFitsFinding("(undo): state differs from snapshot before- --- then", "undo_mismatch",
+                                   "5 undo probe: state"));
+    EXPECT_FALSE(failureFitsFinding("(undo): command refused: code x", "undo_mismatch", "5 undo probe: state"));
+    EXPECT_TRUE(failureFitsFinding("(activate): command refused: code Foo can only boast", "support_mismatch",
+                                   "Foo refused: Foo can only boast if it"));
+    EXPECT_FALSE(failureFitsFinding("(activate): command refused: code other reason", "support_mismatch",
+                                    "Foo refused: Foo can only boast if it"));
+    EXPECT_TRUE(failureFitsFinding("(move): anything", "", ""));
+    // a payment refusal's reason comes from the response issues; the key is trimmed
+    EXPECT_TRUE(failureFitsFinding("(pay_cost): command refused: code 3 the pool has 0 G, not 1", "support_mismatch",
+                                   "unpaid: PAY_REFUSED: X code 3 the pool has 0 G, not 1"));
+    EXPECT_TRUE(failureFitsFinding("(pay_cost): command refused: code", "support_mismatch", "unpaid: PAY_REFUSED: X code 3 anything"));
+    EXPECT_FALSE(failureFitsFinding("(pay_cost): command refused: code 3 the pool has 0 G, not 1", "support_mismatch",
+                                    "unpaid: PAY_REFUSED: X code 3 something else"));
+    // a refused tap fits only a MANA_REFUSED finding, and an empty reason fits no other step
+    EXPECT_TRUE(failureFitsFinding("(tap_for_mana): command refused: code", "support_mismatch", "unpaid: MANA_REFUSED: code , A tapping # for G (X)"));
+    EXPECT_TRUE(failureFitsFinding("(tap_for_mana): command refused: code 3 X is tapped", "support_mismatch", "unpaid: MANA_REFUSED: code , A tapping # for G (X)"));
+    EXPECT_FALSE(failureFitsFinding("(move): command refused: code", "support_mismatch", "unpaid: MANA_REFUSED: code , A tapping # for G (X)"));
+    EXPECT_FALSE(failureFitsFinding("(move): command refused: code", "support_mismatch", "X refused: something"));
+    EXPECT_FALSE(failureFitsFinding("(tap_for_mana): command refused: code", "support_mismatch", "unpaid: PAY_REFUSED: X code 3 anything"));
+    EXPECT_TRUE(stepMakesState("resolve"));
+    EXPECT_TRUE(stepMakesState("activate"));
+    EXPECT_FALSE(stepMakesState("set_phase"));
+}
+
+/// Invariant 3 lets a card keep the counters its own rules put on it in exile: the types the scripts name, read from
+/// the script.
+TEST(ShrinkerTest, ScriptCounterTypesAreReadFromTheScript)
+{
+    const QString script = "SVar:DBChange:DB$ ChangeZone | Destination$ Exile | WithCountersType$ HIT\n"
+                           "SVar:TrigRemove:DB$ RemoveCounter | CounterType$ PAGE | ChoiceZone$ Exile\n"
+                           "A:AB$ Draw | Cost$ SubCounter<3/LOYALTY> | Amount$ 1\n"
+                           "K:etbCounter:P1P1:1\n"
+                           "T:Mode$ ChangesZone | Execute$ TrigPut | CounterType$ P1P1 | Defined$ Self\n";
+    EXPECT_EQ(gameinv::scriptCounterTypes(script), (QStringList{"HIT", "PAGE"}));
+}
+
 /// An earlier step fails, so dropping a later one leaves the failure as it was; a step that checks something must stay.
 TEST(ShrinkerTest, KeepsStepsThatCheckSomething)
 {
@@ -5277,7 +5603,8 @@ int main(int argc, char **argv)
             Sim probe(cli);
             const Result r = probe.run();
             QJsonObject extra;
-            if (r.outcome != "ok" && r.outcome != "manual" && (!g_ledger.isEmpty() || !g_emitDir.isEmpty())) {
+            if (r.outcome != "ok" && r.outcome != "manual" && r.outcome != "probe_limit" &&
+                (!g_ledger.isEmpty() || !g_emitDir.isEmpty())) {
                 const Issue is = issueOf(cli, r);
                 QString scenario, why;
                 if (!g_emitDir.isEmpty()) {
