@@ -787,7 +787,8 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
     // activated from.
     if (allowSelf &&
         (pick.kind == AltCostPick::Sacrifice || pick.kind == AltCostPick::Discard ||
-         pick.kind == AltCostPick::ExileFromGrave) &&
+         pick.kind == AltCostPick::ExileFromGrave ||
+         (pick.kind == AltCostPick::ReturnToHand && pick.exileDestination)) &&
         selector == QLatin1String("CARDNAME")) {
         pick.self = true;
         return true;
@@ -850,6 +851,9 @@ void readPicks(AlternativeCostStatic &out)
             pick.kind = AltCostPick::Sacrifice;
         } else if (part.kind == QLatin1String("Return")) {
             pick.kind = AltCostPick::ReturnToHand;
+        } else if (part.kind == QLatin1String("Exile")) {
+            pick.kind = AltCostPick::ReturnToHand;
+            pick.exileDestination = true;
         } else if (part.kind == QLatin1String("GainLife")) {
             pick.kind = AltCostPick::OpponentGainsLife;
         } else if (part.kind == QLatin1String("Discard")) {
@@ -1348,6 +1352,9 @@ bool AltCostPick::fromAbilityCostPart(const CostPart &part, AltCostPick &out, QS
         out.kind = Discard;
     } else if (part.kind == QLatin1String("Return")) {
         out.kind = ReturnToHand; // KW-NINJUTSU: `Return<1/Creature.attacking+unblocked>`
+    } else if (part.kind == QLatin1String("Exile")) {
+        out.kind = ReturnToHand; // a battlefield permanent the payer picks is exiled (`Exile<N/valid>`)
+        out.exileDestination = true;
     } else if (part.kind == QLatin1String("ExileFromGrave")) {
         out.kind = ExileFromGrave; // P2b: `ExileFromGrave<1/Creature>`: the exiled card feeds `Exiled$Card*`
     } else if (part.kind == QLatin1String("ExileFromHand")) {

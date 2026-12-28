@@ -146,8 +146,10 @@ struct Cost
     [[nodiscard]] bool hasGrantPaidPart() const;
     /// How many `PayLife<X>` parts the cost has (the announced X is paid as life).
     [[nodiscard]] int lifeXCount() const;
-    /// This cost with every `X` mana shard charged as @p x generic mana and every `PayLife<X>` as @p x life (X >= 0);
-    /// the same cost when it has none.
+    /// This cost with every `X` in it fixed to @p x (X >= 0): each `X` mana shard as @p x generic mana, each
+    /// `PayLife<X>` as @p x life, and each `Sac<X/...>`, `Discard<X/...>`, `Exile...<X/...>`, `SubCounter<X/TYPE>`,
+    /// `tapXType<X/...>` and other `<X/...>` cost part as that many cards, counters or permanents. The same cost when
+    /// it has none.
     [[nodiscard]] Cost withX(int x) const;
     /// This cost with @p extra added @p times over (an additional cost such as Kicker or Buyback): mana shards and
     /// parts are appended, so what the server can't pay in @p extra shows in unsupportedReasons().
