@@ -4891,13 +4891,75 @@ void Server_Game::restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard
     serverrules::invalidateActiveEvalCache(this);
 }
 
+Server_Game::EndedEffectNotes Server_Game::endedEffectNotes() const
+{
+    EndedEffectNotes notes;
+    const int last = lastRecordIndex(rules->resolveHistory);
+    if (last >= 0) {
+        const ResolveRecord &record = rules->resolveHistory.at(last);
+        notes.recordId = record.id;
+        notes.endedEffects = int(record.endedEffects.size());
+        notes.droppedObjects = int(record.droppedObjects.size());
+    }
+    return notes;
+}
+
+void Server_Game::moveEndedEffectNotes(const EndedEffectNotes &mark, ResolveRecord &record)
+{
+    const int index = mark.recordId >= 0 ? findResolveRecord(mark.recordId) : -1;
+    if (index < 0) {
+        return;
+    }
+    ResolveRecord &noted = rules->resolveHistory[index];
+    const int firstEnded = qBound(0, mark.endedEffects, int(noted.endedEffects.size()));
+    record.endedEffects.insert(record.endedEffects.end(), noted.endedEffects.begin() + firstEnded,
+                               noted.endedEffects.end());
+    const int firstDropped = qBound(0, mark.droppedObjects, int(noted.droppedObjects.size()));
+    record.droppedObjects.append(noted.droppedObjects.mid(firstDropped));
+    noted.endedEffects.resize(std::size_t(firstEnded));
+    while (noted.droppedObjects.size() > firstDropped) {
+        noted.droppedObjects.removeLast();
+    }
+}
+
+bool Server_Game::endedEffectNoted(const ResolveRecord &record, int effectId) const
+{
+    const auto on = [effectId](const ResolveRecord &at) {
+        return std::any_of(at.endedEffects.cbegin(), at.endedEffects.cend(),
+                           [effectId](const auto &ended) { return ended.effect->id == effectId; });
+    };
+    if (on(record)) {
+        return true;
+    }
+    const int index = record.id >= 0 ? findResolveRecord(record.id) : -1;
+    for (int i = index + 1; index >= 0 && i < int(rules->resolveHistory.size()); ++i) {
+        if (on(rules->resolveHistory.at(i))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int Server_Game::droppedObjectCount(const ResolveRecord &record, int effectId) const
+{
+    const auto on = [effectId](const ResolveRecord &at) {
+        return int(std::count_if(at.droppedObjects.cbegin(), at.droppedObjects.cend(),
+                                 [effectId](const DroppedObject &dropped) { return dropped.effectId == effectId; }));
+    };
+    int count = on(record);
+    const int index = record.id >= 0 ? findResolveRecord(record.id) : -1;
+    for (int i = index + 1; index >= 0 && i < int(rules->resolveHistory.size()); ++i) {
+        count += on(rules->resolveHistory.at(i));
+    }
+    return count;
+}
+
 void Server_Game::keepEndedEffects(ResolveRecord &record, const EffectsBeforeDeaths &before)
 {
     for (const EffectStatic &effect : before.effects) {
         const bool running = std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(),
                                          [&effect](const EffectStatic &now) { return now.id == effect.id; });
-        const bool kept = std::any_of(record.endedEffects.cbegin(), record.endedEffects.cend(),
-                                      [&effect](const auto &ended) { return ended.effect->id == effect.id; });
+        const bool kept = endedEffectNoted(record, effect.id);
         // Without its source an effect can't run. A token's is gone for good, so that one is left to the check below.
         const bool hasSource =
             !effect.sourceCard || effect.detachedSource || serverrules::findCardByObject(this, effect.sourceCard);
@@ -4948,26 +5010,11 @@ void Server_Game::applySbasAfterStepChange(GameEventStorage &ges)
     const int resolvesBefore = rules->resolvesRecorded;
     const std::shared_ptr<const rules::TurnHistory> historyBefore = getTurnHistory();
     recomputeStatics(ges);
-    // What ends with a creature that dies now: its undo has to put that back too.
-    const std::shared_ptr<const EffectsBeforeDeaths> effectsBefore = effectsBeforeDeaths();
-    const int lastBefore = lastRecordIndex(rules->resolveHistory);
-    const ResolveRecord recordBefore = lastBefore >= 0 ? rules->resolveHistory.at(lastBefore) : ResolveRecord();
     applyAdvisorySbas(ges);
     if (rules->resolvesRecorded != resolvesBefore) {
         ResolveRecord &record = rules->resolveHistory.last();
-        // The deaths get their record only after the effects ended, so those were noted on the one before it.
-        if (const int index = lastBefore >= 0 ? findResolveRecord(recordBefore.id) : -1; index >= 0) {
-            ResolveRecord &noted = rules->resolveHistory[index];
-            const auto firstEnded = noted.endedEffects.begin() + std::ptrdiff_t(recordBefore.endedEffects.size());
-            record.endedEffects.insert(record.endedEffects.end(), firstEnded, noted.endedEffects.end());
-            record.droppedObjects.append(noted.droppedObjects.mid(recordBefore.droppedObjects.size()));
-            noted.endedEffects = recordBefore.endedEffects;
-            noted.droppedObjects = recordBefore.droppedObjects;
-        }
-        keepEndedEffects(record, *effectsBefore);
-        record.undoBlockedBy = endedForGoodWith(record, effectsBefore->buffs, effectsBefore->effects);
         // Undoing only the deaths keeps what the command itself did this turn, such as the combat damage.
-        rules->resolveHistory.last().turnHistoryBefore = historyBefore;
+        record.turnHistoryBefore = historyBefore;
         // The triggers these deaths offered are withdrawn when the deaths are undone.
         QList<QPair<int, int>> offered = offersOnStacks();
         offered.removeIf([&](const QPair<int, int> &offer) {
@@ -5031,19 +5078,13 @@ QString Server_Game::endedForGoodWith(const ResolveRecord &deaths,
         }
     }
     // An effect that went on without a card gets it back (#3541).
-    const auto droppedFrom = [&deaths](int effectId) {
-        return std::count_if(deaths.droppedObjects.cbegin(), deaths.droppedObjects.cend(),
-                             [effectId](const DroppedObject &dropped) { return dropped.effectId == effectId; });
-    };
     for (const EffectStatic &effect : effects) {
         const bool running =
             std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(), [&](const EffectStatic &now) {
                 return now.id == effect.id &&
-                       now.remembered.size() + droppedFrom(effect.id) == effect.remembered.size();
+                       now.remembered.size() + droppedObjectCount(deaths, effect.id) == effect.remembered.size();
             });
-        const bool kept = std::any_of(deaths.endedEffects.cbegin(), deaths.endedEffects.cend(),
-                                      [&effect](const auto &ended) { return ended.effect->id == effect.id; });
-        if (!running && !kept) {
+        if (!running && !endedEffectNoted(deaths, effect.id)) {
             return reason;
         }
     }

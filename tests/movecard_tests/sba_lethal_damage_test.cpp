@@ -721,6 +721,38 @@ TEST_F(LethalTest, CombatDamageKillsTheLordAndTheCreatureItWasKeepingAliveInTheS
     EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 0);
 }
 
+/// #3653: A concedes, A's +1/+1 leaves and B's 0/0 dies: the deaths belong to B, and B can undo them.
+TEST_F(LethalTest, SbaDeathsAfterAConcessionBelongToTheSurvivorWhoseCreatureDied)
+{
+    startGame();
+    Server_Card *banner = put(players[0], "Test Banner", ZoneNames::TABLE);
+    ASSERT_NE(banner, nullptr);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    counter(players[1], bear, "-1/-1", 2);
+    ASSERT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    GameEventStorage ge;
+    GameCommand command;
+    command.MutableExtension(Command_Concede::ext);
+    ASSERT_EQ(send(players[0], command, ge), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    ASSERT_TRUE(game->hasResolveHistory());
+    const ResolveRecord &sba = game->lastResolveRecord();
+    EXPECT_EQ(sba.spellName, QStringLiteral("State-based actions"));
+    EXPECT_EQ(sba.casterPlayerId, players[1]->getPlayerId());
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undo(players[1], undoGes), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 0);
+    GameEventStorage after;
+    GameCommand say;
+    say.MutableExtension(Command_GameSay::ext)->set_message("hi");
+    ASSERT_EQ(send(players[1], say, after), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
 TEST_F(LethalTest, DamagedCreatureDiesOnceItLosesIndestructible)
 {
     startGame();
