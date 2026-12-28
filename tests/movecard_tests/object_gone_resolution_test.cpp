@@ -365,6 +365,7 @@ protected:
         CardToMove move;
         move.set_card_id(card->getId());
         GameEventStorage ges;
+        const Server_AbstractPlayer::CrossOwnerMoves toItsOwner(holder);
         return holder->moveCard(ges, card->getZone(), {&move}, target, 0, 0);
     }
 
