@@ -4,7 +4,7 @@ Numbers in use on `develop`. `proto_numbers_test` (`tests/protocol/check_proto_n
 under `libcockatrice_protocol` and fails on a repeated `extend` number within one extendee, or a repeated value
 inside one enum. It does not read this file, so update the file yourself when you add a number.
 
-Numbers reserved by unmerged branches are in the shared `cockatrice-plans/proto-numbers.md`.
+Numbers reserved by unmerged branches are not listed here; check open PRs before picking one.
 
 ## In use
 
@@ -123,7 +123,7 @@ extendee, so the same number may appear under different extendees.
 
 ## Adding a number
 
-1. Pick a number nobody has reserved in `cockatrice-plans/proto-numbers.md`, and reserve it there.
+1. Pick a number nobody has reserved in an open PR.
 2. Add it to the table above in the same change that adds the `.proto` line.
 3. Run `ctest --test-dir build -R proto_numbers_test`.
 

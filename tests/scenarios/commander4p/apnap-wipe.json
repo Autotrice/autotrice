@@ -1,6 +1,6 @@
 {
   "name": "apnap-wipe",
-  "origin": "design-4p-simulator Suite 1 (a): a wrath with a dies trigger on every seat; offered triggers go on the stack active player first, then turn order, and each resolves for its own controller.",
+  "origin": "4-player Commander simulator Suite 1 (a): a wrath with a dies trigger on every seat; offered triggers go on the stack active player first, then turn order, and each resolves for its own controller.",
   "players": 4,
   "commander": true,
   "cards": [

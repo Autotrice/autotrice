@@ -1581,7 +1581,7 @@ static QString conditionTextOf(const ScriptAbility &ability)
     return parts.join(QLatin1Char('|'));
 }
 
-/// F1-5: the plain built-in forms the resolver wraps in a guard (Level 2 of design-f1-step-conditions.md: a fixed or
+/// F1-5: the plain built-in forms the resolver wraps in a guard (docs/forge-rules.md, "Guarded effects": a fixed or
 /// existing subject, nothing asked now or when the step runs, no earlier answer read). Mirrors
 /// guardedeffect::canGuardBuiltIn on the server; keep them in step.
 static bool builtInGuardable(const ScriptAbility &ability,

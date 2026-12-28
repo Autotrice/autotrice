@@ -4566,7 +4566,7 @@ const QStringList kCostKeywords = {
     QStringLiteral("Assist"),
 };
 
-/// What the board does to a spell's cost (plan-mana-costs.md decision 7, CM-S2).
+/// What the board does to a spell's cost (docs/forge-rules.md, "Mana and costs").
 struct CostChanges
 {
     QList<rules::CostModifier> modifiers; ///< applicable and fully understood: planPayment applies them

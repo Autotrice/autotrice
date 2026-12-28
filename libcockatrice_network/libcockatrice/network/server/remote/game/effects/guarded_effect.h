@@ -71,7 +71,7 @@ inline bool hasHandler(const rules::ScriptAbility &link)
     return handler && handler->handles(link);
 }
 
-/// F1-5: true for the plain built-in forms a guard can wrap: Level 2 of design-f1-step-conditions.md (the subject is
+/// F1-5: true for the plain built-in forms a guard can wrap (docs/forge-rules.md, "Guarded effects": the subject is
 /// fixed or an existing target, nothing is asked, now or when the step runs, and no earlier answer is read). The
 /// parser's builtInGuardable (script_support.cpp) must say the same.
 /// @p remembering: a "sacrifice this" may remember what it sacrificed (`RememberSacrificed$ True`). Only the resolver's
