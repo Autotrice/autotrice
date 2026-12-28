@@ -206,7 +206,7 @@ private:
         Event_GameLogNotice notice;
         notice.set_notice_type(type);
         notice.set_card_id(cards.first()->getId());
-        notice.set_card_name(cards.first()->getName().toStdString());
+        notice.set_card_name(nameOf(cards.first()).toStdString());
         notice.set_value(static_cast<int>(cards.size()) - 1);
         ges.enqueueGameEvent(notice, playerId);
     }

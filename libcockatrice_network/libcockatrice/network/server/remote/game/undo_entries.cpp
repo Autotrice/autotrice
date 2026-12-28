@@ -242,7 +242,9 @@ void closeChainSegment(Server_Game *game,
     state.lastId = game->nextUndoEntryId() - 1;
     state.stepEntry = true;
     game->snapshotRegistry().hold(now.get(), now->referencedCards());
-    state.cursor = std::move(now);
+    state.cursor = now;
+    // What comes after this entry (a stackless trigger run by the same command) starts from the state it captured.
+    state.recordBefore = std::move(now);
 }
 
 /// The command's own work, before the server's steps start, is an entry of the command's label.

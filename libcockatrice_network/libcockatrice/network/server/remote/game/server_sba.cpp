@@ -1,5 +1,6 @@
 #include "server_sba.h"
 
+#include "effect_handler.h"
 #include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
@@ -1230,7 +1231,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         pending.playerId = finding.playerId;
         pending.key = key;
         pending.notice.set_card_id(finding.cardIds.value(0, -1));
-        pending.notice.set_card_name(first ? first->getName().toStdString() : std::string());
+        pending.notice.set_card_name(first ? effecthandlers::nameOf(first).toStdString() : std::string());
         pending.notice.set_zone_name(ZoneNames::TABLE);
         QString reason = finding.reason;
         switch (finding.kind) {

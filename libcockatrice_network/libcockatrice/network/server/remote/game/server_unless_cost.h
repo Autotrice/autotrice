@@ -143,7 +143,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         }
         for (const Server_Card *card : serverrules::permanentsOf(payer)) {
             const rules::CardFacts facts = serverrules::factsOf(library, card, true);
-            if (!facts.typesKnown || card->getFaceDown() || facts.types.contains(QStringLiteral("Creature"))) {
+            if (!facts.typesKnown || facts.types.contains(QStringLiteral("Creature"))) {
                 return true;
             }
         }

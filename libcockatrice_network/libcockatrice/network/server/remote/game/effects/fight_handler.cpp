@@ -74,10 +74,7 @@ void noteFight(Server_Card *card, Server_Player *controller)
     TriggerEvent event;
     event.subject = card;
     event.subjectZoneChanges = card->getZoneChanges();
-    event.name = card->getName();
-    event.activeFace = card->getActiveFace();
-    event.providerId = card->getProviderId();
-    event.faceDown = card->getFaceDown();
+    serverrules::applyPublicIdentity(event, card);
     event.controllerId = controller->getPlayerId();
     event.turnPlayerId = game->getActivePlayer();
     if (library) {

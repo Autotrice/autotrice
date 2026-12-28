@@ -83,7 +83,7 @@ void emitPreMoveRefusal(Server_Game *game,
     Event_GameLogNotice eventNotice;
     eventNotice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
     eventNotice.set_card_id(card->getId());
-    eventNotice.set_card_name(card->getName().toStdString());
+    eventNotice.set_card_name(effecthandlers::nameOf(card).toStdString());
     eventNotice.set_zone_name(ZoneNames::TABLE);
     eventNotice.set_reason(QStringLiteral("%1 by hand: %2").arg(notice.what, notice.reason).toStdString());
     game->enqueueRefusal(eventNotice, controller->getPlayerId(), card, ges);
@@ -1521,9 +1521,10 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
         for (const QString &keyword : facts.keywords) {
             facts.changeling = facts.changeling || (creature && keyword.trimmed() == QLatin1String("Changeling"));
         }
-        if (plan.chosenCopyName.isEmpty() && item.card && !item.card->getName().isEmpty()) {
+        const serverrules::CardPublicIdentity enteringIdentity = serverrules::publicIdentityOf(item.card);
+        if (plan.chosenCopyName.isEmpty() && !enteringIdentity.faceDown && !enteringIdentity.name.isEmpty()) {
             facts.nameKnown = true;
-            facts.name = library.realName(item.card->getName());
+            facts.name = library.realName(enteringIdentity.name);
         }
     } else if (plan.token) {
         facts.cmcKnown = true;
@@ -1669,12 +1670,13 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
             facts.changeling = facts.changeling || (creature && keyword.trimmed() == QLatin1String("Changeling"));
         }
         const QString effectName = serverrules::nameInEffect(library, card);
+        const serverrules::CardPublicIdentity enteringIdentity = serverrules::publicIdentityOf(card);
         if (!effectName.isEmpty()) {
             facts.nameKnown = true;
             facts.name = effectName;
-        } else if (card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
+        } else if (card->getCopyOf().isEmpty() && !enteringIdentity.faceDown && !enteringIdentity.name.isEmpty()) {
             facts.nameKnown = true;
-            facts.name = library.realName(card->getName());
+            facts.name = library.realName(enteringIdentity.name);
         }
     }
     facts.kickedKnown = card->getTimesKicked() >= 0;
@@ -1758,11 +1760,8 @@ rules::CardFacts holderFactsForLookahead(const EnterLookahead &lookahead,
         f.sourceChosenType = holder->getChosenType();
         f.sourceChosenColor = holder->getChosenColor();
         const rules::CardFacts src = serverrules::factsOf(library, holder, false, true);
-        f.sourceNameRef.known = src.nameless || src.nameKnown;
-        f.sourceNameRef.names.clear();
-        if (src.nameKnown) {
-            f.sourceNameRef.names.append(src.name);
-        }
+        f.sourceNameRef = {};
+        serverrules::fillNameRefFromFacts(src, f.sourceNameRef);
         f.sourceTypeRef.known = src.typesKnown;
         f.sourceTypeRef.typesMutable = src.typesMutable;
         f.sourceTypeRef.changeling = src.changeling;
@@ -6095,11 +6094,15 @@ void EnterBatch::commitPreMove(Server_Game *game,
                     event.subject = moved;
                     event.subjectZoneChanges = moved ? moved->getZoneChanges() : -1;
                     event.controllerId = controller->getPlayerId();
-                    event.name = move.name;
-                    event.activeFace = moved ? moved->getActiveFace() : QString();
-                    event.providerId = moved ? moved->getProviderId() : QString();
-                    event.turnPlayerId = game->getActivePlayer();
                     event.facts = devouredCards[i].second;
+                    if (event.facts.nameless) {
+                        event.faceDown = true;
+                    } else if (moved) {
+                        serverrules::applyPublicIdentity(event, moved);
+                    } else {
+                        event.name = move.name; // the public name captured before a token ceased to exist
+                    }
+                    event.turnPlayerId = game->getActivePlayer();
                     game->noteTriggerEvent(event);
                 } else {
                     emitPreMoveRefusal(game, controller, card,

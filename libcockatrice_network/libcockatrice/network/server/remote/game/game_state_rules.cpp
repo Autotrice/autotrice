@@ -456,10 +456,24 @@ std::shared_ptr<const RulesCapture> reconcileRuleGroups(const RulesCapture &befo
         controls.removeIf([&](const ControlEffect &control) {
             return expiredSince(control.duration, effectiveMoments, controlFrom);
         });
+        const auto stillPending = [&now](const EndStepDuty &duty) {
+            if (!now.effects) {
+                return false;
+            }
+            const auto sameDuty = [&duty](const EndStepDuty &each) { return rsame(each, duty); };
+            const auto &dutiesNow = std::get<7>(*now.effects);
+            const auto &unearthsNow = std::get<8>(*now.effects);
+            return std::any_of(dutiesNow.cbegin(), dutiesNow.cend(), sameDuty) ||
+                   std::any_of(unearthsNow.cbegin(), unearthsNow.cend(), sameDuty);
+        };
         auto &duties = std::get<7>(target);
-        duties.removeIf([&](const EndStepDuty &duty) { return dutyDueSince(duty, effectiveMoments, afterLast); });
+        duties.removeIf([&](const EndStepDuty &duty) {
+            return dutyDueSince(duty, effectiveMoments, afterLast) && !stillPending(duty);
+        });
         auto &unearths = std::get<8>(target);
-        unearths.removeIf([&](const EndStepDuty &duty) { return dutyDueSince(duty, effectiveMoments, afterLast); });
+        unearths.removeIf([&](const EndStepDuty &duty) {
+            return dutyDueSince(duty, effectiveMoments, afterLast) && !stillPending(duty);
+        });
         if (!rsame(target, *now.effects)) {
             out->effects = std::move(target);
             any = true;

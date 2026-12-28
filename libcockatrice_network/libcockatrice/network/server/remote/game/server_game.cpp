@@ -2337,7 +2337,7 @@ Server_AbstractParticipant *Server_Game::controlledTestPlayer(const Server_Abstr
 
 void Server_Game::captureEventCardFacts(TriggerEvent &event) const
 {
-    if (event.facts.typesKnown || event.facts.powerKnown || event.facts.cmcKnown || event.faceDown) {
+    if (event.facts.typesKnown || event.facts.powerKnown || event.facts.cmcKnown) {
         return;
     }
     if (!rules::triggerScopeFor(event.kind).hasTriggeredCardFacts ||
@@ -2346,7 +2346,7 @@ void Server_Game::captureEventCardFacts(TriggerEvent &event) const
     }
     const auto *card = qobject_cast<const Server_Card *>(event.subject.data());
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
-    if (card && library && !card->getFaceDown()) {
+    if (card && library) {
         serverrules::BoardEvalScope evalScope(const_cast<Server_Game *>(this), *library);
         event.facts = serverrules::factsOf(*library, card, true);
     }
@@ -2383,9 +2383,7 @@ void Server_Game::noteTokenBatch(const TriggerEvent &entered)
     made.card = token;
     made.cardKey = quintptr(token);
     made.zoneChanges = token->getZoneChanges();
-    made.name = entered.name;
-    made.activeFace = entered.activeFace;
-    made.providerId = entered.providerId;
+    serverrules::applyPublicIdentity(made, token);
     made.facts = entered.facts; // read again when the triggers are offered (offerTriggers)
     made.controllerId = entered.controllerId;
     made.ownerId = token->getOwnerPlayerId() >= 0 ? token->getOwnerPlayerId() : entered.controllerId;
@@ -2476,10 +2474,7 @@ void Server_Game::noteCardEvent(rules::TriggerSpec::Event kind,
     event.subject = card;
     if (const auto *c = qobject_cast<const Server_Card *>(card)) {
         event.subjectZoneChanges = c->getZoneChanges();
-        event.name = c->getName();
-        event.activeFace = c->getActiveFace();
-        event.providerId = c->getProviderId();
-        event.faceDown = c->getFaceDown();
+        serverrules::applyPublicIdentity(event, c);
         event.token = c->getDestroyOnZoneChange();
         if (const Server_CardZone *zone = c->getZone()) {
             event.controllerId = zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
@@ -2615,9 +2610,7 @@ void noteAbilityTargeted(Server_Game *game,
         }
     }
     event.subject = source;
-    event.name = source->getName();
-    event.activeFace = source->getActiveFace();
-    event.providerId = source->getProviderId();
+    serverrules::applyPublicIdentity(event, source);
     event.token = source->getDestroyOnZoneChange();
     event.controllerId = activator->getPlayerId();
     event.turnPlayerId = game->getActivePlayer();
@@ -2675,9 +2668,7 @@ void Server_Game::noteSpellTargeted(Server_Card *spell,
         }
     }
     event.subject = spell;
-    event.name = spell->getName();
-    event.activeFace = spell->getActiveFace();
-    event.providerId = spell->getProviderId();
+    serverrules::applyPublicIdentity(event, spell);
     event.controllerId = caster->getPlayerId();
     event.turnPlayerId = getActivePlayer();
     event.spell = serverrules::spellFactsOf(*library, spell, true);
@@ -2720,7 +2711,7 @@ void Server_Game::noteSpellCostPaid(Server_Card *spell, GameEventStorage *freeCa
         event.spellPaidEvent = true;
         event.abilityPaidEvent = true;
         event.subject = spell;
-        event.name = spell->getName();
+        serverrules::applyPublicIdentity(event, spell);
         event.controllerId = caster->getPlayerId();
         event.turnPlayerId = getActivePlayer();
         event.spell.spentFrom = spell->getSpentFrom();
@@ -2744,9 +2735,7 @@ void Server_Game::noteSpellCostPaid(Server_Card *spell, GameEventStorage *freeCa
     event.kind = rules::TriggerSpec::Event::SpellCast;
     event.spellPaidEvent = true;
     event.subject = spell;
-    event.name = spell->getName();
-    event.activeFace = spell->getActiveFace();
-    event.providerId = spell->getProviderId();
+    serverrules::applyPublicIdentity(event, spell);
     event.originZone = origin;
     event.controllerId = caster->getPlayerId();
     event.turnPlayerId = getActivePlayer();
@@ -2777,10 +2766,7 @@ void Server_Game::noteDiscard(QObject *card, int playerId, int causeControllerId
     TriggerEvent event;
     event.kind = rules::TriggerSpec::Event::Discarded;
     event.subject = card;
-    event.name = c->getName();
-    event.activeFace = c->getActiveFace();
-    event.providerId = c->getProviderId();
-    event.faceDown = c->getFaceDown();
+    serverrules::applyPublicIdentity(event, c);
     event.token = c->getDestroyOnZoneChange();
     event.controllerId = playerId; // the discarder, who owns the card
     event.ownerId = playerId;
@@ -2796,9 +2782,7 @@ void Server_Game::noteDiscard(QObject *card, int playerId, int causeControllerId
     // DiscardedAll: the cards one player discards in one command are one batch.
     ZoneBatchCard entry;
     entry.card = card;
-    entry.name = event.name;
-    entry.activeFace = event.activeFace;
-    entry.providerId = event.providerId;
+    serverrules::applyPublicIdentity(entry, c);
     entry.facts = event.facts;
     entry.controllerId = playerId;
     entry.ownerId = playerId;
@@ -2829,16 +2813,11 @@ void Server_Game::noteSacrificed(QObject *card, int controllerId)
         return;
     }
     // CR 708.2: a face-down permanent is sacrificed all the same ("whenever a player sacrifices a permanent" fires),
-    // but it carries no name or printed identity into the event.
-    const bool faceDown = c->getFaceDown();
+    // but it carries no public name or printed identity into the event.
     TriggerEvent event;
     event.kind = rules::TriggerSpec::Event::Sacrificed;
     event.subject = card;
-    if (!faceDown) {
-        event.name = c->getName();
-        event.activeFace = c->getActiveFace();
-        event.providerId = c->getProviderId();
-    }
+    serverrules::applyPublicIdentity(event, c);
     event.token = c->getDestroyOnZoneChange();
     event.controllerId = controllerId; // the sacrificer, who controls it
     event.ownerId = -1;
@@ -2868,9 +2847,7 @@ void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &
     event.kind = rules::TriggerSpec::Event::TapsForMana;
     event.subject = card;
     event.subjectZoneChanges = c->getZoneChanges(); // DR2d: Defined$ TriggeredCard is this object while it stays put
-    event.name = c->getName();
-    event.activeFace = c->getActiveFace();
-    event.providerId = c->getProviderId();
+    serverrules::applyPublicIdentity(event, c);
     event.controllerId = playerId;
     event.produced = nonManaAbility ? produced + QLatin1Char('*') : produced;
     event.turnPlayerId = activePlayer;
@@ -3228,9 +3205,7 @@ void Server_Game::noteControllerChanged(QObject *card, int originalControllerId)
     event.originalControllerId = originalControllerId;
     event.turnPlayerId = activePlayer;
     if (const auto *c = qobject_cast<const Server_Card *>(card)) {
-        event.name = c->getName();
-        event.activeFace = c->getActiveFace();
-        event.providerId = c->getProviderId();
+        serverrules::applyPublicIdentity(event, c);
         event.controllerId = c->getZone() && c->getZone()->getPlayer() ? c->getZone()->getPlayer()->getPlayerId() : -1;
     }
     noteTriggerEvent(event);
@@ -12139,7 +12114,7 @@ bool Server_Game::evaluateLayer2(GameEventStorage &ges, const char *noticeReason
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::CONTROL_CHANGED);
                 notice.set_card_id(card->getId());
-                const QString displayName = card->getFaceDown() ? QStringLiteral("a face-down card") : card->getName();
+                const QString displayName = effecthandlers::nameOf(card);
                 notice.set_card_name(displayName.toStdString());
                 notice.set_value(effectiveId);
                 notice.set_reason(noticeReason ? noticeReason : "returned");

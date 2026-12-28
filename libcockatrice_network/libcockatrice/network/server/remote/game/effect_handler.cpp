@@ -4,6 +4,7 @@
 #include "server_card.h"
 #include "server_game.h"
 #include "server_player.h"
+#include "server_rules_support.h"
 
 #include <libcockatrice/utility/zone_names.h>
 
@@ -201,7 +202,11 @@ Server_Player *findLivePlayer(Server_Game *game, int playerId)
 
 QString nameOf(const Server_Card *card)
 {
-    return card->getFaceDown() ? QStringLiteral("a face-down card") : card->getName();
+    if (!card) {
+        return {};
+    }
+    const serverrules::CardPublicIdentity identity = serverrules::publicIdentityOf(card);
+    return identity.faceDown ? QStringLiteral("a face-down card") : identity.name;
 }
 
 ResolveUndoStep handlerStep(const QString &family, int playerId, int cardId)

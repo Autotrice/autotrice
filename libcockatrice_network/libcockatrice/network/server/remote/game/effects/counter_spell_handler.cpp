@@ -55,10 +55,7 @@ void executeCounterStep(Server_Game *game,
         counteredEvent.kind = rules::TriggerSpec::Event::Countered;
         counteredEvent.subject = countered;
         counteredEvent.subjectZoneChanges = countered->getZoneChanges();
-        counteredEvent.name = nameOf(countered);
-        counteredEvent.activeFace = countered->getActiveFace();
-        counteredEvent.providerId = countered->getProviderId();
-        counteredEvent.faceDown = countered->getFaceDown();
+        serverrules::applyPublicIdentity(counteredEvent, countered);
         counteredEvent.controllerId = step.controller->getPlayerId();
         counteredEvent.sourceControllerId = caster->getPlayerId();
         counteredEvent.turnPlayerId = game->getActivePlayer();

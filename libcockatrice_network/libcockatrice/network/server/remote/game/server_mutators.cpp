@@ -2,6 +2,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "effect_handler.h"
 #include "effects/life_replace.h"
 #include "server_abstract_player.h"
 #include "server_card.h"
@@ -241,9 +242,9 @@ void changeLife(Server_Player *player,
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
                 notice.set_card_id(unreadable->getId());
-                notice.set_card_name(unreadable->getName().toStdString());
+                notice.set_card_name(effecthandlers::nameOf(unreadable).toStdString());
                 notice.set_reason(QStringLiteral("%1 may change the life %2 %3; adjust the life total by hand")
-                                      .arg(unreadable->getName(), player->getPlayerName(), what)
+                                      .arg(effecthandlers::nameOf(unreadable), player->getPlayerName(), what)
                                       .toStdString());
                 ges.enqueueGameEvent(notice, player->getPlayerId());
             }

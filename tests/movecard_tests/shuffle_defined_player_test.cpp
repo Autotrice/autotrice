@@ -782,7 +782,7 @@ TEST_F(ShuffleDefinedPlayerTest, KnowledgeExploitationResolvesThroughTheShuffle)
     // card stays in the library and the shuffle completes.
     while (request.has_prompt()) {
         EXPECT_EQ(request.prompt().responder_player_id(), players[0]->getPlayerId());
-        std::initializer_list<unsigned> reply = {1};
+        unsigned reply = 1;
         if (request.prompt().kind() == ServerInfo_Prompt::PICK_CARDS) {
             int pickIndex = -1;
             for (int i = 0; i < request.prompt().options_size(); ++i) {
@@ -792,12 +792,12 @@ TEST_F(ShuffleDefinedPlayerTest, KnowledgeExploitationResolvesThroughTheShuffle)
                 }
             }
             ASSERT_GE(pickIndex, 0) << request.prompt().text();
-            reply = {unsigned(pickIndex)};
+            reply = unsigned(pickIndex);
         } else {
             ASSERT_EQ(request.prompt().kind(), ServerInfo_Prompt::CONFIRM) << request.prompt().text();
         }
         GameEventStorage step;
-        ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), reply, step), Response::RespOk);
+        ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {reply}, step), Response::RespOk);
         collectShuffles(step, shuffled);
         if (!refusalOf(step).isEmpty()) {
             refusals.append(refusalOf(step));
