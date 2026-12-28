@@ -16801,8 +16801,9 @@ QString runResolveSegment(SegmentContext &seg,
     }
     flushDeferredTokens();
     flushGuard(); // F1-5: the last link's steps get their guard
-    for (auto it = deferredTokenFightSteps.cbegin(); it != deferredTokenFightSteps.cend(); ++it) {
-        flushDeferredTokenFights(it.key());
+    const QList<int> pendingFightGroups = deferredTokenFightSteps.keys();
+    for (int group : pendingFightGroups) {
+        flushDeferredTokenFights(group);
     }
     flushArmCleanups();
     // P3b: the Effect exiles itself after its static body ran; undo puts the Effect back.
