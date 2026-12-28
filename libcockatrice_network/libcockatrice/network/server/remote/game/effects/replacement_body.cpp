@@ -1160,7 +1160,8 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
                 if (!victimCard || !zone || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
                     return {}; // the permanent left the battlefield: nothing to damage
                 }
-                // CR 120.1a, 120.3c: a planeswalker or battle loses counters; a creature takes damage.
+                // CR 120.1a, 120.3c: only a creature takes marked damage; a planeswalker or battle loses counters.
+                // An Effect-held damage body leaves that counter loss to the table.
                 if (!request.outer.library) {
                     return QStringLiteral("this damage needs the card's types, which the server can't read; deal it "
                                           "by hand");
@@ -1171,24 +1172,24 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
                     return QStringLiteral("%1's types are unknown to the server; deal the damage by hand")
                         .arg(nameOf(victimCard));
                 }
-                const bool isCreature = victimFacts.types.contains(QStringLiteral("Creature"));
-                const bool losesCounters = victimFacts.types.contains(QStringLiteral("Planeswalker")) ||
-                                           victimFacts.types.contains(QStringLiteral("Battle"));
-                if (!isCreature && !losesCounters) {
+                if (victimFacts.types.contains(QStringLiteral("Planeswalker")) ||
+                    victimFacts.types.contains(QStringLiteral("Battle"))) {
+                    return QStringLiteral("%1 takes this damage as removed counters; deal it by hand")
+                        .arg(nameOf(victimCard));
+                }
+                if (!victimFacts.types.contains(QStringLiteral("Creature"))) {
                     return {}; // no longer a creature: the damage is dealt to nothing
                 }
-                if (isCreature) {
-                    if (const QString reason =
-                            counterRefusal(request.outer, sourceKeywords, nullptr, victimCard, sourceController);
-                        !reason.isEmpty()) {
-                        return reason;
-                    }
-                    // A shield counter prevents the damage when it is dealt (usePreventShields), so none is planned.
-                    if (request.outer.markDamaged && request.outer.library &&
-                        !effectsupport::shieldCounterPrevents(request.outer.game, *request.outer.library,
-                                                              request.source, sourceController, victimCard)) {
-                        request.outer.markDamaged(victimCard, rememberedAmount);
-                    }
+                if (const QString reason =
+                        counterRefusal(request.outer, sourceKeywords, nullptr, victimCard, sourceController);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                // A shield counter prevents the damage when it is dealt (usePreventShields), so none is planned.
+                if (request.outer.markDamaged && request.outer.library &&
+                    !effectsupport::shieldCounterPrevents(request.outer.game, *request.outer.library, request.source,
+                                                          sourceController, victimCard)) {
+                    request.outer.markDamaged(victimCard, rememberedAmount);
                 }
                 out.append(std::make_shared<BodyEffect>(
                     request.outer.game, std::make_shared<RedirectDamageEffect>(
