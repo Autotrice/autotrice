@@ -300,6 +300,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         costRollResult = -1;
         costRollName.clear();
         castInOwnMainPhase = -1;
+        castOption.clear();
+        castOptionExilesOnLeave = false;
+        castOptionLeaveReason.clear();
         manaSpent.clear();
         convoked = -1;
         convokedObjects.clear();
@@ -357,6 +360,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         castFromZone.clear();
         castTaxOwed = 0;
         castInOwnMainPhase = -1;
+        castOption.clear();
+        castOptionExilesOnLeave = false;
+        castOptionLeaveReason.clear();
     }
     if (!toTable && !toStack) {
         costCountersRemoved = -1;

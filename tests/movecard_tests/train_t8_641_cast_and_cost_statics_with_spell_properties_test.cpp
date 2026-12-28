@@ -663,7 +663,7 @@ TEST_F(T8641Test, ACostGrantedBesideTheSpellsOwnStaysByHand)
     GameEventStorage ges;
     const Paid paid = pay(p, evoker, ges, {.alt = true});
     EXPECT_NE(paid.code, Response::RespOk);
-    EXPECT_TRUE(paid.hasIssueContaining("pay by hand"));
+    EXPECT_TRUE(paid.hasIssueContaining("pay it by hand"));
 }
 
 TEST_F(T8641Test, SeveralGrantedCostsStayByHand)
@@ -676,7 +676,7 @@ TEST_F(T8641Test, SeveralGrantedCostsStayByHand)
     GameEventStorage ges;
     const Paid paid = pay(p, zombie, ges, {.alt = true});
     EXPECT_NE(paid.code, Response::RespOk);
-    EXPECT_TRUE(paid.hasIssueContaining("pay by hand"));
+    EXPECT_TRUE(paid.hasIssueContaining("pay it by hand"));
 }
 
 TEST_F(T8641Test, AGrantedCostThatCannotBeReadStaysByHand)
@@ -689,7 +689,7 @@ TEST_F(T8641Test, AGrantedCostThatCannotBeReadStaysByHand)
     GameEventStorage ges;
     const Paid paid = pay(p, bear, ges, {.alt = true});
     EXPECT_NE(paid.code, Response::RespOk);
-    EXPECT_TRUE(paid.hasIssueContaining("pay by hand"));
+    EXPECT_TRUE(paid.hasIssueContaining("pay it by hand"));
 }
 
 TEST_F(T8641Test, ASpellTheFilterCannotJudgeIsNotGrantedTheCost)
