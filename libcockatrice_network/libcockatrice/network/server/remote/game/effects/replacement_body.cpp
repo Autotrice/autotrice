@@ -11,6 +11,7 @@
 #include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
+#include "../server_lost_abilities.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
@@ -2545,9 +2546,12 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
     // t8-960: a line an Animate granted until end of turn lives on the animating card's face (its SVars are there).
     if (!spec && hit.effectId < 0) {
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (buff.addDamageLines.isEmpty() || buff.sourceName.isEmpty() ||
-                buff.targetCardId != hit.holder->getId() ||
-                buff.targetPlayerId != hit.holderController->getPlayerId()) {
+            if (buff.sourceName.isEmpty()) {
+                continue;
+            }
+            const QList<LiveGrantedLine> grantedLines =
+                liveGrantedLines(game, buff, hit.holder, GrantedLineKind::DamageLines);
+            if (grantedLines.isEmpty() || !grantedLines.first().certain) {
                 continue;
             }
             const auto lookup = library.find(buff.sourceName);

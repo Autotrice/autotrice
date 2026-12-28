@@ -1,5 +1,7 @@
 #include "server_lost_abilities.h"
 
+#include "../server.h"
+#include "../server_room.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -479,4 +481,122 @@ GrantedSurvival grantedSurvives(const AbilityLoss &loss, quint64 grantStamp, boo
     }
     // loss.kind == AbilityLossKind::Unknown
     return grantStamp > loss.maxUnknownStamp ? GrantedSurvival::Survives : GrantedSurvival::Unknown;
+}
+
+namespace
+{
+
+QStringList buffGrantedLines(const EndOfTurnBuff &buff, GrantedLineKind kind)
+{
+    switch (kind) {
+        case GrantedLineKind::Triggers:
+            return buff.addTriggers;
+        case GrantedLineKind::Abilities:
+            return buff.addAbilities;
+        case GrantedLineKind::Statics:
+            return buff.addStatics;
+        case GrantedLineKind::DamageLines:
+            return buff.addDamageLines;
+    }
+    return {};
+}
+
+bool buffSitsOnCard(const EndOfTurnBuff &buff, const Server_Card *card)
+{
+    if (!card) {
+        return false;
+    }
+    if (buff.duration.card.data() == card) {
+        return true;
+    }
+    if (buff.keptOnZoneChanges >= 0 && buff.targetCard.data() == card &&
+        buff.keptOnZoneChanges == card->getZoneChanges()) {
+        return true;
+    }
+    const Server_CardZone *zone = card->getZone();
+    return zone && zone->getName() == ZoneNames::TABLE && zone->getPlayer() &&
+           buff.targetPlayerId == zone->getPlayer()->getPlayerId() && buff.targetCardId == card->getId();
+}
+
+AbilityLoss grantedLineLoss(const Server_Game *game, const Server_Card *card)
+{
+    if (!game || !card || !game->getAutomateCardEffects()) {
+        return {};
+    }
+    Server_Game *mutableGame = const_cast<Server_Game *>(game);
+    Server_Room *room = mutableGame->getRoom();
+    const rules::CardScriptLibrary *library =
+        room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
+    return library ? abilityLossOf(mutableGame, *library, card) : AbilityLoss{};
+}
+
+LiveGrantedLine makeLiveLine(const EndOfTurnBuff &buff, QStringList lines, GrantedSurvival survival)
+{
+    LiveGrantedLine entry;
+    entry.buff = &buff;
+    entry.lines = std::move(lines);
+    entry.certain = survival == GrantedSurvival::Survives;
+    return entry;
+}
+
+} // namespace
+
+QList<LiveGrantedLine> liveGrantedLines(Server_Game *game, const Server_Card *card, GrantedLineKind kind)
+{
+    QList<LiveGrantedLine> result;
+    if (!game || !card) {
+        return result;
+    }
+    const AbilityLoss loss = grantedLineLoss(game, card);
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (!buffSitsOnCard(buff, card)) {
+            continue;
+        }
+        QStringList lines = buffGrantedLines(buff, kind);
+        if (lines.isEmpty()) {
+            continue;
+        }
+        const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities);
+        if (survival == GrantedSurvival::Lost) {
+            continue;
+        }
+        result.append(makeLiveLine(buff, std::move(lines), survival));
+    }
+    return result;
+}
+
+QList<LiveGrantedLine>
+liveGrantedLines(Server_Game *game, const EndOfTurnBuff &buff, const Server_Card *card, GrantedLineKind kind)
+{
+    if (!game || !buffSitsOnCard(buff, card)) {
+        return {};
+    }
+    QStringList lines = buffGrantedLines(buff, kind);
+    if (lines.isEmpty()) {
+        return {};
+    }
+    const AbilityLoss loss = grantedLineLoss(game, card);
+    const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities);
+    if (survival == GrantedSurvival::Lost) {
+        return {};
+    }
+    return {makeLiveLine(buff, std::move(lines), survival)};
+}
+
+QStringList grantedLinesOf(const EndOfTurnBuff &buff, GrantedLineKind kind)
+{
+    return buffGrantedLines(buff, kind);
+}
+
+bool hasAnyGrantedLines(const Server_Game *game, GrantedLineKind kind)
+{
+    if (!game) {
+        return false;
+    }
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (!buffGrantedLines(buff, kind).isEmpty()) {
+            return true;
+        }
+    }
+    return false;
 }

@@ -2855,13 +2855,16 @@ rules::AbilityFacts currentAbilityFacts(Server_Game *game,
     QList<const EndOfTurnBuff *> ownBuffs;
     bool nestedGrant = false;
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        const auto lookup =
-            buff.addStatics.isEmpty() ? rules::CardScriptLibrary::Lookup{} : library.find(buff.sourceName);
-        if (lookup) {
-            const int index = lookup.script->faceIndex(buff.sourceName);
-            const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
-            for (const QString &name : buff.addStatics) {
-                nestedGrant = nestedGrant || rules::changesAbilityFacts(face, rules::grantedAbilityLine(face, name));
+        const QStringList statics = grantedLinesOf(buff, GrantedLineKind::Statics);
+        if (!statics.isEmpty()) {
+            const auto lookup = library.find(buff.sourceName);
+            if (lookup) {
+                const int index = lookup.script->faceIndex(buff.sourceName);
+                const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
+                for (const QString &name : statics) {
+                    nestedGrant =
+                        nestedGrant || rules::changesAbilityFacts(face, rules::grantedAbilityLine(face, name));
+                }
             }
         }
         if (!onTable || buff.targetPlayerId != playerId || buff.targetCardId != card->getId()) {
@@ -2977,18 +2980,20 @@ rules::AbilityFacts currentAbilityFacts(Server_Game *game,
                 facts.addKeyword(keyword, certain);
             }
         }
-        if (buff->addAbilities.isEmpty()) {
-            continue;
-        }
-        const auto lookup = library.find(buff->sourceName);
-        if (!lookup) {
-            facts.addUnread();
-            continue;
-        }
-        const int index = lookup.script->faceIndex(buff->sourceName);
-        const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
-        for (const QString &name : buff->addAbilities) {
-            facts.addLine(face, rules::grantedAbilityLine(face, name), certain);
+    }
+    if (onTable) {
+        for (const LiveGrantedLine &granted : liveGrantedLines(game, card, GrantedLineKind::Abilities)) {
+            const EndOfTurnBuff *buff = granted.buff;
+            const auto lookup = library.find(buff->sourceName);
+            if (!lookup) {
+                facts.addUnread();
+                continue;
+            }
+            const int index = lookup.script->faceIndex(buff->sourceName);
+            const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
+            for (const QString &name : granted.lines) {
+                facts.addLine(face, rules::grantedAbilityLine(face, name), granted.certain);
+            }
         }
     }
     if (dropsNonMana) {

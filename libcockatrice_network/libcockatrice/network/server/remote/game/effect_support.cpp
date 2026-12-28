@@ -22,6 +22,7 @@
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
+#include "server_lost_abilities.h"
 #include "server_mana.h"
 #include "server_mutators.h"
 #include "server_player.h"
@@ -6091,11 +6092,8 @@ DamageBodyHit damageBody(Server_Game *game,
     if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
         serverrules::ensureReplacementIndex(*cache);
         // t8-960: a line an Animate granted lives on the buff, not on any printed face the index reads.
-        bool granted = false;
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            granted = granted || !buff.addDamageLines.isEmpty();
-        }
-        if (!granted && (cache->replacementEventsMask & rules::ReplacementSpec::DamageEvent) == 0) {
+        if (!hasAnyGrantedLines(game, GrantedLineKind::DamageLines) &&
+            (cache->replacementEventsMask & rules::ReplacementSpec::DamageEvent) == 0) {
             return out;
         }
     }
@@ -6141,39 +6139,55 @@ DamageBodyHit damageBody(Server_Game *game,
         }
     }
     // t8-960: a DamageBodyLine an Animate granted until end of turn (Sokrates): judged like the permanent's own line,
-    // read from the animating card's face where its SVars live.
+    // read from the animating card's face where its SVars live. The shared accessor drops a line a later ability loss
+    // took away; if the loss order can't be told, the damage is left to the players.
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (buff.addDamageLines.isEmpty() || buff.sourceName.isEmpty()) {
+        if (buff.sourceName.isEmpty()) {
             continue;
         }
         auto *holderPlayer = qobject_cast<Server_Player *>(game->getPlayers().value(buff.targetPlayerId, nullptr));
         Server_CardZone *table =
             (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
         Server_Card *holder = table ? table->getCard(buff.targetCardId) : nullptr;
+        if (!holder || holder->getFaceDown() || !serverrules::exists(holder)) {
+            continue;
+        }
+        const QList<LiveGrantedLine> grantedLines = liveGrantedLines(game, buff, holder, GrantedLineKind::DamageLines);
+        if (grantedLines.isEmpty()) {
+            continue;
+        }
         const auto lookup = library.find(buff.sourceName);
-        if (!holder || holder->getFaceDown() || !serverrules::exists(holder) || !lookup) {
+        if (!lookup) {
             continue;
         }
         const int index = lookup.script->faceIndex(buff.sourceName);
         const rules::CardFace &grantor = lookup.script->faces[index >= 0 ? index : lookup.face];
-        for (const QString &name : buff.addDamageLines) {
-            if (!grantor.svars.contains(name)) {
-                continue;
+        for (const LiveGrantedLine &granted : grantedLines) {
+            for (const QString &name : granted.lines) {
+                if (!grantor.svars.contains(name)) {
+                    continue;
+                }
+                const rules::ReplacementSpec spec =
+                    rules::cachedReplacementSpec(grantor, rules::ScriptAbility::parse(grantor.svars.value(name)));
+                if (spec.kind != rules::ReplacementSpec::DamageBodyLine ||
+                    !damageLineHits(library, spec.damageBody.filter, holder, holderPlayer->getPlayerId(), source,
+                                    sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                    game->getCombat())) {
+                    continue;
+                }
+                if (!granted.certain) {
+                    refuse(holder, QStringLiteral("%1's granted replacement may be lost to an ability-removing effect; "
+                                                  "resolve it by hand")
+                                       .arg(holder->getName()));
+                    return out;
+                }
+                ++hits;
+                out.holder = holder;
+                out.holderController = holderPlayer;
+                out.body = spec.damageBody;
+                out.spec = spec;
+                out.effectId = -1;
             }
-            const rules::ReplacementSpec spec =
-                rules::cachedReplacementSpec(grantor, rules::ScriptAbility::parse(grantor.svars.value(name)));
-            if (spec.kind != rules::ReplacementSpec::DamageBodyLine ||
-                !damageLineHits(library, spec.damageBody.filter, holder, holderPlayer->getPlayerId(), source,
-                                sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
-                                game->getCombat())) {
-                continue;
-            }
-            ++hits;
-            out.holder = holder;
-            out.holderController = holderPlayer;
-            out.body = spec.damageBody;
-            out.spec = spec;
-            out.effectId = -1;
         }
     }
     // S5b: a resolved Effect's DamageBodyLine, judged with the Effect's card as the line's holder and the held sets
@@ -6647,12 +6661,13 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
     // A face-down source is not a card the watchers can name. One that was granted triggers still has its own.
     const auto unnamed = [game](const TriggerEvent &e) {
         const auto *source = qobject_cast<const Server_Card *>(e.subject.data());
-        return e.faceDown && !(source && std::any_of(game->getEotBuffs().cbegin(), game->getEotBuffs().cend(),
-                                                     [&e, source](const EndOfTurnBuff &buff) {
-                                                         return !buff.addTriggers.isEmpty() &&
-                                                                buff.targetPlayerId == e.controllerId &&
-                                                                buff.targetCardId == source->getId();
-                                                     }));
+        return e.faceDown &&
+               !(source && std::any_of(game->getEotBuffs().cbegin(), game->getEotBuffs().cend(),
+                                       [&e, source](const EndOfTurnBuff &buff) {
+                                           return buff.targetPlayerId == e.controllerId &&
+                                                  buff.targetCardId == source->getId() &&
+                                                  !grantedLinesOf(buff, GrantedLineKind::Triggers).isEmpty();
+                                       }));
     };
     events.erase(std::remove_if(events.begin(), events.end(), unnamed), events.end());
     // CR 120.4a: damage beyond what a creature's toughness takes is excess. The marked damage is on the creature by

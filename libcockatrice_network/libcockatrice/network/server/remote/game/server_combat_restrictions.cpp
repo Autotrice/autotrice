@@ -9,6 +9,7 @@
 #include "server_game.h"
 #include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
+#include "server_lost_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 #include "server_text_box_swap.h"
@@ -1224,10 +1225,8 @@ static bool mayHaveAttackRequirementStatics(Server_Game *game,
     if (!game->getEffectStatics().isEmpty() || !game->textBoxSwaps().isEmpty()) {
         return true;
     }
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (!buff.addStatics.isEmpty()) {
-            return true;
-        }
+    if (hasAnyGrantedLines(game, GrantedLineKind::Statics)) {
+        return true;
     }
     for (const Server_Player *player : livePlayers) {
         // The battlefield plus the zones a static can work from (`EffectZone$`, read by ContinuousWalk).

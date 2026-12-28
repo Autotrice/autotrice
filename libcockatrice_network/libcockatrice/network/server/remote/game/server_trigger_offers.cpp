@@ -976,17 +976,21 @@ void offerTriggers(Server_Game *game,
     }
     // Triggers an Animate granted to a permanent for as long as its buff lasts (ANIM-TRIG). One watcher per buff.
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (buff.addTriggers.isEmpty()) {
+        if (buff.sourceName.isEmpty()) {
             continue;
         }
         auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(buff.targetPlayerId, nullptr));
         Server_CardZone *table =
             player && !player->getConceded() ? player->getZones().value(ZoneNames::TABLE) : nullptr;
         Server_Card *card = table ? table->getCard(buff.targetCardId) : nullptr;
-        if (!card || card->isOfferedTrigger() ||
-            grantedSurvives(abilityLossOf(game, *library, card), buff.timestamp) != GrantedSurvival::Survives) {
+        if (!card || card->isOfferedTrigger()) {
             continue;
         }
+        const QList<LiveGrantedLine> grantedLines = liveGrantedLines(game, buff, card, GrantedLineKind::Triggers);
+        if (grantedLines.isEmpty() || !grantedLines.first().certain) {
+            continue; // lost, or only maybe kept: never offer a trigger on a guess
+        }
+        const LiveGrantedLine &granted = grantedLines.first();
         const Prepared &granter = prepare(buff.sourceName, QString());
         if (!granter.face) {
             continue;
@@ -997,11 +1001,11 @@ void offerTriggers(Server_Game *game,
             watcher = {card, -1, QStringLiteral("Face-down card"), QString(), QString(), player};
         }
         watcher.granted = true;
-        watcher.grantSvars = buff.addTriggers;
+        watcher.grantSvars = granted.lines;
         watcher.grantName = buff.sourceName;
         watcher.grantProviderId = buff.grantProviderId;
         watcher.effectPrep.face = granter.face;
-        for (const QString &name : buff.addTriggers) {
+        for (const QString &name : granted.lines) {
             const rules::ScriptAbility line = rules::effectTriggerLine(granter.face->svars.value(name));
             rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
             // Only a trigger naming no zone or the battlefield watches from it.
@@ -1156,10 +1160,16 @@ void offerTriggers(Server_Game *game,
                 // KEPT-IN-EXILE (t8-507): a trigger an Animate granted to the card while it is kept in a zone
                 // (exile) watches from there too, like a printed one, and is named after the granting card.
                 for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-                    if (buff.addTriggers.isEmpty() || buff.keptOnZoneChanges < 0 ||
-                        buff.targetCardId != card->getId() || buff.targetPlayerId != player->getPlayerId()) {
+                    if (buff.keptOnZoneChanges < 0 || buff.targetCardId != card->getId() ||
+                        buff.targetPlayerId != player->getPlayerId()) {
                         continue;
                     }
+                    const QList<LiveGrantedLine> grantedLines =
+                        liveGrantedLines(game, buff, card, GrantedLineKind::Triggers);
+                    if (grantedLines.isEmpty() || !grantedLines.first().certain) {
+                        continue;
+                    }
+                    const LiveGrantedLine &granted = grantedLines.first();
                     const Prepared &granter = prepare(buff.sourceName, QString());
                     if (!granter.face) {
                         continue;
@@ -1167,11 +1177,11 @@ void offerTriggers(Server_Game *game,
                     Watcher watcher{card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), player};
                     watcher.zone = QLatin1String(zoneName);
                     watcher.granted = true;
-                    watcher.grantSvars = buff.addTriggers;
+                    watcher.grantSvars = granted.lines;
                     watcher.grantName = buff.sourceName;
                     watcher.grantProviderId = buff.grantProviderId;
                     watcher.effectPrep.face = granter.face;
-                    for (const QString &name : buff.addTriggers) {
+                    for (const QString &name : granted.lines) {
                         const rules::ScriptAbility line = rules::effectTriggerLine(granter.face->svars.value(name));
                         rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
                         // Only the trigger that names this zone watches from it.
@@ -1410,13 +1420,14 @@ void offerTriggers(Server_Game *game,
                 if (!granter.face) {
                     continue;
                 }
+                const QStringList triggerSvars = grantedLinesOf(buff, GrantedLineKind::Triggers);
                 Watcher watcher{nullptr, e, event.name, event.providerId, event.activeFace, player};
                 watcher.granted = true;
-                watcher.grantSvars = buff.addTriggers;
+                watcher.grantSvars = triggerSvars;
                 watcher.grantName = buff.sourceName;
                 watcher.grantProviderId = buff.grantProviderId;
                 watcher.effectPrep.face = granter.face;
-                for (const QString &name : buff.addTriggers) {
+                for (const QString &name : triggerSvars) {
                     const rules::ScriptAbility line = rules::effectTriggerLine(granter.face->svars.value(name));
                     rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
                     if (!rules::checkTriggerLine(*granter.face, line).isEmpty()) {

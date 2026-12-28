@@ -145,6 +145,10 @@ const char *kScripts[][2] = {
     {"lender", "Name:Test Lender\nManaCost:1\nTypes:Artifact\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ Cheap\n"
                "SVar:Cheap:Mode$ ReduceCost | ValidCard$ Instant | Type$ Spell | Activator$ You | Amount$ 1\n"},
+    {"dressdown", "Name:Test Dress Down\nManaCost:1 U\nTypes:Enchantment\n"
+                  "S:Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True\n"},
+    {"toll", "Name:Test Toll\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
+             "S:Mode$ RaiseCost | ValidCard$ Card | Type$ Spell | Activator$ Opponent | Amount$ 1\n"},
     {"warrior", "Name:Test Warrior\nManaCost:1\nTypes:Creature Orc Warrior\nPT:3/1\n"},
     {"shifter", "Name:Test Shifter\nManaCost:1\nTypes:Creature Shapeshifter\nPT:1/2\nK:Changeling\n"},
     {"wiz", "Name:Test Wizard\nManaCost:1\nTypes:Creature Human Wizard\nPT:1/1\n"},
@@ -239,6 +243,8 @@ std::string makeDeck(bool withBanner)
                              "Test Warrior",
                              "Test Shifter",
                              "Test Lender",
+                             "Test Dress Down",
+                             "Test Toll",
                              "Test Taxer",
                              "Test Radix",
                              "Coveted Prize",
@@ -1534,4 +1540,52 @@ TEST_F(CostChangeTest, TheTypePickedAsItEntersIsShownAndReducesOnlyThatType)
     EXPECT_FALSE(incubator->getAnnotation().contains(QStringLiteral("Chosen:")));
     EXPECT_EQ(cost(crafter), "3 U") << "no type is chosen any more";
     EXPECT_EQ(cost(ogre), "3 R");
+}
+
+/// A cost static another permanent granted to a creature (`AddStaticAbility$`): a later Dress Down takes the
+/// creature's abilities, and the granted static with them (CR 613.1f).
+TEST_F(CostChangeTest, AGrantedCostStaticIsLostWhenTheReceiverLosesAbilities)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Lender");
+    put(p, "Test Bear");
+    Server_Card *charm = put(p, "Test Charm", ZoneNames::STACK);
+    ASSERT_NE(charm, nullptr);
+    auto price = [&]() {
+        GameEventStorage ges;
+        return pay(p, charm, ges, Pay{.preview = true});
+    };
+    const Paid before = price();
+    ASSERT_EQ(before.code, Response::RespOk);
+    EXPECT_EQ(before.response.cost(), "1 W");
+    ASSERT_NE(put(p, "Test Dress Down"), nullptr);
+    const Paid after = price();
+    ASSERT_EQ(after.code, Response::RespOk);
+    EXPECT_EQ(after.response.cost(), "2 W");
+    EXPECT_FALSE(after.hasIssueContaining("may be changed"));
+}
+
+/// A cost static on a creature (printed or granted): once the creature loses all abilities, the static no longer
+/// changes any cost.
+TEST_F(CostChangeTest, ACostStaticOnACreatureStopsWhenItLosesAbilities)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Player *opponent = players[1];
+    put(opponent, "Test Toll");
+    Server_Card *charm = put(p, "Test Charm", ZoneNames::STACK);
+    ASSERT_NE(charm, nullptr);
+    auto price = [&]() {
+        GameEventStorage ges;
+        return pay(p, charm, ges, Pay{.preview = true});
+    };
+    const Paid before = price();
+    ASSERT_EQ(before.code, Response::RespOk);
+    EXPECT_EQ(before.response.cost(), "3 W");
+    ASSERT_NE(put(opponent, "Test Dress Down"), nullptr);
+    const Paid after = price();
+    ASSERT_EQ(after.code, Response::RespOk);
+    EXPECT_EQ(after.response.cost(), "2 W");
+    EXPECT_FALSE(after.hasIssueContaining("may be changed"));
 }

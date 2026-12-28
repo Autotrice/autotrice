@@ -5585,9 +5585,16 @@ CostChanges costChanges(Server_Game *game,
         }
         // ANIMATE-HAND-PERPETUAL: the self cost statics an `AnimateAll | Zone$ Hand | Duration$ Perpetual` gave this
         // card; the buff follows the card object, the line and its SVars are the animating card's.
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (buff.addStatics.isEmpty() || buff.sourceName.isEmpty() ||
-                buff.duration.kind != serverrules::Duration::Kind::Perpetual || buff.duration.card.data() != spell) {
+        for (const LiveGrantedLine &granted : liveGrantedLines(game, spell, GrantedLineKind::Statics)) {
+            const EndOfTurnBuff &buff = *granted.buff;
+            if (buff.sourceName.isEmpty() || buff.duration.kind != serverrules::Duration::Kind::Perpetual ||
+                buff.duration.card.data() != spell) {
+                continue;
+            }
+            if (!granted.certain) {
+                if (out.vetoer.isEmpty()) {
+                    out.vetoer = spell->getName();
+                }
                 continue;
             }
             const auto lookup = library.find(buff.sourceName);
@@ -5596,7 +5603,7 @@ CostChanges costChanges(Server_Game *game,
             }
             const int index = lookup.script->faceIndex(buff.sourceName);
             const rules::CardFace &grantor = lookup.script->faces[index >= 0 ? index : lookup.face];
-            for (const QString &name : buff.addStatics) {
+            for (const QString &name : granted.lines) {
                 if (grantor.svars.contains(name)) {
                     considerCostStatic(out, game, pricedFor, library, rules::grantedAbilityLine(grantor, name), grantor,
                                        spell, ZoneNames::STACK, caster, spell, caster, false, std::nullopt, castFacts);
@@ -5616,11 +5623,24 @@ CostChanges costChanges(Server_Game *game,
                 if (card->getFaceDown() || card == spell || !serverrules::exists(card)) {
                     continue;
                 }
+                // A permanent that lost its abilities has no cost statics of its own any more (CR 613.1f).
+                const AbilityLoss cardLoss = QLatin1String(zoneName) == QLatin1String(ZoneNames::TABLE)
+                                                 ? abilityLossOf(game, library, card)
+                                                 : AbilityLoss{};
+                if (cardLoss.kind == AbilityLossKind::Lost) {
+                    continue;
+                }
                 const rules::CardFace *face = serverrules::faceOf(library, card);
                 if (!face) {
                     continue;
                 }
                 for (const rules::ScriptAbility &s : face->statics) {
+                    if (cardLoss.kind == AbilityLossKind::Unknown) {
+                        if (out.vetoer.isEmpty()) {
+                            out.vetoer = card->getName();
+                        }
+                        continue;
+                    }
                     considerCostStatic(out, game, pricedFor, library, s, *face, card, zoneName, other, subject, caster,
                                        false, std::nullopt, castFacts);
                 }

@@ -39,6 +39,7 @@
 #include "game/server_game_lifecycle_strategy.h"
 #include "game/server_granted_abilities.h"
 #include "game/server_keyword_statics.h"
+#include "game/server_lost_abilities.h"
 #include "game/server_match_result_strategy.h"
 #include "game/server_pt_statics.h"
 #include "game/server_restart.h"
@@ -3598,7 +3599,8 @@ void Server_Game::pruneEotBuffsOf(int playerId, int cardId, quintptr cardKey)
         }
         buff.targetPlayerId = playerId;
         buff.targetCardId = cardId;
-        if (card && !buff.addTriggers.isEmpty() && rules->departedTriggerBuffs.size() < 32) {
+        if (card && !grantedLinesOf(buff, GrantedLineKind::Triggers).isEmpty() &&
+            rules->departedTriggerBuffs.size() < 32) {
             rules->departedTriggerBuffs.append({cardKey, buff});
         }
         if (!card && !buff.duration.card) {
@@ -5058,10 +5060,8 @@ void Server_Game::offerStateTriggers(GameEventStorage &ges)
     }
     // Building the watcher list is not free: only do it when something on a battlefield, or an effect or a buff,
     // could carry a Mode$ Always line.
-    bool possible = !serverrules::effectTriggerSources(this, *library).isEmpty();
-    for (const EndOfTurnBuff &buff : rules->eotBuffs) {
-        possible = possible || !buff.addTriggers.isEmpty();
-    }
+    bool possible = !serverrules::effectTriggerSources(this, *library).isEmpty() ||
+                    hasAnyGrantedLines(this, GrantedLineKind::Triggers);
     for (Server_AbstractPlayer *player : getPlayers()) {
         const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         for (int c = 0; table && !possible && c < table->getCards().size(); ++c) {

@@ -1273,20 +1273,25 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
     // permanent leaving or the resolve being undone); the line is the animating card's SVar, held by the permanent's
     // controller. A later lose-all-abilities on the permanent drops it.
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (buff.addStatics.isEmpty() || buff.sourceName.isEmpty() || buff.targetCardId < 0) {
+        if (buff.sourceName.isEmpty() || buff.targetCardId < 0) {
             continue;
         }
         const Server_Card *host = findCard(game, buff.targetPlayerId, ZoneNames::TABLE, buff.targetCardId);
         if (!host || host->getFaceDown()) {
             continue;
         }
+        const QList<LiveGrantedLine> grantedLines = liveGrantedLines(game, buff, host, GrantedLineKind::Statics);
+        if (grantedLines.isEmpty() || !grantedLines.first().certain) {
+            continue; // lost, or only maybe kept: never grant a land play on a guess
+        }
+        const LiveGrantedLine &granted = grantedLines.first();
         const rules::CardScriptLibrary::Lookup lookup = library->find(buff.sourceName);
         if (!lookup) {
             continue;
         }
         const int index = lookup.script->faceIndex(buff.sourceName);
         const rules::CardFace &source = lookup.script->faces[index >= 0 ? index : lookup.face];
-        for (const QString &name : buff.addStatics) {
+        for (const QString &name : granted.lines) {
             if (!source.svars.contains(name)) {
                 continue;
             }
@@ -1297,10 +1302,6 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
                 !spec.affects(buff.targetPlayerId == playerId, moreLandsFor(spec, hostController), false,
                               limitedAttacked, mostPermanentsFor(spec))) {
                 continue;
-            }
-            if (grantedSurvives(abilityLossOf(game, *library, host), buff.timestamp, buff.removeAllAbilities) !=
-                GrantedSurvival::Survives) {
-                continue; // lost, or only maybe kept: never grant a land play on a guess
             }
             if (spec.forbids && spec.appliesFrom(fromZone)) {
                 forbidden = true;

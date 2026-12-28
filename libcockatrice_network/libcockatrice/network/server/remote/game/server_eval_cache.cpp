@@ -6,6 +6,7 @@
 #include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
+#include "server_lost_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -146,6 +147,8 @@ void ensureStaticIndex(BoardEvalCache &cache)
             cache.anyRemoveKeyword = true;
         }
     }
+    const bool anyGrantedAbilityLines = hasAnyGrantedLines(cache.game, GrantedLineKind::Abilities) ||
+                                        hasAnyGrantedLines(cache.game, GrantedLineKind::Statics);
     for (const EndOfTurnBuff &buff : cache.game->getEotBuffs()) {
         if (buff.changesColors) {
             cache.anyColorEffectOrBuff = true;
@@ -156,8 +159,8 @@ void ensureStaticIndex(BoardEvalCache &cache)
         const auto isAbility = [](const QString &keyword) {
             return rules::keywordAbility(keyword) != rules::KeywordAbility::None;
         };
-        if (!buff.addAbilities.isEmpty() || !buff.addStatics.isEmpty() || buff.removedAbilityIndex >= 0 ||
-            buff.removeLandTypes || std::any_of(buff.addKeywords.cbegin(), buff.addKeywords.cend(), isAbility) ||
+        if (anyGrantedAbilityLines || buff.removedAbilityIndex >= 0 || buff.removeLandTypes ||
+            std::any_of(buff.addKeywords.cbegin(), buff.addKeywords.cend(), isAbility) ||
             !buff.controllerTurnKeywords.isEmpty() ||
             std::any_of(buff.removeKeywords.cbegin(), buff.removeKeywords.cend(), isAbility)) {
             cache.anyAbilityChange = true;
