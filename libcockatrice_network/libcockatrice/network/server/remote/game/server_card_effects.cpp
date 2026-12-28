@@ -1141,6 +1141,16 @@ bool unlessPayerMightPayMana(const Server_Player *payer, const rules::CardScript
     return false;
 }
 
+/// True only when @p cost's mana is short from @p pool and nothing @p payer controls could still produce mana for it.
+bool unlessManaUnpayable(const rules::Cost &cost,
+                         const Server_Player *payer,
+                         const rules::ManaPool &pool,
+                         const rules::ManaConversion &conversion,
+                         const rules::CardScriptLibrary &library)
+{
+    return unlessManaShort(cost, pool, conversion) && !unlessPayerMightPayMana(payer, library);
+}
+
 /// The mana a payable cost takes when the plan leaves the generic part open: several types could pay it, so
 /// planPayment says NeedsChoice and chooses nothing. The fixed shards are paid first, from mana that may pay them, and
 /// generic from what is left (colourless first). Empty when no such reading pays @p cost.
@@ -9185,11 +9195,11 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent,
                                               plannedEnergy, unlessGraveTaken.value(payer->getPlayerId())) ||
                            (unless.hasPart && unless.hasMana &&
-                            unlessManaShort(owedCost,
-                                            unlessPoolLeft.contains(payer->getPlayerId())
-                                                ? unlessPoolLeft[payer->getPlayerId()]
-                                                : CostPayer::poolOf(payer),
-                                            unlessConv(payer, library)))) {
+                            unlessManaUnpayable(owedCost, payer,
+                                                unlessPoolLeft.contains(payer->getPlayerId())
+                                                    ? unlessPoolLeft[payer->getPlayerId()]
+                                                    : CostPayer::poolOf(payer),
+                                                unlessConv(payer, library), library))) {
                     recordTriggeredSourceGap(unless, payer);
                     keys = QStringList{QStringLiteral("decline")}; // UNLESS-COSTS: they can't pay; nothing asked
                 } else if (unless.mandatory) {
