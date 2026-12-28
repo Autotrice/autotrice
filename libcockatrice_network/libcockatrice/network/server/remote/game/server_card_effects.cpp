@@ -5465,6 +5465,29 @@ QList<Server_Player *> ExpansionState::definedPlayers(const QString &defined)
     return result;
 }
 
+bool ExpansionState::takeLeftoverRetryAnswers(const PromptSpec &spec,
+                                              const QString &costText,
+                                              Server_Player *payer,
+                                              int question,
+                                              QStringList &keys)
+{
+    const QString repay = unlessRetryKey(true, question, payer->getPlayerId());
+    const QString redecline = unlessRetryKey(false, question, payer->getPlayerId());
+    PromptSpec retry = spec;
+    retry.options = {{repay, QStringLiteral("Pay %1").arg(costText)}, {redecline, QStringLiteral("Don't pay")}};
+    for (;;) {
+        const QStringList *next = prompts->peekNext();
+        if (next == nullptr || next->size() != 1 || (next->first() != repay && next->first() != redecline)) {
+            return true;
+        }
+        QStringList taken;
+        if (!ask(retry, taken)) {
+            return false;
+        }
+        keys = QStringList{taken.first() == repay ? QStringLiteral("pay") : QStringLiteral("decline")};
+    }
+}
+
 bool ExpansionState::takeUnlessMana(const PromptSpec &spec,
                                     const rules::Cost &owedCost,
                                     const QString &costText,
@@ -8887,9 +8910,32 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                             least = taps;
                         }
                     }
-                    if (least < 0) {
-                        keys = QStringList{QStringLiteral("decline")}; // too few payers and too little mana: not asked
+                    // When the pool is short, ask the payer with the same prompt the plain mana-only UnlessCost uses;
+                    // decline without asking only when untapped lands, artifacts and creatures plus the pool cannot cover the cost.
+                    int untappedPayables = 0;
+                    bool askedShort = false;
+                    bool hasUntappedLandOrArtifact = false;
+                    const rules::ValidSelector landOrArtifactCreature =
+                        rules::ValidSelector::parse(QStringLiteral("Land,Artifact,Creature"));
+                    for (const Server_Card *each : serverrules::permanentsOf(payer)) {
+                        if (!each->getTapped() &&
+                            landOrArtifactCreature.matches(serverrules::factsOf(library, each, true)) != rules::Match::No) {
+                            ++untappedPayables;
+                            const rules::ValidSelector landOrArtifact =
+                                rules::ValidSelector::parse(QStringLiteral("Land,Artifact"));
+                            if (landOrArtifact.matches(serverrules::factsOf(library, each, true)) != rules::Match::No) {
+                                hasUntappedLandOrArtifact = true;
+                            }
+                        }
+                    }
+                    // Ask whenever any untapped land or artifact exists (it may produce mana), or the old count covers the cost.
+                    if (least < 0 && !hasUntappedLandOrArtifact && untappedPayables + pool.total() < unless.waterbend) {
+                        keys = QStringList{QStringLiteral("decline")}; // too few untapped permanents and too little mana to pay: not asked
                     } else {
+                        askedShort = least < 0;
+                        if (least < 0) {
+                            least = most; // assume we tap all available permanents when asking
+                        }
                         PromptSpec whole;
                         whole.kind = PromptSpec::UnlessPay;
                         whole.responderId = payer->getPlayerId();
@@ -8897,8 +8943,15 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         whole.text = QStringLiteral("Pay %1, or the effect of %2 happens?").arg(raw, nameOf(card));
                         whole.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(raw)},
                                          {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
-                        if (!ask(whole, keys)) {
+                        if (askedShort) {
+                            // Short pool: the one question is asked later, with the tap-your-mana-first notice, so
+                            // a decline is final and a Pay answer is not stored for a later, different question.
+                            keys = QStringList{QStringLiteral("pay")};
+                        } else if (!ask(whole, keys)) {
                             return;
+                        }
+                        if (!askedShort && !state.takeLeftoverRetryAnswers(whole, raw, payer, question, keys)) {
+                            return; // answers left over from a plan where the pool was short: the last one decides
                         }
                         waterbendTaps = least;
                         if (keys.first() == QLatin1String("pay") && least < most) {
@@ -8923,7 +8976,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                             waterbendTaps = qBound(least, amounts.isEmpty() ? least : amounts.first().toInt(), most);
                         }
                     }
-                    askedBefore = true;
+                    // Asked while the pool is short: let takeUnlessMana ask again, so Pay with untapped mana is not a decline.
+                    askedBefore = !askedShort;
                 }
                 if (amountsKnown && !unless.xText.isEmpty()) {
                     if (!unlessPoolLeft.contains(payer->getPlayerId())) {
