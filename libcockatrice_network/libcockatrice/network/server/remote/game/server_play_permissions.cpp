@@ -2,6 +2,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "effect_handler.h"
 #include "server_abstract_player.h"
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -2159,7 +2160,7 @@ void finishManualPlay(Server_Game *game, int playerId, const PlayCheck &check, G
             notice.set_notice_type(Event_GameLogNotice::LAND_PLAY_LIMIT);
             notice.set_value(played);
             notice.set_card_id(card->getId());
-            notice.set_card_name(card->getName().toStdString());
+            notice.set_card_name(effecthandlers::nameOf(card).toStdString());
             ges.enqueueGameEvent(notice, playerId);
         }
     }

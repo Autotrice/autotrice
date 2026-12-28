@@ -262,9 +262,10 @@ inline bool rsame(const SpellTargetRecord &a, const SpellTargetRecord &b)
 inline bool rsame(const ZoneBatchCard &a, const ZoneBatchCard &b)
 {
     return a.card == b.card && a.cardKey == b.cardKey && a.name == b.name && a.activeFace == b.activeFace &&
-           a.providerId == b.providerId && a.leftBattlefield == b.leftBattlefield &&
-           a.abilitiesLost == b.abilitiesLost && a.abilitiesLossUnknown == b.abilitiesLossUnknown &&
-           a.controllerId == b.controllerId && a.ownerId == b.ownerId;
+           a.providerId == b.providerId && a.faceDown == b.faceDown && a.nameless == b.nameless &&
+           a.leftBattlefield == b.leftBattlefield && a.abilitiesLost == b.abilitiesLost &&
+           a.abilitiesLossUnknown == b.abilitiesLossUnknown && a.controllerId == b.controllerId &&
+           a.ownerId == b.ownerId;
 }
 
 inline bool rsame(const TriggerEvent::DeclaredAttacker &a, const TriggerEvent::DeclaredAttacker &b)

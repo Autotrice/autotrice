@@ -3,6 +3,7 @@
 #include "../server.h"
 #include "../server_room.h"
 #include "dump_zone_range.h"
+#include "effect_handler.h"
 #include "effect_support.h"
 #include "effects/replacement_body.h"
 #include "game/server_abstract_participant.h"
@@ -216,8 +217,11 @@ static Event_CreateToken makeCreateTokenEvent(Server_CardZone *zone,
     event.set_card_id(card->getId());
     event.set_face_down(card->getFaceDown());
 
-    if (!card->getFaceDown() || revealFacedownInfo) {
-        event.set_card_name(card->getName().toStdString());
+    if (!card->getFaceDown()) {
+        event.set_card_name(serverrules::publicIdentityOf(card).name.toStdString());
+        event.set_card_provider_id(card->getProviderId().toStdString());
+    } else if (revealFacedownInfo) {
+        event.set_card_name(card->getName().toStdString()); // hidden-name: reveal to the owner's own view
         event.set_card_provider_id(card->getProviderId().toStdString());
     }
 
@@ -456,10 +460,7 @@ void noteAttachedEvent(Server_Game *game, Server_Card *attachment, Server_Card *
     event.kind = rules::TriggerSpec::Event::Attached;
     event.subject = attachment;
     event.subjectZoneChanges = attachment->getZoneChanges();
-    event.name = attachment->getName();
-    event.activeFace = attachment->getActiveFace();
-    event.providerId = attachment->getProviderId();
-    event.faceDown = attachment->getFaceDown();
+    serverrules::applyPublicIdentity(event, attachment);
     Server_CardZone *attachmentZone = attachment->getZone();
     Server_CardZone *hostZone = host->getZone();
     event.controllerId =
@@ -785,12 +786,10 @@ static TriggerEvent zoneBatchBefore(Server_Game *game,
         moved.card = entry.card;
         moved.cardKey = quintptr(entry.card);
         moved.zoneChanges = card->getZoneChanges();
-        moved.name = card->getName();
-        moved.activeFace = card->getActiveFace();
-        moved.providerId = card->getProviderId();
-        moved.leftBattlefield = fromTable && !card->getFaceDown();
+        serverrules::applyPublicIdentity(moved, card, entry.cardToMove && entry.cardToMove->face_down());
+        moved.leftBattlefield = fromTable && !moved.faceDown;
         PreMoveLki lki;
-        if (shown && !card->getFaceDown()) {
+        if (shown && !moved.faceDown) {
             moved.facts = serverrules::factsOf(*library, card, false);
             lki.hasZoneFacts = true;
             lki.zoneFacts = moved.facts;
@@ -890,7 +889,7 @@ static void noteUnknownCastRider(Server_Game *game,
                            QStringLiteral("trigger"));
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-    notice.set_card_name(spell->getName().toStdString());
+    notice.set_card_name(effecthandlers::nameOf(spell).toStdString());
     notice.set_reason(noticeReason.toStdString());
     ges.enqueueGameEvent(notice, playerId);
 }
@@ -1111,10 +1110,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 diesEv.destinationZone = targetzone->getName();
                 diesEv.subject = card.card;
                 diesEv.subjectZoneChanges = card.card->getZoneChanges();
-                diesEv.name = card.card->getName();
-                diesEv.activeFace = card.card->getActiveFace();
-                diesEv.providerId = card.card->getProviderId();
-                diesEv.faceDown = card.card->getFaceDown();
+                serverrules::applyPublicIdentity(diesEv, card.card);
                 diesEv.token = card.card->getDestroyOnZoneChange();
                 diesEv.destroyed = game->isDestroying();
                 diesEv.causerId = game->getDestroyCauser();
@@ -1141,10 +1137,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 zcEv.kind = rules::TriggerSpec::Event::ZoneChanged;
                 zcEv.subject = card.card;
                 zcEv.subjectZoneChanges = card.card->getZoneChanges();
-                zcEv.name = card.card->getName();
-                zcEv.activeFace = card.card->getActiveFace();
-                zcEv.providerId = card.card->getProviderId();
-                zcEv.faceDown = card.card->getFaceDown() || card.cardToMove->face_down();
+                serverrules::applyPublicIdentity(zcEv, card.card, card.cardToMove && card.cardToMove->face_down());
                 zcEv.token = card.card->getDestroyOnZoneChange();
                 zcEv.originZone = startzone->getName();
                 zcEv.destinationZone = targetzone->getName();
@@ -2690,7 +2683,7 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     event.set_zone_name(zone->getName().toStdString());
     event.set_card_id(card->getId());
     if (!faceDown) {
-        event.set_card_name(card->getName().toStdString());
+        event.set_card_name(serverrules::publicIdentityOf(card).name.toStdString());
         event.set_card_provider_id(card->getProviderId().toStdString());
         if (!card->getFoil().isEmpty()) {
             event.set_card_foil(card->getFoil().toStdString());

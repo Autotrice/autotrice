@@ -63,6 +63,71 @@ bool onBattlefield(const Server_Card *card)
     return exists(card) && card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
 }
 
+CardPublicIdentity publicIdentityOf(const Server_Card *card, bool forceFaceDown)
+{
+    CardPublicIdentity out;
+    if (!card) {
+        return out;
+    }
+    out.faceDown = card->getFaceDown() || forceFaceDown;
+    out.nameless = out.faceDown;
+    if (out.faceDown) {
+        return out;
+    }
+    out.name = card->getName();
+    out.activeFace = card->getActiveFace();
+    out.providerId = card->getProviderId();
+    return out;
+}
+
+void applyPublicIdentity(TriggerEvent &event, const Server_Card *card, bool forceFaceDown)
+{
+    const CardPublicIdentity id = publicIdentityOf(card, forceFaceDown);
+    event.name = id.name;
+    event.activeFace = id.activeFace;
+    event.providerId = id.providerId;
+    event.faceDown = id.faceDown;
+    if (id.nameless) {
+        event.facts.nameless = true;
+        event.facts.nameKnown = false;
+        event.facts.name.clear();
+    }
+}
+
+void applyPublicIdentity(ZoneBatchCard &entry, const Server_Card *card, bool forceFaceDown)
+{
+    const CardPublicIdentity id = publicIdentityOf(card, forceFaceDown);
+    entry.name = id.name;
+    entry.activeFace = id.activeFace;
+    entry.providerId = id.providerId;
+    entry.faceDown = id.faceDown;
+    entry.nameless = id.nameless;
+}
+
+void fillNameRefFromFacts(const rules::CardFacts &src, rules::CardFacts::NameRef &out)
+{
+    out.known = src.nameless || src.nameKnown;
+    // SharesCMCWith reads the same reference set's mana values; each ref is filled once per facts build.
+    out.manaValues.known = src.cmcKnown;
+    if (src.cmcKnown && !out.manaValues.values.contains(src.cmc)) {
+        out.manaValues.values.append(src.cmc);
+    }
+    if (!src.nameKnown) {
+        return;
+    }
+    if (!out.names.contains(src.name)) {
+        out.names.append(src.name);
+    }
+    if (src.nameBothHalves && src.name.contains(QLatin1String(" // "))) {
+        for (const QString &half : src.name.split(QStringLiteral(" // "))) {
+            const QString t = half.trimmed();
+            if (!t.isEmpty() && !out.names.contains(t)) {
+                out.names.append(t);
+            }
+        }
+    }
+}
+
 QString affectedZoneWordOf(const QString &zoneName)
 {
     return rules::forgeWordOf(zoneName); // a sideboard and anything else no Continuous line names is empty
@@ -925,8 +990,16 @@ bool hasType(const rules::CardFace *face, const QString &type)
 
 bool isCreature(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
-    if (card->getFaceDown()) {
-        return true;
+    if (!card) {
+        return false;
+    }
+    // What the card is publicly: a face-down permanent or spell is a nameless 2/2 creature (CR 708.2).
+    const rules::CardFacts facts = factsOf(library, card, false);
+    if (facts.typesKnown) {
+        return facts.types.contains(QStringLiteral("Creature"));
+    }
+    if (publicIdentityOf(card).faceDown) {
+        return false; // face down outside the battlefield or stack: its hidden types are not public
     }
     const rules::CardFace *face = printedFaceOf(library, card);
     return face ? hasType(face, QStringLiteral("Creature")) : !card->getPT().isEmpty();
@@ -2392,14 +2465,15 @@ void appendCardName(const rules::CardScriptLibrary &library,
                     rules::CardFacts::NameRef &out,
                     bool &allKnown)
 {
-    if (!c || c->getFaceDown()) {
+    const CardPublicIdentity identity = publicIdentityOf(c);
+    if (!c || identity.nameless) {
         return; // CR 708.2: face-down cards have no name and share no name (CR 201.2)
     }
-    if (!c->getCopyOf().isEmpty() || c->getName().isEmpty()) {
+    if (!c->getCopyOf().isEmpty() || identity.name.isEmpty()) {
         allKnown = false;
         return;
     }
-    const QString full = library.realName(c->getName());
+    const QString full = library.realName(identity.name);
     if (!out.names.contains(full)) {
         out.names.append(full);
     }
@@ -2451,30 +2525,6 @@ bool isNonTokenPermanent(const rules::CardScriptLibrary &library, const Server_C
     }
     tokenKnown = false;
     return false;
-}
-
-void fillNameRefFromFacts(const rules::CardFacts &src, rules::CardFacts::NameRef &out)
-{
-    out.known = src.nameless || src.nameKnown;
-    // SharesCMCWith reads the same reference set's mana values; each ref is filled once per facts build.
-    out.manaValues.known = src.cmcKnown;
-    if (src.cmcKnown && !out.manaValues.values.contains(src.cmc)) {
-        out.manaValues.values.append(src.cmc);
-    }
-    if (!src.nameKnown) {
-        return;
-    }
-    if (!out.names.contains(src.name)) {
-        out.names.append(src.name);
-    }
-    if (src.nameBothHalves && src.name.contains(QLatin1String(" // "))) {
-        for (const QString &half : src.name.split(QStringLiteral(" // "))) {
-            const QString t = half.trimmed();
-            if (!t.isEmpty() && !out.names.contains(t)) {
-                out.names.append(t);
-            }
-        }
-    }
 }
 
 void fillTypeRefFromFacts(const rules::CardFacts &src, bool cardMutable, rules::CardFacts::CreatureTypeRef &out)
@@ -3250,6 +3300,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             return copy;
         }
     }
+    const CardPublicIdentity publicIdentity = publicIdentityOf(card);
     const bool usePrintedKw = !needKeywords || keywordWalkActive();
     // While a SetName$ line's Affected$ is matched the name isn't resolved yet (readNameStatics is skipped), so those
     // facts must neither be read from nor written to the base cache: they would hand the printed name to later reads.
@@ -3459,22 +3510,22 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
         // CARDFACTS-NAME-MANACOST: a face-down card has no name. A name an effect gives it (NAME-IN-EFFECT: an
         // Animate's Name$ or a copy's NewName$) is read first; without one a copy's name isn't tracked here.
-        facts.nameless = card->getFaceDown(); // CR 708.2: a face-down card has no name, so it is named nothing
-        if (!card->getFaceDown()) {
+        facts.nameless = publicIdentity.nameless; // CR 708.2: a face-down card has no name, so it is named nothing
+        if (!publicIdentity.faceDown) {
             const QString effectName = nameInEffect(library, card);
             if (!effectName.isEmpty()) {
                 facts.nameKnown = true;
                 facts.name = effectName;
-            } else if (card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
+            } else if (card->getCopyOf().isEmpty() && !publicIdentity.name.isEmpty()) {
                 facts.nameKnown = true;
-                facts.name = library.realName(card->getName()); // a printing's alternate title is not another card
+                facts.name = library.realName(publicIdentity.name); // a printing's alternate title is not another card
                 facts.nameBothHalves = splitAwayFromStack(library, card) != nullptr;
             }
             // The script facts are those of the card's own script: the name an effect gives it is never looked up.
-            if (card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
+            if (card->getCopyOf().isEmpty() && !publicIdentity.name.isEmpty()) {
                 // `AdventureCard`: the card has an Adventure half. The library indexes the whole script, so its
                 // alternate mode answers it; a card with no script stays Unknown.
-                const rules::CardScriptLibrary::Lookup lookup = library.find(card->getName());
+                const rules::CardScriptLibrary::Lookup lookup = library.find(publicIdentity.name);
                 if (lookup.script) {
                     facts.adventureCardKnown = true;
                     facts.adventureCard = lookup.script->alternateMode == QLatin1String("Adventure");
@@ -3805,12 +3856,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
         // The script of the face read below, kept for the mana-ability facts (which need the final types).
         const rules::CardFace *manaFace = nullptr;
-        if (card->getFaceDown()) {
-            facts.typesKnown = true; // a face-down permanent is a 2/2 creature with no other types
+        if (publicIdentity.faceDown) {
+            // CR 708.2: a face-down card is a nameless, colourless 2/2 creature with no mana cost and mana value 0.
+            // This is its public mask in any zone; its hidden face is never read here.
+            facts.typesKnown = true;
             facts.types = {QStringLiteral("Creature")};
-            facts.cmcKnown = true;      // a face-down permanent has mana value 0
-            facts.manaCostKnown = true; // and no mana cost
-            facts.colorsKnown = true;   // and is colourless
+            facts.cmcKnown = true;
+            facts.manaCostKnown = true;
+            facts.colorsKnown = true;
         } else if (!card->getManualTypes().isEmpty() && card->getTokenScript().isEmpty() &&
                    card->getCopyOf().isEmpty()) {
             facts.typesKnown = true;
@@ -5195,7 +5248,7 @@ OwnSourceKeywords ownSourceKeywords(const rules::CardScriptLibrary &library,
     const Server_Card *recordedSource = ability->isOfferedTrigger() ? ability->getOfferedTriggerSource() : nullptr;
     const Server_Card *source = recordedSource ? recordedSource : sourcePermanent;
     if (source) {
-        out.name = source->getName();
+        out.name = publicIdentityOf(source).name;
     }
 
     // 1. The source is still the same object on the battlefield: read its keywords live.
@@ -5267,7 +5320,7 @@ OwnSourceKeywords ownSourceKeywords(const rules::CardScriptLibrary &library,
             out.sourceKnown = true;
             out.keywordsKnown = false;
             if (out.name.isEmpty()) {
-                out.name = ability->getName();
+                out.name = publicIdentityOf(ability).name;
             }
             return out;
         }
@@ -5275,7 +5328,7 @@ OwnSourceKeywords ownSourceKeywords(const rules::CardScriptLibrary &library,
         out.sourceKnown = true;
         out.keywordsKnown = false;
         if (out.name.isEmpty()) {
-            out.name = ability->getName();
+            out.name = publicIdentityOf(ability).name;
         }
     }
     return out;
@@ -5500,7 +5553,15 @@ rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Se
             }
         }
     }
-    const rules::CardFace *face = card->getFaceDown() ? nullptr : printedFaceOf(library, card);
+    const CardPublicIdentity identity = publicIdentityOf(card);
+    if (identity.faceDown) {
+        // A face-down spell has the public characteristics factsOf gives it: a nameless, colourless 2/2 creature with
+        // mana value 0 and no mana cost (CR 708.2). Its hidden face is never read.
+        spell.colorsKnown = spell.card.colorsKnown;
+        spell.colors = spell.card.colors;
+        return spell;
+    }
+    const rules::CardFace *face = printedFaceOf(library, card);
     if (!face) {
         return spell;
     }
@@ -5785,11 +5846,6 @@ imprintedFacts(const rules::CardScriptLibrary &library, const Server_Card *sourc
         // Read against the source: `IsImprinted` and the source's chosen type/colour are then right, and a
         // face-down card keeps its hidden values unknown, like the remembered list.
         rules::CardFacts facts = factsOf(library, card, false, false, false, source);
-        if (card->getFaceDown()) {
-            facts.typesKnown = false;
-            facts.powerKnown = false;
-            facts.cmcKnown = false;
-        }
         facts.ownerKnown = true;
         facts.youOwn = viewer && card->getZone() && card->getZone()->getPlayer() == viewer;
         imprinted.append(facts);
@@ -6032,10 +6088,6 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
                     facts.ownerKnown = true;
                     facts.youOwn = facts.ownerId == controller->getPlayerId();
                 }
-                if (card->getFaceDown()) {
-                    facts.typesKnown = false;
-                    facts.types.clear();
-                }
                 facts.attachedToSource = source && card->getParentCard() == source;
                 facts.typesMutable = typesMutable;
                 if (typesMutable) {
@@ -6068,13 +6120,6 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
                     buildFacts(library, card, mine, card == source, false, source, true, &typesMutable);
                 facts.ownerKnown = true; // an exiled card is listed under its owner
                 facts.youOwn = mine;
-                if (card->getFaceDown()) {
-                    facts.typesKnown = false;
-                    facts.types.clear();
-                    facts.cmcKnown = false;
-                    facts.manaCostKnown = false;
-                    facts.colorsKnown = false;
-                }
                 (mine ? board.yourExile : board.oppExiles).append(facts);
             }
             board.exileKnown = true;
@@ -6165,10 +6210,6 @@ void noteSacrificeHistory(Server_Game *game, Server_Player *controller, const Se
         return;
     }
     rules::CardFacts facts = factsOf(*library, card, true, false);
-    if (card->getFaceDown()) {
-        facts.typesKnown = false;
-        facts.types.clear();
-    }
     game->noteSacrificed(controller->getPlayerId(), owner->getPlayerId(), facts, card);
 }
 
@@ -6447,7 +6488,7 @@ rules::Match gateConditionHolds(Server_Game *game,
     if (source) {
         board.sourceIdentity = reinterpret_cast<quintptr>(source); // Q1b: `CastSaSource` in cast-history counts
     }
-    if (source && !source->getFaceDown()) {
+    if (source) {
         const rules::CardFacts own = factsOf(library, source, true, true);
         if (own.powerKnown) {
             board.sourcePower = own.power;

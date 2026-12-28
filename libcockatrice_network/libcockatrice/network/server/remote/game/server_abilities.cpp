@@ -315,9 +315,7 @@ void noteAbilityActivated(Server_Player *player,
     event.subject = source;
     event.abilityToken = token;
     event.subjectZoneChanges = source->getZoneChanges();
-    event.name = source->getName();
-    event.activeFace = source->getActiveFace();
-    event.providerId = source->getProviderId();
+    serverrules::applyPublicIdentity(event, source);
     event.token = source->getDestroyOnZoneChange();
     event.controllerId = player->getPlayerId();
     event.turnPlayerId = game->getActivePlayer();
