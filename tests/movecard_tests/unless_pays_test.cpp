@@ -163,6 +163,9 @@ const char *kScripts[][2] = {
     // #4467: mana and a part; a short pool may still be paid by tapping untapped lands.
     {"mixedone", "Name:Test Mixedone\nManaCost:1\nTypes:Sorcery\n"
                  "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ 1 PayLife<2> | UnlessPayer$ You\n"},
+    // Eldrazi Spawn shape: a mana ability that does not tap, so a tapped permanent can still be sacrificed for mana.
+    {"spawn", "Name:Test Spawn\nManaCost:0\nTypes:Creature Eldrazi Spawn\nPT:0/1\n"
+              "A:AB$ Mana | Cost$ Sac<1/CARDNAME> | Produced$ C | SpellDescription$ Add {C}.\n"},
     // #2351: an unless cost followed by a question that isn't an unless cost.
     {"thencolor", "Name:Test Thencolor\nManaCost:1\nTypes:Sorcery\n"
                   "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ 1 | UnlessPayer$ You | SubAbility$ DBColor\n"
@@ -346,6 +349,7 @@ std::string makeDeck()
         deck.addCard(name, "main");
     }
     deck.addCard("Test Mixedone", "main"); // #4467
+    deck.addCard("Test Spawn", "main");    // #4467
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -1483,6 +1487,34 @@ TEST_F(UnlessPaysTest, MixedManaAndPartWithNoPossibleSourceIsDeclinedWithoutAski
     ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr) << "no untapped mana source and an empty pool: not asked";
     EXPECT_EQ(lifeOf(players[0]), life + 2) << "declined: the effect happens";
+}
+
+// #4467: a tapped Eldrazi Spawn can still be sacrificed for mana, so the payer is asked rather than declined.
+TEST_F(UnlessPaysTest, MixedManaAndPartWithATappedSacrificeSourceIsAsked)
+{
+    startGame();
+    Server_Card *spawn = place(players[0], "Test Spawn", ZoneNames::TABLE);
+    ASSERT_NE(spawn, nullptr);
+    ASSERT_EQ(tapCmd(players[0], spawn, true), Response::RespOk);
+    Server_Card *spell = place(players[0], "Test Mixedone", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr) << "a tapped sacrifice source can still make mana, so the payer is asked";
+    EXPECT_EQ(pending->spec.kind, PromptSpec::UnlessPay);
+}
+
+// #4467: asking whenever the hand is not empty keeps the question from revealing which card they hold.
+TEST_F(UnlessPaysTest, MixedManaAndPartWithACardInHandIsAsked)
+{
+    startGame();
+    ASSERT_NE(place(players[0], "Test Bear", ZoneNames::HAND), nullptr);
+    Server_Card *spell = place(players[0], "Test Mixedone", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr) << "the hand is not empty, so they are asked rather than leaking the card";
+    EXPECT_EQ(pending->spec.kind, PromptSpec::UnlessPay);
 }
 
 // #2351: an unless cost re-asked, then a question that isn't an unless cost. The re-ask answer is not left over for
