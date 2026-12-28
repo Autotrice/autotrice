@@ -1292,6 +1292,10 @@ public:
         const Server_AbstractPlayer::CrossOwnerMoves cross(p);
         moveCards(ges, p, stack, {card}, origZone, slot);
         if (origZone->getCards().contains(card)) {
+            if (step.data.contains(QStringLiteral("fromId"))) {
+                effectsupport::restoreMovedCardId(game, card, origZone,
+                                                  step.data.value(QStringLiteral("fromId")).toInt());
+            }
             card->restoreRules(step.countered.rules);
         }
         const QVariantMap record = step.data.value(QStringLiteral("exiledRecord")).toMap();

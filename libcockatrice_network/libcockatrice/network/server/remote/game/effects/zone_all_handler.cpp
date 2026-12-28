@@ -262,10 +262,12 @@ private:
     }
 
     /// Cards leaving a graveyard or exile go to their owner's zone (or to the caster's battlefield when GainControl$
-    /// True). The undo step lists (owner id, id in the destination, slot in the origin) triples in move order.
+    /// True). The undo step lists (owner id, id in the destination, slot in the origin) triples in move order, and
+    /// the id each card had in the origin ("fromIds") so undo can give it back.
     void leaveCardZone(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps)
     {
         QVariantList moved;
+        QVariantList movedFromIds;
         for (const Move &m : moves) {
             if (!m.guard) {
                 continue;
@@ -315,6 +317,7 @@ private:
             }
             if (origin != QLatin1String(ZoneNames::EXILE)) {
                 moved << owner->getPlayerId() << m.card->getId() << slot;
+                movedFromIds << fromId;
                 continue;
             }
             // One step per card, naming where it was ("fromId" in "origin"): an earlier link of this resolve may have
@@ -328,11 +331,11 @@ private:
             undoSteps.append(step);
         }
         if (!moved.isEmpty()) {
-            undoSteps.append(cardsStep(moved));
+            undoSteps.append(cardsStep(moved, movedFromIds));
         }
     }
 
-    ResolveUndoStep cardsStep(const QVariantList &cards) const
+    ResolveUndoStep cardsStep(const QVariantList &cards, const QVariantList &fromIds = QVariantList()) const
     {
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Handler;
@@ -340,6 +343,9 @@ private:
         step.playerId = caster->getPlayerId();
         step.data.insert(QStringLiteral("mode"), QStringLiteral("cards"));
         step.data.insert(QStringLiteral("cards"), cards);
+        if (!fromIds.isEmpty()) {
+            step.data.insert(QStringLiteral("fromIds"), fromIds);
+        }
         step.data.insert(QStringLiteral("zone"), destination);
         step.data.insert(QStringLiteral("from"), origin);
         step.data.insert(QStringLiteral("gainControl"), gainControl);
@@ -1419,11 +1425,13 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
         const QVariantList cards = step.data.value(QStringLiteral("cards")).toList();
+        const QVariantList fromIds = step.data.value(QStringLiteral("fromIds")).toList();
         const QString zoneName = step.data.value(QStringLiteral("zone")).toString();
         const bool gainControl = step.data.value(QStringLiteral("gainControl")).toBool();
         const QString fromName = step.data.value(QStringLiteral("from"), QString(ZoneNames::GRAVE)).toString();
         Server_Player *holder = gainControl ? findLivePlayer(game, step.playerId) : nullptr;
         for (int i = static_cast<int>(cards.size()) - 3; i >= 0; i -= 3) {
+            const int cardIndex = i / 3;
             Server_Player *owner = findLivePlayer(game, cards[i].toInt());
             Server_CardZone *fromZone = (gainControl ? holder : owner)->getZones().value(zoneName);
             Server_CardZone *home = owner->getZones().value(fromName);
@@ -1444,6 +1452,15 @@ public:
                                  : card->getId());
             mutators::moveCard(owner, ges, fromZone, {&back}, home,
                                qMin(cards[i + 2].toInt(), static_cast<int>(home->getCards().size())), 0, false);
+            int oldId = -1;
+            if (cardIndex < fromIds.size()) {
+                oldId = fromIds.at(cardIndex).toInt();
+            } else if (cards.size() == 3 && step.data.contains(QStringLiteral("fromId"))) {
+                oldId = step.data.value(QStringLiteral("fromId")).toInt();
+            }
+            if (oldId >= 0) {
+                effectsupport::restoreMovedCardId(game, card, home, oldId);
+            }
         }
     }
 };
