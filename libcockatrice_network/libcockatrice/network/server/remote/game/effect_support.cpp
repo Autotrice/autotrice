@@ -419,14 +419,13 @@ void applyEffectTargetFacts(rules::CardFacts &facts, const EffectPlanContext &ct
         facts.targetedCardKnown = true;
         facts.isTargetedCard = false;
     }
-    if (ctx.library && (ctx.targetsKnown || !targetCards.isEmpty())) {
-        facts.targetedNames = nameRefOf(*ctx.library, targetCards, ctx.targetsKnown || !targetCards.isEmpty());
+    if (ctx.library && !targetCards.isEmpty()) {
+        facts.targetedNames = nameRefOf(*ctx.library, targetCards, true);
     }
     // E1: `ControlledBy TargetedController` reads the targeted card's controller (a lone targeted player counts
     // too); `ControlledBy TargetedOrController` reads the targeted player when there is one, else that controller.
     const Server_Player *targetedPlayer = ctx.targetPlayer;
-    if (!targetedPlayer && ctx.targets.isEmpty() && ctx.parentTargets.size() == 1 &&
-        !ctx.parentTargets.first().card) {
+    if (!targetedPlayer && ctx.targets.isEmpty() && ctx.parentTargets.size() == 1 && !ctx.parentTargets.first().card) {
         targetedPlayer = ctx.parentTargets.first().player;
     }
     const Server_Player *targetedController = ctx.targetedController;
@@ -450,8 +449,8 @@ void applyEffectTargetFacts(rules::CardFacts &facts, const EffectPlanContext &ct
             targetedOrController = ctx.targetController ? ctx.targetController : targetedController;
         } else if (ctx.parentTargets.size() == 1) {
             const EffectTarget &only = ctx.parentTargets.first();
-            targetedOrController = only.card ? (only.controller ? only.controller : ctx.parentTargetController)
-                                             : only.player;
+            targetedOrController =
+                only.card ? (only.controller ? only.controller : ctx.parentTargetController) : only.player;
         }
         if (!targetedOrController) {
             targetedOrController = targetedController;

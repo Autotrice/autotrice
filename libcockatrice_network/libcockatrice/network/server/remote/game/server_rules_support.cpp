@@ -3522,10 +3522,10 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.altCostKind = card->getAltCostKind();
         // KW-ETBCOUNTER: on the battlefield the cast-from record is what it entered with (castFromZone is cleared
         // on the way there). A permanent that was not cast has neither, so the cast-form selectors stay unknown.
-        const QString castFrom =
-            card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)
-                ? card->getEnteredCastFrom()
-                : card->getCastFromZone();
+        const QString castFrom = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+                                         !card->getEnteredCastFrom().isEmpty()
+                                     ? card->getEnteredCastFrom()
+                                     : card->getCastFromZone();
         facts.castFromKnown = !castFrom.isEmpty();
         facts.castFromZone = castFrom;
         // CAST-RECORD: flags the card keeps from the cast. madness is 2 only while the spell on the stack was cast
