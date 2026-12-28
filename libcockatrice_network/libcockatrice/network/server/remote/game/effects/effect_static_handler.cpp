@@ -1401,24 +1401,16 @@ public:
         // step applies (server_card_effects.cpp builds `steps` first), so the card is still in place and the pointer
         // valid here; the name is copied and no card pointer is held. `entry.remembers` stays true on purpose: the
         // cast-restriction reader (server_cast_restrictions.cpp) only reads rememberedNames when it is set, and the
-        // empty card list means no live card is ever read.
+        // empty card list means no live card is ever read. A face-down permanent has no name (CR 708.2) and a copy's
+        // name isn't tracked here: the bounce still resolves, and with no name remembered the "can't cast spells with
+        // the same name" part simply bars nothing (left to the players).
         if (spec.remembersTargetedNames) {
-            if (!ctx.library || cards.isEmpty()) {
-                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
-                                       {}, link.api, QStringLiteral("param:Effect.RememberObjects.Targeted:name"),
-                                       QStringLiteral("resolve"));
-                return QStringLiteral("the name of the card this effect remembers is not known; apply it by hand");
-            }
-            for (const Server_Card *card : cards) {
-                const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, false);
-                if (!facts.nameKnown) {
-                    gaplog::noteResolveGap(
-                        ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {}, link.api,
-                        QStringLiteral("param:Effect.RememberObjects.Targeted:name"), QStringLiteral("resolve"));
-                    return QStringLiteral("the name of the card this effect remembers is not known; apply it by hand");
-                }
-                if (!entry.rememberedNames.contains(facts.name)) {
-                    entry.rememberedNames.append(facts.name);
+            if (ctx.library) {
+                for (const Server_Card *card : cards) {
+                    const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, false);
+                    if (facts.nameKnown && !entry.rememberedNames.contains(facts.name)) {
+                        entry.rememberedNames.append(facts.name);
+                    }
                 }
             }
             cards.clear();
