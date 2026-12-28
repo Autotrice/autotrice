@@ -20452,6 +20452,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             }
         }
     }
+    // GRAVE-HOST: an Aura put back on a graveyard host by the undo follows the card to the id and zone-change count
+    // it has after all the steps (a card that came back from another player's zone can have a new id).
+    serverrules::refreshGraveyardHosts(game);
 
     QList<ResolveTableSlot> tableSlots = record.tableSlots;
     if (!leftIds.isEmpty()) {

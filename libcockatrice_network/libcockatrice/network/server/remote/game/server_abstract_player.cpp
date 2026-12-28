@@ -2806,6 +2806,10 @@ Server_AbstractPlayer::cmdAttachCard(const Command_AttachCard &cmd, ResponseCont
 
         const bool becomingAttached = card->getParentCard() != targetCard;
         card->setParentCard(targetCard);
+        if (becomingAttached) {
+            // GRAVE-HOST: attached to a real host now, no longer to a card in a graveyard (CR 704.5m).
+            card->setEnchantedGraveHost(-1, -1, -1, 0);
+        }
         if (becomingAttached && startzone->getName() == ZoneNames::TABLE) {
             card->setTimestamp(game->nextTimestamp());
         }

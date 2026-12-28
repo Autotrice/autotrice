@@ -51,7 +51,7 @@ Server_Card::Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coo
     : zone(_zone), id(_id), coord_x(_coord_x), coord_y(_coord_y), cardRef(cardRef), tapped(false), attacking(false),
       facedown(false), ptOverride(false), destroyOnZoneChange(false), doesntUntap(false), commander(false),
       parentCard(nullptr), enchantedPlayerId(-1), enchantedGraveCardId(-1), enchantedGraveOwnerId(-1),
-      stashedCard(nullptr)
+      enchantedGraveZoneChanges(-1), enchantedGraveHostObject(0), stashedCard(nullptr)
 {
 }
 
@@ -613,6 +613,8 @@ void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZo
         enchantedPlayerId = -1;
         enchantedGraveCardId = -1;
         enchantedGraveOwnerId = -1;
+        enchantedGraveZoneChanges = -1;
+        enchantedGraveHostObject = 0;
         hostLeftBattlefield = false;
     }
     // A face is only shown on the stack and the battlefield, and survives a move between them.

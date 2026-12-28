@@ -3404,12 +3404,12 @@ public:
                        ctx.sourcePermanent->getEnchantedGraveCardId() >= 0) {
                 // GRAVE-HOST: an Aura that entered attached to a graveyard card (Animate Dead) returns that card. Once
                 // it has left that graveyard there is nothing to return, and the Aura is binned by the SBA (CR 400.7).
-                auto *hostOwner = qobject_cast<Server_Player *>(
-                    ctx.game ? ctx.game->getPlayers().value(ctx.sourcePermanent->getEnchantedGraveOwnerId()) : nullptr);
-                Server_CardZone *hostGrave = hostOwner ? hostOwner->getZones().value(ZoneNames::GRAVE) : nullptr;
                 Server_Card *hostCard =
-                    hostGrave ? hostGrave->getCard(ctx.sourcePermanent->getEnchantedGraveCardId()) : nullptr;
-                if (!hostCard) {
+                    ctx.game ? serverrules::graveyardHostCard(ctx.game, ctx.sourcePermanent) : nullptr;
+                auto *hostOwner = hostCard && hostCard->getZone()
+                                      ? qobject_cast<Server_Player *>(hostCard->getZone()->getPlayer())
+                                      : nullptr;
+                if (!hostCard || !hostOwner) {
                     forgetOthers(spec, ctx);
                     return {};
                 }
@@ -5242,10 +5242,9 @@ private:
                 return reason;
             }
         }
-        // The card whose trigger this is, when it just died: it is the source of its own graveyard pick, so `Other`
-        // leaves it out (CR 400.7: the same object, found by its zone-change count).
-        const Server_Card *triggerSource =
-            ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().newCardPtr() : nullptr;
+        // The card whose trigger this is: the source recorded on the offer token, as the same object (or the object it
+        // became on leaving the battlefield), never the event's card (CR 400.7).
+        const Server_Card *triggerSource = effectsupport::triggerSourceFor(ctx.spell);
         for (Server_Card *card : pool) {
             const bool yours = holderOf(card) == caster;
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, yours, card == triggerSource);
@@ -7219,10 +7218,8 @@ QString
 effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx, QSet<const Server_Card *> &out, bool noneIsFine)
 {
     const bool offered = ctx.spell && (ctx.spell->isOfferedTrigger() || ctx.spell->isOfferedAbility());
+    // The host is always the source recorded on the offer token (CR 400.7), never the event's card or a name match.
     const Server_Card *host = offered ? ctx.spell->getOfferedTriggerSource() : ctx.spell;
-    if (offered && !host && ctx.spell->isOfferedTrigger()) {
-        host = ctx.spell->getOfferedEvent().newCardPtr(); // a "when this leaves" offer names no permanent
-    }
     if (!host) {
         // An activated ability's token may not carry its source; the permanent it came from is the host then.
         host = ctx.sourcePermanent;

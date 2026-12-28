@@ -288,9 +288,8 @@ public:
                 ctx.spell && ctx.library ? serverrules::printedFaceOf(*ctx.library, ctx.spell) : nullptr;
             const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
             Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
-            if (!source && ctx.spell) {
-                auto *left = qobject_cast<Server_Card *>(ctx.spell->getOfferedEvent().newCard.data());
-                source = left && left->getName() == ctx.spell->getName() ? left : nullptr;
+            if (!source && ctx.spell && ctx.spell->isOfferedTrigger()) {
+                source = effectsupport::triggerSourceFor(ctx.spell);
             }
             if (!svars || !source || !source->getZone() || !source->getZone()->getPlayer() || !ctx.caster ||
                 !ctx.library) {

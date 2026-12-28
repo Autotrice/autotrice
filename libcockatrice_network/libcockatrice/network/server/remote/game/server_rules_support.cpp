@@ -5453,6 +5453,67 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
     }
 }
 
+Server_Card *graveyardHostCard(const Server_Game *game, const Server_Card *aura)
+{
+    if (!game || !aura || aura->getEnchantedGraveCardId() < 0) {
+        return nullptr;
+    }
+    auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(aura->getEnchantedGraveOwnerId(), nullptr));
+    Server_CardZone *grave = owner ? owner->getZones().value(ZoneNames::GRAVE) : nullptr;
+    if (!grave) {
+        return nullptr;
+    }
+    Server_Card *host = nullptr;
+    if (const quintptr object = aura->getEnchantedGraveHostObject(); object != 0) {
+        for (Server_Card *card : grave->getCards()) {
+            if (reinterpret_cast<quintptr>(card) == object) {
+                host = card;
+                break;
+            }
+        }
+    } else {
+        host = grave->getCard(aura->getEnchantedGraveCardId());
+    }
+    if (!host) {
+        return nullptr;
+    }
+    const int recorded = aura->getEnchantedGraveZoneChanges();
+    return recorded < 0 || host->getZoneChanges() == recorded ? host : nullptr;
+}
+
+void refreshGraveyardHosts(Server_Game *game)
+{
+    if (!game) {
+        return;
+    }
+    for (Server_AbstractPlayer *abstractPlayer : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(abstractPlayer);
+        Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        if (!table) {
+            continue;
+        }
+        for (Server_Card *aura : table->getCards()) {
+            if (aura->getEnchantedGraveCardId() < 0 || aura->getEnchantedGraveHostObject() == 0 ||
+                aura->getParentCard()) {
+                continue;
+            }
+            auto *owner =
+                qobject_cast<Server_Player *>(game->getPlayers().value(aura->getEnchantedGraveOwnerId(), nullptr));
+            Server_CardZone *grave = owner ? owner->getZones().value(ZoneNames::GRAVE) : nullptr;
+            if (!grave) {
+                continue;
+            }
+            for (Server_Card *card : grave->getCards()) {
+                if (reinterpret_cast<quintptr>(card) == aura->getEnchantedGraveHostObject()) {
+                    aura->setEnchantedGraveHost(card->getId(), owner->getPlayerId(), card->getZoneChanges(),
+                                                aura->getEnchantedGraveHostObject());
+                    break;
+                }
+            }
+        }
+    }
+}
+
 QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *host)
 {
     QSet<const Server_Card *> out;

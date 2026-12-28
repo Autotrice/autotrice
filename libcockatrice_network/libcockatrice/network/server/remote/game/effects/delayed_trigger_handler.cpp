@@ -162,10 +162,9 @@ public:
             return QStringLiteral("this delayed trigger is done by hand");
         }
         Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
-        if (!source && ctx.spell) {
-            // DELAYED-REFS: a "when this dies" offer names no source permanent: its source is the event's own card.
-            auto *left = qobject_cast<Server_Card *>(ctx.spell->getOfferedEvent().newCard.data());
-            source = left && left->getName() == ctx.spell->getName() ? left : nullptr;
+        if (!source && ctx.spell && ctx.spell->isOfferedTrigger()) {
+            // DELAYED-REFS: a leaves-the-battlefield offer's source is the card the offer recorded at the trigger.
+            source = effectsupport::triggerSourceFor(ctx.spell);
         }
         if (!source || !source->getZone() || !source->getZone()->getPlayer() || !ctx.caster) {
             return QStringLiteral("the source of this delayed trigger has left; do it by hand");

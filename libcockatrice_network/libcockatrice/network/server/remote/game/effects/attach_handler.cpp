@@ -226,7 +226,8 @@ public:
         undoStep.data.insert(QStringLiteral("globalIndex"), globalIndex);
         undoSteps.append(undoStep);
 
-        aura->setEnchantedGraveHost(host->getId(), hostOwner->getPlayerId());
+        aura->setEnchantedGraveHost(host->getId(), hostOwner->getPlayerId(), host->getZoneChanges(),
+                                    reinterpret_cast<quintptr>(host));
 
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
@@ -347,6 +348,9 @@ public:
             // GRAVE-HOST: an Aura attached to a graveyard card moves to a real host; undo puts the graveyard host back.
             undoStep.data.insert(QStringLiteral("graveCard"), source->getEnchantedGraveCardId());
             undoStep.data.insert(QStringLiteral("graveOwner"), source->getEnchantedGraveOwnerId());
+            undoStep.data.insert(QStringLiteral("graveZoneChanges"), source->getEnchantedGraveZoneChanges());
+            undoStep.data.insert(QStringLiteral("graveObject"),
+                                 QVariant::fromValue<qulonglong>(source->getEnchantedGraveHostObject()));
         }
         if (before && before->getZone() && before->getZone()->getPlayer()) {
             undoStep.data.insert(QStringLiteral("beforePlayer"), before->getZone()->getPlayer()->getPlayerId());
@@ -1897,7 +1901,9 @@ public:
                 Server_CardZone *auraTable = owner->getZones().value(ZoneNames::TABLE);
                 if (Server_Card *aura = auraTable ? auraTable->getCard(step.cardId) : nullptr) {
                     aura->setEnchantedGraveHost(step.data.value(QStringLiteral("graveCard")).toInt(),
-                                                step.data.value(QStringLiteral("graveOwner")).toInt());
+                                                step.data.value(QStringLiteral("graveOwner")).toInt(),
+                                                step.data.value(QStringLiteral("graveZoneChanges"), -1).toInt(),
+                                                quintptr(step.data.value(QStringLiteral("graveObject")).toULongLong()));
                 }
             }
             if (step.data.contains(QStringLiteral("timestampBefore"))) {
@@ -1914,7 +1920,7 @@ public:
         Server_CardZone *stack = p->getZones().value(ZoneNames::STACK);
         Server_Card *aura = table->getCard(step.cardId);
         if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("grave")) {
-            aura->setEnchantedGraveHost(-1, -1);
+            aura->setEnchantedGraveHost(-1, -1, -1, 0);
         } else if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("player")) {
             if (aura->getEnchantedPlayerId() >= 0) {
                 aura->setEnchantedPlayerId(-1);

@@ -5341,7 +5341,8 @@ TEST_F(DiesTriggersTest, ManualMoveToTheGraveyardOffersOnTheControllersStack)
     ASSERT_EQ(tokens.size(), 1);
     EXPECT_EQ(tokens[0]->getName(), "Test Dirge");
     EXPECT_EQ(tokens[0]->getOfferedTrigger(), 0);
-    EXPECT_EQ(tokens[0]->getOfferedTriggerSource(), nullptr) << "the card is no longer a permanent";
+    EXPECT_EQ(tokens[0]->getOfferedTriggerSource(), dirge) << "the offer records the card that left the battlefield";
+    EXPECT_EQ(dirge->getZone()->getName(), QString(ZoneNames::GRAVE));
     EXPECT_EQ(handSize(players[0]), handBefore) << "the offer did not draw";
     const auto notices = noticesOf(ges, Event_GameLogNotice::TRIGGER_OFFERED);
     ASSERT_EQ(notices.size(), 1);
@@ -5563,7 +5564,7 @@ TEST_F(DiesTriggersTest, UndoingAResolvedDiesOfferBringsTheTokenBackWithNoSource
     const QList<Server_Card *> back = offers(players[0]);
     ASSERT_EQ(back.size(), 1);
     EXPECT_EQ(back[0]->getOfferedTrigger(), 0);
-    EXPECT_EQ(back[0]->getOfferedTriggerSource(), nullptr);
+    EXPECT_EQ(back[0]->getOfferedTriggerSource(), dirge) << "undo keeps the recorded trigger source";
     EXPECT_TRUE(noticesOf(undoGes, Event_GameLogNotice::TRIGGER_OFFERED).isEmpty()) << "undo never offers";
 
     GameEventStorage again;
@@ -5748,7 +5749,10 @@ TEST_F(WatcherTriggersTest, WatchersThatLeaveInTheSameMoveStillSeeTheOthersDie)
     // Each Artist sees the Bear and the other Artist; neither sees itself.
     EXPECT_EQ(memberCount(players[0]), 4) << "G1a: the identical triggers share a token";
     for (const Server_Card *offer : offers(players[0])) {
-        EXPECT_EQ(offer->getOfferedTriggerSource(), nullptr) << "both watchers are gone";
+        const Server_Card *source = offer->getOfferedTriggerSource();
+        EXPECT_NE(source, nullptr) << "the offer records the watcher it came from";
+        EXPECT_TRUE(source == a || source == b) << "one of the two leavers";
+        EXPECT_EQ(source ? source->getZone()->getName() : QString(), QString(ZoneNames::GRAVE));
     }
     GameEventStorage resolveGes;
     ASSERT_EQ(resolve(players[0], offers(players[0]).first(), resolveGes), Response::RespOk)

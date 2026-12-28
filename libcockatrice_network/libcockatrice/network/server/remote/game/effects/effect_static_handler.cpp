@@ -1306,9 +1306,8 @@ public:
                     // applies, by the zones the effect watches (ForgetOnMoved$): a card that never reached exile is
                     // not remembered.
                     const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
-                    auto *moved = static_cast<Server_Card *>(event.newCard.data());
-                    const int sinceDeath = moved ? moved->getZoneChanges() - event.newCardZoneChanges : -1;
-                    if (!moved || !moved->getZone() || sinceDeath < 0 || sinceDeath > 1) {
+                    Server_Card *moved = event.newCardPtr(); // still the object it became; a later move is new
+                    if (!moved || !moved->getZone()) {
                         return {};
                     }
                     cards.append(moved);
