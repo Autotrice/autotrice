@@ -23,6 +23,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
@@ -32,6 +33,7 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -135,15 +137,51 @@ const char *kScripts[][2] = {
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"boltnp", "Name:Test Bolt No Prevent\nManaCost:R\nTypes:Instant\n"
                "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3 | NoPrevention$ True\n"},
+    {"ox", "Name:Test Ox\nManaCost:3 G\nTypes:Creature Ox\nPT:3/5\n"},
+    // Pariah: damage to the Aura's controller is dealt to the creature it enchants instead.
+    {"pariah", "Name:Test Pariah\nManaCost:2 W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+               "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ DmgEnchanted | "
+               "DamageTarget$ Enchanted | Description$ All damage that would be dealt to you is dealt to enchanted "
+               "creature instead.\n"
+               "SVar:DmgEnchanted:DB$ ReplaceEffect | VarName$ Affected | VarValue$ Enchanted | VarType$ Card\n"},
+    {"hydra", "Name:Test Hydra\nManaCost:3 G G\nTypes:Creature Hydra\nPT:7/7\n"
+              "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | "
+              "PreventionEffect$ True | Description$ Prevent that damage and put -1/-1 counters instead.\n"
+              "SVar:Counters:DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ M1M1 | CounterNum$ X\n"
+              "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"vigor", "Name:Test Vigor\nManaCost:3 G G G\nTypes:Creature Elemental\nPT:6/6\n"
+              "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Creature.YouCtrl+Other | "
+              "ReplaceWith$ Counters | PreventionEffect$ True | ExecuteMode$ PerTarget | "
+              "Description$ Prevent that damage and put +1/+1 counters instead.\n"
+              "SVar:Counters:DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X\n"
+              "SVar:X:ReplaceCount$DamageAmount\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Bear", "Test Lifelink Trampler", "Test Lifelink Brute", "Test Vector", "Test Assassin",
-          "Test Witherer", "Test Banner", "Test Life Watcher", "Test Guard", "Test Redirect Guard", "Test Guard Walker",
-          "Test Aegis", "Test Torment", "Test Lifeshield", "Test Lifeshield", "Test Bolt", "Test Bolt No Prevent"}) {
+    for (const char *name : {"Test Bear",
+                             "Test Bear",
+                             "Test Lifelink Trampler",
+                             "Test Lifelink Brute",
+                             "Test Vector",
+                             "Test Assassin",
+                             "Test Witherer",
+                             "Test Banner",
+                             "Test Life Watcher",
+                             "Test Guard",
+                             "Test Redirect Guard",
+                             "Test Guard Walker",
+                             "Test Aegis",
+                             "Test Torment",
+                             "Test Lifeshield",
+                             "Test Lifeshield",
+                             "Test Bolt",
+                             "Test Bolt No Prevent",
+                             "Test Ox",
+                             "Test Pariah",
+                             "Test Hydra",
+                             "Test Vigor"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 15; ++i) {
@@ -363,7 +401,8 @@ protected:
         return code;
     }
 
-    Response::ResponseCode castBolt(Server_Player *caster, Server_Player *victim, const QString &name)
+    Response::ResponseCode
+    castBolt(Server_Player *caster, Server_Player *victim, const QString &name, GameEventStorage *out = nullptr)
     {
         Server_Card *spell = put(caster, name, ZoneNames::STACK);
         if (!spell) {
@@ -379,8 +418,43 @@ protected:
             ResponseContainer r(0);
             EXPECT_EQ(caster->cmdCreateArrow(arrow, r, ges), Response::RespOk);
         }
+        GameEventStorage local;
+        return resolve(caster, spell, out ? *out : local);
+    }
+
+    Server_Card *createToken(Server_Player *player, const char *name, const char *pt)
+    {
+        const QList<Server_Card *> before = zone(player, ZoneNames::TABLE)->getCards();
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_CreateToken::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_name(name);
+        cmd->set_pt(pt);
+        cmd->set_color("w");
+        cmd->set_destroy_on_zone_change(true);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer r(0);
         GameEventStorage ges;
-        return resolve(caster, spell, ges);
+        EXPECT_EQ(player->processGameCommand(command, r, ges), Response::RespOk);
+        for (Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
+            if (!before.contains(card)) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    static QString refusalOf(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+            }
+        }
+        return {};
     }
 };
 
@@ -598,6 +672,46 @@ TEST_F(Issue4370Test, RedirectedSpellDamageToACreatureStillRespectsItsPrevention
     ASSERT_EQ(castBolt(players[0], players[1], "Test Bolt"), Response::RespOk);
     EXPECT_EQ(guard->getDamage(), 0) << "the redirected damage meets the guard's prevention";
     EXPECT_EQ(life(players[1]), 40);
+}
+
+TEST_F(Issue4370Test, HandMadeTokenCombatDamageIsRedirectedByPariah)
+{
+    startGame();
+    Server_Card *ox = put(players[1], "Test Ox");
+    Server_Card *pariah = put(players[1], "Test Pariah");
+    ASSERT_NE(ox, nullptr);
+    ASSERT_NE(pariah, nullptr);
+    pariah->setParentCard(ox);
+    Server_Card *token = createToken(players[0], "Custom Token", "3/3");
+    ASSERT_NE(token, nullptr);
+    attackWith(token);
+    GameEventStorage ges;
+    ASSERT_EQ(dealCombat(ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 40) << "the combat damage went to the enchanted creature";
+    EXPECT_EQ(ox->getDamage(), 3) << "a token without a script has no keywords and its damage is redirected";
+}
+
+TEST_F(Issue4370Test, RedirectedSpellDamageWithTwoCountersInsteadLinesRefusesOutLoud)
+{
+    startGame();
+    Server_Card *hydra = put(players[1], "Test Hydra");
+    Server_Card *vigor = put(players[1], "Test Vigor");
+    Server_Card *pariah = put(players[1], "Test Pariah");
+    ASSERT_NE(hydra, nullptr);
+    ASSERT_NE(vigor, nullptr);
+    ASSERT_NE(pariah, nullptr);
+    pariah->setParentCard(hydra);
+    GameEventStorage ges;
+    EXPECT_NE(castBolt(players[0], players[1], "Test Bolt", &ges), Response::RespOk)
+        << "the destination's two counter lines need the player's order, so the resolve refuses";
+    const QString why = refusalOf(ges);
+    EXPECT_TRUE(why.contains("Test Hydra") && why.contains("Test Vigor") && why.contains("by hand"))
+        << why.toStdString();
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(hydra->getDamage(), 0);
+    EXPECT_EQ(counters(hydra, "M1M1"), 0);
+    EXPECT_EQ(counters(hydra, "P1P1"), 0);
 }
 
 } // namespace

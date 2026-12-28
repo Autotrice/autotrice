@@ -575,7 +575,12 @@ public:
         options.combat = combat;
         options.noticePlayerId = victimPlayer->getPlayerId();
         options.retireSpentShields = true;
-        damageplanner::applyDamageEvent(game, *library, {hit}, options);
+        if (const QString refusal = damageplanner::applyDamageEvent(game, *library, {hit}, options);
+            !refusal.isEmpty()) {
+            gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"),
+                                   source ? nameOf(source) : (victimCard ? nameOf(victimCard) : QString()), {}, {},
+                                   refusal, QStringLiteral("resolve"));
+        }
     }
 
 private:
@@ -642,10 +647,18 @@ QString sourceKeywordDamage(Server_Game *game,
         return {};
     }
     const rules::CardFacts facts = serverrules::factsOf(*library, source, true, false);
-    if (!facts.keywordsKnown) {
-        return QStringLiteral("can't tell what %1 does when it deals damage; deal it by hand").arg(nameOf(source));
+    QStringList keywords;
+    if (facts.keywordsKnown) {
+        keywords = facts.keywords;
+    } else {
+        // A token without a script (or a card the facts cannot read) has no printed keywords; combat keywords still
+        // read its state and report unknown only when a keyword line can't be evaluated, as prepareDamageHits does.
+        bool unknown = false;
+        keywords = combatKeywordsOf(*library, source, &unknown);
+        if (unknown) {
+            return QStringLiteral("can't tell what %1 does when it deals damage; deal it by hand").arg(nameOf(source));
+        }
     }
-    QStringList keywords = facts.keywords;
     if (serverrules::witherDamageActive(game, *library)) {
         keywords.append(QStringLiteral("Wither")); // T8-848: a WitherDamage static
     }
@@ -678,6 +691,43 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
                               .arg(nameOf(damageSource)));
         }
     }
+    // A RedirectDamageEffect deals the damage when the plan runs; check the hit now so a refusal (e.g. two
+    // "put counters instead" lines on the destination) refuses the resolve out loud instead of doing nothing.
+    const auto checkRedirect = [&](Server_Player *player, Server_Card *card) -> QString {
+        if (request.captureRedirect || !request.outer.game || !request.outer.library) {
+            return {};
+        }
+        Server_Player *victimPlayer = player;
+        if (!victimPlayer && card) {
+            Server_CardZone *zone = card->getZone();
+            victimPlayer = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+            if (!victimPlayer || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+                return {};
+            }
+        }
+        if (!victimPlayer) {
+            return {};
+        }
+        damageplanner::DamageEventHit hit;
+        hit.source = request.replacedSourceCard;
+        hit.sourceControllerId = request.replacedSourceControllerId;
+        hit.sourceController = qobject_cast<Server_Player *>(
+            request.outer.game->getPlayers().value(request.replacedSourceControllerId, nullptr));
+        hit.victim = victimPlayer;
+        hit.victimCard = card;
+        hit.amount = send;
+        hit.combat = request.combat;
+        hit.unpreventable = request.unpreventable;
+        hit.redirected = true;
+        if (request.combat && request.replacedSourceCard) {
+            hit.sourceAttacking =
+                request.outer.game->getCombat().findAttack(request.replacedSourceControllerId,
+                                                           request.replacedSourceCard->getId()) != nullptr;
+        }
+        damageplanner::DamageEventOptions options;
+        options.combat = request.combat;
+        return damageplanner::checkDamageEvent(request.outer.game, *request.outer.library, {hit}, options);
+    };
     const auto captureOrPlan = [&](Server_Player *player, Server_Card *card) {
         if (request.captureRedirect) {
             if (request.redirectPlayerOut) {
@@ -736,6 +786,9 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
             !reason.isEmpty()) {
             return refuse(request, {}, reason);
         }
+        if (const QString reason = checkRedirect(player, nullptr); !reason.isEmpty()) {
+            return refuse(request, {}, reason);
+        }
         captureOrPlan(player, nullptr);
         return {};
     };
@@ -746,6 +799,9 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
         if (const QString reason =
                 counterRefusal(request.outer, keywordDamage, nullptr, card, request.replacedSourceControllerId);
             !reason.isEmpty()) {
+            return refuse(request, {}, reason);
+        }
+        if (const QString reason = checkRedirect(nullptr, card); !reason.isEmpty()) {
             return refuse(request, {}, reason);
         }
         captureOrPlan(nullptr, card);
