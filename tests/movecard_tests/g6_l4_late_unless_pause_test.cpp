@@ -128,6 +128,18 @@ const char *kScripts[][2] = {
                   "UnlessCost$ DefinedCost_Remembered | UnlessPayer$ You | SubAbility$ DBScry\n"
                   "SVar:DBScry:DB$ Scry | ScryNum$ 1 | SubAbility$ DBCleanup\n"
                   "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    // Shaped like Become Anonymous: a creature from hand is remembered and enters, then the top two library cards are
+    // exiled face down and remembered. The ExileAll link moves only the remembered card on the battlefield (the
+    // entering creature is planned there), skipping the two remembered cards already in exile; Cloak cloaks all three.
+    {"anon", "Name:Test Anonymous\nManaCost:2 U U\nTypes:Instant\n"
+             "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ 1 | "
+             "Hidden$ True | Mandatory$ True | RememberChanged$ True | SubAbility$ DBDig\n"
+             "SVar:DBDig:DB$ Dig | Defined$ You | DigNum$ 2 | ChangeNum$ All | NoReveal$ True | NoLooking$ True | "
+             "DestinationZone$ Exile | ExileFaceDown$ True | RememberChanged$ True | SubAbility$ DBExileAll\n"
+             "SVar:DBExileAll:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Defined$ Remembered | "
+             "SubAbility$ DBCloak\n"
+             "SVar:DBCloak:DB$ Cloak | Defined$ Remembered | Tapped$ True | Shuffle$ True | SubAbility$ DBCleanup\n"
+             "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
 };
 
 std::string makeDeck()
@@ -136,7 +148,7 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Flash Scry", "Test Scry Flash", "Test Flash Zone"}) {
+    for (const char *name : {"Test Flash Scry", "Test Scry Flash", "Test Flash Zone", "Test Anonymous"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -439,7 +451,7 @@ TEST_F(G6L4Game, APauseBeforeTheLateUnlessCarriesItAndTheCardItPrices)
 /// A late unless whose effect moves the remembered card from the battlefield, when that card only enters as the
 /// first link's steps run: the planned battlefield is read, declining moves the card to the graveyard, and undo puts
 /// it back in hand with the library.
-TEST_F(G6L4Game, ALateUnlessMovingACardNotYetOnTheBattlefieldStaysRefused)
+TEST_F(G6L4Game, ALateUnlessMovingACardNotYetOnTheBattlefieldMovesItAndUndoes)
 {
     START_SPELL("Test Flash Zone");
     ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
@@ -472,6 +484,60 @@ TEST_F(G6L4Game, ALateUnlessMovingACardNotYetOnTheBattlefieldStaysRefused)
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().first()->getId(), bear);
     EXPECT_EQ(libraryIds(players[0]), library);
     EXPECT_EQ(lifeOf(players[0]), life);
+    ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().first()->getId(), spell->getId());
+}
+
+/// A remembered card that is neither on the battlefield nor planned to enter is skipped by an `Origin$ Battlefield`
+/// link instead of refusing the resolve: the creature from hand is planned onto the battlefield and exiled, the two
+/// remembered cards in exile are left alone by that link, then all three are cloaked. Undo restores hand, library and
+/// stack.
+TEST_F(G6L4Game, ARememberedCardNeitherOnTheBattlefieldNorEnteringIsSkipped)
+{
+    startGame();
+    fillHand(1);
+    Server_Card *spell = put(players[0], QStringLiteral("Test Anonymous"), ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const QList<int> library = libraryIds(players[0]);
+    ASSERT_GE(library.size(), 3);
+    Server_Card *bearCard = zone(players[0], ZoneNames::HAND)->getCards().first();
+    const int bear = bearCard->getId();
+    Server_Card *top1 = zone(players[0], ZoneNames::DECK)->getCard(library.at(0));
+    Server_Card *top2 = zone(players[0], ZoneNames::DECK)->getCard(library.at(1));
+    ASSERT_NE(top1, nullptr);
+    ASSERT_NE(top2, nullptr);
+    GameEventStorage resolved;
+    ASSERT_EQ(resolve(players[0], spell, resolved), Response::RespOk) << noticeText(resolved).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << noticeText(resolved).toStdString();
+    EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
+    const QList<Server_Card *> table = zone(players[0], ZoneNames::TABLE)->getCards();
+    ASSERT_EQ(table.size(), 3);
+    for (const Server_Card *card : table) {
+        EXPECT_TRUE(card->getFaceDown());
+        EXPECT_TRUE(card->isCloaked());
+        EXPECT_TRUE(card->getTapped());
+    }
+    QStringList expectedNames = {bearCard->getName(), top1->getName(), top2->getName()};
+    expectedNames.sort();
+    QStringList tableNames;
+    for (const Server_Card *card : table) {
+        tableNames << card->getName();
+    }
+    tableNames.sort();
+    EXPECT_EQ(tableNames, expectedNames) << "the creature from hand and the two skipped exiled cards are all cloaked";
+    EXPECT_EQ(handSize(players[0]), 0);
+    const QList<int> remaining = libraryIds(players[0]);
+    ASSERT_EQ(remaining.size(), library.size() - 2);
+    EXPECT_FALSE(remaining.contains(library.at(0)));
+    EXPECT_FALSE(remaining.contains(library.at(1)));
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk) << noticeText(undo).toStdString();
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
+    EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
+    EXPECT_EQ(handSize(players[0]), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().first()->getId(), bear);
+    EXPECT_EQ(libraryIds(players[0]), library);
     ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().first()->getId(), spell->getId());
 }
