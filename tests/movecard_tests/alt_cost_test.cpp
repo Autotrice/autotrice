@@ -2239,6 +2239,31 @@ TEST_F(AltCostTest, PriceOnlyFreeLineDoesNotOverrideFlashback)
     EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCard(card->getId()), nullptr);
 }
 
+TEST_F(AltCostTest, PriceOnlyFreeLineIsNotStoredForAHandPaidFlashback)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Price Only");
+    Server_Card *card = put(p, "Test Flash Spell", ZoneNames::GRAVE);
+    ASSERT_NE(card, nullptr);
+    move(p, card, ZoneNames::GRAVE, ZoneNames::STACK);
+    Server_Card *spell = zone(p, ZoneNames::STACK)->getCard(card->getId());
+    ASSERT_NE(spell, nullptr);
+    EXPECT_EQ(spell->getCastOption(), QStringLiteral("kw:Flashback:0"))
+        << "the stored option must be the keyword, not the price-only line";
+    EXPECT_TRUE(spell->getCastOptionExilesOnLeave());
+    setPool(p, "r", 3);
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.hasPayment = true, .r = 3});
+    ASSERT_EQ(paid.code, Response::RespOk) << paid.response.DebugString();
+    ASSERT_TRUE(paid.response.paid()) << paid.response.DebugString();
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(p, spell, resolveGes), Response::RespOk);
+    EXPECT_NE(zone(p, ZoneNames::EXILE)->getCard(card->getId()), nullptr)
+        << "a hand-paid Flashback spell still exiles";
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCard(card->getId()), nullptr);
+}
+
 TEST_F(AltCostTest, PriceOnlyFreeLineDoesNotWaiveANormalCast)
 {
     startGame();

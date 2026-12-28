@@ -6611,7 +6611,7 @@ QString storeDefaultCastOption(Server_Game *game,
     QString key = QStringLiteral("normal");
     bool exiles = false;
     QString leaveReason;
-    const auto possible = [](const CastOption &o) { return o.automated && o.available; };
+    const auto possible = [](const CastOption &o) { return o.automated && o.available && !o.priceOnly; };
     QList<CastOption> available;
     for (const CastOption &o : options) {
         if (possible(o)) {
