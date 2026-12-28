@@ -3069,7 +3069,8 @@ Server_Player::mergeOfferGroup(Server_Card *card, const rules::CardScriptLibrary
     // they are in now (withdrawOffers).
     const auto undoReaches = [this](const Server_Card *offer) {
         const std::function<bool(const ResolveRecord &)> names = [&](const ResolveRecord &record) {
-            if (record.casterPlayerId == playerId && record.spellCardId == offer->getId()) {
+            if ((record.casterPlayerId == playerId || record.stackOwnerPlayerId == playerId) &&
+                record.spellCardId == offer->getId()) {
                 return true;
             }
             for (const ResolveRecord &member : record.members) {
