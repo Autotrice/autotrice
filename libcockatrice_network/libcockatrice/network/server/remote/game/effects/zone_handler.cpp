@@ -1200,9 +1200,9 @@ QString chooseDefenderOrPlaneswalker(const EffectPlanContext &ctx,
     if (!defending || !chooser || chooser->getPlayerId() != ctx.game->getActivePlayer()) {
         return QStringLiteral("can't tell which player the trigger defended; resolve the attack by hand");
     }
-    Server_CardZone *table = defending->getZones().value(ZoneNames::TABLE, nullptr);
     QList<Server_Card *> walkers;
-    for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+    // PHASING: a phased-out planeswalker is not on the battlefield, so it is not offered (CR 702.26b).
+    for (Server_Card *card : serverrules::permanentsOf(defending)) {
         if (!ctx.library) {
             return QStringLiteral("can't read the defender's permanents; resolve the attack by hand");
         }
@@ -1729,13 +1729,16 @@ private:
 };
 
 const char *const kSourceGone = "its source is no longer the permanent it was, so that card is not moved";
+const char *const kSourcePhasedOut =
+    "its source has phased out, so it is treated as though it doesn't exist and nothing is done to it";
 
 /// Tells the players that an ability's "put CARDNAME ..." step did nothing, because its source has left the
-/// battlefield. The rest of the ability resolved; nothing is left to do by hand.
+/// battlefield or phased out. The rest of the ability resolved; nothing is left to do by hand.
 class SourceGoneNoticeEffect : public PlannedEffect
 {
 public:
-    SourceGoneNoticeEffect(Server_Player *_caster, QString _name) : caster(_caster), name(std::move(_name))
+    SourceGoneNoticeEffect(Server_Player *_caster, QString _name, const char *_reason = kSourceGone)
+        : caster(_caster), name(std::move(_name)), reason(_reason)
     {
     }
 
@@ -1745,13 +1748,14 @@ public:
         notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
         notice.set_card_name(name.toStdString());
         notice.set_value(1);
-        notice.set_reason(kSourceGone);
+        notice.set_reason(reason);
         ges.enqueueGameEvent(notice, caster->getPlayerId());
     }
 
 private:
     Server_Player *caster;
     QString name;
+    const char *reason;
 };
 
 PreMoveEnterItem makePreMoveEnterItem(Server_Card *card,
@@ -2453,6 +2457,19 @@ public:
             !link.has(QStringLiteral("DefinedPlayer")) && !link.has(QStringLiteral("ChooseFromDefined")) &&
             !spec.atRandom && !spec.hasChangeNum) {
             spec.defined = QStringLiteral("Self");
+        }
+        // PHASING: an ability whose own source has phased out does nothing to it: the source is treated as though it
+        // doesn't exist (CR 702.26b). This is a rules no-op, logged for the players, not a refusal to resolve by hand.
+        if (ctx.sourcePermanent && ctx.sourcePermanent->getPhasedOut() && ctx.spell && !ctx.targeted &&
+            !link.has(QStringLiteral("ValidTgts")) && spec.origins.contains(rules::ZoneMoveSpec::Zone::Battlefield) &&
+            (spec.defined == QLatin1String("Self") ||
+             (spec.defined.isEmpty() && spec.changeType.isEmpty() && spec.origins.size() == 1))) {
+            if (ctx.remembered && (spec.rememberChanged || spec.rememberTargets || spec.rememberLki)) {
+                forgetOthers(spec, ctx);
+                ctx.remembered->produced = true; // the move remembered nothing: the source is not there
+            }
+            out.effects.append(std::make_shared<SourceGoneNoticeEffect>(ctx.caster, nameOf(ctx.spell), kSourcePhasedOut));
+            return {};
         }
         // `TargetUnique$ True` on a targeted link is enforced for every API where the targets are read, so the move
         // has nothing left to check.
@@ -4635,8 +4652,7 @@ private:
             return std::nullopt;
         }
         const Server_Card *source = ctx.spell->getOfferedTriggerSource();
-        if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
-            source->getZoneChanges() == ctx.spell->getOfferedSourceZoneChanges()) {
+        if (serverrules::onBattlefield(source) && source->getZoneChanges() == ctx.spell->getOfferedSourceZoneChanges()) {
             return std::nullopt;
         }
         if (spec.rememberChanged || spec.rememberTargets || spec.rememberLki || spec.imprint ||
@@ -4661,7 +4677,7 @@ private:
         if (spec.rememberChanged && !ctx.remembered) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
-        if (!card || !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+        if (!serverrules::onBattlefield(card)) {
             return QStringLiteral("the permanent to exile is no longer on the battlefield; resolve it by hand");
         }
         Server_Player *controller = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
@@ -4750,13 +4766,18 @@ private:
                                        int counterAmount = 0,
                                        bool faceDown = false)
     {
+        if (!card) {
+            return QStringLiteral("the permanent is not on the battlefield");
+        }
         Server_CardZone *cardZone = card->getZone();
         const bool onTable = cardZone && cardZone->getName() == QLatin1String(ZoneNames::TABLE);
         // A remembered card an earlier link of this resolve plans to put onto the battlefield is still in its old
         // zone while the chain is planned: its leave is planned by object, and the effect skips it if it is not on
         // the battlefield when the link runs.
         const bool plannedEntry = !onTable && ctx.remembered && ctx.remembered->enteringBattlefield.contains(card);
-        if ((!onTable && !plannedEntry) || !controller) {
+        // PHASING: a phased-out permanent does not exist, so the plan refuses it as a source like any card that is
+        // not on the battlefield (CR 702.26b).
+        if ((!serverrules::onBattlefield(card) && !plannedEntry) || !controller) {
             return QStringLiteral("%1 is not on the battlefield").arg(nameOf(card));
         }
         if (ctx.isLeaving && ctx.isLeaving(card)) {
@@ -6257,8 +6278,7 @@ private:
             prompt.min = 1;
             prompt.max = 1;
             prompt.text = QStringLiteral("Choose a creature you control to encode the card on");
-            Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+            for (Server_Card *permanent : serverrules::permanentsOf(ctx.caster)) {
                 if (permanent->isOfferedTrigger()) {
                     continue;
                 }

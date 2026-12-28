@@ -426,8 +426,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
             return cache->anyReplacementGrantor;
         }
         for (const Server_Player *player : livePlayers(game)) {
-            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-            for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            for (const Server_Card *card : serverrules::permanentsOf(player)) {
                 const rules::CardFace *face = card->getFaceDown() ? nullptr : printedFaceOf(library, card);
                 for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
                     if (line.has(QStringLiteral("AddReplacementEffect")) ||
@@ -443,9 +442,8 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
         const StaticGrants grants(game, library, false, false, false, false, true);
         if (!grants.empty()) {
             for (Server_Player *player : livePlayers(game)) {
-                const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                for (const Server_Card *receiver : table ? table->getCards() : QList<Server_Card *>()) {
-                    if (receiver->getFaceDown() || receiver->isOfferedTrigger() || !exists(receiver)) {
+                for (const Server_Card *receiver : serverrules::permanentsOf(player)) {
+                    if (receiver->getFaceDown() || receiver->isOfferedTrigger()) {
                         continue;
                     }
                     QList<rules::ScriptAbility> lines;
@@ -891,10 +889,11 @@ bool witherDamageActive(Server_Game *game, const rules::CardScriptLibrary &libra
 {
     for (Server_AbstractPlayer *each : game->getPlayers()) {
         auto *player = qobject_cast<Server_Player *>(each);
-        const Server_CardZone *table =
-            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
-            if (holder->getFaceDown() || !exists(holder)) {
+        if (!player || player->getConceded()) {
+            continue;
+        }
+        for (const Server_Card *holder : permanentsOf(player)) {
+            if (holder->getFaceDown()) {
                 continue;
             }
             const rules::CardFace *face = faceOf(library, holder);

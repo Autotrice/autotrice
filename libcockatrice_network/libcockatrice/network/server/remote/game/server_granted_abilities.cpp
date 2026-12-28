@@ -198,8 +198,7 @@ StaticGrants::StaticGrants(Server_Game *_game,
         }
     }
     auto scanSource = [&](const Server_Player *player, const Server_Card *source) {
-        const rules::CardFace *face =
-            (source->getFaceDown() || !serverrules::exists(source)) ? nullptr : serverrules::faceOf(library, source);
+        const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
         if (!face) {
             return;
         }
@@ -239,11 +238,7 @@ StaticGrants::StaticGrants(Server_Game *_game,
         return;
     }
     for (const Server_Player *player : serverrules::livePlayers(game)) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *source : table->getCards()) {
+        for (const Server_Card *source : serverrules::permanentsOf(player)) {
             scanSource(player, source);
         }
     }
@@ -418,14 +413,8 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
         }
     } else {
         for (const Server_Player *player : players) {
-            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-            if (!table) {
-                continue;
-            }
-            for (const Server_Card *source : table->getCards()) {
-                const rules::CardFace *face = (source->getFaceDown() || !serverrules::exists(source))
-                                                  ? nullptr
-                                                  : serverrules::faceOf(library, source);
+            for (const Server_Card *source : serverrules::permanentsOf(player)) {
+                const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
                 if (!face) {
                     continue;
                 }
@@ -461,15 +450,14 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
                     if (player->getPlayerId() != buff.targetPlayerId) {
                         continue;
                     }
-                    const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
                     const Server_Card *holder = nullptr;
-                    for (const Server_Card *candidate : table ? table->getCards() : QList<Server_Card *>()) {
+                    for (const Server_Card *candidate : serverrules::permanentsOf(player)) {
                         if (candidate->getId() == buff.targetCardId) {
                             holder = candidate;
                             break;
                         }
                     }
-                    if (!holder || !serverrules::exists(holder) || holder->getFaceDown()) {
+                    if (!holder || holder->getFaceDown()) {
                         continue;
                     }
                     const AbilityLoss loss = abilityLossOf(game, library, holder);
@@ -501,11 +489,7 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
             const StaticGrants grants(game, library);
             if (!grants.empty()) {
                 for (const Server_Player *player : players) {
-                    const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                    if (!table) {
-                        continue;
-                    }
-                    for (const Server_Card *receiver : table->getCards()) {
+                    for (const Server_Card *receiver : serverrules::permanentsOf(player)) {
                         for (const GrantedStatic &entry : grants.of(receiver)) {
                             built->append({player, receiver, entry});
                         }

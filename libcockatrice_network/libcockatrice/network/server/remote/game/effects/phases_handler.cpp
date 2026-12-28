@@ -451,8 +451,16 @@ private:
 Server_Card *findCard(Server_Game *game, int playerId, int cardId)
 {
     Server_Player *p = findLivePlayer(game, playerId);
-    Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-    return table ? table->getCard(cardId) : nullptr;
+    if (!p) {
+        return nullptr;
+    }
+    // PHASING: undo/checkUndo of a phase step must find the phased-out cards themselves, so it reads the raw table.
+    for (Server_Card *card : serverrules::tableCardsOf(p)) {
+        if (card->getId() == cardId) {
+            return card;
+        }
+    }
+    return nullptr;
 }
 
 /// "Each creature target player controls": the creatures on the target player's battlefield.
@@ -519,8 +527,8 @@ QString planSwap(const EffectPlanContext &ctx, QList<EffectTarget> &leaving, QLi
     }
     const rules::ValidSelector creature = rules::ValidSelector::parse(QStringLiteral("Creature"));
     for (Server_Player *player : ctx.players) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        // PHASING: the swap must see phased-out creatures to phase them in, so it walks the raw table on purpose.
+        for (Server_Card *card : serverrules::tableCardsOf(player)) {
             const rules::Match match = creature.matches(serverrules::factsOf(*ctx.library, card, player == ctx.caster));
             if (match == rules::Match::Unknown) {
                 return QStringLiteral("can't tell whether %1 is a creature; resolve it by hand").arg(nameOf(card));
@@ -596,9 +604,11 @@ public:
             }
         } else if (!link.has(QStringLiteral("ValidTgts"))) {
             const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+            // PHASING: phasing itself must see phased-out permanents (to phase them in), so it asks the Defined reader
+            // for the raw battlefield including them; everything else goes through the existence gate.
             if (const QString reason = definedresolver::resolveCards(
                     rules::DefinedSpec::parse(defined.isEmpty() ? QStringLiteral("Self") : defined), ctx,
-                    ZoneNames::TABLE, subjects);
+                    ZoneNames::TABLE, subjects, /*includePhasedOut=*/true);
                 !reason.isEmpty()) {
                 return reason;
             }

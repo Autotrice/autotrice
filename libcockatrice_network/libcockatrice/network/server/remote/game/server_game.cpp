@@ -4510,16 +4510,24 @@ QList<EndStepDuty> Server_Game::takeDueEndStepDuties(DutyMoment moment)
     return due;
 }
 
-Server_Card *Server_Game::endStepDutyCard(const EndStepDuty &duty, Server_Player **controller) const
+Server_Card *Server_Game::endStepDutyCard(const EndStepDuty &duty,
+                                          Server_Player **controller,
+                                          bool includePhasedOut) const
 {
     if (duty.object.isNull()) {
         return nullptr;
     }
     for (Server_AbstractParticipant *participant : getParticipants().values()) {
         auto *player = qobject_cast<Server_Player *>(participant);
-        Server_CardZone *table =
-            player && !player->getConceded() ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-        for (Server_Card *candidate : table ? table->getCards() : QList<Server_Card *>()) {
+        if (!player || player->getConceded()) {
+            continue;
+        }
+        // PHASING: a phased-out permanent is treated as though it doesn't exist (CR 702.26b), so an end-step duty on
+        // it finds nothing and is skipped rather than sacrificing it. Undo restoring an unearth duty asks for the raw
+        // table so the duty returns and is then spent by the gated lookup at its due moment.
+        const QList<Server_Card *> cards =
+            includePhasedOut ? serverrules::tableCardsOf(player) : serverrules::permanentsOf(player);
+        for (Server_Card *candidate : cards) {
             if (static_cast<const QObject *>(candidate) == duty.object.data()) {
                 if (candidate->getZoneChanges() != duty.zoneChanges) {
                     return nullptr; // CR 400.7: it left and came back, a new object
@@ -5704,10 +5712,13 @@ void Server_Game::runDuties(DutyMoment moment, bool begins, bool again)
         noteMoment({.isDuty = true, .kind = int(moment), .playerId = dutyMomentPlayer(moment), .again = again});
     }
     // An unearthed permanent that left and was put back by an undo is the same object: its exile is still to come.
+    // Include a phased-out card here so its duty returns to the list and the normal gate skips and spends it at the
+    // due moment rather than leaving it waiting in departedUnearths.
     for (int i = rules->departedUnearths.size() - 1; i >= 0; --i) {
-        if (endStepDutyCard(rules->departedUnearths[i])) {
+        const EndStepDuty &duty = rules->departedUnearths[i];
+        if (endStepDutyCard(duty, nullptr, /*includePhasedOut=*/true)) {
             rules->endStepDuties.append(rules->departedUnearths.takeAt(i));
-        } else if (rules->departedUnearths[i].object.isNull()) {
+        } else if (duty.object.isNull()) {
             rules->departedUnearths.removeAt(i);
         }
     }
