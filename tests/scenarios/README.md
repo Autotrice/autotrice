@@ -91,3 +91,15 @@ Round 2 (2026-12-28):
 - Verbs: `shuffle {start?, end?}`, `query_targets {card, from?}` (default hand), `unless {pay: true|false}` (by the payer), `activate {cast_prepared: true}`.
 - Expects: `targets {status?, cards ["B:Name"], players ["A"]}` (status OK, NO_SCRIPT, NO_TARGETS, UNSUPPORTED), `gaps [{code?, card?, api?, site?, detail?}]` (substrings; `[]` = none), `counters {"A": {"energy": 3}}`, `restricted_mana {"A": [..]}` (exact), and in `cards[]` `face_down`, `keywords`, `lacks_keywords`, `types`, `colors` (exact), `pt` (any zone), `counters` by name.
 - `set_counter` outside the battlefield is refused by the server (the zone has no coordinates); use setup `counters`.
+
+## Round 3
+
+- `activate` `unearth: true` (with `from: "graveyard"`).
+- `answer_prompt` answers the sending seat's own pending prompt even after other commands (else the last prompt).
+  Expect `prompt_shown {"B": {kind?, min?, max?, text?, options?}}`: B's copy of another seat's prompt.
+- `move` `from_player` / `to_player`: whose zones the card leaves and enters. The server's permissions still apply:
+  another seat's hand or graveyard is not writable.
+- `tap_for_mana` `ability_key` (granted mana abilities); keys expand `{id:Name}` and `{pid:A}`.
+- `assert_reconnect_parity` evaluates its `expect`.
+- `random: [n, ...]` in `setup` or on a step: the next RNG draws take these values (clamped to the range asked).
+- Expect `view {"A": {"B.exile": ["Swamp"]}}`: card names seat A is sent for a zone (`""` = hidden).

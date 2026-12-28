@@ -107,9 +107,10 @@ static QStringList g_combatIssues;
 class LowestRng : public RNG_Abstract
 {
 public:
-    unsigned int rand(int min, int) override
+    QList<int> next; ///< "random" key: the values the next draws take, each clamped to the asked range
+    unsigned int rand(int min, int max) override
     {
-        return static_cast<unsigned int>(min);
+        return static_cast<unsigned int>(next.isEmpty() ? min : qBound(min, next.takeFirst(), max));
     }
 };
 
@@ -290,6 +291,8 @@ private:
     QString lastRefusal;
     std::unique_ptr<Response_ValidTargets> lastTargets; ///< the answer to the last query_targets
     Event_PromptRequest openUnless;                     ///< the newest unanswered UNLESS_PAY prompt
+    QMap<int, Event_PromptRequest> asked; ///< player id -> the newest unanswered prompt that player is to answer
+    QMap<int, Event_PromptRequest> shown; ///< player id -> the newest copy of another player's prompt they were sent
     QString lastActivateReason; ///< reason of the last ABILITY_ACTIVATED notice (the server's payment issues)
     QMap<QString, QString> snapshots; ///< "snapshot" verb: name -> board()
     int initialCards[MAX_PLAYERS] = {}; ///< non-token cards per seat once setup is done (invariant 2)
@@ -698,6 +701,9 @@ private:
                 player->restrictedMana().add(lot);
             }
         }
+        for (const QJsonValue &v : setup["random"].toArray()) {
+            testRng.next << v.toInt(); // only now: the game start and setup draw on the RNG too
+        }
         for (int i = 0; i < nPlayers; ++i) {
             initialCards[i] = gameinv::cardCount(players, nPlayers, i);
         }
@@ -748,6 +754,26 @@ private:
         // In a hidden zone only the owner's own hand shows names; the owner key narrows the search.
         const QList<Server_Card *> cards = cardsNamed(ref, s["owner"].toString(by), zoneName);
         return nth >= 0 && nth < cards.size() ? cards[nth] : nullptr;
+    }
+
+    /// In an ability key "{id:Name#2}" stands for that battlefield card's id and "{pid:B}" for a seat's player id.
+    QString expandKey(QString &key, const QString &by) const
+    {
+        static const QRegularExpression ref("\\{(id|pid):([^}]*)\\}");
+        for (QRegularExpressionMatch m = ref.match(key); m.hasMatch(); m = ref.match(key)) {
+            int id = -1;
+            if (m.captured(1) == "pid") {
+                const Server_Player *p = playerOf(m.captured(2));
+                id = p ? p->getPlayerId() : -1;
+            } else if (const Server_Card *named = find({{"card", m.captured(2)}}, "card", by, "battlefield")) {
+                id = named->getId();
+            }
+            if (id < 0) {
+                return "nothing called " + m.captured(2) + " for the ability key";
+            }
+            key.replace(m.capturedStart(), m.capturedLength(), QString::number(id));
+        }
+        return {};
     }
 
     /// The stack's offered triggers as "owner:source".
@@ -829,6 +855,9 @@ private:
             command.GetExtension(Command_PromptResponse::ext).prompt_id() == openUnless.prompt().prompt_id()) {
             openUnless = {};
         }
+        if (lastCode == Response::RespOk && command.HasExtension(Command_PromptResponse::ext)) {
+            asked.remove(player->getPlayerId());
+        }
         ges.sendToGame(game);
         lastRefusal.clear();
         lastActivateReason.clear();
@@ -858,6 +887,19 @@ private:
                     lastRefusal = QString::fromStdString(notice.reason());
                 }
             }
+            if (event.HasExtension(Event_PromptRequest::ext)) {
+                const Event_PromptRequest &request = event.GetExtension(Event_PromptRequest::ext);
+                const int responder = request.prompt().responder_player_id();
+                if (item->getRecipients().testFlag(GameEventStorageItem::SendToPrivate)) {
+                    asked[responder] = request;
+                } else {
+                    for (int p = 0; p < nPlayers; ++p) {
+                        if (players[p]->getPlayerId() != responder) {
+                            shown[players[p]->getPlayerId()] = request;
+                        }
+                    }
+                }
+            }
             if (event.HasExtension(Event_PromptRequest::ext) &&
                 !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers) && !lastPrompt.has_prompt()) {
                 lastPrompt = event.GetExtension(Event_PromptRequest::ext);
@@ -878,6 +920,12 @@ private:
             return "unknown player " + by;
         }
         const QString verb = s["do"].toString();
+        if (s.contains("random")) {
+            testRng.next.clear();
+            for (const QJsonValue &v : s["random"].toArray()) {
+                testRng.next << v.toInt();
+            }
+        }
         GameCommand command;
         if (verb == "set_attr") {
             Server_Card *card = find(s, "card", by, "battlefield");
@@ -896,12 +944,18 @@ private:
                                                     : s["value"].toString().toStdString());
         } else if (verb == "move") {
             const QString from = s["from"].toString();
-            Server_Card *card = find(s, "card", by, from);
+            // "from_player"/"to_player": the seats whose zones the card leaves and enters (default: the sender's).
+            Server_Player *fromPlayer = playerOf(s["from_player"].toString(by));
+            Server_Player *toPlayer = playerOf(s["to_player"].toString(by));
+            if (!fromPlayer || !toPlayer) {
+                return "unknown from_player or to_player";
+            }
+            Server_Card *card = find(s, "card", s["from_player"].toString(by), from);
             if (!card || !zoneOf(from) || !zoneOf(s["to"].toString())) {
                 return "no card " + s["card"].toString() + " in " + from;
             }
             auto *cmd = command.MutableExtension(Command_MoveCard::ext);
-            cmd->set_start_player_id(player->getPlayerId());
+            cmd->set_start_player_id(fromPlayer->getPlayerId());
             cmd->set_start_zone(zoneOf(from));
             CardToMove *item = cmd->mutable_cards_to_move()->add_card();
             item->set_card_id(wireId(card));
@@ -911,7 +965,7 @@ private:
             if (s.contains("face")) {
                 item->set_active_face(s["face"].toString().toStdString());
             }
-            cmd->set_target_player_id(player->getPlayerId());
+            cmd->set_target_player_id(toPlayer->getPlayerId());
             cmd->set_target_zone(zoneOf(s["to"].toString()));
             cmd->set_x(s["x"].toInt(0));
             cmd->set_y(s["y"].toInt(0));
@@ -970,16 +1024,13 @@ private:
             if (s["cast_prepared"].toBool(false)) {
                 cmd->set_cast_prepared(true);
             }
+            if (s["unearth"].toBool(false)) {
+                cmd->set_unearth(true);
+            }
             if (s.contains("key")) {
-                // "{id:Name#2}" in a key stands for that battlefield card's id.
                 QString key = s["key"].toString();
-                static const QRegularExpression idRef("\\{id:([^}]*)\\}");
-                for (QRegularExpressionMatch m = idRef.match(key); m.hasMatch(); m = idRef.match(key)) {
-                    Server_Card *named = find({{"card", m.captured(1)}}, "card", by, "battlefield");
-                    if (!named) {
-                        return "no card " + m.captured(1) + " for the ability key";
-                    }
-                    key.replace(m.capturedStart(), m.capturedLength(), QString::number(named->getId()));
+                if (const QString err = expandKey(key, by); !err.isEmpty()) {
+                    return err;
                 }
                 cmd->set_ability_key(key.toStdString());
             } else {
@@ -1073,6 +1124,13 @@ private:
             auto *cmd = command.MutableExtension(Command_TapForMana::ext);
             cmd->set_card_id(card->getId());
             cmd->set_ability_index(s["index"].toInt(0));
+            if (s.contains("ability_key")) { // a granted mana ability (it wins over index)
+                QString key = s["ability_key"].toString();
+                if (const QString err = expandKey(key, by); !err.isEmpty()) {
+                    return err;
+                }
+                cmd->set_ability_key(key.toStdString());
+            }
             for (const QJsonValue &v : s["choice"].toArray()) {
                 cmd->add_choice(v.toString().toStdString());
             }
@@ -1095,11 +1153,13 @@ private:
             }
             command.MutableExtension(Command_ResolveCard::ext)->set_card_id(offer->getId());
         } else if (verb == "answer_prompt") {
-            if (!lastPrompt.has_prompt()) {
+            // The answering seat's own pending prompt, however many commands ago; else the last command's prompt.
+            const Event_PromptRequest prompt = asked.value(player->getPlayerId(), lastPrompt);
+            if (!prompt.has_prompt()) {
                 return "no prompt is open";
             }
             auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
-            cmd->set_prompt_id(lastPrompt.prompt().prompt_id());
+            cmd->set_prompt_id(prompt.prompt().prompt_id());
             cmd->set_cancel(s["cancel"].toBool(false));
             if (s.contains("text")) {
                 cmd->set_text(s["text"].toString().toStdString());
@@ -1110,8 +1170,8 @@ private:
             QSet<int> used;
             for (const QJsonValue &v : s["pick"].toArray()) {
                 bool found = false;
-                for (int i = 0; i < lastPrompt.prompt().options_size() && !found; ++i) {
-                    const auto &option = lastPrompt.prompt().options(i);
+                for (int i = 0; i < prompt.prompt().options_size() && !found; ++i) {
+                    const auto &option = prompt.prompt().options(i);
                     const QString label = option.has_card() ? QString::fromStdString(option.card().name())
                                                             : QString::fromStdString(option.label());
                     if (!used.contains(i) && label == baseName(v.toString())) {
@@ -1276,7 +1336,11 @@ private:
         } else if (verb == "assert_reconnect_parity") {
             const QString err = reconnectParity();
             log << QString("step %1: assert_reconnect_parity -> %2").arg(number).arg(err.isEmpty() ? "ok" : err);
-            return err;
+            if (!err.isEmpty()) {
+                return err;
+            }
+            lastRefusal.clear(); // no command was sent: nothing of the previous step's refusal carries over
+            return expect(s["expect"].toObject(), Response::RespOk);
         } else {
             return "unknown verb " + verb;
         }
@@ -1401,6 +1465,59 @@ private:
             const QString broken = invariantViolation();
             if (!broken.isEmpty()) {
                 return "invariant " + broken.section('|', 0, 0) + ": " + broken.section('|', 1);
+            }
+        }
+        // "view": {"A": {"B.exile": ["Swamp", ""]}}: the names seat A is sent for a zone ("" = hidden), sorted.
+        const QJsonObject views = e["view"].toObject();
+        for (auto it = views.begin(); it != views.end(); ++it) {
+            Server_Player *viewer = playerOf(it.key());
+            const QJsonObject zonesSeen = it.value().toObject();
+            for (auto z = zonesSeen.begin(); z != zonesSeen.end(); ++z) {
+                const QStringList parts = z.key().split('.');
+                if (!viewer || parts.size() != 2 || !playerOf(parts[0]) || !zoneOf(parts[1])) {
+                    return "bad view key " + it.key() + " " + z.key();
+                }
+                ServerInfo_Player info;
+                playerOf(parts[0])->getInfo(&info, viewer, false, false);
+                QStringList have;
+                QStringList want;
+                for (const auto &seen : info.zone_list()) {
+                    if (seen.name() == zoneOf(parts[1])) {
+                        for (const auto &c : seen.card_list()) {
+                            have << QString::fromStdString(c.name());
+                        }
+                    }
+                }
+                for (const QJsonValue &v : z.value().toArray()) {
+                    want << v.toString();
+                }
+                have.sort();
+                want.sort();
+                if (have != want) {
+                    return QString("%1 sees %2 as [%3], expected [%4]")
+                        .arg(it.key(), z.key(), have.join(", "), want.join(", "));
+                }
+            }
+        }
+        // "prompt_shown": {"B": {kind?, min?, max?, text?, options?}}: B's copy of a prompt another seat answers.
+        const QJsonObject copies = e["prompt_shown"].toObject();
+        for (auto it = copies.begin(); it != copies.end(); ++it) {
+            const Server_Player *viewer = playerOf(it.key());
+            if (!viewer || !shown.contains(viewer->getPlayerId())) {
+                return it.key() + " was sent no other player's prompt";
+            }
+            const ServerInfo_Prompt prompt = shown[viewer->getPlayerId()].prompt();
+            const QJsonObject want = it.value().toObject();
+            const QJsonObject have{{"kind", QString::fromStdString(ServerInfo_Prompt::Kind_Name(prompt.kind()))},
+                                   {"min", int(prompt.min())},
+                                   {"max", int(prompt.max())},
+                                   {"text", QString::fromStdString(prompt.text())},
+                                   {"options", prompt.options_size()}};
+            for (auto w = want.begin(); w != want.end(); ++w) {
+                if (have[w.key()] != w.value()) {
+                    return QString("%1's copy of the prompt has %2 '%3'")
+                        .arg(it.key(), w.key(), have[w.key()].toVariant().toString());
+                }
             }
         }
         const QJsonObject zonesExp = e["zones"].toObject();
