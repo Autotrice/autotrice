@@ -351,6 +351,13 @@ void Server_Player::seedHiddenAgendas(Server_CardZone *deckZone, Server_CardZone
 
 namespace
 {
+/// The controller of the ability resolving @p card: an OptionalDecider$ offer keeps the source's controller for
+/// targeting and turn order even though the decider's stack holds the token.
+Server_Player *resolverControllerFor(Server_Game *game, const Server_Card *card, Server_Player *stackOwner)
+{
+    return serverrules::offerAbilityController(game, card, stackOwner);
+}
+
 // Commander names a webatrice deck keeps in the last line of its comments, `[webatrice] {"commanders": [...]}`.
 // Servatrice's deck upload drops the per-card attribute but keeps the comments, so this is the durable copy.
 QStringList commanderNamesFromComments(const QString &comments)
@@ -3062,7 +3069,8 @@ Server_Player::mergeOfferGroup(Server_Card *card, const rules::CardScriptLibrary
     // they are in now (withdrawOffers).
     const auto undoReaches = [this](const Server_Card *offer) {
         const std::function<bool(const ResolveRecord &)> names = [&](const ResolveRecord &record) {
-            if (record.casterPlayerId == playerId && record.spellCardId == offer->getId()) {
+            if ((record.casterPlayerId == playerId || record.stackOwnerPlayerId == playerId) &&
+                record.spellCardId == offer->getId()) {
                 return true;
             }
             for (const ResolveRecord &member : record.members) {
@@ -3257,8 +3265,8 @@ void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
         ResolveRecord record;
         PromptCursor cursor;
         cursor.castProbe = true;
-        const QString reason =
-            CardEffectResolver(game, this, *library).resolve(spell, stack, ges, &record, nullptr, &cursor);
+        const QString reason = CardEffectResolver(game, resolverControllerFor(game, spell, this), *library)
+                                   .resolve(spell, stack, ges, &record, nullptr, &cursor);
         if (reason.isEmpty() && cursor.needed.valid && cursor.needed.charmMode) {
             PendingResolve pending;
             pending.promptId = game->newPromptId();
@@ -3695,7 +3703,7 @@ void Server_Player::drawThenManual(const PendingResolve &pending, const QString 
     PromptCursor cursor(pending.answers);
     cursor.truncateAtReveal = true;
     QString warning;
-    const QString reason = CardEffectResolver(game, this, *library)
+    const QString reason = CardEffectResolver(game, resolverControllerFor(game, card, this), *library)
                                .resolve(card, stack, ges, &record, &warning, &cursor, pending.faceName);
     if (!reason.isEmpty() || !cursor.truncated) {
         return; // nothing was drawn: the spell waits on the stack as it did
@@ -3760,8 +3768,8 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     const int historyEpoch = game->getTurnHistoryEpoch();
     QString partialWarning;
     const int promptBefore = game->getPendingResolve() ? game->getPendingResolve()->promptId : -1;
-    const QString reason =
-        CardEffectResolver(game, this, *library).resolve(card, stack, ges, &record, &partialWarning, &cursor, faceName);
+    const QString reason = CardEffectResolver(game, resolverControllerFor(game, card, this), *library)
+                               .resolve(card, stack, ges, &record, &partialWarning, &cursor, faceName);
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     if (!reason.isEmpty()) {
@@ -3866,7 +3874,7 @@ Response::ResponseCode Server_Player::cmdQueryValidTargets(const Command_QueryVa
     auto *re = new Response_ValidTargets;
     {
         serverrules::BoardEvalScope evalScope(game, *library);
-        CardEffectResolver(game, this, *library).validTargets(card, *re);
+        CardEffectResolver(game, resolverControllerFor(game, card, this), *library).validTargets(card, *re);
     }
     rc.setResponseExtension(re);
     return Response::RespOk;
