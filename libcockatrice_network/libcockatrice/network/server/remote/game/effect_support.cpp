@@ -4716,9 +4716,12 @@ AutomatedMoveResult automatedMove(const rules::CardScriptLibrary &library,
                 picked = i;
             }
         }
-        if (same && consequenceControllers.size() <= 1) {
-            // Every result sends the card to the same kind of place and none grants a different player a consequence:
-            // use that result without asking (keeping the richest one when there is one).
+        const bool extraBelongsToChooser =
+            consequenceControllers.isEmpty() || (consequenceControllers.size() == 1 && options.chooserId >= 0 &&
+                                                 *consequenceControllers.constBegin() == options.chooserId);
+        if (same && extraBelongsToChooser) {
+            // Every result sends the card to the same kind of place and any extra consequence belongs to the chooser
+            // (or there is none): use that result without asking (keeping the richest one when there is one).
             const MoveChoice chosen = out.verdict.choices.at(picked < 0 ? 0 : picked);
             out.verdict.redirector = chosen.redirector;
             out.verdict.zone = chosen.zone;

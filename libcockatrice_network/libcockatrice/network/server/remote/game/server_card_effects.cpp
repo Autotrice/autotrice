@@ -17088,11 +17088,6 @@ QString runResolveSegment(SegmentContext &seg,
         return QStringLiteral("%1 puts itself onto the battlefield; resolve it by hand").arg(nameOf(card));
     }
 
-    // A stored answer whose question was skipped (the offered target is gone, so no prompt was built) is stale:
-    // refuse it at pick time instead of leaving it unused or resolving past it.
-    if (prompts.hasUnusedAnswers()) {
-        return QStringLiteral("an earlier answer no longer fits the board; resolve it by hand");
-    }
     if (seg.planOnly) {
         if (!pausing && !card->isOfferedTrigger() && !spellPlaced) {
             Server_Player *spellOwner = caster;
@@ -17256,7 +17251,7 @@ QString runResolveSegment(SegmentContext &seg,
         moveOptions.cause = fizzled ? effectsupport::DiscardCause::Countered : effectsupport::DiscardCause::Unknown;
         moveOptions.planFollowUp = planSpellFollowUp;
         moveOptions.ask = ask;
-        moveOptions.chooserId = spellOwner ? spellOwner->getPlayerId() : -1;
+        moveOptions.chooserId = caster ? caster->getPlayerId() : -1; // CR 616.1: the spell's controller chooses
         const effectsupport::AutomatedMoveResult spellMove = effectsupport::automatedMove(
             library, players, card, caster, spellOwner, QStringLiteral("Stack"),
             spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"), moveOptions);
@@ -17296,6 +17291,13 @@ QString runResolveSegment(SegmentContext &seg,
             spellFollowUp = {effecthandlers::makeShuffleEffect(spellOwner)};
             omenToLibrary = true;
         }
+    }
+
+    // A stored answer whose question was skipped (the offered target is gone, so no prompt was built) is stale:
+    // refuse it at pick time instead of leaving it unused or resolving past it. Checked after the spell's own
+    // replacement question above has had its chance to consume an answer.
+    if (prompts.hasUnusedAnswers()) {
+        return QStringLiteral("an earlier answer no longer fits the board; resolve it by hand");
     }
 
     // ALT-S3: a spell whose Buyback cost was paid returns to its owner's hand instead of the graveyard. Flashback's
@@ -18700,6 +18702,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
         effectsupport::AutomatedMoveOptions moveOptions;
         moveOptions.cause = fizzled ? effectsupport::DiscardCause::Countered : effectsupport::DiscardCause::Unknown;
         moveOptions.planFollowUp = planSpellFollowUp;
+        moveOptions.chooserId = caster ? caster->getPlayerId() : -1; // CR 616.1: the spell's controller chooses
         // This finish path cannot ask the player: the shared step refuses (never drops a blocker) instead.
         const effectsupport::AutomatedMoveResult spellMove =
             effectsupport::automatedMove(*libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"),

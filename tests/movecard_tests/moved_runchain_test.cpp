@@ -797,8 +797,8 @@ TEST_F(MovedRunchainTest, ARodAndAGlobalExileLineAreTwoResultsNotOne)
     }
 }
 
-// #4353: Rod of Absorption and Rest in Peace both send the resolving spell to exile; every choice says exile, so
-// the shared move step uses that zone without asking, keeping the Rod's exiled-with link.
+// #4353: Rod of Absorption (opponent's) and Rest in Peace both send the resolving spell to exile, but only the Rod's
+// controller gets the extra exiled-with link: CR 616.1 says the spell's controller chooses, so the server must ask.
 TEST_F(MovedRunchainTest, ARodAndRestInPeaceExileTheResolvedInstant)
 {
     startGame();
@@ -812,9 +812,51 @@ TEST_F(MovedRunchainTest, ARodAndRestInPeaceExileTheResolvedInstant)
     ASSERT_EQ(resolve(players[0], rod, first), Response::RespOk) << noticeText(first).toStdString();
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[1], cantrip, ges), Response::RespOk) << noticeText(ges).toStdString();
-    EXPECT_EQ(game->getPendingResolve(), nullptr) << "both replacements say exile: no question is needed";
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr) << "the Rod's controller gets the extra result, so the caster chooses";
+    EXPECT_EQ(pending->responderId, players[1]->getPlayerId());
+    int plainExile = -1;
+    for (int i = 0; i < pending->spec.options.size(); ++i) {
+        if (!pending->spec.options.at(i).label.contains(QLatin1String("Test Absorb"))) {
+            plainExile = i;
+            break;
+        }
+    }
+    ASSERT_GE(plainExile, 0) << "Rest in Peace's plain exile is an option";
+    Command_PromptResponse answer;
+    answer.set_prompt_id(pending->promptId);
+    answer.add_option(unsigned(plainExile));
+    ResponseContainer rc(0);
+    GameEventStorage done;
+    ASSERT_EQ(players[1]->cmdPromptResponse(answer, rc, done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Cantrip"), 1);
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Cantrip"), 0);
+    int links = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        links += entry.exiledWith && !entry.remembered.isEmpty() && entry.sourceCardId == rod->getId() ? 1 : 0;
+    }
+    EXPECT_EQ(links, 0) << "choosing Rest in Peace does not exile the spell with the Rod";
+}
+
+// #4353: when the extra consequence belongs to the chooser (their own Rod), the same-zone result is used without
+// asking, keeping the Rod's exiled-with link.
+TEST_F(MovedRunchainTest, ARodOwnedByChooserIsChosenWithoutAsking)
+{
+    startGame();
+    put(players[2], "Test Void", ZoneNames::TABLE);
+    Server_Card *cantrip = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    Server_Card *rod = put(players[0], "Test Absorb", ZoneNames::STACK);
+    ASSERT_NE(cantrip, nullptr);
+    ASSERT_NE(rod, nullptr);
+    ASSERT_EQ(arrow(players[0], rod, cantrip), Response::RespOk);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], rod, first), Response::RespOk) << noticeText(first).toStdString();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], cantrip, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "the Rod's extra belongs to the caster: no question is needed";
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Cantrip"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Cantrip"), 0);
     int links = 0;
     for (const EffectStatic &entry : game->getEffectStatics()) {
         links += entry.exiledWith && !entry.remembered.isEmpty() && entry.sourceCardId == rod->getId() ? 1 : 0;
@@ -822,8 +864,42 @@ TEST_F(MovedRunchainTest, ARodAndRestInPeaceExileTheResolvedInstant)
     EXPECT_EQ(links, 1) << "the Rod's exiled-with link is kept";
 }
 
-// #4353: after a pause, the paused finish cannot ask; the shared step still sends the spell to exile, never the
-// graveyard, when both replacements say exile.
+// #4353: the spell's controller answers the replacement question; the answer is consumed before the unused-answer
+// check and the spell resolves.
+TEST_F(MovedRunchainTest, ARodQuestionAnsweredByControllerResolves)
+{
+    startGame();
+    Server_Card *cantrip = put(players[2], "Test Cantrip", ZoneNames::STACK);
+    Server_Card *rodA = put(players[0], "Test Absorb", ZoneNames::STACK);
+    ASSERT_NE(cantrip, nullptr);
+    ASSERT_NE(rodA, nullptr);
+    ASSERT_EQ(arrow(players[0], rodA, cantrip), Response::RespOk);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], rodA, first), Response::RespOk) << noticeText(first).toStdString();
+    Server_Card *rodB = put(players[1], "Test Absorb", ZoneNames::STACK);
+    ASSERT_NE(rodB, nullptr);
+    ASSERT_EQ(arrow(players[1], rodB, cantrip), Response::RespOk);
+    GameEventStorage second;
+    ASSERT_EQ(resolve(players[1], rodB, second), Response::RespOk) << noticeText(second).toStdString();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[2], cantrip, ges), Response::RespOk) << noticeText(ges).toStdString();
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr) << "two players' Rods give two results";
+    EXPECT_EQ(pending->responderId, players[2]->getPlayerId());
+    ASSERT_EQ(pending->spec.options.size(), 2);
+    Command_PromptResponse answer;
+    answer.set_prompt_id(pending->promptId);
+    answer.add_option(0);
+    ResponseContainer rc(0);
+    GameEventStorage done;
+    ASSERT_EQ(players[2]->cmdPromptResponse(answer, rc, done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[2], ZoneNames::EXILE, "Test Cantrip"), 1) << "the answer resolves the spell";
+    EXPECT_EQ(count(players[2], ZoneNames::GRAVE, "Test Cantrip"), 0);
+}
+
+// #4353: after a pause, the paused finish cannot ask; when the extra belongs to the caster (their own Rod), the
+// shared step still sends the spell to exile, never the graveyard, when both replacements say exile.
 TEST_F(MovedRunchainTest, ARodAndRestInPeaceExileAfterAPause)
 {
     startGame();
@@ -832,12 +908,12 @@ TEST_F(MovedRunchainTest, ARodAndRestInPeaceExileAfterAPause)
     ASSERT_NE(bear, nullptr);
     ASSERT_NE(put(players[1], "Test Bear", ZoneNames::TABLE), nullptr); // two choices: the sacrifice pick pauses
     Server_Card *edict = put(players[1], "Test Edict", ZoneNames::STACK);
-    Server_Card *rod = put(players[0], "Test Absorb", ZoneNames::STACK);
+    Server_Card *rod = put(players[1], "Test Absorb", ZoneNames::STACK);
     ASSERT_NE(edict, nullptr);
     ASSERT_NE(rod, nullptr);
-    ASSERT_EQ(arrow(players[0], rod, edict), Response::RespOk);
+    ASSERT_EQ(arrow(players[1], rod, edict), Response::RespOk);
     GameEventStorage first;
-    ASSERT_EQ(resolve(players[0], rod, first), Response::RespOk) << noticeText(first).toStdString();
+    ASSERT_EQ(resolve(players[1], rod, first), Response::RespOk) << noticeText(first).toStdString();
     GameEventStorage paused;
     ASSERT_EQ(resolve(players[1], edict, paused), Response::RespOk) << noticeText(paused).toStdString();
     const PendingResolve *pending = game->getPendingResolve();

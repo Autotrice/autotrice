@@ -4871,8 +4871,23 @@ private:
         if (!move.refusal.isEmpty()) {
             return move.refusal;
         }
-        if (const Server_Card *replacer = move.verdict.blocker ? move.verdict.blocker : move.verdict.redirector) {
-            return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+        if (move.verdict.blocker) {
+            return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(move.verdict.blocker));
+        }
+        if (move.verdict.redirector) {
+            // A self-replacement (an unearthed permanent or "exile it if it would leave") sends this card to exile
+            // instead of the script's destination; the verdict says where it goes, so apply that move.
+            const bool selfExile =
+                move.verdict.redirector == card &&
+                (card->isUnearthed() || effectsupport::exiledIfLeaves(card, controller)) &&
+                move.verdict.zone == QLatin1String(ZoneNames::EXILE) && move.verdict.followUp.svar.isEmpty() &&
+                move.verdict.followUp.counterType.isEmpty() && !move.verdict.shuffle && !move.verdict.madness;
+            if (!selfExile) {
+                return QStringLiteral("%1 changes where cards go; resolve it by hand")
+                    .arg(nameOf(move.verdict.redirector));
+            }
+            destination = move.verdict.zone;
+            x = 0;
         }
         if (ctx.markLeaving) {
             ctx.markLeaving(card, destination);

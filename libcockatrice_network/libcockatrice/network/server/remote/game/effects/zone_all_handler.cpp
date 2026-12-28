@@ -57,6 +57,10 @@ struct Move
     Server_Player *owner;
     Server_Card *card;
     QPointer<Server_Card> guard;
+    /// Where this card actually goes when its verdict redirects it (an unearthed permanent or "exile it if it would
+    /// leave"); empty means the link's destination.
+    QString toZone;
+    int toX = 0;
 };
 
 bool isAura(const rules::CardFace *face)
@@ -208,8 +212,7 @@ private:
         // The core's step: it knows when a later link moved a card on and that move is undone first.
         step.kind = ResolveUndoStep::LeaveBattlefield;
         step.playerId = caster->getPlayerId();
-        const bool toLibrary = destination == QLatin1String(ZoneNames::DECK);
-        const int destX = toLibrary ? libraryX : 0;
+        bool anyToLibrary = false;
         // One card at a time in `moves` order: a batch move would sort the cards and lose a shuffled order.
         QList<ResolveSnapshotCard> snaps;
         // Pass 1: snapshot every card and note the attachments left behind before any move unattaches them.
@@ -217,14 +220,17 @@ private:
             Server_Player *battlefield = m.holder;
             Server_Player *owner = m.owner;
             Server_Card *permanent = m.card;
+            const QString toZone = m.toZone.isEmpty() ? destination : m.toZone;
+            const int toX = toZone == QLatin1String(ZoneNames::DECK) ? (m.toZone.isEmpty() ? libraryX : m.toX) : 0;
+            anyToLibrary = anyToLibrary || toZone == QLatin1String(ZoneNames::DECK);
             if (isSacrifice && game && library) {
                 const rules::CardFacts sacFacts = serverrules::factsOf(*library, permanent, true, false);
                 game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts, permanent);
                 // Mode$ Sacrificed / SacrificedOnce: the trigger event, noted before the move while it is what it was.
                 game->noteSacrificed(permanent, battlefield->getPlayerId());
             }
-            snaps.append(effectsupport::snapshotCard(permanent, battlefield->getPlayerId(), owner->getPlayerId(),
-                                                     destination, destX));
+            snaps.append(
+                effectsupport::snapshotCard(permanent, battlefield->getPlayerId(), owner->getPlayerId(), toZone, toX));
             for (Server_Card *attached : permanent->getAttachedCards()) {
                 if (attached->getZone() && attached->getZone()->getPlayer()) {
                     const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
@@ -241,16 +247,18 @@ private:
             Server_Player *battlefield = m.holder;
             Server_Player *owner = m.owner;
             Server_Card *permanent = m.card;
+            const QString toZone = m.toZone.isEmpty() ? destination : m.toZone;
+            const int toX = toZone == QLatin1String(ZoneNames::DECK) ? (m.toZone.isEmpty() ? libraryX : m.toX) : 0;
             const Server_AbstractPlayer::CrossOwnerMoves cross(owner);
-            moveOneCard(ges, owner, battlefield->getZones().value(ZoneNames::TABLE), permanent,
-                        owner->getZones().value(destination),
-                        destination == ZoneNames::TABLE ? 0 : (toLibrary ? libraryX : -1),
-                        destination == ZoneNames::TABLE ? kAutoTableRow : 0, exileFaceDown);
+            moveOneCard(
+                ges, owner, battlefield->getZones().value(ZoneNames::TABLE), permanent, owner->getZones().value(toZone),
+                toZone == QLatin1String(ZoneNames::TABLE) ? 0 : (toZone == QLatin1String(ZoneNames::DECK) ? toX : -1),
+                toZone == QLatin1String(ZoneNames::TABLE) ? kAutoTableRow : 0, exileFaceDown);
             if (!snaps[i].wasToken) {
                 snaps[i].movedCardId = permanent->getId();
             }
         }
-        if (toLibrary) {
+        if (anyToLibrary) {
             // Each card went to the bottom, so the last one moved is the bottom card: the undo takes the bottom
             // card of a library for each snapshot in turn, so list them last moved first.
             std::reverse(snaps.begin(), snaps.end());
@@ -1090,6 +1098,8 @@ public:
                     ++auras; // it needs a host chosen on entry: left for the players
                     continue;
                 }
+                QString cardDestination = destination;
+                int cardX = libraryX;
                 if (fromBattlefield) {
                     effectsupport::AutomatedMoveOptions moveOptions;
                     moveOptions.sacrifice = link.api == QLatin1String("SacrificeAll");
@@ -1103,9 +1113,26 @@ public:
                     if (!move.refusal.isEmpty()) {
                         return move.refusal;
                     }
-                    if (const Server_Card *replacer =
-                            move.verdict.blocker ? move.verdict.blocker : move.verdict.redirector) {
-                        return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+                    if (move.verdict.blocker) {
+                        return QStringLiteral("%1 changes where cards go; resolve it by hand")
+                            .arg(nameOf(move.verdict.blocker));
+                    }
+                    if (move.verdict.redirector) {
+                        // A self-replacement (an unearthed permanent or "exile it if it would leave") sends this card
+                        // to exile instead of the link's destination; the verdict says where it goes, so exile this
+                        // card and keep moving the rest.
+                        const bool selfExile = move.verdict.redirector == card &&
+                                               (card->isUnearthed() || effectsupport::exiledIfLeaves(card, p)) &&
+                                               move.verdict.zone == QLatin1String(ZoneNames::EXILE) &&
+                                               move.verdict.followUp.svar.isEmpty() &&
+                                               move.verdict.followUp.counterType.isEmpty() && !move.verdict.shuffle &&
+                                               !move.verdict.madness;
+                        if (!selfExile) {
+                            return QStringLiteral("%1 changes where cards go; resolve it by hand")
+                                .arg(nameOf(move.verdict.redirector));
+                        }
+                        cardDestination = move.verdict.zone;
+                        cardX = 0;
                     }
                 } else if (const Server_Card *replacer = effectsupport::blockingReplacer(
                                *ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, card, originName,
@@ -1115,7 +1142,7 @@ public:
                 if (fromBattlefield && ctx.isLeaving && ctx.isLeaving(card)) {
                     // A card can match several modes of one spell (Farewell exiles creatures and enchantments, so an
                     // enchantment creature matches both): it leaves once to that destination.
-                    if (ctx.leavingDestination && ctx.leavingDestination(card) == destination) {
+                    if (ctx.leavingDestination && ctx.leavingDestination(card) == cardDestination) {
                         continue;
                     }
                     // A ChangeZoneAll only moves cards still in its origin zone, so one an earlier link of the same
@@ -1139,9 +1166,10 @@ public:
                     continue;
                 }
                 if (fromBattlefield && ctx.markLeaving) {
-                    ctx.markLeaving(card, destination);
+                    ctx.markLeaving(card, cardDestination);
                 }
-                moves.append({p, owner, card, card});
+                moves.append(
+                    {p, owner, card, card, cardDestination == destination ? QString() : cardDestination, cardX});
             }
         }
         const bool changeAll = link.api == QLatin1String("ChangeZoneAll");
