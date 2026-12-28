@@ -92,20 +92,6 @@ namespace
 
 const QString kFamily = QStringLiteral("ChangeZone");
 
-/// Whether @p card is a token (CR 111.1): it carries the token script or the flag that makes it cease to exist when it
-/// changes zones. A token copy has a copyOf too, but it is still a token.
-bool isTokenCard(const Server_Card *card)
-{
-    return card->getDestroyOnZoneChange() || !card->getTokenScript().isEmpty();
-}
-
-/// A real copy is a card that became a copy of another card (Clone and the like), not a token copy: it keeps
-/// existing in the zone it moves to, so the server leaves its move to the players.
-bool isRealCopy(const Server_Card *card)
-{
-    return !card->getCopyOf().isEmpty() && !isTokenCard(card);
-}
-
 /// The zone (ZoneNames) a Forge zone moves cards to or from, or an empty string for zones not automated.
 QString zoneNameFor(rules::ZoneMoveSpec::Zone zone)
 {
@@ -4677,7 +4663,7 @@ private:
             return QStringLiteral("the permanent to exile is no longer on the battlefield; resolve it by hand");
         }
         Server_Player *controller = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
-        if (isRealCopy(card) || card->getFaceDown()) {
+        if (card->getFaceDown()) {
             return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
         }
         if (spec.rememberChanged) {
@@ -5666,7 +5652,7 @@ private:
         }
         QHash<const Server_Card *, QString> manualEnterReasons;
         for (Server_Card *card : chosen) {
-            if (isRealCopy(card) || card->getFaceDown()) {
+            if (card->getFaceDown()) {
                 return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
             }
             if (const Server_Card *replacer =
@@ -6067,8 +6053,8 @@ private:
             Server_Player *controller =
                 card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
             // A token may be picked too: it leaves and ceases to exist, even when linked to return (nothing comes
-            // back). Only a real copy or a face-down permanent is left to the players.
-            if (card->getFaceDown() || isRealCopy(card)) {
+            // back). Only a face-down permanent is left to the players.
+            if (card->getFaceDown()) {
                 return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
             }
             if (const QString reason = mergedReturnReason(spec, card); !reason.isEmpty()) {
@@ -6431,7 +6417,7 @@ private:
             const bool faceDownOutsideExile =
                 card->getFaceDown() &&
                 !(card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::EXILE));
-            if (isRealCopy(card) || faceDownOutsideExile) {
+            if (faceDownOutsideExile) {
                 return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
             }
             // On the battlefield the owner is found from the card; in any other zone the zone's player owns it.
@@ -6662,9 +6648,6 @@ private:
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         // t8-934: a face-down card in exile (Ugin, the Ineffable) is no copy: it turns face up as it leaves.
-        if (isRealCopy(card)) {
-            return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
-        }
         if (const Server_Card *replacer =
                 effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, card,
                                                 QStringLiteral("Exile"), forgeZone(destination))) {
@@ -6724,7 +6707,7 @@ private:
         if (destination == QLatin1String(ZoneNames::GRAVE) || destination.isEmpty()) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
-        if (isRealCopy(card) || card->getFaceDown()) {
+        if (card->getFaceDown()) {
             return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
         }
         if (const Server_Card *replacer =
