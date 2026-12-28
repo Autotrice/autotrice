@@ -569,6 +569,40 @@ void addEffectPermissions(Server_Game *game,
     }
 }
 
+// A PlayDuration without its own case here doesn't compile, in a release build either: a value the protocol doesn't
+// have aborts a debug server and is dropped by the clients.
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic error "-Wswitch"
+#elif defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(error : 4062)
+#endif
+/// The protocol's value for @p duration.
+ServerInfo_PlayPermission::Duration protoDuration(PlayDuration duration)
+{
+    switch (duration) { // no default: see above
+        case PlayDuration::ThisTurn:
+            return ServerInfo_PlayPermission::THIS_TURN;
+        case PlayDuration::UntilYourNextTurn:
+            return ServerInfo_PlayPermission::UNTIL_YOUR_NEXT_TURN;
+        case PlayDuration::WhileSource:
+            return ServerInfo_PlayPermission::WHILE_SOURCE;
+        case PlayDuration::UntilEndOfYourNextTurn:
+            return ServerInfo_PlayPermission::UNTIL_END_OF_YOUR_NEXT_TURN;
+        case PlayDuration::UntilYourNextEndStep:
+            return ServerInfo_PlayPermission::UNTIL_YOUR_NEXT_END_STEP;
+        case PlayDuration::UntilEndOfCombatOfYourNextTurn:
+            return ServerInfo_PlayPermission::UNTIL_END_OF_COMBAT_OF_YOUR_NEXT_TURN;
+    }
+    return ServerInfo_PlayPermission::THIS_TURN; // not reached: every PlayDuration has a case
+}
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#elif defined(_MSC_VER)
+#pragma warning(pop)
+#endif
+
 ServerInfo_PlayState stateOf(Server_Game *game, const rules::CardScriptLibrary &library, int playerId)
 {
     ServerInfo_PlayState state;
@@ -593,7 +627,7 @@ ServerInfo_PlayState stateOf(Server_Game *game, const rules::CardScriptLibrary &
         out->set_card_id(p.cardId);
         out->set_source_player_id(p.sourcePlayerId);
         out->set_source_card_id(p.sourceCardId);
-        out->set_duration(static_cast<ServerInfo_PlayPermission::Duration>(p.duration));
+        out->set_duration(protoDuration(p.duration));
     }
     return state;
 }
