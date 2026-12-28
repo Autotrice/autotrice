@@ -930,6 +930,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     // modelled, so which card is on top or bottom is unknown.
     const auto placeFacts = [&](rules::CardFacts &facts, const Server_Card *card, const Server_Player *player,
                                 const QString &zoneName) {
+        applyEffectTargetFacts(facts, ctx, card);
         const QList<const Server_Card *> incoming = arriving.value(player).value(zoneName);
         if (incoming.isEmpty()) {
             return;
@@ -940,7 +941,6 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         facts.isTopCreatureOfZone = false;
         facts.bottomOfZoneKnown = false;
         facts.isBottomOfZone = false;
-        applyEffectTargetFacts(facts, ctx, card);
         if (incoming.contains(card)) {
             facts.zoneName = zoneName;
             facts.powerKnown = false;
