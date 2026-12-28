@@ -1370,10 +1370,24 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         }
     }
     // What was paid to cast the spell an offered trigger belongs to: the permanent it became, or the cast spell still
-    // on the stack (a spell's own cast trigger is offered with no source permanent). A manual cast records nothing.
+    // on the stack when this is the spell's own cast trigger (offered with no source permanent). Another trigger that
+    // waits for a cast (a delayed trigger) has no source permanent once its source left and came back; the event's
+    // spell is not its source, so it stays unknown. A manual cast records nothing.
     const Server_Card *castRecord = nullptr;
     if (ctx.spell && ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility()) {
-        castRecord = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell->getOfferedEventSpell();
+        if (ctx.sourcePermanent) {
+            castRecord = ctx.sourcePermanent;
+        } else if (ctx.library) {
+            const serverrules::FaceChoice choice = serverrules::chooseFace(*ctx.library, ctx.spell);
+            const rules::CardFace *face = choice ? &choice.script->faces[choice.face] : nullptr;
+            const int offered = ctx.spell->getOfferedTrigger();
+            if (face && offered >= 0 && offered < face->triggers.size() &&
+                rules::cachedTriggerSpec(*face, face->triggers[offered]).event ==
+                    rules::TriggerSpec::Event::SpellCast &&
+                face->triggers[offered].param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self")) {
+                castRecord = ctx.spell->getOfferedEventSpell();
+            }
+        }
     }
     if (ctx.spell && ctx.spell->getXPaid() >= 0) {
         board.xPaid = ctx.spell->getXPaid(); // the server charged it; a manual cast leaves X unknown
