@@ -758,6 +758,11 @@ void Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges, bool 
     ManaRecord record;
     record.kind = ManaRecord::PoolEmptied;
     record.cardName = QStringLiteral("mana pool");
+    {
+        ManaRecord::Payer own;
+        own.playerId = playerId;
+        record.payers.append(own);
+    }
     const bool converts = convertTo >= 0 && convertTo < rules::ManaPool::TypeCount;
     // Counter id -> net change: what leaves each pool, plus what a conversion adds to the target type.
     QMap<int, int> deltas;
@@ -820,7 +825,7 @@ void Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges, bool 
         event.set_counter_id(it.key());
         event.set_value(counter->getCount());
         ges.enqueueGameEvent(event, playerId);
-        record.counterDeltas[it.key()] = it.value();
+        record.payers.first().counterDeltas[it.key()] = it.value();
     }
     // The converted lots stay restricted under their new type until spent.
     for (const rules::ManaLot &lot : convertedLots) {
@@ -834,7 +839,7 @@ void Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges, bool 
         record.lifePaid =
             qMax(0, lifeBefore - getLifeTotal()); // #1976: what it really cost (Bloodletter may double it)
     }
-    if (!record.counterDeltas.isEmpty()) {
+    if (!record.payers.first().counterDeltas.isEmpty()) {
         recordManaAction(record);
     }
 }
