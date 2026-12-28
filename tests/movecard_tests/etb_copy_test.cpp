@@ -24,6 +24,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
@@ -169,18 +170,23 @@ const char *kScripts[][2] = {
     {"devourer", "Name:Test Devourer\nManaCost:3 R\nTypes:Creature Dragon\nPT:1/1\nK:Devour:2\n"},
     {"chooser", "Name:Test Chooser\nManaCost:2 G\nTypes:Creature Elf\nPT:1/1\n"
                 "K:ETBReplacement:Other:ChooseColor\nSVar:ChooseColor:DB$ ChooseColor | Defined$ You\n"},
+    {"returnandtoken",
+     "Name:Test Return and Token\nManaCost:1 W\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | TgtZone$ Graveyard | "
+     "SubAbility$ DBToken\n"
+     "SVar:DBToken:DB$ Token | TokenScript$ w_1_1_pilot_test | TokenOwner$ You\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Bear",       "Test Bear",        "Test Clone",       "Test Clone",       "Test Mandatory",
-          "Test Fancy",      "Test Mods",        "Test Typed",       "Test Tapped Copy", "Test Tapped Copy",
-          "Test Grave Copy", "Test Grave Own",   "Test Grave Opp",   "Test Grave Perm",  "Test Instant",
-          "Test Sorcery",    "Test Tap Watcher", "Test Legend Bear", "Test Legend Bear", "Test Exceptions Copy",
-          "Test Giant",      "Test Elf",         "Test Reflection",  "Test Walker",      "Diregraf Ghoul",
-          "Test Devourer",   "Test Chooser"}) {
+         {"Test Bear",       "Test Bear",        "Test Clone",           "Test Clone",       "Test Mandatory",
+          "Test Fancy",      "Test Mods",        "Test Typed",           "Test Tapped Copy", "Test Tapped Copy",
+          "Test Grave Copy", "Test Grave Own",   "Test Grave Opp",       "Test Grave Perm",  "Test Instant",
+          "Test Sorcery",    "Test Tap Watcher", "Test Legend Bear",     "Test Legend Bear", "Test Exceptions Copy",
+          "Test Giant",      "Test Elf",         "Test Reflection",      "Test Walker",      "Diregraf Ghoul",
+          "Test Devourer",   "Test Chooser",     "Test Return and Token"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -207,6 +213,9 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript("w_1_1_pilot_test",
+                                      "Name:Test Pilot Token\nManaCost:no cost\nTypes:Artifact Creature Pilot\nPT:1/1\n"
+                                      "Oracle:\n");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -1251,6 +1260,70 @@ TEST_F(EffectEnterCopyServerTest, PreMoveEffectCopyLeavesNoEnterChoiceOfTheOrigi
     EXPECT_EQ(chooser->getPT(), QString("2/2"));
     EXPECT_TRUE(chooser->getChosenColor().isEmpty());
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectEnterCopyServerTest, AReturnedCreatureUsesTheEffectUpAndTheLaterTokenIsNotCopied)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    makeEffect(bear);
+    Server_Card *returned = toHand(players[0], "Test Elf");
+    ASSERT_NE(returned, nullptr);
+    returned = move(players[0], returned, ZoneNames::GRAVE);
+    ASSERT_NE(returned, nullptr);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    Server_Card *spell = toStack(players[0], "Test Return and Token");
+    ASSERT_NE(spell, nullptr);
+    {
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(players[0]->getPlayerId());
+        arrow.set_start_zone(ZoneNames::STACK);
+        arrow.set_start_card_id(spell->getId());
+        arrow.set_target_player_id(players[0]->getPlayerId());
+        arrow.set_target_zone(ZoneNames::GRAVE);
+        arrow.set_target_card_id(returned->getId());
+        GameEventStorage arrowEvents;
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, arrowEvents), Response::RespOk);
+    }
+    resolve(players[0], spell);
+
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(returned));
+    EXPECT_EQ(returned->getCopyOf(), QString("Test Bear"));
+    EXPECT_EQ(returned->getPT(), QString("2/2"));
+    QList<Server_Card *> tokens;
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getTokenScript() == QLatin1String("w_1_1_pilot_test")) {
+            tokens.append(card);
+        }
+    }
+    ASSERT_EQ(tokens.size(), 1);
+    EXPECT_TRUE(tokens.first()->getCopyOf().isEmpty())
+        << "the one-shot Effect was already used by the returned creature";
+    EXPECT_EQ(tokens.first()->getPT(), QString("1/1"));
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+}
+
+TEST_F(EffectEnterCopyServerTest, ACloneCastWhileTheEffectIsLiveStaysManualWithAReason)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    makeEffect(bear);
+    Server_Card *clone = toStack(players[0], "Test Clone");
+    ASSERT_NE(clone, nullptr);
+    resolve(players[0], clone);
+
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(clone->getCopyOf().isEmpty());
+    EXPECT_EQ(clone->getPT(), QString("0/0"));
+    EXPECT_TRUE(clone->getZone() && clone->getZone()->getName() == QLatin1String(ZoneNames::TABLE))
+        << "not moved for zero toughness while the choice is manual";
+    EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "the refused event still used the one-shot Effect up";
+    bool notice = false;
+    for (const Event_GameLogNotice &n : noticesOf(Event_GameLogNotice::RESOLVE_REFUSED)) {
+        notice = notice || QString::fromStdString(n.reason()).contains("order not chosen");
+    }
+    EXPECT_TRUE(notice);
 }
 
 TEST_F(EffectEnterCopyServerTest, DirectMoveEffectCopyUsesTheCopyForEveryMatchingEntry)

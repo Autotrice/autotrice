@@ -3307,10 +3307,10 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                     return source.card;
                 }
                 // FX-PREVENT: only DamagePrevention (when supported and appliesPrevention), GraveyardRedirect (for
-                // moveVerdict), RememberedEntersWithCounters, CounterAmountLine (applied by forEachCounterLine) and
-                // Inert lines can avoid blocking from an Effect; every other kind (amounts, tokens, draws, counters,
-                // ETB tap/untap, unsupported) is never applied from an Effect and must refuse rather than being
-                // silently ignored.
+                // moveVerdict), RememberedEntersWithCounters, EffectEnterCopyLine (applied by the pre-move enter
+                // planning), CounterAmountLine (applied by forEachCounterLine) and Inert lines can avoid blocking from
+                // an Effect; every other kind (amounts, tokens, draws, counters, ETB tap/untap, unsupported) is never
+                // applied from an Effect and must refuse rather than being silently ignored.
                 // RX3: a once-only line that sends the damage to a player is applied by damageRedirect, which the
                 // callers that apply amount lines also run.
                 // #2292: a DamageDone amount line an Effect holds (ActiveZones$ Command) is applied by
@@ -3333,7 +3333,8 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                     (!redirectsBlock && (spec.kind == rules::ReplacementSpec::GraveyardRedirect ||
                                          spec.kind == rules::ReplacementSpec::MoveBodyLine)) ||
                     spec.kind == rules::ReplacementSpec::CounterAmountLine ||
-                    spec.kind == rules::ReplacementSpec::RememberedEntersWithCounters || spec.isInert();
+                    spec.kind == rules::ReplacementSpec::RememberedEntersWithCounters ||
+                    spec.kind == rules::ReplacementSpec::EffectEnterCopyLine || spec.isInert();
                 const bool blocks = !effectApplied;
                 if (blocks && (spec.events & events) && spec.matchesMove(origin, destination) &&
                     !ruledOut(spec, source.controller, source.card, {})) {

@@ -187,7 +187,10 @@ private:
 class TokenBatcher
 {
 public:
-    TokenBatcher(Server_Game *_game, const rules::CardScriptLibrary *_library) : game(_game), library(_library)
+    TokenBatcher(Server_Game *_game,
+                 const rules::CardScriptLibrary *_library,
+                 QSet<int> *_plannedEffectCopyIds = nullptr)
+        : game(_game), library(_library), plannedEffectCopyIds(_plannedEffectCopyIds)
     {
     }
 
@@ -211,12 +214,23 @@ public:
         deferredCreateSteps += createSteps;
     }
 
+    /// Notes the one-shot enter-as-a-copy Effects the deferred batch uses (its passes are one event, so they do
+    /// not exclude each other; later batches do once the batch is flushed).
+    void noteUsedEffectCopies(const QSet<int> &ids)
+    {
+        deferredEffectCopyIds.unite(ids);
+    }
+
     /// Appends the commit step for the waiting plans, if any.
     void flush(QList<Step> &steps)
     {
         if (deferredPlans.isEmpty()) {
             return;
         }
+        if (plannedEffectCopyIds) {
+            plannedEffectCopyIds->unite(deferredEffectCopyIds);
+        }
+        deferredEffectCopyIds.clear();
         commitNow(steps, std::move(deferredPlans), deferredCreateSteps);
         deferredPlans.clear();
         deferredCreateSteps = 0;
@@ -234,6 +248,8 @@ public:
 private:
     Server_Game *game;
     const rules::CardScriptLibrary *library;
+    QSet<int> *plannedEffectCopyIds = nullptr;
+    QSet<int> deferredEffectCopyIds;
     QList<EnterPlan> deferredPlans;
     int deferredCreateSteps = 0;
     int deferredGroup = -1;
@@ -763,19 +779,28 @@ inline QString planTokenArm(PlanArmContext &arm,
         steps.append(step);
     }
     if (!tokenEnterItems.isEmpty()) {
+        const auto pass = state.repeatPass.constFind(linkIndex);
+        const int group = pass == state.repeatPass.constEnd() ? -1 : pass->first;
+        const bool defer = group >= 0 && state.onlyMakesTokens(group) && state.batcher.accepts(group);
+        if (!defer) {
+            state.batcher.flush(steps); // publish its used Effects before this batch is planned
+        }
         QList<EnterPlan> tokenPlans;
         QString staleError;
-        if (!EnterBatch::planPreMove(game, library, tokenEnterItems, ask, tokenPlans, state.leaving, &staleError)) {
+        QSet<int> usedEffectCopies;
+        if (!EnterBatch::planPreMove(game, library, tokenEnterItems, ask, tokenPlans, state.leaving, &staleError,
+                                     handlerContext.plannedEffectCopyIds, &usedEffectCopies)) {
             outcome = ArmOutcome::Return;
             return staleError.isEmpty() ? prompts.refusal : staleError;
         }
-        const auto pass = state.repeatPass.constFind(linkIndex);
-        const int group = pass == state.repeatPass.constEnd() ? -1 : pass->first;
-        if (group >= 0 && state.onlyMakesTokens(group) && state.batcher.accepts(group)) {
+        if (defer) {
             state.batcher.defer(group, tokenPlans, createStepCount);
+            state.batcher.noteUsedEffectCopies(usedEffectCopies);
         } else {
-            state.batcher.flush(steps);
             state.batcher.commitNow(steps, std::move(tokenPlans), createStepCount);
+            if (handlerContext.plannedEffectCopyIds) {
+                handlerContext.plannedEffectCopyIds->unite(usedEffectCopies);
+            }
         }
     }
     tokensPlanned = runningTotal;
@@ -12458,6 +12483,8 @@ QString runResolveSegment(SegmentContext &seg,
     handlerContext.libraryTouched = &libraryTouched;
     QSet<const Server_Card *> plannedDiscarded; // #3109: what earlier Discard links of this plan take from a hand
     handlerContext.plannedDiscarded = &plannedDiscarded;
+    QSet<int> plannedEffectCopyIds; // one-shot enter-as-a-copy Effects enter batches of this plan already used
+    handlerContext.plannedEffectCopyIds = &plannedEffectCopyIds;
     // RESOLVER-SPLIT: what the Pump and Discard/Sacrifice plan arms (effects/*_arm.cpp) read and change.
     const std::function<QList<Server_Player *>(const QString &)> definedPlayersFn = definedPlayers;
     const std::function<bool(const PromptSpec &, QStringList &)> askFn = ask;
@@ -12590,6 +12617,7 @@ QString runResolveSegment(SegmentContext &seg,
         int tokensPlanned = 0;
         QList<rules::CardFacts> plannedTokenFacts;
         QList<int> pendingTokenGroups;   ///< tokens the arm makes that a later link reads
+        QSet<int> plannedEffectCopyIds;  ///< one-shot enter-as-a-copy Effects the arm's enter batches used
         QList<int> pendingImprintGroups; ///< tokens the arm imprints on the source, read by a later link
         bool tokenImprintPending = false;
         bool libraryShuffled = false; ///< a link of the arm shuffles a library
@@ -12611,6 +12639,7 @@ QString runResolveSegment(SegmentContext &seg,
         tokensPlanned = armSnapshot->tokensPlanned;
         plannedTokenFacts = armSnapshot->plannedTokenFacts;
         remembered.pendingTokenGroups = armSnapshot->pendingTokenGroups;
+        plannedEffectCopyIds = armSnapshot->plannedEffectCopyIds;
         remembered.pendingImprintGroups = armSnapshot->pendingImprintGroups;
         tokenImprintPending = armSnapshot->tokenImprintPending;
         libraryShuffled = armSnapshot->libraryShuffled;
@@ -12681,7 +12710,7 @@ QString runResolveSegment(SegmentContext &seg,
         (seg.isResume || pausableChain(face, firstLink, supportedLinks, seg.lateLinks)); // judged once
     // The passes of one RepeatEach that only make tokens enter as one batch (CR 616.1: they are one event), so their
     // enter plans wait here and commit together once the last pass has made its tokens.
-    resolvearms::TokenBatcher tokenBatcher(game, &library);
+    resolvearms::TokenBatcher tokenBatcher(game, &library, &plannedEffectCopyIds);
     const auto flushDeferredTokens = [&]() { tokenBatcher.flush(steps); };
     const auto onlyMakesTokens = [&](int group) {
         for (auto it = repeatPass.cbegin(); it != repeatPass.cend(); ++it) {
@@ -13853,6 +13882,7 @@ QString runResolveSegment(SegmentContext &seg,
                                               tokensPlanned,
                                               plannedTokenFacts,
                                               remembered.pendingTokenGroups,
+                                              plannedEffectCopyIds,
                                               remembered.pendingImprintGroups,
                                               tokenImprintPending,
                                               libraryShuffled,

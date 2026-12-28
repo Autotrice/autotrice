@@ -4947,10 +4947,13 @@ bool EnterBatch::planPreMove(Server_Game *game,
                              const AskFn &ask,
                              QList<EnterPlan> &outPlans,
                              const QSet<const Server_Card *> &excludedFromBoard,
-                             QString *errorOut)
+                             QString *errorOut,
+                             const QSet<int> *alreadyUsedEffectCopies,
+                             QSet<int> *usedEffectCopiesOut)
 {
     outPlans.clear();
     outPlans.resize(items.size());
+    QSet<int> usedEffectCopies;
     for (int i = 0; i < items.size(); ++i) {
         const PreMoveEnterItem &item = items.at(i);
         EnterPlan &plan = outPlans[i];
@@ -5132,6 +5135,12 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         if (plan.usedLines.contains(key)) {
                             continue;
                         }
+                        if (alreadyUsedEffectCopies && alreadyUsedEffectCopies->contains(source.effectId)) {
+                            // An earlier enter batch of this resolve already used the one-shot Effect up. Note the
+                            // line as used here too, so plannedManaCost reads the uncopied card.
+                            plan.usedLines.insert(key);
+                            continue;
+                        }
                         const rules::CardFacts facts = projectedFactsOf(
                             library, item, plan, face, controller == source.controller, item.card == source.card);
                         EffectEnterCopyOutcome found = effectEnterCopyForSource(game, library, face, source, facts);
@@ -5147,6 +5156,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
                     if (!plan.effectCopyRetireIds.contains(outcome.effectId)) {
                         plan.effectCopyRetireIds.append(outcome.effectId);
                     }
+                    usedEffectCopies.insert(outcome.effectId);
                     if (outcome.kind == EffectEnterCopyOutcome::Kind::Refused) {
                         plan.manualFallback = true;
                         plan.copyManualFallback = true;
@@ -5804,6 +5814,9 @@ bool EnterBatch::planPreMove(Server_Game *game,
         }
     }
 
+    if (usedEffectCopiesOut) {
+        usedEffectCopiesOut->unite(usedEffectCopies);
+    }
     return true;
 }
 
