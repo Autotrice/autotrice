@@ -897,7 +897,7 @@ public:
         } else if (spec.defined == QLatin1String("TriggeredSpellAbility")) {
             addSpell(ctx.triggeredSpell);
             if (spells.isEmpty()) {
-                return QStringLiteral("the spell is no longer on the stack; take control of it by hand");
+                return {}; // CR 608.2b: the triggering spell has left the stack: nothing to take control of
             }
         } else if (spec.defined == QLatin1String("Targeted")) {
             for (const EffectTarget &each : ctx.targeted ? ctx.targets : ctx.parentTargets) {
@@ -925,7 +925,7 @@ public:
             Server_Player *holder = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
             if (!stack || stack->getName() != QLatin1String(ZoneNames::STACK) ||
                 stack->getCard(spell->getId()) != spell || !holder) {
-                return QStringLiteral("%1 is no longer on the stack; take control of it by hand").arg(nameOf(spell));
+                continue; // CR 608.2b: the spell has left the stack: nothing to take control of
             }
             if (spell == ctx.spell || spell->isOfferedTrigger() || spell->isOfferedAbility()) {
                 return QStringLiteral("%1 is not a spell whose controller can change; do it by hand")

@@ -71,6 +71,44 @@ using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 using serverrules::faceOf;
 
+effectsupport::ObjectState effectsupport::objectState(const Server_Card *card, int recordedZoneChanges)
+{
+    if (!card || recordedZoneChanges < 0) {
+        return ObjectState::Unknown;
+    }
+    return card->getZoneChanges() == recordedZoneChanges ? ObjectState::Same : ObjectState::Gone;
+}
+
+effectsupport::ObjectState effectsupport::offeredSourceState(const Server_Card *spell)
+{
+    if (!spell || !spell->isOfferedTrigger()) {
+        return ObjectState::Unknown;
+    }
+    const int recorded = spell->getOfferedSourceZoneChanges();
+    if (recorded < 0) {
+        return ObjectState::Unknown;
+    }
+    const Server_Card *source = spell->getOfferedTriggerSource();
+    if (!source) {
+        return ObjectState::Gone; // it was recorded and has ceased to exist (a token)
+    }
+    return objectState(source, recorded);
+}
+
+Server_Card *effectsupport::departedOfferedSource(const Server_Card *spell)
+{
+    if (offeredSourceState(spell) != ObjectState::Gone) {
+        return nullptr;
+    }
+    Server_Card *source = spell->getOfferedTriggerSource();
+    const Server_CardZone *zone = source ? source->getZone() : nullptr;
+    if (!zone || zone->getName() == QLatin1String(ZoneNames::TABLE) ||
+        zone->getName() == QLatin1String(ZoneNames::STACK)) {
+        return nullptr; // the token ceased to exist, or it is a new object (CR 400.7)
+    }
+    return source;
+}
+
 Event_GameLogNotice effecthandlers::makeNotice(Event_GameLogNotice::NoticeType type,
                                                const QString &cardName,
                                                const QString &reason,
@@ -675,7 +713,19 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
 {
     const rules::CardScriptLibrary &library = *ctx.library;
     const bool typesMutable = serverrules::anyTypeChangingStatic(ctx.players, library);
-    const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+    const Server_Card *offeredSource =
+        ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedTriggerSource() : nullptr;
+    const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : (offeredSource ? offeredSource : ctx.spell);
+    const bool sourceIsLive = ctx.sourcePermanent && ctx.sourcePermanent == source && source->getZone() &&
+                              source->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+    const CardRulesState::DepartedStats *departedSource = nullptr;
+    if (!sourceIsLive && offeredSource && ctx.spell && ctx.spell->isOfferedTrigger() &&
+        ctx.spell->getOfferedSourceZoneChanges() >= 0 &&
+        effectsupport::offeredSourceState(ctx.spell) == ObjectState::Gone) {
+        // CR 608.2h: the offered ability's source is gone or a new object; its last known information answers.
+        departedSource = offeredSource->departedStatsAt(ctx.spell->getOfferedSourceZoneChanges());
+    }
+
     const Server_Card *triggerSource =
         ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().newCardPtr() : nullptr;
     // #1909: a card an earlier link of this resolve sends off the battlefield is gone by the time a later link's
@@ -1164,6 +1214,17 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
         }
     }
+    if (departedSource) {
+        // CR 608.2h: a source that left the battlefield is read as it last was there, not as the card in its new
+        // zone (cards leave their counters and printed P/T behind).
+        if (departedSource->powerKnown) {
+            board.sourcePower = departedSource->power;
+            board.sourceToughness = departedSource->toughness;
+        }
+        if (departedSource->countersKnown) {
+            board.sourceCounters = departedSource->counters;
+        }
+    }
     if (source && ctx.spell && ctx.sourcePermanent == source && ctx.spell->getPaidSacrificed() &&
         !(source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE))) {
         // CR 113.7a / 608.2h: a source its own cost sacrificed (`Sac<1/CARDNAME>`) has left the battlefield and lost
@@ -1177,7 +1238,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
         }
     }
-    if (ctx.spell && ctx.spell->isOfferedTrigger() && ctx.spell->getOfferedEvent().cardIsSource) {
+    if (!departedSource && ctx.spell && ctx.spell->isOfferedTrigger() && ctx.spell->getOfferedEvent().cardIsSource) {
         // CR 603.10a / 608.2h: a source that left the battlefield is read as it was there (`Count$CardPower` in a
         // dies trigger), not as the card now in the graveyard or exile.
         if (const auto &lki = ctx.spell->getOfferedEvent().cardLki) {
@@ -1564,6 +1625,21 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     };
     if (ctx.spell) {
         board.triggeredAttacker = liveFacts(ctx.spell->getOfferedEvent().attackerPtr());
+        if (!board.triggeredAttacker && ctx.spell->isOfferedTrigger()) {
+            // CR 608.2h: the attacking creature has left the battlefield (or is a new object). Read its last known
+            // power, toughness and counters from the permanent it was when the trigger fired.
+            const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+            const auto *attacker = static_cast<const Server_Card *>(event.attacker.data());
+            if (const auto *stats = attacker ? attacker->departedStatsAt(event.attackerZoneChanges) : nullptr) {
+                rules::CardFacts facts;
+                facts.powerKnown = stats->powerKnown;
+                facts.power = stats->power;
+                facts.toughness = stats->toughness;
+                facts.countersKnown = stats->countersKnown;
+                facts.counters = stats->counters;
+                board.triggeredAttacker = facts;
+            }
+        }
     }
     if (source) {
         board.attachedHostCard = liveFacts(source->getParentCard());

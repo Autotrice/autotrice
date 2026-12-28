@@ -70,6 +70,5 @@
         "offers": []
       }
     }
-  ],
-  "xfail": "#2849 (open): when Gryff Rider leaves before its training trigger resolves, resolve_offer is refused ('PutCounter needs its own permanent on the battlefield') and the offer stays"
+  ]
 }

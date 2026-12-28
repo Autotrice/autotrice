@@ -803,8 +803,19 @@ public:
             self.card = ctx.sourcePermanent;
             self.controller = ctx.sourcePermanent->getZone()->getPlayer();
         }
+        // CR 400.7 / 608.2b: an offered ability whose source has left or is a new object is not that permanent any
+        // more. The part that moves counters from or to it does nothing; the ability still resolves.
+        const bool sourceGoneForSelf =
+            ctx.spell && ctx.spell->isOfferedTrigger() &&
+            effectsupport::offeredSourceState(ctx.spell) != effectsupport::ObjectState::Unknown && !self.card;
         Permanent target;
         Permanent secondTarget;
+        // CR 608.2b: a move that needs two targets (Combine Guildmage) whose first target has vanished from the
+        // arrow list does nothing; it must not fall back to moving a counter from the one remaining target.
+        if (move && ctx.targeted && ctx.targets.size() < 2 &&
+            link.param(QStringLiteral("TargetMin"), QStringLiteral("1")).trimmed().toInt() >= 2) {
+            return {};
+        }
         if (ctx.targeted && ctx.targets.size() > 1) {
             // Two targets (TargetMin$ 2): the first permanent gives, the second gets.
             if (!move || ctx.targets.size() != 2 || link.has(QStringLiteral("Source")) ||
@@ -827,6 +838,9 @@ public:
         if (move && link.has(QStringLiteral("ValidDefined"))) {
             // Source$ Self, one fixed kind, CounterNum$ Any: the player splits the counters over the named permanents.
             if (!self.card || ctx.targeted) {
+                if (sourceGoneForSelf && !ctx.targeted) {
+                    return {};
+                }
                 return QStringLiteral("this move needs its own permanent on the battlefield; do it by hand");
             }
             if (ctx.isLeaving && ctx.isLeaving(self.card)) {
@@ -926,6 +940,9 @@ public:
                 return QStringLiteral("this counter move is not resolved by the server yet");
             }
             if (!self.card) {
+                if (sourceGoneForSelf) {
+                    return {};
+                }
                 return QStringLiteral("this move needs its own permanent on the battlefield; do it by hand");
             }
             if (ctx.isLeaving && ctx.isLeaving(self.card)) {
@@ -1011,6 +1028,9 @@ public:
                 to = target;
             } else if (!target.card && sourceSelf && !defined.isEmpty() && defined != QLatin1String("Self")) {
                 if (!self.card) {
+                    if (sourceGoneForSelf) {
+                        return {};
+                    }
                     return QStringLiteral("this move needs its own permanent on the battlefield; do it by hand");
                 }
                 QList<EffectTarget> subjects;
@@ -1024,6 +1044,8 @@ public:
                 }
                 from = self;
                 to = {subjects.first().card, subjects.first().controller};
+            } else if (!target.card && sourceSelf && !self.card) {
+                return {}; // the source has left the battlefield: nothing to move from it (CR 608.2b)
             } else if (!target.card || !self.card) {
                 return QStringLiteral(
                     "this move needs its own permanent on the battlefield and one target; do it by hand");
@@ -1056,12 +1078,23 @@ public:
             }
             from = target.card ? target : self;
             if (!from.card) {
+                if (sourceGoneForSelf && (defined.isEmpty() || defined == QLatin1String("Self"))) {
+                    return {};
+                }
                 return QStringLiteral("the permanent to take counters from is not on the battlefield; do it by hand");
             }
         }
         for (const Permanent &p : {from, to}) {
             if (p.card && ctx.isLeaving && ctx.isLeaving(p.card)) {
                 return QStringLiteral("%1 is leaving the battlefield; move its counters by hand").arg(nameOf(p.card));
+            }
+        }
+        // CR 400.7 / 608.2b: a permanent that has left the battlefield is no longer the object to move counters from
+        // or onto. That part does nothing (never a refusal over its cleared counters).
+        for (const Permanent &p : {from, to}) {
+            if (p.card && (!p.card->getZone() || p.card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) &&
+                ctx.spell && ctx.spell->isOfferedTrigger()) {
+                return {};
             }
         }
 

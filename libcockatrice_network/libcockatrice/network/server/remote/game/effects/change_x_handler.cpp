@@ -86,7 +86,7 @@ public:
     {
         Server_Card *spell = ctx.triggeredSpell;
         if (!spell || !spell->getZone() || spell->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
-            return QStringLiteral("the triggering spell is no longer on the stack; resolve it by hand");
+            return {}; // CR 608.2b: the triggering spell has left the stack: nothing to change
         }
         const int xPaid = spell->getXPaid();
         if (xPaid < 0) {

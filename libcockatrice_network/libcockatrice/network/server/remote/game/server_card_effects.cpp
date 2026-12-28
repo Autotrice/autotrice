@@ -1319,6 +1319,11 @@ bool unlessOwed(const rules::UnlessSpec &unless,
             const Server_Card *priceCard = nullptr;
             if (priced->defined == QLatin1String("Self")) {
                 priceCard = ctx.sourcePermanent;
+                if (!priceCard && ctx.spell && ctx.spell->isOfferedTrigger() &&
+                    effectsupport::offeredSourceState(ctx.spell) == effectsupport::ObjectState::Gone) {
+                    // CR 608.2h: the source left while its cost was being asked; read its printed cost as it last was.
+                    priceCard = ctx.spell->getOfferedTriggerSource();
+                }
             } else if (priced->defined == QLatin1String("TriggeredSpellAbility")) {
                 priceCard = ctx.triggeredSpell;
             } else if (ctx.library && ctx.remembered) {
@@ -8454,8 +8459,19 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                               earlyDropped, otherZones, false);
                     }
                     if (!why.isEmpty() && ownTargetController) {
-                        // CR 608.2b: the target is gone or no longer legal, so nobody is asked and the link does
-                        // nothing (the resolve's own target pass fizzles it), rather than halting for a manual fix.
+                        // CR 608.2b / #4038: only a target that is gone (its arrow vanished) or became illegal fizzles
+                        // the link without asking anyone. A target that was never chosen, or too many arrows, is the
+                        // player's to fix: refuse so they can draw or remove arrows.
+                        const bool neverChosen = earlyArrows.isEmpty() && card->getVanishedTargets() == 0;
+                        const bool tooMany = earlyArrows.size() > earlyMax;
+                        const bool shortNotVanished = !earlyArrows.isEmpty() && earlyArrows.size() < earlyMin &&
+                                                      !vanishedCoversShortfall(card, earlyMin, earlyArrows.size());
+                        if (neverChosen || tooMany || shortNotVanished) {
+                            halted = true;
+                            prompts.refusal = why;
+                            prompts.missingTargets = neverChosen && needsDrawnTarget(prev, earlyMin);
+                            return;
+                        }
                         nobodyTargeted = true;
                         why.clear();
                         break;
@@ -8635,11 +8651,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         // UnlessPayer$ TargetedController (COUNTER-UNLESS) is asked once the targets are read, further down.
         // CR 603.4: a trigger whose intervening-if is false on resolution does nothing, so nobody is asked to pay.
         std::optional<resolvesegment::LateLink::Why> toRunLate;
-        const bool lateUnless =
-            run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
-            (unless.payer != rules::UnlessSpec::Payer::Targeted || unless.readsEarlierMemory) &&
-            (unless.readsChosenNumber || unless.pricesEarlierCard || unless.readsEarlierMemory) &&
-            state.lateUnlessAllowed;
+        const bool lateUnless = run && !conditionLapsed && linkCheck.isEmpty() && unless.isSupported() &&
+                                (unless.payer != rules::UnlessSpec::Payer::Targeted || unless.readsEarlierMemory) &&
+                                (unless.readsChosenNumber || unless.pricesEarlierCard || unless.readsEarlierMemory) &&
+                                state.lateUnlessAllowed;
         if (lateUnless) {
             // t8-796a: what is owed reads the number an earlier ChooseNumber link picks, which the plan only knows
             // when it reaches this link. The link stays whole, recorded as late; the plan asks the payer then.
@@ -8738,16 +8753,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // KW-CUMULATIVE-UPKEEP: counters of the type on the source now, plus those earlier links of this
                 // resolve put on it (the age counter goes on first, and counts, after counter replacements).
                 int perCounterTimes = 0;
-                if (!unless.perCounter.isEmpty() && !sourcePermanent) {
-                    halted = true;
-                    const QString reason =
-                        QStringLiteral("this permanent is no longer on the battlefield; resolve it by hand");
-                    gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, link.api, reason,
-                                      QStringLiteral("resolve"));
-                    prompts.refusal = reason;
-                    return;
-                }
-                if (!unless.perCounter.isEmpty()) {
+                // CR 608.2b / 400.7: a source that has left the battlefield (or came back as a new object) is no
+                // longer the permanent the upkeep was charged for. It has no age counters to charge for, so the cost
+                // owes nothing and the part that would act on it does nothing; the ability still resolves.
+                if (!unless.perCounter.isEmpty() && sourcePermanent) {
                     const int counterId = sourcePermanent->counterIdForType(unless.perCounter);
                     perCounterTimes = counterId >= 0 ? sourcePermanent->getCounter(counterId) : 0;
                     Server_Player *sourceController =
@@ -9110,18 +9119,19 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 spec.hidesAmounts = hiddenPrice; // a card still in hand prices it: only the payer reads the cost
                 if (link.api == QLatin1String("Counter") &&
                     (state.lateTargetedTargetCard || state.lateTargetedTargetPlayer)) {
-                    // A late counter-unless names the spell whose controller is asked (not the card doing the countering).
-                    const QString what = state.lateTargetedTargetCard
-                                             ? nameOf(state.lateTargetedTargetCard)
-                                             : state.lateTargetedTargetPlayer->getPlayerName();
+                    // A late counter-unless names the spell whose controller is asked (not the card doing the
+                    // countering).
+                    const QString what = state.lateTargetedTargetCard ? nameOf(state.lateTargetedTargetCard)
+                                                                      : state.lateTargetedTargetPlayer->getPlayerName();
                     spec.text =
                         unless.switched
                             ? QStringLiteral("Pay %1 to have %2 countered (%3)?").arg(costText, what, nameOf(card))
                             : QStringLiteral("Pay %1, or %2 is countered (%3)?").arg(costText, what, nameOf(card));
                 } else {
-                    spec.text = unless.switched
-                                    ? QStringLiteral("Pay %1 to get the effect of %2?").arg(costText, nameOf(card))
-                                    : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(costText, nameOf(card));
+                    spec.text =
+                        unless.switched
+                            ? QStringLiteral("Pay %1 to get the effect of %2?").arg(costText, nameOf(card))
+                            : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(costText, nameOf(card));
                 }
                 spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costText)},
                                 {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
@@ -9915,6 +9925,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 face.triggers[offered].param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self")) {
                 sourcePermanent = card->getOfferedEventSpell();
             }
+        }
+        // CR 400.7 / 608.2b: the source is the same object only when the offer's recorded zone-change count still
+        // matches. A source that left, or left and came back as a new object, is not the permanent this ability came
+        // from: ctx.sourcePermanent stays null and handlers read its last known information or skip what needs it.
+        // A Ward offer keeps its own handling (#4346).
+        if (!wardOffer && effectsupport::offeredSourceState(card) == effectsupport::ObjectState::Gone) {
+            sourcePermanent = nullptr;
         }
     } else {
         // A spell's `Static$ True` cast trigger kept players on the card (a move clears them): the spell's own
@@ -15517,6 +15534,10 @@ QString runResolveSegment(SegmentContext &seg,
                                            defined == QLatin1String("TriggeredSourceSA");
                     if (!stackForm || !named || !named->getZone() ||
                         named->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+                        if (stackForm) {
+                            ++supportedEffects;
+                            continue; // CR 608.2b: the spell has left the stack: the counter does nothing
+                        }
                         const QString why = QStringLiteral("the spell this counters is no longer on the stack; resolve "
                                                            "it by hand");
                         gaplog::recordGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
@@ -15692,6 +15713,11 @@ QString runResolveSegment(SegmentContext &seg,
             // information the server doesn't keep, so that stays manual).
             eventSourceNamed = false;
             effectDamageSource = card->isOfferedTrigger() ? sourcePermanent : card;
+            if (card->isOfferedTrigger() && !effectDamageSource) {
+                // CR 113.7a / 608.2h: the trigger's source left the battlefield while it was on the stack; the card
+                // in its new zone still names the damage source for events and prevention.
+                effectDamageSource = effectsupport::departedOfferedSource(card);
+            }
             effectDamageSourceController = caster->getPlayerId();
             if (effectDamageSource && effectDamageSource != card) {
                 Server_CardZone *zone = effectDamageSource->getZone();
@@ -16748,9 +16774,13 @@ QString runResolveSegment(SegmentContext &seg,
     }
     QList<Event_GameLogNotice> notices;
     // DamageDone triggers: what dealt the damage (the permanent an offered trigger came from, else the spell) and
-    // its controller. An offered trigger whose permanent is gone has no known source: nothing is offered.
+    // its controller. A trigger whose source left the battlefield names the departed card (CR 113.7a / 608.2h); one
+    // whose source ceased to exist or is a new object has no known source: nothing is offered.
     QList<TriggerEvent> damageEvents;
     Server_Card *damageSource = card->isOfferedTrigger() ? sourcePermanent : card;
+    if (card->isOfferedTrigger() && !damageSource) {
+        damageSource = effectsupport::departedOfferedSource(card);
+    }
     int damageSourceController = caster->getPlayerId();
     if (damageSource && damageSource != card) {
         auto *sourceOwner = damageSource->getZone() ? damageSource->getZone()->getPlayer() : nullptr;
