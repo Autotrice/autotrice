@@ -4127,7 +4127,8 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         // ran, the game goes back to how it was before the undo (#4364).
         std::optional<undoentries::KeptGame> stepKept;
         const int stepEventsBefore = int(ges.getGameEventList().size());
-        if (!paused && record.kind != ResolveRecord::Snapshot && record.delta) {
+        const bool reconcileMain = !paused && record.kind != ResolveRecord::Snapshot && record.delta;
+        if (reconcileMain) {
             stepKept.emplace(game);
         }
         // UNDO-S3: an entry of a command that made no record is undone by applying its reverse delta.
@@ -4136,17 +4137,24 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
                              ? undoentries::undoEntryWithPayments(game, record, payments, ges)
                          : combatDamage ? CombatResolver::undo(game, record, ges)
                                         : CardEffectResolver::undo(game, record, ges);
-        if (reason.isEmpty() && !paused && record.kind != ResolveRecord::Snapshot && record.delta) {
-            reason = undoentries::reconcileRecord(game, record);
+        bool reconciledChange = false;
+        if (reason.isEmpty() && reconcileMain) {
+            reason = undoentries::reconcileRecord(game, record, &stepKept->before(), &reconciledChange);
         }
         // G1b: a resolve-N or resolve-all is one unit; the earlier members come back newest first.
         for (auto member = record.members.rbegin(); reason.isEmpty() && member != record.members.rend(); ++member) {
+            std::optional<gamestate::GameStateSnapshot> memberBefore;
+            if (member->delta) {
+                memberBefore.emplace(gamestate::GameStateSnapshot::capture(game));
+            }
             reason = CardEffectResolver::undo(game, *member, ges);
-            if (reason.isEmpty()) {
-                reason = undoentries::reconcileRecord(game, *member);
+            if (reason.isEmpty() && member->delta) {
+                bool memberChanged = false;
+                reason = undoentries::reconcileRecord(game, *member, &*memberBefore, &memberChanged);
+                reconciledChange = reconciledChange || memberChanged;
             }
         }
-        if (record.kind == ResolveRecord::Snapshot && !paused && reason.isEmpty()) {
+        if (reason.isEmpty() && (reconciledChange || (record.kind == ResolveRecord::Snapshot && !paused))) {
             game->markRewindResync();
         }
         Event_GameLogNotice event;
@@ -4170,9 +4178,14 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
             return Response::RespContextError;
         }
 
-        takeBackPersistentMana(record);
+        // A reconciled record's mana group (persistent mana included) is already put back by its delta.
+        if (!record.delta && !(paused && record.beforeCapture)) {
+            takeBackPersistentMana(record);
+        }
         for (auto member = record.members.rbegin(); member != record.members.rend(); ++member) {
-            takeBackPersistentMana(*member);
+            if (!member->delta) {
+                takeBackPersistentMana(*member);
+            }
         }
 
         if (!paused) {

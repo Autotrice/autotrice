@@ -25,6 +25,7 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -892,6 +893,54 @@ TEST_F(ResolvePauseTest, UndoWhileWaitingRevertsFirstPart)
     ASSERT_EQ(resolve(players[0], again, ges), Response::RespOk);
     EXPECT_NE(game->getPendingResolve(), nullptr);
     EXPECT_EQ(names(players[1], ZoneNames::HAND), (QStringList{"Test Leaf", "Test Rock"}));
+}
+
+/// #4364 review: undo while waiting closes the question for the clients and reaches finishPausedResolve, and the
+/// reconcile resyncs the restored board.
+TEST_F(ResolvePauseTest, UndoWhileWaitingClosesThePromptForClients)
+{
+    startGame();
+    GameEventStorage ges;
+    recoilTheLeaf(ges);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const int promptId = game->getPendingResolve()->promptId;
+    for (auto *ui : uis) {
+        ui->sent.clear();
+    }
+
+    GameCommand command;
+    command.MutableExtension(Command_UndoResolve::ext);
+    GameEventStorage undoGes;
+    ResponseContainer rc(0);
+    ASSERT_EQ(run(players[0], command, undoGes), Response::RespOk);
+    undoGes.sendToGame(game);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+
+    int closed = 0;
+    int states = 0;
+    for (const GameEvent &event : uis[0]->sent) {
+        if (event.HasExtension(Event_PromptClosed::ext)) {
+            const auto &closedEvent = event.GetExtension(Event_PromptClosed::ext);
+            if (closedEvent.prompt_id() == promptId) {
+                ++closed;
+                EXPECT_EQ(closedEvent.reason(), Event_PromptClosed::CANCELLED);
+            }
+        }
+        if (event.HasExtension(Event_GameStateChanged::ext)) {
+            ++states;
+        }
+    }
+    EXPECT_EQ(closed, 1) << "the clients must be told the question closed";
+    EXPECT_EQ(states, 1) << "the paused undo must resync the clients";
+
+    // The old question is gone: its answer is refused rather than left on screen.
+    GameCommand lateCommand;
+    auto *late = lateCommand.MutableExtension(Command_PromptResponse::ext);
+    late->set_prompt_id(promptId);
+    late->add_option(0);
+    GameEventStorage lateGes;
+    ResponseContainer lateRc(0);
+    EXPECT_NE(players[1]->processGameCommand(lateCommand, lateRc, lateGes), Response::RespOk);
 }
 
 TEST_F(ResolvePauseTest, UndoWhileWaitingTakesBackTheDraw)

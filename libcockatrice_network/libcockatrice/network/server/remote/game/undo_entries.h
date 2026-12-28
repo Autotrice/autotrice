@@ -194,7 +194,11 @@ void noteRecordPushed(Server_Game *game, ResolveRecord &record);
 /// joined command's changes into the record it joined, and releases the captures held for the command.
 void finishRecordCapture(Server_Game *game);
 /// Puts back what @p record's delta changed and its hand-written steps did not; empty on success, else the reason.
-QString reconcileRecord(Server_Game *game, const ResolveRecord &record);
+/// @p beforeSteps is the game right before the steps ran (see GameStateDelta::reconcile).
+QString reconcileRecord(Server_Game *game,
+                        const ResolveRecord &record,
+                        const gamestate::GameStateSnapshot *beforeSteps = nullptr,
+                        bool *changed = nullptr);
 
 /// A command that records a mana action makes no entry, as Undo mana takes it back. This one it can't take back (a paid
 /// cycling), so it makes an entry all the same: without one, nothing below it could be undone any more.
@@ -249,6 +253,11 @@ public:
     KeptGame &operator=(const KeptGame &) = delete;
     /// Can be called again. False, changing nothing, when it can't be put back; the players get the table again then.
     bool putBack();
+    /// The state the game was in when this was constructed.
+    [[nodiscard]] const gamestate::GameStateSnapshot &before() const
+    {
+        return *snapshot;
+    }
 
 private:
     Server_Game *game;

@@ -25,6 +25,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -67,9 +68,13 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &item) override
     {
+        for (const GameEvent &event : item.event_list()) {
+            sent.append(event);
+        }
     }
+    QList<GameEvent> sent;
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -225,10 +230,11 @@ protected:
 
     static Response::ResponseCode undoResolve(Server_Player *player)
     {
-        Command_UndoResolve cmd;
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
         ResponseContainer rc(0);
         GameEventStorage ges;
-        return player->cmdUndoResolve(cmd, rc, ges);
+        return player->processGameCommand(command, rc, ges);
     }
 
     static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, const Server_Card *target)
@@ -379,13 +385,24 @@ TEST_F(ChangeZoneDurationTest, TheCardReturnsWhenTheHostLeavesAndThatUndoes)
     ASSERT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(game->getEffectStatics().size(), 0);
 
-    // Undo puts the Priest back, the creature back in exile, and the link with it (#4247).
+    // Undo puts the Priest back, the creature back in exile, and the link with it (#4247). Reconcile put the Priest
+    // back on the battlefield without a move event, so the clients get a resync.
+    for (auto *ui : uis) {
+        ui->sent.clear();
+    }
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::EXILE)->getCards().size(), 1);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
     EXPECT_EQ(game->getEffectStatics().size(), 1);
     EXPECT_TRUE(game->getEffectStatics().first().exileLink);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCard(banisher->getId()), banisher);
+    for (int i = 0; i < 3; ++i) {
+        int states = 0;
+        for (const GameEvent &event : uis[i]->sent) {
+            states += event.HasExtension(Event_GameStateChanged::ext) ? 1 : 0;
+        }
+        EXPECT_EQ(states, 1) << "player " << i << " must be told the Priest is back on the battlefield";
+    }
 
     // The restored link works: the Priest leaving again returns the creature.
     GameEventStorage again;

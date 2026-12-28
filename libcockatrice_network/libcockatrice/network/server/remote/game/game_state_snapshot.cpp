@@ -888,9 +888,16 @@ GameStateDelta GameStateDelta::diff(const GameStateSnapshot &before, const GameS
         }
         if (a.isPlayer && (!b.isPlayer || !(a.mana == b.mana))) {
             pd.mana = a.mana;
+            pd.manaAfter = b.isPlayer ? b.mana : ManaState{};
         }
         if (a.isPlayer && (!b.isPlayer || !same(a.counters, b.counters))) {
             pd.counters = a.counters;
+            pd.countersAfterAll.emplace();
+            if (b.isPlayer) {
+                for (const CounterValue &value : b.counters) {
+                    pd.countersAfterAll->insert(value.id, value.count);
+                }
+            }
         }
         if (pd.counters && !pd.mana) {
             pd.counters->clear();
@@ -1083,10 +1090,14 @@ GameStateDelta GameStateDelta::mergedWith(const GameStateDelta &later) const
         }
         if (!pd.mana && src.mana) {
             pd.mana = src.mana;
+            pd.manaAfter = src.manaAfter;
+        } else if (pd.mana && src.manaAfter) {
+            pd.manaAfter = src.manaAfter;
         }
         if (!pd.counters && src.counters) {
             pd.counters = src.counters;
             pd.countersAfter = src.countersAfter;
+            pd.countersAfterAll = src.countersAfterAll;
         } else if (pd.counters && src.counters) {
             QSet<int> have;
             for (const CounterValue &value : *pd.counters) {
@@ -1105,6 +1116,15 @@ GameStateDelta GameStateDelta::mergedWith(const GameStateDelta &later) const
                     if (!pd.countersAfter->contains(after.key())) {
                         pd.countersAfter->insert(after.key(), after.value());
                     }
+                }
+            }
+            if (src.countersAfterAll) {
+                if (!pd.countersAfterAll) {
+                    pd.countersAfterAll.emplace();
+                }
+                for (auto after = src.countersAfterAll->constBegin(); after != src.countersAfterAll->constEnd();
+                     ++after) {
+                    pd.countersAfterAll->insert(after.key(), after.value());
                 }
             }
         }
@@ -1138,9 +1158,72 @@ GameStateDelta GameStateDelta::mergedWith(const GameStateDelta &later) const
     return out;
 }
 
-bool GameStateDelta::reconcile(Server_Game *game, QString *reason) const
+namespace
 {
+int counterLeast(const Server_Player *player, int counterId)
+{
+    return player && player->manaTypeForCounter(counterId) >= 0 ? 0 : std::numeric_limits<int>::min();
+}
+
+int counterTarget(const Server_Player *player,
+                  const CounterValue &before,
+                  int afterCount,
+                  int baseCount)
+{
+    const qint64 count = qint64(baseCount) + before.count - afterCount;
+    return int(qBound(qint64(counterLeast(player, before.id)), count, qint64(std::numeric_limits<int>::max())));
+}
+
+QList<rules::ManaLot> lotsOnlyIn(const QList<rules::ManaLot> &from, const QList<rules::ManaLot> &subtract)
+{
+    QList<rules::ManaLot> rest = from;
+    for (const rules::ManaLot &lot : subtract) {
+        int need = lot.count;
+        for (rules::ManaLot &have : rest) {
+            if (need > 0 && have.sameKind(lot)) {
+                const int cut = qMin(need, have.count);
+                have.count -= cut;
+                need -= cut;
+            }
+        }
+    }
+    rest.removeIf([](const rules::ManaLot &lot) { return lot.count <= 0; });
+    return rest;
+}
+
+QList<rules::ProvenanceLot> provenanceOnlyIn(const QList<rules::ProvenanceLot> &from,
+                                             const QList<rules::ProvenanceLot> &subtract)
+{
+    QList<rules::ProvenanceLot> rest = from;
+    for (const rules::ProvenanceLot &lot : subtract) {
+        int need = lot.count;
+        for (rules::ProvenanceLot &have : rest) {
+            if (need > 0 && have.sameKind(lot)) {
+                const int cut = qMin(need, have.count);
+                have.count -= cut;
+                need -= cut;
+            }
+        }
+    }
+    rest.removeIf([](const rules::ProvenanceLot &lot) { return lot.count <= 0; });
+    return rest;
+}
+} // namespace
+
+bool GameStateDelta::reconcile(Server_Game *game,
+                               QString *reason,
+                               const GameStateSnapshot *beforeSteps,
+                               bool *changed) const
+{
+    if (changed) {
+        *changed = false;
+    }
     const GameStateSnapshot now = GameStateSnapshot::capture(game);
+    const GameStateSnapshot &base = beforeSteps ? *beforeSteps : now;
+    std::optional<PendingResolve> openPrompt;
+    if (const PendingResolve *open = game->getPendingResolve()) {
+        openPrompt = *open;
+    }
     GameStateDelta remaining;
     for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
         const auto cur = now.cards.constFind(it.key());
@@ -1221,49 +1304,126 @@ bool GameStateDelta::reconcile(Server_Game *game, QString *reason) const
         if (before.ps && !(cur.ps == *before.ps)) {
             pd.ps = before.ps;
         }
-        if (before.mana && !(cur.mana == *before.mana)) {
-            pd.mana = before.mana;
+        const Server_Player *livePlayer =
+            qobject_cast<Server_Player *>(game->getPlayers().value(it.key(), nullptr));
+        const PlayerState *basePlayer = &cur;
+        if (const auto baseIt = base.players.constFind(it.key()); baseIt != base.players.constEnd()) {
+            basePlayer = &baseIt.value();
+        }
+        if (before.mana) {
+            ManaState target = *before.mana;
+            if (before.manaAfter && basePlayer->isPlayer) {
+                const ManaState &afterMana = *before.manaAfter;
+                const ManaState &baseMana = basePlayer->mana;
+                target.history = before.mana->history;
+                for (const ManaRecord &record : baseMana.history) {
+                    if (record.serial > afterMana.actionsRecorded) {
+                        target.history.append(record); // a mana action taken after the record
+                    }
+                }
+                target.actionsRecorded =
+                    before.mana->actionsRecorded + (baseMana.actionsRecorded - afterMana.actionsRecorded);
+                for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+                    target.persistent.at(i) =
+                        qMax(0, baseMana.persistent.at(i) + before.mana->persistent.at(i) -
+                                    afterMana.persistent.at(i));
+                    target.combat.at(i) =
+                        qBound(0, baseMana.combat.at(i) + before.mana->combat.at(i) - afterMana.combat.at(i),
+                               target.persistent.at(i));
+                }
+                target.restricted = before.mana->restricted;
+                for (const rules::ManaLot &lot :
+                     lotsOnlyIn(baseMana.restricted.lots(), afterMana.restricted.lots())) {
+                    target.restricted.add(lot);
+                }
+                const QList<rules::ManaLot> spentLots =
+                    lotsOnlyIn(afterMana.restricted.lots(), baseMana.restricted.lots());
+                if (!spentLots.isEmpty()) {
+                    (void)target.restricted.remove(spentLots);
+                }
+                for (const rules::ProvenanceLot &lot :
+                     provenanceOnlyIn(baseMana.restricted.provenance(), afterMana.restricted.provenance())) {
+                    target.restricted.addProvenance(lot);
+                }
+                const QList<rules::ProvenanceLot> spentProvenance =
+                    provenanceOnlyIn(afterMana.restricted.provenance(), baseMana.restricted.provenance());
+                if (!spentProvenance.isEmpty()) {
+                    target.restricted.removeProvenance(spentProvenance);
+                }
+                if (baseMana.companionActionUsed != afterMana.companionActionUsed) {
+                    target.companionActionUsed = baseMana.companionActionUsed;
+                }
+            }
+            if (!(cur.mana == target)) {
+                pd.mana = target;
+            }
         }
         if (before.counters) {
-            if (!before.countersAfter) {
+            if (!before.countersAfter && !before.countersAfterAll) {
                 if (!same(cur.counters, *before.counters)) {
                     pd.counters = before.counters;
                 }
             } else {
+                QMap<int, CounterValue> desired;
+                for (const CounterValue &value : basePlayer->counters) {
+                    desired.insert(value.id, value);
+                }
                 QHash<int, CounterValue> beforeById;
                 for (const CounterValue &value : *before.counters) {
                     beforeById.insert(value.id, value);
                 }
-                QSet<int> afterIds;
-                for (auto after = before.countersAfter->constBegin(); after != before.countersAfter->constEnd();
-                     ++after) {
-                    afterIds.insert(after.key());
-                }
-                bool changed = false;
-                QSet<int> seen;
-                QList<CounterValue> desired;
-                for (const CounterValue &value : cur.counters) {
-                    seen.insert(value.id);
-                    const auto prior = beforeById.constFind(value.id);
-                    if (prior != beforeById.constEnd()) {
-                        desired.append(prior.value());
-                        if (!(value == prior.value())) {
-                            changed = true;
+                QSet<int> newIds;
+                if (before.countersAfter) {
+                    for (const CounterValue &prior : *before.counters) {
+                        const auto after = before.countersAfter->constFind(prior.id);
+                        if (after == before.countersAfter->constEnd()) {
+                            desired.insert(prior.id, prior); // removed by the record
+                            continue;
                         }
-                    } else if (afterIds.contains(value.id)) {
-                        changed = true; // added by the record; the before-state had none
-                    } else {
-                        desired.append(value); // added later: keep it
+                        const auto baseValue = desired.constFind(prior.id);
+                        if (baseValue == desired.constEnd()) {
+                            desired.insert(prior.id, prior);
+                            continue;
+                        }
+                        CounterValue value = prior;
+                        value.count = counterTarget(livePlayer, prior, after.value(), baseValue.value().count);
+                        desired.insert(prior.id, value);
+                    }
+                    for (auto after = before.countersAfter->constBegin(); after != before.countersAfter->constEnd();
+                         ++after) {
+                        if (!beforeById.contains(after.key())) {
+                            newIds.insert(after.key());
+                        }
+                    }
+                } else {
+                    for (const CounterValue &prior : *before.counters) {
+                        const auto after = before.countersAfterAll->constFind(prior.id);
+                        if (after == before.countersAfterAll->constEnd()) {
+                            desired.insert(prior.id, prior); // removed by the record
+                            continue;
+                        }
+                        const auto baseValue = desired.constFind(prior.id);
+                        if (baseValue == desired.constEnd()) {
+                            desired.insert(prior.id, prior);
+                            continue;
+                        }
+                        CounterValue value = prior;
+                        value.count = counterTarget(livePlayer, prior, after.value(), baseValue.value().count);
+                        desired.insert(prior.id, value);
+                    }
+                    for (auto after = before.countersAfterAll->constBegin();
+                         after != before.countersAfterAll->constEnd(); ++after) {
+                        if (!beforeById.contains(after.key())) {
+                            newIds.insert(after.key());
+                        }
                     }
                 }
-                for (const CounterValue &prior : *before.counters) {
-                    if (!seen.contains(prior.id)) {
-                        desired.append(prior);
-                        changed = true;
-                    }
+                for (int id : newIds) {
+                    desired.remove(id);
                 }
-                if (changed) {
-                    pd.counters = desired;
+                const QList<CounterValue> desiredList = desired.values();
+                if (!same(cur.counters, desiredList)) {
+                    pd.counters = desiredList;
                 }
             }
         }
@@ -1280,6 +1440,8 @@ bool GameStateDelta::reconcile(Server_Game *game, QString *reason) const
     if (remaining.isEmpty()) {
         return true;
     }
+    const bool visibleChange = !remaining.cards.isEmpty() || !remaining.added.isEmpty() ||
+                               !remaining.zones.isEmpty() || !remaining.players.isEmpty() || remaining.game.has_value();
     remaining.places = places;
     for (auto it = now.zones.constBegin(); it != now.zones.constEnd(); ++it) {
         for (Server_Card *card : it.value().cards) {
@@ -1305,6 +1467,14 @@ bool GameStateDelta::reconcile(Server_Game *game, QString *reason) const
     }
     if (remaining.rules) {
         restoreRules(game, *remaining.rules);
+        // A prompt waiting now belongs to the open command (undo while paused): reconcile must not clear it, or
+        // closePrompt would return without closing it for the clients or finishing the paused resolve.
+        if (openPrompt) {
+            RulesAccess::rulesOf(*game).pendingResolve = openPrompt;
+        }
+    }
+    if (changed) {
+        *changed = visibleChange;
     }
     return true;
 }

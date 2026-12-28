@@ -183,7 +183,13 @@ struct PlayerDelta
     /// What the changed and new counters were in the after state, by id. The new ones go; the changed ones move by the
     /// difference, so what a mana action did since (life paid, mana made) stays. Unset when counters has them all.
     std::optional<QMap<int, int>> countersAfter;
+    /// Every counter's count in the after state, by id, whenever the entry changed any counter (with or without the
+    /// mana group). Reconcile measures what is left from these after-values, also after a hand-written step already
+    /// took its part back.
+    std::optional<QMap<int, int>> countersAfterAll;
     std::optional<ManaState> mana;
+    /// The mana group in the after state, when @p mana changed: reconcile keeps what a mana action did since.
+    std::optional<ManaState> manaAfter;
     [[nodiscard]] bool isEmpty() const
     {
         return !ap && !arrows && !ps && !counters && !mana;
@@ -276,10 +282,15 @@ struct GameStateDelta
     /// Turns the "after" state back into the "before" state in place. Only valid while the game is in the "after"
     /// state this delta was diffed against. False, changing nothing, when a card it names is gone or has moved since.
     bool apply(Server_Game *game) const;
-    /// After hand-written undo steps ran, puts back only what this delta changed and still differs from its
-    /// before-values. Validates everything before changing anything; false with @p reason naming what could not be
-    /// put back, and nothing changed, when it can't.
-    bool reconcile(Server_Game *game, QString *reason = nullptr) const;
+    /// After hand-written undo steps ran, puts back only what this delta changed and no step took back. @p beforeSteps
+    /// is the game right before the steps ran: counters and the mana group are measured from it against the
+    /// after-values, so a mana action made after the record stays and a step that already took its part back is not
+    /// applied twice. Validates everything before changing anything; false with @p reason naming what could not be
+    /// put back, and nothing changed, when it can't. @p changed is set when anything was written back.
+    bool reconcile(Server_Game *game,
+                   QString *reason = nullptr,
+                   const GameStateSnapshot *beforeSteps = nullptr,
+                   bool *changed = nullptr) const;
     /// This reverse delta followed by @p later: what was changed first keeps its before-value, the rest comes from
     /// @p later. Used when a later command's work joins an earlier record.
     [[nodiscard]] GameStateDelta mergedWith(const GameStateDelta &later) const;

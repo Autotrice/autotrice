@@ -25,6 +25,10 @@ class Command_DealCombatDamage;
 class GameEventStorage;
 class Server_AbstractParticipant;
 class Server_Game;
+namespace gamestate
+{
+struct GameStateDelta;
+}
 
 /// Level 3 resolve pause (docs/forge-rules.md): a resolve that runs an earlier part, leaves the spell on the stack and
 /// holds the triggers that part made (CR 603.3b), asks subsequent decisions against the live board (or skips/evaluates
@@ -140,10 +144,21 @@ struct PauseResumeState
     QList<resolvesegment::LateLink> lateLinks;
 };
 
+/// The reverse delta of the paused resolve so far, held with its cards in the snapshot registry until the pause ends.
+struct PausedDeltaHold
+{
+    QPointer<Server_Game> game;
+    std::shared_ptr<const gamestate::GameStateDelta> delta;
+    ~PausedDeltaHold();
+};
+
 struct PausedResolve
 {
     /// The undo unit of the whole resolve: all executed segments' steps in order.
     ResolveRecord record;
+    /// The delta from record.beforeCapture to the state as the question opened (no prompt in it yet), held while the
+    /// question waits: undo while waiting reconciles against this instead of the state after its undo steps.
+    std::shared_ptr<PausedDeltaHold> pausedDelta;
     bool discard = true; ///< a Discard; otherwise a Sacrifice (or check pauseApi when set)
     int pickerId = -1;   ///< who answers the current question
     int amount = 1;

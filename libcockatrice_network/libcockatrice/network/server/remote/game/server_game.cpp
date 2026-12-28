@@ -9972,6 +9972,9 @@ void Server_Game::releaseEntry(const ResolveRecord &entry)
     if (entry.delta && snapshotRegistryPtr) {
         snapshotRegistryPtr->release(entry.delta.get());
     }
+    for (const ResolveRecord &member : entry.members) {
+        releaseEntry(member);
+    }
 }
 
 void Server_Game::trimResolveHistory()

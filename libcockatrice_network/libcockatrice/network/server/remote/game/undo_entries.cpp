@@ -596,15 +596,25 @@ void finishRecordCapture(Server_Game *game)
     state.promptAnswerCmd = false;
 }
 
-QString reconcileRecord(Server_Game *game, const ResolveRecord &record)
+QString reconcileRecord(Server_Game *game,
+                        const ResolveRecord &record,
+                        const gamestate::GameStateSnapshot *beforeSteps,
+                        bool *changed)
 {
+    if (changed) {
+        *changed = false;
+    }
     if (!record.delta) {
         return {};
     }
     QString reason;
-    if (!record.delta->reconcile(game, &reason)) {
+    bool didChange = false;
+    if (!record.delta->reconcile(game, &reason, beforeSteps, &didChange)) {
         return reason.isEmpty() ? QStringLiteral("the rest of the undone state could not be put back")
                                 : QStringLiteral("the rest of the undone state could not be put back: %1").arg(reason);
+    }
+    if (changed) {
+        *changed = didChange;
     }
     return {};
 }
