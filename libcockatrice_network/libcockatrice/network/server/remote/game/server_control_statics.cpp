@@ -6,10 +6,12 @@
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
+#include "server_gap_recorder.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
 #include <QList>
+#include <QSet>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -48,16 +50,35 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                         }
                     }
                     Server_Card *target = source->getParentCard();
-                    if (!target || !serverrules::exists(target) || target->getFaceDown() || !target->getZone() ||
-                        target->getZone()->getName() != ZoneNames::TABLE || !target->getZone()->getPlayer()) {
+                    if (!target || !target->getZone() || target->getZone()->getName() != ZoneNames::TABLE ||
+                        !target->getZone()->getPlayer()) {
                         continue;
                     }
+                    // CR 708.2: a face-down permanent is still the same permanent, a nameless 2/2 creature. factsOf
+                    // gives those characteristics, not the hidden card's.
+                    bool leaveControlAsIs = false;
                     if (!spec.affected.isEmpty()) {
                         const bool mine = target->getZone()->getPlayer() == player;
-                        if (!spec.affectedSelector.isSupported() ||
-                            spec.affectedSelector.matches(serverrules::factsOf(library, target, mine, false, true,
-                                                                               source)) != rules::Match::Yes) {
+                        const rules::Match match = spec.affectedSelector.isSupported()
+                                                       ? spec.affectedSelector.matches(serverrules::factsOf(
+                                                             library, target, mine, false, true, source))
+                                                       : rules::Match::No;
+                        if (match == rules::Match::No) {
                             continue;
+                        }
+                        if (match != rules::Match::Yes) {
+                            if (!target->getFaceDown()) {
+                                continue;
+                            }
+                            // The face-down characteristics this Affected$ reads can't be known: leave control as it
+                            // is (rather than drop the Aura and move the permanent) and record why.
+                            leaveControlAsIs = true;
+                            gaplog::noteResolveGap(
+                                game, QStringLiteral("manual:control-facedown"), source->getName(), {},
+                                QStringLiteral("GainControl"),
+                                QStringLiteral("a face-down permanent's characteristics can't be read for Affected$; "
+                                               "left control as it is"),
+                                QStringLiteral("control"));
                         }
                     }
                     quint64 timestamp = source->getTimestamp();
@@ -70,7 +91,7 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                     aura.subject = target;
                     aura.subjectZoneChanges = target->getZoneChanges();
                     aura.timestamp = timestamp;
-                    aura.controllerId = controllerId;
+                    aura.controllerId = leaveControlAsIs ? target->getZone()->getPlayer()->getPlayerId() : controllerId;
                     aura.kind = ControlEffect::Kind::StaticAura;
                     aura.duration = serverrules::Duration::permanent();
                     aura.staticSourceKey = reinterpret_cast<quintptr>(source);
@@ -78,19 +99,28 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                     activeAuras.append(aura);
                 }
             };
-            if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
+            QSet<const Server_Card *> visitedSources;
+            serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library);
+            if (cache) {
                 serverrules::ensureStaticIndex(*cache);
                 for (const serverrules::BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
+                    visitedSources.insert(ref.card);
                     visitCard(ref.player, const_cast<Server_Card *>(ref.card), ref.printedFace);
                 }
-            } else {
-                for (Server_Player *player : serverrules::livePlayers(game)) {
-                    for (Server_Card *source : serverrules::permanentsOf(player)) {
-                        const rules::CardFace *face =
-                            source->getFaceDown() ? nullptr : serverrules::textBoxFaceOf(library, source);
-                        if (face) {
-                            visitCard(player, source, face);
-                        }
+            }
+            // PHASING: the static index leaves out phased-out cards, but a phased-out Aura still phases with its host
+            // and its control effect is kept until both phase in. Read every face-up table card the cache skipped
+            // for being phased out (or every one when there is no cache).
+            for (Server_Player *player : serverrules::livePlayers(game)) {
+                Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+                for (Server_Card *source : table ? table->getCards() : QList<Server_Card *>()) {
+                    if (!source || visitedSources.contains(source) || source->getFaceDown() ||
+                        (cache && serverrules::exists(source))) {
+                        continue;
+                    }
+                    const rules::CardFace *face = serverrules::textBoxFaceOf(library, source);
+                    if (face) {
+                        visitCard(player, source, face);
                     }
                 }
             }
@@ -133,8 +163,8 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
             const quintptr key = (static_cast<quintptr>(entry.id) << 1) | 1; // never a card address (those are aligned)
             for (const RememberedObject &object : entry.imprinted) {
                 Server_Card *target = serverrules::rememberedCard(game, object);
-                if (!target || !serverrules::rememberedObjectPresent(game, object) || target->getFaceDown() ||
-                    !target->getZone() || target->getZone()->getName() != ZoneNames::TABLE) {
+                if (!target || !serverrules::rememberedObjectPresent(game, object) || !target->getZone() ||
+                    target->getZone()->getName() != ZoneNames::TABLE) {
                     continue;
                 }
                 ControlEffect aura;
