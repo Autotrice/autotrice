@@ -2203,9 +2203,8 @@ int EnterPromptQueue::nextToAsk(const Server_Game *game) const
     const QList<int> seats = game->seatsFrom(game->getActivePlayer(), game->turnOrderStep());
     const auto rankOf = [&](const Entry &entry) {
         const Server_Card *card = presentCard(game, entry);
-        const int id = card && card->getZone() && card->getZone()->getPlayer()
-                           ? card->getZone()->getPlayer()->getPlayerId()
-                           : -1;
+        const int id =
+            card && card->getZone() && card->getZone()->getPlayer() ? card->getZone()->getPlayer()->getPlayerId() : -1;
         const qsizetype at = seats.indexOf(id);
         return at < 0 ? 0 : int(at);
     };
