@@ -674,7 +674,8 @@ private:
                     lastActivateReason = QString::fromStdString(notice.reason());
                 }
                 if ((notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED ||
-                     notice.notice_type() == Event_GameLogNotice::COMBAT_REFUSED) &&
+                     notice.notice_type() == Event_GameLogNotice::COMBAT_REFUSED ||
+                     notice.notice_type() == Event_GameLogNotice::MANA_REFUSED) &&
                     lastRefusal.isEmpty()) {
                     lastRefusal = QString::fromStdString(notice.reason());
                 }

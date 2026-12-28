@@ -652,6 +652,12 @@ int findingStepFor(const QList<QJsonObject> &steps, const QString &detail)
         while (step > 0 && !steps[step]["do"].toString().startsWith("resolve")) {
             --step;
         }
+    } else if (detail.contains("MANA_REFUSED")) { // the refused tap is the finding: the scenario ends there
+        for (int i = step; i >= 0; --i) {
+            if (steps[i]["do"].toString() == "tap_for_mana") {
+                return i;
+            }
+        }
     } else if (detail.startsWith("unpaid")) { // cast() undoes the mana after the refusal: the step is the payment
         for (int i = step; i >= 0; --i) {
             if (steps[i]["do"].toString() == "pay_cost") {
@@ -4857,7 +4863,15 @@ bool failureFitsFinding(const QString &key, const QString &cls, const QString &d
                 QString reason = key.mid(at + lead.size()).simplified();
                 reason.remove(codeDigits); // "command refused: code 3 <reason>" (the key is trimmed, so it may end at "code")
                 reason = reason.left(30);
-                return reason.isEmpty() || detail.contains(reason);
+                // a refused tap's notice reason is not in the finding's text: the tap is the finding's own step
+                if (detail.contains("MANA_REFUSED")) {
+                    return key.startsWith("(tap_for_mana):");
+                }
+                // an empty reason (a trimmed key) fits only the payment of an unpaid finding
+                if (reason.isEmpty()) {
+                    return detail.startsWith("unpaid") && key.startsWith("(pay_cost):");
+                }
+                return detail.contains(reason);
             }
         }
         return key.contains("tapped") || key.contains("expected");
@@ -5301,6 +5315,13 @@ TEST(ShrinkerTest, FindingStepOfUnpaidSpellIsItsPayment)
     EXPECT_EQ(findingStepFor(steps, "unpaid: PAY_REFUSED: Shock code 3 "), 2);
 }
 
+/// A refused mana tap's finding is the tap itself, not the move that undoes the spell afterwards.
+TEST(ShrinkerTest, FindingStepOfRefusedTapIsTheTap)
+{
+    const QList<QJsonObject> steps{{{"do", "move"}}, {{"do", "tap_for_mana"}}, {{"do", "move"}}};
+    EXPECT_EQ(findingStepFor(steps, "unpaid: MANA_REFUSED: code , A tapping # for G (X)"), 1);
+}
+
 /// A refusal the rules require is a limit of the probe, not a gap; the engine's own "by hand" gaps stay findings.
 TEST(ProbeLimitTest, RefusalsTheRulesRequireAreProbeLimits)
 {
@@ -5365,6 +5386,12 @@ TEST(ShrinkerTest, FailureMustBeTheFinding)
     EXPECT_TRUE(failureFitsFinding("(pay_cost): command refused: code", "support_mismatch", "unpaid: PAY_REFUSED: X code 3 anything"));
     EXPECT_FALSE(failureFitsFinding("(pay_cost): command refused: code 3 the pool has 0 G, not 1", "support_mismatch",
                                     "unpaid: PAY_REFUSED: X code 3 something else"));
+    // a refused tap fits only a MANA_REFUSED finding, and an empty reason fits no other step
+    EXPECT_TRUE(failureFitsFinding("(tap_for_mana): command refused: code", "support_mismatch", "unpaid: MANA_REFUSED: code , A tapping # for G (X)"));
+    EXPECT_TRUE(failureFitsFinding("(tap_for_mana): command refused: code 3 X is tapped", "support_mismatch", "unpaid: MANA_REFUSED: code , A tapping # for G (X)"));
+    EXPECT_FALSE(failureFitsFinding("(move): command refused: code", "support_mismatch", "unpaid: MANA_REFUSED: code , A tapping # for G (X)"));
+    EXPECT_FALSE(failureFitsFinding("(move): command refused: code", "support_mismatch", "X refused: something"));
+    EXPECT_FALSE(failureFitsFinding("(tap_for_mana): command refused: code", "support_mismatch", "unpaid: PAY_REFUSED: X code 3 anything"));
     EXPECT_TRUE(stepMakesState("resolve"));
     EXPECT_TRUE(stepMakesState("activate"));
     EXPECT_FALSE(stepMakesState("set_phase"));
