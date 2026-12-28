@@ -1754,6 +1754,34 @@ private:
     QString name;
 };
 
+/// Tells the caster when a ChangeZone target outside the named player's zone was skipped (CR 608.2b), naming the
+/// skipped card so a misdrawn arrow is visible instead of the spell silently doing less.
+class DroppedTargetNoticeEffect : public PlannedEffect
+{
+public:
+    DroppedTargetNoticeEffect(Server_Player *_caster, QString _name, QString _reason)
+        : caster(_caster), name(std::move(_name)), reason(std::move(_reason))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> & /*undoSteps*/) override
+    {
+        if (!caster || reason.isEmpty()) {
+            return;
+        }
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+        notice.set_card_name(name.toStdString());
+        notice.set_reason(reason.toStdString());
+        ges.enqueueGameEvent(notice, caster->getPlayerId());
+    }
+
+private:
+    Server_Player *caster;
+    QString name;
+    QString reason;
+};
+
 PreMoveEnterItem makePreMoveEnterItem(Server_Card *card,
                                       Server_Player *controller,
                                       const QString &initialFace,
@@ -3541,9 +3569,14 @@ public:
             // An illegal target is dropped like any other target that no longer matches (CR 608.2b); a link
             // left with fewer than its minimum still refuses, so nothing half-done happens.
             QList<EffectTarget> kept;
+            QStringList skipped;
             for (const EffectTarget &each : targets) {
                 if (each.card && named.contains(each.controller)) {
                     kept.append(each);
+                } else {
+                    skipped.append(each.card && effectsupport::isPublicCard(each.card)
+                                       ? nameOf(each.card)
+                                       : QStringLiteral("a hidden card"));
                 }
             }
             int minTargets = 1;
@@ -3553,6 +3586,18 @@ public:
             if (int(kept.size()) < minTargets) {
                 return QStringLiteral(
                     "every target must be in the zone of the player the spell names; change an arrow");
+            }
+            if (!skipped.isEmpty()) {
+                const QString reason =
+                    skipped.size() == 1
+                        ? QStringLiteral("%1 was outside the zone of the player this effect names and was skipped; "
+                                         "change the arrow")
+                              .arg(skipped.first())
+                        : QStringLiteral("%1 were outside the zone of the player this effect names and were skipped; "
+                                         "change the arrows")
+                              .arg(skipped.join(QStringLiteral(", ")));
+                out.effects.append(
+                    std::make_shared<DroppedTargetNoticeEffect>(ctx.caster, ctx.sourceLabel(), reason));
             }
             targets = kept;
         }

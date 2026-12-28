@@ -8572,9 +8572,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
     }
     // A raise static can add an X-sized cost part or mana shard (Waterbend<X>, Crashing Wave): the announced
-    // X pays those too and is what `Count$xPaid` reads at resolve.
+    // X pays those too and is what `Count$xPaid` reads at resolve. Only when the modifier's own X is the announced
+    // X: Liesa's `PayLife<X>` with `Count$CommanderCastFromCommandZone` defines its X itself and stays manual.
     bool extraHasXPart = false;
     for (const rules::CostModifier &mod : changes.modifiers) {
+        if (!mod.xPartsAreAnnounced) {
+            continue;
+        }
         extraHasXPart = extraHasXPart || mod.colors.xCount() > 0 || mod.addMana.xCount() > 0 ||
                         std::any_of(mod.extraParts.cbegin(), mod.extraParts.cend(),
                                     [](const rules::CostPart &part) { return part.amountIsX; });
@@ -8613,6 +8617,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         // X-PAID: the payer chose X, so every X in the cost is that amount.
         cost = cost.withX(request.x);
         for (rules::CostModifier &mod : changes.modifiers) {
+            if (!mod.xPartsAreAnnounced) {
+                continue;
+            }
             if (!mod.extraParts.isEmpty()) {
                 rules::Cost parts;
                 parts.parts = mod.extraParts;

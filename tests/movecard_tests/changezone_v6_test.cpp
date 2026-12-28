@@ -27,6 +27,8 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -403,16 +405,33 @@ TEST_F(ChangeZoneV6Test, RiteOfRenewalDropsATargetOutsideTheNamedPlayersGraveyar
     ASSERT_EQ(arrowToPlayer(p, spell, p), Response::RespOk);
     ASSERT_EQ(arrow(p, spell, other), Response::RespOk);
     const auto resolveOnce = [&]() {
+        QStringList droppedNotices;
+        const auto collect = [&](const GameEventStorage &ges) {
+            for (const auto *item : ges.getGameEventList()) {
+                const GameEvent &event = item->getGameEvent();
+                if (!event.HasExtension(Event_GameLogNotice::ext)) {
+                    continue;
+                }
+                const auto &notice = event.GetExtension(Event_GameLogNotice::ext);
+                if (notice.notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
+                    droppedNotices.append(QString::fromStdString(notice.reason()));
+                }
+            }
+        };
         GameEventStorage ges;
         Command_ResolveCard cmd;
         cmd.set_card_id(spell->getId());
         ResponseContainer rc(0);
-        ASSERT_EQ(p->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+        EXPECT_EQ(p->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+        collect(ges);
         // The first link's range is 0 to 2, so the resolve asks which arrow is its target; the drawn order puts the
         // own-graveyard Bear first. The TargetOnly link then asks for its player, and A is listed first.
         for (const char *expected : {"ChangeZone", "TargetOnly"}) {
             const PendingResolve *pending = game->getPendingResolve();
-            ASSERT_NE(pending, nullptr) << expected;
+            EXPECT_NE(pending, nullptr) << expected;
+            if (!pending) {
+                return droppedNotices;
+            }
             EXPECT_TRUE(pending->spec.text.contains(QString::fromLatin1(expected)))
                 << pending->spec.text.toStdString();
             Command_PromptResponse reply;
@@ -420,21 +439,27 @@ TEST_F(ChangeZoneV6Test, RiteOfRenewalDropsATargetOutsideTheNamedPlayersGraveyar
             reply.add_option(0);
             ResponseContainer answerRc(0);
             GameEventStorage answerGes;
-            ASSERT_EQ(p->cmdPromptResponse(reply, answerRc, answerGes), Response::RespOk);
+            EXPECT_EQ(p->cmdPromptResponse(reply, answerRc, answerGes), Response::RespOk);
+            collect(answerGes);
         }
         EXPECT_EQ(game->getPendingResolve(), nullptr);
+        return droppedNotices;
     };
-    resolveOnce();
+    QStringList dropped = resolveOnce();
     EXPECT_EQ(mine->getZone()->getName(), QString(ZoneNames::HAND)) << "the legal own-graveyard target returns";
     EXPECT_EQ(other->getZone()->getName(), QString(ZoneNames::GRAVE))
         << "the mismatched card target is dropped, not moved";
+    ASSERT_EQ(dropped.size(), 1);
+    EXPECT_TRUE(dropped.first().contains(QStringLiteral("Test Bear")))
+        << "the notice names the skipped card: " << dropped.first().toStdString();
 
     ASSERT_EQ(undoResolve(p), Response::RespOk);
     EXPECT_EQ(mine->getZone()->getName(), QString(ZoneNames::GRAVE));
     EXPECT_EQ(other->getZone()->getName(), QString(ZoneNames::GRAVE));
-    resolveOnce();
+    dropped = resolveOnce();
     EXPECT_EQ(mine->getZone()->getName(), QString(ZoneNames::HAND)) << "redo returns it again";
     EXPECT_EQ(other->getZone()->getName(), QString(ZoneNames::GRAVE)) << "and still leaves the other one alone";
+    EXPECT_EQ(dropped.size(), 1);
 }
 
 TEST_F(ChangeZoneV6Test, AphettoVultureReturnsItsControllersZombieToTheTopOfTheirLibrary)
