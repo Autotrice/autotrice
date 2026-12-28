@@ -16347,7 +16347,7 @@ QString runResolveSegment(SegmentContext &seg,
                         // S2b: the permanent-held redirect body replaces this damage (the gate was skipped for it).
                         effecthandlers::DamageRedirectBodyPlan body = effecthandlers::planDamageRedirectBody(
                             game, library, players, handlerContext, effectDamageSource, effectDamageSourceController, p,
-                            nullptr, hurtAmount, false, effectDamageSource, linkRetired());
+                            nullptr, hurtAmount, false, effectDamageSource, linkRetired(), damageUnpreventable);
                         if (!body.refusal.isEmpty()) {
                             return body.refusal;
                         }
