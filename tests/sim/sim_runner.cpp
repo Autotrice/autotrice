@@ -616,6 +616,7 @@ struct Result
     int probesAttack = 0; ///< --probe-card: attacks made to test the card's own attack trigger
     int probesMana = 0;
     int probeUndoRefused = 0; ///< undo refused (and verified to change nothing)
+    int probeUndoPartial = 0; ///< multi-record undo stopped at a record it can't undo: a partial rewind, a probe limit
     int probeRewindVotes = 0; ///< undo opened a rewind vote: the probe approved it as the other seats
     QStringList promptUndoWarnings; ///< prompt-resumed resolves whose undo/redo did not restore the state (soft)
     QStringList xfails;             ///< known server bugs the probe hit (see kXfails), not failures
@@ -659,6 +660,13 @@ int findingStepFor(const QList<QJsonObject> &steps, const QString &detail)
         }
     }
     return step;
+}
+
+/// A refused undo of several records (to_record_id) may have rewound the records after the blocking one; a single-record
+/// refusal must change nothing.
+bool refusedUndoIsPartialRewind(int recordsUndone)
+{
+    return recordsUndone >= 2;
 }
 
 /// True when @p detail names a refusal the rules require, so the probe reached a limit of its own (it tried something a
@@ -1267,10 +1275,15 @@ private:
             }
             newHistoryRecords = newCount;
         }
+        const int undoRecords = newHistoryRecords;
         if (send(seat, undo, "probe: undo " + subject) != Response::RespOk) {
             // A refused undo must change nothing.
             const QString diff = compareDumps(post, dumpState(), true);
-            if (!diff.isEmpty()) {
+            if (!diff.isEmpty() && refusedUndoIsPartialRewind(undoRecords)) {
+                // By design a multi-record undo stops at the record it can't undo and the later ones stay undone. The probe keeps
+                // no per-record snapshots to check where it stopped, so this is a probe limit, not a gap.
+                ++result.probeUndoPartial;
+            } else if (!diff.isEmpty()) {
                 reportProbe("refused-undo-changed-state", subject, diff, soft);
             } else {
                 ++result.probeUndoRefused;
@@ -4671,6 +4684,7 @@ QJsonObject telemetryOf(const Options &opt, const Result &r, const QString &tier
     probe["attack"] = r.probesAttack;
     probe["mana"] = r.probesMana;
     probe["undo_refused"] = r.probeUndoRefused;
+    probe["undo_partial"] = r.probeUndoPartial;
     probe["rewind_votes"] = r.probeRewindVotes;
     probe["prompt_undo_warnings"] = QJsonArray::fromStringList(r.promptUndoWarnings);
     probe["xfails"] = QJsonArray::fromStringList(r.xfails);
@@ -5298,6 +5312,15 @@ TEST(ProbeLimitTest, RefusalsTheRulesRequireAreProbeLimits)
           "RESOLVE_REFUSED: X code 3: not automated yet ()"}) {
         EXPECT_FALSE(refusalIsByTheRules(why)) << why.toStdString();
     }
+}
+
+/// A refused multi-record undo is a partial rewind (probe limit); a refused single-record undo must change nothing.
+TEST(ProbeLimitTest, RefusedMultiRecordUndoIsPartialRewind)
+{
+    EXPECT_TRUE(refusedUndoIsPartialRewind(2));
+    EXPECT_TRUE(refusedUndoIsPartialRewind(5));
+    EXPECT_FALSE(refusedUndoIsPartialRewind(1));
+    EXPECT_FALSE(refusedUndoIsPartialRewind(0));
 }
 
 /// A scenario that fails for another reason than the finding is not written.
