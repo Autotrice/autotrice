@@ -84,6 +84,7 @@ Numbers reserved by unmerged branches are not listed here; check open PRs before
 | | 64 | `ALT_COST_PAID` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 | | 10 | `AttrActiveFace` |
+| `Command_MoveCard` field | 9 | `intent` (explicit move intent: cast, plot, foretell, companion) |
 | `CardToMove` field | 5 | `active_face` |
 | | 10, 11 | `free_x`, `free_y` (FREEFORM) |
 | `ServerInfo_Card` fields | 18 | `damage` |

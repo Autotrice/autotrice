@@ -1,121 +1,104 @@
 {
     "cards": [
-        "Forest",
-        "Island",
-        "Swamp",
         "Serra's Hymn",
+        "Grizzly Bears",
         "Plains",
-        "Mountain"
+        "Forest"
     ],
     "name": "serra-s-hymn-support-mismatch-de7b088f",
-    "origin": "found by sim_runner --probe-card \"Serra's Hymn\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Serra's Hymn code 11: the divided amount to prevent can't be worked out; prevent the damage by hand)",
+    "origin": "found by sim_runner --probe-card \"Serra's Hymn\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Serra's Hymn code 11: the divided amount to prevent can't be worked out; prevent the damage by hand). The verse counters are read as the divided total when the ability resolves.",
     "setup": {
         "A": {
             "battlefield": [
-                "Plains",
-                "Plains",
-                "Plains",
-                "Plains",
-                "Island",
-                "Island",
-                "Island",
-                "Island",
-                "Swamp",
-                "Swamp",
-                "Swamp",
-                "Swamp",
-                "Mountain",
-                "Mountain",
-                "Mountain",
-                "Mountain",
-                "Forest",
-                "Forest",
-                "Forest",
-                "Forest",
-                {
-                    "name": "Serra's Hymn",
-                    "ready": true
-                }
-            ],
-            "graveyard": [
-            ],
-            "hand": [
-                "Serra's Hymn"
+                "Serra's Hymn",
+                "Plains"
             ],
             "library_top": [
-                "Plains",
-                "Plains",
-                "Mountain",
-                "Mountain",
-                "Plains",
-                "Swamp",
                 "Forest",
-                "Mountain",
-                "Plains",
-                "Mountain",
-                "Swamp",
+                "Forest",
                 "Forest"
             ]
         },
         "B": {
             "battlefield": [
-            ],
-            "graveyard": [
-            ],
-            "hand": [
+                {
+                    "name": "Grizzly Bears",
+                    "ready": true
+                }
             ],
             "library_top": [
-                "Plains",
-                "Island",
                 "Forest",
-                "Swamp",
-                "Island",
-                "Island",
-                "Swamp",
                 "Forest",
-                "Plains",
-                "Mountain",
-                "Mountain",
-                "Swamp"
+                "Forest"
             ]
         },
         "active": "A",
         "phase": "main1"
     },
-    "shrunk_from": {
-        "cards": 10,
-        "setup": 61,
-        "steps": 10
-    },
     "steps": [
         {
-            "card": "Serra's Hymn",
-            "do": "move",
-            "from": "hand",
-            "to": "stack"
+            "by": "A",
+            "do": "resolve_offer",
+            "source": "Serra's Hymn"
         },
         {
-            "card": "Plains",
+            "by": "A",
+            "do": "set_counter",
+            "card": "Serra's Hymn",
+            "counter": "verse",
+            "value": 2
+        },
+        {
+            "by": "A",
             "do": "tap_for_mana",
+            "card": "Plains",
             "index": 0
         },
         {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Plains",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
+            "by": "A",
+            "do": "activate",
             "card": "Serra's Hymn",
-            "do": "pay_cost",
+            "index": 0,
+            "pay_cost": true
+        },
+        {
+            "by": "A",
+            "do": "create_arrow",
+            "card": "Serra's Hymn",
             "from": "stack",
-            "payment": {
-                "w": 1
+            "target": {
+                "player": "B"
+            }
+        },
+        {
+            "by": "A",
+            "do": "create_arrow",
+            "card": "Serra's Hymn",
+            "from": "stack",
+            "target": {
+                "player": "B",
+                "card": "Grizzly Bears",
+                "zone": "battlefield"
+            }
+        },
+        {
+            "by": "A",
+            "do": "resolve",
+            "card": "Serra's Hymn",
+            "expect": {
+                "accepted": true
+            }
+        },
+        {
+            "by": "A",
+            "do": "answer_prompt",
+            "amounts": [
+                1,
+                1
+            ],
+            "expect": {
+                "accepted": true
             }
         }
-    ],
-    "xfail": "de7b088f support_mismatch (Serra's Hymn): RESOLVE_REFUSED: Serra's Hymn code : the divided amount to prevent can't be worked out; prevent the damage by hand"
+    ]
 }

@@ -262,6 +262,7 @@ protected:
         move->set_target_zone(ZoneNames::STACK);
         move->set_x(0);
         move->set_y(0);
+        move->set_intent(Command_MoveCard::INTENT_CAST);
         move->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
         return run(player, command);
     }

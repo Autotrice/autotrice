@@ -1628,7 +1628,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                                           "ExileOnLost",
                                           "__StartsOnTurnOf",
                                           "ImprintOnHost"};
-    spec.reasons = checkLinkParams(link, allowed, false);
+    spec.reasons = checkLinkParams(link, allowed, false, &svars);
     // NextTurnForEachPlayer: written by the RepeatEach pass (RepeatEachPlan::instantiate) for the owner's next turn.
     if (link.has(QStringLiteral("__StartsOnTurnOf"))) {
         bool ok = false;

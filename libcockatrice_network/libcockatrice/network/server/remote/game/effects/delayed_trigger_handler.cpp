@@ -365,7 +365,12 @@ public:
         if (spec.conditionOnZone) {
             judged.clear();
             for (auto *each : ctx.game->getPlayers()) {
-                if (const Server_CardZone *zone = each->getZones().value(conditionZone)) {
+                if (conditionZone == QLatin1String(ZoneNames::TABLE)) {
+                    // PHASING: the battlefield is walked through permanentsOf, leaving phased-out permanents out.
+                    if (const auto *player = qobject_cast<Server_Player *>(each)) {
+                        judged.append(serverrules::permanentsOf(player));
+                    }
+                } else if (const Server_CardZone *zone = each->getZones().value(conditionZone)) {
                     judged.append(zone->getCards());
                 }
             }

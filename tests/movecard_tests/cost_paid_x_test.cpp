@@ -140,6 +140,12 @@ const char *kScripts[][2] = {
                 "A:AB$ Draw | Cost$ Sac<X/Creature> | NumCards$ 1\n"},
     {"plumb", "Name:Test Plumb\nManaCost:1 B\nTypes:Instant\n"
               "A:SP$ Draw | Cost$ 1 B Sac<X/Creature> | NumCards$ 1\nSVar:X:Count$xPaid\n"},
+    {"waterbendx", "Name:Test Waterbend X\nManaCost:1 B B\nTypes:Sorcery\n"
+                   "S:Mode$ RaiseCost | ValidCard$ Card.Self | Activator$ You | Type$ Spell | Cost$ Waterbend<X> | "
+                   "EffectZone$ All | Description$ x\n"
+                   "A:SP$ ChangeZone | Announce$ X | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Creature | "
+                   "TargetMin$ X | TargetMax$ X | SubAbility$ DBClean\n"
+                   "SVar:X:Count$xPaid\nSVar:DBClean:DB$ Cleanup\n"},
 };
 
 std::string makeDeck()
@@ -149,8 +155,8 @@ std::string makeDeck()
                              "Test Waxmane Baku", "Test Apothecary White", "Test Brion Stoutarm",
                              "Test Pay Life X", "Test Discard LKI", "Test Exile LKI", "Test X Discard Spell",
                              "Test Sac Spell", "Test Mana Sac Power", "Test Quest", "Test Defined Discard X",
-                             "Test Defined Exile Grave X", "Test No SVar Sac X", "Test Plumb", "Test Brute",
-                             "Test Bear", "Test Gem", "Test Food"}) {
+                             "Test Defined Exile Grave X", "Test No SVar Sac X", "Test Plumb", "Test Waterbend X",
+                             "Test Brute", "Test Bear", "Test Gem", "Test Food"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -581,6 +587,25 @@ TEST_F(CostPaidXTest, ApothecaryWhiteTapsXFoodAndMakesXTokens)
         humans += card->getName() == QLatin1String("Human Token");
     }
     EXPECT_EQ(humans, 2) << "Apothecary White made X 1/1 Humans";
+}
+
+TEST_F(CostPaidXTest, RaiseCostWaterbendXRecordsThePaidXAndItsTargetMax)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test Waterbend X", ZoneNames::STACK);
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::GRAVE);
+    ASSERT_TRUE(spell && bear);
+    setPool(p, "b", 4);
+    GameEventStorage payEvents;
+    const Paid paid = pay(p, spell, payEvents, Pay{.x = 1, .hasPayment = true, .b = 4});
+    EXPECT_EQ(paid.code, Response::RespOk);
+    EXPECT_TRUE(paid.response.paid()) << paid.response.issues(0);
+    EXPECT_EQ(spell->getXPaid(), 1);
+    ASSERT_EQ(arrowToCard(p, spell, bear), Response::RespOk);
+    GameEventStorage resolveEvents;
+    ASSERT_EQ(resolve(p, spell, resolveEvents), Response::RespOk);
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::EXILE)) << "TargetMax$ X read the paid X = 1";
 }
 
 TEST_F(CostPaidXTest, PayLifeXSetsXAndReadsItAtResolve)

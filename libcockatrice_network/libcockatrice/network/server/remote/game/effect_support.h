@@ -447,10 +447,6 @@ Response::ResponseCode moveCards(GameEventStorage &ges,
                                  int x,
                                  const QString &activeFace = QString());
 
-/// True while @ref moveCards runs: the server moves the card to pay a cost or carry out an effect, not a player by
-/// hand.
-[[nodiscard]] bool serverIsMovingCards();
-
 /// The card with @p id in @p zone, searched by id (a library addresses its cards by position, not id). Null when
 /// @p zone is null, @p id is negative or no card has it.
 [[nodiscard]] Server_Card *cardInZone(const Server_CardZone *zone, int id);

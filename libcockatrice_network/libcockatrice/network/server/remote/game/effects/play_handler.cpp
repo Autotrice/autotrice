@@ -282,6 +282,10 @@ public:
         // cleared the list while the link was planned (later links planned against it), so a skipped cast puts the
         // cards it dropped back.
         const bool casted = moved == Response::RespOk && card && card->getZone() == stack;
+        if (casted && origin == QLatin1String(ZoneNames::COMMAND) && card && card->isCommander()) {
+            // A Play effect that casts a commander from the command zone is a real cast: raise its tax now.
+            caster->noteCommanderCast(card, from, ges);
+        }
         if (!casted && remembered && forgetRemembered) {
             for (Server_Card *dropped : forgottenSoFar) {
                 // A card another Play of this link did cast is on the stack: it stays forgotten.

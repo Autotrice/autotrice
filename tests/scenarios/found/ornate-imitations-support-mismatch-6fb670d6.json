@@ -5,7 +5,9 @@
         "Mountain",
         "Swamp",
         "Ornate Imitations",
-        "Plains"
+        "Plains",
+        "Llanowar Elves",
+        "Grizzly Bears"
     ],
     "name": "ornate-imitations-support-mismatch-6fb670d6",
     "origin": "found by sim_runner --probe-card \"Ornate Imitations\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Ornate Imitations code 11: no card can be named here; choose by hand)",
@@ -160,6 +162,5 @@
                 "accepted": true
             }
         }
-    ],
-    "xfail": "6fb670d6 support_mismatch (Ornate Imitations): RESOLVE_REFUSED: Ornate Imitations code : no card can be named here; choose by hand"
+    ]
 }
