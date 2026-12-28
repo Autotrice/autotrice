@@ -1357,18 +1357,10 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         return std::nullopt;
     }
     const QString what = QStringLiteral("enters with a choice");
-    if (rules::checkSupport(*face).etbVetoed) {
-        refuse(game, controller, card,
-               spec.unsupported.isEmpty()
-                   ? QStringLiteral("other enter lines of the card are not automated; make this choice by hand")
-                   : spec.unsupported.join(QStringLiteral(", ")),
-               ges, what);
-        settled = true;
-        refused = true;
-        return std::nullopt;
-    }
-    if (!spec.isReadable()) {
-        refuse(game, controller, card, spec.unsupported.join(QStringLiteral(", ")), ges, what);
+    const bool vetoed = rules::checkSupport(*face).etbVetoed;
+    if (vetoed || !spec.isReadable()) {
+        refuse(game, controller, card, spec.refusalReason(card->getName(), vetoed ? kVetoedChoice : QString()), ges,
+               what);
         settled = true;
         refused = true;
         return std::nullopt;
@@ -2241,7 +2233,7 @@ bool EnterPromptQueue::reEvaluateNextPrompt(Server_Game *game, Entry &entry, Gam
         game->getAutomateCardEffects() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
     Server_Card *card = presentCard(game, entry);
     auto *controller = card ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
-    if (!library || !controller || card->getFaceDown() || entry.plan.manualFallback) {
+    if (!library || !controller || card->getFaceDown() || (entry.plan.manualFallback && !entry.plan.onlyHostLeft)) {
         entry.tapQuestion.reset();
         entry.promptFresh = false;
         return false;
@@ -2267,7 +2259,7 @@ bool EnterPromptQueue::reEvaluateNextPrompt(Server_Game *game, Entry &entry, Gam
         card->setEtbReplacementApplied(true);
     }
 
-    if (!entry.plan.manualFallback) {
+    if (!entry.plan.manualFallback || entry.plan.onlyHostLeft) {
         const QSet<const Server_Card *> enteringSet = enteringWith(game, card);
         if (std::optional<PendingResolve> q = EnterBatch::evaluateTapAndUntap(game, *library, controller, card, *face,
                                                                               enteringSet, entry.plan, ges)) {

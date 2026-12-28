@@ -16,6 +16,7 @@
 #include "../count_expr.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../etb_counter.h"
 #include "../player_spec.h"
 #include "../repeat_each.h"
 #include "../replacement_spec.h"
@@ -831,6 +832,72 @@ static bool isEnterGraveyardExile(const ScriptAbility &link)
     return true;
 }
 
+/// @p link names something as it runs: a type, a colour, a card, a player, a number, a mode.
+static bool isChoiceLink(const ScriptAbility &link)
+{
+    return link.isValid() && link.kind == QLatin1String("DB") &&
+           (link.api.startsWith(QLatin1String("Choose")) || link.api == QLatin1String("NameCard") ||
+            link.api == QLatin1String("GenericChoice"));
+}
+
+/// "Your choice of a flying counter or a first strike counter".
+static bool isCounterChoice(const ScriptAbility &link)
+{
+    return link.isValid() && link.kind == QLatin1String("DB") &&
+           (link.api == QLatin1String("PutCounter") || link.api == QLatin1String("AddCounter")) &&
+           link.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
+}
+
+/// @p link asks a player for something without naming it: which cards, how many, yes or no.
+static bool asksPlayer(const ScriptAbility &link)
+{
+    if (!link.isValid() || link.kind != QLatin1String("DB")) {
+        return false;
+    }
+    if (link.api == QLatin1String("VillainousChoice") || link.api == QLatin1String("Draft")) {
+        return true;
+    }
+    for (const char *key : {"Choices", "Chooser", "UnlessCost"}) {
+        if (link.has(QLatin1String(key))) {
+            return true;
+        }
+    }
+    for (const char *key : {"Optional", "UpTo", "AnyNumber"}) {
+        if (link.param(QLatin1String(key)).trimmed() == QLatin1String("True")) {
+            return true;
+        }
+    }
+    if (link.api == QLatin1String("ChangeZone")) { // no Defined$: a player picks the cards
+        return link.has(QStringLiteral("ChangeType")) && !link.has(QStringLiteral("Defined"));
+    }
+    return link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("SacValid"));
+}
+
+/// Why the chain that starts at @p first can't be entered without asking (`etbchoose:<why>`); empty when it decides
+/// nothing (a mill, a die roll, plain counters).
+static QString unaskedDecision(const ScriptAbility &first, const CardFace &face)
+{
+    if (isCounterChoice(first)) {
+        return QStringLiteral("etbchoose:counter-choice");
+    }
+    bool asks = false;
+    QSet<QString> seen;
+    ScriptAbility step = first;
+    while (step.isValid()) {
+        if (isChoiceLink(step) || isCounterChoice(step)) {
+            return QStringLiteral("etbchoose:subability-choice");
+        }
+        asks = asks || asksPlayer(step);
+        const QString next = step.param(QStringLiteral("SubAbility")).trimmed();
+        if (next.isEmpty() || seen.contains(next)) {
+            break;
+        }
+        seen.insert(next);
+        step = ScriptAbility::parse(face.svars.value(next));
+    }
+    return asks ? QStringLiteral("etbchoose:decision") : QString();
+}
+
 EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face)
 {
     EtbChooseSpec out;
@@ -849,54 +916,33 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
         out.exileChoice = true;
         return out;
     }
-    if (layer != QLatin1String("Other")) {
+    // A counter for the other permanents that enter is not about this card's entry.
+    if (layer != QLatin1String("Other") || EtbOtherCounter::parse(line, face.svars).present) {
         return out;
     }
-    // Only a `Choose*` / `GenericChoice` link is an enter choice. Any other ETBReplacement:Other line is a different
-    // kind of enter replacement (counters, prepared, dice, ...) and is read by its own spec. A choice the server
-    // cannot ask stays present with a reason: the enter paths then refuse it instead of entering without the choice.
-    const auto isChoiceLink = [](const ScriptAbility &each) {
-        return each.isValid() && each.kind == QLatin1String("DB") &&
-               (each.api.startsWith(QLatin1String("Choose")) || each.api == QLatin1String("NameCard") ||
-                each.api == QLatin1String("GenericChoice"));
-    };
-    const auto isCounterChoice = [](const ScriptAbility &each) {
-        return each.isValid() && each.kind == QLatin1String("DB") &&
-               (each.api == QLatin1String("PutCounter") || each.api == QLatin1String("AddCounter")) &&
-               each.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
-    };
-    const bool choiceLink = isChoiceLink(link);
-    if (!choiceLink) {
-        // A choice can follow a leading link (RevealHand, Cleanup, ...) or be a comma list of counter types.
-        bool chainChoice = isCounterChoice(link);
-        if (!chainChoice && link.isValid() && link.kind == QLatin1String("DB")) {
-            QSet<QString> seen;
-            QString next = link.param(QStringLiteral("SubAbility")).trimmed();
-            while (!next.isEmpty() && !seen.contains(next)) {
-                seen.insert(next);
-                const ScriptAbility step = ScriptAbility::parse(face.svars.value(next));
-                if (!step.isValid()) {
-                    break;
-                }
-                if (isChoiceLink(step) || isCounterChoice(step)) {
-                    chainChoice = true;
-                    break;
-                }
-                next = step.param(QStringLiteral("SubAbility")).trimmed();
-            }
+    if (parts.size() == 6 && parts.value(5).trimmed().startsWith(QLatin1String("Card.Self"))) {
+        out.gate = parts.value(5).trimmed();
+    }
+    // Any other ETBReplacement:Other line that decides something is a choice too. One that decides nothing is a
+    // different kind of enter replacement (counters, prepared, dice, ...) and is read by its own spec. A choice the
+    // server cannot ask stays present with a reason: the enter paths then refuse it instead of entering without it.
+    if (!isChoiceLink(link)) {
+        QString reason = unaskedDecision(link, face);
+        if (!link.isValid()) {
+            reason = QStringLiteral("etbchoose:unreadable"); // it may be a choice
+        } else if (reason.isEmpty() && parts.value(3).trimmed() == QLatin1String("Optional")) {
+            reason = QStringLiteral("etbchoose:decision"); // "you may have it enter ..."
         }
-        if (!chainChoice) {
+        if (reason.isEmpty()) {
             return out;
         }
         out.present = true;
         out.svar = parts.value(2).trimmed();
         out.link = link;
-        out.unsupported.append(isCounterChoice(link) ? QStringLiteral("etbchoose:counter-choice")
-                                                     : QStringLiteral("etbchoose:subability-choice"));
+        out.unsupported.append(reason);
         if (parts.size() != 3) {
             out.unsupported.append(QStringLiteral("etbchoose:variant"));
         }
-        out.unsupported.removeDuplicates();
         return out;
     }
     out.present = true;
@@ -1072,19 +1118,55 @@ QList<int> EtbChooseSpec::choosablePlayerIds(const QList<int> &livePlayerIds, in
     return out;
 }
 
+/// The text of the chain that starts at the SVar @p name: its first link that has one.
+static QString chainDescription(const QString &name, const CardFace &face)
+{
+    QString next = name;
+    for (int depth = 0; depth < 16 && !next.isEmpty(); ++depth) {
+        const ScriptAbility link = ScriptAbility::parse(face.svars.value(next));
+        const QString text = link.param(QStringLiteral("SpellDescription")).trimmed();
+        if (!text.isEmpty()) {
+            return text;
+        }
+        next = link.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return {};
+}
+
+QString EtbChooseSpec::refusalReason(const QString &cardName, const QString &why) const
+{
+    const QString code = why.isEmpty() ? unsupported.join(QStringLiteral(", ")) : why;
+    if (description.isEmpty()) {
+        return code;
+    }
+    QString text = description;
+    text.replace(QLatin1String("CARDNAME"), cardName);
+    text.replace(QLatin1String("NICKNAME"), cardName);
+    return QStringLiteral("%1 (%2)").arg(text, code);
+}
+
 EtbChooseSpec EtbChooseSpec::parse(const CardFace &face)
 {
     EtbChooseSpec out;
+    const auto addSecond = [&out](const QString &text, const QString &gate) {
+        out.unsupported.append(QStringLiteral("etbchoose:several"));
+        out.description = QStringLiteral("%1 %2").arg(out.description, text).trimmed();
+        if (gate != out.gate) {
+            out.gate.clear(); // one of the two may apply when the other doesn't
+        }
+    };
     for (const QString &keyword : face.keywords) {
         const EtbChooseSpec one = parseLine(keyword, face);
         if (!one.present) {
             continue;
         }
+        const QString text = chainDescription(one.svar, face);
         if (out.present) {
-            out.unsupported.append(QStringLiteral("etbchoose:several"));
+            addSecond(text, one.gate);
             return out;
         }
         out = one;
+        out.description = text;
     }
     // T5B: an `R:Event$ Moved ... Layer$ Copy | ReplaceWith$ <GenericChoice of self-Clone forms>` line.
     for (const ScriptAbility &r : face.replacements) {
@@ -1093,10 +1175,12 @@ EtbChooseSpec EtbChooseSpec::parse(const CardFace &face)
         if (!payLife && spec.enterPrompt.kind != ReplacementSpec::EnterPrompt::Kind::Choice) {
             continue;
         }
+        const QString text = r.param(QStringLiteral("Description")).trimmed();
         if (out.present) {
-            out.unsupported.append(QStringLiteral("etbchoose:several"));
+            addSecond(text, {});
             return out;
         }
+        out.description = text;
         if (payLife) {
             out.present = true;
             out.svar = spec.enterPrompt.svar;
