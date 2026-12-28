@@ -190,12 +190,7 @@ StaticGrants::StaticGrants(Server_Game *_game,
     if (combatLines || costLines || playLines) {
         // AG2/AG4: an Animate buff's statics are read by the combat, cost and play-permission readers
         // (grantedAbilityLine returns them for the receiver).
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (!buff.addStatics.isEmpty()) {
-                anyAnimated = true;
-                break;
-            }
-        }
+        anyAnimated = hasAnyGrantedLines(game, GrantedLineKind::Statics);
     }
     auto scanSource = [&](const Server_Player *player, const Server_Card *source) {
         const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
@@ -258,19 +253,14 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
         // AG2: an Animate's `staticAbilities$`. The buff is the grant (it ends with its duration, the permanent leaving
         // or the resolve being undone); the line and its SVars come from the animating card's face. "Self" is the
         // receiver, so the line is held by the receiver. A later lose-all-abilities drops the line.
-        const AbilityLoss loss = abilityLossOf(game, library, receiver);
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (buff.addStatics.isEmpty() || buff.targetCardId != receiver->getId() ||
-                buff.targetPlayerId != zone->getPlayer()->getPlayerId() || buff.sourceName.isEmpty()) {
+        for (const LiveGrantedLine &entry : liveGrantedLines(game, receiver, GrantedLineKind::Statics)) {
+            const EndOfTurnBuff &buff = *entry.buff;
+            if (buff.sourceName.isEmpty()) {
                 continue;
             }
             // CR 400.7: in exile the buff belongs to this object only until it next changes zones.
             if (inExile && (buff.keptOnZoneChanges < 0 || buff.targetCard.data() != receiver ||
                             buff.keptOnZoneChanges != receiver->getZoneChanges())) {
-                continue;
-            }
-            const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities);
-            if (survival == GrantedSurvival::Lost) {
                 continue;
             }
             const auto lookup = library.find(buff.sourceName);
@@ -279,10 +269,9 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
             }
             const int index = lookup.script->faceIndex(buff.sourceName);
             const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
-            for (const QString &name : buff.addStatics) {
+            for (const QString &name : entry.lines) {
                 if (face.svars.contains(name)) {
-                    result.append({rules::grantedAbilityLine(face, name), &face, name,
-                                   survival != GrantedSurvival::Survives, buff.timestamp});
+                    result.append({rules::grantedAbilityLine(face, name), &face, name, !entry.certain, buff.timestamp});
                 }
             }
         }
@@ -432,7 +421,11 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
     // buff list each call (nothing stored, so nothing to undo).
     if (game && card) {
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (buff.addStatics.isEmpty() || buff.sourceName.isEmpty()) {
+            if (buff.sourceName.isEmpty()) {
+                continue;
+            }
+            const QStringList statics = grantedLinesOf(buff, GrantedLineKind::Statics);
+            if (statics.isEmpty()) {
                 continue;
             }
             const auto lookup = library.find(buff.sourceName);
@@ -441,7 +434,7 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
             }
             const int index = lookup.script->faceIndex(buff.sourceName);
             const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
-            for (const QString &name : buff.addStatics) {
+            for (const QString &name : statics) {
                 const rules::ScriptAbility ability = rules::grantedAbilityLine(face, name);
                 if (!ability.has(QStringLiteral("RemoveKeyword")) || !ability.has(QStringLiteral("AffectedDefined"))) {
                     continue;
@@ -460,13 +453,11 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
                     if (!holder || holder->getFaceDown()) {
                         continue;
                     }
-                    const AbilityLoss loss = abilityLossOf(game, library, holder);
-                    const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities);
-                    if (survival == GrantedSurvival::Lost) {
+                    const QList<LiveGrantedLine> live = liveGrantedLines(game, buff, holder, GrantedLineKind::Statics);
+                    if (live.isEmpty()) {
                         continue;
                     }
-                    visit({player, holder, &face, &ability, nullptr, survival != GrantedSurvival::Survives,
-                           buff.timestamp});
+                    visit({player, holder, &face, &ability, nullptr, !live.first().certain, buff.timestamp});
                 }
             }
         }
@@ -625,46 +616,40 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
     });
     // CONT-GRANTS-5: an Animate's `Abilities$` mana lines. The buff is the grant (it ends with its duration, the
     // permanent leaving or the resolve being undone); the line and its SVars come from the animating card's face.
-    const Server_CardZone *own = card->getZone();
-    if (own && own->getPlayer()) {
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (buff.addAbilities.isEmpty() || buff.targetCardId != card->getId() ||
-                buff.targetPlayerId != own->getPlayer()->getPlayerId() || buff.sourceName.isEmpty()) {
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.sourceName.isEmpty()) {
+            continue;
+        }
+        const QList<LiveGrantedLine> grantedLines = liveGrantedLines(game, buff, card, GrantedLineKind::Abilities);
+        if (grantedLines.isEmpty()) {
+            continue;
+        }
+        const LiveGrantedLine &granted = grantedLines.first();
+        const auto lookup = library.find(buff.sourceName);
+        if (!lookup) {
+            result.unknown = true;
+            continue;
+        }
+        const int index = lookup.script->faceIndex(buff.sourceName);
+        const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
+        for (const QString &name : granted.lines) {
+            if (!face.svars.contains(name)) {
                 continue;
             }
-            // An ability granted by the same Animate line that removed the abilities is one effect: it survives.
-            const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities);
-            if (survival == GrantedSurvival::Lost) {
-                continue;
+            const rules::ScriptAbility line = rules::ScriptAbility::parse(face.svars.value(name));
+            if (!rules::isManaAbility(face, line)) {
+                continue; // the activate path offers the others
             }
-            const auto lookup = library.find(buff.sourceName);
-            if (!lookup) {
+            if (!granted.certain) {
                 result.unknown = true;
                 continue;
             }
-            const int index = lookup.script->faceIndex(buff.sourceName);
-            const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
-            for (const QString &name : buff.addAbilities) {
-                if (!face.svars.contains(name)) {
-                    continue;
-                }
-                const rules::ScriptAbility line = rules::ScriptAbility::parse(face.svars.value(name));
-                if (!rules::isManaAbility(face, line)) {
-                    continue; // the activate path offers the others
-                }
-                if (survival != GrantedSurvival::Survives) {
-                    result.unknown = true;
-                    continue;
-                }
-                const QString key = QStringLiteral("A:%1:%2:%3:%4")
-                                        .arg(buff.targetPlayerId)
-                                        .arg(buff.targetCardId)
-                                        .arg(face.name, name);
-                if (rules::parseGrantedMana(face, line, key).unsupported.isEmpty()) {
-                    result.lines.append({key, line, &face});
-                } else {
-                    result.unknown = true;
-                }
+            const QString key =
+                QStringLiteral("A:%1:%2:%3:%4").arg(buff.targetPlayerId).arg(buff.targetCardId).arg(face.name, name);
+            if (rules::parseGrantedMana(face, line, key).unsupported.isEmpty()) {
+                result.lines.append({key, line, &face});
+            } else {
+                result.unknown = true;
             }
         }
     }
@@ -1056,18 +1041,21 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
     const Server_CardZone *zone = card->getZone();
     if (zone && zone->getPlayer()) {
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (buff.addAbilities.isEmpty() || buff.targetCardId != card->getId() ||
-                buff.targetPlayerId != zone->getPlayer()->getPlayerId() || buff.sourceName.isEmpty() ||
-                grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities) != GrantedSurvival::Survives) {
+            if (buff.sourceName.isEmpty()) {
                 continue;
             }
+            const QList<LiveGrantedLine> grantedLines = liveGrantedLines(game, buff, card, GrantedLineKind::Abilities);
+            if (grantedLines.isEmpty() || !grantedLines.first().certain) {
+                continue; // lost, or only maybe kept: never offer an ability on a guess
+            }
+            const LiveGrantedLine &granted = grantedLines.first();
             const auto lookup = library.find(buff.sourceName);
             if (!lookup) {
                 continue;
             }
             const int index = lookup.script->faceIndex(buff.sourceName);
             const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
-            for (const QString &name : buff.addAbilities) {
+            for (const QString &name : granted.lines) {
                 if (!face.svars.contains(name)) {
                     continue;
                 }

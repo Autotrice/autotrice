@@ -110,10 +110,7 @@ removedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, co
     if (keywordRemovalWalk || keywordWalkActive()) {
         return removals;
     }
-    bool possible = false; // 687b: an Animate buff's static can take a keyword too
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        possible = possible || !buff.addStatics.isEmpty();
-    }
+    bool possible = hasAnyGrantedLines(game, GrantedLineKind::Statics); // 687b: an Animate buff's static can too
     // The walk below keeps nothing it reads (readingHalfway), so it only runs when some line, printed or granted, may
     // take a keyword away: with it a board of N permanents costs about N^3 (#4319).
     if (!possible) {

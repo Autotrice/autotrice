@@ -4727,6 +4727,15 @@ struct CostChanges
             faceDownVetoFromSpell = fromSpell;
         }
     }
+
+    /// True when a change in here, applied or in doubt, comes from a static that names the face-down cast.
+    bool namesFaceDownCast() const
+    {
+        return !faceDownVetoer.isEmpty() ||
+               std::any_of(modifiers.cbegin(), modifiers.cend(), [](const rules::CostModifier &mod) {
+                   return mod.validSpellSelector.namesCastMode(QStringLiteral("isCastFaceDown"));
+               });
+    }
 };
 
 /// Forge's zone word for one of our zone names.
@@ -5743,25 +5752,39 @@ CostChanges costChanges(Server_Game *game,
         }
         // ANIMATE-HAND-PERPETUAL: the self cost statics an `AnimateAll | Zone$ Hand | Duration$ Perpetual` gave this
         // card; the buff follows the card object, the line and its SVars are the animating card's.
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (buff.addStatics.isEmpty() || buff.sourceName.isEmpty() ||
-                buff.duration.kind != serverrules::Duration::Kind::Perpetual || buff.duration.card.data() != spell) {
+        for (const LiveGrantedLine &granted : liveGrantedLines(game, spell, GrantedLineKind::Statics)) {
+            const EndOfTurnBuff &buff = *granted.buff;
+            if (buff.sourceName.isEmpty() || buff.duration.kind != serverrules::Duration::Kind::Perpetual ||
+                buff.duration.card.data() != spell) {
                 continue;
             }
             const auto lookup = library.find(buff.sourceName);
             if (!lookup) {
+                if (!granted.certain) {
+                    out.veto(spell->getName(), true);
+                }
                 continue;
             }
             const int index = lookup.script->faceIndex(buff.sourceName);
             const rules::CardFace &grantor = lookup.script->faces[index >= 0 ? index : lookup.face];
-            for (const QString &name : buff.addStatics) {
+            // Lines that may be lost only leave a doubt: what they would change goes to a probe.
+            CostChanges probe;
+            CostChanges &target = granted.certain ? out : probe;
+            for (const QString &name : granted.lines) {
                 if (grantor.svars.contains(name)) {
-                    considerCostStatic(out, game, pricedFor, library, rules::grantedAbilityLine(grantor, name), grantor,
-                                       spell, ZoneNames::STACK, caster, spell, caster, false, std::nullopt, castFacts);
+                    considerCostStatic(target, game, pricedFor, library, rules::grantedAbilityLine(grantor, name),
+                                       grantor, spell, ZoneNames::STACK, caster, spell, caster, false, std::nullopt,
+                                       castFacts);
                 }
+            }
+            if (!granted.certain) {
+                out.veto(spell->getName(), true, probe.namesFaceDownCast());
             }
         }
     }
+    // The loops below read the board's statics repeatedly (ability loss, cost statics and the grants they carry), so
+    // share one evaluation scope across them.
+    serverrules::BoardEvalScope scope(game, library);
     for (Server_Player *other : serverrules::livePlayers(game)) {
         for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND, ZoneNames::STACK}) {
             Server_CardZone *zone = other->getZones().value(zoneName, nullptr);
@@ -5774,11 +5797,31 @@ CostChanges costChanges(Server_Game *game,
                 if (card->getFaceDown() || card == spell || !serverrules::exists(card)) {
                     continue;
                 }
+                // A permanent that lost its abilities has no cost statics of its own any more (CR 613.1f).
+                const AbilityLoss cardLoss = QLatin1String(zoneName) == QLatin1String(ZoneNames::TABLE)
+                                                 ? abilityLossOf(game, library, card)
+                                                 : AbilityLoss{};
+                if (cardLoss.kind == AbilityLossKind::Lost) {
+                    continue;
+                }
                 const rules::CardFace *face = serverrules::faceOf(library, card);
                 if (!face) {
                     continue;
                 }
                 for (const rules::ScriptAbility &s : face->statics) {
+                    if (cardLoss.kind == AbilityLossKind::Unknown) {
+                        // Only a line that could change this cost (a cost modifier, SetCost or OptionalCost that would
+                        // apply or be in doubt) raises the doubt; a plain Continuous line (Humility, March of the
+                        // Machines) changes no cost by itself.
+                        CostChanges probe;
+                        considerCostStatic(probe, game, pricedFor, library, s, *face, card, zoneName, other, subject,
+                                           caster, false, std::nullopt, castFacts);
+                        if (!probe.vetoer.isEmpty() || !probe.modifiers.isEmpty()) {
+                            // No break: a later line may be the one that names the face-down cast.
+                            out.veto(card->getName(), false, probe.namesFaceDownCast());
+                        }
+                        continue;
+                    }
                     considerCostStatic(out, game, pricedFor, library, s, *face, card, zoneName, other, subject, caster,
                                        false, std::nullopt, castFacts);
                 }
@@ -5789,7 +5832,6 @@ CostChanges costChanges(Server_Game *game,
     // receiver's own: "Self" and "You" in the line mean the receiver and its controller, the names and SVars the
     // grantor's.
     {
-        serverrules::BoardEvalScope scope(game, library);
         const StaticGrants grants(game, library, true);
         if (!grants.empty()) {
             for (Server_Player *other : serverrules::livePlayers(game)) {

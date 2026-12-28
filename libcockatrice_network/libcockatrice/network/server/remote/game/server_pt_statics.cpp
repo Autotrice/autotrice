@@ -389,7 +389,7 @@ void recomputePtStatics(Server_Game *game,
         // animated permanent's own static, read from its buff. The animating card's face holds the SVars; the line's
         // timestamp is the buff's, and a removal of abilities newer than the buff takes it away (CR 613.1f).
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (buff.addStatics.isEmpty() || buff.sourceName.isEmpty()) {
+            if (buff.sourceName.isEmpty()) {
                 continue;
             }
             const auto lookup = library.find(buff.sourceName);
@@ -405,15 +405,16 @@ void recomputePtStatics(Server_Game *game,
                 if (!card || card->getFaceDown() || !serverrules::exists(card)) {
                     continue;
                 }
-                const GrantedSurvival survival =
-                    grantedSurvives(abilityLossOf(game, library, card), buff.timestamp, buff.removeAllAbilities);
-                if (survival == GrantedSurvival::Lost) {
+                const QList<LiveGrantedLine> grantedLines =
+                    liveGrantedLines(game, buff, card, GrantedLineKind::Statics);
+                if (grantedLines.isEmpty()) {
                     continue;
                 }
+                const LiveGrantedLine &granted = grantedLines.first();
                 const int index = lookup.script->faceIndex(buff.sourceName);
                 const rules::CardFace *buffFace = &lookup.script->faces[index >= 0 ? index : lookup.face];
                 const int buffChosen = card->getChosenPlayerId();
-                for (const QString &name : buff.addStatics) {
+                for (const QString &name : granted.lines) {
                     const rules::ScriptAbility line = rules::grantedAbilityLine(*buffFace, name);
                     if (!line.isValid() || line.kind != QLatin1String("Mode") ||
                         line.api != QLatin1String("Continuous")) {
@@ -424,7 +425,7 @@ void recomputePtStatics(Server_Game *game,
                                     buffFace,
                                     {line},
                                     nullptr,
-                                    survival == GrantedSurvival::Unknown,
+                                    !granted.certain,
                                     buff.timestamp,
                                     buffChosen >= 0 ? std::optional<int>(buffChosen) : std::nullopt});
                 }
