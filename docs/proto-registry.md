@@ -108,6 +108,7 @@ Numbers reserved by unmerged branches are in the shared `cockatrice-plans/proto-
 | | 19, 20 | `test_player`, `test_player_controller_id` (TEST-PLAYERS) |
 | | 40 | `commander_party` |
 | | 41 | `resolve_history` (QOL-UNDO-TO-POINT) |
+| | 23 | `kept_opening_hand` |
 | `Command_ResolveCard` field | 2 | `face_name` |
 | `Command_UndoResolve` field | 1 | `to_record_id` (QOL-UNDO-TO-POINT) |
 | `Command_FlipCard` field | 5 | `pay_cost` (KW-MORPH) |

@@ -923,12 +923,53 @@ bool isReadOnlyOrUiPrefCommand(GameCommand::GameCommandType type, const GameComm
            type == GameCommand::SET_SIDEBOARD_LOCK || type == GameCommand::SET_CARD_PRINTING;
 }
 
-/// Before every player has kept, only keeping, mulliganing and conceding (and non-game commands) are allowed: no draw,
-/// step change, turn pass or other game action may happen first.
-bool isAllowedBeforePregameEnds(GameCommand::GameCommandType type)
+/// The released web client draws its opening hand with Command_DrawCards 7 from an empty hand. That is part of the
+/// pregame and does not count as keeping.
+bool isOpeningHandDraw(Server_Game *game, int playerId, const Command_DrawCards &draw)
 {
-    return type == GameCommand::MULLIGAN || type == GameCommand::KEEP_HAND || type == GameCommand::CONCEDE ||
-           type == GameCommand::UNCONCEDE || type == GameCommand::GAME_SAY;
+    if (draw.number() != 7 || game->hasKeptOpeningHand(playerId)) {
+        return false;
+    }
+    const auto players = game->getPlayers();
+    const Server_AbstractPlayer *player = players.value(playerId, nullptr);
+    const Server_CardZone *hand = player ? player->getZones().value(ZoneNames::HAND, nullptr) : nullptr;
+    return player && !player->getConceded() && hand && hand->getCards().isEmpty();
+}
+
+/// The London mulligan puts cards on the bottom with Command_MoveCard from hand to library (confirmDiscard). That is
+/// still part of mulliganing and does not count as keeping.
+bool isOpeningHandBottomMove(Server_Game *game, int playerId, const Command_MoveCard &move)
+{
+    if (game->hasKeptOpeningHand(playerId)) {
+        return false;
+    }
+    const int from = move.has_start_player_id() ? move.start_player_id() : playerId;
+    const int to = move.has_target_player_id() ? move.target_player_id() : playerId;
+    return from == playerId && to == playerId && move.start_zone() == ZoneNames::HAND &&
+           move.target_zone() == ZoneNames::DECK && move.cards_to_move().card_size() > 0;
+}
+
+/// Before every player has kept: mulligan, keep, concede, opening-hand draw, mulligan bottom move and non-game
+/// commands are allowed without recording a keep.
+bool isAllowedBeforePregameEnds(Server_Game *game,
+                                int playerId,
+                                GameCommand::GameCommandType type,
+                                const GameCommand &command)
+{
+    switch (type) {
+        case GameCommand::MULLIGAN:
+        case GameCommand::KEEP_HAND:
+        case GameCommand::CONCEDE:
+        case GameCommand::UNCONCEDE:
+        case GameCommand::GAME_SAY:
+            return true;
+        case GameCommand::DRAW_CARDS:
+            return isOpeningHandDraw(game, playerId, command.GetExtension(Command_DrawCards::ext));
+        case GameCommand::MOVE_CARD:
+            return isOpeningHandBottomMove(game, playerId, command.GetExtension(Command_MoveCard::ext));
+        default:
+            return false;
+    }
 }
 
 qint64 slowCommandThresholdMs()
@@ -1128,14 +1169,18 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         }
         return response;
     }
-    // KW-OPENING-HAND: until every player has kept, game actions other than mulligan, keep and concede are refused. A
-    // player's first such action records their keep (for clients without an explicit keep command), but is not run.
-    if (game->getGameStarted() && !game->isPregameComplete() && !isSpectator() && !isAllowedBeforePregameEnds(type)) {
-        game->keepOpeningHand(playerId);
-        if (game->isPregameComplete()) {
-            game->offerOpeningHandEffects(ges);
+    // KW-OPENING-HAND: until every player has kept, opening-hand draws and mulligan bottom moves run without recording
+    // a keep. A player's first other game action records their keep (for clients without an explicit keep command) and
+    // is carried out; further game actions wait until everyone has kept.
+    if (game->getGameStarted() && !game->isPregameComplete() && !isSpectator() &&
+        !isAllowedBeforePregameEnds(game, playerId, type, command)) {
+        if (game->hasKeptOpeningHand(playerId)) {
+            return Response::RespFunctionNotAllowed;
         }
-        return Response::RespFunctionNotAllowed;
+        game->keepOpeningHand(playerId, ges);
+        if (game->isPregameComplete()) {
+            game->offerOpeningHandEffects(ges); // opening hands are fixed before the action changes them
+        }
     }
     // UNDO-S4: any other state-changing command cancels a pending rewind request.
     const bool isUndo = type == GameCommand::UNDO_RESOLVE || type == GameCommand::REWIND_VOTE;

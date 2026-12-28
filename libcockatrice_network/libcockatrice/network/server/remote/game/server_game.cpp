@@ -1478,6 +1478,7 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
     }
     drawTestPlayerHands();
     nextTurn();
+    pregameStartingPlayerId = activePlayer; // the starting player, fixed for real once every player has kept
     if (keep) {
         GameEventStorage ges;
         if (hasPendingTriggerEvents()) {
@@ -1662,6 +1663,7 @@ void Server_Game::resetRulesForNewGame()
     rules->publishedResolveIds.clear();
     dayTime = DayTime::Neither;
     startingPlayerId = -1;
+    pregameStartingPlayerId = -1;
     turnsTaken.clear();
     rolledFirstPlayer = -1;
     rules->extraTurnQueue.clear();
@@ -8354,7 +8356,7 @@ bool Server_Game::allPlayersKept() const
     return seated > 0;
 }
 
-bool Server_Game::keepOpeningHand(int playerId)
+bool Server_Game::keepOpeningHand(int playerId, GameEventStorage &ges)
 {
     QMutexLocker locker(&gameMutex);
     if (!gameStarted || startingPlayerId >= 0) {
@@ -8365,7 +8367,13 @@ bool Server_Game::keepOpeningHand(int playerId)
     if (!player || player->getConceded()) {
         return false;
     }
+    if (rules->keptPlayers.contains(playerId)) {
+        return true;
+    }
     rules->keptPlayers.insert(playerId);
+    Event_PlayerPropertiesChanged event;
+    event.mutable_player_properties()->set_kept_opening_hand(true);
+    ges.enqueueGameEvent(event, playerId);
     finishPregameIfReady();
     return true;
 }
@@ -8378,7 +8386,11 @@ bool Server_Game::finishPregameIfReady()
     }
     // All kept: the opening hands are fixed and so is the starting player, before any turn pass can move activePlayer.
     const auto players = getPlayers();
-    startingPlayerId = activePlayer;
+    startingPlayerId = pregameStartingPlayerId;
+    const Server_AbstractPlayer *startingPlayer = players.value(startingPlayerId, nullptr);
+    if (startingPlayerId < 0 || !startingPlayer || startingPlayer->getConceded()) {
+        startingPlayerId = activePlayer;
+    }
     if (startingPlayerId < 0) {
         for (int seat : seatOrder) {
             const Server_AbstractPlayer *candidate = players.value(seat, nullptr);

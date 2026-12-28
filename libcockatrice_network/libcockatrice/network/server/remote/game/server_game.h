@@ -286,6 +286,7 @@ private:
     bool combatDamageStep = false;     ///< set while the combat damage deal runs (CombatDamage$ True shields count)
     bool enduringStoryTracked = false; ///< set at game start; a game without it answers Unknown
     int startingPlayerId = -1;         ///< S2a2: the starting player, fixed when every player has kept
+    int pregameStartingPlayerId = -1;  ///< the first turn's player, kept while pregame actions may move activePlayer
     QHash<int, int> turnsTaken;        ///< S2a2: turns each player has taken (Forge `Count$YourTurns`)
     /// Winner of the start-of-game d20 roll-off; the first nextTurn() starts with them, then it is cleared.
     int rolledFirstPlayer = -1;
@@ -1496,9 +1497,10 @@ public:
     bool hasKeptOpeningHand(int playerId) const;
     /// KW-OPENING-HAND: a mulligan is allowed during pregame, for a player who has not kept yet.
     bool canMulligan(int playerId) const;
-    /// KW-OPENING-HAND: records @p playerId's keep; the last keep fixes the starting player. Returns false when the
-    /// player is not seated or has conceded. Idempotent. Does not offer opening-hand effects itself.
-    bool keepOpeningHand(int playerId);
+    /// KW-OPENING-HAND: records @p playerId's keep, broadcasts their kept status, and fixes the starting player on
+    /// the last keep. Returns false when the player is not seated or has conceded. Idempotent. Does not offer
+    /// opening-hand effects itself.
+    bool keepOpeningHand(int playerId, GameEventStorage &ges);
     /// KW-OPENING-HAND: fixes the starting player when every seated, non-conceded player has kept. Returns whether
     /// the pregame ended on this call.
     bool finishPregameIfReady();

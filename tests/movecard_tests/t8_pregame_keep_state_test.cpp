@@ -35,10 +35,12 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_player_properties_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -80,12 +82,16 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &container) override
     {
+        for (const GameEvent &event : container.event_list()) {
+            seenEvents.append(event);
+        }
     }
     void sendProtocolItem(const RoomEvent &) override
     {
     }
+    QList<GameEvent> seenEvents;
 };
 
 class ScriptedServer : public FakeServer
@@ -252,6 +258,20 @@ protected:
         return send(player, command);
     }
 
+    Response::ResponseCode moveToBottom(Server_Player *player, const Server_Card *card)
+    {
+        GameCommand command;
+        auto *move = command.MutableExtension(Command_MoveCard::ext);
+        move->set_start_player_id(player->getPlayerId());
+        move->set_start_zone(ZoneNames::HAND);
+        move->set_target_player_id(player->getPlayerId());
+        move->set_target_zone(ZoneNames::DECK);
+        move->set_x(-1);
+        move->set_y(0);
+        move->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        return send(player, command);
+    }
+
     Response::ResponseCode answer(Server_Player *p, const QList<quint32> &options)
     {
         const PendingResolve *open = game->getPendingResolve();
@@ -356,40 +376,195 @@ TEST_F(PregameKeepStateTest, MulliganAfterAnotherPlayerKeptAsksAboutTheNewHand)
     EXPECT_EQ(send(players[second], afterKeep), Response::RespFunctionNotAllowed);
 }
 
-TEST_F(PregameKeepStateTest, GameActionsAreRefusedBeforeEveryoneKept)
+TEST_F(PregameKeepStateTest, OpeningHandDrawIsAcceptedWithoutKeepingAndEffectsStillAskedAfterKeep)
 {
     startGame();
     const int first = game->getActivePlayer();
     const int second = 1 - first;
     const int firstId = players[first]->getPlayerId();
 
-    // A draw before anyone kept is refused and does not run, but records the player's keep.
-    EXPECT_EQ(draw(players[first], 1), Response::RespFunctionNotAllowed);
-    EXPECT_EQ(zone(players[first], ZoneNames::HAND)->getCards().size(), 0);
-    EXPECT_TRUE(game->hasKeptOpeningHand(firstId));
+    // Released web clients draw their opening hand with Command_DrawCards 7 from an empty hand.
+    ASSERT_EQ(draw(players[first], 7), Response::RespOk);
+    EXPECT_EQ(zone(players[first], ZoneNames::HAND)->getCards().size(), 7);
+    EXPECT_FALSE(game->hasKeptOpeningHand(firstId));
     EXPECT_FALSE(game->isPregameComplete());
-    EXPECT_EQ(game->getStartingPlayer(), -1);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
 
-    // Step change and turn pass are refused while the other player has not kept.
+    bool hasLeyline = false;
+    for (const Server_Card *card : zone(players[first], ZoneNames::HAND)->getCards()) {
+        hasLeyline = hasLeyline || card->getName() == QStringLiteral("Test Leyline");
+    }
+    if (!hasLeyline) {
+        ASSERT_NE(toHand(players[first], "Test Leyline"), nullptr);
+    }
+
+    // A real keep still asks the opening-hand effects from the hand drawn before the keep.
+    ASSERT_EQ(keep(players[first]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "not everyone has kept";
+    ASSERT_EQ(keep(players[second]), Response::RespOk);
+    const PendingResolve *open = game->getPendingResolve();
+    ASSERT_NE(open, nullptr);
+    EXPECT_EQ(open->responderId, firstId);
+    bool offeredLeyline = false;
+    for (const PromptOption &option : open->spec.options) {
+        offeredLeyline = offeredLeyline || option.label == QStringLiteral("Test Leyline");
+    }
+    EXPECT_TRUE(offeredLeyline);
+}
+
+TEST_F(PregameKeepStateTest, MulliganThenMoveToBottomIsAcceptedWithoutKeeping)
+{
+    startGame();
+    const int first = game->getActivePlayer();
+    const int second = 1 - first;
+    const int firstId = players[first]->getPlayerId();
+
+    GameCommand mulligan;
+    mulligan.MutableExtension(Command_Mulligan::ext)->set_number(7);
+    ASSERT_EQ(send(players[first], mulligan), Response::RespOk);
+    EXPECT_FALSE(game->hasKeptOpeningHand(firstId));
+    EXPECT_FALSE(game->isPregameComplete());
+
+    bool hasLeyline = false;
+    for (const Server_Card *card : zone(players[first], ZoneNames::HAND)->getCards()) {
+        hasLeyline = hasLeyline || card->getName() == QStringLiteral("Test Leyline");
+    }
+    if (!hasLeyline) {
+        ASSERT_NE(toHand(players[first], "Test Leyline"), nullptr);
+    }
+    Server_Card *bottom = nullptr;
+    for (Server_Card *card : zone(players[first], ZoneNames::HAND)->getCards()) {
+        if (card->getName() != QStringLiteral("Test Leyline")) {
+            bottom = card;
+            break;
+        }
+    }
+    ASSERT_NE(bottom, nullptr);
+    const int handBefore = zone(players[first], ZoneNames::HAND)->getCards().size();
+    const int deckBefore = zone(players[first], ZoneNames::DECK)->getCards().size();
+    ASSERT_EQ(moveToBottom(players[first], bottom), Response::RespOk);
+    EXPECT_EQ(zone(players[first], ZoneNames::HAND)->getCards().size(), handBefore - 1);
+    EXPECT_EQ(zone(players[first], ZoneNames::DECK)->getCards().size(), deckBefore + 1);
+    EXPECT_FALSE(game->hasKeptOpeningHand(firstId));
+    EXPECT_FALSE(game->isPregameComplete());
+
+    ASSERT_EQ(keep(players[first]), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(keep(players[second]), Response::RespOk);
+    const PendingResolve *open = game->getPendingResolve();
+    ASSERT_NE(open, nullptr);
+    EXPECT_EQ(open->responderId, firstId);
+    bool offeredLeyline = false;
+    for (const PromptOption &option : open->spec.options) {
+        offeredLeyline = offeredLeyline || option.label == QStringLiteral("Test Leyline");
+    }
+    EXPECT_TRUE(offeredLeyline);
+}
+
+TEST_F(PregameKeepStateTest, FirstOtherActionRecordsKeepAndIsCarriedOut)
+{
+    startGame();
+    const int first = game->getActivePlayer();
+    const int second = 1 - first;
+    const int firstId = players[first]->getPlayerId();
+    const int secondId = players[second]->getPlayerId();
+
+    // A released client that never sends Command_KeepHand keeps by its first other action, and that action runs.
     GameCommand phase;
     phase.MutableExtension(Command_SetActivePhase::ext)->set_phase(1);
-    EXPECT_EQ(send(players[first], phase), Response::RespFunctionNotAllowed);
-    EXPECT_EQ(game->getActivePhase(), 0);
-    GameCommand pass;
-    pass.MutableExtension(Command_NextTurn::ext);
-    EXPECT_EQ(send(players[first], pass), Response::RespFunctionNotAllowed);
-    EXPECT_EQ(game->getActivePlayer(), firstId);
+    ASSERT_EQ(send(players[first], phase), Response::RespOk);
+    EXPECT_TRUE(game->hasKeptOpeningHand(firstId));
+    EXPECT_FALSE(game->hasKeptOpeningHand(secondId));
+    EXPECT_FALSE(game->isPregameComplete());
+    EXPECT_EQ(game->getActivePhase(), 1);
+    EXPECT_EQ(game->getStartingPlayer(), -1);
 
-    // The other player's refused first action records their keep and fixes the pregame state, but still does not run.
-    EXPECT_EQ(draw(players[second], 1), Response::RespFunctionNotAllowed);
-    EXPECT_EQ(zone(players[second], ZoneNames::HAND)->getCards().size(), 0);
+    // Further game actions wait until everyone has kept.
+    GameCommand phaseTwo;
+    phaseTwo.MutableExtension(Command_SetActivePhase::ext)->set_phase(2);
+    EXPECT_EQ(send(players[first], phaseTwo), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(game->getActivePhase(), 1);
+
+    // The other player's first other action also keeps and runs; the last keep fixes the starting player.
+    ASSERT_EQ(draw(players[second], 1), Response::RespOk);
+    EXPECT_TRUE(game->hasKeptOpeningHand(secondId));
     EXPECT_TRUE(game->isPregameComplete());
+    EXPECT_EQ(zone(players[second], ZoneNames::HAND)->getCards().size(), 1);
     EXPECT_EQ(game->getStartingPlayer(), firstId);
     EXPECT_EQ(game->getActivePlayer(), firstId);
 
-    // Now game actions run.
-    EXPECT_EQ(draw(players[first], 1), Response::RespOk);
-    EXPECT_EQ(zone(players[first], ZoneNames::HAND)->getCards().size(), 1);
+    ASSERT_EQ(send(players[first], phaseTwo), Response::RespOk);
+    EXPECT_GE(game->getActivePhase(), 2);
+}
+
+TEST_F(PregameKeepStateTest, FirstTurnPassAsFirstActionStillFixesTheStartingPlayer)
+{
+    startGame();
+    const int first = game->getActivePlayer();
+    const int second = 1 - first;
+    const int firstId = players[first]->getPlayerId();
+    ASSERT_NE(toHand(players[first], "Test Leyline"), nullptr);
+    ASSERT_NE(toHand(players[second], "Test Leyline"), nullptr);
+
+    // First other action: keeps and passes the turn before the other player keeps.
+    GameCommand pass;
+    pass.MutableExtension(Command_NextTurn::ext);
+    ASSERT_EQ(send(players[first], pass), Response::RespOk);
+    EXPECT_TRUE(game->hasKeptOpeningHand(firstId));
+    EXPECT_FALSE(game->isPregameComplete());
+    EXPECT_EQ(game->getActivePlayer(), players[second]->getPlayerId());
+
+    ASSERT_EQ(keep(players[second]), Response::RespOk);
+    EXPECT_TRUE(game->isPregameComplete());
+    EXPECT_EQ(game->getStartingPlayer(), firstId) << "the first turn's player stays the starting player";
+    const PendingResolve *open = game->getPendingResolve();
+    ASSERT_NE(open, nullptr);
+    EXPECT_EQ(open->responderId, firstId) << "offers start with the fixed starting player, not activePlayer";
+}
+
+TEST_F(PregameKeepStateTest, KeepStatusIsVisibleInPlayerPropertiesAndEvents)
+{
+    startGame();
+    const int first = game->getActivePlayer();
+    const int second = 1 - first;
+    const int firstId = players[first]->getPlayerId();
+    ServerInfo_PlayerProperties props;
+
+    players[first]->getProperties(props, false);
+    EXPECT_FALSE(props.kept_opening_hand());
+    players[second]->getProperties(props, false);
+    EXPECT_FALSE(props.kept_opening_hand());
+    for (auto *ui : uis) {
+        ui->seenEvents.clear();
+    }
+
+    ASSERT_EQ(keep(players[first]), Response::RespOk);
+    players[first]->getProperties(props, false);
+    EXPECT_TRUE(props.kept_opening_hand());
+    players[second]->getProperties(props, false);
+    EXPECT_FALSE(props.kept_opening_hand());
+    EXPECT_FALSE(game->isPregameComplete());
+
+    int keptEvents = 0;
+    for (auto *ui : uis) {
+        for (const GameEvent &event : ui->seenEvents) {
+            if (!event.HasExtension(Event_PlayerPropertiesChanged::ext)) {
+                continue;
+            }
+            const ServerInfo_PlayerProperties &changed =
+                event.GetExtension(Event_PlayerPropertiesChanged::ext).player_properties();
+            if (changed.has_kept_opening_hand() && changed.kept_opening_hand()) {
+                ++keptEvents;
+                EXPECT_EQ(event.player_id(), firstId);
+            }
+        }
+    }
+    EXPECT_GT(keptEvents, 0) << "the keep is broadcast as a player property change";
+
+    ASSERT_EQ(keep(players[second]), Response::RespOk);
+    players[second]->getProperties(props, false);
+    EXPECT_TRUE(props.kept_opening_hand());
+    EXPECT_TRUE(game->isPregameComplete());
 }
 
 } // namespace

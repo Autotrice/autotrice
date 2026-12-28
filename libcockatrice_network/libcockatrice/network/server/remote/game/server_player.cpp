@@ -1952,7 +1952,7 @@ Server_Player::cmdShuffle(const Command_Shuffle &cmd, ResponseContainer & /*rc*/
 }
 
 Response::ResponseCode
-Server_Player::cmdKeepHand(const Command_KeepHand & /*cmd*/, ResponseContainer & /*rc*/, GameEventStorage & /*ges*/)
+Server_Player::cmdKeepHand(const Command_KeepHand & /*cmd*/, ResponseContainer & /*rc*/, GameEventStorage &ges)
 {
     if (!game->getGameStarted()) {
         return Response::RespGameNotStarted;
@@ -1960,7 +1960,7 @@ Server_Player::cmdKeepHand(const Command_KeepHand & /*cmd*/, ResponseContainer &
     if (conceded) {
         return Response::RespContextError;
     }
-    if (!game->keepOpeningHand(playerId) && !game->isPregameComplete()) {
+    if (!game->keepOpeningHand(playerId, ges) && !game->isPregameComplete()) {
         return Response::RespFunctionNotAllowed;
     }
     return Response::RespOk;

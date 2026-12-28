@@ -3974,6 +3974,7 @@ void Server_AbstractPlayer::getPlayerProperties(ServerInfo_PlayerProperties &res
     result.set_sideboard_locked(sideboardLocked);
     result.set_freeform_battlefield(freeformBattlefield);
     result.set_ready_start(readyStart);
+    result.set_kept_opening_hand(game->getGameStarted() && game->hasKeptOpeningHand(playerId));
     if (deck) {
         result.set_deck_hash(deck->getDeckHash().toStdString());
         const auto &playmat = deck->getPlaymat();
