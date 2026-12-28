@@ -1501,6 +1501,9 @@ public:
     /// the last keep. Returns false when the player is not seated or has conceded. Idempotent. Does not offer
     /// opening-hand effects itself.
     bool keepOpeningHand(int playerId, GameEventStorage &ges);
+    /// KW-OPENING-HAND: legacy clients do not send Command_KeepHand; when the first step change or turn pass comes,
+    /// keep every unkept player who already holds cards so opening-hand effects are asked then, as on develop.
+    void keepUnkeptPlayersWithCardsInHand(GameEventStorage &ges);
     /// KW-OPENING-HAND: fixes the starting player when every seated, non-conceded player has kept. Returns whether
     /// the pregame ended on this call.
     bool finishPregameIfReady();

@@ -239,6 +239,24 @@ protected:
         return nullptr;
     }
 
+    /// Moves @p name from @p player's hand back into their library, if present. Test setup only.
+    bool removeFromHand(Server_Player *player, const QString &name)
+    {
+        Server_CardZone *hand = zone(player, ZoneNames::HAND);
+        Server_CardZone *deck = zone(player, ZoneNames::DECK);
+        for (Server_Card *card : hand->getCards()) {
+            if (card->getName() != name) {
+                continue;
+            }
+            CardToMove cm;
+            cm.set_card_id(card->getId());
+            GameEventStorage ges;
+            EXPECT_EQ(player->moveCard(ges, hand, {&cm}, deck, 0, 0), Response::RespOk);
+            return true;
+        }
+        return false;
+    }
+
     Response::ResponseCode send(Server_Player *player, const GameCommand &command)
     {
         GameEventStorage ges;
@@ -508,20 +526,78 @@ TEST_F(PregameKeepStateTest, FirstTurnPassAsFirstActionStillFixesTheStartingPlay
     ASSERT_NE(toHand(players[first], "Test Leyline"), nullptr);
     ASSERT_NE(toHand(players[second], "Test Leyline"), nullptr);
 
-    // First other action: keeps and passes the turn before the other player keeps.
+    // First other action: keeps and passes the turn before the other player acts. The turn pass also keeps the other
+    // player (a legacy client with cards in hand) so the opening-hand question comes now, not turns later.
     GameCommand pass;
     pass.MutableExtension(Command_NextTurn::ext);
     ASSERT_EQ(send(players[first], pass), Response::RespOk);
     EXPECT_TRUE(game->hasKeptOpeningHand(firstId));
-    EXPECT_FALSE(game->isPregameComplete());
-    EXPECT_EQ(game->getActivePlayer(), players[second]->getPlayerId());
-
-    ASSERT_EQ(keep(players[second]), Response::RespOk);
+    EXPECT_TRUE(game->hasKeptOpeningHand(players[second]->getPlayerId()));
     EXPECT_TRUE(game->isPregameComplete());
+    EXPECT_EQ(game->getActivePlayer(), players[second]->getPlayerId());
     EXPECT_EQ(game->getStartingPlayer(), firstId) << "the first turn's player stays the starting player";
     const PendingResolve *open = game->getPendingResolve();
     ASSERT_NE(open, nullptr);
     EXPECT_EQ(open->responderId, firstId) << "offers start with the fixed starting player, not activePlayer";
+}
+
+TEST_F(PregameKeepStateTest, LegacyClientsOpeningHandQuestionComesAtFirstStepChange)
+{
+    startGame();
+    const int first = game->getActivePlayer();
+    const int second = 1 - first;
+    const int firstId = players[first]->getPlayerId();
+    const int secondId = players[second]->getPlayerId();
+
+    // Both released clients draw seven. Only the second player holds a Leyline (and no Gemstone), the first holds none.
+    ASSERT_EQ(draw(players[first], 7), Response::RespOk);
+    ASSERT_EQ(draw(players[second], 7), Response::RespOk);
+    removeFromHand(players[first], "Test Leyline");
+    removeFromHand(players[second], "Test Gemstone");
+    ASSERT_NE(toHand(players[second], "Test Leyline"), nullptr);
+    EXPECT_FALSE(game->hasKeptOpeningHand(firstId));
+    EXPECT_FALSE(game->hasKeptOpeningHand(secondId));
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+
+    // The first step change ends the pregame for both legacy clients and asks the second player now.
+    GameCommand phase;
+    phase.MutableExtension(Command_SetActivePhase::ext)->set_phase(1);
+    ASSERT_EQ(send(players[first], phase), Response::RespOk);
+    EXPECT_TRUE(game->hasKeptOpeningHand(firstId));
+    EXPECT_TRUE(game->hasKeptOpeningHand(secondId));
+    EXPECT_TRUE(game->isPregameComplete());
+    EXPECT_EQ(game->getStartingPlayer(), firstId);
+    const PendingResolve *open = game->getPendingResolve();
+    ASSERT_NE(open, nullptr);
+    EXPECT_EQ(open->responderId, secondId);
+    ASSERT_EQ(open->spec.options.size(), 1);
+    EXPECT_EQ(open->spec.options.first().label, QStringLiteral("Test Leyline"));
+
+    // A card drawn after the hand was fixed is not added to the question.
+    ASSERT_NE(toHand(players[second], "Test Gemstone"), nullptr);
+    EXPECT_EQ(open->spec.options.size(), 1);
+}
+
+TEST_F(PregameKeepStateTest, KeptHandSnapshotExcludesCardsDrawnLater)
+{
+    startGame();
+    const int first = game->getActivePlayer();
+    const int second = 1 - first;
+    const int firstId = players[first]->getPlayerId();
+
+    ASSERT_EQ(draw(players[first], 7), Response::RespOk);
+    removeFromHand(players[first], "Test Gemstone");
+    ASSERT_NE(toHand(players[first], "Test Leyline"), nullptr);
+    ASSERT_EQ(keep(players[first]), Response::RespOk);
+    // Drawn after the keep, while waiting for the other player: not an opening-hand card.
+    ASSERT_NE(toHand(players[first], "Test Gemstone"), nullptr);
+    ASSERT_EQ(keep(players[second]), Response::RespOk);
+
+    const PendingResolve *open = game->getPendingResolve();
+    ASSERT_NE(open, nullptr);
+    EXPECT_EQ(open->responderId, firstId);
+    ASSERT_EQ(open->spec.options.size(), 1) << "only the Leyline held when the hand was kept";
+    EXPECT_EQ(open->spec.options.first().label, QStringLiteral("Test Leyline"));
 }
 
 TEST_F(PregameKeepStateTest, FourLegacyClientsDrawAndKeepWithoutStallingTheKeptPlayer)
@@ -555,14 +631,27 @@ TEST_F(PregameKeepStateTest, FourLegacyClientsDrawAndKeepWithoutStallingTheKeptP
     }
     ASSERT_NE(toHand(players[1], "Test Leyline"), nullptr);
 
-    // A's first action keeps and runs; A's second action (playing a land) runs too before B/C/D act.
+    // A's first action (the first step change) keeps and runs; it also ends the pregame for the other legacy clients
+    // who already hold cards, so opening-hand effects are asked now, before B/C/D act.
     GameCommand phase;
     phase.MutableExtension(Command_SetActivePhase::ext)->set_phase(1);
     ASSERT_EQ(send(players[0], phase), Response::RespOk);
-    EXPECT_TRUE(game->hasKeptOpeningHand(firstId));
+    for (int seat = 0; seat < 4; ++seat) {
+        EXPECT_TRUE(game->hasKeptOpeningHand(players[seat]->getPlayerId())) << "seat " << seat;
+    }
+    EXPECT_TRUE(game->isPregameComplete());
+    EXPECT_EQ(game->getStartingPlayer(), firstId);
     EXPECT_EQ(game->getActivePhase(), 1);
-    EXPECT_FALSE(game->isPregameComplete());
+    const PendingResolve *open = game->getPendingResolve();
+    ASSERT_NE(open, nullptr);
+    EXPECT_EQ(open->responderId, players[1]->getPlayerId());
+    bool offeredLeyline = false;
+    for (const PromptOption &option : open->spec.options) {
+        offeredLeyline = offeredLeyline || option.label == QStringLiteral("Test Leyline");
+    }
+    EXPECT_TRUE(offeredLeyline);
 
+    // A's second action (playing a land) still runs before B/C/D act.
     Server_Card *land = nullptr;
     for (Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
         if (card->getName() == QStringLiteral("Forest")) {
@@ -586,27 +675,8 @@ TEST_F(PregameKeepStateTest, FourLegacyClientsDrawAndKeepWithoutStallingTheKeptP
     ASSERT_EQ(send(players[0], play), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().first()->getName(), QStringLiteral("Forest"));
-    EXPECT_EQ(game->getPendingResolve(), nullptr) << "B/C/D have not kept yet";
-
-    // B, C and D each keep by their first other action (drawing one more card).
-    for (int seat = 1; seat < 4; ++seat) {
-        ASSERT_EQ(draw(players[seat], 1), Response::RespOk);
-        EXPECT_TRUE(game->hasKeptOpeningHand(players[seat]->getPlayerId()));
-        if (seat < 3) {
-            EXPECT_FALSE(game->isPregameComplete());
-            EXPECT_EQ(game->getPendingResolve(), nullptr) << "opening-hand questions wait for the last keep";
-        }
-    }
-    EXPECT_TRUE(game->isPregameComplete());
-    EXPECT_EQ(game->getStartingPlayer(), firstId);
-    const PendingResolve *open = game->getPendingResolve();
-    ASSERT_NE(open, nullptr);
-    EXPECT_EQ(open->responderId, players[1]->getPlayerId());
-    bool offeredLeyline = false;
-    for (const PromptOption &option : open->spec.options) {
-        offeredLeyline = offeredLeyline || option.label == QStringLiteral("Test Leyline");
-    }
-    EXPECT_TRUE(offeredLeyline);
+    // B/C/D never acted: their keep came from the first step change and the opening-hand question is still waiting.
+    EXPECT_EQ(game->getPendingResolve(), open);
 }
 
 TEST_F(PregameKeepStateTest, KeepStatusIsVisibleInPlayerPropertiesAndEvents)

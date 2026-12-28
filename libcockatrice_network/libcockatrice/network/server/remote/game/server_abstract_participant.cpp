@@ -1171,12 +1171,21 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     }
     // KW-OPENING-HAND: until every player has kept, opening-hand draws and mulligan bottom moves run without recording
     // a keep. A player's first other game action records their keep (for clients without an explicit keep command) and
-    // is carried out. A player who has kept may keep acting; only the opening-hand questions wait for the last keep.
-    if (game->getGameStarted() && !game->isPregameComplete() && !isSpectator() &&
-        !isAllowedBeforePregameEnds(game, playerId, type, command) && !game->hasKeptOpeningHand(playerId)) {
-        game->keepOpeningHand(playerId, ges);
-        if (game->isPregameComplete()) {
-            game->offerOpeningHandEffects(ges); // opening hands are fixed before the action changes them
+    // is carried out. A kept player may keep acting; only the opening-hand questions wait for the last keep.
+    if (game->getGameStarted() && !game->isPregameComplete() && !isSpectator()) {
+        if (!isAllowedBeforePregameEnds(game, playerId, type, command) && !game->hasKeptOpeningHand(playerId)) {
+            game->keepOpeningHand(playerId, ges);
+            if (game->isPregameComplete()) {
+                game->offerOpeningHandEffects(ges); // opening hands are fixed before the action changes them
+            }
+        }
+        // Legacy clients never send Command_KeepHand. The first step change or turn pass ends the pregame for those
+        // still unkept who already have their cards, as on develop, using the hand they hold at that moment.
+        if (!game->isPregameComplete() && (type == GameCommand::SET_ACTIVE_PHASE || type == GameCommand::NEXT_TURN)) {
+            game->keepUnkeptPlayersWithCardsInHand(ges);
+            if (game->isPregameComplete()) {
+                game->offerOpeningHandEffects(ges);
+            }
         }
     }
     // UNDO-S4: any other state-changing command cancels a pending rewind request.

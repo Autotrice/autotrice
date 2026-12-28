@@ -568,7 +568,7 @@ struct RuleFields
                         r.cleanupTriggerHold, r.offeredPhasesThisTurn, r.upkeepMarks, r.phaseStops,
                         r.stopsNotifiedThisTurn, r.heldHopPhase, r.heldHopEpoch, r.autoDrawTurn, r.beginChainHeld,
                         r.turnStartPending, r.untapHolds, r.optionalUntapAsk, r.openingHandOffered, r.keptPlayers,
-                        r.openingHandAsk,
+                        r.keptHandCardIds, r.openingHandAsk,
                         r.extraTurnQueue, r.turnsToSkip, r.lastRegularTurnPlayer, r.startingExtraTurn,
                         r.currentTurnIsExtra, r.startingExtraTurnSkipUntap, r.startingExtraTurnDelayed,
                         r.extraPhaseQueue, r.nextExtraPhaseId, r.extraPhasesDirty, r.mainTwoEndedThisTurn,

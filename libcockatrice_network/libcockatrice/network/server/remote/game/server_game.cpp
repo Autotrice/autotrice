@@ -1656,6 +1656,7 @@ void Server_Game::resetRulesForNewGame()
     rules->beginChainHeld = false;
     rules->openingHandOffered = false;
     rules->keptPlayers.clear();
+    rules->keptHandCardIds.clear();
     rules->openingHandAsk.clear();
     rules->turnStartPending = false;
     serverUntapTurn = -1;
@@ -6666,7 +6667,11 @@ void Server_Game::offerOpeningHandEffects(GameEventStorage &ges)
                 }
             }
         }
+        const QSet<int> openingHandCards = rules->keptHandCardIds.value(ownerId);
         for (Server_Card *card : hand ? hand->getCards() : QList<Server_Card *>()) {
+            if (!openingHandCards.contains(card->getId())) {
+                continue; // not in the hand this player kept: a later draw does not count as an opening-hand card
+            }
             const rules::CardFace *face = serverrules::faceOf(*library, card);
             for (const QString &line : face ? face->keywords : QStringList()) {
                 if (!line.startsWith(QLatin1String("MayEffectFromOpeningHand:"))) {
@@ -8370,12 +8375,37 @@ bool Server_Game::keepOpeningHand(int playerId, GameEventStorage &ges)
     if (rules->keptPlayers.contains(playerId)) {
         return true;
     }
+    QSet<int> openingHandCards;
+    if (const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND, nullptr)) {
+        for (const Server_Card *card : hand->getCards()) {
+            openingHandCards.insert(card->getId());
+        }
+    }
+    rules->keptHandCardIds.insert(playerId, openingHandCards);
     rules->keptPlayers.insert(playerId);
     Event_PlayerPropertiesChanged event;
     event.mutable_player_properties()->set_kept_opening_hand(true);
     ges.enqueueGameEvent(event, playerId);
     finishPregameIfReady();
     return true;
+}
+
+void Server_Game::keepUnkeptPlayersWithCardsInHand(GameEventStorage &ges)
+{
+    QMutexLocker locker(&gameMutex);
+    if (!gameStarted || startingPlayerId >= 0) {
+        return;
+    }
+    const auto players = getPlayers();
+    for (Server_AbstractPlayer *player : players) {
+        if (!player || player->getConceded() || rules->keptPlayers.contains(player->getPlayerId())) {
+            continue;
+        }
+        const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND, nullptr);
+        if (hand && !hand->getCards().isEmpty()) {
+            keepOpeningHand(player->getPlayerId(), ges);
+        }
+    }
 }
 
 bool Server_Game::finishPregameIfReady()
