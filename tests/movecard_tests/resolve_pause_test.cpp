@@ -141,6 +141,9 @@ const char *kScripts[][2] = {
                 "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | SubAbility$ DBDraw\n"
                 "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 2 | SubAbility$ DBDiscard\n"
                 "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ 2 | Mode$ TgtChoose\n"},
+    {"crawler", "Name:Test Crawler\nManaCost:3\nTypes:Artifact Creature Construct\nPT:*/*\n"
+                "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X\n"
+                "SVar:X:Count$ValidHand Card\n"},
     {"piercing", "Name:Test Piercing\nManaCost:B\nTypes:Sorcery\n"
                  "A:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl | SubAbility$ DBDmg\n"
                  "SVar:DBDmg:DB$ DealDamage | ValidTgts$ Creature.OppCtrl | NumDmg$ 1 | "
@@ -183,7 +186,8 @@ std::string makeDeck()
          {"Test Archive", "Test Recoil",    "Test Levy",  "Test Study", "Test Barrow",   "Test Kiln",
           "Test Witness", "Test Rock",      "Test Leaf",  "Test Bear",  "Test Snake",    "Test Ogre",
           "Test Piercing", "Test Husk",     "Test Herald", "Test Raise", "Test Chronicle", "Test Saga",
-          "Test Ahead",   "Test Twofold",   "Test Manifold", "Test Mind Aura", "Test Command"}) {
+          "Test Ahead",   "Test Twofold",   "Test Manifold", "Test Mind Aura", "Test Command",
+          "Test Crawler"}) {
         for (int i = 0; i < 8; ++i) {
             deck.addCard(name, "main");
         }
@@ -373,6 +377,23 @@ protected:
         }
         ADD_FAILURE() << "card " << cardId << " is not an option";
         return Response::RespContextError;
+    }
+
+    /// Answers the open question with several option indices.
+    Response::ResponseCode answerMany(Server_Player *player, const QList<int> &options, GameEventStorage &ges)
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        if (!pending) {
+            ADD_FAILURE() << "no question is open";
+            return Response::RespContextError;
+        }
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(pending->promptId);
+        for (int option : options) {
+            cmd->add_option(option);
+        }
+        return run(player, command, ges);
     }
 
     /// Moves a card between two of @p player's own zones by hand.
@@ -1255,6 +1276,55 @@ TEST_F(ResolvePauseTest, BystanderLeavingKeepsAStolenCreatureTheSpellDidNotAdd)
         EXPECT_NE(named(players[0], ZoneNames::TABLE, "Test Ogre"), nullptr);
         EXPECT_EQ(snakesOn(players[0]), 0);
         EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Levy"});
+        EXPECT_TRUE(names(players[0], ZoneNames::GRAVE).isEmpty());
+        delete game;
+        game = nullptr;
+    }
+}
+
+/// A returned stolen creature the spell's second part changed stays on the battlefield when the resolve is undone.
+TEST_F(ResolvePauseTest, BystanderLeavingKeepsAStolenCreatureTheSpellChanged)
+{
+    for (const bool bystanderConcedes : {false, true}) {
+        SCOPED_TRACE(bystanderConcedes);
+        startGame();
+        Server_Card *crawler = put(players[0], "Test Crawler", ZoneNames::TABLE);
+        Server_Card *aura = put(players[2], "Test Mind Aura", ZoneNames::TABLE);
+        ASSERT_NE(crawler, nullptr);
+        ASSERT_NE(aura, nullptr);
+        for (int i = 0; i < 3; ++i) {
+            put(players[2], "Test Rock", ZoneNames::HAND);
+        }
+        for (int i = 0; i < 2; ++i) {
+            put(players[0], "Test Rock", ZoneNames::HAND);
+        }
+        ASSERT_EQ(attachCard(players[2], aura, crawler), Response::RespOk);
+        GameEventStorage attachGes;
+        game->recomputeStatics(attachGes);
+        ASSERT_EQ(crawler->getZone(), players[2]->getZones().value(ZoneNames::TABLE));
+        Server_Card *target = put(players[1], "Test Ogre", ZoneNames::TABLE);
+        Server_Card *spell = put(players[0], "Test Command", ZoneNames::STACK);
+        ASSERT_EQ(arrow(players[0], spell, target), Response::RespOk);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        ASSERT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), 4);
+        if (bystanderConcedes) {
+            GameEventStorage done;
+            ASSERT_EQ(concede(players[2], done), Response::RespOk);
+        } else {
+            ASSERT_EQ(leave(players[2]), Response::RespOk);
+        }
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        ASSERT_EQ(crawler->getZone(), players[0]->getZones().value(ZoneNames::TABLE));
+        GameEventStorage answerGes;
+        ASSERT_EQ(answerMany(players[0], {0, 1}, answerGes), Response::RespOk);
+        ASSERT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), 2);
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        EXPECT_EQ(named(players[0], ZoneNames::TABLE, "Test Crawler"), crawler)
+            << "the returned creature the spell changed must stay on the battlefield";
+        EXPECT_EQ(names(players[0], ZoneNames::HAND), (QStringList{"Test Rock", "Test Rock"}));
+        EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Command"});
         EXPECT_TRUE(names(players[0], ZoneNames::GRAVE).isEmpty());
         delete game;
         game = nullptr;

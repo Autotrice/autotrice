@@ -794,14 +794,29 @@ GameStateSnapshot GameStateSnapshot::withoutGone(const Server_Game *game) const
     const QSet<Server_Card *> live = liveCards(game);
     QSet<int> livePlayerIds;
     QSet<const Server_CardZone *> liveZones;
+    QHash<const Server_CardZone *, ZoneKey> liveZoneKeys;
     QMap<int, QSet<QString>> liveZoneNames;
     for (auto it = livePlayers.cbegin(); it != livePlayers.cend(); ++it) {
         livePlayerIds.insert(it.key());
         for (const Server_CardZone *zone : it.value()->getZones()) {
             liveZones.insert(zone);
+            liveZoneKeys.insert(zone, {it.key(), zone->getName()});
             liveZoneNames[it.key()].insert(zone->getName());
         }
     }
+    const auto keepReturned = [&](Server_Card *card) {
+        const Server_CardState state = card->captureAll();
+        out.cards.insert(card, state);
+        const ZoneKey key = liveZoneKeys.value(state.zone, NO_PLACE);
+        auto zone = out.zones.find(key);
+        if (key == NO_PLACE || zone == out.zones.end()) {
+            return;
+        }
+        if (!zone.value().cards.contains(card)) {
+            zone.value().cards.append(card);
+        }
+        zone.value().coordinateMap[state.coord_y].insert(state.coord_x, card);
+    };
     QSet<int> gonePlayers;
     for (auto it = players.cbegin(); it != players.cend(); ++it) {
         const int playerId = it.key();
@@ -835,8 +850,9 @@ GameStateSnapshot GameStateSnapshot::withoutGone(const Server_Game *game) const
             }
             if (live.contains(card)) {
                 // The card was in the leaving player's zone but is still in play (a stolen creature returned to its
-                // owner): start it from right after the leave, so the resolve neither changed nor added it.
-                out.cards.insert(card, card->captureAll());
+                // owner): start it from right after the leave, in the zone it is in now, so the resolve neither
+                // changed nor added it.
+                keepReturned(card);
             } else {
                 goneCards.insert(card);
             }
@@ -847,7 +863,7 @@ GameStateSnapshot GameStateSnapshot::withoutGone(const Server_Game *game) const
                     continue;
                 }
                 if (live.contains(card)) {
-                    out.cards.insert(card, card->captureAll());
+                    keepReturned(card);
                 } else {
                     goneCards.insert(card);
                 }
@@ -859,7 +875,7 @@ GameStateSnapshot GameStateSnapshot::withoutGone(const Server_Game *game) const
         const Server_CardState &state = it.value();
         if (gonePlayers.contains(state.ownerPlayerId) || (state.zone && !liveZones.contains(state.zone))) {
             if (live.contains(it.key())) {
-                out.cards.insert(it.key(), it.key()->captureAll());
+                keepReturned(it.key());
             } else {
                 goneCards.insert(it.key());
             }
