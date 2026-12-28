@@ -180,11 +180,15 @@ rules::Match filterMatch(const rules::DefinedSpec &spec, const EffectPlanContext
                                                   ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
     // A card that is not on the battlefield now (an OriginalHost that left) fails `inZoneBattlefield`.
     facts.offBattlefield = !cardZone || cardZone->getName() != QLatin1String(ZoneNames::TABLE);
-    // A selector naming the effect's target (`Targeted.Aura`): the target card is known; any other card is left
-    // unknown rather than answering No (the chain may have more than the one target kept here).
-    if (ctx.targetCard && card == ctx.targetCard) {
-        facts.targetedCardKnown = true;
-        facts.isTargetedCard = true;
+    effectsupport::applySpellChosenType(facts, ctx.remembered);
+    effectsupport::applyEffectTargetFacts(facts, ctx, card);
+    if (ctx.remembered && (ctx.remembered->produced || ctx.remembered->cleared)) {
+        facts.rememberedKnown = true;
+        facts.isRemembered = ctx.remembered->cards.contains(card);
+    }
+    if (ctx.remembered && ctx.remembered->chosenProduced) {
+        facts.chosenCardKnown = true;
+        facts.isChosenCard = ctx.remembered->chosen.contains(card);
     }
     return spec.selector.matches(facts);
 }
@@ -342,9 +346,16 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral(
                     "this effect needs the target of an earlier link, and there is none; resolve it by hand");
             }
+            // A spell can name a player on one link and a card on another (Chandra, Pyromaster): card definitions
+            // read the card targets, and only a set with no card at all is the player-only refusal.
+            const bool anyCard = std::any_of(named.cbegin(), named.cend(),
+                                             [](const EffectTarget &each) { return each.card != nullptr; });
+            if (!anyCard) {
+                return QStringLiteral("this spell targets a player, not a card");
+            }
             for (const EffectTarget &each : named) {
                 if (!each.card) {
-                    return QStringLiteral("this spell targets a player, not a card");
+                    continue;
                 }
                 // A filtered target list (`Targeted.Creature`): keep only the target cards matching it.
                 const rules::Match m = filterMatch(spec, ctx, each.card);
@@ -1014,6 +1025,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
                 facts.controlledByTarget = ctx.targetPlayer == player;
                 facts.ownedBy.targeted = ctx.targetPlayer ? ctx.targetPlayer->getPlayerId() : -1;
+                effectsupport::applyEffectTargetFacts(facts, ctx, card);
                 // `EquippedByTargeted` (Unforge's `Bookkeeping | RememberAll$ Creature.EquippedByTargeted`): the
                 // effect's one targeted card is an Equipment attached to this card.
                 const Server_Card *namedTarget = ctx.targetCard;

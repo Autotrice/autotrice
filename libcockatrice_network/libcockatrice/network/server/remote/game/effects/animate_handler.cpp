@@ -313,8 +313,7 @@ public:
             // the buff too (aimAtCard keeps it by object identity when the spell becomes a permanent).
             const Server_CardZone *zone = card ? card->getZone() : nullptr;
             if (!holder && zone && zone->getPlayer() &&
-                (zone->getName() == ZoneNames::STACK ||
-                 (keptInExile && zone->getName() == ZoneNames::EXILE))) {
+                (zone->getName() == ZoneNames::STACK || (keptInExile && zone->getName() == ZoneNames::EXILE))) {
                 holder = qobject_cast<Server_Player *>(zone->getPlayer());
             }
             if (!holder) {
@@ -439,6 +438,8 @@ public:
                 targetPlayer = ctx.targetPlayer;
             } else if (ctx.targeted) {
                 return QStringLiteral("this AnimateAll is applied by hand");
+            } else if (ctx.targetPlayer && !ctx.targetCard && ctx.targets.size() <= 1) {
+                targetPlayer = ctx.targetPlayer; // the parent link's player target (Ego Erasure)
             }
             for (Server_Player *p : ctx.players) {
                 if (targetPlayer && p != targetPlayer) {
@@ -459,6 +460,7 @@ public:
                         facts.ownerKnown = true; // a hand belongs to its owner
                         facts.youOwn = p == ctx.caster;
                     }
+                    effectsupport::applyEffectTargetFacts(facts, ctx, permanent);
                     if (targetPlayer) {
                         facts.targetPlayerKnown = true;
                         facts.controlledByTarget = p == targetPlayer;
@@ -483,7 +485,8 @@ public:
                 return {}; // no card in hand matches: a normal no-op, not a refusal
             }
             if (chosen.isEmpty()) {
-                return QStringLiteral("no permanent matches; nothing to animate");
+                out.counts = true;
+                return {}; // no permanent matches: a normal no-op, not a refusal
             }
             if (chosen.size() > kMaxAnimated) {
                 return QStringLiteral("more than %1 permanents match; animate them by hand").arg(kMaxAnimated);

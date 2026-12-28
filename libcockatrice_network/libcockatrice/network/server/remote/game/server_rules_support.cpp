@@ -3517,8 +3517,17 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.webSlinged = card->isWebSlinged();
         facts.surgedKnown = true; // set by CostPayer when the surge cost was paid
         facts.surged = card->isSurged();
-        facts.castFromKnown = !card->getCastFromZone().isEmpty();
-        facts.castFromZone = card->getCastFromZone();
+        // ALT-COST-KIND: set by CostPayer when it priced the cast; a manual cast leaves the kind unknown.
+        facts.altCostKindKnown = card->getAltCostPaid() >= 0;
+        facts.altCostKind = card->getAltCostKind();
+        // KW-ETBCOUNTER: on the battlefield the cast-from record is what it entered with (castFromZone is cleared
+        // on the way there). A permanent that was not cast has neither, so the cast-form selectors stay unknown.
+        const QString castFrom =
+            card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)
+                ? card->getEnteredCastFrom()
+                : card->getCastFromZone();
+        facts.castFromKnown = !castFrom.isEmpty();
+        facts.castFromZone = castFrom;
         // CAST-RECORD: flags the card keeps from the cast. madness is 2 only while the spell on the stack was cast
         // that way; the gift is -2 until a cast records the promise (a manual cast never does); Unearth is a card
         // designation.

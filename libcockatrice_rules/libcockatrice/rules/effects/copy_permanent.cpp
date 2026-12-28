@@ -208,7 +208,7 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         // The forms where a target is what is copied (CLONE-TARGET): `Self` (the source becomes the copy),
         // `ParentTarget` (the earlier link's target does) and `Valid <selector>` (every permanent it names does);
         // each needs a chosen target, not a `Choices$` pick or an optional "up to" target.
-        const bool copiesTarget = targeted && spec.choices.isEmpty() && spec.targetMin != 0 && !spec.optional;
+        const bool copiesTarget = targeted && spec.choices.isEmpty() && !spec.optional;
         // VALID-CLONE-TARGET: `CloneTarget$ Valid <selector>` copies the card `Defined$ Targeted` names - this
         // link's own target or the one an earlier link of the chain chose (the resolver hands it over) - onto
         // every permanent the selector names. The optional "you may" form is planned too (the handler asks the
@@ -220,7 +220,8 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
             (spec.cloneTarget == QLatin1String("Targeted") && targeted && !spec.choices.isEmpty() &&
              spec.defined.isEmpty()) ||
             (copiesTarget && spec.defined.isEmpty() &&
-             (spec.cloneTarget == QLatin1String("Self") || spec.cloneTarget == QLatin1String("ParentTarget"))) ||
+             ((spec.cloneTarget == QLatin1String("Self") && spec.targetMin != 0) ||
+              spec.cloneTarget == QLatin1String("ParentTarget"))) ||
             validCloneTarget || spec.clonesChosenOntoAll() ||
             // T5A-COPY-SUBJECT: a subject form names the permanent that becomes the copy (Enchanted, Exiled, a
             // Triggered*LKICopy object); the copied card comes from `Defined$`, `Choices$` or this link's target.

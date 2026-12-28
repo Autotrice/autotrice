@@ -561,6 +561,7 @@ QString referencedNames(const QString &value, const EffectPlanContext &ctx, QStr
                                                           card == ctx.sourcePermanent, false, ctx.sourcePermanent);
             facts.targetPlayerKnown = ctx.targetPlayer != nullptr;
             facts.controlledByTarget = ctx.targetPlayer == player;
+            effectsupport::applyEffectTargetFacts(facts, ctx, card);
             const rules::Match match = selector.matches(facts);
             if (match == rules::Match::Unknown) {
                 return unknown;
@@ -955,6 +956,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
             facts.youOwn = true;
             facts.rememberedKnown = ctx.remembered != nullptr;
             facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
+            effectsupport::applyEffectTargetFacts(facts, ctx, card);
             effectsupport::applySpellChosenType(facts, ctx.remembered); // N2: `Card.NamedCard` from a spell's name
             if (ctx.sourcePermanent && !ctx.sourcePermanent->getChosenNames().isEmpty()) {
                 // Double agenda (Summoner's Bond): `NamedCard` reads every name the source permanent chose.

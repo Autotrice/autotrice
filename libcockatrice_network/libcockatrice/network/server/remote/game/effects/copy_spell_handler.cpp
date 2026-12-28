@@ -198,6 +198,7 @@ public:
             copy->setAnnouncedCounts(original->getAnnouncedCounts());
             copy->setAltCostPaid(original->getAltCostPaid());
             copy->setCleaveCast(original->isCleaveCast());
+            copy->setAltCostKind(original->getAltCostKind());
             copy->setBlitzed(original->isBlitzed());
             copy->setDashed(original->isDashed());
             copy->setImpended(original->isImpended());

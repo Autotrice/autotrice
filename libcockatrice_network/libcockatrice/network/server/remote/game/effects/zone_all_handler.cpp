@@ -1011,9 +1011,10 @@ public:
                 facts.isChosenCard = ctx.remembered->chosen.contains(card);
             }
             // Q2a: the card an earlier link targeted (`TargetedCard`, `NotDefinedTargeted`, `sharesNameWith Targeted`).
-            facts.targetedCardKnown = true;
-            facts.isTargetedCard = ctx.targetCard && card == ctx.targetCard;
-            facts.targetedNames = targetedNames;
+            effectsupport::applyEffectTargetFacts(facts, ctx, card);
+            if (facts.targetedNames.known == false && targetedNames.known) {
+                facts.targetedNames = targetedNames;
+            }
             // Forge's `sameName` compares with the base word the script writes, not with the source:
             // `Remembered.sameName` was rewritten to `Card.sameName`, which reads this reference.
             if (valid.contains(QLatin1String("Remembered.sameName"))) {
@@ -1108,9 +1109,15 @@ public:
                 }
                 if (fromBattlefield && ctx.isLeaving && ctx.isLeaving(card)) {
                     // A card can match several modes of one spell (Farewell exiles creatures and enchantments, so an
-                    // enchantment creature matches both). It leaves once: a later mode with the same destination
-                    // plans nothing. A different destination is genuinely ambiguous, so that stays manual.
+                    // enchantment creature matches both): it leaves once to that destination.
                     if (ctx.leavingDestination && ctx.leavingDestination(card) == destination) {
+                        continue;
+                    }
+                    // A ChangeZoneAll only moves cards still in its origin zone, so one an earlier link of the same
+                    // resolve already sends away (Teferi, Temporal Pilgrim's ultimate returns one permanent to hand,
+                    // then shuffles the rest of that player's nonland permanents) plans nothing here. Another API
+                    // naming a second destination (SacrificeAll after an exile) stays manual.
+                    if (link.api == QLatin1String("ChangeZoneAll")) {
                         continue;
                     }
                     return QStringLiteral("%1 would leave the battlefield twice; resolve it by hand").arg(nameOf(card));

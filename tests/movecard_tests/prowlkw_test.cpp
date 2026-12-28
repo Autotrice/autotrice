@@ -10,6 +10,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "game/server_trigger_offers.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -33,6 +34,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -350,6 +352,36 @@ TEST_F(ProwlkwTest, CombatDamageRecordsTheSourceTypesInTheTurnHistory)
     startGame();
     combatDamage(game, 1, {"Creature", "Goblin"});
     EXPECT_FALSE(game->getTurnHistory()->combatDamageSources.isEmpty());
+}
+
+TEST_F(ProwlkwTest, ThePaidAlternativeCostKindIsRecordedForProwled)
+{
+    startGame();
+    Server_Card *spell = castFromHand(players[0], "Test Prowler");
+    ASSERT_NE(spell, nullptr);
+    combatDamage(game, 1, {"Creature", "Goblin"});
+    setPool(players[0], "b", 1);
+    ASSERT_TRUE(payAlt(players[0], spell));
+    EXPECT_EQ(spell->getAltCostKind(), QStringLiteral("Prowl"));
+    const rules::CardFacts facts = serverrules::factsOf(server.library, spell, true);
+    EXPECT_TRUE(facts.altCostKindKnown);
+    EXPECT_EQ(rules::ValidSelector::parse(QStringLiteral("Card.prowled")).matches(facts), rules::Match::Yes);
+
+    startGame();
+    Server_Card *plain = castFromHand(players[0], "Test Prowler");
+    ASSERT_NE(plain, nullptr);
+    setPool(players[0], "b", 4);
+    Command_PayCost cmd;
+    cmd.set_card_id(plain->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdPayCost(cmd, rc, ges), Response::RespOk);
+    auto *paid = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
+    ASSERT_TRUE(paid && paid->paid()) << paid->DebugString();
+    EXPECT_TRUE(plain->getAltCostKind().isEmpty());
+    const rules::CardFacts normal = serverrules::factsOf(server.library, plain, true);
+    EXPECT_TRUE(normal.altCostKindKnown);
+    EXPECT_EQ(rules::ValidSelector::parse(QStringLiteral("Card.prowled")).matches(normal), rules::Match::No);
 }
 
 } // namespace

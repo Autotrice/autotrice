@@ -27,6 +27,9 @@ namespace
 
 const QString kFamily = QStringLiteral("PeekAndReveal");
 constexpr int kMaxPeek = 20;
+/// A computed amount may name a whole library (`TargetedPlayer$CardsInLibrary`, Mindblaze), which is far more than
+/// the literal cap; a computed peek still stops at a sane bound.
+constexpr int kMaxComputedPeek = 250;
 
 class PeekRevealEffect : public PlannedEffect
 {
@@ -80,6 +83,7 @@ public:
         // PeekAmount$ is a number, or an amount worked out now (`X`, `Count$...`). One that can't be read is refused:
         // unknown is never 0. A count that comes to 0 or less looks at nothing.
         int amount = 1;
+        bool computedAmount = false;
         if (link.has(QStringLiteral("PeekAmount"))) {
             const auto read = effectsupport::readAmount(link, QStringLiteral("PeekAmount"), ctx);
             if (!read) {
@@ -87,13 +91,14 @@ public:
                                       "hand");
             }
             amount = read->value;
-            if (read->computed && amount <= 0) {
+            computedAmount = read->computed;
+            if (computedAmount && amount <= 0) {
                 return {}; // looking at no cards changes and shows nothing
             }
         }
-        if (amount < 1 || amount > kMaxPeek) {
-            return QStringLiteral("PeekAndReveal needs a number of cards from 1 to %1; resolve it by hand")
-                .arg(kMaxPeek);
+        const int limit = computedAmount ? kMaxComputedPeek : kMaxPeek;
+        if (amount < 1 || amount > limit) {
+            return QStringLiteral("PeekAndReveal needs a number of cards from 1 to %1; resolve it by hand").arg(limit);
         }
         if (!ctx.caster) {
             return QStringLiteral("the caster's library is unavailable");

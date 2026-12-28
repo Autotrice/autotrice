@@ -1194,6 +1194,14 @@ void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer
 /// @p players is kept for the existing callers; the game's seat order is authoritative.
 int nextOpponentLeftOf(const Server_Game *game, const QList<Server_Player *> &players, const Server_Player *caster);
 
+/// The `targetedBy` / `NotDefinedTargeted` facts of @p card from the effect's targets: a card in the chain's target
+/// set is targeted; when @p ctx has `targetsKnown` every other card is known not to be.
+void applyEffectTargetFacts(rules::CardFacts &facts, const EffectPlanContext &ctx, const Server_Card *card);
+
+/// `RememberTargets$ True`: keeps the link's own target cards and players in the resolve's remembered set (before the
+/// link plans, so its own amounts can read them). `ForgetOtherTargets$ True` clears the earlier memory first.
+void applyRememberTargets(const rules::ScriptAbility &link, const EffectPlanContext &ctx);
+
 /// Target legality (`ValidTgts$`): fills the player references a selector reads by id or by the offer's memory, for a
 /// target whose controller is @p controller: `ControlledBy NextOpponentToYourLeft` (seat after @p caster),
 /// `ControlledBy ChoosingPlayer` (left unknown: the chooser can be an opponent and the server doesn't record who

@@ -1,163 +1,31 @@
 {
-    "cards": [
-        "Mountain",
-        "Island",
-        "Oriss, Samite Guardian",
-        "Swamp",
-        "Forest",
-        "Plains"
-    ],
     "name": "oriss-samite-guardian-support-mismatch-ccdc68d6",
-    "origin": "found by sim_runner --probe-card \"Oriss, Samite Guardian\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Oriss, Samite Guardian code 11: this effect remembers a player; apply it by hand)",
+    "origin": "#4240 Oriss, Samite Guardian: the grandeur effect remembers the targeted player, whose spells are then barred by CantBeCast with Caster$ Player.IsRemembered",
+    "cards": ["Oriss, Samite Guardian", "Grizzly Bears", "Giant Growth", "Forest"],
     "setup": {
+        "active": "B",
+        "phase": "main1",
         "A": {
-            "battlefield": [
-                "Plains",
-                "Plains",
-                "Plains",
-                "Plains",
-                "Island",
-                "Island",
-                "Island",
-                "Island",
-                "Swamp",
-                "Swamp",
-                "Swamp",
-                "Swamp",
-                "Mountain",
-                "Mountain",
-                "Mountain",
-                "Mountain",
-                "Forest",
-                "Forest",
-                "Forest",
-                "Forest"
-            ],
-            "graveyard": [
-            ],
-            "hand": [
-                "Oriss, Samite Guardian"
-            ],
-            "library_top": [
-                "Plains",
-                "Plains",
-                "Mountain",
-                "Mountain",
-                "Plains",
-                "Swamp",
-                "Forest",
-                "Mountain",
-                "Plains",
-                "Mountain",
-                "Swamp",
-                "Forest"
-            ]
+            "battlefield": [{"name": "Oriss, Samite Guardian", "ready": true}],
+            "hand": ["Oriss, Samite Guardian"],
+            "library_top": ["Forest", "Forest", "Forest"]
         },
         "B": {
-            "battlefield": [
-            ],
-            "graveyard": [
-            ],
-            "hand": [
-            ],
-            "library_top": [
-                "Plains",
-                "Island",
-                "Forest",
-                "Swamp",
-                "Island",
-                "Island",
-                "Swamp",
-                "Forest",
-                "Plains",
-                "Mountain",
-                "Mountain",
-                "Swamp"
-            ]
-        },
-        "active": "A",
-        "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 10,
-        "setup": 61,
-        "steps": 27
+            "battlefield": [{"name": "Grizzly Bears", "ready": true}],
+            "hand": ["Giant Growth"],
+            "library_top": ["Forest", "Forest", "Forest"]
+        }
     },
     "steps": [
-        {
-            "card": "Oriss, Samite Guardian",
-            "do": "move",
-            "from": "hand",
-            "to": "stack"
-        },
-        {
-            "card": "Plains",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Plains",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Plains#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#3",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "do": "undo",
-            "what": "mana"
-        },
-        {
-            "card": "Plains#3",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Oriss, Samite Guardian",
-            "do": "pay_cost",
-            "from": "stack",
-            "payment": {
-                "w": 3
-            }
-        },
-        {
-            "card": "Oriss, Samite Guardian",
-            "do": "resolve"
-        },
-        {
-            "do": "undo",
-            "what": "resolve"
-        },
-        {
-            "card": "Oriss, Samite Guardian",
-            "do": "resolve"
-        },
-        {
-            "card": "Oriss, Samite Guardian",
-            "do": "activate",
-            "index": 1,
-            "pay_cost": true
-        }
-    ],
-    "xfail": "ccdc68d6 support_mismatch (Oriss, Samite Guardian): RESOLVE_REFUSED: Oriss, Samite Guardian code : this effect remembers a player; apply it by hand"
+        {"by": "A", "do": "activate", "card": "Oriss, Samite Guardian", "index": 1, "pay_cost": false},
+        {"by": "A", "card": "Oriss, Samite Guardian", "do": "pay_cost", "from": "stack"},
+        {"by": "A", "do": "answer_prompt", "pick": ["Oriss, Samite Guardian"]},
+        {"by": "A", "do": "create_arrow", "card": "Oriss, Samite Guardian", "from": "stack", "target": {"player": "B"}},
+        {"by": "A", "card": "Oriss, Samite Guardian", "do": "resolve", "expect": {"accepted": true, "cards": [
+            {"name": "Oriss, Samite Guardian", "zone": "graveyard", "owner": "A"},
+            {"name": "Grizzly Bears", "owner": "B", "zone": "battlefield"},
+            {"name": "Giant Growth", "owner": "B", "zone": "hand"}
+        ]}},
+        {"by": "B", "card": "Giant Growth", "do": "move", "from": "hand", "to": "stack", "expect": {"notices": {"CAST_RESTRICTED": true}}}
+    ]
 }

@@ -520,7 +520,9 @@ inline QString planTokenArm(PlanArmContext &arm,
                 return copyReason;
             }
             for (int n = 0; n < copies; ++n) {
-                plannedTokenFacts.append(serverrules::factsOf(library, copiedPermanent, tokenOwner == caster));
+                rules::CardFacts facts = serverrules::factsOf(library, copiedPermanent, tokenOwner == caster);
+                facts.controllerId = tokenOwner->getPlayerId();
+                plannedTokenFacts.append(facts);
             }
             Step copyStep{Step::Handler, {}, 0};
             copyStep.effect = copyEffect;
@@ -529,9 +531,11 @@ inline QString planTokenArm(PlanArmContext &arm,
         }
         for (const auto &made : perOwnerPlan.tokens) {
             for (int n = 0; n < made.second; ++n) {
-                plannedTokenFacts.append(effectsupport::plannedTokenFacts(library, made.first, tokenOwner == caster,
-                                                                          perOwnerPlan.tapped, perOwnerPlan.pt,
-                                                                          chosenTokenType, chosenTokenColor));
+                rules::CardFacts facts = effectsupport::plannedTokenFacts(
+                    library, made.first, tokenOwner == caster, perOwnerPlan.tapped, perOwnerPlan.pt, chosenTokenType,
+                    chosenTokenColor);
+                facts.controllerId = tokenOwner->getPlayerId();
+                plannedTokenFacts.append(facts);
             }
         }
         Step step{Step::CreateTokens, {}, 0};
@@ -2192,7 +2196,8 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
                             const QStringList &otherZones = {},
                             const Server_Card *targeting = nullptr,
                             std::optional<int> xValue = std::nullopt,
-                            bool allowStackAbilities = false)
+                            bool allowStackAbilities = false,
+                            Server_Player *parentTargetController = nullptr)
 {
     Server_CardZone *zone = card->getZone();
     const bool onBattlefield = zone && zone->getName() == QLatin1String(ZoneNames::TABLE);
@@ -2240,6 +2245,12 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
                                              caster && caster->getGame() ? serverrules::livePlayers(caster->getGame())
                                                                          : QList<Server_Player *>(),
                                              caster, targeting, controller);
+    if (parentTargetController) {
+        facts.targetedControllerKnown = true;
+        facts.controlledByTargetedController = controller == parentTargetController;
+        facts.targetedOrControllerKnown = true;
+        facts.controlledByTargetedOrController = controller == parentTargetController;
+    }
     if (onBattlefield && caster && caster->getGame()) {
         // J5c: `blockingSource` / `blockedBySource` read the source's combat entry; unknown until blocks are settled.
         // TGT-SAC-SOURCE: the attacking forms read the caster, so they stay answerable after a cost sacrificed the
@@ -2997,7 +3008,8 @@ Legality readTarget(const rules::CardScriptLibrary &library,
                     const QStringList &otherZones,
                     QString &reasonOut,
                     bool allowX = false,
-                    std::optional<int> xValue = std::nullopt)
+                    std::optional<int> xValue = std::nullopt,
+                    Server_Player *parentTargetController = nullptr)
 {
     const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
     // SELX: with an X bound, Y and named-value stat tests are read too (`Creature.powerLTZ`), the same parse the
@@ -3035,7 +3047,8 @@ Legality readTarget(const rules::CardScriptLibrary &library,
                                              reasonOut, xValue)
             : cardTargetLegality(
                   library, caster, spec, valid, card, controller, reasonOut, source, otherZones, spell, xValue,
-                  link.api == QLatin1String("CopySpellAbility") || link.api == QLatin1String("ChangeTargets"));
+                  link.api == QLatin1String("CopySpellAbility") || link.api == QLatin1String("ChangeTargets"),
+                  parentTargetController);
     if (legality != Legality::Legal) {
         return legality;
     }
@@ -3472,7 +3485,8 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
         Target target;
         QString reason;
         const Legality legality =
-            readTarget(library, caster, spell, source, link, arrow, target, otherZones, reason, allowX, xValue);
+            readTarget(library, caster, spell, source, link, arrow, target, otherZones, reason, allowX, xValue,
+                       parentTargetController);
         if (legality == Legality::Unknown) {
             return reason;
         }
@@ -3589,7 +3603,8 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
                         ? stackObjectWithTargetsLegality(library, caster, spec, valid, card, spell, source, otherZones,
                                                          controller, ignored, xValue)
                         : cardTargetLegality(library, caster, spec, valid, card, controller, ignored, source,
-                                             otherZones, spell, xValue, link.api == QLatin1String("CopySpellAbility"));
+                                             otherZones, spell, xValue, link.api == QLatin1String("CopySpellAbility"),
+                                             parentTargetController);
                 if (legality == Legality::Unknown) {
                     unknownSeen = true;
                 } else if (legality == Legality::Legal && (!constrained || named.contains(controller)) &&
@@ -4172,6 +4187,11 @@ bool onlyUnpromptedParams(const rules::ScriptAbility &link)
         const QString value = pair.second.trimmed();
         bool ok = false;
         if (common.contains(pair.first)) {
+            continue;
+        }
+        // A Branch arm link carries its gate (`ConditionCheckSVar$` / `ConditionSVarCompare$`) and a side
+        // description; neither asks anyone anything.
+        if (pair.first.startsWith(QLatin1String("Condition")) || pair.first.endsWith(QLatin1String("Description"))) {
             continue;
         }
         if (discard) {
@@ -5461,6 +5481,9 @@ QList<Server_Player *> ExpansionState::definedPlayers(const QString &defined)
     playersContext.remembered = &expansionRemembered;
     playersContext.targetedController = targetedController;
     playersContext.targetedOwner = targetedOwner;
+    playersContext.parentTargets = parentTargets;
+    playersContext.parentTargetCard = parentTargetCard;
+    playersContext.parentTargetController = parentTargetController;
     playersContext.library = &library; // the board scans (ControlsCreature, ControlsPermanent) read card scripts
     QList<Server_Player *> result;
     const QString refusal = definedresolver::resolvePlayers(rules::PlayerSpec::parse(defined), playersContext, result);
@@ -10588,8 +10611,19 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     const bool allowXHere = allowX;
                     QList<Target> candidates;
                     bool unknownSeen = false;
+                    Server_Player *parentTargetController = nullptr;
+                    for (const LinkRange &before : ranges) {
+                        if (before.index >= range.index) {
+                            break;
+                        }
+                        const QList<Target> earlier = linkTargets.value(before.index);
+                        if (earlier.size() == 1) {
+                            parentTargetController =
+                                earlier.first().controller ? earlier.first().controller : earlier.first().player;
+                        }
+                    }
                     collectLegalTargets(library, caster, card, sourcePermanent, link, range.otherZones, players,
-                                        allowXHere, targetX, candidates, unknownSeen);
+                                        allowXHere, targetX, candidates, unknownSeen, parentTargetController);
                     if (wantsUniqueTargets(link)) {
                         // TargetUnique$: leave out what an earlier link already targets.
                         QList<Target> taken;
@@ -10607,6 +10641,23 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                     Server_Player *picker = nullptr; // S1a2: who answers the pick; null is the caster
                     if (link.has(QStringLiteral("TargetingPlayer"))) {
+                        // The latest earlier targeted link's targets, for `ParentTargetedController`.
+                        expansion.parentTargets.clear();
+                        for (const LinkRange &before : ranges) {
+                            if (before.index >= range.index) {
+                                break;
+                            }
+                            for (const Target &each : linkTargets.value(before.index)) {
+                                expansion.parentTargets.append({each.player, each.card, each.controller});
+                            }
+                        }
+                        expansion.parentTargetCard =
+                            expansion.parentTargets.size() == 1 ? expansion.parentTargets.first().card : nullptr;
+                        expansion.parentTargetController =
+                            expansion.parentTargets.size() == 1
+                                ? (expansion.parentTargets.first().card ? expansion.parentTargets.first().controller
+                                                                         : expansion.parentTargets.first().player)
+                                : nullptr;
                         const QList<Server_Player *> choosers =
                             definedPlayers(link.param(QStringLiteral("TargetingPlayer")).trimmed());
                         if (choosers.isEmpty()) {
@@ -12187,6 +12238,7 @@ QString runResolveSegment(SegmentContext &seg,
     handlerContext.targetCard = target.card;
     handlerContext.targetController = target.controller;
     handlerContext.targetZone = target.zone;
+    handlerContext.targetsKnown = true;
     handlerContext.arrows = arrowsFrom(caster, card);
     for (const Target &each : allTargets) {
         handlerContext.targets.append({each.player, each.card, each.controller});
@@ -14061,6 +14113,21 @@ QString runResolveSegment(SegmentContext &seg,
                 choiceResolvedToNoOp = true;
                 continue;
             }
+            // "Exile up to one target ... return that card": with no target chosen, the delayed trigger has no card
+            // or owner to carry and is not set up.
+            const QString delayedRemember = link.param(QStringLiteral("RememberObjects"));
+            const bool delayedNeedsTarget =
+                api == QLatin1String("DelayedTrigger") &&
+                (delayedRemember.contains(QLatin1String("Targeted")) ||
+                 delayedRemember.contains(QLatin1String("Remembered")) ||
+                 delayedRemember.contains(QLatin1String("ParentTarget")) ||
+                 link.param(QStringLiteral("ValidPlayer")).contains(QLatin1String("IsTriggerRemembered")));
+            if (delayedNeedsTarget && parentTargets.isEmpty() && chainTargets.isEmpty() &&
+                std::any_of(supportedLinks.cbegin(), supportedLinks.cbegin() + linkIndex,
+                            [](const rules::ScriptAbility &each) { return each.has(QStringLiteral("ValidTgts")); })) {
+                choiceResolvedToNoOp = true;
+                continue;
+            }
         }
         if (link.has(QStringLiteral("ValidTgts"))) {
             // TGT-LINKS: this link acts on its own targets; one with none left does nothing.
@@ -14121,6 +14188,31 @@ QString runResolveSegment(SegmentContext &seg,
                     remembered.produced = true;
                     remembered.amount = 0;
                 }
+                // An up-to target link that remembers what it targets/affects remembers nothing: the set is known
+                // (empty), so a later `ConditionDefined$ Remembered` reads 0 instead of an unknown memory.
+                bool remembersNothing = false;
+                bool imprintsNothing = link.has(QStringLiteral("ImprintCards"));
+                for (const auto &param : link.params) {
+                    if (param.second.trimmed() == QLatin1String("True")) {
+                        if (param.first.startsWith(QLatin1String("Remember"))) {
+                            remembersNothing = true;
+                        }
+                        if (param.first.startsWith(QLatin1String("Imprint"))) {
+                            imprintsNothing = true;
+                        }
+                    }
+                }
+                if (link.has(QStringLiteral("RememberObjects"))) {
+                    remembersNothing = true;
+                }
+                if (remembersNothing || imprintsNothing) {
+                    remembered.produced = true;
+                    remembered.producedExplicitly = true;
+                    remembered.amount = 0;
+                }
+                if (imprintsNothing) {
+                    remembered.imprintedProduced = true;
+                }
                 continue;
             }
         }
@@ -14151,6 +14243,7 @@ QString runResolveSegment(SegmentContext &seg,
         for (const Target &each : effectParentTargets) {
             handlerContext.parentTargets.append({each.player, each.card, each.controller});
         }
+        effectsupport::applyRememberTargets(link, handlerContext);
         const rules::EffectCheck *registeredCheck = rules::EffectRegistry::instance().find(api);
         // A1: Destroy and DealDamage with neither ValidTgts$ nor Defined$ act on the effect's own permanent (Defined$
         // Self); every other effect still reads a missing Defined$ as You.
@@ -14342,6 +14435,9 @@ QString runResolveSegment(SegmentContext &seg,
             }
             remembered.playersProduced = remembered.playersProduced || !players.isEmpty();
             // The later links of this plan read the imprinted cards now; the source keeps them once the plan runs.
+            if (!imprint.isEmpty()) {
+                remembered.imprintedProduced = true; // known even when nothing was chosen
+            }
             for (Server_Card *each : imprinted) {
                 if (!remembered.imprinted.contains(each)) {
                     remembered.imprinted.append(each);
@@ -15978,6 +16074,7 @@ QString runResolveSegment(SegmentContext &seg,
                             }
                             rules::CardFacts permanentFacts = factsOf(library, permanent, p == caster,
                                                                       sourcePermanent && permanent == sourcePermanent);
+                            effectsupport::applyEffectTargetFacts(permanentFacts, handlerContext, permanent);
                             if (onlyPlayer) {
                                 permanentFacts.targetPlayerKnown = true;
                                 permanentFacts.controlledByTarget = true;

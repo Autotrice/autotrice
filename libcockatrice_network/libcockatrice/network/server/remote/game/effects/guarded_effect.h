@@ -224,7 +224,8 @@ canGuardHandlerArm(const rules::ScriptAbility &link, const QMap<QString, QString
             const bool libraryDest = link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Library");
             const bool unordered = link.param(QStringLiteral("RandomOrder")).trimmed() == QLatin1String("True") ||
                                    link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
-            return (!libraryDest || unordered) && !link.has(QStringLiteral("Hidden")) && !link.has(QStringLiteral("Defined"));
+            return (!libraryDest || unordered) && !link.has(QStringLiteral("Hidden")) &&
+                   !link.has(QStringLiteral("Defined"));
         }
         return link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
                !link.has(QStringLiteral("Hidden")) &&
@@ -665,6 +666,8 @@ inline EffectPlanContext freshContext(const EffectPlanContext &planning)
     fresh.targetCard = planning.targetCard;
     fresh.targetController = planning.targetController;
     fresh.targets = planning.targets;
+    fresh.targetsKnown = planning.targetsKnown;
+    fresh.chainTargets = planning.chainTargets;
     fresh.targetZone = planning.targetZone;
     fresh.parentTargetCard = planning.parentTargetCard;
     fresh.parentTargetController = planning.parentTargetController;
