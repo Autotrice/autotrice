@@ -2300,6 +2300,7 @@ void offerTriggers(Server_Game *game,
                 if (event.kind == rules::TriggerSpec::Event::ZoneChanged) {
                     context.originZone = event.originZone;
                     context.destinationZone = event.destinationZone;
+                    context.spellResolved = event.spellResolved;
                     context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
                 }
                 if (rule->subjectIsDamage) {

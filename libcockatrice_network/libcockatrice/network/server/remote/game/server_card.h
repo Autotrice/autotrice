@@ -562,6 +562,10 @@ struct CardRulesState
     /// Server-only: the spell was paid with its Escape cost, so a Harmonize or Jump-start given to the card doesn't
     /// exile it. Z: cleared on any zone change; R: no (server-only); U: yes (whole-struct snapshot).
     bool escapeCast = false;
+    /// KW-CIPHER, server-only: the spell resolved off the stack (not countered or fizzled), set just before the move
+    /// off the stack so the ZoneChanged event records it. Z: cleared on any zone change; R: no (server-only); U: yes
+    /// (whole-struct snapshot; undoing the resolve restores the pre-resolve false).
+    bool spellResolved = false;
     /// KW-ETBCOUNTER, server-only: the zone the permanent was cast from, kept while it is on the battlefield after
     /// resolving from the stack (empty: it was not cast, e.g. put onto the battlefield). Z: set on stack -> battlefield
     /// from castFromZone, cleared on any other zone change; R: no (server-only); U: yes (whole-struct snapshot).
@@ -1833,6 +1837,14 @@ public:
     void setResolving(bool value)
     {
         rules.resolving = value;
+    }
+    bool isSpellResolved() const
+    {
+        return rules.spellResolved;
+    }
+    void setSpellResolved(bool value)
+    {
+        rules.spellResolved = value;
     }
     void clearActivations()
     {

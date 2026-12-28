@@ -285,6 +285,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     if (fromZone != toZone) {
         exileInsteadOfGrave = false;
         escapeCast = false;
+        spellResolved = false;
     }
     // KW-ETBCOUNTER: what a permanent was cast from survives the resolve (castFromZone is cleared just below).
     if (toTable && fromZone == ZoneNames::STACK) {

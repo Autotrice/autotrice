@@ -552,6 +552,9 @@ struct TriggerSpec
     QStringList excludedDestinations;
     /// ChangesZone: `ExcludedOrigins$` as zone names; a card that moves from one of these does not trigger it.
     QStringList excludedOrigins;
+    /// ChangesZone (ZoneChanged): `SpellResolved$ True`, only a spell that resolved (not countered or fizzled) moving
+    /// off the stack (CR 702.99a Cipher's encode trigger).
+    bool requiresResolvedSpell = false;
     /// ChangesZone (Static$ True): `TriggerController$ TriggeredCardController` on a card the watcher does not
     /// control, so the stackless run belongs to that card's controller rather than the watcher's.
     bool triggerControllerIsCard = false;

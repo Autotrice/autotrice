@@ -294,6 +294,7 @@ inline bool rsame(const TriggerEvent &a, const TriggerEvent &b)
            rsame(a.priorTargets, b.priorTargets) && a.eventCmc == b.eventCmc && rsame(a.castHistory, b.castHistory) &&
            a.counterType == b.counterType && a.activationKinds == b.activationKinds && a.phase == b.phase &&
            rsame(a.batch, b.batch) && a.originZone == b.originZone && a.destinationZone == b.destinationZone &&
+           a.spellResolved == b.spellResolved &&
            a.sourceControllerId == b.sourceControllerId && a.playerSubject == b.playerSubject &&
            a.sourceCard == b.sourceCard && a.turnPlayerId == b.turnPlayerId &&
            a.defenderPlayerId == b.defenderPlayerId && a.defenderCardId == b.defenderCardId &&

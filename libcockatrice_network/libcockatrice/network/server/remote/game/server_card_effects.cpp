@@ -5004,7 +5004,8 @@ void moveSpellOffStack(Server_Game *game,
                        ResolveRecord &record,
                        GameEventStorage &ges,
                        const QList<std::shared_ptr<PlannedEffect>> &followUps,
-                       bool paradigmArm = false)
+                       bool paradigmArm = false,
+                       bool spellResolved = false)
 {
     const Server_AbstractPlayer::CrossOwnerMoves cross(caster);
     // KW-PARADIGM: what the effect names, read before the move (a copy is gone once it leaves the stack).
@@ -5019,6 +5020,10 @@ void moveSpellOffStack(Server_Game *game,
         card->advanceOfferedMember();
         effectsupport::refreshOfferGroupText(caster, card, ges);
         return;
+    }
+    if (!card->isOfferedTrigger()) {
+        // The ZoneChanged event this move notes reads this to tell a resolved spell from a countered or fizzled one.
+        card->setSpellResolved(spellResolved);
     }
     if (flashbackExile) {
         const QString name = nameOf(card);
@@ -8354,7 +8359,13 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             // An Optional$ TgtChoose Discard's "may" is each discarding player's own up-to-N pick (the Discard arm).
             rules::optionalDiscardPick(link) ||
             // An Optional$ Mode$ Hand Discard of a player group: each player's own yes/no (the Discard arm).
-            rules::optionalHandDiscardEach(link);
+            rules::optionalHandDiscardEach(link) ||
+            // KW-CIPHER: the untargeted Haunting encode asks its own "may" once a creature to encode on is known, so
+            // with no creature there is no question.
+            (link.api == QLatin1String("ChangeZone") &&
+             link.param(QStringLiteral("Haunting")).trimmed() == QLatin1String("True") &&
+             !link.has(QStringLiteral("ValidTgts")) &&
+             link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True"));
         // T8-371: a DealDamage whose OptionalDecider$ is the target's controller asks that player the "may".
         const bool targetControllerDecides = rules::dealDamageTargetControllerDecider(link);
         // t8-1008: an arm link of a Branch planned after a pause asks its plain "may" when the plan reaches it, once
@@ -17718,7 +17729,7 @@ QString runResolveSegment(SegmentContext &seg,
     } else if (!spellPlaced && !pausing && !seg.isResume) { // paused spells wait on the stack (finishPausedResolve)
         moveSpellOffStack(game, library, card, stack, caster, spellOwner, resolvedDungeonScript, flashbackExile,
                           adventureExile, buybackToHand, spellToExile, exileCounters, spellVerdict, record, ges,
-                          spellFollowUp, paradigmArm);
+                          spellFollowUp, paradigmArm, !fizzled);
     }
 
     // TOKEN-ETB: every token this resolve created (Token, fixed-token and copy APIs all record a CreateTokens step)
@@ -18281,7 +18292,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             : QString();
     moveSpellOffStack(game, *libraryPtr, spell, stack, caster, spellOwner, resolvedDungeonScript, flashbackExile,
                       adventureExile, buybackToHand, spellToExile, exileCounters, spellVerdict, pending.paused->record,
-                      ges, spellFollowUp, paradigmArm);
+                      ges, spellFollowUp, paradigmArm, !fizzled);
 }
 
 } // namespace resolvepause
