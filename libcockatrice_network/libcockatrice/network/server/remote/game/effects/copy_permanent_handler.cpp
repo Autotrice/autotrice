@@ -451,6 +451,9 @@ bool canCopyOrigin(const rules::CardScriptLibrary &library, const Server_Card *c
 /// copiable values are the card's own face (CR 707.2).
 QString publicZoneCopyOrigin(const rules::CardScriptLibrary &library, const Server_Card *card, CopyOrigin &out)
 {
+    if (!card) {
+        return QStringLiteral("the card to copy is not on the battlefield; copy it by hand");
+    }
     const QString zone = card->getZone() ? card->getZone()->getName() : QString();
     if (zone != ZoneNames::GRAVE && zone != ZoneNames::EXILE && zone != ZoneNames::DECK) {
         return QStringLiteral("%1 is not on the battlefield, in a graveyard, exile or a library; copy it by hand")
@@ -997,7 +1000,8 @@ private:
 };
 
 /// Appends a CloneEffect making @p becomer a copy of @p copied. @p lastKnown is a plain card read from the trigger's
-/// last-known record; otherwise the source's copiable values are snapshotted (a token script, a copy, another face).
+/// last-known record; otherwise the source's copiable values are snapshotted (a token script, a copy, another face;
+/// a card in a graveyard, exile or library by its own script).
 QString makeCloneEffect(const rules::CardScriptLibrary &library,
                         Server_Card *becomer,
                         const Server_Card *copied,
@@ -1024,8 +1028,13 @@ QString makeCloneEffect(const rules::CardScriptLibrary &library,
         }
         origin.name = copied->getName();
         origin.copyOf = copied->getName();
-    } else if (const QString reason = copyOriginBlock(library, copied, origin); !reason.isEmpty()) {
-        return reason;
+    } else {
+        const bool onTable = copied && copied->getZone() && copied->getZone()->getName() == ZoneNames::TABLE;
+        if (const QString reason =
+                onTable ? copyOriginBlock(library, copied, origin) : publicZoneCopyOrigin(library, copied, origin);
+            !reason.isEmpty()) {
+            return reason;
+        }
     }
     out.effects.append(std::make_shared<CloneEffect>(becomer, controller, std::move(origin), spec));
     return {};
