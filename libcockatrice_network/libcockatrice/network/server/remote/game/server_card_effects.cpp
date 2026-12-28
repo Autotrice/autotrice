@@ -3985,47 +3985,53 @@ int tokenCopyPassLinks(const rules::CardFace &face,
     return taken;
 }
 
-/// The links of @p links from @p at that are passes of @p loop, a RepeatEach over players spliced in ahead of the
-/// resolve: whole copies of its RepeatSubAbility$ chain, every link one that runs straight through
-/// (plainBeforePause), so the pause a later RepeatCards$ marker makes comes after all of them (Guff Rewrites History's
-/// dig per owner). Returns how many links they take, 0 when there are none, when no such marker follows, or when a
-/// pass could pause itself: a resolve can't stop between two passes, because the resumed part doesn't know them as
-/// passes any more, and every player chooses before anything is sacrificed or discarded (CR 101.4).
+/// The links of @p face's @p loop, a RepeatEach over players, that one pass runs: its RepeatSubAbility$ chain when
+/// every link runs straight through (plainBeforePause) and asks nothing at resolve time. Empty when the loop isn't over
+/// players or a pass could pause itself (a resolve can't stop between two passes, because the resumed part doesn't know
+/// them as passes any more, and every player chooses before anything is sacrificed or discarded, CR 101.4).
+QStringList playerPassBody(const rules::CardFace &face, const rules::ScriptAbility &loop)
+{
+    QStringList body;
+    if (!loop.has(QStringLiteral("RepeatPlayers"))) {
+        return body;
+    }
+    static const QSet<QString> mayPause = {"Discard", "Sacrifice", "Scry", "Surveil"};
+    for (QString key = loop.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty();) {
+        const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
+        if (!inPass.isValid() || !rules::plainBeforePause(inPass.api) || mayPause.contains(inPass.api) ||
+            rules::asksExiledCardMove(inPass)) {
+            return {};
+        }
+        body.append(inPass.api);
+        key = inPass.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return body;
+}
+
+/// The links of @p links from @p at that are passes of @p loop, a RepeatEach over players expanded ahead of the
+/// resolve: whole copies of its playerPassBody(). Returns how many links they take, 0 when there are none or a pass
+/// could pause itself. #4412: the passes count wherever they stand, not only ahead of a later RepeatCards$ marker, so a
+/// late vote after the loop pauses.
 int playerPassLinks(const rules::CardFace &face,
                     const rules::ScriptAbility &loop,
                     const QList<rules::ScriptAbility> &links,
                     int at)
 {
-    if (!loop.has(QStringLiteral("RepeatPlayers"))) {
+    const QStringList body = playerPassBody(face, loop);
+    const int length = int(body.size());
+    if (length == 0) {
         return 0;
     }
-    QStringList body;
-    for (QString key = loop.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty();) {
-        const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
-        static const QSet<QString> mayPause = {"Discard", "Sacrifice", "Scry", "Surveil"};
-        if (!inPass.isValid() || !rules::plainBeforePause(inPass.api) || mayPause.contains(inPass.api) ||
-            rules::asksExiledCardMove(inPass) || body.size() >= links.size()) {
-            return 0;
-        }
-        body.append(inPass.api);
-        key = inPass.param(QStringLiteral("SubAbility")).trimmed();
-    }
-    const auto markerFollows = [&links](int from) {
-        return std::any_of(links.cbegin() + from, links.cend(), [](const rules::ScriptAbility &later) {
-            return later.api == QLatin1String("RepeatEach") && later.has(QStringLiteral("RepeatCards"));
-        });
-    };
     int taken = 0;
-    const int length = int(body.size());
-    while (length > 0 && at + taken + length <= links.size()) {
+    while (at + taken + length <= links.size()) {
         for (int i = 0; i < length; ++i) {
             if (links.at(at + taken + i).api != body.at(i)) {
-                return markerFollows(at + taken) ? taken : 0;
+                return taken;
             }
         }
         taken += length;
     }
-    return markerFollows(at + taken) ? taken : 0;
+    return taken;
 }
 
 /// t8-1007: whether the Branch @p branch, met after the first @p at of @p links, is one the plan pauses before.
@@ -4059,7 +4065,8 @@ bool isTypesMarker(const rules::ScriptAbility &link)
 bool pausableChain(const rules::CardFace &face,
                    const rules::ScriptAbility &first,
                    const QList<rules::ScriptAbility> &allLinks,
-                   const QList<resolvesegment::LateLink> &lateLinks)
+                   const QList<resolvesegment::LateLink> &lateLinks,
+                   const QHash<int, std::pair<int, int>> &repeatPass)
 {
     // CY3: a handler's continuation links (a connive's draw and discard stages) are inserted after the script's own
     // chain by the resolver, so they are not part of it.
@@ -4097,6 +4104,22 @@ bool pausableChain(const rules::CardFace &face,
     // the resumed segment.
     const bool endsInLateClash = resolvesegment::lateLinkIs(lateLinks, int(allLinks.size()) - 1,
                                                             resolvesegment::LateLink::Why::ClashAfterHandMove);
+    const auto playerLoopPasses = [&](const rules::ScriptAbility &loop, int at) {
+        const int matched = playerPassLinks(face, loop, links, at);
+        if (matched <= 0 || at >= links.size() || links.at(at).api == QLatin1String("RepeatEach")) {
+            return matched;
+        }
+        const auto tag = repeatPass.constFind(at);
+        if (tag == repeatPass.constEnd()) {
+            return matched;
+        }
+        const int group = tag->first;
+        int tagged = 0;
+        while (at + tagged < links.size() && repeatPass.value(at + tagged, {-1, -1}).first == group) {
+            ++tagged;
+        }
+        return tagged > 0 && tagged <= matched ? tagged : matched;
+    };
     rules::ScriptAbility step = first;
     for (int i = 0; i < links.size(); ++i) {
         if (endsInLateClash && i + 1 == links.size() && step.api == QLatin1String("Clash")) {
@@ -4169,10 +4192,14 @@ bool pausableChain(const rules::CardFace &face,
         } else if (const int passes =
                        step.isValid() && step.api == QLatin1String("RepeatEach")
                            ? (tokenCopyPassLinks(face, step, links, i) > 0 ? tokenCopyPassLinks(face, step, links, i)
-                                                                           : playerPassLinks(face, step, links, i))
+                                                                           : playerLoopPasses(step, i))
                            : 0;
                    passes > 0) {
             i += passes - 1; // the loop's passes stand where its own link was
+        } else if (step.isValid() && step.api == QLatin1String("RepeatEach") &&
+                   links.at(i).api == QLatin1String("RepeatEach") && links.at(i).has(QStringLiteral("RepeatPlayers")) &&
+                   !playerPassBody(face, step).isEmpty()) {
+            // A deferred loop over players is spliced by the planning loop; its plain passes count as pausable.
         } else if (step.isValid() && step.api == QLatin1String("Branch") && i > 0 &&
                    branchPausableAt(face, step, links, i)) {
             // t8-1007: a Branch the plan pauses before (branchPausable) stands as its expanded arm links, read in turn.
@@ -4199,6 +4226,9 @@ bool pausableChain(const rules::CardFace &face,
                     // REVEAL-THEN-CHOICE: a GenericChoice left in the chain is asked after the reveal before it ran,
                     // and that reveal is the pause point's lead-in.
                     !(step.api == QLatin1String("GenericChoice") ||
+                      // #4412: a vote that waits for an earlier question is a pause point wherever it stands; the
+                      // links after it run in the resumed segment.
+                      voteLate.at(i) ||
                       // t8-995b: the spacer a vote that waits (its late link record) follows asks nothing and has no
                       // effect.
                       (step.api == QLatin1String("BlankLine") && i + 1 < links.size() && voteLate.at(i + 1)) ||
@@ -7995,10 +8025,12 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     } else if (linkCheck.isEmpty() && voteWaitsForEarlierQuestion(link, chain)) {
         // t8-995b (CR 608.2c): an earlier link of this chain asks its question when the chain runs, so the vote waits
         // for it: the marker stands in the chain and the plan pauses before it, then expands the vote on resume (the
-        // vote's own sub-links follow it there). Nothing is asked or written now.
+        // vote's own sub-links follow it there). Nothing is asked or written now. #4412: the links after the vote stay
+        // in the chain and run in the resumed segment after the vote's branches.
         resolvesegment::setLateLink(state.lateLinks, int(chain.size()),
                                     resolvesegment::LateLink::Why::VoteAfterQuestion);
         chain.append(link);
+        followSubAbility(link);
         return;
     } else if (linkCheck.isEmpty() &&
                voteexpand::playerVote(
@@ -12708,7 +12740,25 @@ QString runResolveSegment(SegmentContext &seg,
     const bool allowPause =
         prompts.canPause && skippedWarnings.isEmpty() && branchTags.isEmpty() &&
         !(card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer) &&
-        (seg.isResume || pausableChain(face, firstLink, supportedLinks, seg.lateLinks)); // judged once
+        (seg.isResume || pausableChain(face, firstLink, supportedLinks, seg.lateLinks, seg.repeatPass)); // judged once
+    if (!allowPause) {
+        // #4412: a late vote or clash after an earlier link needs the plan to stop before it. Where the chain can't
+        // pause, refuse now, before the earlier link asks its question, rather than after its answer.
+        for (int at = seg.startLinkIndex + 1; at < int(supportedLinks.size()); ++at) {
+            const bool lateClash =
+                resolvesegment::lateLinkIs(seg.lateLinks, at, resolvesegment::LateLink::Why::ClashAfterHandMove);
+            if (!lateClash &&
+                !resolvesegment::lateLinkIs(seg.lateLinks, at, resolvesegment::LateLink::Why::VoteAfterQuestion)) {
+                continue;
+            }
+            const QString lateApi = lateClash ? QStringLiteral("Clash") : QStringLiteral("Vote");
+            gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, lateApi,
+                                   lateApi.toLower() + QStringLiteral(":late:no-pause"), QStringLiteral("resolve"));
+            return lateClash ? QStringLiteral("this clash can't wait for the effects before it; resolve it by hand")
+                             : QStringLiteral("this vote can't be asked after the question before it; resolve it by "
+                                              "hand");
+        }
+    }
     // The passes of one RepeatEach that only make tokens enter as one batch (CR 616.1: they are one event), so their
     // enter plans wait here and commit together once the last pass has made its tokens.
     resolvearms::TokenBatcher tokenBatcher(game, &library);
@@ -13113,7 +13163,12 @@ QString runResolveSegment(SegmentContext &seg,
                 pauseApiName = lateApi;
                 break;
             }
-            const rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
+            rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
+            if (!lateClash) {
+                // #4412: the vote's SubAbility$ links already sit in the chain after it; only its branches and
+                // VoteSubAbility$ are expanded here.
+                lateLink.params.removeIf([](const auto &pair) { return pair.first == QLatin1String("SubAbility"); });
+            }
             // review-G6-L2: a die the vote's choice rolls is a new die, numbered after the ones already planned.
             linkexpand::ExpansionState lateState = linkexpand::resumeLate(
                 seg, prompts, ges, remembered, handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy")));
