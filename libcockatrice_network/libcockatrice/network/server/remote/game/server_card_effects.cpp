@@ -17096,8 +17096,11 @@ QString runResolveSegment(SegmentContext &seg,
                     return reason;
                 }
             }
-            const effectsupport::AutomatedMoveResult checkMove = effectsupport::automatedMove(
-                library, players, card, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Graveyard"));
+            effectsupport::AutomatedMoveOptions checkOptions;
+            checkOptions.chooserId = caster ? caster->getPlayerId() : -1; // CR 616.1: the spell's controller chooses
+            const effectsupport::AutomatedMoveResult checkMove =
+                effectsupport::automatedMove(library, players, card, caster, spellOwner, QStringLiteral("Stack"),
+                                             QStringLiteral("Graveyard"), checkOptions);
             const effectsupport::MoveVerdict &checkVerdict = checkMove.verdict;
             if (const Server_Card *replacer = checkVerdict.blocker ? checkVerdict.blocker
                                               : checkVerdict.zone == QLatin1String(ZoneNames::DECK)
