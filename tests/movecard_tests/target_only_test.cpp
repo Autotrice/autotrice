@@ -25,6 +25,7 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -110,6 +111,10 @@ const char *kScripts[][2] = {
               "Next\nSVar:Next:DB$ TargetOnly | ValidTgts$ Artifact\n"},
     {"blocked", "Name:Test Blocked\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ "
                 "Bad\nSVar:Bad:DB$ Destroy | Defined$ ParentTarget | NotARealKey$ True\n"},
+    {"indicate_trigger",
+     "Name:Test Indicate Trigger\nManaCost:1\nTypes:Enchantment\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigIndicate\n"
+     "SVar:TrigIndicate:DB$ TargetOnly | ValidTgts$ Permanent\n"},
     {"recall", "Name:Test Recall\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature | "
                "RememberObjects$ ThisTargetedCard | SubAbility$ Hit\nSVar:Hit:DB$ Destroy | Defined$ Remembered\n"},
     {"sweep", "Name:Test Sweep\nManaCost:2 R\nTypes:Sorcery\nA:SP$ DamageAll | ValidTgts$ Opponent | NumDmg$ 3 | "
@@ -149,6 +154,7 @@ std::string makeDeck()
     deck.addCard("Test Alone", "main");
     deck.addCard("Test Chain", "main");
     deck.addCard("Test Blocked", "main");
+    deck.addCard("Test Indicate Trigger", "main");
     deck.addCard("Indicate", "main");
     deck.addCard("Test Yard", "main");
     deck.addCard("Test Recall", "main");
@@ -261,6 +267,46 @@ protected:
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    /// Moves @p name from @p player's library to their hand, then onto the battlefield by a game command so its
+    /// enters trigger is offered.
+    Server_Card *enterFromHand(Server_Player *player, const QString &name)
+    {
+        Server_Card *inHand = put(player, name, ZoneNames::HAND);
+        EXPECT_NE(inHand, nullptr);
+        if (!inHand) {
+            return nullptr;
+        }
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(inHand->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+            if (card->getName() == name) {
+                return card;
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString() << " on the battlefield";
+        return nullptr;
+    }
+
+    static Server_Card *offeredTriggerOn(Server_Player *player)
+    {
+        for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                return card;
+            }
+        }
         return nullptr;
     }
 
@@ -602,6 +648,46 @@ TEST_F(TargetOnlyTest, RealIndicateResolvesWithNoRefusalAndUndoes)
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::STACK)->getCards().first()->getId(), spellId);
     ASSERT_EQ(players[0]->getArrows().size(), 1);
     EXPECT_EQ(dynamic_cast<Server_Card *>(players[0]->getArrows().first()->getTargetItem()), field);
+}
+
+// Indicate's TargetOnly effect on an offered trigger: no arrow is drawn, the target comes from the prompt, and its
+// answer is consumed by the pick so the no-op does not trip hasUnusedAnswers().
+TEST_F(TargetOnlyTest, IndicateTriggerAnswersTheTargetPromptAndResolvesAsANoOp)
+{
+    startGame();
+    Server_Card *field = put(players[0], "Test Field", ZoneNames::TABLE);
+    ASSERT_NE(field, nullptr);
+    ASSERT_NE(enterFromHand(players[0], "Test Indicate Trigger"), nullptr);
+    Server_Card *offer = offeredTriggerOn(players[0]);
+    ASSERT_NE(offer, nullptr) << "entering offered no trigger";
+
+    GameEventStorage asked;
+    ASSERT_EQ(resolve(players[0], offer, asked), Response::RespOk) << refusalOf(asked).toStdString();
+    EXPECT_TRUE(refusalOf(asked).isEmpty());
+    EXPECT_TRUE(players[0]->getArrows().isEmpty()) << "the target is picked from the prompt, not drawn";
+
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr) << "no target prompt opened";
+    ASSERT_EQ(pending->spec.kind, PromptSpec::PickCards);
+    int option = -1;
+    for (int i = 0; i < pending->spec.options.size(); ++i) {
+        if (pending->spec.options[i].cardId == field->getId()) {
+            option = i;
+            break;
+        }
+    }
+    ASSERT_GE(option, 0) << "the legal permanent was not offered";
+    Command_PromptResponse answer;
+    answer.set_prompt_id(pending->promptId);
+    answer.add_option(option);
+    ResponseContainer rc(0);
+    GameEventStorage done;
+    ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, done), Response::RespOk) << refusalOf(done).toStdString();
+    EXPECT_TRUE(refusalOf(done).isEmpty());
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Field"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Indicate Trigger"), 1);
+    EXPECT_EQ(offeredTriggerOn(players[0]), nullptr);
+    EXPECT_TRUE(players[0]->getArrows().isEmpty());
 }
 
 TEST_F(TargetOnlyTest, SupportCheckForTargetedSweepsAndFlips)

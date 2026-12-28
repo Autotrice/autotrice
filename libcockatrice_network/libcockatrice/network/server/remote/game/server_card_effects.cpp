@@ -16565,6 +16565,8 @@ QString runResolveSegment(SegmentContext &seg,
         // A chain made only of TargetOnly links chooses its targets and has nothing left to do: it resolves as a
         // no-op (Indicate). A later link that needs the choice but is unsupported leaves reasons or skipped warnings,
         // so it is refused below with that link named instead of being treated as a no-op.
+        const rules::ScriptAbility &stalled = supportedLinks.isEmpty() ? seg.firstLink : supportedLinks.first();
+        const QString stalledKind = stalled.kind.isEmpty() ? QStringLiteral("link") : stalled.kind;
         const QString fullReasonText = fullReasons.join(QStringLiteral(", "));
         const bool onlyTargetOnlyLinks =
             fullReasonText.isEmpty() && skippedWarnings.isEmpty() && !supportedLinks.isEmpty() &&
@@ -16573,14 +16575,13 @@ QString runResolveSegment(SegmentContext &seg,
         if (onlyTargetOnlyLinks) {
             ++supportedEffects;
         } else if (!fullReasonText.isEmpty()) {
-            gaplog::noteResolveGaps(game, fullReasons, card->getName(), QStringLiteral("SP"), {},
-                                    QStringLiteral("resolve"));
+            gaplog::noteResolveGaps(game, fullReasons, card->getName(), stalledKind, {}, QStringLiteral("resolve"));
             return QStringLiteral("not automated yet (%1)").arg(fullReasonText);
         } else {
             const QString why = !skippedWarnings.isEmpty() ? skippedWarnings.join(QStringLiteral("; "))
                                 : lastPlannedApi.isEmpty() ? QStringLiteral("no supported effect was planned")
                                                            : QStringLiteral("%1 planned no step").arg(lastPlannedApi);
-            gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), QStringLiteral("SP"),
+            gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), stalledKind,
                                    lastPlannedApi, why, QStringLiteral("resolve"));
             return QStringLiteral("not automated yet (%1)").arg(why);
         }
