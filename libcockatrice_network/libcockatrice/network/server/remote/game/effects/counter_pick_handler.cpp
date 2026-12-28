@@ -1383,16 +1383,18 @@ public:
                 }
             }
         } else if (wanted == QLatin1String("Any")) {
+            // An unnamed counter cannot be told apart by kind: leave it by hand. Named ones are removable.
+            for (auto it = from.card->getCounters().cbegin(); it != from.card->getCounters().cend(); ++it) {
+                if (it.value() > 0 && from.card->getCounterType(it.key()).isEmpty()) {
+                    return QStringLiteral("%1 has a counter of an unnamed kind; do it by hand").arg(nameOf(from.card));
+                }
+            }
             int total = 0;
             for (int n : available) {
                 total += n;
             }
-            if (total < count) {
-                return QStringLiteral("%1 has %2 counter(s) of a named kind, not %3; do it by hand")
-                    .arg(nameOf(from.card))
-                    .arg(total)
-                    .arg(count);
-            }
+            // CR 122.1 / 608.2c: remove as many as are there when fewer than the amount.
+            count = qMin(count, total);
             for (int taken = 0; taken < count; ++taken) {
                 QString kind;
                 int left = 0;
