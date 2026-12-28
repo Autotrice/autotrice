@@ -160,15 +160,24 @@ const char *kScripts[][2] = {
                          "T:Mode$ SpellCast | ValidCard$ Card.Self | Execute$ TrigGain\n"
                          "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
                          "SVar:X:Count$Kicked.1.0\n"},
+    // Sea Gate Stormcaller's delayed SpellCast trigger: after the creature leaves and comes back, the trigger has
+    // no source permanent and must not read the kick count of the spell that set it off.
+    {"storm",
+     "Name:Test Storm\nManaCost:U\nTypes:Creature Human\nPT:2/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigEffect\n"
+     "SVar:TrigEffect:DB$ DelayedTrigger | Mode$ SpellCast | ValidCard$ Instant,Sorcery | "
+     "ValidActivatingPlayer$ You | ThisTurn$ True | Execute$ TrigGain\n"
+     "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
+     "SVar:X:Count$Kicked.2.1\n"},
     {"forest", "Name:Forest\nManaCost:no cost\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Conduit", "Test Opus", "Test Maestro", "Test Bear", "Test Bolt", "Test Bolt", "Test Earthbender",
-          "Test Skyraider", "Test Earthbender Treasure", "Test Skyraider Treasure", "Test Skyraider Kicked"}) {
+    for (const char *name : {"Test Conduit", "Test Opus", "Test Maestro", "Test Bear", "Test Bolt", "Test Bolt",
+                             "Test Earthbender", "Test Skyraider", "Test Earthbender Treasure",
+                             "Test Skyraider Treasure", "Test Skyraider Kicked", "Test Storm"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -483,6 +492,29 @@ TEST_F(TriggeredManaSpentTest, ASpellsOwnCastTriggerReadsWhetherTheSpellWasKicke
     ASSERT_EQ(moveCmd(players[0], skyraider, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     skyraider->setKickerPaid(1, false);
     EXPECT_EQ(gained(), 1);
+}
+
+TEST_F(TriggeredManaSpentTest, ADelayedCastTriggerWithNoSourcePermanentDoesNotReadTheCastSpellsKick)
+{
+    startGame();
+    Server_Card *storm = place(players[0], "Test Storm", ZoneNames::HAND);
+    ASSERT_NE(storm, nullptr);
+    ASSERT_EQ(moveCmd(players[0], storm, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], storm, ZoneNames::STACK, ZoneNames::TABLE), Response::RespOk);
+    {
+        GameEventStorage etb;
+        resolveOffer(etb); // the ETB trigger sets up the delayed SpellCast trigger
+    }
+    ASSERT_EQ(moveCmd(players[0], storm, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], storm, ZoneNames::GRAVE, ZoneNames::TABLE), Response::RespOk);
+    for (Server_Card *offer : offers(players[0])) {
+        ASSERT_EQ(moveCmd(players[0], offer, ZoneNames::STACK, ZoneNames::GRAVE), Response::RespOk);
+    }
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    ASSERT_NE(bolt, nullptr);
+    ASSERT_EQ(moveCmd(players[0], bolt, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    bolt->setKickerPaid(1, false);
+    EXPECT_TRUE(staysManual()) << "the delayed trigger has no source permanent, so the cast spell's kick is not its";
 }
 
 TEST_F(TriggeredManaSpentTest, AThresholdGateReadsKnownTotalsOnBothSides)
