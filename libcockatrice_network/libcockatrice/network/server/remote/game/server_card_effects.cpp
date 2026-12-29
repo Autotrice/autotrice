@@ -21356,6 +21356,7 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
                              permanent, ges);
     };
     const int dutyMoment = game->lastMomentId(); // Server_Game::runDuties noted it
+    QList<QPair<ResolveDetachedAttachment, QPointer<Server_Card>>> pendingDetached;
     for (const EndStepDuty &duty : game->takeDueEndStepDuties(moment)) {
         Server_Player *controller = nullptr;
         Server_Card *token = game->endStepDutyCard(duty, &controller);
@@ -21481,6 +21482,14 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
         const int oldId = token->getId();
         undoStep.leftBattlefield.append(
             snapshotCard(token, controllerId, owner->getPlayerId(), destination, destinationX));
+        for (Server_Card *attached : token->getAttachedCards()) {
+            if (attached->getZone() && attached->getZone()->getPlayer()) {
+                pendingDetached.append(
+                    {{attached->getZone()->getPlayer()->getPlayerId(), attached->getId(), controllerId, oldId,
+                      attached->isBestowed()},
+                     attached});
+            }
+        }
         {
             // #2269: an `AtEOT$ Destroy` duty destroys the permanent (Mode$ Destroyed); a sacrifice or exile does not.
             const Server_Game::DestroyScope destroying(game, what == EndStepDuty::What::Destroy);
@@ -21490,6 +21499,14 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
             undoStep.leftBattlefield.last().movedCardId = token->getId();
         }
         recordDuty(controllerId, oldId);
+    }
+    // An attachment that stayed on the battlefield when its host left is put back on it by undo (as moveDying does);
+    // one that left in the same step is restored from leftBattlefield itself.
+    for (const auto &entry : pendingDetached) {
+        const Server_Card *attached = entry.second;
+        if (attached && attached->getZone() && attached->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            undoStep.detachedAttachments.append(entry.first);
+        }
     }
     if (!dutyData.isEmpty()) {
         undoStep.data.insert(QStringLiteral("duties"), dutyData);

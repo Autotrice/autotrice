@@ -59,6 +59,7 @@ struct DepartedEventCard
     QPair<quintptr, int> key{0, -1}; ///< its identity then (card, zone changes); only compared, never followed
     rules::CardFacts facts;          ///< last-known facts
     int controllerId = -1;
+    bool operator==(const DepartedEventCard &) const = default;
 };
 
 /// FIZZLE-SINGLE-TARGET: one target a stack object had that left (or phased out, or whose controller left) while it

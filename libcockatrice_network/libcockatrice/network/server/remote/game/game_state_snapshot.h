@@ -22,6 +22,7 @@
 
 #include <QHash>
 #include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <libcockatrice/protocol/pb/color.pb.h>
 #include <libcockatrice/rules/cost_payment.h>
@@ -182,7 +183,13 @@ struct PlayerDelta
     /// What the changed and new counters were in the after state, by id. The new ones go; the changed ones move by the
     /// difference, so what a mana action did since (life paid, mana made) stays. Unset when counters has them all.
     std::optional<QMap<int, int>> countersAfter;
+    /// Every counter's count in the after state, by id, whenever the entry changed any counter (with or without the
+    /// mana group). Reconcile measures what is left from these after-values, also after a hand-written step already
+    /// took its part back.
+    std::optional<QMap<int, int>> countersAfterAll;
     std::optional<ManaState> mana;
+    /// The mana group in the after state, when @p mana changed: reconcile keeps what a mana action did since.
+    std::optional<ManaState> manaAfter;
     [[nodiscard]] bool isEmpty() const
     {
         return !ap && !arrows && !ps && !counters && !mana;
@@ -227,6 +234,21 @@ diffRules(const RulesCapture &before, const RulesCapture &after, bool turnMoved)
 void restoreRules(Server_Game *game, const RulesCapture &state);
 /// Names of the groups that differ, for test messages ("stack, effects").
 [[nodiscard]] QStringList differingRuleGroups(const RulesCapture &a, const RulesCapture &b);
+/// The groups of @p before that still differ from @p now, as a capture to restore; null when every recorded group
+/// already matches @p now.
+[[nodiscard]] std::shared_ptr<const RulesCapture> remainingRuleGroups(const RulesCapture &before,
+                                                                      const GameStateSnapshot &now);
+/// The rule fields to put back after steps ran: @p before holds the changed groups' before-values, @p after the
+/// whole rules state after the record, @p base the rules before the steps ran and @p now the rules after them. Fields
+/// the steps changed, or that changed after the record, are kept as @p now has them; buffs, effects and duties that
+/// lapsed or came due after the record are left out. Null when nothing is left to put back.
+[[nodiscard]] std::shared_ptr<const RulesCapture> reconcileRuleGroups(const RulesCapture &before,
+                                                                      const RulesCapture &after,
+                                                                      const RulesCapture &base,
+                                                                      const RulesCapture &now);
+/// The groups of @p first, plus those of @p second that @p first lacks, for two reverse deltas applied one after the
+/// other (the first keeps its before-values).
+[[nodiscard]] std::shared_ptr<const RulesCapture> mergedRules(const RulesCapture &first, const RulesCapture &second);
 
 struct GameStateSnapshot
 {
@@ -238,6 +260,9 @@ struct GameStateSnapshot
 
     /// A value copy of the whole game's cards, zones and players.
     [[nodiscard]] static GameStateSnapshot capture(const Server_Game *game);
+    /// A copy without the zones, cards and player entries that @p game no longer has (a player who left or conceded
+    /// while a resolve waited). Everything else, including the turn history, stays as captured.
+    [[nodiscard]] GameStateSnapshot withoutGone(const Server_Game *game) const;
     /// The cards this snapshot needs alive to be restored (hand them to SnapshotRegistry::hold).
     [[nodiscard]] QSet<const Server_Card *> referencedCards() const;
     /// Every captured value equal to the other's (see game_state_same.h: a type with no comparison counts as
@@ -252,23 +277,49 @@ struct GameStateSnapshot
 struct GameStateDelta
 {
     QHash<Server_Card *, Server_CardState> cards; ///< cards that changed, or that exist only in the before state
-    QList<Server_Card *> added;                   ///< cards that exist only in the after state (apply retires them)
-    QMap<ZoneKey, CardZoneState> zones;           ///< zones whose order or grid changed
+    /// The after-state of each card in @ref cards that still existed after the change, for reconcile's field-by-field
+    /// merge (a card that only exists in the before state has no entry).
+    QHash<const Server_Card *, Server_CardState> cardsAfter;
+    /// Cards that exist only in the after state (apply retires them). Weak: a record's added token is not kept alive
+    /// by the undo history, so the game's own token lifetime is unchanged; a token that left is simply gone.
+    QList<QPointer<Server_Card>> added;
+    QMap<ZoneKey, CardZoneState> zones; ///< zones whose order or grid changed
     QMap<int, PlayerDelta> players;
-    QHash<const Server_Card *, ZoneKey> places; ///< where the attached cards and arrow ends named above were
+    QHash<const Server_Card *, ZoneKey> places;      ///< where the attached cards and arrow ends named above were
     QHash<const Server_Card *, ZoneKey> placesAfter; ///< where the changed and added cards were in the after state
-    std::optional<GameScalars> game;           ///< the before-values when they changed
+    std::optional<GameScalars> game;                 ///< the before-values when they changed
+    std::optional<GameScalars> gameAfter;      ///< the after-values when game changed (reconcile keeps later changes)
     std::shared_ptr<const RulesCapture> rules; ///< only the rule groups that changed (null: none did)
-    int payerId = -1;                          ///< undoentries::keepEntry: the player whose payment this takes back
-    int payerSerial = -1;                      ///< and the number of that mana action (ManaRecord::serial)
+    std::shared_ptr<const RulesCapture>
+        rulesAfter;       ///< the full rule state after the change (reconcile keeps later changes)
+    int payerId = -1;     ///< undoentries::keepEntry: the player whose payment this takes back
+    int payerSerial = -1; ///< and the number of that mana action (ManaRecord::serial)
 
     /// What went from @p before to @p after, as the values to put back. Compares captured values only.
     [[nodiscard]] static GameStateDelta diff(const GameStateSnapshot &before, const GameStateSnapshot &after);
     [[nodiscard]] bool isEmpty() const;
     [[nodiscard]] QSet<const Server_Card *> referencedCards() const;
+    /// For a resolve record's delta: the cards whose state changed in it (and their links), but not cards only named
+    /// by its zones or arrows or that it added, so a token the record merely touched keeps the game's own lifetime.
+    [[nodiscard]] QSet<const Server_Card *> recordReferencedCards() const;
     /// Turns the "after" state back into the "before" state in place. Only valid while the game is in the "after"
     /// state this delta was diffed against. False, changing nothing, when a card it names is gone or has moved since.
     bool apply(Server_Game *game) const;
+    /// After hand-written undo steps ran, puts back only what this delta changed and no step took back. @p beforeSteps
+    /// is the game right before the steps ran: counters and the mana group are measured from it against the
+    /// after-values, so a mana action made after the record stays and a step that already took its part back is not
+    /// applied twice. Validates everything before changing anything; false with @p reason naming what could not be
+    /// put back, and nothing changed, when it can't. @p changed is set when anything was written back.
+    bool reconcile(Server_Game *game,
+                   QString *reason = nullptr,
+                   const GameStateSnapshot *beforeSteps = nullptr,
+                   bool *changed = nullptr) const;
+    /// This reverse delta followed by @p later: what was changed first keeps its before-value, the rest comes from
+    /// @p later. Used when a later command's work joins an earlier record.
+    [[nodiscard]] GameStateDelta mergedWith(const GameStateDelta &later) const;
+    /// A copy without the entries naming cards, zones or players that @p game no longer has (a player who left or
+    /// conceded while a resolve waited).
+    [[nodiscard]] GameStateDelta withoutGone(const Server_Game *game) const;
 };
 
 } // namespace gamestate

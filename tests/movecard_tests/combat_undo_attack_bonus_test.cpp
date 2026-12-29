@@ -24,6 +24,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
@@ -159,6 +160,7 @@ const char *kScripts[][2] = {
     {"banner", "Name:Test Banner\nManaCost:2\nTypes:Artifact\n"
                "S:Mode$ Continuous | Affected$ Creature.attacking+YouCtrl | AddPower$ 1 | AddToughness$ 1 | "
                "Description$ Attacking creatures you control get +1/+1.\n"},
+    {"sword", "Name:Test Sword\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:1\n"},
 };
 
 std::string makeDeck()
@@ -273,6 +275,19 @@ protected:
         }
         ADD_FAILURE() << "no " << name.toStdString();
         return nullptr;
+    }
+
+    static void attachCard(Server_Player *owner, Server_Card *card, Server_Card *host)
+    {
+        Command_AttachCard cmd;
+        cmd.set_start_zone(ZoneNames::TABLE);
+        cmd.set_card_id(card->getId());
+        cmd.set_target_player_id(host->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_card_id(host->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(owner->cmdAttachCard(cmd, rc, ges), Response::RespOk);
     }
 
     static constexpr int kMainOne = 3;
@@ -1831,12 +1846,21 @@ TEST_F(CombatUndoAttackBonusTest, DutyIsDueAgainOnceItsEndStepIsUndone)
     startGame();
     Server_Card *died = put(players[0], "Test Bear");
     addDuty(died, players[0], rules::TokenEffect::EndStep::Sacrifice);
-    addDuty(put(players[0], "Test Ogre"), players[0], rules::TokenEffect::EndStep::Sacrifice);
+    Server_Card *ogre = put(players[0], "Test Ogre");
+    Server_Card *sword = put(players[0], "Test Sword");
+    ASSERT_NE(ogre, nullptr);
+    ASSERT_NE(sword, nullptr);
+    attachCard(players[0], sword, ogre);
+    ASSERT_EQ(sword->getParentCard(), ogre);
+    addDuty(ogre, players[0], rules::TokenEffect::EndStep::Sacrifice);
     ASSERT_EQ(resolve(players[0], castOn(died, "Test Doom")), Response::RespOk);
     game->setActivePhase(Server_Game::END_PHASE);
     ASSERT_EQ(onTableCalled(players[0], "Test Ogre"), nullptr);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
-    ASSERT_NE(onTableCalled(players[0], "Test Ogre"), nullptr);
+    ogre = onTableCalled(players[0], "Test Ogre");
+    ASSERT_NE(ogre, nullptr);
+    EXPECT_EQ(sword->getParentCard(), ogre) << "undo puts the Equipment back on the restored Ogre";
+    EXPECT_TRUE(ogre->getAttachedCards().contains(sword));
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);

@@ -58,6 +58,11 @@ struct RulesAccess
     static bool sameBook(const serverrules::PlayPermissionBook &a, const serverrules::PlayPermissionBook &b);
     static bool sameCombat(const CombatState &a, const CombatState &b);
     static bool sameEnterQueue(const EnterPromptQueue &a, const EnterPromptQueue &b);
+    /// Puts @p state back into @p book, keeping the live delivery-dedupe map @p sent (what clients were last told).
+    static void restoreBook(serverrules::PlayPermissionBook &book,
+                            const serverrules::PlayPermissionBook &state,
+                            const QHash<int, QByteArray> &sent);
+    static QHash<int, QByteArray> sentOf(const serverrules::PlayPermissionBook &book);
 };
 
 // ---- rsame: exact equality, overloads declared first so the templates find them -----------------------------------
@@ -341,26 +346,29 @@ inline bool rsame(const PromptSpec &a, const PromptSpec &b)
 inline bool rsame(const PendingResolve &a, const PendingResolve &b)
 {
     return a.promptId == b.promptId && a.casterId == b.casterId && a.cardId == b.cardId && a.cardName == b.cardName &&
-           a.faceName == b.faceName && a.responderId == b.responderId && a.resolvedById == b.resolvedById && a.answers == b.answers &&
-           rsame(a.spec, b.spec) && a.deadline == b.deadline && a.revealsDraw == b.revealsDraw &&
-           a.paused.get() == b.paused.get() && a.enterCopy == b.enterCopy && a.optionalUntap == b.optionalUntap &&
-           a.openingHand == b.openingHand && a.openingHandExile == b.openingHandExile &&
-           a.enterChoice == b.enterChoice && a.turnUpChoice == b.turnUpChoice && a.enterDevour == b.enterDevour &&
-           a.enterBackup == b.enterBackup && a.enterAttachHost == b.enterAttachHost &&
-           a.enterTapUnlessLife == b.enterTapUnlessLife && a.enterTapUnlessReveal == b.enterTapUnlessReveal &&
-           a.altCostRequest.get() == b.altCostRequest.get() && a.madness == b.madness && a.miracle == b.miracle &&
-           a.miracleKeyword == b.miracleKeyword && a.crewNeeded == b.crewNeeded && a.crewVehicleId == b.crewVehicleId &&
-           a.castChoice == b.castChoice;
+           a.faceName == b.faceName && a.responderId == b.responderId && a.resolvedById == b.resolvedById &&
+           a.answers == b.answers && rsame(a.spec, b.spec) && a.deadline == b.deadline &&
+           a.revealsDraw == b.revealsDraw && a.paused.get() == b.paused.get() && a.enterCopy == b.enterCopy &&
+           a.optionalUntap == b.optionalUntap && a.openingHand == b.openingHand &&
+           a.openingHandExile == b.openingHandExile && a.enterChoice == b.enterChoice &&
+           a.turnUpChoice == b.turnUpChoice && a.enterDevour == b.enterDevour && a.enterBackup == b.enterBackup &&
+           a.enterAttachHost == b.enterAttachHost && a.enterTapUnlessLife == b.enterTapUnlessLife &&
+           a.enterTapUnlessReveal == b.enterTapUnlessReveal && a.altCostRequest.get() == b.altCostRequest.get() &&
+           a.madness == b.madness && a.miracle == b.miracle && a.miracleKeyword == b.miracleKeyword &&
+           a.crewNeeded == b.crewNeeded && a.crewVehicleId == b.crewVehicleId && a.castChoice == b.castChoice;
 }
 
-/// EffectStatic: every field (44).
+/// EffectStatic: every field (77).
 inline bool rsame(const EffectStatic &a, const EffectStatic &b)
 {
     return rsame(a.controllerId, b.controllerId) && rsame(a.sourcePlayerId, b.sourcePlayerId) &&
            rsame(a.sourceCardId, b.sourceCardId) && rsame(a.statics, b.statics) &&
            rsame(a.replacements, b.replacements) && rsame(a.id, b.id) && rsame(a.triggers, b.triggers) &&
-           rsame(a.duration, b.duration) && rsame(a.remembered, b.remembered) &&
+           rsame(a.abilities, b.abilities) && rsame(a.emblemCardId, b.emblemCardId) &&
+           rsame(a.emblemName, b.emblemName) && rsame(a.emblemText, b.emblemText) && rsame(a.duration, b.duration) &&
+           rsame(a.remembered, b.remembered) && rsame(a.rememberedNames, b.rememberedNames) &&
            rsame(a.exileOnMoved, b.exileOnMoved) && rsame(a.forgetOnMoved, b.forgetOnMoved) &&
+           rsame(a.forgetOnPhasedIn, b.forgetOnPhasedIn) && rsame(a.phaseInTapped, b.phaseInTapped) &&
            rsame(a.exileOnMovedSource, b.exileOnMovedSource) &&
            rsame(a.exileOnMovedSourceZones, b.exileOnMovedSourceZones) &&
            rsame(a.watchedSourceZoneChanges, b.watchedSourceZoneChanges) && rsame(a.boon, b.boon) &&
@@ -370,19 +378,26 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.forgetUntapped, b.forgetUntapped) && rsame(a.remembers, b.remembers) &&
            rsame(a.imprints, b.imprints) && rsame(a.imprinted, b.imprinted) &&
            rsame(a.rememberedNumber, b.rememberedNumber) && rsame(a.chosenNumber, b.chosenNumber) &&
+           rsame(a.chosenName, b.chosenName) && rsame(a.chosenColor, b.chosenColor) &&
            rsame(a.chosenPlayerId, b.chosenPlayerId) && rsame(a.remembersPlayer, b.remembersPlayer) &&
            rsame(a.rememberedPlayers, b.rememberedPlayers) && rsame(a.delayed, b.delayed) &&
            rsame(a.extraTurnDelayed, b.extraTurnDelayed) && rsame(a.delayedExecute, b.delayedExecute) &&
            rsame(a.detachedSource, b.detachedSource) && rsame(a.sourceName, b.sourceName) &&
            rsame(a.sourceProviderId, b.sourceProviderId) && rsame(a.sourceActiveFace, b.sourceActiveFace) &&
            rsame(a.sourceCopyOf, b.sourceCopyOf) && rsame(a.sourceTokenScript, b.sourceTokenScript) &&
-           rsame(a.faceScript, b.faceScript) && rsame(a.faceName, b.faceName) && rsame(a.armed, b.armed) &&
-           rsame(a.fired, b.fired) && rsame(a.oneOffTriggers, b.oneOffTriggers) &&
-           rsame(a.spentTriggers, b.spentTriggers) && rsame(a.sourceCard, b.sourceCard) &&
-           rsame(a.sourceObject, b.sourceObject) && rsame(a.sourceRecorded, b.sourceRecorded) &&
-           rsame(a.hostZoneChanges, b.hostZoneChanges) && rsame(a.exileLink, b.exileLink) &&
+           rsame(a.faceScript, b.faceScript) && rsame(a.faceName, b.faceName) &&
+           rsame(a.spawnerEvent.get(), b.spawnerEvent.get()) && rsame(a.armed, b.armed) && rsame(a.fired, b.fired) &&
+           rsame(a.oneOffTriggers, b.oneOffTriggers) && rsame(a.spentTriggers, b.spentTriggers) &&
+           rsame(a.sourceCard, b.sourceCard) && rsame(a.sourceObject, b.sourceObject) &&
+           rsame(a.sourceRecorded, b.sourceRecorded) && rsame(a.hostZoneChanges, b.hostZoneChanges) &&
+           rsame(a.exileLink, b.exileLink) && rsame(a.returnSvar, b.returnSvar) &&
+           rsame(a.returnValid, b.returnValid) && rsame(a.returnText, b.returnText) &&
+           rsame(a.returnName, b.returnName) && rsame(a.returnProviderId, b.returnProviderId) &&
+           rsame(a.returnFace, b.returnFace) && rsame(a.returnPlayerId, b.returnPlayerId) &&
            rsame(a.exiledWith, b.exiledWith) && rsame(a.hauntLink, b.hauntLink) && rsame(a.melded, b.melded) &&
-           rsame(a.sourceZoneChanges, b.sourceZoneChanges) && rsame(a.timestamp, b.timestamp) &&
+           rsame(a.sourceZoneChanges, b.sourceZoneChanges) && rsame(a.lkiZoneChanges, b.lkiZoneChanges) &&
+           rsame(a.lkiPower, b.lkiPower) && rsame(a.lkiToughness, b.lkiToughness) &&
+           rsame(a.lkiCounters, b.lkiCounters) && rsame(a.timestamp, b.timestamp) &&
            rsame(a.spellCopy.get(), b.spellCopy.get());
 }
 
@@ -583,8 +598,9 @@ struct RuleFields
     }
     static auto effects(auto &r)
     {
-        return std::tie(r.effectStatics, r.nextEffectId, r.eotBuffs, r.departedTriggerBuffs, r.controlEffects,
-                        r.nextControlEffectId, r.endStepDuties, r.departedUnearths, r.ignoredEffects, r.textBoxSwaps);
+        return std::tie(r.effectStatics, r.nextEffectId, r.abilityEmblems, r.eotBuffs, r.departedTriggerBuffs,
+                        r.controlEffects, r.nextControlEffectId, r.endStepDuties, r.departedUnearths, r.ignoredEffects,
+                        r.textBoxSwaps);
     }
     static auto moments(auto &r)
     {
@@ -610,6 +626,12 @@ struct RuleFields
 GAMESTATE_RULE_GROUPS(GAMESTATE_GROUP_TYPE)
 #undef GAMESTATE_GROUP_TYPE
 
+static_assert(std::tuple_size_v<stackGroup> == 7 && std::tuple_size_v<promptsGroup> == 7 &&
+                  std::tuple_size_v<turnGroup> == 40 && std::tuple_size_v<effectsGroup> == 11 &&
+                  std::tuple_size_v<momentsGroup> == 3 && std::tuple_size_v<marksGroup> == 14 &&
+                  std::tuple_size_v<historyGroup> == 6,
+              "RulesState or one of its RuleFields groups gained or lost a field: update the group and this count");
+
 struct RulesCapture
 {
     std::optional<stackGroup> stack;
@@ -632,5 +654,7 @@ struct RulesCapture
 };
 
 } // namespace gamestate
+
+#include "game_state_fields_guard.h"
 
 #endif
