@@ -277,11 +277,11 @@ class RevertGateTest(Base):
     REVERTED, BEFORE, BASE = "c" * 40, "p" * 40, "d" * 40
 
     def revert(self, message=None, parents=1, files=("a.cpp", "b_test.cpp"), reverted_files=("a.cpp", "b_test.cpp"),
-               left=()):  # fmt: skip
+               left=(), reverted_message=""):  # fmt: skip
         self.hub.pull()
         message = message or f'Revert "x"\n\nThis reverts commit {self.REVERTED}.'
         self.hub.pr_commits[5] = [{"sha": SHA, "commit": {"message": message}, "parents": [{"sha": self.BASE}]}]
-        self.hub.commits[self.REVERTED] = {"parents": [{"sha": self.BEFORE}] * parents}
+        self.hub.commits[self.REVERTED] = {"parents": [{"sha": self.BEFORE}] * parents, "commit": {"message": reverted_message}}
         self.hub.diffs = {f"{self.BEFORE}...{self.REVERTED}": reverted_files, f"{self.BASE}...{SHA}": files,
                           f"{self.BEFORE}...{SHA}": left}  # fmt: skip
 
@@ -291,7 +291,7 @@ class RevertGateTest(Base):
             return GateTest.gate(self, *args, **kwargs)
 
     def test_a_pure_revert_passes_without_tests(self):
-        self.revert(left=("unrelated.cpp",))  # develop moved on elsewhere
+        self.revert()
         self.assertEqual(self.gate(), "run=false\n")
         self.assertEqual(self.hub.changes, [("status", "success", f"{fs.PURE_REVERT}cccccccccc: develop is back to "
                                                                   "code that passed before it")])  # fmt: skip
@@ -302,6 +302,8 @@ class RevertGateTest(Base):
             "reverts a merge": {"parents": 2},
             "changes another file": {"files": ("a.cpp", "c.cpp")},
             "leaves a file changed": {"left": ("a.cpp",)},
+            "develop moved on elsewhere": {"left": ("unrelated.cpp",)},
+            "reverts a revert": {"reverted_message": 'Revert "y"\n\nThis reverts commit ' + "a" * 40 + "."},
         }
         for name, case in cases.items():
             with self.subTest(name):

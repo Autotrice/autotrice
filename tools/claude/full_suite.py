@@ -412,8 +412,8 @@ def changed(base, head):
 def pure_revert(number, head):
     """The commit that the PR only reverts, or None.
 
-    A pure revert is one commit made by `git revert` that changes only the reverted commit's files, and leaves each of
-    them as it was before the reverted commit. The rest of the PR is develop, so its code passed or was reverted to.
+    A pure revert is one commit made by `git revert` of a commit that is not itself a revert. It changes only the
+    reverted commit's files, and leaves the whole tree as it was before the reverted commit, so its code passed before.
     """
     commits = api(f"pulls/{number}/commits?per_page=100")
     if len(commits) != 1 or commits[0]["sha"] != head or len(commits[0]["parents"]) != 1:
@@ -422,13 +422,16 @@ def pure_revert(number, head):
     if not match:
         return None
     reverted = match[1]
-    before = api(f"commits/{reverted}")["parents"]
+    original = api(f"commits/{reverted}")
+    if REVERTS.search(original.get("commit", {}).get("message", "")):
+        return None  # reverting a revert brings the reverted code back, which never passed
+    before = original["parents"]
     if len(before) != 1:
         return None
     change = changed(before[0]["sha"], reverted)
     revert = changed(commits[0]["parents"][0]["sha"], head)
     left = changed(before[0]["sha"], head)
-    if not change or revert is None or left is None or not revert <= change or left & change:
+    if not change or revert is None or left is None or not revert <= change or left:
         return None
     return reverted
 
@@ -442,7 +445,11 @@ def gate():
     if not wanted and why.startswith(PURE_REVERT):
         # The result job is skipped, so nothing else sets the status the PR waits for.
         run = f"{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
-        set_status(os.environ["HEAD_SHA"], "success", why, f"{os.environ['GITHUB_SERVER_URL']}/{run}")
+        try:
+            set_status(os.environ["HEAD_SHA"], "success", why, f"{os.environ['GITHUB_SERVER_URL']}/{run}")
+        except (RuntimeError, KeyError, ValueError) as error:
+            wanted = True  # no status could be set (a fork's token is read-only): run the tests
+            print(f"::notice::Running the tests: could not set the status: {error}")
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         output.write(f"run={str(wanted).lower()}\n")
 
