@@ -315,8 +315,7 @@ std::optional<QString> planEachNoted(Context &ctx, int linkIndex, bool *stop)
         }
     }
     if (!plan.startingWith.isEmpty()) {
-        named =
-            effectsupport::inTurnOrderFrom(game, named, caster, plan.startingWith == QLatin1String("Opponent"));
+        named = effectsupport::inTurnOrderFrom(game, named, caster, plan.startingWith == QLatin1String("Opponent"));
     }
     QList<rules::ScriptAbility> spliced;
     QList<int> passOf;
@@ -455,17 +454,15 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
         blocker = effectsupport::imprintedRepeatBlocker(supportedLinks, linkIndex, remembered.imprinted,
                                                         plan.over == rules::RepeatEachPlan::Over::Types);
     } else if (plan.fromChosen) {
-        blocker =
-            remembered.chosenProduced ? QString() : QStringLiteral("repeat:RepeatEach.chosen-no-producer");
+        blocker = remembered.chosenProduced ? QString() : QStringLiteral("repeat:RepeatEach.chosen-no-producer");
     } else {
         // VOTE-COUNTS: a card vote that kept every voted card was expanded away before this marker, so the
         // links before it hold no producer; its counts say the cards were remembered, and they stay where
         // they were voted for (the vote reads the battlefield or a graveyard, and nothing has run yet).
         const bool votedCards = plan.amountFromVotes && remembered.votedAll;
-        blocker =
-            !remembered.pendingTokenGroups.isEmpty() ? QStringLiteral("repeat:RepeatEach.remembered-tokens")
-            : votedCards                             ? QString()
-                         : effectsupport::rememberedRepeatBlocker(supportedLinks, linkIndex, remembered.cards);
+        blocker = !remembered.pendingTokenGroups.isEmpty() ? QStringLiteral("repeat:RepeatEach.remembered-tokens")
+                  : votedCards                             ? QString()
+                               : effectsupport::rememberedRepeatBlocker(supportedLinks, linkIndex, remembered.cards);
     }
     if (!blocker.isEmpty()) {
         return refuseRepeat(blocker, QStringLiteral("the cards this effect repeats for can't be worked out "
@@ -507,8 +504,7 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
         QList<Server_Card *> matching;
         for (Server_Card *each : std::as_const(subjects)) {
             // T8-789: the permanents a TapAll tapped are still on the battlefield, under their controller.
-            const bool tappedOnTable =
-                plan.cardStats && each->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+            const bool tappedOnTable = plan.cardStats && each->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
             if (each->getZone()->getName() != QLatin1String(ZoneNames::HAND) && !tappedOnTable) {
                 return refuseRepeat(QStringLiteral("repeat:RepeatEach.remembered-controller-unknown"),
                                     QStringLiteral("the cards this effect repeats for can't be worked out "
@@ -561,8 +557,7 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
         spec.kind = PromptSpec::OrderCards;
         spec.min = int(subjects.size());
         spec.max = int(subjects.size());
-        spec.text =
-            QStringLiteral("Choose the order to repeat the effect for these cards (first happens first)");
+        spec.text = QStringLiteral("Choose the order to repeat the effect for these cards (first happens first)");
         bool showsDraw = false;
         for (Server_Card *each : std::as_const(subjects)) {
             auto *holder = qobject_cast<Server_Player *>(each->getZone()->getPlayer());
@@ -618,12 +613,10 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
                                               "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
         QStringList types;
         for (Server_Card *each : std::as_const(subjects)) {
-            const rules::CardFacts facts =
-                factsOf(library, each, each->getZone()->getPlayer() == caster, false);
+            const rules::CardFacts facts = factsOf(library, each, each->getZone()->getPlayer() == caster, false);
             if (!facts.typesKnown) {
-                return refuseRepeat(
-                    QStringLiteral("repeat:RepeatEach.types-unknown"),
-                    QStringLiteral("can't tell the types of %1; resolve it by hand").arg(nameOf(each)));
+                return refuseRepeat(QStringLiteral("repeat:RepeatEach.types-unknown"),
+                                    QStringLiteral("can't tell the types of %1; resolve it by hand").arg(nameOf(each)));
             }
             for (const QString &type : facts.types) {
                 if (cardTypes.contains(type) && !types.contains(type)) {
@@ -682,8 +675,7 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
         // The damage is dealt by each pass's card; its keywords are read live by the damage planner. A card
         // whose keywords can't be read stays manual.
         for (Server_Card *each : subjects) {
-            const rules::CardFacts facts =
-                factsOf(library, each, each->getZone()->getPlayer() == caster, false);
+            const rules::CardFacts facts = factsOf(library, each, each->getZone()->getPlayer() == caster, false);
             if (!facts.keywordsKnown) {
                 return refuseRepeat(QStringLiteral("repeat:RepeatEach.damage-source"),
                                     QStringLiteral("can't tell what %1 does when it deals damage; resolve it "
@@ -700,8 +692,7 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
     bool pickPending = false; // a question is open or the answers ran out: plan again with them
     for (Server_Card *each : subjects) {
         // T8-789: a per-card amount reads the card's live stats (the permanent is on the battlefield).
-        const rules::CardFacts eachFacts =
-            factsOf(library, each, each->getZone()->getPlayer() == caster, false);
+        const rules::CardFacts eachFacts = factsOf(library, each, each->getZone()->getPlayer() == caster, false);
         const auto eachStat = [&eachFacts](const QString &stat) {
             return stat == QLatin1String("CardPower")       ? eachFacts.power
                    : stat == QLatin1String("CardToughness") ? eachFacts.toughness
@@ -805,11 +796,10 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
     for (int at = 0; at < spliced.size(); ++at) {
         const rules::ScriptAbility withUnless = spliced.at(at);
         rules::UnlessSpec unless = rules::UnlessSpec::parse(withUnless, &face.svars);
-        if (!unless.isSupported() || !unless.hasPart || unless.hasMana || unless.variable ||
-            !unless.xText.isEmpty() || !unless.perCounter.isEmpty() || unless.mandatory || unless.stopsChain ||
+        if (!unless.isSupported() || !unless.hasPart || unless.hasMana || unless.variable || !unless.xText.isEmpty() ||
+            !unless.perCounter.isEmpty() || unless.mandatory || unless.stopsChain ||
             unless.resolveSubs != rules::UnlessSpec::SubsRun::Always ||
-            (unless.payer != rules::UnlessSpec::Payer::You &&
-             unless.payer != rules::UnlessSpec::Payer::Triggering)) {
+            (unless.payer != rules::UnlessSpec::Payer::You && unless.payer != rules::UnlessSpec::Payer::Triggering)) {
             continue;
         }
         bool amountsLiteral = !rules::UnlessSpec::isVariableAmount(unless.part);
@@ -850,17 +840,15 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
         bool paid = false;
         if (payer && !payer->getConceded() &&
             (lifeCost == 0 || payer->getLifeTotal() - lifePaid.value(payer) >= lifeCost)) {
-            const TriggerEventRecord *offerEvent =
-                card->isOfferedTrigger() ? &card->getOfferedEvent() : nullptr;
+            const TriggerEventRecord *offerEvent = card->isOfferedTrigger() ? &card->getOfferedEvent() : nullptr;
             const QString costText = unless.partText();
             if (unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent)) {
                 PromptSpec spec;
                 spec.kind = PromptSpec::UnlessPay;
                 spec.responderId = payer->getPlayerId();
-                spec.text =
-                    unless.switched
-                        ? QStringLiteral("Pay %1 to get the effect of %2?").arg(costText, nameOf(card))
-                        : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(costText, nameOf(card));
+                spec.text = unless.switched
+                                ? QStringLiteral("Pay %1 to get the effect of %2?").arg(costText, nameOf(card))
+                                : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(costText, nameOf(card));
                 // Name the pass's card, but only to the player who holds it: it may be in a hidden zone.
                 const Server_Card *about = passCards.value(passOf.at(at), nullptr);
                 if (about && about->getZone()->getPlayer() == payer) {
