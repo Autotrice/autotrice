@@ -20261,15 +20261,20 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 }
                 QList<Server_Card *> tokensToRemove;
                 tokensToRemove.reserve(step.createdTokenIds.size());
+                QList<int> removedTokenIds;
+                removedTokenIds.reserve(step.createdTokenIds.size());
                 for (int k = step.createdTokenIds.size() - 1; k >= 0; --k) {
                     game->removeEndStepDuty(step.playerId, step.createdTokenIds.at(k)); // TOKEN-ATEOT
                     if (Server_Card *token = table->getCard(step.createdTokenIds.at(k))) {
                         tokensToRemove.append(token);
+                        removedTokenIds.prepend(token->getId());
                     }
                 }
                 if (!tokensToRemove.isEmpty()) {
                     // Destroy all created tokens in one batched move so LKI snapshot work shares one BoardEvalScope.
                     moveCards(ges, p, table, tokensToRemove, p->getZones().value(ZoneNames::GRAVE), 0);
+                    // The redo makes the same tokens as this run: hand their ids back in creation order.
+                    p->releaseTokenIdsInCreationOrder(removedTokenIds);
                 }
                 if (step.combatBefore) {
                     effectsupport::withdrawOffers(game, step.blockOffers, ges);

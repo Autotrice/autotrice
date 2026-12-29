@@ -5476,11 +5476,18 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
             case ResolveUndoStep::CreateTokens: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                QList<int> removedTokenIds;
+                removedTokenIds.reserve(step.createdTokenIds.size());
                 for (int k = step.createdTokenIds.size() - 1; k >= 0; --k) {
                     if (Server_Card *token = table->getCard(step.createdTokenIds.at(k))) {
+                        removedTokenIds.prepend(token->getId());
                         // The token is destroyed on leaving the battlefield.
                         effectsupport::moveCards(ges, p, table, {token}, p->getZones().value(ZoneNames::GRAVE), 0);
                     }
+                }
+                if (!removedTokenIds.isEmpty()) {
+                    // The redo makes the same tokens as this deal: hand their ids back in creation order.
+                    p->releaseTokenIdsInCreationOrder(removedTokenIds);
                 }
                 break;
             }
