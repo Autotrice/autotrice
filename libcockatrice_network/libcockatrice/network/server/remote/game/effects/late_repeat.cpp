@@ -388,6 +388,7 @@ std::optional<QString> planEachNoted(Context &ctx, int linkIndex, bool *stop)
         choiceResolvedToNoOp = true;
     }
     spliceAt(linkIndex, spliced, &passOf, group);
+    return std::nullopt;
 }
 
 std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *stop)
@@ -925,6 +926,7 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
         return std::nullopt;
     }
     spliceAt(linkIndex, spliced, &passOf, group);
+    return std::nullopt;
 }
 
 } // namespace
