@@ -470,6 +470,12 @@ void restoreCardState(Server_Player *owner,
                       const ResolveSnapshotCard &snap,
                       GameEventStorage &ges);
 
+/// The shared last act of the undo of a move: @p card has just moved back into @p origin, where it had id @p fromId
+/// before the move. A move can give the card a new id (a face-down move between zones, or a move to another
+/// player's zone), and then the undo can too; restoring @p fromId keeps earlier undo entries, redo and clients
+/// pointing at the card. Marks the game for a final resync when the id changed.
+void restoreMovedCardId(Server_Game *game, Server_Card *card, const Server_CardZone *origin, int fromId);
+
 /// Makes a token again from its snapshot (undo of a token that left). Returns it, or nullptr.
 Server_Card *
 recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapshotCard &snap, GameEventStorage &ges);

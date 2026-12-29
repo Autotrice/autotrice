@@ -61,7 +61,8 @@ bool leftSinceRemembered(const EffectPlanContext &ctx, const Server_Card *card)
             continue;
         }
         return std::any_of(entry.remembered.cbegin(), entry.remembered.cend(), [card](const RememberedObject &object) {
-            return object.card == card && object.zone == QLatin1String(ZoneNames::TABLE) && object.zoneChanges >= 0 &&
+            const bool same = object.serial != 0 ? object.serial == card->getSerial() : object.card == card;
+            return same && object.zone == QLatin1String(ZoneNames::TABLE) && object.zoneChanges >= 0 &&
                    object.zoneChanges != card->getZoneChanges();
         });
     }
@@ -770,7 +771,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral("no card was discarded to pay for this; resolve it by hand");
             }
             for (const RememberedObject &object : objects) {
-                Server_Card *card = sameObject(object);
+                Server_Card *card = serverrules::sameObject(ctx.game, object);
                 if (!card) {
                     return QStringLiteral("the discarded card has moved since it was paid; resolve it by hand");
                 }
@@ -790,7 +791,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             }
             if (!objects.isEmpty()) {
                 for (const RememberedObject &object : objects) {
-                    Server_Card *card = sameObject(object);
+                    Server_Card *card = serverrules::sameObject(ctx.game, object);
                     if (!card) {
                         return QStringLiteral("the sacrificed card has moved since it was paid; resolve it by hand");
                     }
@@ -818,7 +819,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral("no permanent was tapped to pay for this; resolve it by hand");
             }
             for (const RememberedObject &object : ctx.spell->getPaidTappedObjects()) {
-                Server_Card *card = sameObject(object);
+                Server_Card *card = serverrules::sameObject(ctx.game, object);
                 if (!card) {
                     return QStringLiteral("the permanent tapped to pay has moved since; resolve it by hand");
                 }
@@ -835,7 +836,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral("no permanent was tapped to pay for the triggering ability; resolve it by hand");
             }
             for (const RememberedObject &object : ctx.triggeredSpell->getPaidTappedObjects()) {
-                if (Server_Card *card = sameObject(object)) {
+                if (Server_Card *card = serverrules::sameObject(ctx.game, object)) {
                     if (const QString reason = add(card); !reason.isEmpty()) {
                         return reason;
                     }
@@ -851,7 +852,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral("what convoked this is not known; resolve it by hand");
             }
             for (const RememberedObject &object : spellCard->getConvokedObjects()) {
-                if (Server_Card *card = sameObject(object)) {
+                if (Server_Card *card = serverrules::sameObject(ctx.game, object)) {
                     // Only creatures convoke: one that has stopped being a creature since is left alone.
                     if (ctx.library) {
                         const rules::CardFacts facts =
@@ -909,7 +910,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             // object is read (CR 400.7). `ExiledWith` keeps reading the source's exile record below.
             if (spec.form == QLatin1String("Exiled") && ctx.spell && !ctx.spell->getPaidExiledObjects().isEmpty()) {
                 for (const RememberedObject &object : ctx.spell->getPaidExiledObjects()) {
-                    Server_Card *card = sameObject(object);
+                    Server_Card *card = serverrules::sameObject(ctx.game, object);
                     if (!card) {
                         return QStringLiteral("the exiled card has moved since it was paid; resolve it by hand");
                     }
@@ -920,10 +921,15 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return {};
             }
             // EXILED-WITH: read from the source object recorded on the offer token (CR 400.7). Its identity is the
-            // card plus the zone-change count it had when the trigger/ability was offered; never the event's card or
-            // a name match.
+            // card (by its never-reused serial when recorded, so a retired/deleted token still matches without
+            // dereferencing a dangling pointer) plus the zone-change count it had when the trigger/ability was offered;
+            // never the event's card or a name match.
             const bool offered = ctx.spell && (ctx.spell->isOfferedTrigger() || ctx.spell->isOfferedAbility());
             const Server_Card *host = offered ? ctx.spell->getOfferedTriggerSource() : ctx.spell;
+            const quintptr hostSerial =
+                offered ? (ctx.spell->getOfferedSourceSerial() != 0 ? ctx.spell->getOfferedSourceSerial()
+                                                                    : (host ? host->getSerial() : 0))
+                        : (host ? host->getSerial() : 0);
             const int hostChanges =
                 offered ? ctx.spell->getOfferedSourceZoneChanges() : (host ? host->getZoneChanges() : -1);
             const QList<EffectStatic> entries = ctx.game->getEffectStatics();
@@ -944,11 +950,13 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             }
             bool recorded = false;
             for (const EffectStatic &entry : entries) {
-                const bool hostMatches =
-                    delayedId >= 0 ? entry.sourceCardId == delayedId : (host && entry.sourceCard == host);
+                const bool hostMatches = delayedId >= 0 ? entry.sourceCardId == delayedId
+                                         : (hostSerial != 0 && entry.sourceSerial != 0)
+                                             ? entry.sourceSerial == hostSerial
+                                             : (host && entry.sourceCard == host);
                 const bool sameObject = delayedId >= 0 ? (delayedChanges < 0 || entry.sourceZoneChanges < 0 ||
                                                           entry.sourceZoneChanges == delayedChanges)
-                                                       : (host && hostChanges >= 0 && entry.sourceZoneChanges >= 0
+                                                       : (hostChanges >= 0 && entry.sourceZoneChanges >= 0
                                                               ? entry.sourceZoneChanges == hostChanges
                                                               : (host && entry.sourceCardId == host->getId()));
                 if (!hostMatches || !entry.exiledWith || !sameObject) {
@@ -961,7 +969,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 if (!serverrules::rememberedObjectPresent(ctx.game, entry.remembered.first())) {
                     continue;
                 }
-                if (const QString reason = add(serverrules::findCardByObject(ctx.game, entry.remembered.first().card));
+                if (const QString reason = add(serverrules::rememberedCard(ctx.game, entry.remembered.first()));
                     !reason.isEmpty()) {
                     return reason;
                 }
@@ -1852,7 +1860,7 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 return QStringLiteral("Defined$ %1 needs this turn's history; resolve it by hand").arg(spec.form);
             }
             const QSet<int> attacked = history->attackedPlayersBySource.value(
-                {quintptr(ctx.sourcePermanent), ctx.sourcePermanent->getZoneChanges()});
+                {ctx.sourcePermanent->getSerial(), ctx.sourcePermanent->getZoneChanges()});
             for (const int id : attacked) {
                 byId(id);
             }

@@ -59,6 +59,7 @@ struct DepartedEventCard
     QPair<quintptr, int> key{0, -1}; ///< its identity then (card, zone changes); only compared, never followed
     rules::CardFacts facts;          ///< last-known facts
     int controllerId = -1;
+    bool operator==(const DepartedEventCard &) const = default;
 };
 
 /// FIZZLE-SINGLE-TARGET: one target a stack object had that left (or phased out, or whose controller left) while it
@@ -884,6 +885,9 @@ struct CardRulesState
     /// LKI (CR 113.7a): on an ability or trigger token, whether its source was a permanent on the battlefield when the
     /// token was put on the stack. A non-battlefield source that later changes zone reads where it is, not as left.
     bool offeredSourceOnBattlefield = false;
+    /// Never-reused serial of the source card recorded on this ability/trigger token (0: unknown). Survives a retired
+    /// token being deleted (deleteLater) or undone so `ExiledWith` still identifies the exact source object (CR 400.7).
+    quintptr offeredSourceSerial = 0;
     /// LKI (CR 608.2h / 400.7): on an ability or trigger token, the number its source had chosen when the token was put
     /// on the stack (t8-742); unset when the source had none. Z: cleared with the token; R: no (server-only); U: yes.
     std::optional<int> offeredChosenNumber;
@@ -939,6 +943,7 @@ struct OfferedMember
     /// battlefield permanent (a leaver's source was on the battlefield when it triggered).
     int sourceZoneChanges = -1;
     bool sourceOnBattlefield = false;
+    quintptr sourceSerial = 0;
 };
 
 class Server_Card : public Server_ArrowTarget
@@ -954,6 +959,9 @@ private:
     /// Fell off a permanent that left the battlefield (#1179); see getHostLeftBattlefield.
     bool hostLeftBattlefield = false;
     int id;
+    /// Never-reused identity of this object: survives an undo that makes a token again, so old records still
+    /// name the same game object even if its address or id is reused.
+    quintptr serial;
     /// #4501: the id this object had while controlled by a player, by that player's id, kept across a battlefield or
     /// stack control change so a return to that player can give the old id back. Cleared on any zone change.
     QMap<int, int> previousCardIds;
@@ -1114,6 +1122,18 @@ public:
     {
         return id;
     }
+    /// Never-reused identity of this card (or ability token), used by turn history, undo entries and put-back effects.
+    quintptr getSerial() const
+    {
+        return serial;
+    }
+    /// Undo making a token again: the new object takes over the identity of the one it replaces.
+    void adoptSerial(quintptr oldSerial)
+    {
+        if (oldSerial != 0) {
+            serial = oldSerial;
+        }
+    }
     CardRef getCardRef() const
     {
         return cardRef;
@@ -1242,6 +1262,11 @@ public:
     {
         return rules.zoneChanges;
     }
+    /// Restores the zone-change count when an undo moves a card back to the zone it left, matching the snapshot path.
+    void setZoneChanges(int n)
+    {
+        rules.zoneChanges = n;
+    }
     /// The source's zoneChanges when this ability/trigger token was put on the stack; -1 when unknown.
     int getOfferedSourceZoneChanges() const
     {
@@ -1267,6 +1292,14 @@ public:
     void setOfferedSourceOnBattlefield(bool value)
     {
         rules.offeredSourceOnBattlefield = value;
+    }
+    quintptr getOfferedSourceSerial() const
+    {
+        return rules.offeredSourceSerial;
+    }
+    void setOfferedSourceSerial(quintptr value)
+    {
+        rules.offeredSourceSerial = value;
     }
     const std::optional<rules::CardFacts> &getOfferedSourceFacts() const
     {
@@ -2856,7 +2889,8 @@ public:
                 offeredChosenPlayerId,
                 rules.offeredChosenNumber,
                 rules.offeredSourceZoneChanges,
-                rules.offeredSourceOnBattlefield};
+                rules.offeredSourceOnBattlefield,
+                rules.offeredSourceSerial};
     }
     /// Resolved the current member: the next one becomes current. False (nothing changes) when there is none.
     bool advanceOfferedMember()
@@ -2869,6 +2903,7 @@ public:
         offeredTriggerSource = next.source;
         rules.offeredSourceZoneChanges = next.sourceZoneChanges;
         rules.offeredSourceOnBattlefield = next.sourceOnBattlefield;
+        rules.offeredSourceSerial = next.sourceSerial;
         rules.offeredChosenNumber = next.chosenNumber;
         rules.xPaid = next.xPaid;
         offeredOriginId = next.originId;
@@ -2883,6 +2918,7 @@ public:
         offeredTriggerSource = member.source;
         rules.offeredSourceZoneChanges = member.sourceZoneChanges;
         rules.offeredSourceOnBattlefield = member.sourceOnBattlefield;
+        rules.offeredSourceSerial = member.sourceSerial;
         rules.offeredChosenNumber = member.chosenNumber;
         rules.xPaid = member.xPaid;
         offeredOriginId = member.originId;
@@ -3195,6 +3231,13 @@ public:
     /// isOfferedSourcePublic() is false.
     void getInfo(ServerInfo_Card *info, bool revealFaceDown = false, bool knowsAbilitySource = false);
 };
+
+/// The serial of @p object when it is a Server_Card, else 0 (null, a deleted QPointer or someone else).
+inline quintptr objectSerial(const QObject *object)
+{
+    const auto *card = qobject_cast<const Server_Card *>(object);
+    return card ? card->getSerial() : 0;
+}
 
 inline Server_Card *TriggerEventRecord::cardPtr() const
 {

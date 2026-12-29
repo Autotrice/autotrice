@@ -810,7 +810,7 @@ static std::optional<QList<rules::CardFacts>> exiledWithFacts(const EffectPlanCo
         if (!sameObject || !serverrules::rememberedObjectPresent(ctx.game, entry.remembered.first())) {
             continue;
         }
-        Server_Card *card = serverrules::findCardByObject(ctx.game, entry.remembered.first().card);
+        Server_Card *card = serverrules::rememberedCard(ctx.game, entry.remembered.first());
         if (!card) {
             continue;
         }
@@ -1317,10 +1317,10 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.youHaveCitysBlessing = true;
     }
     if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-        board.sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
+        board.sourceKey = qMakePair(source->getSerial(), source->getZoneChanges());
     }
     if (source) {
-        board.sourceIdentity = reinterpret_cast<quintptr>(source); // Q1b: `CastSaSource` in cast-history counts
+        board.sourceIdentity = source->getSerial(); // Q1b: `CastSaSource` in cast-history counts
     }
     if (source) {
         const rules::CardFacts own = serverrules::factsOf(library, source, true, true);
@@ -1529,7 +1529,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             // counts; one that has left is read as it was when tapped.
             const QList<RememberedObject> &objects = ctx.spell->getPaidTappedObjects();
             for (int i = 0; i < objects.size() && i < board.paidTapped->size(); ++i) {
-                const Server_Card *live = sameObject(objects.at(i));
+                const Server_Card *live = serverrules::sameObject(ctx.game, objects.at(i));
                 if (live && live->getZone() && live->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
                     const auto *owner = live->getZone()->getPlayer();
                     (*board.paidTapped)[i] = serverrules::factsOf(*ctx.library, live, owner == ctx.caster);
@@ -1720,7 +1720,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     if (ctx.spell) {
         const Server_Card *entered = ctx.spell->getOfferedEvent().cardPtr();
         if (entered) {
-            board.triggeredCardIdentity = reinterpret_cast<quintptr>(entered);
+            board.triggeredCardIdentity = entered->getSerial();
         }
         if (entered && entered->getZone() && entered->getZone()->getName() == ZoneNames::TABLE) {
             const bool mine = entered->getZone()->getPlayer() == ctx.caster;
@@ -2157,7 +2157,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         // record. A truncated history may have lost entries, so it answers nothing then.
         if (board.turnHistory && !board.turnHistory->damageTruncated) {
             board.targetedDamageReceivedThisTurn = board.turnHistory->damageReceived.value(
-                qMakePair(reinterpret_cast<quintptr>(ctx.targetCard), ctx.targetCard->getZoneChanges()));
+                qMakePair(ctx.targetCard->getSerial(), ctx.targetCard->getZoneChanges()));
         }
     }
     if (const Server_Card *chainCard =
@@ -2513,6 +2513,7 @@ snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QStri
     snap.destinationX = destinationX;
     snap.wasToken = card->getDestroyOnZoneChange();
     snap.tokenObject = snap.wasToken ? card : nullptr;
+    snap.tokenSerial = snap.wasToken ? card->getSerial() : 0;
     if (card->isOfferedTrigger()) {
         snap.offeredTrigger = card->getOfferedTrigger();
         snap.offeredTriggerSvar = card->getOfferedTriggerSvar();
@@ -2696,6 +2697,21 @@ void restoreCardState(Server_Player *owner,
     }
 }
 
+void restoreMovedCardId(Server_Game *game, Server_Card *card, const Server_CardZone *origin, int fromId)
+{
+    if (!card || !origin || fromId < 0 || card->getZone() != origin || card->getId() == fromId) {
+        return;
+    }
+    const int movedId = card->getId();
+    card->setId(fromId);
+    if (game) {
+        if (origin->getName() == QLatin1String(ZoneNames::STACK) && origin->getPlayer()) {
+            game->renameStackCard(origin->getPlayer()->getPlayerId(), movedId, fromId);
+        }
+        game->markRewindResync();
+    }
+}
+
 Server_Card *
 recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapshotCard &snap, GameEventStorage &ges)
 {
@@ -2731,7 +2747,7 @@ recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapsh
         // With the source as it was then, so the create event doesn't take a later face-down card for the same one.
         owner->setNextTokenMark(AbilityTokenMark{markSource, snap.offeredAbility >= 0 ? snap.offeredAbility : -1,
                                                  snap.offeredAbility >= 0 ? -1 : snap.offeredTrigger, nullptr,
-                                                 snap.rules.offeredSourceZoneChanges});
+                                                 snap.rules.offeredSourceZoneChanges, snap.rules.offeredSourceSerial});
     }
     ResponseContainer rc(0);
     // Back under the id and on the slot it had.
@@ -2745,6 +2761,8 @@ recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapsh
     }
     for (Server_Card *c : zone->getCards()) {
         if (!beforeIds.contains(c->getId())) {
+            // Undo brings the same game object back: the new Server_Card takes over the old object's serial.
+            c->adoptSerial(snap.tokenSerial);
             c->setTokenScript(snap.tokenScript);
             c->setTokenTypes(snap.tokenTypes);
             c->restoreRules(snap.rules);
@@ -6891,23 +6909,38 @@ void giveBackUse(const Server_Card *card, Server_Card *source)
 }
 
 /// @p releaseId: the id waits for a redo of the undone command; a merge does not release it, because members that came
-/// from this token still name it.
-void removeOfferToken(Server_Player *owner, Server_Card *card, GameEventStorage &ges, bool releaseId = true)
+/// from this token still name it. Returns the released id, or -1 when it was not released.
+int removeOfferToken(Server_Player *owner, Server_Card *card, GameEventStorage &ges, bool releaseId = true)
 {
     Server_CardZone *stack = owner->getZones().value(ZoneNames::STACK);
     const int offerId = card->getId();
     CardToMove move;
     move.set_card_id(offerId);
     mutators::moveCard(owner, ges, stack, {&move}, owner->getZones().value(ZoneNames::GRAVE), 0, 0);
-    if (releaseId) {
-        owner->releaseOfferId(offerId);
-    }
+    return releaseId ? offerId : -1;
 }
 } // namespace
 
 void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, GameEventStorage &ges, bool keepUse)
 {
-    for (const auto &offer : offers) {
+    // An undo runs records last first, and the redo runs them first first: the ids this record's offers had go in
+    // front of ids an earlier undo released, as one group in the order the offers were made.
+    QHash<Server_Player *, QList<QPair<int, int>>> releasedByOwner; // owner -> (position in offers, token id)
+    const auto noteReleased = [&](Server_Player *owner, int offerIndex, int releasedId) {
+        if (!owner || releasedId < 0) {
+            return;
+        }
+        int position = offerIndex;
+        for (int k = 0; k < offers.size(); ++k) {
+            if (offers.at(k).first == owner->getPlayerId() && offers.at(k).second == releasedId) {
+                position = k;
+                break;
+            }
+        }
+        releasedByOwner[owner].append({position, releasedId});
+    };
+    for (int offerIndex = 0; offerIndex < offers.size(); ++offerIndex) {
+        const auto &offer = offers.at(offerIndex);
         auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(offer.first));
         Server_CardZone *stack = owner ? owner->getZones().value(ZoneNames::STACK) : nullptr;
         Server_Card *card = stack ? stack->getCard(offer.second) : nullptr;
@@ -6931,7 +6964,7 @@ void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, Gam
                 if (someLeft) {
                     refreshOfferGroupText(owner, token, ges);
                 } else {
-                    removeOfferToken(owner, token, ges);
+                    noteReleased(owner, offerIndex, removeOfferToken(owner, token, ges));
                 }
             }
             continue;
@@ -6950,7 +6983,18 @@ void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, Gam
                 game->removeEffectOffer(card->getActivationCountedEffectKey(), card->getActivationCountedEpoch());
             }
         }
-        removeOfferToken(owner, card, ges);
+        noteReleased(owner, offerIndex, removeOfferToken(owner, card, ges));
+    }
+    for (auto it = releasedByOwner.begin(); it != releasedByOwner.end(); ++it) {
+        QList<QPair<int, int>> released = it.value();
+        std::sort(released.begin(), released.end(),
+                  [](const QPair<int, int> &a, const QPair<int, int> &b) { return a.first < b.first; });
+        QList<int> ids;
+        ids.reserve(released.size());
+        for (const QPair<int, int> &entry : released) {
+            ids.append(entry.second);
+        }
+        it.key()->releaseTokenIdsInCreationOrder(ids);
     }
 }
 

@@ -748,6 +748,8 @@ public:
         }
         const int slot = int(grave->getCards().indexOf(card));
         const QString name = card->getName();
+        const int fromId = card->getId(); // an earlier step of this resolve may have recorded it
+        const int fromZoneChanges = card->getZoneChanges();
         if (faceDown) {
             // FACEDOWN: bypass moveCards() (effect_support.h), which has no way to set face_down; mirrors
             // manifest_handler.cpp's direct mutators::moveCard call for the same reason.
@@ -794,6 +796,8 @@ public:
         undoStep.handler = kFamily;
         undoStep.playerId = owner->getPlayerId();
         undoStep.cardId = card->getId();
+        undoStep.data.insert(QStringLiteral("fromId"), fromId);
+        undoStep.data.insert(QStringLiteral("fromZoneChanges"), fromZoneChanges);
         undoStep.data.insert(QStringLiteral("zone"), destination);
         undoStep.data.insert(QStringLiteral("slot"), slot);
         undoStep.data.insert(QStringLiteral("name"), name);
@@ -935,6 +939,7 @@ public:
         const int slot = int(hand->getCards().indexOf(card));
         const QString name = card->getName();
         const int fromId = card->getId(); // an earlier Draw step of this resolve may have recorded it
+        const int fromZoneChanges = card->getZoneChanges();
         const bool wasCommander = card->isCommander();
         if (faceDown) {
             // Q2c: exiled face down (the card gets a new id; the undo step names both).
@@ -991,6 +996,7 @@ public:
         undoStep.cardId = card->getId();
         undoStep.data.insert(QStringLiteral("origin"), origin);
         undoStep.data.insert(QStringLiteral("fromId"), fromId);
+        undoStep.data.insert(QStringLiteral("fromZoneChanges"), fromZoneChanges);
         undoStep.data.insert(QStringLiteral("zone"), destination);
         undoStep.data.insert(QStringLiteral("slot"), slot);
         undoStep.data.insert(QStringLiteral("name"), name);
@@ -1339,6 +1345,7 @@ public:
         }
         const int fromId =
             card->getId(); // the id it had in the zone it leaves; an earlier step of this resolve recorded that one
+        const int fromZoneChanges = card->getZoneChanges();
         // The receiver makes the move, so the card is noted as entered (see LeaveGraveyardEffect).
         // CR 701.20: a card taken from outside the game (the sideboard) is revealed before it moves only when the
         // effect says to reveal it (`Reveal$ True`); a plain pick (Death Wish) stays secret.
@@ -1402,6 +1409,7 @@ public:
         }
         undoStep.data.insert(QStringLiteral("origin"), origin);
         undoStep.data.insert(QStringLiteral("fromId"), fromId);
+        undoStep.data.insert(QStringLiteral("fromZoneChanges"), fromZoneChanges);
         undoStep.data.insert(QStringLiteral("zone"), destination);
         undoStep.data.insert(QStringLiteral("slot"), slot);
         undoStep.data.insert(QStringLiteral("name"), name);
@@ -4416,19 +4424,30 @@ public:
 
 private:
     /// After undo moved @p card back to @p origin: a card that lay face down there is again the one the players who
-    /// could look at it know. The face-down move gave it a new id, but the undo entries of earlier resolves (the one
-    /// that exiled it) name the id it had, so it gets that back and the clients are sent the state anew.
+    /// could look at it know. Whatever the zones and the face-down flag, the move may have given the card a new id;
+    /// the earlier undo entries of this resolve and the clients still name the id it had before it, so it gets that
+    /// back.
     static void
     backFaceDown(Server_Game *game, const ResolveUndoStep &step, Server_Card *card, const Server_CardZone *origin)
     {
-        if (!step.data.value(QStringLiteral("faceDown")).toBool() || !card || card->getZone() != origin) {
+        if (!card || card->getZone() != origin) {
             return;
         }
-        for (const QVariant &playerId : step.data.value(QStringLiteral("lookers")).toList()) {
-            card->addMayLookFaceDown(playerId.toInt());
+        if (step.data.value(QStringLiteral("faceDown")).toBool()) {
+            for (const QVariant &playerId : step.data.value(QStringLiteral("lookers")).toList()) {
+                card->addMayLookFaceDown(playerId.toInt());
+            }
+            game->markRewindResync();
         }
-        card->setId(step.data.value(QStringLiteral("fromId")).toInt());
-        game->markRewindResync();
+        if (step.data.contains(QStringLiteral("fromId"))) {
+            effectsupport::restoreMovedCardId(game, card, origin, step.data.value(QStringLiteral("fromId")).toInt());
+        }
+        if (step.data.contains(QStringLiteral("fromZoneChanges"))) {
+            const int fromZoneChanges = step.data.value(QStringLiteral("fromZoneChanges")).toInt();
+            if (fromZoneChanges >= 0) {
+                card->setZoneChanges(fromZoneChanges);
+            }
+        }
     }
 
     /// ZO1: the card a `Defined$ TopOfLibrary` move took (its id there, or the last card of the library for a move to
@@ -4479,8 +4498,8 @@ private:
         back.set_card_id(inLibrary ? int(deck->getCards().size()) - 1 : card->getId());
         mutators::moveCard(p, ges, from, {&back}, deck, qMax(pos, 0), 0, false);
         const int oldId = step.data.value(QStringLiteral("oldId")).toInt();
-        if (Server_Card *restored = deck->getCards().value(qMax(pos, 0)); restored && restored->getId() != oldId) {
-            restored->setId(oldId);
+        if (Server_Card *restored = deck->getCards().value(qMax(pos, 0))) {
+            effectsupport::restoreMovedCardId(game, restored, deck, oldId);
         }
     }
 
@@ -6201,7 +6220,8 @@ private:
             if (delayed) {
                 const bool same = std::any_of(
                     delayed->remembered.begin(), delayed->remembered.end(), [&](const RememberedObject &object) {
-                        return object.card == card && object.zone == QLatin1String(ZoneNames::TABLE) &&
+                        return (object.serial != 0 ? object.serial == card->getSerial() : object.card == card) &&
+                               object.zone == QLatin1String(ZoneNames::TABLE) &&
                                object.zoneChanges == card->getZoneChanges();
                     });
                 if (!onTable || !same) {

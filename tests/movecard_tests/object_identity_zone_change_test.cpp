@@ -16,6 +16,8 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QCoreApplication>
+#include <QEvent>
 #include <QList>
 #include <QString>
 #include <gtest/gtest.h>
@@ -121,6 +123,12 @@ const char *kScripts[][2] = {
     {"duplicate",
      "Name:Test Duplicate\nManaCost:1 U\nTypes:Sorcery\n"
      "A:SP$ CopyPermanent | ValidTgts$ Creature | TokenTapped$ False\n"},
+    {"copy_trigger",
+     "Name:Test Copy Trigger\nManaCost:U\nTypes:Instant\n"
+     "A:SP$ CopySpellAbility | ValidTgts$ Card | TargetType$ Triggered\n"},
+    {"gain_life",
+     "Name:Test Gain Life\nManaCost:W\nTypes:Instant\n"
+     "A:SP$ GainLife | LifeAmount$ 1\n"},
     // Animate Dead's shape: enter attached to a card in a graveyard, return it under the Aura's controller,
     // attach to it, and swap the enchant restriction.
     {"reanimate",
@@ -144,7 +152,8 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 3; ++i) {
         for (const char *name : {"Test Genju", "Test Changeling Hero", "Test Kithkin", "Test Duplicate",
-                                 "Test Reanimate", "Test Grave Aura", "Test Lucius", "Test Bear"}) {
+                                 "Test Copy Trigger", "Test Gain Life", "Test Reanimate", "Test Grave Aura",
+                                 "Test Lucius", "Test Bear"}) {
             deck.addCard(name, "main");
         }
     }
@@ -260,11 +269,17 @@ protected:
         const QList<Server_Card *> cards = deck->getCards();
         for (int i = 0; i < cards.size(); ++i) {
             if (cards[i]->getName() == name) {
+                const QList<Server_Card *> before = to->getCards();
                 CardToMove move;
                 move.set_card_id(i);
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
-                return to->getCards().last();
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, int(before.size()), 0), Response::RespOk);
+                for (Server_Card *card : to->getCards()) {
+                    if (!before.contains(card)) {
+                        return card;
+                    }
+                }
+                return nullptr;
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
@@ -658,4 +673,171 @@ TEST_F(ObjectIdentityZoneChangeTest, AnimateDeadAuraGoesToGraveyardWhenItsGravey
     EXPECT_EQ(findIn(p, ZoneNames::GRAVE, "Test Reanimate"), animated);
     EXPECT_EQ(findIn(p, ZoneNames::TABLE, "Test Bear"), nullptr);
     EXPECT_EQ(findIn(players[1], ZoneNames::GRAVE, "Test Bear"), nullptr);
+}
+
+TEST_F(ObjectIdentityZoneChangeTest, GenjuUndoAndSecondResolveReturnItFromTheGraveyard)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *genju = put(p, "Test Genju", ZoneNames::TABLE);
+    Server_Card *land = put(p, "Test Plains", ZoneNames::TABLE);
+    ASSERT_NE(genju, nullptr);
+    ASSERT_NE(land, nullptr);
+    ASSERT_EQ(attachCard(p, genju, land), Response::RespOk);
+
+    ASSERT_NE(move(p, land, ZoneNames::GRAVE), nullptr);
+    ASSERT_EQ(findIn(p, ZoneNames::GRAVE, "Test Genju"), genju);
+    const int genjuGraveZc = genju->getZoneChanges();
+    ASSERT_EQ(offersOn(p).size(), 1);
+    Server_Card *offer = offersOn(p).first();
+    ASSERT_EQ(resolve(p, offer), Response::RespOk);
+    answerPrompts(p);
+    ASSERT_EQ(findIn(p, ZoneNames::HAND, "Test Genju"), genju);
+
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    ASSERT_EQ(findIn(p, ZoneNames::GRAVE, "Test Genju"), genju);
+    EXPECT_EQ(genju->getZoneChanges(), genjuGraveZc);
+    ASSERT_EQ(offersOn(p).size(), 1);
+    ASSERT_EQ(resolve(p, offersOn(p).first()), Response::RespOk);
+    answerPrompts(p);
+    EXPECT_EQ(findIn(p, ZoneNames::HAND, "Test Genju"), genju) << "second resolve still returns Genju";
+    EXPECT_EQ(findIn(p, ZoneNames::GRAVE, "Test Plains"), land);
+}
+
+TEST_F(ObjectIdentityZoneChangeTest, CopyingDepartedGenjuTriggerReturnsItToHand)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *genju = put(p, "Test Genju", ZoneNames::TABLE);
+    Server_Card *land = put(p, "Test Plains", ZoneNames::TABLE);
+    ASSERT_NE(genju, nullptr);
+    ASSERT_NE(land, nullptr);
+    ASSERT_EQ(attachCard(p, genju, land), Response::RespOk);
+
+    ASSERT_NE(move(p, land, ZoneNames::GRAVE), nullptr);
+    ASSERT_EQ(findIn(p, ZoneNames::GRAVE, "Test Genju"), genju);
+    ASSERT_EQ(offersOn(p).size(), 1);
+    Server_Card *offer = offersOn(p).first();
+
+    Server_Card *copier = put(p, "Test Copy Trigger", ZoneNames::STACK);
+    ASSERT_NE(copier, nullptr);
+    ASSERT_EQ(arrowTo(p, copier, offer), Response::RespOk);
+    ASSERT_EQ(resolve(p, copier), Response::RespOk);
+    answerPrompts(p);
+
+    ASSERT_EQ(offersOn(p).size(), 2);
+    Server_Card *copy = offersOn(p).last();
+    ASSERT_NE(copy, offer);
+    EXPECT_TRUE(copy->isOfferedSourceOnBattlefield());
+    ASSERT_EQ(resolve(p, copy), Response::RespOk);
+    answerPrompts(p);
+    EXPECT_EQ(findIn(p, ZoneNames::HAND, "Test Genju"), genju) << "the copy returned Genju to hand";
+    EXPECT_EQ(findIn(p, ZoneNames::GRAVE, "Test Plains"), land);
+}
+
+TEST_F(ObjectIdentityZoneChangeTest, ChampionTokenCopyUndoAndDeletedTokenStillReturnChampionedCard)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *kithkin = put(p, "Test Kithkin", ZoneNames::TABLE);
+    ASSERT_NE(kithkin, nullptr);
+    Server_Card *hero = createToken(p, "Test Changeling Hero", "4/4");
+    ASSERT_NE(hero, nullptr);
+    hero->setCopyOf(QStringLiteral("Test Changeling Hero"));
+    ASSERT_EQ(offersOn(p).size(), 1);
+    ASSERT_EQ(resolve(p, offersOn(p).first()), Response::RespOk);
+    answerPrompts(p);
+    ASSERT_NE(findIn(p, ZoneNames::EXILE, "Test Kithkin"), nullptr);
+
+    GameCommand leave;
+    auto *cmd = leave.MutableExtension(Command_MoveCard::ext);
+    cmd->set_start_player_id(p->getPlayerId());
+    cmd->set_start_zone(ZoneNames::TABLE);
+    cmd->mutable_cards_to_move()->add_card()->set_card_id(hero->getId());
+    cmd->set_target_player_id(p->getPlayerId());
+    cmd->set_target_zone(ZoneNames::GRAVE);
+    cmd->set_x(0);
+    cmd->set_y(0);
+    ASSERT_EQ(send(p, leave), Response::RespOk);
+    ASSERT_EQ(offersOn(p).size(), 1);
+    ASSERT_EQ(resolve(p, offersOn(p).first()), Response::RespOk);
+    answerPrompts(p);
+    ASSERT_NE(findIn(p, ZoneNames::TABLE, "Test Kithkin"), nullptr);
+
+    // Undo the leaves trigger, then flush deferred deletes so the retired token object is gone before re-resolve.
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    ASSERT_NE(findIn(p, ZoneNames::EXILE, "Test Kithkin"), nullptr);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    ASSERT_EQ(offersOn(p).size(), 1);
+    Server_Card *leaveOffer = offersOn(p).first();
+    ASSERT_EQ(resolve(p, leaveOffer), Response::RespOk);
+    answerPrompts(p);
+    EXPECT_NE(findIn(p, ZoneNames::TABLE, "Test Kithkin"), nullptr) << "re-resolve still returned the exiled card";
+    EXPECT_EQ(findIn(p, ZoneNames::EXILE, "Test Kithkin"), nullptr);
+}
+
+TEST_F(ObjectIdentityZoneChangeTest, CopyingRetiredTokenChampionTriggerReturnsChampionedCard)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *kithkin = put(p, "Test Kithkin", ZoneNames::TABLE);
+    ASSERT_NE(kithkin, nullptr);
+    Server_Card *hero = createToken(p, "Test Changeling Hero", "4/4");
+    ASSERT_NE(hero, nullptr);
+    hero->setCopyOf(QStringLiteral("Test Changeling Hero"));
+    ASSERT_EQ(offersOn(p).size(), 1);
+    ASSERT_EQ(resolve(p, offersOn(p).first()), Response::RespOk);
+    answerPrompts(p);
+    ASSERT_NE(findIn(p, ZoneNames::EXILE, "Test Kithkin"), nullptr);
+
+    GameCommand leave;
+    auto *cmd = leave.MutableExtension(Command_MoveCard::ext);
+    cmd->set_start_player_id(p->getPlayerId());
+    cmd->set_start_zone(ZoneNames::TABLE);
+    cmd->mutable_cards_to_move()->add_card()->set_card_id(hero->getId());
+    cmd->set_target_player_id(p->getPlayerId());
+    cmd->set_target_zone(ZoneNames::GRAVE);
+    cmd->set_x(0);
+    cmd->set_y(0);
+    ASSERT_EQ(send(p, leave), Response::RespOk);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    ASSERT_EQ(offersOn(p).size(), 1);
+    Server_Card *offer = offersOn(p).first();
+
+    Server_Card *copier = put(p, "Test Copy Trigger", ZoneNames::STACK);
+    ASSERT_NE(copier, nullptr);
+    ASSERT_EQ(arrowTo(p, copier, offer), Response::RespOk);
+    ASSERT_EQ(resolve(p, copier), Response::RespOk);
+    answerPrompts(p);
+    ASSERT_EQ(offersOn(p).size(), 2);
+    Server_Card *copy = offersOn(p).last();
+    ASSERT_EQ(resolve(p, copy), Response::RespOk);
+    answerPrompts(p);
+    EXPECT_NE(findIn(p, ZoneNames::TABLE, "Test Kithkin"), nullptr) << "copy returned the exiled card";
+    EXPECT_EQ(findIn(p, ZoneNames::EXILE, "Test Kithkin"), nullptr);
+}
+
+TEST_F(ObjectIdentityZoneChangeTest, AnimateDeadUnrelatedUndoDoesNotRebindNewGraveyardObject)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *dead = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *aura = put(p, "Test Grave Aura", ZoneNames::STACK);
+    ASSERT_NE(dead, nullptr);
+    ASSERT_NE(aura, nullptr);
+    ASSERT_EQ(arrowTo(p, aura, dead), Response::RespOk);
+    ASSERT_EQ(resolve(p, aura), Response::RespOk);
+    Server_Card *onTable = findIn(p, ZoneNames::TABLE, "Test Grave Aura");
+    ASSERT_NE(onTable, nullptr);
+
+    ASSERT_TRUE(moveDirect(players[1], players[1], dead, ZoneNames::GRAVE, ZoneNames::EXILE));
+    ASSERT_TRUE(moveDirect(players[1], players[1], dead, ZoneNames::EXILE, ZoneNames::GRAVE));
+    ASSERT_TRUE(hasUnattachedAuraFinding(game, server.library, onTable));
+
+    Server_Card *unrelated = put(p, "Test Gain Life", ZoneNames::STACK);
+    ASSERT_NE(unrelated, nullptr);
+    ASSERT_EQ(resolve(p, unrelated), Response::RespOk);
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_TRUE(hasUnattachedAuraFinding(game, server.library, onTable))
+        << "an unrelated undo must not re-bind the Aura to the new graveyard object";
 }

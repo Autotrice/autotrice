@@ -427,8 +427,8 @@ TEST_F(CombatHistoryTest, BlocksSinceUpkeepClearsWhenThatPlayersUpkeepEnds)
     Server_Card *blocker = move(second, "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
     ASSERT_NE(attacker, nullptr);
     ASSERT_NE(blocker, nullptr);
-    const auto attackerKey = qMakePair(quintptr(attacker), attacker->getZoneChanges());
-    const auto blockerKey = qMakePair(quintptr(blocker), blocker->getZoneChanges());
+    const auto attackerKey = qMakePair(attacker->getSerial(), attacker->getZoneChanges());
+    const auto blockerKey = qMakePair(blocker->getSerial(), blocker->getZoneChanges());
     // Past the upkeep, so the phases below are walked in order.
     ASSERT_EQ(setPhase(first, 8), Response::RespOk);
     noteBlock(first, attacker, second, blocker);
@@ -459,7 +459,7 @@ TEST_F(CombatHistoryTest, BlocksSinceUpkeepAreCarriedIntoTheNextTurn)
     Server_Card *blocker = move(second, "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
     ASSERT_NE(attacker, nullptr);
     ASSERT_NE(blocker, nullptr);
-    const auto attackerKey = qMakePair(quintptr(attacker), attacker->getZoneChanges());
+    const auto attackerKey = qMakePair(attacker->getSerial(), attacker->getZoneChanges());
     ASSERT_EQ(setPhase(first, 8), Response::RespOk);
     noteBlock(first, attacker, second, blocker);
     ASSERT_EQ(nextTurn(first), Response::RespOk);
@@ -478,8 +478,8 @@ TEST_F(CombatHistoryTest, TurnEndingInUpkeepClearsTheUpkeepingPlayersWindow)
     Server_Card *blocker = move(second, "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
     ASSERT_NE(attacker, nullptr);
     ASSERT_NE(blocker, nullptr);
-    const auto attackerKey = qMakePair(quintptr(attacker), attacker->getZoneChanges());
-    const auto blockerKey = qMakePair(quintptr(blocker), blocker->getZoneChanges());
+    const auto attackerKey = qMakePair(attacker->getSerial(), attacker->getZoneChanges());
+    const auto blockerKey = qMakePair(blocker->getSerial(), blocker->getZoneChanges());
     ASSERT_EQ(setPhase(first, 8), Response::RespOk);
     noteBlock(first, attacker, second, blocker);
     ASSERT_EQ(setPhase(first, 1), Response::RespOk);

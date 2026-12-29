@@ -165,7 +165,9 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
                 // The Aura's other ability (Animate Dead's leaves-the-battlefield delayed trigger) keeps the creature
                 // it returned remembered by object; the Enchant selector reads that set.
                 for (const EffectStatic &entry : game->getEffectStatics()) {
-                    if (!entry.remembers || entry.sourceCard != card) {
+                    if (!entry.remembers || entry.sourceCard != card ||
+                        (entry.sourceZoneChanges >= 0 && entry.sourceZoneChanges != card->getZoneChanges()) ||
+                        (entry.sourceSerial != 0 && entry.sourceSerial != card->getSerial())) {
                         continue;
                     }
                     facts.rememberedKnown = true;
@@ -825,6 +827,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     // Zero toughness the server can trust moves first; moving one can change what the others see, so go again.
     ResolveRecord record;
     record.noSpell = true;
+    record.beforeCapture = undoentries::recordBeforeForCapture(game);
     record.spellName = QStringLiteral("State-based actions");
     ResolveRecord *const previousSbaRecord = game->sbaRecord;
     game->sbaRecord = &record;
@@ -1156,6 +1159,8 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         game->pushResolveRecord(record);
         game->offerTriggers(ges); // dies triggers of what just left
         needFinalFindings = true;
+    } else {
+        undoentries::discardRecordBefore(game, record.beforeCapture);
     }
     game->sbaRecord = previousSbaRecord;
 

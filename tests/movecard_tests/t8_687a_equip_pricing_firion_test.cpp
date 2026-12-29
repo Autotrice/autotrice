@@ -4,6 +4,7 @@
  */
 
 #include "game/game_config.h"
+#include "game/server_abilities.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -228,8 +229,8 @@ protected:
         return nullptr;
     }
 
-    /// Activates ability @p index of @p card and previews the payment of the ability now on the stack.
-    Response_PayCost previewActivation(Server_Player *player, Server_Card *card, int index)
+    /// Activates ability @p index of @p card, leaving the ability token on the stack.
+    Server_Card *activate(Server_Player *player, Server_Card *card, int index)
     {
         Command_ActivateAbility act;
         act.set_card_id(card->getId());
@@ -239,8 +240,14 @@ protected:
         EXPECT_EQ(player->cmdActivateAbility(act, rc, ges), Response::RespOk);
         const QList<Server_Card *> stack = zone(player, ZoneNames::STACK)->getCards();
         EXPECT_FALSE(stack.isEmpty());
+        return stack.isEmpty() ? nullptr : stack.last();
+    }
+
+    /// Previews the payment of the ability @p token on the stack.
+    Response_PayCost previewPayment(Server_Player *player, Server_Card *token)
+    {
         Command_PayCost cmd;
-        cmd.set_card_id(stack.last()->getId());
+        cmd.set_card_id(token->getId());
         cmd.set_preview(true);
         ResponseContainer payRc(0);
         GameEventStorage payGes;
@@ -248,6 +255,13 @@ protected:
         auto *re = dynamic_cast<Response_PayCost *>(payRc.getResponseExtension());
         EXPECT_NE(re, nullptr);
         return re ? *re : Response_PayCost();
+    }
+
+    /// Activates ability @p index of @p card and previews the payment of the ability now on the stack.
+    Response_PayCost previewActivation(Server_Player *player, Server_Card *card, int index)
+    {
+        Server_Card *token = activate(player, card, index);
+        return token ? previewPayment(player, token) : Response_PayCost();
     }
 
     static bool hasIssue(const Response_PayCost &response, const char *text)
@@ -377,6 +391,36 @@ TEST_F(EquipPricingTest, WithoutTheStaticEquipCostsItsPrice)
     Server_Card *plain = put(players[0], "Test Plain Blade");
     ASSERT_NE(plain, nullptr);
     EXPECT_EQ(previewActivation(players[0], plain, 0).cost(), "3");
+}
+
+// Issue #4064 (1): activating a second equip before the first is paid does not charge the first one.
+TEST_F(EquipPricingTest, TheFirstEquipOnTheStackIsStillFreeWhenASecondIsActivated)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Bruenor"), nullptr);
+    Server_Card *firstBlade = put(players[0], "Test Plain Blade");
+    Server_Card *secondBlade = put(players[0], "Test Plain Blade");
+    ASSERT_TRUE(firstBlade && secondBlade);
+    Server_Card *first = activate(players[0], firstBlade, 0);
+    Server_Card *second = activate(players[0], secondBlade, 0);
+    ASSERT_TRUE(first && second);
+    EXPECT_EQ(previewPayment(players[0], first).cost(), "0");
+    EXPECT_EQ(previewPayment(players[0], second).cost(), "3");
+}
+
+// Issue #4064 (2): with two entries carrying the same token value, the later one is not free.
+TEST_F(EquipPricingTest, TwoEntriesWithTheSameTokenValueMakeTheLaterOneNotFree)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Bruenor"), nullptr);
+    Server_Card *blade = put(players[0], "Test Plain Blade");
+    ASSERT_NE(blade, nullptr);
+    Server_Card *token = activate(players[0], blade, 0);
+    ASSERT_NE(token, nullptr);
+    noteAbilityActivated(players[0], server.library, blade, token, {QStringLiteral("Equip")});
+    ASSERT_EQ(game->getTurnHistory()->activations.size(), 2);
+    ASSERT_EQ(game->getTurnHistory()->activations.first().token, game->getTurnHistory()->activations.last().token);
+    EXPECT_EQ(previewPayment(players[0], token).cost(), "3");
 }
 
 TEST_F(EquipPricingTest, TakingBackTheFirstEquipMakesTheNextOneFreeAgain)

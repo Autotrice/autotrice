@@ -23,6 +23,7 @@
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
+#include "../undo_entries.h"
 #include "replacement_body.h"
 
 #include <QRegularExpression>
@@ -1483,9 +1484,7 @@ public:
         move.set_card_id(from->getType() == ServerInfo_Zone::HiddenZone ? int(from->getCards().indexOf(card))
                                                                         : card->getId());
         mutators::moveCard(p, ges, from, {&move}, exile, 0, 0, false);
-        if (card->getZone() == exile) {
-            card->setId(step.data.value(QStringLiteral("fromId")).toInt());
-        }
+        effectsupport::restoreMovedCardId(game, card, exile, step.data.value(QStringLiteral("fromId")).toInt());
     }
 
 private:
@@ -1583,6 +1582,7 @@ void exilelinks::followMelded(Server_Game *game, GameEventStorage &ges)
     ResolveRecord record;
     record.noSpell = true;
     record.spellName = QStringLiteral("A melded permanent left the battlefield");
+    record.beforeCapture = undoentries::recordBeforeForCapture(game);
     int casterId = -1;
     const QList<EffectStatic> entries = game->getEffectStatics(); // a copy: the loop drops entries
     for (const EffectStatic &entry : entries) {
@@ -1658,5 +1658,7 @@ void exilelinks::followMelded(Server_Game *game, GameEventStorage &ges)
         game->pushResolveRecord(record);
         serverrules::invalidateActiveEvalCache(game);
         game->recomputeStatics(ges);
+    } else {
+        undoentries::discardRecordBefore(game, record.beforeCapture);
     }
 }

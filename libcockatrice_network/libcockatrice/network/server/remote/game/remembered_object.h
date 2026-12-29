@@ -20,6 +20,8 @@ struct RememberedObject
     /// made at its address is not taken for it. @ref recorded: whether it was set at all.
     QPointer<QObject> object = {};
     bool recorded = false;
+    /// Never-reused serial of the remembered card (0: not recorded), so a token made again by undo is still the same.
+    quintptr serial = 0;
 };
 
 /// F3-1: the card, if it is still the object that was recorded: not deleted, and no zone change since (CR 400.7).

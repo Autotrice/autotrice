@@ -90,9 +90,9 @@ struct Duration
     /// Perpetual: the card object (a Server_Card) the effect stays with.
     QPointer<QObject> card;
 
-    /// "For as long as" a source permanent stays: its address (0: not tied to one; never dereferenced, only compared
-    /// with the live battlefields), its zone-change count, the controller it must keep (-1: any) and whether it must
-    /// stay tapped. Orthogonal to @ref kind: the turn's end still ends it unless the kind is Permanent.
+    /// "For as long as" a source permanent stays: its stable serial (0: not tied to one; never dereferenced, only
+    /// compared with the live battlefields), its zone-change count, the controller it must keep (-1: any) and whether
+    /// it must stay tapped. Orthogonal to @ref kind: the turn's end still ends it unless the kind is Permanent.
     quintptr sourceKey = 0;
     int sourceZoneChanges = 0;
     int sourceController = -1;

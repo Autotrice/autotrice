@@ -465,10 +465,6 @@ QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *h
 /// zone-change count matches the recorded one), or null when it left that graveyard (CR 400.7).
 Server_Card *graveyardHostCard(const Server_Game *game, const Server_Card *aura);
 
-/// GRAVE-HOST: after an undo moved cards, refreshes each Aura's recorded graveyard host id and zone-change count
-/// from the card with its recorded object address, now that the undid card is in the graveyard it came from.
-void refreshGraveyardHosts(Server_Game *game);
-
 /// Re-reads the `YouCtrl` / `AttachedTo You` answers of @p facts' nested attachment facts (the host and the cards
 /// attached to it, and the source's facts) for the player @p youId, after factsOf built them for the card's own
 /// controller.

@@ -154,10 +154,10 @@ public:
             AbilityTokenMark mark;
             if (original->isOfferedAbility()) { // first: isOfferedTrigger() is true for an activated ability too
                 mark = AbilityTokenMark{original->getOfferedTriggerSource(), original->getOfferedAbility(), -1, nullptr,
-                                        original->getOfferedSourceZoneChanges()};
+                                        original->getOfferedSourceZoneChanges(), original->getOfferedSourceSerial()};
             } else if (original->isOfferedTrigger()) {
                 mark = AbilityTokenMark{original->getOfferedTriggerSource(), -1, original->getOfferedTrigger(), nullptr,
-                                        original->getOfferedSourceZoneChanges()};
+                                        original->getOfferedSourceZoneChanges(), original->getOfferedSourceSerial()};
             }
             Server_Card *copy = caster->createTokenCard(
                 stack, {original->getName(), original->getProviderId()}, int(stack->getCards().size()), 0,
@@ -170,6 +170,7 @@ public:
             if (original->isOfferedTrigger() || original->isOfferedAbility()) {
                 copy->setOfferedChosenPlayerId(original->getOfferedChosenPlayerId()); // the original's LKI
                 copy->setOfferedChosenNumber(original->getOfferedChosenNumber());
+                copy->setOfferedSourceOnBattlefield(original->isOfferedSourceOnBattlefield());
                 if (original->getOfferedSourceFacts()) {
                     copy->setOfferedSourceFacts(*original->getOfferedSourceFacts());
                 }
