@@ -21473,9 +21473,7 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
             destinationX = verdict.libraryPosition;
         }
         if (what == EndStepDuty::What::Sacrifice) {
-            game->noteSacrificed(token, controller->getPlayerId());
-            game->noteSacrificed(controller->getPlayerId(), controller->getPlayerId(),
-                                 serverrules::factsOf(*library, token, true, false), token);
+            serverrules::noteSacrifice(game, controller, token);
         }
         const int controllerId = controller->getPlayerId();
         const int oldId = token->getId();
