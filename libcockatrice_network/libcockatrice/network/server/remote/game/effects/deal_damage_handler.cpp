@@ -468,9 +468,9 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
     const bool namedSourceMine = sourcePlan.namedSourceMine;
     // RELATIVE-SOURCES: many sources, each named below as it deals its damage.
     const bool relativeSources = link.param(QStringLiteral("RelativeTarget")).trimmed() == QLatin1String("True");
-    const QString refusal = damageRefusal(namedSource, namedSourceMine, api, namedLastKnown);
-    if (!refusal.isEmpty()) {
-        return refusal;
+    const QString sourceRefusal = damageRefusal(namedSource, namedSourceMine, api, namedLastKnown);
+    if (!sourceRefusal.isEmpty()) {
+        return sourceRefusal;
     }
     damagedByLink.clear();
     damagedPlayersByLink.clear();
