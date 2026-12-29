@@ -102,7 +102,8 @@ AutoTapPlan planAutoTap(const Cost &effectiveCost,
                         const ManaConversion &conversion = {},
                         int availableLife = 40,
                         bool canLoseLife = true,
-                        bool allowCostedTaps = true);
+                        bool allowCostedTaps = true,
+                        int maxPayableLife = -1);
 
 } // namespace rules
 

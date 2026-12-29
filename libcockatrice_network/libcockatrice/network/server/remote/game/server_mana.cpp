@@ -3882,6 +3882,18 @@ ManaTapper::autoTapSources(const rules::SpendPurpose *purpose, const QSet<int> &
     serverrules::BoardEvalScope evalScope(game, library);
     QList<rules::AutoTapPermanent> result;
     if (!manaSpendRestriction(game, library).isEmpty()) {
+        if (hasManualOnly) {
+            for (const Server_Card *card : serverrules::permanentsOf(player)) {
+                if (card->getFaceDown() || card->getTapped() || excludedIds.contains(card->getId())) {
+                    continue;
+                }
+                const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card);
+                if (chosen && !manaAbilitiesOf(game, library, card, chosen.script->faces[chosen.face]).isEmpty()) {
+                    *hasManualOnly = true;
+                    break;
+                }
+            }
+        }
         return result; // a board-wide ManaConvert that restricts how mana is spent
     }
     for (const Server_Card *card : serverrules::permanentsOf(player)) {
@@ -3892,19 +3904,25 @@ ManaTapper::autoTapSources(const rules::SpendPurpose *purpose, const QSet<int> &
         if (!chosen) {
             continue;
         }
+        const rules::CardFace &face = chosen.script->faces[chosen.face];
         const AbilityLoss loss = game->getAutomateCardEffects() ? abilityLossOf(game, library, card) : AbilityLoss{};
         if (loss.kind == AbilityLossKind::Unknown) {
+            if (hasManualOnly && !manaAbilitiesOf(game, library, card, face).isEmpty()) {
+                *hasManualOnly = true;
+            }
             continue;
         }
-        if (!manaChangingStatic(game, library, card).isEmpty()) {
-            continue; // an unreadable static changes what this permanent taps for
-        }
-        const bool sickBlocked = tapBlockedBySickness(game, library, card);
-        const rules::CardFace &face = chosen.script->faces[chosen.face];
         const QList<rules::ManaAbility> abilities = manaAbilitiesOf(game, library, card, face);
         if (abilities.isEmpty()) {
             continue;
         }
+        if (!manaChangingStatic(game, library, card).isEmpty()) {
+            if (hasManualOnly) {
+                *hasManualOnly = true;
+            }
+            continue; // an unreadable static changes what this permanent taps for
+        }
+        const bool sickBlocked = tapBlockedBySickness(game, library, card);
         const rules::CardFacts sourceFacts = serverrules::factsOf(library, card, true, false, false, nullptr);
         if (purpose && !purpose->sourceRules.isEmpty()) {
             bool allowed = true;
@@ -3978,6 +3996,11 @@ ManaTapper::autoTapSources(const rules::SpendPurpose *purpose, const QSet<int> &
                 if (hasManualOnly) {
                     *hasManualOnly = true;
                 }
+                continue;
+            }
+            if (ability.lifeCost > 0 &&
+                (!serverrules::canLoseLife(player) ||
+                 serverrules::payableLife(player, rules::LifePayment::ManaAbility) < ability.lifeCost)) {
                 continue;
             }
 
@@ -4154,6 +4177,32 @@ ManaTapper::autoTapSources(const rules::SpendPurpose *purpose, const QSet<int> &
                         if (!(extra == commonFixed)) {
                             uniform = false;
                             break;
+                        }
+                    }
+                }
+                if (uniform && amount >= 2 && validPicks.size() >= 2) {
+                    const QString mixedProduced = QString(1, validPicks.at(0)) + QString(amount - 1, validPicks.at(1));
+                    QStringList noPicks;
+                    QList<std::tuple<int, int, QString>> mixedBonusRiders;
+                    const TapManaOutcome mixedResolved = resolveTapMana(
+                        game, library, player, card, /*tapsForMana=*/true, /*plainPick=*/false, mixedProduced,
+                        /*bonusBaseExact=*/true, mixedProduced, std::optional<int>(amount), noPicks, mixedBonusRiders);
+                    if (mixedResolved.status != TapManaOutcome::Done || !mixedBonusRiders.isEmpty()) {
+                        uniform = false;
+                    } else {
+                        rules::ManaPool expectedMixed = commonFixed;
+                        expectedMixed.at(idx0) += 1 + reflectCopies;
+                        expectedMixed.at(rules::ManaPool::indexOf(validPicks.at(1))) +=
+                            (amount - 1) * (1 + reflectCopies);
+                        rules::ManaPool actualMixed;
+                        for (const QChar letter : mixedResolved.produced) {
+                            const int idx = rules::ManaPool::indexOf(letter);
+                            if (idx >= 0) {
+                                actualMixed.at(idx) += 1;
+                            }
+                        }
+                        if (!(actualMixed == expectedMixed)) {
+                            uniform = false;
                         }
                     }
                 }
@@ -10179,9 +10228,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         const QList<rules::AutoTapPermanent> autoSources =
             ManaTapper(game, player, *library).autoTapSources(&purpose, excluded, &result.autoTapHasManualOnly);
+        const int maxPayLife = serverrules::canLoseLife(player) ? serverrules::payableLife(player, lifeCause) : 0;
         result.autoTap =
             rules::planAutoTap(result.plan.effectiveCost, floating, autoSources, conversion, player->getLifeTotal(),
-                               serverrules::canLoseLife(player), /*allowCostedTaps=*/true);
+                               serverrules::canLoseLife(player), /*allowCostedTaps=*/true, maxPayLife);
         result.hasAutoTap = true;
         if (result.costMayChange && result.autoTap.feasible) {
             result.autoTap.warnings.append(QStringLiteral("Cost may be modified; verify before confirming"));

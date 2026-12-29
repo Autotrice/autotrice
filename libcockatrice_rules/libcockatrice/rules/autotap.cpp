@@ -131,7 +131,7 @@ struct ConcreteDemand
     }
 };
 
-QList<ConcreteDemand> expandDemands(const Cost &effectiveCost, int baseLife, int availableLife, bool canLoseLife)
+QList<ConcreteDemand> expandDemands(const Cost &effectiveCost, int baseLife, int maxPayableLife, bool canLoseLife)
 {
     QList<ConcreteDemand> alts{ConcreteDemand{}};
     auto applyOptions = [&alts](const QList<ConcreteDemand> &options) {
@@ -246,7 +246,7 @@ QList<ConcreteDemand> expandDemands(const Cost &effectiveCost, int baseLife, int
             }
         }
         const int totalCostLife = baseLife + d.phyrexianLife;
-        if (totalCostLife > 0 && (!canLoseLife || totalCostLife > availableLife)) {
+        if (totalCostLife > 0 && (!canLoseLife || totalCostLife > maxPayableLife)) {
             continue;
         }
         if (!result.contains(d)) {
@@ -698,14 +698,16 @@ public:
                  const ManaConversion &conversion,
                  int baseLife,
                  int availableLife,
+                 int maxPayableLife,
                  bool canLoseLife,
                  bool &hasBest,
                  PlanScore &bestScore,
                  AutoTapPlan &bestPlan,
                  int &totalNodesLeft)
         : effectiveCost_(effectiveCost), floating_(floating), floatingTotal_(floating.total()), buckets_(buckets),
-          conversion_(conversion), baseLife_(baseLife), availableLife_(availableLife), canLoseLife_(canLoseLife),
-          hasBest_(hasBest), bestScore_(bestScore), bestPlan_(bestPlan), totalNodesLeft_(totalNodesLeft)
+          conversion_(conversion), baseLife_(baseLife), availableLife_(availableLife), maxPayableLife_(maxPayableLife),
+          canLoseLife_(canLoseLife), hasBest_(hasBest), bestScore_(bestScore), bestPlan_(bestPlan),
+          totalNodesLeft_(totalNodesLeft)
     {
         for (int b = 0; b < buckets_.size(); ++b) {
             for (int o = 0; o < buckets_[b].options.size(); ++o) {
@@ -803,7 +805,7 @@ private:
     [[nodiscard]] bool passesLifeGuardrail(int tapLifeLoss) const
     {
         const int totalLife = baseLife_ + demand_->phyrexianLife;
-        if (totalLife > 0 && (!canLoseLife_ || totalLife > availableLife_)) {
+        if (totalLife > 0 && (!canLoseLife_ || totalLife > maxPayableLife_)) {
             return false;
         }
         if (tapLifeLoss > 0 && (tapLifeLoss + totalLife) >= availableLife_) {
@@ -989,12 +991,45 @@ private:
             return;
         }
 
-        // Spend colorless/less-valuable mana from availTapped first so colored mana stays in excess
-        for (int c = kTypeCount - 1; c >= 0 && remGeneric > 0; --c) {
-            const int take = qMin(remGeneric, st.availTapped.at(c));
+        const ManaPool floatSpent = st.spentFloating.total();
+        ManaPool availNonSnow;
+        ManaPool availSnow;
+        for (int c = 0; c < kTypeCount; ++c) {
+            const int alreadySpentTapped = st.spend.at(c) - floatSpent.at(c);
+            const int totalNonSnow = st.tappedPool.at(c) - st.snowPool.at(c);
+            const int spentNonSnowFirst = qMin(alreadySpentTapped, totalNonSnow);
+            availNonSnow.at(c) = totalNonSnow - spentNonSnowFirst;
+            availSnow.at(c) = st.availTapped.at(c) - availNonSnow.at(c);
+        }
+
+        // Satisfy {S} pips from tapped snow mana first (C first, then G, R, B, U, W)
+        int snowToTake = qMin(remGeneric, demand_->snow);
+        for (int c = kTypeCount - 1; c >= 0 && snowToTake > 0; --c) {
+            const int take = qMin(snowToTake, availSnow.at(c));
             if (take > 0) {
                 st.spend.at(c) += take;
                 st.availTapped.at(c) -= take;
+                availSnow.at(c) -= take;
+                remGeneric -= take;
+                snowToTake -= take;
+            }
+        }
+        // Spend tapped non-snow mana before remaining snow mana so colorless/non-snow pays generic first
+        for (int c = kTypeCount - 1; c >= 0 && remGeneric > 0; --c) {
+            const int take = qMin(remGeneric, availNonSnow.at(c));
+            if (take > 0) {
+                st.spend.at(c) += take;
+                st.availTapped.at(c) -= take;
+                availNonSnow.at(c) -= take;
+                remGeneric -= take;
+            }
+        }
+        for (int c = kTypeCount - 1; c >= 0 && remGeneric > 0; --c) {
+            const int take = qMin(remGeneric, availSnow.at(c));
+            if (take > 0) {
+                st.spend.at(c) += take;
+                st.availTapped.at(c) -= take;
+                availSnow.at(c) -= take;
                 remGeneric -= take;
             }
         }
@@ -1015,11 +1050,14 @@ private:
             return;
         }
 
-        ManaPool nonSnowPool = st.spentFloating.total();
+        ManaPool spentSnowPool;
+        ManaPool spentNonSnowPool = floatSpent;
         for (int i = 0; i < kTypeCount; ++i) {
-            nonSnowPool.at(i) += st.tappedPool.at(i) - st.snowPool.at(i);
+            const int tappedSpent = st.spend.at(i) - floatSpent.at(i);
+            spentSnowPool.at(i) = qMin(tappedSpent, st.snowPool.at(i));
+            spentNonSnowPool.at(i) += tappedSpent - spentSnowPool.at(i);
         }
-        const int snowSat = maxSnowSatisfied(*demand_, st.snowPool, nonSnowPool, conversion_);
+        const int snowSat = maxSnowSatisfied(*demand_, spentSnowPool, spentNonSnowPool, conversion_);
         const int snowShort = qMax(0, demand_->snow - snowSat);
 
         PlanScore score;
@@ -1928,6 +1966,7 @@ private:
     const ManaConversion &conversion_;
     int baseLife_ = 0;
     int availableLife_ = 40;
+    int maxPayableLife_ = 40;
     bool canLoseLife_ = true;
     bool &hasBest_;
     PlanScore &bestScore_;
@@ -1946,6 +1985,7 @@ AutoTapPlan solveForTier(const Cost &effectiveCost,
                          const ManaConversion &conversion,
                          int baseLife,
                          int availableLife,
+                         int maxPayableLife,
                          bool canLoseLife,
                          bool allowTier1)
 {
@@ -1955,8 +1995,8 @@ AutoTapPlan solveForTier(const Cost &effectiveCost,
     AutoTapPlan bestPlan;
     int totalNodesLeft = kMaxBnbNodes;
 
-    DemandSolver solver(effectiveCost, floating, buckets, conversion, baseLife, availableLife, canLoseLife, hasBest,
-                        bestScore, bestPlan, totalNodesLeft);
+    DemandSolver solver(effectiveCost, floating, buckets, conversion, baseLife, availableLife, maxPayableLife,
+                        canLoseLife, hasBest, bestScore, bestPlan, totalNodesLeft);
 
     const int numDemands = static_cast<int>(demands.size());
     const int basePerDemandCap = qMax(64, kMaxBnbNodes / qMax(1, numDemands));
@@ -1988,7 +2028,8 @@ AutoTapPlan planAutoTap(const Cost &effectiveCost,
                         const ManaConversion &conversion,
                         int availableLife,
                         bool canLoseLife,
-                        bool allowCostedTaps)
+                        bool allowCostedTaps,
+                        int maxPayableLife)
 {
     if (!effectiveCost.isSupported() || effectiveCost.mana.noCost || !effectiveCost.mana.valid) {
         return {};
@@ -2000,25 +2041,27 @@ AutoTapPlan planAutoTap(const Cost &effectiveCost,
             baseLife += part.amount;
         }
     }
-    if (baseLife > 0 && (!canLoseLife || baseLife > availableLife)) {
+    const int effectiveMaxPayLife =
+        maxPayableLife >= 0 ? qMin(maxPayableLife, availableLife) : (canLoseLife ? availableLife : 0);
+    if (baseLife > 0 && (!canLoseLife || baseLife > effectiveMaxPayLife)) {
         return {};
     }
 
-    const QList<ConcreteDemand> demands = expandDemands(effectiveCost, baseLife, availableLife, canLoseLife);
+    const QList<ConcreteDemand> demands = expandDemands(effectiveCost, baseLife, effectiveMaxPayLife, canLoseLife);
     if (demands.isEmpty()) {
         return {};
     }
 
     // Tier 0 first: costless options only
     AutoTapPlan tier0Plan = solveForTier(effectiveCost, floating, permanents, demands, conversion, baseLife,
-                                         availableLife, canLoseLife, false);
+                                         availableLife, effectiveMaxPayLife, canLoseLife, false);
     if (tier0Plan.feasible || !allowCostedTaps) {
         return tier0Plan;
     }
 
     // Tier 0 + Tier 1 fallback
-    return solveForTier(effectiveCost, floating, permanents, demands, conversion, baseLife, availableLife, canLoseLife,
-                        true);
+    return solveForTier(effectiveCost, floating, permanents, demands, conversion, baseLife, availableLife,
+                        effectiveMaxPayLife, canLoseLife, true);
 }
 
 } // namespace rules

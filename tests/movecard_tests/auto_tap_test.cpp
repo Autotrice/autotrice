@@ -88,6 +88,8 @@ public:
 
 const char *kScripts[][2] = {
     {"Island", "Name:Island\nTypes:Basic Land Island\n"},
+    {"Mountain", "Name:Mountain\nTypes:Basic Land Mountain\n"},
+    {"Snow-Covered Island", "Name:Snow-Covered Island\nTypes:Basic Snow Land Island\n"},
     {"Swamp", "Name:Swamp\nTypes:Basic Land Swamp\n"},
     {"Forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"Test Dual UB", "Name:Test Dual UB\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo U B\n"},
@@ -108,7 +110,22 @@ const char *kScripts[][2] = {
      "T:Mode$ TapsForMana | ValidCard$ Land | Activator$ You | Execute$ TrigMana | TriggerZones$ Battlefield | "
      "Static$ True\n"
      "SVar:TrigMana:DB$ Mana | Produced$ G | Amount$ 1 | Defined$ TriggeredCardController\n"},
+    {"Test Life Land", "Name:Test Life Land\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<1> | Produced$ Any\n"},
+    {"Test CantPayLife", "Name:Test CantPayLife\nTypes:Enchantment\n"
+                         "S:Mode$ CantPayLife | ValidCause$ Spell,Activated | ForCost$ True | ValidPlayer$ You\n"},
+    {"Test Sol Ring", "Name:Test Sol Ring\nManaCost:1\nTypes:Artifact\n"
+                      "A:AB$ Mana | Cost$ T | Produced$ C | Amount$ 2\n"},
+    {"Test Multi Choose Land", "Name:Test Multi Choose Land\nTypes:Land\n"
+                               "A:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 2\n"},
+    {"Test Wake",
+     "Name:Test Wake\nTypes:Enchantment\n"
+     "T:Mode$ TapsForMana | ValidCard$ Land | Activator$ You | Execute$ TrigMana | TriggerZones$ Battlefield | "
+     "Static$ True\nSVar:TrigMana:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | "
+     "Defined$ TriggeredCardController\n"},
     {"Test 1U Instant", "Name:Test 1U Instant\nManaCost:1 U\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
+    {"Test 1S Instant", "Name:Test 1S Instant\nManaCost:1 S\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
+    {"Test UR Instant", "Name:Test UR Instant\nManaCost:U R\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
+    {"Test 1WP Instant", "Name:Test 1WP Instant\nManaCost:1 WP\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"Test 1 Instant", "Name:Test 1 Instant\nManaCost:1\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"Test W Instant", "Name:Test W Instant\nManaCost:W\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"Test G Creature", "Name:Test G Creature\nManaCost:G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -592,6 +609,117 @@ TEST_F(AutoTapServerTest, ToctouTapBeforeConfirmRefusesCleanly)
     EXPECT_FALSE(island->getTapped());
     EXPECT_TRUE(swamp->getTapped());
     EXPECT_EQ(poolString(p0), poolBeforeConfirm);
+}
+
+TEST_F(AutoTapServerTest, CantPayLifeBlocksLifeCostLandAndPhyrexianLife)
+{
+    Server_Player *p0 = players[0];
+    put(p0, "Test CantPayLife");
+    put(p0, "Test Life Land");
+    put(p0, "Swamp");
+    Server_Card *spellW = put(p0, "Test W Instant", ZoneNames::HAND);
+    Server_Card *spell1WP = put(p0, "Test 1WP Instant", ZoneNames::HAND);
+
+    // CantPayLife blocks both the PayLife<1> mana land and paying 2 life for {W/P}.
+    const PayReply previewW = previewFromHand(p0, spellW);
+    ASSERT_EQ(previewW.code, Response::RespOk);
+    ASSERT_TRUE(previewW.response.has_auto_tap());
+    EXPECT_FALSE(previewW.response.auto_tap().feasible());
+    EXPECT_EQ(previewW.response.auto_tap().steps_size(), 0);
+
+    const PayReply preview1WP = previewFromHand(p0, spell1WP);
+    ASSERT_EQ(preview1WP.code, Response::RespOk);
+    ASSERT_TRUE(preview1WP.response.has_auto_tap());
+    EXPECT_FALSE(preview1WP.response.auto_tap().feasible());
+    EXPECT_EQ(preview1WP.response.auto_tap().steps_size(), 0);
+
+    // A damage-based painland still works under CantPayLife (damage is not life payment).
+    Server_Card *painland = put(p0, "Test Painland");
+    const PayReply previewPain = previewFromHand(p0, spell1WP);
+    ASSERT_EQ(previewPain.code, Response::RespOk);
+    ASSERT_TRUE(previewPain.response.has_auto_tap());
+    const auto &planPain = previewPain.response.auto_tap();
+    EXPECT_TRUE(planPain.feasible());
+    EXPECT_EQ(planPain.life(), 0);
+    EXPECT_EQ(planPain.tap_life_loss(), 1);
+    EXPECT_EQ(planPain.steps_size(), 2);
+    QSet<int> tappedIds;
+    for (const auto &step : planPain.steps()) {
+        tappedIds.insert(step.card_id());
+    }
+    EXPECT_TRUE(tappedIds.contains(painland->getId()));
+
+    moveToStack(p0, spell1WP);
+    const PayReply paid = executeAutoTapPlan(p0, spell1WP, planPain);
+    ASSERT_EQ(paid.code, Response::RespOk);
+    EXPECT_TRUE(paid.response.paid());
+    EXPECT_TRUE(painland->getTapped());
+}
+
+TEST_F(AutoTapServerTest, SnowSpellSpendsSnowLandWithSolRing)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *snowIsland = put(p0, "Snow-Covered Island");
+    Server_Card *solRing = put(p0, "Test Sol Ring");
+    Server_Card *spell = put(p0, "Test 1S Instant", ZoneNames::HAND);
+
+    const PayReply preview = previewFromHand(p0, spell);
+    ASSERT_EQ(preview.code, Response::RespOk);
+    ASSERT_TRUE(preview.response.has_auto_tap());
+    const auto &plan = preview.response.auto_tap();
+    ASSERT_TRUE(plan.feasible());
+    EXPECT_EQ(plan.steps_size(), 2);
+    EXPECT_EQ(plan.spend().u(), 1);
+    EXPECT_EQ(plan.spend().c(), 1);
+    EXPECT_EQ(plan.excess().c(), 1);
+    for (const std::string &w : plan.warnings()) {
+        EXPECT_EQ(QString::fromStdString(w).contains("snow", Qt::CaseInsensitive), false) << w;
+    }
+
+    moveToStack(p0, spell);
+    const PayReply paid = executeAutoTapPlan(p0, spell, plan);
+    ASSERT_EQ(paid.code, Response::RespOk);
+    EXPECT_TRUE(paid.response.paid());
+    EXPECT_TRUE(snowIsland->getTapped());
+    EXPECT_TRUE(solRing->getTapped());
+    EXPECT_EQ(poolString(p0), "C");
+}
+
+TEST_F(AutoTapServerTest, MultiPickChooseWithReflectTriggerExecutesCleanly)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *multiLand = put(p0, "Test Multi Choose Land");
+    put(p0, "Test Wake");
+    put(p0, "Test Wake");
+    Server_Card *spell = put(p0, "Test UR Instant", ZoneNames::HAND);
+
+    // Alone with 2x Mirari's Wake, auto_tap must NOT emit a mixed ["U", "R"] choice that fails execution.
+    const PayReply alonePreview = previewFromHand(p0, spell);
+    ASSERT_EQ(alonePreview.code, Response::RespOk);
+    ASSERT_TRUE(alonePreview.response.has_auto_tap());
+    EXPECT_FALSE(alonePreview.response.auto_tap().feasible());
+
+    // With a Mountain available, auto_tap picks homogeneous color on multiLand + Mountain and executes cleanly.
+    Server_Card *mountain = put(p0, "Mountain");
+    const PayReply preview = previewFromHand(p0, spell);
+    ASSERT_EQ(preview.code, Response::RespOk);
+    ASSERT_TRUE(preview.response.has_auto_tap());
+    const auto &plan = preview.response.auto_tap();
+    ASSERT_TRUE(plan.feasible());
+    EXPECT_EQ(plan.steps_size(), 2);
+    for (const auto &step : plan.steps()) {
+        if (step.card_id() == multiLand->getId()) {
+            ASSERT_EQ(step.choice_size(), 2);
+            EXPECT_EQ(step.choice(0), step.choice(1));
+        }
+    }
+
+    moveToStack(p0, spell);
+    const PayReply paid = executeAutoTapPlan(p0, spell, plan);
+    ASSERT_EQ(paid.code, Response::RespOk);
+    EXPECT_TRUE(paid.response.paid());
+    EXPECT_TRUE(multiLand->getTapped());
+    EXPECT_TRUE(mountain->getTapped());
 }
 
 } // namespace

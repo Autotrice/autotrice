@@ -628,3 +628,50 @@ TEST(AutoTapTest, ManaConversionRestrictionAndCombinedLifeGuardrail)
     EXPECT_EQ(pCombined.life, 2);
     EXPECT_EQ(tappedIds(pCombined), (QList<int>{3}));
 }
+
+TEST(AutoTapTest, CantPayLifeBlocksPayLifeAndPhyrexianLifeButAllowsManaAndPainlandDamage)
+{
+    const AutoTapPermanent plains = makeBasic(1, "Plains", 'W');
+    const AutoTapPermanent island = makeBasic(2, "Island", 'U');
+    const AutoTapPermanent adarkar = makePainland(3, "Adarkar Wastes", 'W', 'U');
+
+    // maxPayableLife = 0 blocks PayLife<1>
+    EXPECT_FALSE(planAutoTap(cost("W PayLife<1>"), {}, {plains}, {}, 40, true, true, 0).feasible);
+
+    // maxPayableLife = 0 blocks paying 2 life for {W/P} when no {W} mana exists
+    EXPECT_FALSE(planAutoTap(cost("WP"), {}, {island}, {}, 40, true, true, 0).feasible);
+
+    // maxPayableLife = 0 still allows paying {W/P} with mana
+    const AutoTapPlan manaPhyr = planAutoTap(cost("WP"), {}, {plains}, {}, 40, true, true, 0);
+    ASSERT_TRUE(manaPhyr.feasible);
+    EXPECT_EQ(manaPhyr.life, 0);
+    EXPECT_EQ(tappedIds(manaPhyr), (QList<int>{1}));
+
+    // maxPayableLife = 0 still allows damage-based painlands (damage != life payment)
+    const AutoTapPlan painPlan = planAutoTap(cost("W U"), {}, {adarkar, plains}, {}, 40, true, true, 0);
+    ASSERT_TRUE(painPlan.feasible);
+    EXPECT_EQ(painPlan.life, 0);
+    EXPECT_EQ(painPlan.tapLifeLoss, 1);
+    EXPECT_EQ(tappedIds(painPlan), (QList<int>{1, 3}));
+}
+
+TEST(AutoTapTest, SnowExcessAccountingSpendsSnowMana)
+{
+    const AutoTapPermanent snowIsland = makeBasic(1, "Snow-Covered Island", 'U', /*isSnow=*/true);
+    AutoTapPermanent solRing;
+    solRing.cardId = 2;
+    solRing.cardName = "Sol Ring";
+    solRing.isLand = false;
+    solRing.options = {fixedOpt(pool(0, 0, 0, 0, 0, 2))};
+
+    const AutoTapPlan plan = planAutoTap(cost("1 S"), {}, {snowIsland, solRing});
+    ASSERT_TRUE(plan.feasible);
+    EXPECT_EQ(tappedIds(plan), (QList<int>{1, 2}));
+    EXPECT_EQ(plan.spend, pool(0, 1, 0, 0, 0, 1));
+    EXPECT_EQ(plan.excess, pool(0, 0, 0, 0, 0, 1));
+    EXPECT_TRUE(plan.warnings.contains("Leaves 1C floating"));
+    for (const QString &w : plan.warnings) {
+        EXPECT_FALSE(w.contains("snow", Qt::CaseInsensitive)) << w.toStdString();
+    }
+    EXPECT_TRUE(checkPayment(cost("1 S"), pool(0, 1, 0, 0, 0, 2), {plan.spend, plan.life}, {}).isEmpty());
+}
