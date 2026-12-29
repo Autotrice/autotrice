@@ -402,8 +402,14 @@ def needs_tests():
 
 
 def changed(base, head):
-    """The files that differ between two commits, with their old names, or None when GitHub can't list them all."""
-    files = api(f"compare/{base}...{head}?per_page=100").get("files", [])
+    """The files that differ between two commits, with their old names, or None when GitHub can't list them all.
+
+    Uses GitHub's three-dot compare (merge-base to head), so returns None unless `base` is an ancestor of `head`.
+    """
+    data = api(f"compare/{base}...{head}?per_page=100")
+    if data.get("status") not in ("ahead", "identical"):
+        return None
+    files = data.get("files", [])
     if len(files) >= 300:
         return None
     return {name for f in files for name in (f["filename"], f.get("previous_filename")) if name}
@@ -412,11 +418,15 @@ def changed(base, head):
 def pure_revert(number, head):
     """The commit that the PR only reverts, or None.
 
-    A pure revert is one commit made by `git revert` of a commit that is not itself a revert. It changes only the
-    reverted commit's files, and leaves the whole tree as it was before the reverted commit, so its code passed before.
+    A pure revert is one commit made by `git revert` of a commit that is not itself a revert. It sits on the current
+    tip of the base branch, changes only the reverted commit's files, and leaves the whole tree as it was before the
+    reverted commit, so its code passed before.
     """
     commits = api(f"pulls/{number}/commits?per_page=100")
     if len(commits) != 1 or commits[0]["sha"] != head or len(commits[0]["parents"]) != 1:
+        return None
+    parent = commits[0]["parents"][0]["sha"]
+    if parent != api(f"pulls/{number}")["base"]["sha"]:
         return None
     match = REVERTS.search(commits[0]["commit"]["message"])
     if not match:
@@ -429,7 +439,7 @@ def pure_revert(number, head):
     if len(before) != 1:
         return None
     change = changed(before[0]["sha"], reverted)
-    revert = changed(commits[0]["parents"][0]["sha"], head)
+    revert = changed(parent, head)
     left = changed(before[0]["sha"], head)
     if not change or revert is None or left is None or not revert <= change or left:
         return None

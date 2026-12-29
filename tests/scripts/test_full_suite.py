@@ -33,12 +33,15 @@ class FakeGitHub:
     def __init__(self):
         self.pulls, self.statuses, self.runs, self.checks = {}, {}, [], []
         self.pr_commits, self.commits, self.diffs = {}, {}, {}  # a PR's commits, commits by sha, files by "base...head"
+        self.diff_statuses = {}  # optional compare status by "base...head", defaulting to "ahead"
         self.unknown_for = 0  # how many looks at the PRs it takes until GitHub knows whether they merge
         self.changes = []
         self.on_rerun = lambda: None  # what else happens on GitHub at that moment
 
-    def pull(self, number=5, sha=SHA, base="develop", draft=False, mergeable="MERGEABLE", state="open"):
-        self.pulls[number] = {"number": number, "state": state, "draft": draft, "base": {"ref": base},
+    def pull(self, number=5, sha=SHA, base="develop", draft=False, mergeable="MERGEABLE", state="open",
+             base_sha="d" * 40):  # fmt: skip
+        self.pulls[number] = {"number": number, "state": state, "draft": draft,
+                              "base": {"ref": base, "sha": base_sha},
                               "head": {"sha": sha, "ref": f"branch-{number}"}, "mergeable": mergeable}  # fmt: skip
 
     def run(self, run_id, status="in_progress", number=5, sha=SHA, base="develop", event="pull_request",
@@ -76,8 +79,9 @@ class FakeGitHub:
         elif tail.startswith("commits/") and "/" not in tail.removeprefix("commits/"):
             return json.dumps(self.commits[tail.split("/")[1]])
         elif tail.startswith("compare/"):
-            files = self.diffs.get(tail.removeprefix("compare/").split("?")[0], [])
-            return json.dumps({"files": [{"filename": name} for name in files]})
+            key = tail.removeprefix("compare/").split("?")[0]
+            files = [f if isinstance(f, dict) else {"filename": f} for f in self.diffs.get(key, [])]
+            return json.dumps({"status": self.diff_statuses.get(key, "ahead"), "files": files})
         elif "/check-runs" in tail:
             return json.dumps({"check_runs": self.checks})
         elif "/statuses" in tail:
@@ -277,13 +281,14 @@ class RevertGateTest(Base):
     REVERTED, BEFORE, BASE = "c" * 40, "p" * 40, "d" * 40
 
     def revert(self, message=None, parents=1, files=("a.cpp", "b_test.cpp"), reverted_files=("a.cpp", "b_test.cpp"),
-               left=(), reverted_message=""):  # fmt: skip
-        self.hub.pull()
+               left=(), reverted_message="", base_sha=BASE, diff_statuses=None):  # fmt: skip
+        self.hub.pull(base_sha=base_sha)
         message = message or f'Revert "x"\n\nThis reverts commit {self.REVERTED}.'
         self.hub.pr_commits[5] = [{"sha": SHA, "commit": {"message": message}, "parents": [{"sha": self.BASE}]}]
         self.hub.commits[self.REVERTED] = {"parents": [{"sha": self.BEFORE}] * parents, "commit": {"message": reverted_message}}
         self.hub.diffs = {f"{self.BEFORE}...{self.REVERTED}": reverted_files, f"{self.BASE}...{SHA}": files,
                           f"{self.BEFORE}...{SHA}": left}  # fmt: skip
+        self.hub.diff_statuses = dict(diff_statuses or {})
 
     def gate(self, *args, **kwargs):
         env = {"GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "7"}
@@ -296,14 +301,33 @@ class RevertGateTest(Base):
         self.assertEqual(self.hub.changes, [("status", "success", f"{fs.PURE_REVERT}cccccccccc: develop is back to "
                                                                   "code that passed before it")])  # fmt: skip
 
+    def test_a_pure_revert_of_a_rename_passes_without_tests(self):
+        self.revert(
+            reverted_files=({"filename": "new.cpp", "previous_filename": "old.cpp"},),
+            files=({"filename": "old.cpp", "previous_filename": "new.cpp"},),
+        )
+        self.assertEqual(self.gate(), "run=false\n")
+        self.assertEqual(self.hub.changes[0][1], "success")
+
     def test_anything_else_is_tested(self):
+        many = tuple(f"f{i}.cpp" for i in range(300))
         cases = {
             "not made by git revert": {"message": 'Revert "x"'},
             "reverts a merge": {"parents": 2},
+            "branched from an older develop": {"base_sha": "f" * 40},
             "changes another file": {"files": ("a.cpp", "c.cpp")},
+            "rename touches another previous_filename": {
+                "reverted_files": ({"filename": "new.cpp", "previous_filename": "old.cpp"},),
+                "files": ({"filename": "old.cpp", "previous_filename": "other.cpp"},),
+            },
             "leaves a file changed": {"left": ("a.cpp",)},
             "develop moved on elsewhere": {"left": ("unrelated.cpp",)},
             "reverts a revert": {"reverted_message": 'Revert "y"\n\nThis reverts commit ' + "a" * 40 + "."},
+            "300+ files in reverted commit": {"reverted_files": many},
+            "300+ files in revert": {"files": many},
+            "300+ files left differing": {"left": many},
+            "left compare is diverged": {"diff_statuses": {f"{self.BEFORE}...{SHA}": "diverged"}},
+            "left compare is behind": {"diff_statuses": {f"{self.BEFORE}...{SHA}": "behind"}},
         }
         for name, case in cases.items():
             with self.subTest(name):
@@ -311,6 +335,12 @@ class RevertGateTest(Base):
                 self.revert(**case)
                 self.assertEqual(self.gate(), "run=true\n")
                 self.assertEqual(self.hub.changes, [])
+
+    def test_runs_tests_when_setting_status_fails(self):
+        self.revert()
+        with mock.patch.object(fs, "set_status", side_effect=RuntimeError("403")):
+            self.assertEqual(self.gate(), "run=true\n")
+        self.assertEqual(self.hub.changes, [])
 
     def test_a_second_commit_is_tested(self):
         self.revert()
