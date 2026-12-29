@@ -1,5 +1,6 @@
-// Counter a spell: the plan of a Counter link, the resolve side of Step::Counter (the spell leaves the stack for its destination zone) and the
-// check and undo of the ResolveUndoStep::CounterSpell it records. The support side is in libcockatrice/rules.
+// Counter a spell: the plan of a Counter link, the resolve side of Step::Counter (the spell leaves the stack for its
+// destination zone) and the check and undo of the ResolveUndoStep::CounterSpell it records. The support side is in
+// libcockatrice/rules.
 
 #include "../defined_resolver.h"
 #include "../effect_support.h"
@@ -100,16 +101,16 @@ QString planCounterSpellArm(PlanArmContext &arm,
                 QSet<const Server_Card *> exiledWithSource;
                 const QString reason = effecthandlers::exiledWithSourceCards(handlerContext, exiledWithSource);
                 if (!reason.isEmpty()) {
-                    gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api,
-                                           reason, QStringLiteral("resolve"));
+                    gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, reason,
+                                           QStringLiteral("resolve"));
                     return reason;
                 }
                 bool namesKnown = true;
                 bool typesKnown = true;
                 exiledWithRef.names.manaValues.known = true;
                 for (const Server_Card *exiledCard : exiledWithSource) {
-                    const rules::CardFacts cf = serverrules::factsOf(
-                        library, const_cast<Server_Card *>(exiledCard), false, false, false);
+                    const rules::CardFacts cf =
+                        serverrules::factsOf(library, const_cast<Server_Card *>(exiledCard), false, false, false);
                     rules::CardFacts::NameRef one;
                     serverrules::fillNameRefFromFacts(cf, one);
                     namesKnown = namesKnown && one.known;
@@ -118,8 +119,7 @@ QString planCounterSpellArm(PlanArmContext &arm,
                             exiledWithRef.names.names.append(name);
                         }
                     }
-                    exiledWithRef.names.manaValues.known =
-                        exiledWithRef.names.manaValues.known && one.manaValues.known;
+                    exiledWithRef.names.manaValues.known = exiledWithRef.names.manaValues.known && one.manaValues.known;
                     for (const int value : one.manaValues.values) {
                         if (!exiledWithRef.names.manaValues.values.contains(value)) {
                             exiledWithRef.names.manaValues.values.append(value);
@@ -155,11 +155,10 @@ QString planCounterSpellArm(PlanArmContext &arm,
                     }
                     const rules::Match m = definedSpec.selector.matches(facts);
                     if (m == rules::Match::Unknown) {
-                        const QString why =
-                            QStringLiteral("can't tell whether %1 matches %2; resolve it by hand")
-                                .arg(nameOf(object), defined);
-                        gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api,
-                                               why, QStringLiteral("resolve"));
+                        const QString why = QStringLiteral("can't tell whether %1 matches %2; resolve it by hand")
+                                                .arg(nameOf(object), defined);
+                        gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
+                                               QStringLiteral("resolve"));
                         return why;
                     }
                     if (m != rules::Match::Yes) {
@@ -171,13 +170,12 @@ QString planCounterSpellArm(PlanArmContext &arm,
                     // any of them (an ability on the stack is counterable, CR 701.6a).
                     const rules::CounterKinds counterKinds =
                         rules::CounterKinds::parse(QStringLiteral("Spell,Activated,Triggered"));
-                    const Legality legality =
-                        stackTargetLegality(library, caster, rules::TargetSpec::parse(QStringLiteral("Card")),
-                                            QStringLiteral("Card"), object, card, objectController, why,
-                                            std::nullopt, &counterKinds);
+                    const Legality legality = stackTargetLegality(
+                        library, caster, rules::TargetSpec::parse(QStringLiteral("Card")), QStringLiteral("Card"),
+                        object, card, objectController, why, std::nullopt, &counterKinds);
                     if (legality == Legality::Unknown) {
-                        gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api,
-                                               why, QStringLiteral("resolve"));
+                        gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
+                                               QStringLiteral("resolve"));
                         return why;
                     }
                     if (legality == Legality::Legal) {
@@ -197,11 +195,10 @@ QString planCounterSpellArm(PlanArmContext &arm,
         } else {
             // A2: `Defined$ TriggeredSpellAbility` counters the spell the SpellCast trigger is about;
             // `TriggeredSourceSA` the source spell ability of the trigger's event. No arrow.
-            Server_Card *named = defined == QLatin1String("TriggeredSourceSA")
-                                     ? handlerContext.triggeredSourceSa
-                                     : handlerContext.triggeredSpell;
-            const bool stackForm = defined == QLatin1String("TriggeredSpellAbility") ||
-                                   defined == QLatin1String("TriggeredSourceSA");
+            Server_Card *named = defined == QLatin1String("TriggeredSourceSA") ? handlerContext.triggeredSourceSa
+                                                                               : handlerContext.triggeredSpell;
+            const bool stackForm =
+                defined == QLatin1String("TriggeredSpellAbility") || defined == QLatin1String("TriggeredSourceSA");
             if (!stackForm || !named || !named->getZone() ||
                 named->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
                 if (stackForm) {
@@ -221,13 +218,12 @@ QString planCounterSpellArm(PlanArmContext &arm,
             // TriggeredSourceSA is the event's source spell ability, which may be an ability (BecomesTarget,
             // AbilityActivated): the trigger's own ValidSource$ limits it, so a counter on it may counter
             // either.
-            const rules::CounterKinds counterKinds =
-                rules::CounterKinds::parse(defined == QLatin1String("TriggeredSpellAbility")
-                                               ? QStringLiteral("Spell")
-                                               : QStringLiteral("Spell,Activated,Triggered"));
+            const rules::CounterKinds counterKinds = rules::CounterKinds::parse(
+                defined == QLatin1String("TriggeredSpellAbility") ? QStringLiteral("Spell")
+                                                                  : QStringLiteral("Spell,Activated,Triggered"));
             const Legality namedLegality = stackTargetLegality(
-                library, caster, rules::TargetSpec::parse(QStringLiteral("Card")), QStringLiteral("Card"),
-                named, card, namedController, why, std::nullopt, &counterKinds);
+                library, caster, rules::TargetSpec::parse(QStringLiteral("Card")), QStringLiteral("Card"), named, card,
+                namedController, why, std::nullopt, &counterKinds);
             if (namedLegality == Legality::Unknown) {
                 gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
                                        QStringLiteral("resolve"));
@@ -259,9 +255,8 @@ QString planCounterSpellArm(PlanArmContext &arm,
             for (const int splicedId : ctr.card->getSplicedCardIds()) {
                 Server_Card *spliced = spliceHand ? spliceHand->getCard(splicedId) : nullptr;
                 if (!spliced) {
-                    const QString why =
-                        QStringLiteral("a card spliced onto %1 has left the hand; resolve it by hand")
-                            .arg(nameOf(ctr.card));
+                    const QString why = QStringLiteral("a card spliced onto %1 has left the hand; resolve it by hand")
+                                            .arg(nameOf(ctr.card));
                     gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
                                            QStringLiteral("resolve"));
                     return why;
@@ -279,23 +274,22 @@ QString planCounterSpellArm(PlanArmContext &arm,
             continue;
         }
         if (shield == rules::Match::Unknown) {
-            const QString why = QStringLiteral("can't tell whether %1 can be countered; resolve it by hand")
-                                    .arg(nameOf(ctr.card));
+            const QString why =
+                QStringLiteral("can't tell whether %1 can be countered; resolve it by hand").arg(nameOf(ctr.card));
             gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
                                    QStringLiteral("resolve"));
             return why;
         }
-        if (const effectsupport::EventGateResult gate = effectsupport::eventGate(
-                game, library, players, rules::ReplacementSpec::CounterEvent, ctr.card, {}, {}, false, false,
-                nameOf(card), api, QStringLiteral("resolve"), card);
+        if (const effectsupport::EventGateResult gate =
+                effectsupport::eventGate(game, library, players, rules::ReplacementSpec::CounterEvent, ctr.card, {}, {},
+                                         false, false, nameOf(card), api, QStringLiteral("resolve"), card);
             !gate.allowed()) {
             return gate.reason;
         }
         QString destination = link.has(QStringLiteral("Destination"))
                                   ? link.param(QStringLiteral("Destination")).trimmed()
                                   : QStringLiteral("Graveyard");
-        int destinationX =
-            link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") ? -1 : 0;
+        int destinationX = link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") ? -1 : 0;
         // TopOfLibrary / BottomOfLibrary name the library's top and bottom without a LibraryPosition$.
         if (destination == QLatin1String("TopOfLibrary")) {
             destination = QStringLiteral("Library");
@@ -311,8 +305,7 @@ QString planCounterSpellArm(PlanArmContext &arm,
             // later read refuses.
             remembered.amount.reset();
             if (!ctr.card->isOfferedTrigger()) {
-                const rules::CardFacts countered =
-                    serverrules::factsOf(library, ctr.card, ctr.controller == caster);
+                const rules::CardFacts countered = serverrules::factsOf(library, ctr.card, ctr.controller == caster);
                 if (countered.cmcKnown) {
                     remembered.amount = countered.cmc;
                 }
