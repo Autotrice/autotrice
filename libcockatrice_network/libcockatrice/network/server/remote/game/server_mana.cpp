@@ -3873,9 +3873,8 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
 
 static bool tapBlockedBySickness(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
 
-QList<rules::AutoTapPermanent> ManaTapper::autoTapSources(const rules::SpendPurpose *purpose,
-                                                          const QSet<int> &excludedIds,
-                                                          bool *hasManualOnly) const
+QList<rules::AutoTapPermanent>
+ManaTapper::autoTapSources(const rules::SpendPurpose *purpose, const QSet<int> &excludedIds, bool *hasManualOnly) const
 {
     if (hasManualOnly) {
         *hasManualOnly = false;
@@ -3931,8 +3930,7 @@ QList<rules::AutoTapPermanent> ManaTapper::autoTapSources(const rules::SpendPurp
         perm.isSnow = sourceFacts.typesKnown && sourceFacts.types.contains(QStringLiteral("Snow"));
         for (const rules::ScriptAbility &ab : face.abilities) {
             if (ab.kind == QLatin1String("AB") && ab.api != QLatin1String("Mana") &&
-                ab.api != QLatin1String("ManaReflected") &&
-                rules::Cost::parse(ab.param(QStringLiteral("Cost"))).tap) {
+                ab.api != QLatin1String("ManaReflected") && rules::Cost::parse(ab.param(QStringLiteral("Cost"))).tap) {
                 perm.hasNonManaTapAbility = true;
                 break;
             }
@@ -4055,9 +4053,9 @@ QList<rules::AutoTapPermanent> ManaTapper::autoTapSources(const rules::SpendPurp
             if (!isChoose) {
                 QStringList noPicks;
                 QList<std::tuple<int, int, QString>> bonusRiders;
-                const TapManaOutcome resolved = resolveTapMana(
-                    game, library, player, card, /*tapsForMana=*/true, /*plainPick=*/true, options,
-                    /*bonusBaseExact=*/true, options, std::optional<int>(amount), noPicks, bonusRiders);
+                const TapManaOutcome resolved =
+                    resolveTapMana(game, library, player, card, /*tapsForMana=*/true, /*plainPick=*/true, options,
+                                   /*bonusBaseExact=*/true, options, std::optional<int>(amount), noPicks, bonusRiders);
                 if (resolved.status != TapManaOutcome::Done || !bonusRiders.isEmpty() || resolved.produced.isEmpty()) {
                     continue;
                 }
@@ -4101,10 +4099,10 @@ QList<rules::AutoTapPermanent> ManaTapper::autoTapSources(const rules::SpendPurp
                 for (const QChar pick : validPicks) {
                     QStringList noPicks;
                     QList<std::tuple<int, int, QString>> bonusRiders;
-                    const TapManaOutcome resolved = resolveTapMana(
-                        game, library, player, card, /*tapsForMana=*/true, /*plainPick=*/false, QString(pick),
-                        /*bonusBaseExact=*/true, QString(amount, pick), std::optional<int>(amount), noPicks,
-                        bonusRiders);
+                    const TapManaOutcome resolved = resolveTapMana(game, library, player, card, /*tapsForMana=*/true,
+                                                                   /*plainPick=*/false, QString(pick),
+                                                                   /*bonusBaseExact=*/true, QString(amount, pick),
+                                                                   std::optional<int>(amount), noPicks, bonusRiders);
                     if (resolved.status != TapManaOutcome::Done || !bonusRiders.isEmpty() ||
                         resolved.produced.isEmpty()) {
                         picksSettle = false;
@@ -6390,8 +6388,7 @@ QList<Server_Card *> beholdCards(Server_Game *game,
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     for (Server_Card *card : serverrules::permanentsOf(player)) {
         Server_Player *owner = nullptr;
-        if (card == spell ||
-            behold.selector.matches(serverrules::factsOf(library, card, true)) != rules::Match::Yes ||
+        if (card == spell || behold.selector.matches(serverrules::factsOf(library, card, true)) != rules::Match::Yes ||
             !effectsupport::findOwner(game, card, player, owner).isEmpty() ||
             effectsupport::blockingReplacer(library, players, rules::ReplacementSpec::MoveEvent, card,
                                             QStringLiteral("Battlefield"), QStringLiteral("Exile"))) {
@@ -7444,10 +7441,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                                   : selectedOption->reason);
             }
             if (!selectedOption->available) {
-                return refusedPayment(result,
-                                      selectedOption->reason.isEmpty()
-                                          ? QStringLiteral("that cast option is not possible now: pay by hand")
-                                          : selectedOption->reason);
+                return refusedPayment(result, selectedOption->reason.isEmpty()
+                                                  ? QStringLiteral("that cast option is not possible now: pay by hand")
+                                                  : selectedOption->reason);
             }
         } else if (!options.isEmpty()) {
             if (request.altCost) {
@@ -7485,8 +7481,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         possible.append(o);
                     }
                 }
-                const auto pickOption = [&](bool (*wanted)(const serverrules::CastOption &))
-                    -> std::optional<serverrules::CastOption> {
+                const auto pickOption =
+                    [&](bool (*wanted)(const serverrules::CastOption &)) -> std::optional<serverrules::CastOption> {
                     for (const serverrules::CastOption &o : possible) {
                         if (wanted(o)) {
                             return o;

@@ -331,8 +331,7 @@ bool optionEqual(const AutoTapOption &a, const AutoTapOption &b)
 {
     return a.abilityIndex == b.abilityIndex && a.abilityKey == b.abilityKey && a.fixed == b.fixed &&
            a.chooseCount == b.chooseCount && a.chooseMask == b.chooseMask &&
-           a.reflectBonusCopies == b.reflectBonusCopies &&
-           a.reflectBonusChoiceCount == b.reflectBonusChoiceCount &&
+           a.reflectBonusCopies == b.reflectBonusCopies && a.reflectBonusChoiceCount == b.reflectBonusChoiceCount &&
            a.anyColorBonusPicks == b.anyColorBonusPicks && a.lifeLoss == b.lifeLoss &&
            a.drawbackScore == b.drawbackScore && a.restricted == b.restricted &&
            a.grantsUsefulKeyword == b.grantsUsefulKeyword && a.grantsUnusedKeyword == b.grantsUnusedKeyword &&
@@ -704,18 +703,9 @@ public:
                  PlanScore &bestScore,
                  AutoTapPlan &bestPlan,
                  int &totalNodesLeft)
-        : effectiveCost_(effectiveCost),
-          floating_(floating),
-          floatingTotal_(floating.total()),
-          buckets_(buckets),
-          conversion_(conversion),
-          baseLife_(baseLife),
-          availableLife_(availableLife),
-          canLoseLife_(canLoseLife),
-          hasBest_(hasBest),
-          bestScore_(bestScore),
-          bestPlan_(bestPlan),
-          totalNodesLeft_(totalNodesLeft)
+        : effectiveCost_(effectiveCost), floating_(floating), floatingTotal_(floating.total()), buckets_(buckets),
+          conversion_(conversion), baseLife_(baseLife), availableLife_(availableLife), canLoseLife_(canLoseLife),
+          hasBest_(hasBest), bestScore_(bestScore), bestPlan_(bestPlan), totalNodesLeft_(totalNodesLeft)
     {
         for (int b = 0; b < buckets_.size(); ++b) {
             for (int o = 0; o < buckets_[b].options.size(); ++o) {
@@ -1864,7 +1854,8 @@ private:
         --demandNodesLeft_;
         --totalNodesLeft_;
 
-        const int minExc = qMax(0, (st.spend.total() + st.availTapped.total() + st.deferredTotal()) - demand_->manaTotal());
+        const int minExc =
+            qMax(0, (st.spend.total() + st.availTapped.total() + st.deferredTotal()) - demand_->manaTotal());
         if (canPrune(st, minExc)) {
             return;
         }

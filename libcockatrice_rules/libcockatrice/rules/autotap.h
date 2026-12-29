@@ -21,10 +21,10 @@ namespace rules
 struct AutoTapOption
 {
     int abilityIndex = 0;
-    QString abilityKey;          ///< non-empty for granted abilities (AddAbility$)
-    ManaPool fixed;              ///< deterministic mana produced (post-bonus & post-replacement)
-    int chooseCount = 0;         ///< how many mana choices to pick from chooseMask
-    int chooseMask = 0;          ///< bitmask over ManaPool indices 0..5 (WUBRGC)
+    QString abilityKey;  ///< non-empty for granted abilities (AddAbility$)
+    ManaPool fixed;      ///< deterministic mana produced (post-bonus & post-replacement)
+    int chooseCount = 0; ///< how many mana choices to pick from chooseMask
+    int chooseMask = 0;  ///< bitmask over ManaPool indices 0..5 (WUBRGC)
     /// TapsForMana reflectProduced bonus (e.g. Mirari's Wake / Dictate of Karametra) on a choose ability:
     /// each chosen mana produces (1 + reflectBonusCopies) total mana of the chosen color.
     int reflectBonusCopies = 0;
@@ -33,13 +33,13 @@ struct AutoTapOption
     /// TapsForMana Produced$ Any bonus: extra WUBRG picks appended as `bonus:<letter>` to `choice`.
     int anyColorBonusPicks = 0;
 
-    int lifeLoss = 0;            ///< lifeCost + selfDamage + tapTrigDmg (0 = Tier 0 costless)
-    int drawbackScore = 0;       ///< soft drawbacks (exert, doesntUntap, counterCost, activationLimit)
-    bool restricted = false;     ///< RestrictValid$ matched Yes for SpendPurpose
+    int lifeLoss = 0;                 ///< lifeCost + selfDamage + tapTrigDmg (0 = Tier 0 costless)
+    int drawbackScore = 0;            ///< soft drawbacks (exert, doesntUntap, counterCost, activationLimit)
+    bool restricted = false;          ///< RestrictValid$ matched Yes for SpendPurpose
     bool grantsUsefulKeyword = false; ///< AddsKeywords$ applies to this spell
     bool grantsUnusedKeyword = false; ///< AddsKeywords$ exists but does not apply
     bool sorcerySpeedOnly = false;
-    QString warning;             ///< human-readable warning when tapped (e.g. "Adarkar Wastes deals 1 damage to you")
+    QString warning; ///< human-readable warning when tapped (e.g. "Adarkar Wastes deals 1 damage to you")
 
     [[nodiscard]] int totalProduced() const
     {

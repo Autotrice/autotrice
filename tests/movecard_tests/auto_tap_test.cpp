@@ -91,23 +91,18 @@ const char *kScripts[][2] = {
     {"Swamp", "Name:Swamp\nTypes:Basic Land Swamp\n"},
     {"Forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"Test Dual UB", "Name:Test Dual UB\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo U B\n"},
-    {"Test Painland",
-     "Name:Test Painland\nTypes:Land\n"
-     "A:AB$ Mana | Cost$ T | Produced$ C\n"
-     "A:AB$ Mana | Cost$ T | Produced$ Combo W U | SubAbility$ DBPain\n"
-     "SVar:DBPain:DB$ DealDamage | Defined$ You | NumDmg$ 1\n"},
-    {"Test Creature Land",
-     "Name:Test Creature Land\nTypes:Land\n"
-     "A:AB$ Mana | Cost$ T | Produced$ G | RestrictValid$ Spell.Creature\n"},
-    {"Test Dork",
-     "Name:Test Dork\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"
-     "A:AB$ Mana | Cost$ T | Produced$ G\n"},
-    {"Test Haste Dork",
-     "Name:Test Haste Dork\nManaCost:G\nTypes:Creature Elf\nPT:1/1\nK:Haste\n"
-     "A:AB$ Mana | Cost$ T | Produced$ G\n"},
-    {"Test Treasure",
-     "Name:Test Treasure\nTypes:Artifact Treasure\n"
-     "A:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ Any\n"},
+    {"Test Painland", "Name:Test Painland\nTypes:Land\n"
+                      "A:AB$ Mana | Cost$ T | Produced$ C\n"
+                      "A:AB$ Mana | Cost$ T | Produced$ Combo W U | SubAbility$ DBPain\n"
+                      "SVar:DBPain:DB$ DealDamage | Defined$ You | NumDmg$ 1\n"},
+    {"Test Creature Land", "Name:Test Creature Land\nTypes:Land\n"
+                           "A:AB$ Mana | Cost$ T | Produced$ G | RestrictValid$ Spell.Creature\n"},
+    {"Test Dork", "Name:Test Dork\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"
+                  "A:AB$ Mana | Cost$ T | Produced$ G\n"},
+    {"Test Haste Dork", "Name:Test Haste Dork\nManaCost:G\nTypes:Creature Elf\nPT:1/1\nK:Haste\n"
+                        "A:AB$ Mana | Cost$ T | Produced$ G\n"},
+    {"Test Treasure", "Name:Test Treasure\nTypes:Artifact Treasure\n"
+                      "A:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ Any\n"},
     {"Test Mana Doubler",
      "Name:Test Mana Doubler\nManaCost:3 G G\nTypes:Enchantment\n"
      "T:Mode$ TapsForMana | ValidCard$ Land | Activator$ You | Execute$ TrigMana | TriggerZones$ Battlefield | "
@@ -304,9 +299,8 @@ protected:
         return out;
     }
 
-    static PayReply executeAutoTapPlan(Server_Player *player,
-                                        const Server_Card *spell,
-                                        const Response_PayCost::AutoTapPlan &plan)
+    static PayReply
+    executeAutoTapPlan(Server_Player *player, const Server_Card *spell, const Response_PayCost::AutoTapPlan &plan)
     {
         Command_PayCost cmd;
         cmd.set_card_id(spell->getId());

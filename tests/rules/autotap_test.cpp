@@ -60,7 +60,8 @@ AutoTapOption chooseOpt(int mask, int count = 1, int abilityIndex = 0)
     return opt;
 }
 
-AutoTapPermanent makeLand(int id, const QString &name, QList<AutoTapOption> options, bool isBasic = false, bool isSnow = false)
+AutoTapPermanent
+makeLand(int id, const QString &name, QList<AutoTapOption> options, bool isBasic = false, bool isSnow = false)
 {
     AutoTapPermanent p;
     p.cardId = id;
