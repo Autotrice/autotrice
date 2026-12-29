@@ -62,6 +62,9 @@ protected:
         library.addScript("bushi",
                           "Name:Test Bushi\nManaCost:1\nTypes:Creature Human\nPT:1/1\nK:Flying\n"
                           "ALTERNATE\nName:Test Kenzo\nManaCost:no cost\nTypes:Creature Human\nPT:2/2\nK:Glorp\n");
+        library.addScript("grant_manual",
+                          "Name:Test Granted Manual\nManaCost:2\nTypes:Enchantment\n"
+                          "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Afterlife:1\n");
     }
     Result query(const char *card, const QString &face = QString())
     {
@@ -106,6 +109,17 @@ TEST_F(KeywordStatusTest, DeckOnlyKeywordIsIgnored)
 {
     EXPECT_EQ(query("Test Rograkh").out.status(), Response_CardSupport::AUTOMATED);
     EXPECT_EQ(query("Test Flyer").out.status(), Response_CardSupport::AUTOMATED);
+}
+
+TEST_F(KeywordStatusTest, ManualGrantedKeywordLowersStatusButLeavesSbaTrust)
+{
+    const Result r = query("Test Granted Manual");
+    ASSERT_TRUE(r.ok);
+    EXPECT_EQ(r.out.status(), Response_CardSupport::PARTIAL);
+    EXPECT_TRUE(r.hasReason(QStringLiteral("granted-kw-manual:Afterlife"))) << qPrintable(r.reasons().join("; "));
+    const auto lookup = library.find(QStringLiteral("Test Granted Manual"));
+    ASSERT_TRUE(lookup);
+    EXPECT_TRUE(serverrules::faceFullyAutomated(lookup.script->faces[0]));
 }
 
 TEST_F(KeywordStatusTest, GapsAreCountedPerFace)

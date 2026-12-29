@@ -23,6 +23,7 @@
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_zone.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -222,6 +223,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
 
         Command_CreateCounter counter;
         counter.set_counter_name("ticket");
@@ -340,6 +342,52 @@ TEST_F(StickerPutTest, ResolveAndUndoFindTheSheetInTheSideboard)
     EXPECT_TRUE(bear->getStickers().isEmpty());
     EXPECT_FALSE(sheet->getStickers().contains(QStringLiteral("STK2")));
     EXPECT_EQ(tickets(), 5);
+}
+
+/// #4247: a bounce clears the sticker; undoing the bounce puts it back, and the older PutSticker undo still works.
+TEST_F(StickerPutTest, BounceUndoRestoresTheStickerAndPutStickerStillUndoes)
+{
+    startGame(5);
+    ASSERT_NE(put(players[0], QStringLiteral("Test Sheet"), ZoneNames::SIDEBOARD), nullptr);
+    Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    bear->setOwnerPlayerId(players[0]->getPlayerId());
+
+    Chain chain;
+    ASSERT_TRUE(planLink(chain, bear, QStringLiteral("Defined$ Self"), QStringLiteral("STK1")).isEmpty());
+    QList<ResolveUndoStep> steps;
+    GameEventStorage ges;
+    chain.plan.effects[0]->execute(ges, steps);
+    ASSERT_EQ(steps.size(), 1);
+    ASSERT_EQ(bear->getStickers().size(), 1);
+
+    GameCommand bounce;
+    auto *move = bounce.MutableExtension(Command_MoveCard::ext);
+    move->set_start_player_id(0);
+    move->set_start_zone(ZoneNames::TABLE);
+    move->mutable_cards_to_move()->add_card()->set_card_id(bear->getId());
+    move->set_target_player_id(0);
+    move->set_target_zone(ZoneNames::HAND);
+    move->set_x(0);
+    move->set_y(0);
+    ResponseContainer rc(0);
+    GameEventStorage bounceGes;
+    ASSERT_EQ(players[0]->processGameCommand(bounce, rc, bounceGes), Response::RespOk);
+    EXPECT_TRUE(bear->getStickers().isEmpty());
+    ASSERT_EQ(bear->getZone()->getName(), QString::fromLatin1(ZoneNames::HAND));
+
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undoGes), Response::RespOk);
+    EXPECT_EQ(bear->getZone()->getName(), QString::fromLatin1(ZoneNames::TABLE));
+    ASSERT_EQ(bear->getStickers().size(), 1);
+    EXPECT_EQ(bear->getStickers().first(), QStringLiteral("Name:Hot Dog"));
+
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find(QStringLiteral("PutSticker"));
+    EXPECT_TRUE(handler->checkUndo(game, steps[0]).isEmpty());
+    GameEventStorage putUndoGes;
+    handler->undo(game, steps[0], putUndoGes);
+    EXPECT_TRUE(bear->getStickers().isEmpty());
 }
 
 TEST_F(StickerPutTest, ARuleBreakingOwnerIsRefused)

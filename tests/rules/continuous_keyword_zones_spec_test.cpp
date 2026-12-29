@@ -68,8 +68,28 @@ TEST(ContinuousKeywordZonesSpecTest, LifelinkOnTheStackIsRead)
     const ZoneKeywordGrant g = ZoneKeywordGrant::parse(ScriptAbility::parse(stackLine("Lifelink")));
     EXPECT_TRUE(g.supported()) << g.unsupported.join(',').toStdString();
     EXPECT_TRUE(vetoOf(stackLine("Lifelink")).isEmpty());
-    EXPECT_TRUE(vetoOf(stackLine("Lifelink & Replicate:1")).isEmpty());
+    // A stack keyword the server does not read is refused by name (it used to pass as informational).
+    const QStringList replicate = vetoOf(stackLine("Lifelink & Replicate:1"));
+    EXPECT_TRUE(replicate.contains(QStringLiteral("zone-keyword:Replicate"))) << replicate.join(',').toStdString();
     EXPECT_FALSE(vetoOf(stackLine("Lifelink & Foretell")).isEmpty());
+}
+
+TEST(ContinuousKeywordZonesSpecTest, StormOnTheStackIsReadAndCarriesTheCastTrigger)
+{
+    const QString line = stackLine("Storm");
+    const ZoneKeywordGrant g = ZoneKeywordGrant::parse(ScriptAbility::parse(line));
+    EXPECT_TRUE(g.supported()) << g.unsupported.join(',').toStdString();
+    EXPECT_TRUE(g.stack);
+    EXPECT_TRUE(vetoOf(line).isEmpty()) << vetoOf(line).join(',').toStdString();
+    const QString text = QStringLiteral("Name:Test\nManaCost:2\nTypes:Enchantment\nS:") + line + QLatin1Char('\n');
+    const CardFace face = CardScript::parse(text).faces[0];
+    EXPECT_TRUE(face.svars.contains(QString::fromLatin1(kStackStormTrigger)));
+    EXPECT_TRUE(face.svars.contains(QString::fromLatin1(kStackStormRun)));
+    EXPECT_TRUE(
+        checkTriggerLine(face, effectTriggerLine(face.svars.value(QString::fromLatin1(kStackStormTrigger)))).isEmpty());
+    const QString plainText =
+        QStringLiteral("Name:Test\nManaCost:2\nTypes:Enchantment\nS:") + stackLine("Convoke") + QLatin1Char('\n');
+    EXPECT_FALSE(CardScript::parse(plainText).faces[0].svars.contains(QString::fromLatin1(kStackStormTrigger)));
 }
 
 TEST(ContinuousKeywordZonesSpecTest, CascadeOnTheStackIsRead)

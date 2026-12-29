@@ -44,6 +44,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/zone_words.h>
@@ -90,31 +91,41 @@ inline bool moveLibraryCard(Server_Player *player, GameEventStorage &ges, int ca
 // ---------------------------------------------------------------------------------------------------- Clash
 
 /// Links that change the top of a library. A Clash planned after one of them would read a library that is not the one
-/// it will meet, so it is refused rather than guessed. Besides the library APIs, any link whose destination is a
-/// library counts (Memory Lapse's `Counter | Destination$ TopOfLibrary`, a `ChangeZone | LibraryPosition$ 0`): its
-/// Destination$ / DestinationZone$ word names the library (Library, TopOfLibrary, BottomOfLibrary,
-/// ShuffleIntoLibrary), whatever its API. So does any link naming the top card of a library the way the manifest
-/// handler reads it (`Defined$ ValidLibrary Card.TopLibrary+ControlledBy P`, PlayerSpec::topOfLibraryPlayer), whatever
-/// its API. The APIs whose default source is the top of a library (Manifest, ManifestDread and Cloak with no Defined$)
-/// or that draw (Connive, Recruit, Learn) or reveal and bottom it (Ripple) are listed, as the script carries no word.
+/// it will meet, so it is refused rather than guessed. Besides the library APIs, any link whose origin or destination
+/// is a library counts (Memory Lapse's `Counter | Destination$ TopOfLibrary`, a `ChangeZone | LibraryPosition$ 0`): a
+/// ChangeZone only counts when its Origin$ names the library, All or Any, and any link's Destination$ /
+/// DestinationZone$ / DestinationAlternative$ word names it (Library, TopOfLibrary, BottomOfLibrary,
+/// ShuffleIntoLibrary). A graveyard-to-hand or stack-to-hand ChangeZone leaves the library alone and does not count.
+/// So does any link naming the top card of a library the way the manifest handler reads it (`Defined$ ValidLibrary
+/// Card.TopLibrary+ControlledBy P`, PlayerSpec::topOfLibraryPlayer), whatever its API. The APIs whose default source
+/// is the top of a library (Manifest, ManifestDread and Cloak with no Defined$) or that draw (Connive, Recruit, Learn)
+/// or reveal and bottom it (Ripple) are listed, as the script carries no word.
 inline bool changesLibraryTop(const rules::ScriptAbility &link)
 {
     static const QSet<QString> apis = {
-        "Draw",     "Mill",          "Dig",     "DigUntil", "ChangeZone", "ChangeZoneAll",
-        "Shuffle",  "Scry",          "Surveil", "Cascade",  "Discover",   "Explore",
-        "Seek",     "Play",          "Clash",   "Repeat",   "RepeatEach", "RearrangeTopOfLibrary",
-        "Manifest", "ManifestDread", "Cloak",   "Connive",  "Recruit",    "Learn",
-        "Ripple"};
+        "Draw",     "Mill",          "Dig",   "DigUntil", "Shuffle", "Scry",   "Surveil",    "Cascade",
+        "Discover", "Explore",       "Seek",  "Play",     "Clash",   "Repeat", "RepeatEach", "RearrangeTopOfLibrary",
+        "Manifest", "ManifestDread", "Cloak", "Connive",  "Recruit", "Learn",  "Ripple"};
     if (apis.contains(link.api) || link.has(QStringLiteral("LibraryPosition"))) {
         return true;
+    }
+    const QString library = rules::forgeWordOf(QString::fromLatin1(ZoneNames::DECK));
+    if (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) {
+        // A ChangeZone only changes a library's top when one of its ends is the library (or its origin is
+        // unrestricted): a graveyard-to-hand or stack-to-hand move leaves the library alone.
+        for (const QString &word : link.param(QStringLiteral("Origin")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString origin = word.trimmed();
+            if (origin == library || origin == QLatin1String("All") || origin == QLatin1String("Any")) {
+                return true;
+            }
+        }
     }
     for (const auto &param : link.params) {
         if (!rules::PlayerSpec::topOfLibraryPlayer(param.second).isEmpty()) {
             return true;
         }
     }
-    const QString library = rules::forgeWordOf(QString::fromLatin1(ZoneNames::DECK));
-    for (const char *key : {"Destination", "DestinationZone"}) {
+    for (const char *key : {"Destination", "DestinationZone", "DestinationAlternative"}) {
         for (const QString &word : link.param(QString::fromLatin1(key)).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
             if (word.trimmed().endsWith(library)) {
                 return true;

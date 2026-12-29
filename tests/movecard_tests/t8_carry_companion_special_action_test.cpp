@@ -226,6 +226,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -350,16 +351,30 @@ protected:
         return nullptr;
     }
 
-    /// Moves a sideboard card to hand like a player's drag would.
-    void toHand(const QString &name, GameEventStorage &ges)
+    /// Moves a sideboard card to hand with the explicit companion intent, as the action does.
+    void toHand(const QString &name, GameEventStorage &ges, bool companionAction = true, bool expectRefused = false)
     {
         Server_Card *card = sideCard(name);
         ASSERT_NE(card, nullptr);
-        CardToMove m;
-        m.set_card_id(int(zone(players[0], ZoneNames::SIDEBOARD)->getCards().indexOf(card)));
-        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::SIDEBOARD), {&m},
-                                       zone(players[0], ZoneNames::HAND), 0, 0),
-                  Response::RespOk);
+        Command_MoveCard cmd;
+        cmd.set_start_player_id(players[0]->getPlayerId());
+        cmd.set_start_zone(ZoneNames::SIDEBOARD);
+        cmd.set_target_player_id(players[0]->getPlayerId());
+        cmd.set_target_zone(ZoneNames::HAND);
+        cmd.set_x(0);
+        cmd.set_y(0);
+        if (companionAction) {
+            cmd.set_intent(Command_MoveCard::INTENT_COMPANION);
+        }
+        cmd.mutable_cards_to_move()->add_card()->set_card_id(
+            int(zone(players[0], ZoneNames::SIDEBOARD)->getCards().indexOf(card)));
+        ResponseContainer rc(0);
+        const Response::ResponseCode code = players[0]->cmdMoveCard(cmd, rc, ges);
+        if (expectRefused) {
+            EXPECT_NE(code, Response::RespOk);
+        } else {
+            ASSERT_EQ(code, Response::RespOk);
+        }
     }
 
     int handCount(const QString &name)
@@ -426,8 +441,9 @@ TEST_F(CompanionTest, OnlyOncePerGame)
               Response::RespOk);
     give3();
     GameEventStorage ges3;
-    toHand(QStringLiteral("Test Companion"), ges3);
+    toHand(QStringLiteral("Test Companion"), ges3, true, /*expectRefused=*/true);
     EXPECT_EQ(totalPool(players[0]), 3) << "the second use is not a companion action";
+    EXPECT_EQ(handCount(QStringLiteral("Test Companion")), 0) << "the refused action leaves it in the sideboard";
     EXPECT_TRUE(noticesOf(ges3, Event_GameLogNotice::COST_PAID).isEmpty());
     EXPECT_EQ(noticesFor(ges3, Event_GameLogNotice::RESOLVE_REFUSED, true).size(), 1) << "the player is told why";
 }
@@ -439,14 +455,17 @@ TEST_F(CompanionTest, NotOutsideTheMainPhaseOrWithAStackOrForAPlainCard)
     game->setActivePhase(4); // combat: not sorcery timing
     give3();
     GameEventStorage ges;
-    toHand(QStringLiteral("Test Companion"), ges);
+    toHand(QStringLiteral("Test Companion"), ges, true, /*expectRefused=*/true);
     EXPECT_EQ(totalPool(players[0]), 3);
+    EXPECT_EQ(handCount(QStringLiteral("Test Companion")), 0)
+        << "a refused companion action leaves it in the sideboard";
     EXPECT_FALSE(noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
     mainPhase();
     give3();
     GameEventStorage plain;
-    toHand(QStringLiteral("Test Plain Creature"), plain);
-    EXPECT_EQ(totalPool(players[0]), 3) << "a sideboard card with no Companion keyword costs nothing";
+    toHand(QStringLiteral("Test Plain Creature"), plain, true, /*expectRefused=*/true);
+    EXPECT_EQ(totalPool(players[0]), 3) << "a sideboard card with no Companion keyword is refused";
+    EXPECT_EQ(handCount(QStringLiteral("Test Plain Creature")), 0);
 }
 
 TEST_F(CompanionTest, TooLittleManaIsNoticedAndNotChargedHalf)
@@ -480,7 +499,7 @@ TEST_F(CompanionTest, ARefusalNamesTheCardOnlyToItsPlayer)
     game->setActivePlayer(0);
     game->setActivePhase(4);
     GameEventStorage timing;
-    toHand(QStringLiteral("Test Companion"), timing);
+    toHand(QStringLiteral("Test Companion"), timing, true, /*expectRefused=*/true);
     expectNamedOnlyToTheActor(timing);
 }
 
@@ -567,9 +586,25 @@ TEST_F(CompanionTest, ASecondUseIsNoticed)
     players[0]->setCompanionActionUsed(true);
     give3();
     GameEventStorage ges;
-    toHand(QStringLiteral("Test Companion"), ges);
+    toHand(QStringLiteral("Test Companion"), ges, true, /*expectRefused=*/true);
     EXPECT_EQ(totalPool(players[0]), 3);
+    EXPECT_EQ(handCount(QStringLiteral("Test Companion")), 0);
     expectNamedOnlyToTheActor(ges);
+}
+
+// A manual sideboard -> hand move with no companion intent is a plain move: no mana spent, no action used.
+TEST_F(CompanionTest, ManualSideboardToHandSpendsNoMana)
+{
+    startGame();
+    mainPhase();
+    give3();
+    GameEventStorage ges;
+    toHand(QStringLiteral("Test Companion"), ges, false);
+    EXPECT_EQ(handCount(QStringLiteral("Test Companion")), 1);
+    EXPECT_EQ(totalPool(players[0]), 3) << "a plain move charges nothing";
+    EXPECT_FALSE(players[0]->isCompanionActionUsed());
+    EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::COST_PAID).isEmpty());
+    ASSERT_EQ(noticesFor(ges, Event_GameLogNotice::RESOLVE_REFUSED, true).size(), 1);
 }
 
 } // namespace

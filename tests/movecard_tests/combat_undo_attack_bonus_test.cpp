@@ -24,6 +24,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
@@ -159,6 +160,7 @@ const char *kScripts[][2] = {
     {"banner", "Name:Test Banner\nManaCost:2\nTypes:Artifact\n"
                "S:Mode$ Continuous | Affected$ Creature.attacking+YouCtrl | AddPower$ 1 | AddToughness$ 1 | "
                "Description$ Attacking creatures you control get +1/+1.\n"},
+    {"sword", "Name:Test Sword\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:1\n"},
 };
 
 std::string makeDeck()
@@ -242,6 +244,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -272,6 +275,19 @@ protected:
         }
         ADD_FAILURE() << "no " << name.toStdString();
         return nullptr;
+    }
+
+    static void attachCard(Server_Player *owner, Server_Card *card, Server_Card *host)
+    {
+        Command_AttachCard cmd;
+        cmd.set_start_zone(ZoneNames::TABLE);
+        cmd.set_card_id(card->getId());
+        cmd.set_target_player_id(host->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_card_id(host->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(owner->cmdAttachCard(cmd, rc, ges), Response::RespOk);
     }
 
     static constexpr int kMainOne = 3;
@@ -556,7 +572,7 @@ protected:
         pump.targetCardId = target->getId();
         pump.addPower = 2;
         pump.duration.kind = serverrules::Duration::Kind::WhileSource;
-        pump.duration.sourceKey = reinterpret_cast<quintptr>(source);
+        pump.duration.sourceKey = source->getSerial();
         pump.duration.sourceZoneChanges = source->getZoneChanges();
         game->addEotBuffs({pump});
     }
@@ -1124,7 +1140,7 @@ TEST_F(CombatUndoAttackBonusTest, PumpFromACreatureTheDamageKilledComesBack)
     pump.addPower = 2;
     pump.addToughness = 2;
     pump.duration.kind = serverrules::Duration::Kind::WhileSource;
-    pump.duration.sourceKey = reinterpret_cast<quintptr>(attacker);
+    pump.duration.sourceKey = attacker->getSerial();
     pump.duration.sourceZoneChanges = attacker->getZoneChanges();
     game->addEotBuffs({pump});
     attackAndBlock(attacker, put(players[1], "Test Ogre"));
@@ -1243,10 +1259,10 @@ TEST_F(CombatUndoAttackBonusTest, PumpDoesNotFollowAReturnNotedBeforeItWasKept)
     Server_Game::ReturnedAs stale;
     stale.playerId = players[0]->getPlayerId();
     stale.cardId = source->getId();
-    stale.key = reinterpret_cast<quintptr>(source);
+    stale.key = source->getSerial();
     stale.zoneChanges = source->getZoneChanges();
     stale.now = const_cast<Server_Card *>(decoy);
-    stale.nowKey = reinterpret_cast<quintptr>(decoy);
+    stale.nowKey = decoy->getSerial();
     stale.nowCardId = decoy->getId();
     game->returnedAs.append(stale);
     ASSERT_EQ(resolve(players[0], castOn(source, "Test Doom")), Response::RespOk);
@@ -1258,7 +1274,7 @@ TEST_F(CombatUndoAttackBonusTest, PumpDoesNotFollowAReturnNotedBeforeItWasKept)
     ASSERT_NE(back, nullptr);
     ASSERT_NE(onTableCalled(players[0], "Test Squirrel"), nullptr);
     ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().duration.sourceKey, reinterpret_cast<quintptr>(back));
+    EXPECT_EQ(game->getEotBuffs().first().duration.sourceKey, back->getSerial());
 }
 
 // The source is back itself, so the pump is tied to it, whatever else that came back meanwhile had its address before.
@@ -1271,10 +1287,10 @@ TEST_F(CombatUndoAttackBonusTest, TiedPumpStaysWithItsSourceWhenAnotherReturnHad
     Server_Game::ReturnedAs other;
     other.playerId = players[0]->getPlayerId();
     other.cardId = decoy->getId();
-    other.key = reinterpret_cast<quintptr>(source);
+    other.key = source->getSerial();
     other.zoneChanges = source->getZoneChanges() + 2; // what the source has once it left and is back
     other.now = decoy;
-    other.nowKey = reinterpret_cast<quintptr>(decoy);
+    other.nowKey = decoy->getSerial();
     other.nowCardId = decoy->getId();
     ASSERT_EQ(resolve(players[0], castOn(source, "Test Doom")), Response::RespOk);
     ASSERT_TRUE(game->getEotBuffs().isEmpty());
@@ -1283,7 +1299,7 @@ TEST_F(CombatUndoAttackBonusTest, TiedPumpStaysWithItsSourceWhenAnotherReturnHad
     const Server_Card *back = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(back, nullptr);
     ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().duration.sourceKey, reinterpret_cast<quintptr>(back));
+    EXPECT_EQ(game->getEotBuffs().first().duration.sourceKey, back->getSerial());
 }
 
 // The same in one step change: the lord dies as the attack bonus ends, and the token its pump comes from only then,
@@ -1830,12 +1846,21 @@ TEST_F(CombatUndoAttackBonusTest, DutyIsDueAgainOnceItsEndStepIsUndone)
     startGame();
     Server_Card *died = put(players[0], "Test Bear");
     addDuty(died, players[0], rules::TokenEffect::EndStep::Sacrifice);
-    addDuty(put(players[0], "Test Ogre"), players[0], rules::TokenEffect::EndStep::Sacrifice);
+    Server_Card *ogre = put(players[0], "Test Ogre");
+    Server_Card *sword = put(players[0], "Test Sword");
+    ASSERT_NE(ogre, nullptr);
+    ASSERT_NE(sword, nullptr);
+    attachCard(players[0], sword, ogre);
+    ASSERT_EQ(sword->getParentCard(), ogre);
+    addDuty(ogre, players[0], rules::TokenEffect::EndStep::Sacrifice);
     ASSERT_EQ(resolve(players[0], castOn(died, "Test Doom")), Response::RespOk);
     game->setActivePhase(Server_Game::END_PHASE);
     ASSERT_EQ(onTableCalled(players[0], "Test Ogre"), nullptr);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
-    ASSERT_NE(onTableCalled(players[0], "Test Ogre"), nullptr);
+    ogre = onTableCalled(players[0], "Test Ogre");
+    ASSERT_NE(ogre, nullptr);
+    EXPECT_EQ(sword->getParentCard(), ogre) << "undo puts the Equipment back on the restored Ogre";
+    EXPECT_TRUE(ogre->getAttachedCards().contains(sword));
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
@@ -2038,7 +2063,7 @@ TEST_F(CombatUndoAttackBonusTest, TiedPumpsOfTwoTokensThatLeaveTogetherEachKeepT
     QList<quintptr> keys;
     for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
         if (card->getName() == "Test Bear") {
-            keys.append(reinterpret_cast<quintptr>(card));
+            keys.append(card->getSerial());
         }
     }
     ASSERT_EQ(keys.size(), 2);

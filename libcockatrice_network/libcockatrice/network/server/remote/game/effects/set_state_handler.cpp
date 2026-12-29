@@ -23,6 +23,7 @@
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
+#include "../undo_entries.h"
 #include "replacement_body.h"
 
 #include <QRegularExpression>
@@ -343,7 +344,7 @@ void enqueueExileFlip(GameEventStorage &ges, int playerId, const Server_Card *ca
     event.set_zone_name(ZoneNames::EXILE);
     event.set_card_id(card->getId());
     if (!faceDown) {
-        event.set_card_name(card->getName().toStdString());
+        event.set_card_name(serverrules::publicIdentityOf(card).name.toStdString());
         event.set_card_provider_id(card->getProviderId().toStdString());
         if (!card->getFoil().isEmpty()) {
             event.set_card_foil(card->getFoil().toStdString());
@@ -1483,9 +1484,7 @@ public:
         move.set_card_id(from->getType() == ServerInfo_Zone::HiddenZone ? int(from->getCards().indexOf(card))
                                                                         : card->getId());
         mutators::moveCard(p, ges, from, {&move}, exile, 0, 0, false);
-        if (card->getZone() == exile) {
-            card->setId(step.data.value(QStringLiteral("fromId")).toInt());
-        }
+        effectsupport::restoreMovedCardId(game, card, exile, step.data.value(QStringLiteral("fromId")).toInt());
     }
 
 private:
@@ -1546,7 +1545,7 @@ private:
         Event_FlipCard event;
         event.set_zone_name(ZoneNames::TABLE);
         event.set_card_id(card->getId());
-        event.set_card_name(card->getName().toStdString());
+        event.set_card_name(serverrules::publicIdentityOf(card).name.toStdString());
         event.set_card_provider_id(card->getProviderId().toStdString());
         if (!card->getFoil().isEmpty()) {
             event.set_card_foil(card->getFoil().toStdString());
@@ -1583,6 +1582,7 @@ void exilelinks::followMelded(Server_Game *game, GameEventStorage &ges)
     ResolveRecord record;
     record.noSpell = true;
     record.spellName = QStringLiteral("A melded permanent left the battlefield");
+    record.beforeCapture = undoentries::recordBeforeForCapture(game);
     int casterId = -1;
     const QList<EffectStatic> entries = game->getEffectStatics(); // a copy: the loop drops entries
     for (const EffectStatic &entry : entries) {
@@ -1658,5 +1658,7 @@ void exilelinks::followMelded(Server_Game *game, GameEventStorage &ges)
         game->pushResolveRecord(record);
         serverrules::invalidateActiveEvalCache(game);
         game->recomputeStatics(ges);
+    } else {
+        undoentries::discardRecordBefore(game, record.beforeCapture);
     }
 }

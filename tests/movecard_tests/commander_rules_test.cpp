@@ -251,6 +251,7 @@ protected:
         // doStartGameIfReady is a private slot reached through a queued signal; call it directly.
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static void selectDeckString(Server_Player *player, const std::string &deckString)
@@ -302,6 +303,22 @@ protected:
         const QList<const CardToMove *> cards = {&cardToMove};
         ASSERT_EQ(player->moveCard(ges, zone(player, from), cards, zone(player, to), 0, 0, false, false, false),
                   Response::RespOk);
+    }
+
+    /// A client's explicit cast of @p card from @p from onto @p player's stack (raises commander tax from command).
+    static void cast(Server_Player *player, Server_Card *card, const char *from, GameEventStorage &ges)
+    {
+        Command_MoveCard cmd;
+        cmd.set_start_player_id(player->getPlayerId());
+        cmd.set_start_zone(from);
+        cmd.set_target_player_id(player->getPlayerId());
+        cmd.set_target_zone(ZoneNames::STACK);
+        cmd.set_x(-1);
+        cmd.set_y(0);
+        cmd.set_intent(Command_MoveCard::INTENT_CAST);
+        cmd.mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        ResponseContainer rc(0);
+        ASSERT_EQ(player->cmdMoveCard(cmd, rc, ges), Response::RespOk);
     }
 
     static int handSize(Server_Player *player)
@@ -372,7 +389,7 @@ TEST_F(CommanderRulesTest, TaxGoesUpByTwoPerCastFromCommandZone)
     const int counterCount = playerA->getCounters().size();
     GameEventStorage ges;
 
-    move(playerA, commander, ZoneNames::COMMAND, ZoneNames::STACK, ges);
+    cast(playerA, commander, ZoneNames::COMMAND, ges);
     EXPECT_EQ(counterValue(playerA, taxId), 2);
 
     // Returning to the command zone from anywhere keeps the same commander and tax.
@@ -381,13 +398,19 @@ TEST_F(CommanderRulesTest, TaxGoesUpByTwoPerCastFromCommandZone)
     EXPECT_EQ(counterValue(playerA, taxId), 2);
     EXPECT_EQ(playerA->getCounters().size(), counterCount);
 
+    // A plain move from the command zone onto the battlefield is not a cast: it adds no tax.
     move(playerA, commander, ZoneNames::COMMAND, ZoneNames::TABLE, ges);
-    EXPECT_EQ(counterValue(playerA, taxId), 4);
+    EXPECT_EQ(counterValue(playerA, taxId), 2);
 
-    // Moves that do not leave the command zone for the stack or battlefield are free.
+    // Moves that do not start a cast leave the command zone for free.
     move(playerA, commander, ZoneNames::TABLE, ZoneNames::EXILE, ges);
     move(playerA, commander, ZoneNames::EXILE, ZoneNames::COMMAND, ges);
     move(playerA, commander, ZoneNames::COMMAND, ZoneNames::HAND, ges);
+    move(playerA, commander, ZoneNames::HAND, ZoneNames::COMMAND, ges);
+    EXPECT_EQ(counterValue(playerA, taxId), 2);
+
+    // Only another explicit cast from the command zone raises it again.
+    cast(playerA, commander, ZoneNames::COMMAND, ges);
     EXPECT_EQ(counterValue(playerA, taxId), 4);
 }
 
@@ -709,7 +732,7 @@ TEST_F(CommanderRulesTest, CommanderLeavingPlayAnnouncesZoneChange)
     move(playerA, commander, ZoneNames::GRAVE, ZoneNames::COMMAND, ges);
     EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::COMMANDER_ZONE_CHANGE).size(), 1);
     EXPECT_EQ(playerA->getCommanderTaxCounterId(commander), taxId);
-    EXPECT_EQ(counterValue(playerA, taxId), 2);
+    EXPECT_EQ(counterValue(playerA, taxId), 0) << "moving to the battlefield by hand was not a cast";
     EXPECT_EQ(playerA->getCounters().size(), counterCount);
 
     // Hand is hidden: the owner gets the card id, everyone else only the name.

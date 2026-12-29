@@ -310,6 +310,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -676,6 +677,19 @@ const QList<QPair<QString, QString>> kReflexive = {{"ConditionDefined", "Remembe
 const QMap<QString, QString> kReflexSvars = {{"TrigDamage", "DB$ DamageAll | ValidCards$ Creature | NumDmg$ 6"},
                                              {"TrigCount", "DB$ DamageAll | ValidCards$ Creature | NumDmg$ X"},
                                              {"X", "Remembered$Amount"}};
+
+/// A Sacrifice carrying a ConditionCheckSVar$ gate is guardable only as a Branch arm (where the arm gate is part of
+/// the shared Branch verdict). An ordinary gated Sacrifice is still planned with its gate read once, so adding a
+/// guard for it would turn links that used to work into link-after refusals.
+TEST(GuardedBranchArm, ASacrificeConditionGateIsGuardableOnlyAsABranchArm)
+{
+    const QMap<QString, QString> svars = {{"X", "TriggeredCard$CastTotalManaSpent"}};
+    const QList<QPair<QString, QString>> gate = {{"ConditionCheckSVar", "X"}, {"ConditionSVarCompare", "GE8"}};
+    const rules::ScriptAbility sacrifice = linkOf("Sacrifice", gate);
+    EXPECT_FALSE(guardedeffect::canGuardBuiltIn(sacrifice, &svars));
+    EXPECT_FALSE(guardedeffect::canGuard(sacrifice, &svars));
+    EXPECT_TRUE(guardedeffect::canGuardArm(sacrifice, &svars));
+}
 
 /// REFLEX-BOUND: a guarded "sacrifice this, remembering it" may be followed by a reflexive "when you do" trigger gated
 /// only on the memory having a card: the trigger is bound to the step's verdict, so it fires exactly when the step ran.

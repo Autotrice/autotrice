@@ -170,6 +170,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -302,7 +303,7 @@ TEST_F(ValidChosenCardServerTest, UndoDrawClearsTheDrawnMark)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->drawCards(ges, 1), Response::RespOk);
     Server_Card *fresh = zone(players[0], ZoneNames::HAND)->getCards().last();
-    const quintptr key = reinterpret_cast<quintptr>(fresh);
+    const quintptr key = fresh->getSerial();
     ASSERT_TRUE(game->getTurnHistory()->drawnCards.contains(key));
     Command_UndoDraw cmd;
     ResponseContainer rc(0);

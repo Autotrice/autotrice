@@ -7,6 +7,7 @@
 
 #include <QList>
 #include <QMap>
+#include <QPair>
 #include <memory>
 #include <qtmetamacros.h>
 
@@ -137,9 +138,6 @@ public:
     }
     static constexpr int LIFE_COUNTER_ID = 0;
     static constexpr int COMMANDER_TAX_PER_CAST = 2;
-    /// Set while an ability (commander ninjutsu) moves this player's commander out of the command zone: the move is
-    /// not a cast, so it adds no commander tax.
-    bool commanderMoveIsNotACast = false;
     static constexpr int COMMANDER_DAMAGE_LETHAL = 21;
     static constexpr int POISON_LETHAL = 10;
 
@@ -255,7 +253,7 @@ public:
     void popCompletedDungeon(const QString &name);
     QString getPlayerName() const;
 
-    /// Draws @p number cards, fewer when the library is short; that shortfall is announced (EMPTY_LIBRARY_DRAW) unless
+    /// Draws @p number cards, fewer when the library is short; that shortfall goes through the loss point unless
     /// @p announceEmptyLibrary is false (the mulligan) or a replacement may change the draw.
     Response::ResponseCode drawCards(GameEventStorage &ges, int number, bool announceEmptyLibrary = true);
     /// The one game draw path: draws @p number cards through drawCards(), notes their Drawn trigger events, and makes
@@ -303,7 +301,11 @@ public:
     /// `recordGainHistory` false: the caller notes the gain itself (a LifeGained event records the turn history).
     /// `undo` true: this reverts an earlier change, so it notes no LifeLost/LifeGained event and no history (the
     /// resolve record restores the turn history).
-    void changeLife(int delta, GameEventStorage &ges, bool recordGainHistory = true, bool undo = false);
+    void changeLife(int delta,
+                    GameEventStorage &ges,
+                    bool recordGainHistory = true,
+                    bool undo = false,
+                    int *applied = nullptr);
     /// Adds @p delta to the counter with the same events and checks as a manual change (commander damage
     /// counters mirror onto life unless @p mirrorLife is false: infect damage from a commander changes the counter
     /// but not the life total). Returns false when the counter doesn't exist.
@@ -315,6 +317,22 @@ public:
                           Server_CardZone *startzone,
                           Server_CardZone *targetzone,
                           bool undoingDraw) override;
+    /// Applies an explicit move intent (cast, plot, foretell, companion) to the cards a Command_MoveCard moved. Called
+    /// after the move succeeded; a plain move only leaves a notice when it has a special-action shape.
+    void applyMoveCardIntent(GameEventStorage &ges,
+                             const Command_MoveCard &cmd,
+                             Server_CardZone *startzone,
+                             Server_CardZone *targetzone,
+                             const QList<QPair<Server_Card *, int>> &cards);
+    /// Why a special-action move intent (plot, foretell, companion) cannot be applied, or empty when it can. Checked
+    /// before the move so a refused action leaves the card where it is.
+    QString moveCardIntentRefusal(const Command_MoveCard &cmd, Server_CardZone *startzone, Server_CardZone *targetzone);
+    /// A cast of @p card starts in @p fromZone: a commander cast from the command zone raises its owner's tax counter
+    /// by COMMANDER_TAX_PER_CAST. Only explicit cast paths call this (a cast Command_MoveCard, or a Play effect's
+    /// cast); a plain move never does.
+    void noteCommanderCast(const Server_Card *card, const Server_CardZone *fromZone, GameEventStorage &ges);
+    Response::ResponseCode
+    cmdMoveCard(const Command_MoveCard &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     void onCardsMoved(GameEventStorage &ges,
                       const QList<Server_Card *> &movedCards,
                       Server_CardZone *startzone,
@@ -336,6 +354,8 @@ public:
     cmdShuffle(const Command_Shuffle &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
     cmdMulligan(const Command_Mulligan &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
+    Response::ResponseCode
+    cmdKeepHand(const Command_KeepHand &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
     cmdDrawCards(const Command_DrawCards &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode

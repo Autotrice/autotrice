@@ -321,6 +321,8 @@ const Server_Card *liveDelayedSource(Server_Game *game, const EffectStatic &entr
 /// The card @p object names wherever it is now, or nullptr: deleted, or held by no live player. It may have changed
 /// zones since; rememberedObjectPresent tells.
 Server_Card *rememberedCard(Server_Game *game, const RememberedObject &object);
+/// sameObject() following a token that undo made again (same stable serial).
+Server_Card *sameObject(Server_Game *game, const RememberedObject &object);
 
 /// Whether the card @p object names is still in its watched zone of a live player, under anyone's control and without
 /// having left it meanwhile (CR 400.7).
@@ -371,6 +373,8 @@ struct EffectTriggerSource
 
 /// The card with identity @p card (an object, not an id) in any zone of a live player, or nullptr.
 Server_Card *findCardByObject(Server_Game *game, const Server_Card *card);
+/// The live card in any player's zone whose stable serial is @p serial, or null.
+Server_Card *findCardBySerial(Server_Game *game, quintptr serial);
 
 /// The effects with triggers whose controller and source card are still there and whose script still has every
 /// trigger SVar. Offered by offerTriggers() while they last.

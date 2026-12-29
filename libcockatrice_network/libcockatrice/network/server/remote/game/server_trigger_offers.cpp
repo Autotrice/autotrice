@@ -636,7 +636,7 @@ void offerSpentManaTriggers(Server_Game *game,
                                        QStringLiteral("trigger"), spec.mode);
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-                notice.set_card_name(host->getName().toStdString());
+                notice.set_card_name(effecthandlers::nameOf(host).toStdString());
                 notice.set_reason(reason.toStdString());
                 ges.enqueueGameEvent(notice, caster->getPlayerId());
                 continue;
@@ -657,7 +657,7 @@ void offerSpentManaTriggers(Server_Game *game,
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
                 notice.set_card_id(offer->getId());
-                notice.set_card_name(host->getName().toStdString());
+                notice.set_card_name(effecthandlers::nameOf(host).toStdString());
                 ges.enqueueGameEvent(notice, caster->getPlayerId());
             }
         }
@@ -753,9 +753,7 @@ void offerTriggers(Server_Game *game,
                     championed.kind = rules::TriggerSpec::Event::Championed;
                     championed.subject = champion;
                     championed.subjectZoneChanges = champion->getZoneChanges();
-                    championed.name = champion->getName();
-                    championed.activeFace = champion->getActiveFace();
-                    championed.providerId = champion->getProviderId();
+                    serverrules::applyPublicIdentity(championed, champion);
                     championed.controllerId = player->getPlayerId();
                     championed.turnPlayerId = game->getActivePlayer();
                     championed.facts = serverrules::factsOf(*library, champion, true);
@@ -846,7 +844,7 @@ void offerTriggers(Server_Game *game,
                                       : type == QLatin1String("-1/-1") ? QStringLiteral("M1M1")
                                                                        : type.toUpper();
                 game->noteCountersAdded({event.counterPutter, event.controllerId, forge, event.eventAmount,
-                                         qMakePair(quintptr(card), event.subjectZoneChanges),
+                                         qMakePair(objectSerial(card), event.subjectZoneChanges),
                                          serverrules::factsOf(*library, card, true)});
             }
         }
@@ -854,8 +852,8 @@ void offerTriggers(Server_Game *game,
         const auto *victim = qobject_cast<const Server_Card *>(event.damagedCard.data());
         if (event.kind == rules::TriggerSpec::Event::DamageDone && !event.excessDamage && source && victim &&
             event.eventAmount > 0) {
-            game->noteDamagedBy({quintptr(victim), victim->getZoneChanges()},
-                                {quintptr(source), source->getZoneChanges()});
+            game->noteDamagedBy({victim->getSerial(), victim->getZoneChanges()},
+                                {source->getSerial(), source->getZoneChanges()});
         }
     }
     const QList<int> seats = game->seatsFrom(game->getActivePlayer(), game->turnOrderStep());
@@ -1002,17 +1000,21 @@ void offerTriggers(Server_Game *game,
     }
     // Triggers an Animate granted to a permanent for as long as its buff lasts (ANIM-TRIG). One watcher per buff.
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (buff.addTriggers.isEmpty()) {
+        if (buff.sourceName.isEmpty()) {
             continue;
         }
         auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(buff.targetPlayerId, nullptr));
         Server_CardZone *table =
             player && !player->getConceded() ? player->getZones().value(ZoneNames::TABLE) : nullptr;
         Server_Card *card = table ? table->getCard(buff.targetCardId) : nullptr;
-        if (!card || card->isOfferedTrigger() ||
-            grantedSurvives(abilityLossOf(game, *library, card), buff.timestamp) != GrantedSurvival::Survives) {
+        if (!card || card->isOfferedTrigger()) {
             continue;
         }
+        const QList<LiveGrantedLine> grantedLines = liveGrantedLines(game, buff, card, GrantedLineKind::Triggers);
+        if (grantedLines.isEmpty() || !grantedLines.first().certain) {
+            continue; // lost, or only maybe kept: never offer a trigger on a guess
+        }
+        const LiveGrantedLine &granted = grantedLines.first();
         const Prepared &granter = prepare(buff.sourceName, QString());
         if (!granter.face) {
             continue;
@@ -1023,11 +1025,11 @@ void offerTriggers(Server_Game *game,
             watcher = {card, -1, QStringLiteral("Face-down card"), QString(), QString(), player};
         }
         watcher.granted = true;
-        watcher.grantSvars = buff.addTriggers;
+        watcher.grantSvars = granted.lines;
         watcher.grantName = buff.sourceName;
         watcher.grantProviderId = buff.grantProviderId;
         watcher.effectPrep.face = granter.face;
-        for (const QString &name : buff.addTriggers) {
+        for (const QString &name : granted.lines) {
             const rules::ScriptAbility line = rules::effectTriggerLine(granter.face->svars.value(name));
             rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
             // Only a trigger naming no zone or the battlefield watches from it.
@@ -1182,10 +1184,16 @@ void offerTriggers(Server_Game *game,
                 // KEPT-IN-EXILE (t8-507): a trigger an Animate granted to the card while it is kept in a zone
                 // (exile) watches from there too, like a printed one, and is named after the granting card.
                 for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-                    if (buff.addTriggers.isEmpty() || buff.keptOnZoneChanges < 0 ||
-                        buff.targetCardId != card->getId() || buff.targetPlayerId != player->getPlayerId()) {
+                    if (buff.keptOnZoneChanges < 0 || buff.targetCardId != card->getId() ||
+                        buff.targetPlayerId != player->getPlayerId()) {
                         continue;
                     }
+                    const QList<LiveGrantedLine> grantedLines =
+                        liveGrantedLines(game, buff, card, GrantedLineKind::Triggers);
+                    if (grantedLines.isEmpty() || !grantedLines.first().certain) {
+                        continue;
+                    }
+                    const LiveGrantedLine &granted = grantedLines.first();
                     const Prepared &granter = prepare(buff.sourceName, QString());
                     if (!granter.face) {
                         continue;
@@ -1193,11 +1201,11 @@ void offerTriggers(Server_Game *game,
                     Watcher watcher{card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), player};
                     watcher.zone = QLatin1String(zoneName);
                     watcher.granted = true;
-                    watcher.grantSvars = buff.addTriggers;
+                    watcher.grantSvars = granted.lines;
                     watcher.grantName = buff.sourceName;
                     watcher.grantProviderId = buff.grantProviderId;
                     watcher.effectPrep.face = granter.face;
-                    for (const QString &name : buff.addTriggers) {
+                    for (const QString &name : granted.lines) {
                         const rules::ScriptAbility line = rules::effectTriggerLine(granter.face->svars.value(name));
                         rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
                         // Only the trigger that names this zone watches from it.
@@ -1314,7 +1322,7 @@ void offerTriggers(Server_Game *game,
         }
         if (event.kind == rules::TriggerSpec::Event::ZoneChanged && event.originZone == ZoneNames::TABLE &&
             event.subject) {
-            leaversTogether.append({quintptr(event.subject.data()), event.subjectZoneChanges});
+            leaversTogether.append({objectSerial(event.subject.data()), event.subjectZoneChanges});
         }
     }
     for (int e = 0; e < events.size(); ++e) {
@@ -1388,7 +1396,7 @@ void offerTriggers(Server_Game *game,
                     leaver.activeFace.clear();
                 }
                 if (const rules::CardFace *swapped = serverrules::departedSwappedTextBoxFaceOf(
-                        game, quintptr(left), event.subjectZoneChanges, leaversTogether)) {
+                        game, left->getSerial(), event.subjectZoneChanges, leaversTogether)) {
                     leaver.name = swapped->name;
                     leaver.providerId.clear();
                     leaver.activeFace.clear();
@@ -1436,13 +1444,14 @@ void offerTriggers(Server_Game *game,
                 if (!granter.face) {
                     continue;
                 }
+                const QStringList triggerSvars = grantedLinesOf(buff, GrantedLineKind::Triggers);
                 Watcher watcher{nullptr, e, event.name, event.providerId, event.activeFace, player};
                 watcher.granted = true;
-                watcher.grantSvars = buff.addTriggers;
+                watcher.grantSvars = triggerSvars;
                 watcher.grantName = buff.sourceName;
                 watcher.grantProviderId = buff.grantProviderId;
                 watcher.effectPrep.face = granter.face;
-                for (const QString &name : buff.addTriggers) {
+                for (const QString &name : triggerSvars) {
                     const rules::ScriptAbility line = rules::effectTriggerLine(granter.face->svars.value(name));
                     rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
                     if (!rules::checkTriggerLine(*granter.face, line).isEmpty()) {
@@ -1460,7 +1469,7 @@ void offerTriggers(Server_Game *game,
         const Watcher &watcher = watchers[w];
         const Server_Card *card = watcher.card.data();
         return QStringLiteral("%1/%2/%3/%4/%5")
-            .arg(quintptr(card))
+            .arg(objectSerial(card))
             .arg(card ? card->getZoneChanges() : 0)
             .arg(watcher.effectId)
             .arg(i)
@@ -1520,7 +1529,7 @@ void offerTriggers(Server_Game *game,
     QSet<QPair<quintptr, int>> reportedUnknownLoss;
     auto unknownLossKey = [&](int w, const Watcher &watcher) -> QPair<quintptr, int> {
         if (watcher.card) {
-            return {quintptr(watcher.card.data()), -1};
+            return {objectSerial(watcher.card.data()), -1};
         }
         if (watcher.leaverEvent >= 0) {
             const TriggerEvent &ev = events[watcher.leaverEvent];
@@ -1569,7 +1578,7 @@ void offerTriggers(Server_Game *game,
         const TriggerEvent &ev = events[watcher.leaverEvent];
         const quintptr key = watcher.leaverCard >= 0 ? ev.batch.value(watcher.leaverCard).cardKey : ev.subjectKey;
         return key != 0 && std::any_of(st.rememberedLeft.cbegin(), st.rememberedLeft.cend(),
-                                       [key](const Server_Card *left) { return quintptr(left) == key; });
+                                       [key](const Server_Card *left) { return left->getSerial() == key; });
     };
     auto watcherMatchesStatic = [&](const Doubler &st, const Watcher &watcher, const rules::CardFacts &watcherFacts) {
         rules::CardFacts watched = watcherFacts;
@@ -1658,15 +1667,26 @@ void offerTriggers(Server_Game *game,
             }
             rules::CardFacts::NameRef &names = spell.card.exiledRef.names;
             names.known = remembersKnown || !held.isEmpty();
+            names.manaValues.known = true;
             for (const Server_Card *exiled : held) {
                 const rules::CardFacts cf =
                     serverrules::factsOf(*library, const_cast<Server_Card *>(exiled), false, false, false);
-                if (cf.nameKnown) {
-                    if (!names.names.contains(cf.name)) {
-                        names.names.append(cf.name);
+                rules::CardFacts::NameRef one;
+                serverrules::fillNameRefFromFacts(cf, one);
+                names.known = names.known && one.known;
+                for (const QString &name : one.names) {
+                    if (!names.names.contains(name)) {
+                        names.names.append(name);
                     }
-                } else if (!cf.nameless) {
-                    names.known = false;
+                }
+                if (one.manaValues.known && names.manaValues.known) {
+                    for (const int value : one.manaValues.values) {
+                        if (!names.manaValues.values.contains(value)) {
+                            names.manaValues.values.append(value);
+                        }
+                    }
+                } else {
+                    names.manaValues.known = false;
                 }
             }
         }
@@ -1835,11 +1855,6 @@ void offerTriggers(Server_Game *game,
                     continue;
                 }
             }
-            // Damage a face-down permanent deals is seen only by what that permanent was granted.
-            if (event.kind == rules::TriggerSpec::Event::DamageDone && event.faceDown &&
-                !(watcher.granted && watcher.card && watcher.card.data() == event.subject.data())) {
-                continue;
-            }
             const Prepared &prep = watcher.effectId >= 0 || watcher.granted
                                        ? watcher.effectPrep
                                        : prepare(watcher.name, watcher.activeFace, watcher.withoutSvars);
@@ -1849,7 +1864,7 @@ void offerTriggers(Server_Game *game,
             // `Card.AttachedBy`, `.EquippedBy`, `.EnchantedBy`: the card judged has this watcher attached to it. The
             // attachers were recorded with the facts, so a card that already left still answers.
             const auto attachedToWatcher = [&watcher](const rules::CardFacts &judged) {
-                return watcher.card && judged.attachedBy.contains(reinterpret_cast<quintptr>(watcher.card.data()));
+                return watcher.card && judged.attachedBy.contains(objectSerial(watcher.card.data()));
             };
             if (event.kind == rules::TriggerSpec::Event::CounterAddedOnce ||
                 event.kind == rules::TriggerSpec::Event::CounterAdded ||
@@ -2053,7 +2068,7 @@ void offerTriggers(Server_Game *game,
                         context.subjectIsRemembered =
                             entry.remembersPlayer && entry.rememberedPlayers.contains(event.controllerId);
                         for (const RememberedObject &held : entry.remembered) {
-                            const Server_Card *card = sameObject(held);
+                            const Server_Card *card = serverrules::sameObject(game, held);
                             const Server_CardZone *zone = card ? card->getZone() : nullptr;
                             if (zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && zone->getPlayer() &&
                                 zone->getPlayer()->getPlayerId() == event.controllerId) {
@@ -2188,7 +2203,9 @@ void offerTriggers(Server_Game *game,
                 if (watcher.effectId >= 0 && subject) {
                     for (const EffectStatic &entry : game->getEffectStatics()) {
                         if (entry.id == watcher.effectId) {
-                            delayedHostMoved = entry.delayed && entry.sourceCard == subject;
+                            delayedHostMoved =
+                                entry.delayed && entry.sourceCard && subject &&
+                                (entry.sourceCard == subject || entry.sourceCard->getSerial() == subject->getSerial());
                             break;
                         }
                     }
@@ -2228,7 +2245,9 @@ void offerTriggers(Server_Game *game,
                             continue;
                         }
                         for (const RememberedObject &held : entry.remembered) {
-                            if (held.card == watcher.card.data() && serverrules::rememberedObjectPresent(game, held)) {
+                            if ((held.serial != 0 ? held.serial == watcher.card->getSerial()
+                                                  : held.card == watcher.card.data()) &&
+                                serverrules::rememberedObjectPresent(game, held)) {
                                 context.facts.hauntedBySource = true;
                             }
                         }
@@ -2545,7 +2564,7 @@ void offerTriggers(Server_Game *game,
                     if (event.kind == rules::TriggerSpec::Event::Attacks) {
                         // FirstAttack$: the turn history counts every declaration of this attacker, this one included.
                         const auto *attackerCard = qobject_cast<const Server_Card *>(event.subject.data());
-                        const QPair<quintptr, int> attackerKey{quintptr(attackerCard),
+                        const QPair<quintptr, int> attackerKey{objectSerial(attackerCard),
                                                                attackerCard ? attackerCard->getZoneChanges() : 0};
                         context.firstAttack =
                             attackerCard && game->getTurnHistory()->attacksDeclaredBySource.value(attackerKey, 0) == 1;
@@ -2578,7 +2597,7 @@ void offerTriggers(Server_Game *game,
                     if (event.kind == rules::TriggerSpec::Event::Exploited && watcher.leaverEvent >= 0) {
                         // The exploiter sacrificed itself.
                         context.blocker.isSource =
-                            events[watcher.leaverEvent].subjectKey == quintptr(event.blockerCard.data());
+                            events[watcher.leaverEvent].subjectKey == objectSerial(event.blockerCard.data());
                     }
                     // ValidBlockerAmount$: every blocker of the attacker, as this watcher sees it.
                     context.blockers.clear();
@@ -2703,8 +2722,7 @@ void offerTriggers(Server_Game *game,
                     int damageSourceZoneChanges = -1;
                     if (!damageSource && watcher.leaverEvent >= 0) {
                         const TriggerEvent &left = events[watcher.leaverEvent];
-                        damageSource =
-                            serverrules::findCardByObject(game, reinterpret_cast<const Server_Card *>(left.subjectKey));
+                        damageSource = serverrules::findCardBySerial(game, left.subjectKey);
                         damageSourceZoneChanges = left.subjectZoneChanges;
                     }
                     QList<const Server_Card *> rememberedCards;
@@ -2833,7 +2851,8 @@ void offerTriggers(Server_Game *game,
                                     if (causeMatchesStatic(disabler, entry.facts, entry.controllerId,
                                                            entry.card.data())) {
                                         if (disabler.lossUnknown) {
-                                            reportUnknownLoss({quintptr(disabler.card), -1}, disabler.card->getName(),
+                                            reportUnknownLoss({disabler.card->getSerial(), -1},
+                                                              disabler.card->getName(),
                                                               QStringLiteral("S:DisableTriggers"), {},
                                                               disabler.controller->getPlayerId());
                                         } else {
@@ -2843,7 +2862,7 @@ void offerTriggers(Server_Game *game,
                                 }
                             } else if (causeMatchesStatic(disabler, subjectFacts, subjectController, subject)) {
                                 if (disabler.lossUnknown) {
-                                    reportUnknownLoss({quintptr(disabler.card), -1}, disabler.card->getName(),
+                                    reportUnknownLoss({disabler.card->getSerial(), -1}, disabler.card->getName(),
                                                       QStringLiteral("S:DisableTriggers"), {},
                                                       disabler.controller->getPlayerId());
                                 } else {
@@ -2876,7 +2895,7 @@ void offerTriggers(Server_Game *game,
                                                 .arg(i)
                                                 .arg(event.damageBatch)
                                                 .arg(event.damageToPlayer ? event.damagedPlayerId : -1)
-                                                .arg(quintptr(event.damagedCard.data()));
+                                                .arg(objectSerial(event.damagedCard.data()));
                         const auto seen = onceCandidate.constFind(key);
                         if (seen != onceCandidate.constEnd()) {
                             for (int idx : *seen) {
@@ -2900,7 +2919,7 @@ void offerTriggers(Server_Game *game,
                                                 .arg(w)
                                                 .arg(i)
                                                 .arg(event.damageBatch)
-                                                .arg(quintptr(event.subject.data()));
+                                                .arg(objectSerial(event.subject.data()));
                         const auto seen = dealtOnceCandidate.constFind(key);
                         if (seen != dealtOnceCandidate.constEnd()) {
                             for (int idx : *seen) {
@@ -3005,11 +3024,12 @@ void offerTriggers(Server_Game *game,
                     }
                     QString onceKey;
                     if (onceMode != Once::Never || spec.batchScope == rules::TriggerSpec::BatchScope::Player) {
-                        onceKey = QStringLiteral("once/%1/%2/%3/%4")
-                                      .arg(int(event.kind))
-                                      .arg(w)
-                                      .arg(i)
-                                      .arg(onceMode == Once::PerSubject ? quintptr(event.subject.data()) : quintptr(0));
+                        onceKey =
+                            QStringLiteral("once/%1/%2/%3/%4")
+                                .arg(int(event.kind))
+                                .arg(w)
+                                .arg(i)
+                                .arg(onceMode == Once::PerSubject ? objectSerial(event.subject.data()) : quintptr(0));
                         if (onceMode == Once::PerDefender) {
                             // One offer per attacking player and attacked player or planeswalker.
                             onceKey.append(QStringLiteral("/%1/%2/%3")
@@ -3330,7 +3350,7 @@ void offerTriggers(Server_Game *game,
                                 }
                                 if (causeOk && watcherMatchesStatic(doubler, watcher, watcherFacts)) {
                                     if (doubler.lossUnknown) {
-                                        reportUnknownLoss({quintptr(doubler.card), -1}, doubler.card->getName(),
+                                        reportUnknownLoss({doubler.card->getSerial(), -1}, doubler.card->getName(),
                                                           QStringLiteral("S:Panharmonicon"), {},
                                                           doubler.controller->getPlayerId());
                                     } else {
@@ -3395,6 +3415,38 @@ void offerTriggers(Server_Game *game,
                 watcher.grantSvars = {QString::fromLatin1(rules::kStackCascadeTrigger)};
                 // The offer token is named for the card whose script holds the grant (resolve looks its SVars up by
                 // name).
+                watcher.grantName = grantFace->name.isEmpty() ? grantor->getName() : grantFace->name;
+                watcher.grantProviderId = grantor->getProviderId();
+                watcher.effectPrep.face = granter.face;
+                const rules::ScriptAbility trigger =
+                    rules::effectTriggerLine(granter.face->svars.value(watcher.grantSvars.first()));
+                rules::TriggerSpec spec = rules::TriggerSpec::parse(trigger);
+                if (!rules::checkTriggerLine(*granter.face, trigger).isEmpty()) {
+                    spec.unsupported.append(QStringLiteral("chain")); // never matches
+                }
+                watcher.effectPrep.specs.append(spec);
+                watchers.append(watcher);
+                candidates.append({e, int(watchers.size()) - 1, 0, rankOf(caster->getPlayerId())});
+            }
+            // STACK-STORM: the same for an `AffectedZone$ Stack | AddKeyword$ Storm` static (Ral, Crackling Wit's
+            // emblem, Storm, Force of Nature, Crackling Spellslinger): offer the spell's Storm trigger in the
+            // grantor's name. One offer per grant line; the count is taken when the spell was cast.
+            for (int g = 0; g < stackGrants.stormGrantors.size(); ++g) {
+                const Server_Card *grantor = stackGrants.stormGrantors[g];
+                const rules::CardFace *grantFace = stackGrants.stormFaces.value(g, nullptr);
+                if (!grantFace) {
+                    grantFace = prepare(grantor->getName(), grantor->getActiveFace()).face;
+                }
+                if (!grantFace || !grantFace->svars.contains(QString::fromLatin1(rules::kStackStormTrigger))) {
+                    continue;
+                }
+                struct
+                {
+                    const rules::CardFace *face;
+                } granter{grantFace};
+                Watcher watcher{nullptr, -1, event.name, event.providerId, event.activeFace, caster};
+                watcher.granted = true;
+                watcher.grantSvars = {QString::fromLatin1(rules::kStackStormTrigger)};
                 watcher.grantName = grantFace->name.isEmpty() ? grantor->getName() : grantFace->name;
                 watcher.grantProviderId = grantor->getProviderId();
                 watcher.effectPrep.face = granter.face;
@@ -3477,7 +3529,7 @@ void offerTriggers(Server_Game *game,
                         continue;
                     }
                     if (doubler.lossUnknown) {
-                        reportUnknownLoss({quintptr(doubler.card), -1}, doubler.card->getName(),
+                        reportUnknownLoss({doubler.card->getSerial(), -1}, doubler.card->getName(),
                                           QStringLiteral("S:Panharmonicon"), {}, doubler.controller->getPlayerId());
                     } else {
                         candidates.append({e, int(watchers.size()) - 1, i, rankOf(caster->getPlayerId())});
@@ -3544,7 +3596,7 @@ void offerTriggers(Server_Game *game,
                             (doubler.spec.validZones.isEmpty() || doubler.spec.validZones.contains(ZoneNames::TABLE)) &&
                             watcherMatchesStatic(doubler, watchers[watcherIdx], wardSubjectFacts)) {
                             if (doubler.lossUnknown) {
-                                reportUnknownLoss({quintptr(doubler.card), -1}, doubler.card->getName(),
+                                reportUnknownLoss({doubler.card->getSerial(), -1}, doubler.card->getName(),
                                                   QStringLiteral("S:Panharmonicon"), {},
                                                   doubler.controller->getPlayerId());
                             } else {
@@ -3916,9 +3968,7 @@ void offerTriggers(Server_Game *game,
             own.kind = rules::TriggerSpec::Event::AbilityTriggered;
             own.subject = watcher.card.data();
             own.subjectZoneChanges = watcher.card->getZoneChanges();
-            own.name = watcher.card->getName();
-            own.activeFace = watcher.card->getActiveFace();
-            own.providerId = watcher.card->getProviderId();
+            serverrules::applyPublicIdentity(own, watcher.card.data());
             own.token = watcher.card->getDestroyOnZoneChange();
             own.controllerId = controller->getPlayerId();
             own.turnPlayerId = game->getActivePlayer();
@@ -4029,7 +4079,7 @@ void offerAttackCosts(Server_Game *game,
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
             notice.set_card_id(offer->getId());
-            notice.set_card_name(card->getName().toStdString());
+            notice.set_card_name(effecthandlers::nameOf(card).toStdString());
             ges.enqueueGameEvent(notice, controller->getPlayerId());
         }
     }

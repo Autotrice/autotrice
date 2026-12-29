@@ -826,15 +826,10 @@ void noteExploited(Server_Game *game,
                    int controllerId,
                    Server_Card *exploiter)
 {
-    if (sacrificed->getFaceDown()) {
-        return; // as for Mode$ Sacrificed: a face-down permanent's sacrifice is not noted
-    }
     TriggerEvent event;
     event.kind = rules::TriggerSpec::Event::Exploited;
     event.subject = sacrificed;
-    event.name = sacrificed->getName();
-    event.activeFace = sacrificed->getActiveFace();
-    event.providerId = sacrificed->getProviderId();
+    serverrules::applyPublicIdentity(event, sacrificed);
     event.token = sacrificed->getDestroyOnZoneChange();
     event.controllerId = controllerId;
     event.turnPlayerId = game->getActivePlayer();

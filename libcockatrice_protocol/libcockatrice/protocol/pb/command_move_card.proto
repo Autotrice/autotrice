@@ -33,10 +33,20 @@ message ListOfCardsToMove {
     repeated CardToMove card = 1;
 }
 
-// Command to move an amount of cards from one zone to another index/coordinate or another zone
+// What the sender means by the move. A plain move is the default: it never spends mana, never changes commander tax
+// and never makes a card foretold or plotted. The client sets the intent from the matching action (Cast, Plot,
+// Foretell, Put companion into hand); the server applies that action only when the intent is set explicitly.
 message Command_MoveCard {
     extend GameCommand {
         optional Command_MoveCard ext = 1027;
+    }
+
+    enum Intent {
+        INTENT_NONE = 0;      // a plain move: no tax, no cost, no special-action state
+        INTENT_CAST = 1;      // a spell cast: commander tax goes up when it starts in the command zone
+        INTENT_PLOT = 2;      // the plot special action (CR 702.170a): hand or top of library -> exile face up
+        INTENT_FORETELL = 3;  // the foretell special action (CR 702.143a): hand -> exile face down
+        INTENT_COMPANION = 4; // the companion special action (CR 702.139a): sideboard -> hand
     }
 
     // The player the zone the cards are in belongs to
@@ -62,4 +72,8 @@ message Command_MoveCard {
 
     // Inverts the x coordinate to apply from the end of the target zone instead of the start
     optional bool is_reversed = 8 [default = false];
+
+    // The explicit intent of the move (see Intent). Absent or INTENT_NONE: a plain move, never guessed from the shape
+    // of the zones.
+    optional Intent intent = 9 [default = INTENT_NONE];
 }

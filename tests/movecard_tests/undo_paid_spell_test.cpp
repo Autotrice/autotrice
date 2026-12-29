@@ -210,6 +210,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
     }
 
@@ -261,6 +262,7 @@ protected:
         move->set_target_zone(ZoneNames::STACK);
         move->set_x(0);
         move->set_y(0);
+        move->set_intent(Command_MoveCard::INTENT_CAST);
         move->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
         return run(player, command);
     }

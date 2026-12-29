@@ -2,6 +2,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "effect_handler.h"
 #include "server_abstract_player.h"
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -282,7 +283,9 @@ void collectCandidates(Server_Game *game,
             if (zone == ZoneNames::SIDEBOARD && (owner != host || owner->getPlayerId() != forPlayerId)) {
                 continue; // an opponent's sideboard is hidden: only the host's own is "outside the game" to them
             }
-            QList<Server_Card *> candidates = z->getCards();
+            // PHASING: a phased-out permanent on the battlefield is not a card of the battlefield for rules reads.
+            QList<Server_Card *> candidates =
+                zone == ZoneNames::TABLE ? permanentsOf(owner) : z->getCards();
             if (zoneWord.trimmed() == QLatin1String("Library")) {
                 if (candidates.isEmpty()) {
                     continue;
@@ -392,7 +395,10 @@ void addStaticPermissions(Server_Game *game,
             if (!hostZone) {
                 continue;
             }
-            QList<Server_Card *> hosts = hostZone->getCards();
+            // PHASING: a phased-out permanent is treated as though it doesn't exist, so its static grants nothing
+            // (CR 702.26b). The battlefield walk goes through permanentsOf.
+            QList<Server_Card *> hosts =
+                hostZoneName == ZoneNames::TABLE ? permanentsOf(host) : hostZone->getCards();
             if (hostZoneName == ZoneNames::DECK) {
                 // Only the top card of a library hosts anything, and only where everyone can see it.
                 if (hosts.isEmpty() || !hostZone->getAlwaysRevealTopCard()) {
@@ -679,7 +685,7 @@ void addKeywordCasts(Server_Game *game,
             } else if (has(printed(Alt::Harmonize)) || has(granted(Alt::Harmonize))) {
                 add(ZoneNames::GRAVE, card, PlayReason::Harmonize);
             } else if (has(printed(Alt::Mayhem)) && game->getTurnHistory() &&
-                       game->getTurnHistory()->wasDiscarded(quintptr(card))) {
+                       game->getTurnHistory()->wasDiscarded(card->getSerial())) {
                 add(ZoneNames::GRAVE, card, PlayReason::Mayhem);
             }
         }
@@ -842,9 +848,8 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
             }
             if (zone->getName() == member.zone && member.zoneChanges >= 0 &&
                 card->getZoneChanges() != member.zoneChanges) {
-                const bool milledAgain =
-                    history && !history->movesTruncated &&
-                    history->entered.value(reinterpret_cast<quintptr>(card)) == QLatin1String(ZoneNames::DECK);
+                const bool milledAgain = history && !history->movesTruncated &&
+                                         history->entered.value(card->getSerial()) == QLatin1String(ZoneNames::DECK);
                 if (!milledAgain) {
                     member.spent = true;
                 }
@@ -1392,20 +1397,25 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
     // permanent leaving or the resolve being undone); the line is the animating card's SVar, held by the permanent's
     // controller. A later lose-all-abilities on the permanent drops it.
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (buff.addStatics.isEmpty() || buff.sourceName.isEmpty() || buff.targetCardId < 0) {
+        if (buff.sourceName.isEmpty() || buff.targetCardId < 0) {
             continue;
         }
         const Server_Card *host = findCard(game, buff.targetPlayerId, ZoneNames::TABLE, buff.targetCardId);
         if (!host || host->getFaceDown()) {
             continue;
         }
+        const QList<LiveGrantedLine> grantedLines = liveGrantedLines(game, buff, host, GrantedLineKind::Statics);
+        if (grantedLines.isEmpty() || !grantedLines.first().certain) {
+            continue; // lost, or only maybe kept: never grant a land play on a guess
+        }
+        const LiveGrantedLine &granted = grantedLines.first();
         const rules::CardScriptLibrary::Lookup lookup = library->find(buff.sourceName);
         if (!lookup) {
             continue;
         }
         const int index = lookup.script->faceIndex(buff.sourceName);
         const rules::CardFace &source = lookup.script->faces[index >= 0 ? index : lookup.face];
-        for (const QString &name : buff.addStatics) {
+        for (const QString &name : granted.lines) {
             if (!source.svars.contains(name)) {
                 continue;
             }
@@ -1416,10 +1426,6 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
                 !spec.affects(buff.targetPlayerId == playerId, moreLandsFor(spec, hostController), false,
                               limitedAttacked, mostPermanentsFor(spec))) {
                 continue;
-            }
-            if (grantedSurvives(abilityLossOf(game, *library, host), buff.timestamp, buff.removeAllAbilities) !=
-                GrantedSurvival::Survives) {
-                continue; // lost, or only maybe kept: never grant a land play on a guess
             }
             if (spec.forbids && spec.appliesFrom(fromZone)) {
                 forbidden = true;
@@ -1674,7 +1680,8 @@ CastPrice castPriceThroughStatic(Server_Game *game,
             if (!hostZone) {
                 continue;
             }
-            QList<Server_Card *> hosts = hostZone->getCards();
+            QList<Server_Card *> hosts =
+                hostZoneName == ZoneNames::TABLE ? permanentsOf(host) : hostZone->getCards();
             if (hostZoneName == ZoneNames::DECK) {
                 if (hosts.isEmpty() || !hostZone->getAlwaysRevealTopCard()) {
                     continue;
@@ -1682,9 +1689,6 @@ CastPrice castPriceThroughStatic(Server_Game *game,
                 hosts = {hosts.first()};
             }
             for (const Server_Card *source : hosts) {
-                if (hostZoneName == ZoneNames::TABLE && !exists(source)) {
-                    continue;
-                }
                 if (source->getFaceDown()) {
                     continue;
                 }
@@ -1809,7 +1813,8 @@ QList<CastOption> castPermissionOptions(Server_Game *game,
             if (!hostZone) {
                 continue;
             }
-            QList<Server_Card *> hosts = hostZone->getCards();
+            QList<Server_Card *> hosts =
+                hostZoneName == ZoneNames::TABLE ? permanentsOf(host) : hostZone->getCards();
             if (hostZoneName == ZoneNames::DECK) {
                 if (hosts.isEmpty() || !hostZone->getAlwaysRevealTopCard()) {
                     continue;
@@ -1817,9 +1822,6 @@ QList<CastOption> castPermissionOptions(Server_Game *game,
                 hosts = {hosts.first()};
             }
             for (const Server_Card *source : hosts) {
-                if (hostZoneName == ZoneNames::TABLE && (!exists(source) || source->getPhasedOut())) {
-                    continue;
-                }
                 if (source->getFaceDown()) {
                     continue;
                 }
@@ -2159,7 +2161,7 @@ void finishManualPlay(Server_Game *game, int playerId, const PlayCheck &check, G
             notice.set_notice_type(Event_GameLogNotice::LAND_PLAY_LIMIT);
             notice.set_value(played);
             notice.set_card_id(card->getId());
-            notice.set_card_name(card->getName().toStdString());
+            notice.set_card_name(effecthandlers::nameOf(card).toStdString());
             ges.enqueueGameEvent(notice, playerId);
         }
     }

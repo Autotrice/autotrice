@@ -83,7 +83,7 @@ void emitPreMoveRefusal(Server_Game *game,
     Event_GameLogNotice eventNotice;
     eventNotice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
     eventNotice.set_card_id(card->getId());
-    eventNotice.set_card_name(card->getName().toStdString());
+    eventNotice.set_card_name(effecthandlers::nameOf(card).toStdString());
     eventNotice.set_zone_name(ZoneNames::TABLE);
     eventNotice.set_reason(QStringLiteral("%1 by hand: %2").arg(notice.what, notice.reason).toStdString());
     game->enqueueRefusal(eventNotice, controller->getPlayerId(), card, ges);
@@ -673,7 +673,7 @@ forgeOriginOf(const Server_Card *card, const rules::CardFacts &facts, const rule
         zone = facts.enteredFromZone;
     }
     if (zone.isEmpty() && history && card) {
-        zone = history->entered.value(reinterpret_cast<quintptr>(card));
+        zone = history->entered.value(card->getSerial());
     }
     if (zone == QLatin1String(ZoneNames::STACK)) {
         return QStringLiteral("Stack");
@@ -995,7 +995,7 @@ bool entersUntappedByLine(
 
 void refreshTokenMove(rules::TurnHistory &history, const rules::CardScriptLibrary &library, const Server_Card *token)
 {
-    const QPair<quintptr, int> identity{reinterpret_cast<quintptr>(token), token->getZoneChanges()};
+    const QPair<quintptr, int> identity{token->getSerial(), token->getZoneChanges()};
     for (int i = history.moves.size() - 1; i >= 0; --i) {
         if (history.moves[i].token == identity) {
             rules::CardFacts facts = serverrules::factsOf(library, token, true);
@@ -1521,9 +1521,10 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
         for (const QString &keyword : facts.keywords) {
             facts.changeling = facts.changeling || (creature && keyword.trimmed() == QLatin1String("Changeling"));
         }
-        if (plan.chosenCopyName.isEmpty() && item.card && !item.card->getName().isEmpty()) {
+        const serverrules::CardPublicIdentity enteringIdentity = serverrules::publicIdentityOf(item.card);
+        if (plan.chosenCopyName.isEmpty() && !enteringIdentity.faceDown && !enteringIdentity.name.isEmpty()) {
             facts.nameKnown = true;
-            facts.name = library.realName(item.card->getName());
+            facts.name = library.realName(enteringIdentity.name);
         }
     } else if (plan.token) {
         facts.cmcKnown = true;
@@ -1669,12 +1670,13 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
             facts.changeling = facts.changeling || (creature && keyword.trimmed() == QLatin1String("Changeling"));
         }
         const QString effectName = serverrules::nameInEffect(library, card);
+        const serverrules::CardPublicIdentity enteringIdentity = serverrules::publicIdentityOf(card);
         if (!effectName.isEmpty()) {
             facts.nameKnown = true;
             facts.name = effectName;
-        } else if (card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
+        } else if (card->getCopyOf().isEmpty() && !enteringIdentity.faceDown && !enteringIdentity.name.isEmpty()) {
             facts.nameKnown = true;
-            facts.name = library.realName(card->getName());
+            facts.name = library.realName(enteringIdentity.name);
         }
     }
     facts.kickedKnown = card->getTimesKicked() >= 0;
@@ -1758,11 +1760,8 @@ rules::CardFacts holderFactsForLookahead(const EnterLookahead &lookahead,
         f.sourceChosenType = holder->getChosenType();
         f.sourceChosenColor = holder->getChosenColor();
         const rules::CardFacts src = serverrules::factsOf(library, holder, false, true);
-        f.sourceNameRef.known = src.nameless || src.nameKnown;
-        f.sourceNameRef.names.clear();
-        if (src.nameKnown) {
-            f.sourceNameRef.names.append(src.name);
-        }
+        f.sourceNameRef = {};
+        serverrules::fillNameRefFromFacts(src, f.sourceNameRef);
         f.sourceTypeRef.known = src.typesKnown;
         f.sourceTypeRef.typesMutable = src.typesMutable;
         f.sourceTypeRef.changeling = src.changeling;
@@ -3612,8 +3611,7 @@ static EffectEnterCopyOutcome effectEnterCopyForSource(Server_Game *game,
                     break;
                 }
                 for (auto move = history->moves.crbegin(); move != history->moves.crend(); ++move) {
-                    if (move->card != reinterpret_cast<quintptr>(left) ||
-                        move->from != QLatin1String(ZoneNames::TABLE)) {
+                    if (move->card != left->getSerial() || move->from != QLatin1String(ZoneNames::TABLE)) {
                         continue;
                     }
                     if (move->facts.nameKnown && !move->facts.name.isEmpty() &&
@@ -3697,7 +3695,11 @@ static bool applyEffectEnterCopy(Server_Game *game,
         record.spellName = QStringLiteral("Enters as a copy");
         record.casterPlayerId = controller->getPlayerId();
         effecthandlers::applyCloneCopy(card, controller, outcome.copiedName, ges, record.steps);
-        game->pushResolveRecord(record);
+        if (game->enterWorkCollector() || game->getActiveResolveRecord()) {
+            game->recordEnterWork(record);
+        } else {
+            game->pushResolveRecord(record);
+        }
         useUp();
         ++plan.copyCount;
     }
@@ -6091,11 +6093,15 @@ void EnterBatch::commitPreMove(Server_Game *game,
                     event.subject = moved;
                     event.subjectZoneChanges = moved ? moved->getZoneChanges() : -1;
                     event.controllerId = controller->getPlayerId();
-                    event.name = move.name;
-                    event.activeFace = moved ? moved->getActiveFace() : QString();
-                    event.providerId = moved ? moved->getProviderId() : QString();
-                    event.turnPlayerId = game->getActivePlayer();
                     event.facts = devouredCards[i].second;
+                    if (event.facts.nameless) {
+                        event.faceDown = true;
+                    } else if (moved) {
+                        serverrules::applyPublicIdentity(event, moved);
+                    } else {
+                        event.name = move.name; // the public name captured before a token ceased to exist
+                    }
+                    event.turnPlayerId = game->getActivePlayer();
                     game->noteTriggerEvent(event);
                 } else {
                     emitPreMoveRefusal(game, controller, card,
@@ -6173,6 +6179,28 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
     if (!library) {
         return;
     }
+
+    // One enter event, one undo entry: the per-card copies, choices and the used-up Effect retire into one batch,
+    // which recordEnterWork joins into the event's own record (or the command's Snapshot).
+    ResolveRecord batchWork;
+    batchWork.noSpell = true;
+    batchWork.spellName = QStringLiteral("Enter battlefield");
+    struct BatchCollector
+    {
+        Server_Game *game;
+        ResolveRecord *previous;
+        ResolveRecord *work;
+        BatchCollector(Server_Game *_game, ResolveRecord *_work)
+            : game(_game), previous(_game->enterWorkCollector()), work(_work)
+        {
+            game->setEnterWorkCollector(work);
+        }
+        ~BatchCollector()
+        {
+            game->setEnterWorkCollector(previous);
+            game->recordEnterWork(*work);
+        }
+    } batchCollector(game, &batchWork);
 
     struct PendingItem
     {
@@ -6263,7 +6291,7 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
                 }
             }
             if (!record.steps.isEmpty()) {
-                game->pushResolveRecord(record);
+                game->recordEnterWork(record);
             }
         }
         for (const PendingItem &item : batch) {

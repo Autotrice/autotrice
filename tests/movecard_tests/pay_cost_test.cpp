@@ -251,6 +251,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
     }
 
@@ -284,8 +285,23 @@ protected:
         return nullptr;
     }
 
-    static void move(Server_Player *player, Server_Card *card, const char *from, const char *to)
+    static void move(Server_Player *player, Server_Card *card, const char *from, const char *to, bool cast = false)
     {
+        if (cast) {
+            Command_MoveCard cmd;
+            cmd.set_start_player_id(player->getPlayerId());
+            cmd.set_start_zone(from);
+            cmd.set_target_player_id(player->getPlayerId());
+            cmd.set_target_zone(to);
+            cmd.set_x(-1);
+            cmd.set_y(0);
+            cmd.set_intent(Command_MoveCard::INTENT_CAST);
+            cmd.mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+            ResponseContainer rc(0);
+            GameEventStorage ges;
+            ASSERT_EQ(player->cmdMoveCard(cmd, rc, ges), Response::RespOk);
+            return;
+        }
         CardToMove cardToMove;
         cardToMove.set_card_id(card->getId());
         GameEventStorage ges;
@@ -734,14 +750,14 @@ TEST_F(PayCostTest, CommanderTaxComesFromCastInfo)
     Server_Card *leader = command->getCards().first();
 
     // First cast: no tax owed (the counter goes to 2 after the move).
-    move(p, leader, ZoneNames::COMMAND, ZoneNames::STACK);
+    move(p, leader, ZoneNames::COMMAND, ZoneNames::STACK, /*cast=*/true);
     GameEventStorage ges;
     Paid first = pay(p, leader, ges, Pay{.preview = true});
     EXPECT_EQ(first.response.commander_tax(), 0);
 
     // Second cast: 2 owed, added as generic.
     move(p, leader, ZoneNames::STACK, ZoneNames::COMMAND);
-    move(p, leader, ZoneNames::COMMAND, ZoneNames::STACK);
+    move(p, leader, ZoneNames::COMMAND, ZoneNames::STACK, /*cast=*/true);
     setPool(p, "w", 1);
     setPool(p, "u", 1);
     setPool(p, "g", 3);
@@ -753,7 +769,7 @@ TEST_F(PayCostTest, CommanderTaxComesFromCastInfo)
 
     // Cast from hand (not the command zone): no tax.
     move(p, leader, ZoneNames::STACK, ZoneNames::HAND);
-    move(p, leader, ZoneNames::HAND, ZoneNames::STACK);
+    move(p, leader, ZoneNames::HAND, ZoneNames::STACK, /*cast=*/true);
     Paid fromHand = pay(p, leader, ges, Pay{.preview = true});
     EXPECT_EQ(fromHand.response.commander_tax(), 0);
 }
@@ -831,7 +847,7 @@ TEST_F(PayCostTest, PreviewFromHandAndCommandAppliesModifiersAndTaxWithoutMutati
     // Preview commander in command zone reads existing commander tax counter.
     Server_Card *leader = zone(p, ZoneNames::COMMAND)->getCards().first();
     ASSERT_NE(leader, nullptr);
-    move(p, leader, ZoneNames::COMMAND, ZoneNames::STACK);
+    move(p, leader, ZoneNames::COMMAND, ZoneNames::STACK, /*cast=*/true);
     move(p, leader, ZoneNames::STACK, ZoneNames::COMMAND);
     {
         Command_PayCost cmd;

@@ -402,7 +402,8 @@ Slice S1:
   failed check sends a `COMBAT_REFUSED` notice with the reason and changes nothing. `force` ("Declare anyway") skips
   the checks on the creature, the step and the type of the attacked permanent, but a defender that is not a real,
   living opponent is always refused (the state can't hold it). A declared attacker gets the ordinary attacking
-  attribute, so old clients show it.
+  attribute, so old clients show it. `no_band` declines the optional CR 702.22c band an otherwise Banding attacker
+  would form with other attackers of its controller on the same defender.
 - `Command_ConfirmCombat` (1312, attackers) locks the declaration and taps every attacker without `Vigilance`
   (remembering which); `unconfirm` untaps those. Declaring or removing is refused while attackers are confirmed.
 - `Command_DeclareBlocker` (1311, slice S2) puts one creature of the attacked player in front of an attacker, or takes

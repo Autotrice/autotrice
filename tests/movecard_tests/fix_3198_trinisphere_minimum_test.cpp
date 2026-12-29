@@ -256,6 +256,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         ASSERT_EQ(game->getActivePlayer(), 0);
         GameCommand command;
         command.MutableExtension(Command_SetActivePhase::ext)->set_phase(3); // main phase, for the sorceries
@@ -288,6 +289,9 @@ protected:
         cmd->set_target_zone(toZone);
         cmd->set_x(0);
         cmd->set_y(0);
+        if (from->getName() != QLatin1String(ZoneNames::STACK) && qstrcmp(toZone, ZoneNames::STACK) == 0) {
+            cmd->set_intent(Command_MoveCard::INTENT_CAST);
+        }
         EXPECT_EQ(send(player, command), Response::RespOk);
         for (Server_Card *moved : zone(player, toZone)->getCards()) {
             if (!before.contains(moved)) {

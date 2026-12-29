@@ -205,6 +205,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -454,7 +455,7 @@ TEST_F(TurnHistoryTest, AttackedYouTheirLastTurnFollowsEachPlayersOwnTurn)
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk); // now player 1's turn; player 0 has a last turn with no attacks
     Server_Card *bear = move(players[1], "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
     ASSERT_NE(bear, nullptr);
-    game->noteAttackedPlayer({quintptr(bear), bear->getZoneChanges()}, players[0]->getPlayerId(), true,
+    game->noteAttackedPlayer({bear->getSerial(), bear->getZoneChanges()}, players[0]->getPlayerId(), true,
                              players[1]->getPlayerId());
     // The attack is this turn's, not last turn's, yet.
     EXPECT_EQ(eval(players[0], "PlayerCountPlayers$HasPropertyattackedYouTheirLastTurn"), 0);
@@ -569,19 +570,19 @@ TEST_F(TurnHistoryTest, DiscardedCardIdsAreKeptForMayhem)
     Server_Card *bear = move(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
     Server_Card *relic = move(players[0], "Test Relic", ZoneNames::DECK, ZoneNames::HAND);
     ASSERT_TRUE(bear && relic);
-    EXPECT_FALSE(game->getTurnHistory()->wasDiscarded(quintptr(bear)));
+    EXPECT_FALSE(game->getTurnHistory()->wasDiscarded(bear->getSerial()));
     EXPECT_FALSE(game->getTurnHistory()->wasDiscarded(0)) << "no card identity is never discarded";
     // A plain hand-to-graveyard move is no discard...
     move(players[0], "Test Relic", ZoneNames::HAND, ZoneNames::GRAVE);
-    EXPECT_FALSE(game->getTurnHistory()->wasDiscarded(quintptr(relic)));
+    EXPECT_FALSE(game->getTurnHistory()->wasDiscarded(relic->getSerial()));
     // ...while a discard (as the server notes one) is kept by card identity.
     move(players[0], "Test Bear", ZoneNames::HAND, ZoneNames::GRAVE);
     game->noteDiscard(bear, players[0]->getPlayerId());
-    EXPECT_TRUE(game->getTurnHistory()->wasDiscarded(quintptr(bear)));
-    EXPECT_FALSE(game->getTurnHistory()->wasDiscarded(quintptr(relic)));
+    EXPECT_TRUE(game->getTurnHistory()->wasDiscarded(bear->getSerial()));
+    EXPECT_FALSE(game->getTurnHistory()->wasDiscarded(relic->getSerial()));
     // A new turn forgets it.
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-    EXPECT_FALSE(game->getTurnHistory()->wasDiscarded(quintptr(bear)));
+    EXPECT_FALSE(game->getTurnHistory()->wasDiscarded(bear->getSerial()));
 }
 
 TEST_F(TurnHistoryTest, ValidSelfReadsOnlyTheSourceCard)

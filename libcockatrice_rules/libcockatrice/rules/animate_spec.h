@@ -211,6 +211,10 @@ struct AnimateSpec
     /// `types:<value>`, `colors:<value>`, `pt:<value>`, `keyword:<kw>`, `valid:<part>`, `target:<what>`,
     /// `targets:many`, `count:...` from CountExpr.
     QStringList unsupported;
+    /// GRANTED-KW-MANUAL: support-only reasons (`granted-kw-manual:<family>`) for granted keywords that are shown on
+    /// the animated permanent while their trigger, permission or cost stays with the players. They do not refuse the
+    /// animation (the types, P/T and other keywords still apply).
+    QStringList manualReasons;
 
     /// True when the line changes the permanent's card types or subtypes (layer 4).
     [[nodiscard]] bool changesTypes() const

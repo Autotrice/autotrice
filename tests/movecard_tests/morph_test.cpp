@@ -11,6 +11,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_lost_abilities.h"
 #include "game/server_player.h"
 #include "game/server_prompt.h"
 #include "game/server_rules_capabilities.h"
@@ -131,6 +132,20 @@ const char *kScripts[][2] = {
                          "Duration$ Perpetual\n"
                          "SVar:Cost:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | ValidSpell$ "
                          "Spell.isCastFaceDown+IsTargeting Valid Creature | Amount$ 1 | EffectZone$ All\n"},
+    // Humility and March of the Machines: March's type grant makes it unclear whether an artifact keeps its abilities.
+    {"humility",
+     "Name:Test Humility\nManaCost:2 W W\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1 | RemoveAllAbilities$ True\n"},
+    {"march", "Name:Test March\nManaCost:3 U\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Artifact.nonCreature | AddType$ Creature | SetPower$ AffectedX | "
+              "SetToughness$ AffectedX\nSVar:AffectedX:Count$CardManaCost\n"},
+    // Dream Chisel, behind a line that doesn't name the face-down cast.
+    {"chisel", "Name:Test Chisel\nManaCost:2\nTypes:Artifact\n"
+               "S:Mode$ RaiseCost | ValidCard$ Card | Type$ Spell | Amount$ 1\n"
+               "S:Mode$ ReduceCost | ValidCard$ Creature | ValidSpell$ Spell.isCastFaceDown | Activator$ You | "
+               "Type$ Spell | Amount$ 1\n"},
+    {"taxrock", "Name:Test Tax Rock\nManaCost:2\nTypes:Artifact\n"
+                "S:Mode$ RaiseCost | ValidCard$ Card | Type$ Spell | Amount$ 1\n"},
     {"hardened_scales",
      "Name:Hardened Scales\nManaCost:G\nTypes:Enchantment\n"
      "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl+inZoneBattlefield | "
@@ -180,7 +195,8 @@ std::string makeDeck()
           "Exalted Angel",   "Alley Assailant",  "Test Disguise",         "Test Morph Tax",
           "Test Morph Tax",  "Test Morph Aid",   "Test Spell Lender",     "Test Morph Lender",
           "Test Unscripted", "Hardened Scales",  "Doubling Season",       "Vorinclex, Monstrous Raider",
-          "Test Odd Line",   "Boreal Elemental", "Test Hand Target Cost", "Test Hand Face-Down Cost"}) {
+          "Test Odd Line",   "Boreal Elemental", "Test Hand Target Cost", "Test Hand Face-Down Cost",
+          "Test Humility",   "Test March",       "Test Chisel",           "Test Tax Rock"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -296,6 +312,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
     }
 
@@ -704,6 +721,49 @@ TEST_F(MorphTest, HandGrantedFaceDownCostStaticKeepsOwnNameHiddenInDoubt)
     EXPECT_FALSE(said.contains(QStringLiteral("Test Mega Morph"))) << said.toStdString();
 }
 
+// A permanent whose ability loss is unclear puts a face-down cast in doubt when one of its cost statics names the
+// face-down cast (Dream Chisel under Humility and March of the Machines), also behind a line that doesn't.
+TEST_F(MorphTest, UnclearAbilityLossOfAFaceDownCostStaticPutsTheFaceDownSpellInDoubt)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Humility"), nullptr);
+    ASSERT_NE(put(p, "Test March"), nullptr);
+    Server_Card *chisel = put(p, "Test Chisel");
+    ASSERT_NE(chisel, nullptr);
+    ASSERT_EQ(abilityLossOf(game, server.library, chisel).kind, AbilityLossKind::Unknown);
+    Server_Card *morph = put(p, "Test Mega Morph", ZoneNames::HAND);
+    ASSERT_NE(morph, nullptr);
+    ASSERT_EQ(moveByCommand(p, morph, ZoneNames::HAND, ZoneNames::STACK, true), Response::RespOk);
+    setPool(p, "x", 3);
+    GameEventStorage ges;
+    const Paid paid = pay(p, morph, ges);
+    EXPECT_EQ(paid.code, Response::RespOk);
+    EXPECT_TRUE(paid.hasIssueContaining("cost may be changed by Test Chisel"));
+    EXPECT_EQ(pool(p, "x"), 3) << "the doubt leaves the payment to the player";
+}
+
+// The same unclear loss on a cost static that doesn't name the face-down cast leaves the flat {3} alone.
+TEST_F(MorphTest, UnclearAbilityLossOfAnotherCostStaticLeavesTheFaceDownSpellAlone)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Humility"), nullptr);
+    ASSERT_NE(put(p, "Test March"), nullptr);
+    Server_Card *rock = put(p, "Test Tax Rock");
+    ASSERT_NE(rock, nullptr);
+    ASSERT_EQ(abilityLossOf(game, server.library, rock).kind, AbilityLossKind::Unknown);
+    Server_Card *morph = put(p, "Test Mega Morph", ZoneNames::HAND);
+    ASSERT_NE(morph, nullptr);
+    ASSERT_EQ(moveByCommand(p, morph, ZoneNames::HAND, ZoneNames::STACK, true), Response::RespOk);
+    setPool(p, "x", 3);
+    GameEventStorage ges;
+    const Paid paid = pay(p, morph, ges);
+    EXPECT_EQ(paid.code, Response::RespOk);
+    EXPECT_FALSE(paid.hasIssueContaining("cost may be changed"));
+    EXPECT_EQ(pool(p, "x"), 0) << "the face-down spell is still paid automatically";
+}
+
 // CR 708.2a: a face-down permanent is a 2/2, whatever its front says.
 TEST_F(MorphTest, FaceDownPermanentIsTwoTwo)
 {
@@ -729,7 +789,7 @@ TEST_F(MorphTest, TurnFaceUpPaysMorphCostAndUndoes)
     EXPECT_EQ(pool(p, "w"), 0);
     EXPECT_EQ(pool(p, "x"), 0);
     EXPECT_EQ(angel->getPT(), QStringLiteral("4/5"));
-    const auto turnedKey = qMakePair(quintptr(angel), angel->getZoneChanges());
+    const auto turnedKey = qMakePair(angel->getSerial(), angel->getZoneChanges());
     ASSERT_TRUE(game->getTurnHistory() && game->getTurnHistory()->turnedFaceUp.contains(turnedKey));
 
     GameEventStorage ges;

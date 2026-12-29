@@ -373,6 +373,8 @@ struct EffectStaticSpec
     /// the link resolves and keeps on the entry, where an effect-hosted cost modifier reads `Count$ChosenNumber`.
     QString chosenNumber;
     QStringList reasons; ///< why the link can't be run; empty when it can
+    /// GRANTED-KW-MANUAL: support-only reasons for a granted keyword left to the players; they do not refuse the link.
+    QStringList manualReasons;
 
     [[nodiscard]] bool supported() const
     {

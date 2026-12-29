@@ -254,9 +254,7 @@ public:
             event.subject = card;
             event.subjectZoneChanges = card->getZoneChanges();
             event.controllerId = controller->getPlayerId();
-            event.name = card->getName();
-            event.activeFace = card->getActiveFace();
-            event.providerId = card->getProviderId();
+            serverrules::applyPublicIdentity(event, card);
             event.turnPlayerId = controller->getGame()->getActivePlayer();
             event.firstTimeSaddled = true;
             controller->getGame()->noteTriggerEvent(event);
@@ -292,9 +290,7 @@ public:
         event.subject = card;
         event.subjectZoneChanges = card->getZoneChanges();
         event.controllerId = controller->getPlayerId();
-        event.name = card->getName();
-        event.activeFace = card->getActiveFace();
-        event.providerId = card->getProviderId();
+        serverrules::applyPublicIdentity(event, card);
         event.turnPlayerId = controller->getGame()->getActivePlayer();
         event.crewCard = creature;
         event.crewControllerId = controller->getPlayerId();
@@ -345,9 +341,7 @@ public:
             event.subject = card;
             event.subjectZoneChanges = card->getZoneChanges();
             event.controllerId = controller->getPlayerId();
-            event.name = card->getName();
-            event.activeFace = card->getActiveFace();
-            event.providerId = card->getProviderId();
+            serverrules::applyPublicIdentity(event, card);
             event.crewCount = crewCount;
             event.firstTimeCrewed = !alreadyCrewed;
             controller->getGame()->noteTriggerEvent(event);
@@ -376,10 +370,6 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-        if (!table) {
-            return;
-        }
         if (condition.present) {
             int count = 0;
             // ConditionZone$ counts the cards of every player in that zone; with none the battlefield is counted,
@@ -388,8 +378,14 @@ public:
             if (condition.onRemembered) {
                 counted = cards;
             } else if (!condition.zone.isEmpty()) {
+                const QString zoneName = linkgate::conditionZoneName(condition.zone);
                 for (Server_Player *each : serverrules::livePlayers(controller->getGame())) {
-                    Server_CardZone *zone = each->getZones().value(linkgate::conditionZoneName(condition.zone));
+                    // PHASING: the battlefield walk skips phased-out permanents (CR 702.26b).
+                    if (zoneName == QLatin1String(ZoneNames::TABLE)) {
+                        counted.append(serverrules::permanentsOf(each));
+                        continue;
+                    }
+                    Server_CardZone *zone = each->getZones().value(zoneName);
                     for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
                         // On the stack, the resolving spell itself and trigger or ability tokens are not counted.
                         if (card != spell && !card->isOfferedTrigger()) {
@@ -398,7 +394,7 @@ public:
                     }
                 }
             } else {
-                counted = table->getCards();
+                counted = serverrules::permanentsOf(controller);
             }
             for (const Server_Card *card : counted) {
                 Server_CardZone *zone = card->getZone();
@@ -419,10 +415,18 @@ public:
             }
         }
         for (Server_Card *card : cards) {
-            if (table->getCard(card->getId()) == card &&
-                !(card->getTapped() && untapEffectBlocked(controller->getGame(), *library, card, controller))) {
-                TapEffect(card, controller, false).execute(ges, undoSteps);
+            // The remembered card may belong to another player (Magnetic Mountain, Mudslide). Its own controller owns
+            // the battlefield zone its id lives in, so both the untap gate and TapEffect must use that player.
+            Server_CardZone *cardZone = card ? card->getZone() : nullptr;
+            auto *cardController = cardZone ? qobject_cast<Server_Player *>(cardZone->getPlayer()) : nullptr;
+            if (!cardController || !serverrules::onBattlefield(card)) {
+                continue;
             }
+            if (card->getTapped() &&
+                untapEffectBlocked(controller->getGame(), *library, card, cardController)) {
+                continue;
+            }
+            TapEffect(card, cardController, false).execute(ges, undoSteps);
         }
     }
 

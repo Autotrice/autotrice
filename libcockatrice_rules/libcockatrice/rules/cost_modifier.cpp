@@ -454,6 +454,8 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         const Cost extra = Cost::parse(ability.param(key("Cost")));
         mod.addMana = extra.mana;
         mod.extraParts = extra.parts;
+        const QString xSvar = svars.value(QStringLiteral("X")).trimmed();
+        mod.xPartsAreAnnounced = xSvar.isEmpty() || xSvar == QLatin1String("Count$xPaid");
         for (const QString &token : extra.unknownTokens) {
             mod.reasons.append(QStringLiteral("cost:") + token);
         }

@@ -3,6 +3,7 @@
  *  @ingroup Tests
  */
 
+#include "movecard_tests/keep_hands_test_helper.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_abstract_player.h"
 #include "game/server_deck_validation_strategy.h"
@@ -244,6 +245,7 @@ protected:
         game->startGameIfReady(false);
         QCoreApplication::processEvents();
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /** Plays one game to the end: @p loser concedes. */
@@ -523,6 +525,7 @@ protected:
         game->startGameIfReady(false);
         QCoreApplication::processEvents();
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     void concede(const QString &name)

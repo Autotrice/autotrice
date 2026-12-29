@@ -7,6 +7,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -21,6 +22,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
@@ -76,11 +78,16 @@ public:
     {
         for (const GameEvent &event : container.event_list()) {
             if (event.HasExtension(Event_GameLogNotice::ext)) {
-                notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
+                const Event_GameLogNotice &notice = event.GetExtension(Event_GameLogNotice::ext);
+                notices.append(notice.notice_type());
+                if (notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                    refusalReasons.append(QString::fromStdString(notice.reason()));
+                }
             }
         }
     }
     QList<int> notices;
+    QStringList refusalReasons;
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -189,6 +196,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
     }
 
@@ -253,6 +261,27 @@ protected:
             return nullptr;
         }
         return move(player, inHand, ZoneNames::TABLE);
+    }
+
+    /// Makes a 1/1 Kithkin creature token for @p player and returns it.
+    Server_Card *createKithkinToken(Server_Player *player)
+    {
+        const QList<Server_Card *> before = zone(player, ZoneNames::TABLE)->getCards();
+        GameCommand command;
+        auto *create = command.MutableExtension(Command_CreateToken::ext);
+        create->set_zone(ZoneNames::TABLE);
+        create->set_card_name("Test Kithkin");
+        create->set_types("Creature Kithkin");
+        create->set_pt("1/1");
+        create->set_destroy_on_zone_change(true);
+        create->set_count(1);
+        EXPECT_EQ(send(player, command), Response::RespOk);
+        for (Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
+            if (!before.contains(card)) {
+                return card;
+            }
+        }
+        return nullptr;
     }
 
     Response::ResponseCode send(Server_Player *player, const GameCommand &command)
@@ -380,6 +409,23 @@ protected:
             ges.sendToGame(game);
         }
     }
+
+    /// Answers prompts until a refusal ends the resolve (a refused plan returns RespContextError from the answer).
+    void answerPromptsUntilRefusal(Server_Player *player)
+    {
+        for (int guard = 0; game->getPendingResolve() && guard < 10; ++guard) {
+            Command_PromptResponse cmd;
+            cmd.set_prompt_id(game->getPendingResolve()->promptId);
+            cmd.add_option(0);
+            ResponseContainer response(0);
+            GameEventStorage ges;
+            const auto code = player->cmdPromptResponse(cmd, response, ges);
+            ges.sendToGame(game);
+            if (code != Response::RespOk) {
+                break;
+            }
+        }
+    }
 };
 
 } // namespace
@@ -500,4 +546,102 @@ TEST_F(ChampionTest, TwoTypeFormAcceptsEitherType)
     EXPECT_TRUE(inZone(p, ZoneNames::TABLE, champ));
     EXPECT_FALSE(inZone(p, ZoneNames::TABLE, elf));
     EXPECT_TRUE(find(p, ZoneNames::EXILE, QStringLiteral("Test Elf")));
+}
+
+TEST_F(ChampionTest, ExilesAndChampionsAToken)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *token = createKithkinToken(p);
+    ASSERT_NE(token, nullptr);
+    ASSERT_TRUE(token->getDestroyOnZoneChange());
+    Server_Card *hero = put(p, QStringLiteral("Test Changeling Hero"));
+    ASSERT_NE(hero, nullptr);
+    ASSERT_EQ(offers(p).size(), 1);
+    ASSERT_EQ(resolveOfferOf(p, hero), Response::RespOk);
+    EXPECT_TRUE(uis[0]->refusalReasons.isEmpty()) << uis[0]->refusalReasons.join(QStringLiteral("; ")).toStdString();
+    EXPECT_TRUE(inZone(p, ZoneNames::TABLE, hero)) << "the champion stays";
+    EXPECT_FALSE(inZone(p, ZoneNames::TABLE, token)) << "the token was exiled";
+    EXPECT_FALSE(inZone(p, ZoneNames::EXILE, token)) << "a token ceases to exist in exile (CR 111.7)";
+    EXPECT_TRUE(find(p, ZoneNames::EXILE, QStringLiteral("Test Kithkin")) == nullptr);
+
+    // The champion leaves: the exiled-with record has no token to return, and the leaves trigger resolves cleanly.
+    move(p, hero, ZoneNames::GRAVE);
+    ASSERT_FALSE(offers(p).isEmpty());
+    ASSERT_EQ(resolveOfferOf(p, nullptr), Response::RespOk);
+    EXPECT_TRUE(uis[0]->refusalReasons.isEmpty()) << uis[0]->refusalReasons.join(QStringLiteral("; ")).toStdString();
+    EXPECT_FALSE(game->getPendingResolve());
+    EXPECT_FALSE(find(p, ZoneNames::TABLE, QStringLiteral("Test Kithkin"))) << "nothing comes back";
+    EXPECT_FALSE(find(p, ZoneNames::EXILE, QStringLiteral("Test Kithkin")));
+    EXPECT_TRUE(find(p, ZoneNames::GRAVE, QStringLiteral("Test Changeling Hero")));
+}
+
+TEST_F(ChampionTest, RealCopyCanBeChampioned)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *kithkin = put(p, QStringLiteral("Test Kithkin"));
+    ASSERT_NE(kithkin, nullptr);
+    kithkin->setCopyOf(QStringLiteral("Test Kithkin"));
+    Server_Card *hero = put(p, QStringLiteral("Test Changeling Hero"));
+    ASSERT_NE(hero, nullptr);
+    ASSERT_EQ(offers(p).size(), 1);
+    ASSERT_EQ(resolveOfferOf(p, hero), Response::RespOk);
+    EXPECT_TRUE(uis[0]->refusalReasons.isEmpty()) << uis[0]->refusalReasons.join(QStringLiteral("; ")).toStdString();
+    EXPECT_TRUE(inZone(p, ZoneNames::TABLE, hero)) << "the champion stays";
+    EXPECT_FALSE(inZone(p, ZoneNames::TABLE, kithkin));
+    EXPECT_TRUE(inZone(p, ZoneNames::EXILE, kithkin)) << "the copy moved to exile";
+
+    move(p, hero, ZoneNames::GRAVE);
+    ASSERT_FALSE(offers(p).isEmpty());
+    ASSERT_EQ(resolveOfferOf(p, nullptr), Response::RespOk);
+    EXPECT_TRUE(uis[0]->refusalReasons.isEmpty()) << uis[0]->refusalReasons.join(QStringLiteral("; ")).toStdString();
+    EXPECT_TRUE(inZone(p, ZoneNames::TABLE, kithkin)) << "the copy returned";
+}
+
+TEST_F(ChampionTest, UndoOfChampioningATokenRestoresTokenAndDropsEmptyRecord)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *token = createKithkinToken(p);
+    ASSERT_NE(token, nullptr);
+    Server_Card *hero = put(p, QStringLiteral("Test Changeling Hero"));
+    ASSERT_NE(hero, nullptr);
+    ASSERT_EQ(offers(p).size(), 1);
+    ASSERT_EQ(resolveOfferOf(p, hero), Response::RespOk);
+    EXPECT_TRUE(uis[0]->refusalReasons.isEmpty()) << uis[0]->refusalReasons.join(QStringLiteral("; ")).toStdString();
+    EXPECT_FALSE(inZone(p, ZoneNames::TABLE, token));
+    auto emptyExiledWithRecords = [&]() {
+        int count = 0;
+        for (const EffectStatic &entry : game->getEffectStatics()) {
+            count += entry.exiledWith && entry.remembered.isEmpty() ? 1 : 0;
+        }
+        return count;
+    };
+    EXPECT_EQ(emptyExiledWithRecords(), 1);
+
+    undoResolve(p);
+    EXPECT_NE(find(p, ZoneNames::TABLE, QStringLiteral("Test Kithkin")), nullptr) << "the token came back";
+    EXPECT_EQ(emptyExiledWithRecords(), 0) << "the champion's empty record is gone";
+    EXPECT_TRUE(inZone(p, ZoneNames::TABLE, hero));
+    EXPECT_TRUE(uis[0]->refusalReasons.isEmpty()) << uis[0]->refusalReasons.join(QStringLiteral("; ")).toStdString();
+}
+
+TEST_F(ChampionTest, FaceDownPermanentIsStillRefused)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *kithkin = put(p, QStringLiteral("Test Kithkin"));
+    ASSERT_NE(kithkin, nullptr);
+    kithkin->setFaceDown(true);
+    Server_Card *champ = put(p, QStringLiteral("Test Any Champion"));
+    ASSERT_NE(champ, nullptr);
+    ASSERT_EQ(offers(p).size(), 1);
+    ASSERT_EQ(resolveCmd(p, offers(p).first()), Response::RespOk);
+    answerPromptsUntilRefusal(p);
+    ASSERT_FALSE(uis[0]->refusalReasons.isEmpty());
+    EXPECT_TRUE(uis[0]->refusalReasons.join(QStringLiteral("; ")).contains(QStringLiteral("copy or face-down")))
+        << uis[0]->refusalReasons.join(QStringLiteral("; ")).toStdString();
+    EXPECT_TRUE(inZone(p, ZoneNames::TABLE, kithkin)) << "refusal changes nothing";
+    EXPECT_TRUE(inZone(p, ZoneNames::TABLE, champ));
 }
