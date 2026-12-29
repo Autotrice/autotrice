@@ -253,6 +253,13 @@ using RedirectNoticeFn = std::function<
 /// The Step::Counter execute case, the ResolveUndoStep::CounterSpell check and undo cases
 /// (effects/counter_spell_handler.cpp). undoCounterSpellStep returns the spell it put back on the stack (null when
 /// none), for the caller to restore arrows.
+/// Plans a Counter link on a spell or ability on a stack. @p skipLink: the link is done and does nothing more.
+QString planCounterSpellArm(PlanArmContext &arm,
+                            const rules::ScriptAbility &link,
+                            const QString &api,
+                            const QString &defined,
+                            bool targeted,
+                            bool &skipLink);
 void executeCounterStep(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         const Step &step,
