@@ -23,6 +23,16 @@
 #include <optional>
 
 class Event_GameLogNotice;
+class LibraryLedger;
+
+namespace damageplanner
+{
+class DamagePlanner;
+}
+namespace effecthandlers
+{
+struct ChainLibraryUse;
+}
 
 namespace leaveplanner
 {
@@ -214,6 +224,34 @@ void executeLifeStep(Server_Game *game,
                      const std::function<void(const Step &, Server_Player *, int)> &noteDamage);
 QString checkLifeUndo(Server_Game *game, const ResolveUndoStep &step);
 void undoLifeStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
+
+/// What the DealDamage / DamageAll arm takes from the resolver beyond PlanArmContext.
+struct DealDamageDeps
+{
+    damageplanner::DamagePlanner &damage;
+    EffectPlanContext &handlerContext; ///< ExcessSVar$ is set on it
+    Server_Game *game;
+    const QList<rules::ScriptAbility> &supportedLinks;
+    int linkIndex;
+    const QHash<int, std::pair<int, int>> &repeatPass;
+    const QHash<int, QList<Server_Player *>> &repeatPassPlayers;
+    const effecthandlers::ChainLibraryUse &chainUse;
+    const LibraryLedger &libraryLedger;
+    const QList<Target> &parentTargets;
+    const QList<bool> &skippedTargetedBefore;
+    const QSet<const Server_Card *> &leaving;
+    bool planPreventionStopped; ///< an earlier link said damage can't be prevented this turn
+    std::function<bool()> halted;
+};
+/// DealDamage and DamageAll links (effects/deal_damage_handler.cpp). Nothing when the link is planned (and counted)
+/// or, with @p skipLink, does nothing more; a value is what the resolver returns, empty when a question is pending.
+std::optional<QString> planDealDamageArm(PlanArmContext &arm,
+                                         const rules::ScriptAbility &link,
+                                         const QString &api,
+                                         const QString &defined,
+                                         bool targeted,
+                                         const DealDamageDeps &deps,
+                                         bool &skipLink);
 
 /// The resolver state the PutCounter / RemoveCounter / PutCounterAll arm shares with it: the steps planned so far, the
 /// cards an earlier link sends away, the replacement check, the divide prompt and the link's targets.
