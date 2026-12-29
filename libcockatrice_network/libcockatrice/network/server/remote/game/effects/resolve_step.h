@@ -49,7 +49,6 @@ struct Step
         Life,
         LeaveBattlefield,
         Mill,
-        Designation,
         Damage,
         CardCounter,
         NamedCounter,
@@ -109,8 +108,6 @@ struct Step
     Server_Card *exploiter = nullptr;
     /// LeaveBattlefield: the permanent whose graveyard redirect sent these cards to `destination` (one notice per step)
     const Server_Card *redirector = nullptr;
-    /// Designation: a Command_SetDesignation::Designation value
-    int designation = 0;
     /** CreateTokens: token script names and how many of each, and whether they enter tapped */
     QList<std::pair<QString, int>> tokens = {};
     bool tapped = false;
