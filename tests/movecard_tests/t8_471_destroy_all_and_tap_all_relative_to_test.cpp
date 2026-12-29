@@ -273,7 +273,7 @@ protected:
     void recordCombatDamage(Server_Card *source, Server_Player *victim, int amount = 5)
     {
         rules::TurnDamageEvent event;
-        event.source = qMakePair(quintptr(source), source->getZoneChanges());
+        event.source = qMakePair(source->getSerial(), source->getZoneChanges());
         event.recipientPlayerId = victim->getPlayerId();
         event.combat = true;
         event.amount = amount;

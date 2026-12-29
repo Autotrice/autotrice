@@ -790,7 +790,7 @@ static std::optional<QList<rules::CardFacts>> exiledWithFacts(const EffectPlanCo
         if (!sameObject || !serverrules::rememberedObjectPresent(ctx.game, entry.remembered.first())) {
             continue;
         }
-        Server_Card *card = serverrules::findCardByObject(ctx.game, entry.remembered.first().card);
+        Server_Card *card = serverrules::rememberedCard(ctx.game, entry.remembered.first());
         if (!card) {
             continue;
         }
@@ -1298,10 +1298,10 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.youHaveCitysBlessing = true;
     }
     if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-        board.sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
+        board.sourceKey = qMakePair(source->getSerial(), source->getZoneChanges());
     }
     if (source) {
-        board.sourceIdentity = reinterpret_cast<quintptr>(source); // Q1b: `CastSaSource` in cast-history counts
+        board.sourceIdentity = source->getSerial(); // Q1b: `CastSaSource` in cast-history counts
     }
     if (source) {
         const rules::CardFacts own = serverrules::factsOf(library, source, true, true);
@@ -1510,7 +1510,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
             // counts; one that has left is read as it was when tapped.
             const QList<RememberedObject> &objects = ctx.spell->getPaidTappedObjects();
             for (int i = 0; i < objects.size() && i < board.paidTapped->size(); ++i) {
-                const Server_Card *live = sameObject(objects.at(i));
+                const Server_Card *live = serverrules::sameObject(ctx.game, objects.at(i));
                 if (live && live->getZone() && live->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
                     const auto *owner = live->getZone()->getPlayer();
                     (*board.paidTapped)[i] = serverrules::factsOf(*ctx.library, live, owner == ctx.caster);
@@ -1701,7 +1701,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
     if (ctx.spell) {
         const Server_Card *entered = ctx.spell->getOfferedEvent().cardPtr();
         if (entered) {
-            board.triggeredCardIdentity = reinterpret_cast<quintptr>(entered);
+            board.triggeredCardIdentity = entered->getSerial();
         }
         if (entered && entered->getZone() && entered->getZone()->getName() == ZoneNames::TABLE) {
             const bool mine = entered->getZone()->getPlayer() == ctx.caster;
@@ -2138,7 +2138,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         // record. A truncated history may have lost entries, so it answers nothing then.
         if (board.turnHistory && !board.turnHistory->damageTruncated) {
             board.targetedDamageReceivedThisTurn = board.turnHistory->damageReceived.value(
-                qMakePair(reinterpret_cast<quintptr>(ctx.targetCard), ctx.targetCard->getZoneChanges()));
+                qMakePair(ctx.targetCard->getSerial(), ctx.targetCard->getZoneChanges()));
         }
     }
     if (const Server_Card *chainCard =
@@ -2494,6 +2494,7 @@ snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QStri
     snap.destinationX = destinationX;
     snap.wasToken = card->getDestroyOnZoneChange();
     snap.tokenObject = snap.wasToken ? card : nullptr;
+    snap.tokenSerial = snap.wasToken ? card->getSerial() : 0;
     if (card->isOfferedTrigger()) {
         snap.offeredTrigger = card->getOfferedTrigger();
         snap.offeredTriggerSvar = card->getOfferedTriggerSvar();
@@ -2741,6 +2742,8 @@ recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapsh
     }
     for (Server_Card *c : zone->getCards()) {
         if (!beforeIds.contains(c->getId())) {
+            // Undo brings the same game object back: the new Server_Card takes over the old object's serial.
+            c->adoptSerial(snap.tokenSerial);
             c->setTokenScript(snap.tokenScript);
             c->setTokenTypes(snap.tokenTypes);
             c->restoreRules(snap.rules);

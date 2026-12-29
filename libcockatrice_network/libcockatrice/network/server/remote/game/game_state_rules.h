@@ -406,17 +406,18 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
 {
     return rsame(a.targetPlayerId, b.targetPlayerId) && rsame(a.targetCardId, b.targetCardId) &&
            rsame(a.targetCard, b.targetCard) && rsame(a.targetZoneChanges, b.targetZoneChanges) &&
-           rsame(a.recordedPlayerId, b.recordedPlayerId) && rsame(a.recordedCardId, b.recordedCardId) &&
-           rsame(a.addPower, b.addPower) && rsame(a.addToughness, b.addToughness) &&
-           rsame(a.addKeywords, b.addKeywords) && rsame(a.controllerTurnKeywords, b.controllerTurnKeywords) &&
-           rsame(a.removeKeywords, b.removeKeywords) && rsame(a.removeAllAbilities, b.removeAllAbilities) &&
-           rsame(a.removedAbilityIndex, b.removedAbilityIndex) && rsame(a.revertCost, b.revertCost) &&
-           rsame(a.enchantKeywords, b.enchantKeywords) && rsame(a.removeEnchantKeywords, b.removeEnchantKeywords) &&
-           rsame(a.goadedBy, b.goadedBy) && rsame(a.detainedBy, b.detainedBy) &&
-           rsame(a.mustBlockAttackerPlayerId, b.mustBlockAttackerPlayerId) &&
+           rsame(a.targetSerial, b.targetSerial) && rsame(a.recordedPlayerId, b.recordedPlayerId) &&
+           rsame(a.recordedCardId, b.recordedCardId) && rsame(a.addPower, b.addPower) &&
+           rsame(a.addToughness, b.addToughness) && rsame(a.addKeywords, b.addKeywords) &&
+           rsame(a.controllerTurnKeywords, b.controllerTurnKeywords) && rsame(a.removeKeywords, b.removeKeywords) &&
+           rsame(a.removeAllAbilities, b.removeAllAbilities) && rsame(a.removedAbilityIndex, b.removedAbilityIndex) &&
+           rsame(a.revertCost, b.revertCost) && rsame(a.enchantKeywords, b.enchantKeywords) &&
+           rsame(a.removeEnchantKeywords, b.removeEnchantKeywords) && rsame(a.goadedBy, b.goadedBy) &&
+           rsame(a.detainedBy, b.detainedBy) && rsame(a.mustBlockAttackerPlayerId, b.mustBlockAttackerPlayerId) &&
            rsame(a.mustBlockAttackerCardId, b.mustBlockAttackerCardId) &&
            rsame(a.mustBlockAttackerCard, b.mustBlockAttackerCard) &&
            rsame(a.mustBlockAttackerZoneChanges, b.mustBlockAttackerZoneChanges) &&
+           rsame(a.mustBlockAttackerSerial, b.mustBlockAttackerSerial) &&
            rsame(a.recordedAttackerPlayerId, b.recordedAttackerPlayerId) &&
            rsame(a.recordedAttackerCardId, b.recordedAttackerCardId) && rsame(a.canBlockAny, b.canBlockAny) &&
            rsame(a.canBlockExtra, b.canBlockExtra) && rsame(a.combatFog, b.combatFog) &&
@@ -455,15 +456,15 @@ inline bool rsame(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
 inline bool rsame(const ControlEffect &a, const ControlEffect &b)
 {
     return rsame(a.effectId, b.effectId) && rsame(a.subject, b.subject) &&
-           rsame(a.subjectZoneChanges, b.subjectZoneChanges) && rsame(a.timestamp, b.timestamp) &&
-           rsame(a.controllerId, b.controllerId) && rsame(a.kind, b.kind) && rsame(a.duration, b.duration) &&
-           rsame(a.staticSourceKey, b.staticSourceKey) && rsame(a.staticSourceZc, b.staticSourceZc) &&
-           rsame(a.whileSource, b.whileSource) && rsame(a.sourceName, b.sourceName) &&
-           rsame(a.untapOnApply, b.untapOnApply) && rsame(a.baselineControllerId, b.baselineControllerId) &&
-           rsame(a.leftControlAsIs, b.leftControlAsIs);
+           rsame(a.subjectZoneChanges, b.subjectZoneChanges) && rsame(a.subjectSerial, b.subjectSerial) &&
+           rsame(a.timestamp, b.timestamp) && rsame(a.controllerId, b.controllerId) && rsame(a.kind, b.kind) &&
+           rsame(a.duration, b.duration) && rsame(a.staticSourceKey, b.staticSourceKey) &&
+           rsame(a.staticSourceZc, b.staticSourceZc) && rsame(a.whileSource, b.whileSource) &&
+           rsame(a.sourceName, b.sourceName) && rsame(a.untapOnApply, b.untapOnApply) &&
+           rsame(a.baselineControllerId, b.baselineControllerId) && rsame(a.leftControlAsIs, b.leftControlAsIs);
 }
 
-/// EndStepDuty: every field (13).
+/// EndStepDuty: every field (14).
 inline bool rsame(const EndStepDuty &a, const EndStepDuty &b)
 {
     return rsame(a.playerId, b.playerId) && rsame(a.cardId, b.cardId) && rsame(a.card, b.card) &&
@@ -471,7 +472,8 @@ inline bool rsame(const EndStepDuty &a, const EndStepDuty &b)
            rsame(a.conditionSourcePlayerId, b.conditionSourcePlayerId) &&
            rsame(a.conditionSourceCardId, b.conditionSourceCardId) &&
            rsame(a.conditionSourceZoneChanges, b.conditionSourceZoneChanges) && rsame(a.source, b.source) &&
-           rsame(a.creatorId, b.creatorId) && rsame(a.zoneChanges, b.zoneChanges) && rsame(a.object, b.object);
+           rsame(a.creatorId, b.creatorId) && rsame(a.zoneChanges, b.zoneChanges) && rsame(a.object, b.object) &&
+           rsame(a.cardSerial, b.cardSerial);
 }
 
 /// PlayPermission: every field (23).

@@ -784,7 +784,7 @@ static TriggerEvent zoneBatchBefore(Server_Game *game,
         }
         ZoneBatchCard moved;
         moved.card = entry.card;
-        moved.cardKey = quintptr(entry.card);
+        moved.cardKey = entry.card->getSerial();
         moved.zoneChanges = card->getZoneChanges();
         serverrules::applyPublicIdentity(moved, card, entry.cardToMove && entry.cardToMove->face_down());
         moved.leftBattlefield = fromTable && !moved.faceDown;
@@ -1338,7 +1338,9 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             }
             if (!countered) {
                 card->getOfferedTriggerSource()->unexhaust(card);
-                game->forgetActivation(card);
+                if (card->isOfferedAbility()) {
+                    game->forgetActivation(card);
+                }
             }
         }
         // Buffs that started on a spell follow it onto the battlefield (CR 400.7a). They come back with it only when a
@@ -1351,7 +1353,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         }
         // Keep until-end-of-turn buffs attached to this object on a battlefield control change; prune otherwise.
         if (!tableControlChange && startzone->getName() == ZoneNames::TABLE && startzone->getPlayer()) {
-            game->pruneEotBuffsOf(startzone->getPlayer()->getPlayerId(), card->getId(), quintptr(card));
+            game->pruneEotBuffsOf(startzone->getPlayer()->getPlayerId(), card->getId(), card);
         }
         if (keepsArrows) {
             preservedArrows = collectAndDeleteArrowsBeforeMove(game, card, ges);
@@ -1387,6 +1389,10 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
     }
 
     if (shouldDestroyOnMove(card, startzone, targetzone)) {
+        // A token destroyed on leaving the battlefield never reaches the ordinary move's noteCardEntered below.
+        if (startzone->getName() == ZoneNames::TABLE) {
+            game->forgetEndStepDutiesOf(card);
+        }
         // Clients look the card up in the zone of the player the event names: the one it leaves, who need not be the
         // player making the move (effectsupport::leaveBattlefield).
         Server_AbstractPlayer *holder = startzone->getPlayer();
@@ -2232,7 +2238,8 @@ Response::ResponseCode Server_AbstractPlayer::playBorrowedCard(const Command_Mov
     for (const EffectStatic &entry : game->getEffectStatics()) {
         const auto holdsCard = [&](const QList<RememberedObject> &list) {
             return std::any_of(list.begin(), list.end(), [&](const RememberedObject &object) {
-                return object.card == card && object.cardId == card->getId() && object.zone == startZone->getName();
+                const bool same = object.serial != 0 ? object.serial == card->getSerial() : object.card == card;
+                return same && object.cardId == card->getId() && object.zone == startZone->getName();
             });
         };
         if (holdsCard(entry.remembered) || holdsCard(entry.imprinted)) { // CE5: the imprinted set too
@@ -2370,15 +2377,19 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
                 // Still there, without the card or with the id it had.
                 QList<RememberedObject> remembered = game->getEffectStatics().at(i).remembered;
                 QList<RememberedObject> imprinted = game->getEffectStatics().at(i).imprinted;
-                remembered.removeIf([&](const RememberedObject &object) { return object.card == card; });
-                imprinted.removeIf([&](const RememberedObject &object) { return object.card == card; });
+                remembered.removeIf([&](const RememberedObject &object) {
+                    return object.serial != 0 ? object.serial == card->getSerial() : object.card == card;
+                });
+                imprinted.removeIf([&](const RememberedObject &object) {
+                    return object.serial != 0 ? object.serial == card->getSerial() : object.card == card;
+                });
                 for (const RememberedObject &object : entry.remembered) {
-                    if (object.card == card) {
+                    if (object.serial != 0 ? object.serial == card->getSerial() : object.card == card) {
                         remembered.append(object);
                     }
                 }
                 for (const RememberedObject &object : entry.imprinted) {
-                    if (object.card == card) {
+                    if (object.serial != 0 ? object.serial == card->getSerial() : object.card == card) {
                         imprinted.append(object);
                     }
                 }
@@ -2392,7 +2403,8 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
         }
         for (QList<RememberedObject> *list : {&entry.remembered, &entry.imprinted}) {
             for (RememberedObject &object : *list) {
-                if (object.card == card && object.cardId == cast->cardIdBefore) {
+                if ((object.serial != 0 ? object.serial == card->getSerial() : object.card == card) &&
+                    object.cardId == cast->cardIdBefore) {
                     object.cardId = card->getId();
                     object.zoneChanges = object.zoneChanges < 0 ? -1 : card->getZoneChanges();
                 }

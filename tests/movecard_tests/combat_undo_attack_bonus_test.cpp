@@ -572,7 +572,7 @@ protected:
         pump.targetCardId = target->getId();
         pump.addPower = 2;
         pump.duration.kind = serverrules::Duration::Kind::WhileSource;
-        pump.duration.sourceKey = reinterpret_cast<quintptr>(source);
+        pump.duration.sourceKey = source->getSerial();
         pump.duration.sourceZoneChanges = source->getZoneChanges();
         game->addEotBuffs({pump});
     }
@@ -1140,7 +1140,7 @@ TEST_F(CombatUndoAttackBonusTest, PumpFromACreatureTheDamageKilledComesBack)
     pump.addPower = 2;
     pump.addToughness = 2;
     pump.duration.kind = serverrules::Duration::Kind::WhileSource;
-    pump.duration.sourceKey = reinterpret_cast<quintptr>(attacker);
+    pump.duration.sourceKey = attacker->getSerial();
     pump.duration.sourceZoneChanges = attacker->getZoneChanges();
     game->addEotBuffs({pump});
     attackAndBlock(attacker, put(players[1], "Test Ogre"));
@@ -1259,10 +1259,10 @@ TEST_F(CombatUndoAttackBonusTest, PumpDoesNotFollowAReturnNotedBeforeItWasKept)
     Server_Game::ReturnedAs stale;
     stale.playerId = players[0]->getPlayerId();
     stale.cardId = source->getId();
-    stale.key = reinterpret_cast<quintptr>(source);
+    stale.key = source->getSerial();
     stale.zoneChanges = source->getZoneChanges();
     stale.now = const_cast<Server_Card *>(decoy);
-    stale.nowKey = reinterpret_cast<quintptr>(decoy);
+    stale.nowKey = decoy->getSerial();
     stale.nowCardId = decoy->getId();
     game->returnedAs.append(stale);
     ASSERT_EQ(resolve(players[0], castOn(source, "Test Doom")), Response::RespOk);
@@ -1274,7 +1274,7 @@ TEST_F(CombatUndoAttackBonusTest, PumpDoesNotFollowAReturnNotedBeforeItWasKept)
     ASSERT_NE(back, nullptr);
     ASSERT_NE(onTableCalled(players[0], "Test Squirrel"), nullptr);
     ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().duration.sourceKey, reinterpret_cast<quintptr>(back));
+    EXPECT_EQ(game->getEotBuffs().first().duration.sourceKey, back->getSerial());
 }
 
 // The source is back itself, so the pump is tied to it, whatever else that came back meanwhile had its address before.
@@ -1287,10 +1287,10 @@ TEST_F(CombatUndoAttackBonusTest, TiedPumpStaysWithItsSourceWhenAnotherReturnHad
     Server_Game::ReturnedAs other;
     other.playerId = players[0]->getPlayerId();
     other.cardId = decoy->getId();
-    other.key = reinterpret_cast<quintptr>(source);
+    other.key = source->getSerial();
     other.zoneChanges = source->getZoneChanges() + 2; // what the source has once it left and is back
     other.now = decoy;
-    other.nowKey = reinterpret_cast<quintptr>(decoy);
+    other.nowKey = decoy->getSerial();
     other.nowCardId = decoy->getId();
     ASSERT_EQ(resolve(players[0], castOn(source, "Test Doom")), Response::RespOk);
     ASSERT_TRUE(game->getEotBuffs().isEmpty());
@@ -1299,7 +1299,7 @@ TEST_F(CombatUndoAttackBonusTest, TiedPumpStaysWithItsSourceWhenAnotherReturnHad
     const Server_Card *back = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(back, nullptr);
     ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().duration.sourceKey, reinterpret_cast<quintptr>(back));
+    EXPECT_EQ(game->getEotBuffs().first().duration.sourceKey, back->getSerial());
 }
 
 // The same in one step change: the lord dies as the attack bonus ends, and the token its pump comes from only then,
@@ -2063,7 +2063,7 @@ TEST_F(CombatUndoAttackBonusTest, TiedPumpsOfTwoTokensThatLeaveTogetherEachKeepT
     QList<quintptr> keys;
     for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
         if (card->getName() == "Test Bear") {
-            keys.append(reinterpret_cast<quintptr>(card));
+            keys.append(card->getSerial());
         }
     }
     ASSERT_EQ(keys.size(), 2);

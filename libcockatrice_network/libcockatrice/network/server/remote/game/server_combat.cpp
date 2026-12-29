@@ -1174,7 +1174,7 @@ QString declareAttacker(Server_Game *game,
         for (const CombatAttack &existing : state.getAttacks()) {
             if (existing.attackerPlayerId == playerId && existing.attackerCardId == card->getId()) {
                 // ATTACKED-BY-SOURCE: undeclaring stands down the "already attacked" memory for this toggle.
-                game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, existing.defenderPlayerId, false,
+                game->noteAttackedPlayer({card->getSerial(), card->getZoneChanges()}, existing.defenderPlayerId, false,
                                          playerId);
                 break;
             }
@@ -1241,7 +1241,7 @@ QString declareAttacker(Server_Game *game,
         // Clicking the same defender again, or retargeting to another permanent of the same player, must not
         // count as a second attack: FirstAttack$ would then never offer for this attacker again this turn.
         if (existing.attackerPlayerId == playerId && existing.attackerCardId == card->getId()) {
-            game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, existing.defenderPlayerId, false,
+            game->noteAttackedPlayer({card->getSerial(), card->getZoneChanges()}, existing.defenderPlayerId, false,
                                      playerId);
             break;
         }
@@ -1255,7 +1255,7 @@ QString declareAttacker(Server_Game *game,
     attack.declineBanding = cmd.no_band();
     state.setAttack(attack);
     // ATTACKED-BY-SOURCE: remember so a later `Target$ Player.attackedBySourceThisTurn` static can see it.
-    game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, defender->getPlayerId(), true, playerId,
+    game->noteAttackedPlayer({card->getSerial(), card->getZoneChanges()}, defender->getPlayerId(), true, playerId,
                              attack.defenderCardId < 0);
     if (!card->getAttacking()) {
         setAttr(ges, owner, card->getId(), AttrAttacking, "1");

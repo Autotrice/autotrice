@@ -63,6 +63,8 @@ struct ResolveSnapshotCard
     bool wasToken = false;
     /// A token's object, gone once it left: only compared, to find what still names it when undo makes it again.
     const Server_Card *tokenObject = nullptr;
+    /// The token object's stable serial, so a new object made by undo can take over its identity.
+    quintptr tokenSerial = 0;
     /// An offered trigger token (see Server_Card::isOfferedTrigger): its index in the source face's triggers, the
     /// source's id and the player whose battlefield it was on, so undo can restore the marker.
     int offeredTrigger = -1;
@@ -130,6 +132,8 @@ struct EndOfTurnBuff
     /// battlefield the same object is on now, or ends it when the object is gone or changed zones (CR 400.7).
     QPointer<QObject> targetCard;
     int targetZoneChanges = -1;
+    /// Stable serial of the target permanent (0: not recorded): follows a token made again by undo.
+    quintptr targetSerial = 0;
     /// The buff describes the face-down permanent only (`FaceDownSetType$`): it ends when it is turned face up.
     bool whileFaceDown = false;
     /// KEPT-IN-EXILE (t8-507): a buff on a card kept outside the battlefield (exile) holds the card's zone-change
@@ -185,6 +189,7 @@ struct EndOfTurnBuff
     /// S5-1: the same four for the attacker. The card id is kOffBattlefield once it is a new object.
     QPointer<QObject> mustBlockAttackerCard;
     int mustBlockAttackerZoneChanges = -1;
+    quintptr mustBlockAttackerSerial = 0;
     int recordedAttackerPlayerId = -1;
     int recordedAttackerCardId = -1;
     /// COMBAT-REQS: a Pump's `CanBlockAny$ True`: the permanent may block any number of creatures this turn

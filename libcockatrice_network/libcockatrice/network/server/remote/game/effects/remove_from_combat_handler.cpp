@@ -92,7 +92,7 @@ public:
         attack.defenderPlayerId = to.playerId;
         attack.defenderCardId = to.cardId;
         state.setAttack(attack);
-        const QPair<quintptr, int> source{quintptr(card), card->getZoneChanges()};
+        const QPair<quintptr, int> source{card->getSerial(), card->getZoneChanges()};
         bool oldDirect = false;
         if (oldPlayer != to.playerId) {
             oldDirect = game->noteAttackedPlayer(source, oldPlayer, false, playerId);
@@ -510,7 +510,7 @@ public:
         }
         if (step.data.contains(kNewDefender) &&
             step.data.value(kOldDefender).toInt() != step.data.value(kNewDefender).toInt()) {
-            const QPair<quintptr, int> source{quintptr(card), card->getZoneChanges()};
+            const QPair<quintptr, int> source{card->getSerial(), card->getZoneChanges()};
             game->noteAttackedPlayer(source, step.data.value(kNewDefender).toInt(), false, step.playerId);
             game->noteAttackedPlayer(source, step.data.value(kOldDefender).toInt(), true, step.playerId,
                                      step.data.value(kOldDirect).toBool());
