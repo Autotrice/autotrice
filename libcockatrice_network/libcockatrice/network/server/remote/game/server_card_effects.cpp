@@ -19674,14 +19674,23 @@ void withoutTakenFromLibrary(ResolveUndoStep &step, const QList<ResolveUndoStep>
         });
         return;
     }
-    const QVariantList cards = step.data.value(QStringLiteral("cards")).toList(); // owner, card id, old position
+    const QVariantList cards = step.data.value(QStringLiteral("cards")).toList();     // owner, card id, old position
+    const QVariantList fromIds = step.data.value(QStringLiteral("fromIds")).toList(); // old id of each triple, if kept
+    const bool hasFromIds = fromIds.size() == cards.size() / 3;
     QVariantList kept;
+    QVariantList keptFromIds;
     for (int i = 0; i + 2 < cards.size(); i += 3) {
         if (!taken.contains({cards.at(i).toInt(), cards.at(i + 1).toInt()})) {
             kept << cards.at(i) << cards.at(i + 1) << cards.at(i + 2);
+            if (hasFromIds) {
+                keptFromIds << fromIds.at(i / 3);
+            }
         }
     }
     step.data.insert(QStringLiteral("cards"), kept);
+    if (hasFromIds) {
+        step.data.insert(QStringLiteral("fromIds"), keptFromIds);
+    }
 }
 
 /// A Choose step whose permanent a later Choose step of the same resolve changed again (ClearNamedCard$ after a name
@@ -21169,6 +21178,9 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
             }
             if (!restored) {
                 restored = controllerTable->getCard(snap.movedCardId);
+            }
+            if (restored) {
+                effectsupport::restoreMovedCardId(game, restored, controllerTable, snap.cardId);
             }
         }
         if (restored) {

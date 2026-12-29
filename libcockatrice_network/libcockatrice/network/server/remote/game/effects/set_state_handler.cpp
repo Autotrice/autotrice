@@ -1483,9 +1483,7 @@ public:
         move.set_card_id(from->getType() == ServerInfo_Zone::HiddenZone ? int(from->getCards().indexOf(card))
                                                                         : card->getId());
         mutators::moveCard(p, ges, from, {&move}, exile, 0, 0, false);
-        if (card->getZone() == exile) {
-            card->setId(step.data.value(QStringLiteral("fromId")).toInt());
-        }
+        effectsupport::restoreMovedCardId(game, card, exile, step.data.value(QStringLiteral("fromId")).toInt());
     }
 
 private:
