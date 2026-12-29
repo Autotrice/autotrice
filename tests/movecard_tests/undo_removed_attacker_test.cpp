@@ -444,7 +444,7 @@ protected:
     bool attackedThisTurn(const Server_Card *card) const
     {
         return game->getTurnHistory()
-            ->attackedPlayersBySource.value({quintptr(card), card->getZoneChanges()})
+            ->attackedPlayersBySource.value({card->getSerial(), card->getZoneChanges()})
             .contains(players[1]->getPlayerId());
     }
 

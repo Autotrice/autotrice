@@ -387,10 +387,22 @@ bool equipFirstFree(Server_Game *game,
     if (!history || history->activationsTruncated) {
         return false;
     }
-    const quintptr self = reinterpret_cast<quintptr>(token);
-    for (const rules::TurnActivation &activation : history->activations) {
-        if (activation.token != self && activation.playerId == payer->getPlayerId() &&
-            activation.kinds.contains(QStringLiteral("Equip"))) {
+    // Find this activation's own entry by identity (the newest one if the same token was noted more than once) and
+    // look only at entries before it: a later equipment's activation never makes an earlier one not the first.
+    const quintptr self = token->getSerial();
+    int own = -1;
+    for (int i = int(history->activations.size()) - 1; i >= 0; --i) {
+        if (history->activations.at(i).token == self) {
+            own = i;
+            break;
+        }
+    }
+    if (own < 0) {
+        return false; // no entry of its own: it cannot be shown to be the first
+    }
+    for (int i = 0; i < own; ++i) {
+        const rules::TurnActivation &activation = history->activations.at(i);
+        if (activation.playerId == payer->getPlayerId() && activation.kinds.contains(QStringLiteral("Equip"))) {
             return false;
         }
     }
@@ -1318,6 +1330,21 @@ ManaTapResult refused(const QString &reason, bool unsupported = false)
     r.reason = reason;
     r.unsupported = unsupported;
     return r;
+}
+
+/// Why a face with no runnable mana ability has none: a printed `AB$ Mana` line the mana path refuses names its cost
+/// part (`mana-cost:...`) instead of the generic "no mana ability" answer.
+QString noManaAbilityReason(const rules::CardFace &face)
+{
+    QStringList reasons;
+    for (int i = 0; i < face.abilities.size(); ++i) {
+        reasons += rules::manaAbilityReasons(face, i);
+    }
+    reasons.removeDuplicates();
+    if (reasons.isEmpty()) {
+        return QStringLiteral("this card has no mana ability the server knows");
+    }
+    return QStringLiteral("not automated yet (%1)").arg(reasons.join(QStringLiteral(", ")));
 }
 
 void addToCounter(Server_Player *player, int counterId, int delta, GameEventStorage &ges)
@@ -2379,7 +2406,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             }
             return refused(QStringLiteral("%1 has lost all abilities").arg(card->getName()), false);
         }
-        return refused(QStringLiteral("this card has no mana ability the server knows"), true);
+        return refused(noManaAbilityReason(checkFace), true);
     }
     if (!abilityKey.isEmpty()) {
         // A granted ability is addressed by its key, never by a position that drifts when a grant changes.
@@ -3566,7 +3593,7 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
             }
             return refused(QStringLiteral("%1 has lost all abilities").arg(card->getName()), false);
         }
-        return refused(QStringLiteral("this card has no mana ability the server knows"), true);
+        return refused(noManaAbilityReason(face), true);
     }
     auto keyAt = [&](int i) { return isGranted(abilities[i]) ? abilities[i].source : QString(); };
     if (abilities.size() == 1) {
@@ -5511,7 +5538,7 @@ void considerCostStatic(CostChanges &out,
         // The spell being priced is its card's latest cast; it passed both filters above, with its targets.
         qsizetype own = -1;
         for (qsizetype i = 0; i < history->casts.size(); ++i) {
-            if (history->casts.at(i).card == reinterpret_cast<quintptr>(spell)) {
+            if (history->casts.at(i).card == spell->getSerial()) {
                 own = i;
             }
         }
@@ -6541,10 +6568,10 @@ bool altOptionHolds(Server_Game *game,
     } else if (alt.freerunning) {
         holds = rules::freerunningHolds(*game->getTurnHistory(), player->getPlayerId());
     } else if (alt.surge) {
-        holds = rules::surgeHolds(*game->getTurnHistory(), player->getPlayerId(), reinterpret_cast<quintptr>(spell),
+        holds = rules::surgeHolds(*game->getTurnHistory(), player->getPlayerId(), spell->getSerial(),
                                   spell->getZoneChanges());
     } else if (alt.mayhem) {
-        holds = game->getTurnHistory()->wasDiscarded(quintptr(spell)) ? rules::Match::Yes : rules::Match::No;
+        holds = game->getTurnHistory()->wasDiscarded(spell->getSerial()) ? rules::Match::Yes : rules::Match::No;
     } else if (alt.sneak) {
         if (game->getActivePhase() != combat::DECLARE_BLOCKERS_PHASE ||
             sneakAttackers(game, const_cast<Server_Player *>(player)).isEmpty()) {
@@ -8049,11 +8076,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             } else if (alt.surge) {
                 // KW-SURGE: an earlier spell was cast this turn by the caster (or a teammate; the server keeps no
                 // teams). The spell being cast is skipped by its identity.
-                holds = rules::surgeHolds(*game->getTurnHistory(), player->getPlayerId(),
-                                          reinterpret_cast<quintptr>(spell), spell->getZoneChanges());
+                holds = rules::surgeHolds(*game->getTurnHistory(), player->getPlayerId(), spell->getSerial(),
+                                          spell->getZoneChanges());
             } else if (alt.mayhem) {
                 // KW-MAYHEM: cast from a graveyard only if the card was discarded this turn.
-                holds = game->getTurnHistory()->wasDiscarded(quintptr(spell)) ? rules::Match::Yes : rules::Match::No;
+                holds = game->getTurnHistory()->wasDiscarded(spell->getSerial()) ? rules::Match::Yes : rules::Match::No;
             } else if (alt.sneak) {
                 // KW-SNEAK: only during the declare blockers step, and only by returning an unblocked attacker.
                 if (game->getActivePhase() != combat::DECLARE_BLOCKERS_PHASE) {

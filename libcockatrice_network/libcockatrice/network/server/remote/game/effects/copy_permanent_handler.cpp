@@ -751,7 +751,7 @@ public:
             // T8-506: lasts while the source stays (attached to this card, or on the battlefield); the sweep in
             // sweeps it with the same expiredAt() check as the other temporary effects.
             serverrules::Duration duration = serverrules::Duration::whileSource(-1, false);
-            duration.sourceKey = reinterpret_cast<quintptr>(source);
+            duration.sourceKey = source->getSerial();
             duration.sourceZoneChanges = source->getZoneChanges();
             duration.sourceAttached = spec.duration == rules::CopySpec::Duration::UntilUnattached;
             tempDuration = duration;

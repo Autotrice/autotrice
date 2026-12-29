@@ -171,6 +171,9 @@ Server_Card *undoCounterSpellStep(Server_Game *game, const ResolveUndoStep &step
                 break;
             }
         }
+        if (restored) {
+            effectsupport::restoreMovedCardId(game, restored, holderStack, snap.cardId);
+        }
     }
     if (restored) {
         restoreCardState(holder, ZoneNames::STACK, restored, snap, ges);

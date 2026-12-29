@@ -1705,7 +1705,7 @@ void regenerateCard(Server_Game *game,
     }
     // REGEN-THIS-TURN: the shield was used (or the card regenerates itself), so this permanent regenerated once more
     // this turn. The resolve's history snapshot puts it back if the resolve is undone.
-    game->noteRegenerated(qMakePair(quintptr(card), card->getZoneChanges()));
+    game->noteRegenerated(qMakePair(card->getSerial(), card->getZoneChanges()));
     ResolveUndoStep undoStep;
     undoStep.kind = ResolveUndoStep::Handler;
     undoStep.handler = QStringLiteral("Regenerate");
@@ -1717,8 +1717,9 @@ void regenerateCard(Server_Game *game,
         undoStep.addedBuffs = {shield};
     }
     undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("consume"));
-    // Undo finds this object, not a slot; a card that regenerates itself has no shield to name it.
+    // Undo finds this object by its stable serial, not a slot; a card that regenerates itself has no shield to name it.
     undoStep.data.insert(QStringLiteral("card"), QVariant::fromValue(QPointer<QObject>(card)));
+    undoStep.data.insert(QStringLiteral("cardSerial"), static_cast<qulonglong>(card->getSerial()));
     undoStep.data.insert(QStringLiteral("zoneChanges"), card->getZoneChanges());
     // Rule 701.19a: a regenerated creature is removed from combat. The whole combat is kept for the undo.
     if (game->getCombat().isActive()) {
@@ -2185,7 +2186,7 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
             reason = QStringLiteral("can't read the damage the source dealt this turn; resolve it by hand");
             return Legality::Unknown;
         }
-        const auto key = qMakePair(quintptr(damager), damagerZoneChanges);
+        const auto key = qMakePair(damager->getSerial(), damagerZoneChanges);
         bool dealt = false;
         for (const rules::TurnDamageEvent &event : history->damageEvents) {
             if (event.amount > 0 && event.source == key && event.recipientPlayerId == player->getPlayerId() &&
@@ -19674,14 +19675,23 @@ void withoutTakenFromLibrary(ResolveUndoStep &step, const QList<ResolveUndoStep>
         });
         return;
     }
-    const QVariantList cards = step.data.value(QStringLiteral("cards")).toList(); // owner, card id, old position
+    const QVariantList cards = step.data.value(QStringLiteral("cards")).toList();     // owner, card id, old position
+    const QVariantList fromIds = step.data.value(QStringLiteral("fromIds")).toList(); // old id of each triple, if kept
+    const bool hasFromIds = fromIds.size() == cards.size() / 3;
     QVariantList kept;
+    QVariantList keptFromIds;
     for (int i = 0; i + 2 < cards.size(); i += 3) {
         if (!taken.contains({cards.at(i).toInt(), cards.at(i + 1).toInt()})) {
             kept << cards.at(i) << cards.at(i + 1) << cards.at(i + 2);
+            if (hasFromIds) {
+                keptFromIds << fromIds.at(i / 3);
+            }
         }
     }
     step.data.insert(QStringLiteral("cards"), kept);
+    if (hasFromIds) {
+        step.data.insert(QStringLiteral("fromIds"), keptFromIds);
+    }
 }
 
 /// A Choose step whose permanent a later Choose step of the same resolve changed again (ClearNamedCard$ after a name
@@ -20270,15 +20280,20 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 }
                 QList<Server_Card *> tokensToRemove;
                 tokensToRemove.reserve(step.createdTokenIds.size());
+                QList<int> removedTokenIds;
+                removedTokenIds.reserve(step.createdTokenIds.size());
                 for (int k = step.createdTokenIds.size() - 1; k >= 0; --k) {
                     game->removeEndStepDuty(step.playerId, step.createdTokenIds.at(k)); // TOKEN-ATEOT
                     if (Server_Card *token = table->getCard(step.createdTokenIds.at(k))) {
                         tokensToRemove.append(token);
+                        removedTokenIds.prepend(token->getId());
                     }
                 }
                 if (!tokensToRemove.isEmpty()) {
                     // Destroy all created tokens in one batched move so LKI snapshot work shares one BoardEvalScope.
                     moveCards(ges, p, table, tokensToRemove, p->getZones().value(ZoneNames::GRAVE), 0);
+                    // The redo makes the same tokens as this run: hand their ids back in creation order.
+                    p->releaseTokenIdsInCreationOrder(removedTokenIds);
                 }
                 if (step.combatBefore) {
                     effectsupport::withdrawOffers(game, step.blockOffers, ges);
@@ -21189,6 +21204,9 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
             if (!restored) {
                 restored = controllerTable->getCard(snap.movedCardId);
             }
+            if (restored) {
+                effectsupport::restoreMovedCardId(game, restored, controllerTable, snap.cardId);
+            }
         }
         if (restored) {
             restoreCardState(controller, ZoneNames::TABLE, restored, snap, ges);
@@ -21363,6 +21381,7 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
                              permanent, ges);
     };
     const int dutyMoment = game->lastMomentId(); // Server_Game::runDuties noted it
+    QList<QPair<ResolveDetachedAttachment, QPointer<Server_Card>>> pendingDetached;
     for (const EndStepDuty &duty : game->takeDueEndStepDuties(moment)) {
         Server_Player *controller = nullptr;
         Server_Card *token = game->endStepDutyCard(duty, &controller);
@@ -21488,6 +21507,14 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
         const int oldId = token->getId();
         undoStep.leftBattlefield.append(
             snapshotCard(token, controllerId, owner->getPlayerId(), destination, destinationX));
+        for (Server_Card *attached : token->getAttachedCards()) {
+            if (attached->getZone() && attached->getZone()->getPlayer()) {
+                pendingDetached.append(
+                    {{attached->getZone()->getPlayer()->getPlayerId(), attached->getId(), controllerId, oldId,
+                      attached->isBestowed()},
+                     attached});
+            }
+        }
         {
             // #2269: an `AtEOT$ Destroy` duty destroys the permanent (Mode$ Destroyed); a sacrifice or exile does not.
             const Server_Game::DestroyScope destroying(game, what == EndStepDuty::What::Destroy);
@@ -21497,6 +21524,14 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
             undoStep.leftBattlefield.last().movedCardId = token->getId();
         }
         recordDuty(controllerId, oldId);
+    }
+    // An attachment that stayed on the battlefield when its host left is put back on it by undo (as moveDying does);
+    // one that left in the same step is restored from leftBattlefield itself.
+    for (const auto &entry : pendingDetached) {
+        const Server_Card *attached = entry.second;
+        if (attached && attached->getZone() && attached->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            undoStep.detachedAttachments.append(entry.first);
+        }
     }
     if (!dutyData.isEmpty()) {
         undoStep.data.insert(QStringLiteral("duties"), dutyData);

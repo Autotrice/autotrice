@@ -1270,6 +1270,39 @@ TEST_F(UndoPaidSpellTest, CanUndoManaRunsTheRidersCheckOnly)
     EXPECT_TRUE(p->canUndoManaSince(0));
 }
 
+/// Undoing a single unpaid cast keeps a newer stuck paid ability on the same stack without emitting UNDO_MANA_FAILED
+/// naming that newer ability.
+TEST_F(UndoPaidSpellTest, UndoOfACastDoesNotEmitManaFailedNoticeForKeptNewerPaidAbility)
+{
+    startGame();
+    Server_Player *p = active();
+    Server_Card *grove = put(p, "Test Grove");
+    Server_Card *other = put(p, "Test Grove");
+    Server_Card *engine = put(p, "Test Engine");
+    Server_Card *sprout = put(p, "Test Sprout", ZoneNames::HAND);
+    ASSERT_EQ(tap(p, grove), Response::RespOk);
+    ASSERT_EQ(cast(p, sprout), Response::RespOk);
+    ASSERT_EQ(activate(p, engine), Response::RespOk);
+    Server_Card *ability = nullptr;
+    for (Server_Card *card : zone(p, ZoneNames::STACK)->getCards()) {
+        if (card != sprout) {
+            ability = card;
+        }
+    }
+    ASSERT_NE(ability, nullptr);
+    // Make Undo mana stuck so undoEntryWithPayments would otherwise report UNDO_MANA_FAILED for a kept paid ability.
+    ASSERT_EQ(tap(p, other), Response::RespOk);
+    bury(p, other);
+    ASSERT_NE(undoMana(p), Response::RespOk);
+
+    Response::ResponseCode response = Response::RespContextError;
+    const auto notices = undoNotices(p, response);
+    EXPECT_EQ(response, Response::RespOk);
+    EXPECT_TRUE(isIn(p, ZoneNames::HAND, sprout));
+    EXPECT_TRUE(zone(p, ZoneNames::STACK)->getCards().contains(ability));
+    EXPECT_EQ(countOf(notices, Event_GameLogNotice::UNDO_MANA_FAILED), 0);
+}
+
 /// #3695 case 6 rider: Undo mana is stuck over a milled card that has moved since; its check sees that from the
 /// start, so the cast's undo goes on without the payment.
 class RefusedUndoManaTest : public UndoPaidSpellTest

@@ -21,6 +21,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -482,6 +483,59 @@ TEST_F(ManifestTest, DreadManifestsThePickAndBinsTheOtherAndUndoes)
     EXPECT_TRUE(faceDownOf(players[0]).isEmpty());
     EXPECT_EQ(topNames(players[0], 2), (QStringList{"Test Incubate", "Test Herald"}));
     EXPECT_EQ(sizeOf(players[0], ZoneNames::GRAVE), grave);
+}
+
+TEST_F(ManifestTest, UndoOfManifestDreadDoesNotReuseTheReturnedCardsId)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Dread", ZoneNames::STACK);
+    Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
+    Server_Card *incubate = put(players[0], "Test Incubate", ZoneNames::HAND);
+    Server_Card *herald = put(players[0], "Test Herald", ZoneNames::HAND);
+    for (Server_Card *card : {herald, incubate}) {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage g;
+        ASSERT_EQ(players[0]->moveCard(g, players[0]->getZones().value(ZoneNames::HAND), {&move}, deck, 0, 0),
+                  Response::RespOk);
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest req = requestOf(ges);
+    ASSERT_EQ(req.prompt().options_size(), 2);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], req.prompt().prompt_id(), {1}, done), Response::RespOk);
+    const QList<Server_Card *> down = faceDownOf(players[0]);
+    ASSERT_EQ(down.size(), 1);
+    Server_Card *manifested = down[0];
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    ASSERT_EQ(manifested->getZone(), deck);
+    Command_CreateToken create;
+    create.set_zone(ZoneNames::TABLE);
+    create.set_card_name("Test Token");
+    create.set_pt("1/1");
+    create.set_destroy_on_zone_change(true);
+    create.set_x(0);
+    create.set_y(0);
+    ResponseContainer rc(0);
+    GameEventStorage tokenGes;
+    ASSERT_EQ(players[0]->cmdCreateToken(create, rc, tokenGes), Response::RespOk);
+    Server_Card *token = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QLatin1String("Test Token")) {
+            token = card;
+        }
+    }
+    ASSERT_NE(token, nullptr);
+    EXPECT_NE(token->getId(), manifested->getId());
+    QSet<int> ids;
+    for (const Server_CardZone *zone : players[0]->getZones()) {
+        for (const Server_Card *card : zone->getCards()) {
+            EXPECT_FALSE(ids.contains(card->getId()))
+                << card->getName().toStdString() << " reuses id " << card->getId();
+            ids.insert(card->getId());
+        }
+    }
 }
 
 // Amount$ repeats manifest dread: each repetition looks at the next two cards.
