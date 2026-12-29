@@ -270,8 +270,8 @@ Server_Card *undoCounterSpellStep(Server_Game *game, const ResolveUndoStep &step
 /// The resolver's bookkeeping a Mill plan reads and writes, beyond PlanArmContext.
 struct MillDeps
 {
-    QHash<const Server_Player *, int> &milledSoFar; ///< cards earlier links take off each library
-    const QString &handChangedBy;                   ///< the earlier effect that changes a hand; empty: none
+    QHash<const Server_Player *, int> &milledSoFar;          ///< cards earlier links take off each library
+    const QString &handChangedBy;                            ///< the earlier effect that changes a hand; empty: none
     std::function<void(const Server_Player *)> milledToHand; ///< a redirect puts a milled card into this hand
 };
 QString planMillArm(PlanArmContext &arm,

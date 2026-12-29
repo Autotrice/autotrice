@@ -3598,8 +3598,7 @@ QString runResolveSegment(SegmentContext &seg,
                                                      handChangedPlayers.add({p->getPlayerId()});
                                                      handChangedBy = QStringLiteral("mill");
                                                  }};
-            const QString armReason =
-                resolvearms::planMillArm(armContext, link, supportedLinks, linkIndex, millDeps);
+            const QString armReason = resolvearms::planMillArm(armContext, link, supportedLinks, linkIndex, millDeps);
             if (!armReason.isEmpty()) {
                 return armReason;
             }

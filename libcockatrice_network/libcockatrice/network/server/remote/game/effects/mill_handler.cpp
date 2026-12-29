@@ -1,5 +1,6 @@
-// Mill: the plan of a Mill link, the resolve side of Step::Mill (top cards of a library to the graveyard, or where a redirect sends them) and
-// the check and undo of the ResolveUndoStep::Mill and MillExile it records. The support side is in libcockatrice/rules.
+// Mill: the plan of a Mill link, the resolve side of Step::Mill (top cards of a library to the graveyard, or where a
+// redirect sends them) and the check and undo of the ResolveUndoStep::Mill and MillExile it records. The support side
+// is in libcockatrice/rules.
 
 #include "../../server_response_containers.h"
 #include "../defined_resolver.h"
@@ -60,14 +61,12 @@ QString planMillArm(PlanArmContext &arm,
                               "(prompt:after-%1); resolve it by hand")
             .arg(deps.handChangedBy);
     }
-    bool fetchesFromGraveyardLater =
-        false; // a later link takes cards out of a graveyard to somewhere not exile
+    bool fetchesFromGraveyardLater = false; // a later link takes cards out of a graveyard to somewhere not exile
     for (auto later = linkIndex + 1; later < supportedLinks.size(); ++later) {
         const rules::ScriptAbility &next = supportedLinks.at(later);
-        fetchesFromGraveyardLater =
-            fetchesFromGraveyardLater ||
-            (next.param(QStringLiteral("Origin")).contains(QLatin1String("Graveyard")) &&
-             next.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile"));
+        fetchesFromGraveyardLater = fetchesFromGraveyardLater ||
+                                    (next.param(QStringLiteral("Origin")).contains(QLatin1String("Graveyard")) &&
+                                     next.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile"));
     }
     QList<Server_Card *> imprintCards; // CHOSEN-STATE: the milled cards Imprint$ True keeps on the source
     for (Server_Player *p : milling) {
@@ -90,8 +89,8 @@ QString planMillArm(PlanArmContext &arm,
         // the next link), leaves the mill to the player.
         for (int i = 0; i < taken; ++i) {
             Server_Card *top = deck->getCards().at(already + i);
-            const effectsupport::MoveVerdict verdict = moveVerdict(
-                library, players, top, p, p, QStringLiteral("Library"), QStringLiteral("Graveyard"));
+            const effectsupport::MoveVerdict verdict =
+                moveVerdict(library, players, top, p, p, QStringLiteral("Library"), QStringLiteral("Graveyard"));
             const bool toTop = verdict.zone == QLatin1String(ZoneNames::DECK) && verdict.libraryPosition != -1;
             if (const Server_Card *replacer = verdict.blocker ? verdict.blocker
                                               : toTop         ? verdict.redirector
@@ -113,8 +112,7 @@ QString planMillArm(PlanArmContext &arm,
             }
             if (toExile && fetchesFromGraveyardLater) {
                 // CR 701.17c: the later link could find the card in exile, but only looks in the graveyard.
-                return QStringLiteral("%1 changes where cards go; resolve it by hand")
-                    .arg(nameOf(verdict.redirector));
+                return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(verdict.redirector));
             }
             if (countsAsMilled) {
                 remembered.cards.append(top);
