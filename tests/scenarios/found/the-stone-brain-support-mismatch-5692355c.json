@@ -156,6 +156,20 @@
             "do": "activate",
             "index": 0,
             "pay_cost": true
+        },
+        {
+            "do": "resolve_offer",
+            "source": "The Stone Brain"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ],
+            "expect": {
+                "accepted": true
+            }
         }
-    ]
+    ],
+    "xfail": "5692355c support_mismatch (The Stone Brain): the permanent that makes the choice is not on the battlefield; choose by hand"
 }
