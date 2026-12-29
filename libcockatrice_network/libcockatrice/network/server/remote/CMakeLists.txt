@@ -191,6 +191,14 @@ add_library(
   game/server_arrowtarget.cpp
   game/server_card.cpp
   game/server_card_effects.cpp
+  game/effects/link_expand.cpp
+  game/effects/resolve_segment.cpp
+  game/effects/resolve_segment_support.cpp
+  game/effects/resolve_targets.cpp
+  game/effects/resolve_undo.cpp
+  game/effects/creature_damage.cpp
+  game/effects/unless_payment.cpp
+  game/effects/token_arm.cpp
   game/server_effect_statics.cpp
   game/server_commander_party.cpp
   game/server_combat.cpp

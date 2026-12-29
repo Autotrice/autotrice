@@ -1755,9 +1755,33 @@ TEST(UnlessCostGuardTest, NoRouteCallsUnlessManaShortToDeclineWithoutAsking)
     ASSERT_FALSE(root.isEmpty()) << "could not find the source tree from " << __FILE__;
     const QString gameDir =
         QDir(root).filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"));
-    QFile file(QDir(root).filePath(relative));
-    ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << file.fileName().toStdString();
-    const QStringList lines = QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'));
+    // The resolver is split over these files. The one that defines the helpers comes first.
+    const QStringList resolverFiles = {QStringLiteral("effects/unless_payment.cpp"),
+                                       QStringLiteral("server_card_effects.cpp"),
+                                       QStringLiteral("effects/link_expand.cpp"),
+                                       QStringLiteral("effects/resolve_segment.cpp"),
+                                       QStringLiteral("effects/resolve_segment_support.cpp"),
+                                       QStringLiteral("effects/resolve_targets.cpp"),
+                                       QStringLiteral("effects/resolve_undo.cpp"),
+                                       QStringLiteral("effects/creature_damage.cpp"),
+                                       QStringLiteral("effects/token_arm.cpp"),
+                                       QStringLiteral("effects/resolve_internal.h")};
+    QStringList lines;
+    QStringList places;
+    for (const QString &name : resolverFiles) {
+        QFile file(QDir(gameDir).filePath(name));
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << file.fileName().toStdString();
+        const QStringList fileLines = QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'));
+        for (int i = 0; i < fileLines.size(); ++i) {
+            // The header's declaration of the shared helper is not a route that uses it.
+            if (name.endsWith(QLatin1String(".h")) &&
+                fileLines[i].startsWith(QLatin1String("bool unlessManaUnpayable("))) {
+                continue;
+            }
+            lines << fileLines[i];
+            places << QStringLiteral("%1:%2").arg(name).arg(i + 1);
+        }
+    }
     int unpayableStart = -1;
     for (int i = 0; i < lines.size(); ++i) {
         if (lines[i].contains(QLatin1String("bool unlessManaUnpayable("))) {
@@ -1812,7 +1836,7 @@ TEST(UnlessCostGuardTest, NoRouteCallsUnlessManaShortToDeclineWithoutAsking)
         if (i >= unpayableStart && i <= unpayableEnd) {
             continue; // the one shared decline check, which also calls unlessPayerMightPayMana
         }
-        bad << QStringLiteral("server_card_effects.cpp:%1: %2").arg(i + 1).arg(trimmed);
+        bad << QStringLiteral("%1: %2").arg(places[i], trimmed);
     }
     EXPECT_TRUE(routeUsesSharedHelper) << "unless-cost routes must use the shared unlessManaUnpayable / payer check";
     EXPECT_TRUE(bad.isEmpty()) << "unless-cost routes calling unlessManaShort directly can decline without asking a "
@@ -1826,7 +1850,7 @@ TEST(UnlessCostGuardTest, NoRouteCallsUnlessManaShortToDeclineWithoutAsking)
     QStringList other;
     while (it.hasNext()) {
         const QString path = it.next();
-        if (QFileInfo(path).fileName() == QLatin1String("server_card_effects.cpp")) {
+        if (resolverFiles.contains(QDir(gameDir).relativeFilePath(path))) {
             continue;
         }
         QFile otherFile(path);

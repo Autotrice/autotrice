@@ -137,7 +137,7 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
              "server_mana.cpp|notice.set_reason(QStringLiteral(\"no mana; another card still makes this free "
              "spell cost {%1}: pay it by hand\")"),
          QStringLiteral("a rules outcome: a free spell still owes a cost another card adds; the cost isn't a gap")},
-        {QStringLiteral("server_card_effects.cpp|dropNotice.set_reason(QStringLiteral(\"%1: %2\")"),
+        {QStringLiteral("resolve_segment.cpp|dropNotice.set_reason(QStringLiteral(\"%1: %2\")"),
          QStringLiteral("fizzle / illegal-target / lapsed-condition notice is a rules outcome")},
         // A static offer's chain resolved with a warning (the resolve wrapper already records refused:static when
         // the chain refuses): a completed resolve with a partial warning is the same rules outcome as above.
@@ -230,6 +230,8 @@ TEST(GapGuardTest, RefusalHelpersLiveOnlyWhereTheWrappersRecord)
     const QMap<QString, QString> allowed = {
         {QStringLiteral("server_card_effects.cpp"),
          QStringLiteral("CardEffectResolver::resolve wrapper records refused:resolve")},
+        {QStringLiteral("link_expand.cpp"), QStringLiteral("runs inside resolve (the wrapper records)")},
+        {QStringLiteral("resolve_segment.cpp"), QStringLiteral("runs inside resolve (the wrapper records)")},
         {QStringLiteral("server_abilities.cpp"), QStringLiteral("activateAbility wrapper records refused:activate")},
         {QStringLiteral("server_player.cpp"), QStringLiteral("unearth refusal records refused:unearth")},
         {QStringLiteral("server_morph.cpp"),
