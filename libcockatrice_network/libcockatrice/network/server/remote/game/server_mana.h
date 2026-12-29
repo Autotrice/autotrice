@@ -5,8 +5,10 @@
 
 #include <QList>
 #include <QMap>
+#include <QSet>
 #include <QString>
 #include <QStringList>
+#include <libcockatrice/rules/autotap.h>
 #include <libcockatrice/rules/cost_payment.h>
 #include <libcockatrice/rules/restricted_mana.h>
 #include <libcockatrice/rules/turn_history.h>
@@ -470,6 +472,11 @@ public:
     /// without a purpose no restricted source is listed.
     QList<ManaSource> sources(const rules::SpendPurpose *purpose = nullptr) const;
 
+    /// AUTO-TAP: permanent candidates and their cost-free/life-costed mana options for the auto-tap solver.
+    QList<rules::AutoTapPermanent> autoTapSources(const rules::SpendPurpose *purpose,
+                                                  const QSet<int> &excludedIds = {},
+                                                  bool *hasManualOnly = nullptr) const;
+
     /// MANA-SAC: the permanent a `Sac<1/Valid>` cost sacrifices, or a `tapXType<1/Valid>` cost taps
     /// (Command_TapForMana::sacrifice_card_id); -1: not chosen, so check() answers NeedsChoice with the candidates.
     void setSacrificeChoice(int cardId)
@@ -553,6 +560,7 @@ struct CostPayRequest
     bool hasLife = false; ///< `life` overrides the cost's own PayLife amount
     int life = 0;
     QList<Tap> taps;   ///< permanents to tap for mana before paying
+    QSet<int> excludedSourceIds; ///< AUTO-TAP: permanent card IDs excluded from auto-tap suggestions
     bool hasX = false; ///< the payer chose X: each X in the cost is paid as @c x generic mana
     int x = 0;
     bool hasKicks = false; ///< the payer chose how many times to kick (ALT-S3)
@@ -671,6 +679,9 @@ struct CostPayResult
         QList<AltPickOption> options;
     } altPick;
     QList<ManaSource> sources; ///< untapped sources left to tap
+    bool hasAutoTap = false;
+    rules::AutoTapPlan autoTap;
+    bool autoTapHasManualOnly = false;
     QString cardName;          ///< empty for a face-down spell
     QString castOption;        ///< CAST-OPTION: the option key priced (empty when none applied)
     ManaRecord record;

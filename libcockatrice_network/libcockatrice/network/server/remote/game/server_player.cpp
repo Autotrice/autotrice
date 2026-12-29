@@ -5718,6 +5718,9 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         }
         request.taps.append(tap);
     }
+    for (const google::protobuf::int32 id : cmd.excluded_source_ids()) {
+        request.excludedSourceIds.insert(id);
+    }
 
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     if (library && !cmd.preview() && !spell->getCastFromZone().isEmpty()) {
@@ -5869,6 +5872,35 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         out->set_produces(source.produces.toStdString());
         out->set_choose(source.choose);
         out->set_amount(source.amount);
+    }
+    if (result.hasAutoTap) {
+        auto *planOut = re->mutable_auto_tap();
+        planOut->set_feasible(result.autoTap.feasible);
+        for (const rules::AutoTapStep &step : result.autoTap.steps) {
+            auto *stepOut = planOut->add_steps();
+            stepOut->set_card_id(step.cardId);
+            stepOut->set_card_name(step.cardName.toStdString());
+            stepOut->set_ability_index(step.abilityIndex);
+            if (!step.abilityKey.isEmpty()) {
+                stepOut->set_ability_key(step.abilityKey.toStdString());
+            }
+            for (const QString &pick : step.choice) {
+                stepOut->add_choice(pick.toStdString());
+            }
+            stepOut->set_produced(step.produced.toStdString());
+            stepOut->set_life_loss(step.lifeLoss);
+            stepOut->set_restricted(step.restricted);
+        }
+        fillManaPool(planOut->mutable_spend(), result.autoTap.spend);
+        planOut->set_life(result.autoTap.life);
+        planOut->set_tap_life_loss(result.autoTap.tapLifeLoss);
+        if (result.autoTap.excess.total() > 0) {
+            fillManaPool(planOut->mutable_excess(), result.autoTap.excess);
+        }
+        for (const QString &warning : result.autoTap.warnings) {
+            planOut->add_warnings(warning.toStdString());
+        }
+        planOut->set_has_manual_only_sources(result.autoTapHasManualOnly);
     }
     rc.setResponseExtension(re);
 
