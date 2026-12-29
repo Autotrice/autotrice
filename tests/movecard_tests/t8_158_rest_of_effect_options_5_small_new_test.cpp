@@ -192,6 +192,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from hand or library to @p to and returns it.

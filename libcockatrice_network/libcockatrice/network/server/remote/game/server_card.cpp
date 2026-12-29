@@ -27,6 +27,7 @@
 #include "libcockatrice/utility/card_ref.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
+#include "server_exile_by.h"
 #include "server_game.h"
 #include "server_keyword_statics.h"
 #include "server_rules_support.h"
@@ -37,6 +38,7 @@
 #include <QSharedPointer>
 #include <QVariant>
 #include <QtGlobal>
+#include <atomic>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
@@ -46,11 +48,20 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <string>
 
+namespace
+{
+quintptr nextCardSerial()
+{
+    static std::atomic<quintptr> next{1};
+    return next.fetch_add(1, std::memory_order_relaxed);
+}
+} // namespace
+
 Server_Card::Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone)
-    : zone(_zone), id(_id), coord_x(_coord_x), coord_y(_coord_y), cardRef(cardRef), tapped(false), attacking(false),
-      facedown(false), ptOverride(false), destroyOnZoneChange(false), doesntUntap(false), commander(false),
-      parentCard(nullptr), enchantedPlayerId(-1), enchantedGraveCardId(-1), enchantedGraveOwnerId(-1),
-      stashedCard(nullptr)
+    : zone(_zone), id(_id), serial(nextCardSerial()), coord_x(_coord_x), coord_y(_coord_y), cardRef(cardRef),
+      tapped(false), attacking(false), facedown(false), ptOverride(false), destroyOnZoneChange(false),
+      doesntUntap(false), commander(false), parentCard(nullptr), enchantedPlayerId(-1), enchantedGraveCardId(-1),
+      enchantedGraveOwnerId(-1), stashedCard(nullptr)
 {
 }
 
@@ -211,6 +222,11 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     departedZoneChanges = zoneChanges;
     copyOf.clear();
     copyMods = {};
+    tempCopy = false;
+    tempCopyDuration = {};
+    tempBeforeCopyOf.clear();
+    tempBeforeNote.clear();
+    tempBeforeMods = {};
     etbReplacementApplied = false;
     etbCountersApplied = false;
     enteredWith.clear();
@@ -251,6 +267,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         storedDice.clear(); // a reposition on the same zone keeps the object
     }
     randomChoiceOffers.clear();
+    exiledByReported.clear();
     const bool toStack = toZone == ZoneNames::STACK;
     const bool toTable = toZone == ZoneNames::TABLE;
     if (fromZone != toZone) {
@@ -283,6 +300,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     if (fromZone != toZone) {
         exileInsteadOfGrave = false;
         escapeCast = false;
+        spellResolved = false;
     }
     // KW-ETBCOUNTER: what a permanent was cast from survives the resolve (castFromZone is cleared just below).
     if (toTable && fromZone == ZoneNames::STACK) {
@@ -300,6 +318,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         costRollResult = -1;
         costRollName.clear();
         castInOwnMainPhase = -1;
+        castOption.clear();
+        castOptionExilesOnLeave = false;
+        castOptionLeaveReason.clear();
         manaSpent.clear();
         convoked = -1;
         convokedObjects.clear();
@@ -357,6 +378,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         castFromZone.clear();
         castTaxOwed = 0;
         castInOwnMainPhase = -1;
+        castOption.clear();
+        castOptionExilesOnLeave = false;
+        castOptionLeaveReason.clear();
     }
     if (!toTable && !toStack) {
         costCountersRemoved = -1;
@@ -516,6 +540,7 @@ void CardRulesState::restore(const CardRulesState &snap)
     const QString liveActiveFace = activeFace;
     const bool liveSummoningSick = summoningSick;
     const bool liveHasteReported = hasteReported;
+    const QString liveExiledByReported = exiledByReported;
     const QString liveEotBuffsReported = eotBuffsReported;
     const QStringList liveGrantedKeywordsReported = grantedKeywordsReported;
     const QStringList liveAttackGoadedBy = attackGoadedBy;
@@ -534,6 +559,7 @@ void CardRulesState::restore(const CardRulesState &snap)
     activeFace = liveActiveFace;
     summoningSick = liveSummoningSick;
     hasteReported = liveHasteReported;
+    exiledByReported = liveExiledByReported;
     eotBuffsReported = liveEotBuffsReported;
     grantedKeywordsReported = liveGrantedKeywordsReported;
     attackGoadedBy = liveAttackGoadedBy;
@@ -546,6 +572,9 @@ void CardRulesState::restore(const CardRulesState &snap)
 
 void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZone, bool resetsCard)
 {
+    if (fromZone != toZone) {
+        previousCardIds.clear(); // #4501: a new object (CR 400.7) has no controller to return to
+    }
     const QString priorActiveFace = rules.activeFace;
     // CR 608.2h: keep the permanent's last known power, toughness and counters as it leaves the battlefield, keyed by
     // the zone-change count of this leaving (the count before the move).
@@ -641,6 +670,9 @@ QList<RememberedObject> records(const QList<Server_Card *> &cards)
 Server_Card *sameObject(const RememberedObject &object)
 {
     auto *card = object.recorded ? qobject_cast<Server_Card *>(object.object.data()) : nullptr;
+    if (card && object.serial != 0 && card->getSerial() != object.serial) {
+        return nullptr;
+    }
     const Server_CardZone *zone = card ? card->getZone() : nullptr;
     if (!zone || zone->getName() != object.zone ||
         (object.zoneChanges >= 0 && card->getZoneChanges() != object.zoneChanges)) {
@@ -658,6 +690,7 @@ RememberedObject recordObject(Server_Card *card)
     out.zoneChanges = card->getZoneChanges();
     out.object = card;
     out.recorded = true;
+    out.serial = card->getSerial();
     return out;
 }
 
@@ -1091,10 +1124,7 @@ void Server_Card::setParentCard(Server_Card *_parentCard)
             event.kind = rules::TriggerSpec::Event::Unattached;
             event.subject = this;
             event.subjectZoneChanges = getZoneChanges();
-            event.name = getName();
-            event.activeFace = getActiveFace();
-            event.providerId = getProviderId();
-            event.faceDown = getFaceDown();
+            serverrules::applyPublicIdentity(event, this);
             event.controllerId = zone->getPlayer()->getPlayerId();
             event.attachedTo = parentCard;
             event.attachedToZoneChanges = parentCard->getZoneChanges();
@@ -1191,6 +1221,15 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown, bool knows
         info->set_token_script(tokenScript.toStdString());
         if (!tokenTypes.isEmpty()) {
             info->set_types(tokenTypes.toStdString());
+        }
+    }
+    if (zone && zone->getName() == ZoneNames::EXILE) {
+        if (const auto link = exileby::linkOf(zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr, this)) {
+            info->set_exiled_by_player_id(link->playerId);
+            info->set_exiled_by_card_id(link->cardId);
+            if (link->untilLeaves) {
+                info->set_exiled_until_leaves(true);
+            }
         }
     }
     rules.fillInfo(info, hidden, zone && zone->getName() == ZoneNames::TABLE);

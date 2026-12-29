@@ -217,6 +217,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -378,7 +379,7 @@ TEST_F(CastPhaseTest, AttackedWithCreaturesRefusesOnlyACasterWhoAttackedThisTurn
     EXPECT_EQ(castNotices(uis[opp->getPlayerId()]), 0);
     ASSERT_EQ(play(opp, ZoneNames::STACK, spell, ZoneNames::HAND), Response::RespOk);
     // The opponent declared an attack on the controller this turn.
-    game->noteAttackedPlayer({quintptr(spell), 0}, p->getPlayerId(), true, opp->getPlayerId());
+    game->noteAttackedPlayer({spell->getSerial(), 0}, p->getPlayerId(), true, opp->getPlayerId());
     EXPECT_EQ(play(opp, ZoneNames::HAND, spell, ZoneNames::STACK), Response::RespOk);
     EXPECT_EQ(castNotices(uis[opp->getPlayerId()]), 1);
     // The controller (Caster$ Opponent) is never restricted, even after attacking.
@@ -386,7 +387,7 @@ TEST_F(CastPhaseTest, AttackedWithCreaturesRefusesOnlyACasterWhoAttackedThisTurn
     Server_Card *mine = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
     ASSERT_NE(mine, nullptr);
     const int before = castNotices(uis[p->getPlayerId()]); // the opponent's refusal is broadcast to every player
-    game->noteAttackedPlayer({quintptr(mine), 0}, opp->getPlayerId(), true, p->getPlayerId());
+    game->noteAttackedPlayer({mine->getSerial(), 0}, opp->getPlayerId(), true, p->getPlayerId());
     EXPECT_EQ(play(p, ZoneNames::HAND, mine, ZoneNames::STACK), Response::RespOk);
     EXPECT_EQ(castNotices(uis[p->getPlayerId()]), before);
 }

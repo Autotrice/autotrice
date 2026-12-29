@@ -186,6 +186,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -286,8 +287,8 @@ TEST_F(T8155KeyDamagedbySelectorAcross3EffectsTest, ScytheOffersWhenTheEquippedC
     ASSERT_NE(equipped, nullptr);
     ASSERT_NE(victim, nullptr);
     ASSERT_EQ(attach(players[0], scythe, equipped), Response::RespOk);
-    game->noteDamagedBy({quintptr(victim), victim->getZoneChanges()},
-                        {quintptr(equipped), equipped->getZoneChanges()});
+    game->noteDamagedBy({victim->getSerial(), victim->getZoneChanges()},
+                        {equipped->getSerial(), equipped->getZoneChanges()});
     ASSERT_EQ(moveCmd(players[1], victim, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1);
 }
@@ -304,7 +305,7 @@ TEST_F(T8155KeyDamagedbySelectorAcross3EffectsTest, ScytheDoesNotOfferForAnUnequ
     ASSERT_NE(other, nullptr);
     ASSERT_NE(victim, nullptr);
     ASSERT_EQ(attach(players[0], scythe, equipped), Response::RespOk);
-    game->noteDamagedBy({quintptr(victim), victim->getZoneChanges()}, {quintptr(other), other->getZoneChanges()});
+    game->noteDamagedBy({victim->getSerial(), victim->getZoneChanges()}, {other->getSerial(), other->getZoneChanges()});
     ASSERT_EQ(moveCmd(players[1], victim, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
@@ -319,12 +320,12 @@ TEST_F(T8155KeyDamagedbySelectorAcross3EffectsTest, BareDamagedByIsTheTriggerSou
     ASSERT_NE(victim, nullptr);
     ASSERT_NE(bystander, nullptr);
     // The bystander was damaged by someone else, so the drinker's trigger does not offer for it.
-    game->noteDamagedBy({quintptr(bystander), bystander->getZoneChanges()},
-                        {quintptr(victim), victim->getZoneChanges()});
+    game->noteDamagedBy({bystander->getSerial(), bystander->getZoneChanges()},
+                        {victim->getSerial(), victim->getZoneChanges()});
     ASSERT_EQ(moveCmd(players[1], bystander, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
-    game->noteDamagedBy({quintptr(victim), victim->getZoneChanges()},
-                        {quintptr(drinker), drinker->getZoneChanges()});
+    game->noteDamagedBy({victim->getSerial(), victim->getZoneChanges()},
+                        {drinker->getSerial(), drinker->getZoneChanges()});
     ASSERT_EQ(moveCmd(players[1], victim, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1);
 }
@@ -338,7 +339,7 @@ TEST_F(T8155KeyDamagedbySelectorAcross3EffectsTest, TapAllReadsTheDamageHistory)
     ASSERT_NE(quake, nullptr);
     ASSERT_NE(victim, nullptr);
     ASSERT_NE(bystander, nullptr);
-    game->noteDamagedBy({quintptr(victim), victim->getZoneChanges()}, {quintptr(quake), quake->getZoneChanges()});
+    game->noteDamagedBy({victim->getSerial(), victim->getZoneChanges()}, {quake->getSerial(), quake->getZoneChanges()});
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], quake, ges), Response::RespOk);
     EXPECT_TRUE(victim->getTapped());

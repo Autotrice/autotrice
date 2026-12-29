@@ -463,6 +463,93 @@ TEST(ManaProvenance, FloatingManaKeepsItsSpentTriggerSvar)
     EXPECT_EQ(out.sources.first().low, 1);
 }
 
+TEST(ManaProvenance, MixedFloatingPoolLeavesTheTriggerUncertain)
+{
+    RestrictedMana ledger;
+    ProvenanceLot trig = lotOf(2, 1, 0, 7);
+    trig.spentSvar = QStringLiteral("TrigSpent");
+    ledger.addProvenance(trig);
+    ledger.addProvenance(lotOf(2, 1, 0, 8)); // same type, but without the spent trigger svar
+
+    SpentProvenance out;
+    // Spend only 1 of the 2 floating mana: we cannot know whether it came from id 7.
+    ledger.takeProvenance(poolOf(2, 1), poolOf(2, 2), {}, out);
+
+    ASSERT_EQ(out.sources.size(), 2); // both lots are kept as candidates, even though only one is spent
+    bool foundTrig = false;
+    bool foundPlain = false;
+    for (const auto &src : out.sources) {
+        if (src.id == 7 && src.spentSvar == QStringLiteral("TrigSpent")) {
+            foundTrig = true;
+            EXPECT_EQ(src.low, 0) << "the spent trigger might not have been used";
+            EXPECT_EQ(src.high, 1) << "or it might have been";
+        } else if (src.id == 8 && src.spentSvar.isEmpty()) {
+            foundPlain = true;
+            EXPECT_EQ(src.low, 0);
+            EXPECT_EQ(src.high, 1);
+        }
+    }
+    EXPECT_TRUE(foundTrig) << "missing the TrigSpent candidate";
+    EXPECT_TRUE(foundPlain) << "missing the plain candidate";
+}
+
+TEST(ManaProvenance, TwoSvarsFromOneSourceStaySeparateAndAddUpForSourceChecks)
+{
+    RestrictedMana ledger;
+    ProvenanceLot lotA = lotOf(2, 1, 0, 7);
+    lotA.spentSvar = QStringLiteral("A");
+    ProvenanceLot lotB = lotOf(2, 1, 0, 7);
+    lotB.spentSvar = QStringLiteral("B");
+    ledger.addProvenance(lotA);
+    ledger.addProvenance(lotB);
+
+    SpentProvenance out;
+    ledger.takeProvenance(poolOf(2, 2), poolOf(2, 2), {}, out);
+
+    ASSERT_EQ(out.sources.size(), 2) << "the two svars must remain separate entries";
+    bool foundA = false;
+    bool foundB = false;
+    for (const auto &src : out.sources) {
+        EXPECT_EQ(src.id, 7);
+        if (src.spentSvar == QStringLiteral("A")) {
+            foundA = true;
+            EXPECT_EQ(src.low, 1);
+            EXPECT_EQ(src.high, 1);
+        } else if (src.spentSvar == QStringLiteral("B")) {
+            foundB = true;
+            EXPECT_EQ(src.low, 1);
+            EXPECT_EQ(src.high, 1);
+        }
+    }
+    EXPECT_TRUE(foundA) << "missing spentSvar A";
+    EXPECT_TRUE(foundB) << "missing spentSvar B";
+    EXPECT_EQ(out.atLeastFromSource(7, 0, 2), Match::Yes) << "both entries count towards their source";
+    EXPECT_EQ(out.atLeastFromSource(7, 0, 3), Match::No);
+}
+
+TEST(ManaProvenance, TwoTaggedManaTappedForOnePaymentKeepBothSvars)
+{
+    RestrictedMana ledger;
+    ProvenanceLot lotA = lotOf(2, 1, 0, 7);
+    lotA.spentSvar = QStringLiteral("A");
+    ProvenanceLot lotB = lotOf(2, 1, 0, 7);
+    lotB.spentSvar = QStringLiteral("B");
+    ledger.addProvenance(lotA);
+    ledger.addProvenance(lotB);
+
+    SpentProvenance out;
+    ledger.takeProvenance(poolOf(2, 2), poolOf(2, 2), {lotA, lotB}, out);
+
+    ASSERT_EQ(out.sources.size(), 2);
+    EXPECT_EQ(out.atLeastFromSource(7, 0, 2), Match::Yes);
+    for (const auto &src : out.sources) {
+        EXPECT_EQ(src.id, 7);
+        EXPECT_EQ(src.low, 1);
+        EXPECT_EQ(src.high, 1);
+        EXPECT_TRUE(src.spentSvar == QStringLiteral("A") || src.spentSvar == QStringLiteral("B"));
+    }
+}
+
 TEST(ManaProvenance, ManaTappedForThePaymentIsCountedFirst)
 {
     RestrictedMana ledger;

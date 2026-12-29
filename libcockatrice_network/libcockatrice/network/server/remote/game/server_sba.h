@@ -17,7 +17,7 @@ class CardScriptLibrary;
 }
 
 /**
- * One advisory state-based action the board calls for (docs/rules-design-approach.md, principle 2).
+ * One advisory state-based action the board calls for (docs/rules-design-approach.md, "2. Advise, don't block").
  * The server only reports these; the players carry them out by hand.
  */
 struct SbaFinding
@@ -50,7 +50,7 @@ struct SbaFinding
 constexpr int SBA_FINDING_CAP = 25;
 
 /**
- * Checks the live board for advisory state-based actions (plan-named-counters-and-eot-buffs.md, section D)
+ * Checks the live board for advisory state-based actions (docs/forge-rules.md, "State-based actions")
  * and returns what it finds, deduplicated and capped at SBA_FINDING_CAP plus one More entry. It reads the
  * board fresh on every call, keeps no state and changes nothing.
  *

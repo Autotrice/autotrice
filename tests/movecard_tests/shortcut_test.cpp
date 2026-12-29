@@ -1,5 +1,5 @@
 /** @file shortcut_test.cpp
- *  @brief L1: command journal and single-command repeat (plan-shortcuts.md section 4)
+ *  @brief L1: command journal and single-command repeat (docs/forge-rules.md, "Shortcuts")
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -187,6 +187,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

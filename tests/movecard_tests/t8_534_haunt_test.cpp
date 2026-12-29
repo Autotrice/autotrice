@@ -186,6 +186,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -443,6 +444,41 @@ TEST_F(HauntTest, UndoOfTheExilePutsTheCardBackAndDropsTheLink)
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCard(haunter->getId()), haunter);
 }
 
+/// #4247: the haunt link is removed when the haunted creature dies; undoing that death puts the link back, so the
+/// haunted creature dying again still triggers the exiled card.
+TEST_F(HauntTest, UndoOfTheHauntedCreaturesDeathKeepsTheHauntLink)
+{
+    startGame();
+    Server_Card *haunter = enter(players[0], QStringLiteral("Test Haunter"));
+    Server_Card *bear = put(players[1], QStringLiteral("Test Bear"));
+    ASSERT_TRUE(haunter && bear);
+    Server_Card *entered = offerOn(players[0]);
+    ASSERT_NE(entered, nullptr);
+    GameEventStorage entryGes;
+    ASSERT_EQ(resolve(players[0], entered, entryGes), Response::RespOk);
+
+    die(players[0], haunter);
+    Server_Card *exileOffer = offerOn(players[0]);
+    ASSERT_NE(exileOffer, nullptr);
+    ASSERT_EQ(arrow(players[0], exileOffer, bear), Response::RespOk);
+    GameEventStorage exileGes;
+    ASSERT_EQ(resolve(players[0], exileOffer, exileGes), Response::RespOk);
+    ASSERT_EQ(hauntLinks(game).size(), 1);
+
+    die(players[1], bear);
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(bear->getId()), bear);
+    ASSERT_EQ(hauntLinks(game).size(), 1);
+
+    die(players[1], bear);
+    Server_Card *hauntOffer = offerOn(players[0]);
+    ASSERT_NE(hauntOffer, nullptr) << "the restored link must fire when the haunted creature dies again";
+    const int before = players[0]->getLifeTotal();
+    GameEventStorage hauntGes;
+    ASSERT_EQ(resolve(players[0], hauntOffer, hauntGes), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), before + 2);
+}
+
 TEST_F(HauntTest, WithNoCreatureToHauntTheCardStaysInTheGraveyard)
 {
     startGame();
@@ -482,8 +518,8 @@ TEST_F(HauntTest, TheHauntedCreatureDyingToLethalDamageStillTriggersTheHauntingC
     ASSERT_EQ(resolve(players[0], exileOffer, exileGes), Response::RespOk);
     ASSERT_EQ(hauntLinks(game).size(), 1);
 
-    // Lethal damage (1 marked, then a -1/-1 counter): the state-based action moves the bear after the command, then recomputes statics before it
-    // offers the dies triggers. The haunt link must survive that and fire the exiled card.
+    // Lethal damage (1 marked, then a -1/-1 counter): the state-based action moves the bear after the command, then
+    // recomputes statics before it offers the dies triggers. The haunt link must survive that and fire the exiled card.
     const int before = players[0]->getLifeTotal();
     GameCommand damage;
     auto *attr = damage.MutableExtension(Command_SetCardAttr::ext);

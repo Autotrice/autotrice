@@ -21,6 +21,7 @@
 #include "../server_combat.h"
 #include "../server_enter_event.h"
 #include "../server_etb_counters.h"
+#include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_mutators.h"
@@ -54,7 +55,12 @@ const QString kBeforeCopy = QStringLiteral("beforeCopy");
 const QString kBeforeNote = QStringLiteral("beforeNote");
 const QString kAfterCopy = QStringLiteral("afterCopy");
 const QString kTempCopy = QStringLiteral("tempCopy");
-const QString kKeptTempCopy = QStringLiteral("keptTempCopy"); ///< an earlier temporary copy was still running
+const QString kKeptTempCopy = QStringLiteral("keptTempCopy");       ///< an earlier temporary copy was still running
+const QString kRestoreTempCopy = QStringLiteral("restoreTempCopy"); ///< a temporary copy that ended during a resolve
+const QString kTempDuration = QStringLiteral("tempDuration");
+const QString kTempBeforeCopy = QStringLiteral("tempBeforeCopy");
+const QString kTempBeforeNote = QStringLiteral("tempBeforeNote");
+const QString kTempBeforeMods = QStringLiteral("tempBeforeMods");
 const QString kNotePrefix = QStringLiteral("Copy of: ");
 const QString kBeforeAddTypes = QStringLiteral("beforeAddTypes");
 const QString kBeforeAddKeywords = QStringLiteral("beforeAddKeywords");
@@ -557,6 +563,9 @@ public:
             const int x = qMax(0, table->getFreeGridColumn(-1, row, name, false));
             Server_Card *token = caster->createTokenCard(table, {name, providerId, tokenScript}, x, row, annotation,
                                                          true, ges, false, color, pt);
+            if (!token) {
+                break;
+            }
             // POPULATE: a copy of a script token is that token again; a copy of a copied card copies the same card.
             if (tokenScript.isEmpty()) {
                 token->setCopyOf(copyOf);
@@ -597,14 +606,14 @@ public:
             }
             if (willBlock) {
                 CombatState &state = game->getCombat();
-                const CombatAttack *attack = state.findAttack(blockAttackerPlayerId, blockAttackerCardId);
-                const bool becomesBlocked = attack && !attack->blocked;
+                QList<combat::BlockChange> added;
                 if (state.setBlocker(blockAttackerPlayerId, blockAttackerCardId, caster->getPlayerId(), token->getId(),
-                                     true)) {
-                    state.notePutBlocking({blockAttackerPlayerId, blockAttackerCardId},
-                                          {caster->getPlayerId(), token->getId()});
-                    blockChanges.append({blockAttackerPlayerId, blockAttackerCardId, caster->getPlayerId(),
-                                         token->getId(), becomesBlocked});
+                                     true, &added)) {
+                    for (const combat::BlockChange &change : added) {
+                        state.notePutBlocking({change.attackerPlayerId, change.attackerCardId},
+                                              {caster->getPlayerId(), token->getId()});
+                    }
+                    blockChanges.append(added);
                 }
             }
             if (game && endStep != rules::TokenEffect::EndStep::None) {
@@ -733,22 +742,26 @@ public:
         const bool untilNextTurn = spec.duration == rules::CopySpec::Duration::UntilYourNextTurn;
         const bool whileSource = spec.duration == rules::CopySpec::Duration::UntilUnattached ||
                                  spec.duration == rules::CopySpec::Duration::UntilHostLeavesPlay;
-        if (whileSource && !undoSteps.isEmpty() && source) {
+        std::optional<serverrules::Duration> tempDuration;
+        if (spec.duration == rules::CopySpec::Duration::EndOfTurn) {
+            tempDuration = serverrules::Duration{};
+        } else if (untilNextTurn) {
+            tempDuration = serverrules::Duration::untilTurnOf(controller->getPlayerId());
+        } else if (whileSource && source) {
             // T8-506: lasts while the source stays (attached to this card, or on the battlefield); the sweep in
-            // recomputeStatics puts the earlier copy state back. The plan refuses a card that is already a
-            // temporary copy, so the one saved state is this one.
-            card->setTempCopy(beforeCopy, beforeMods, beforeNote, -1);
-            card->tieTempCopyToSource(source, source->getZoneChanges(),
-                                      spec.duration == rules::CopySpec::Duration::UntilUnattached);
-            undoSteps.last().data.insert(kTempCopy, true);
-        } else if ((spec.duration == rules::CopySpec::Duration::EndOfTurn || untilNextTurn) && !undoSteps.isEmpty()) {
-            // ends at cleanup, or as the controller's next turn begins (Server_Game::sweepDurations)
-            const int until = untilNextTurn ? controller->getPlayerId() : -1;
-            if (card->isTempCopy() && card->getTempCopyUntilPlayer() == until) {
+            // sweeps it with the same expiredAt() check as the other temporary effects.
+            serverrules::Duration duration = serverrules::Duration::whileSource(-1, false);
+            duration.sourceKey = source->getSerial();
+            duration.sourceZoneChanges = source->getZoneChanges();
+            duration.sourceAttached = spec.duration == rules::CopySpec::Duration::UntilUnattached;
+            tempDuration = duration;
+        }
+        if (tempDuration && !undoSteps.isEmpty()) {
+            if (!whileSource && card->isTempCopy() && card->getTempCopyDuration() == *tempDuration) {
                 // Already a copy that ends at the same time: what it was before that one is what it goes back to.
                 undoSteps.last().data.insert(kKeptTempCopy, true);
             } else {
-                card->setTempCopy(beforeCopy, beforeMods, beforeNote, until);
+                card->setTempCopy(beforeCopy, beforeMods, beforeNote, *tempDuration);
             }
             undoSteps.last().data.insert(kTempCopy, true);
         }
@@ -1027,10 +1040,30 @@ void effecthandlers::applyCloneCopy(Server_Card *card,
     }
     card->setCopyOf(copiedName);
     card->setCopyMods(mods);
+    serverrules::invalidateActiveEvalCache(controller->getGame());
     controller->setCardAttrHelper(ges, controller->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrAnnotation,
                                   annotationWithCopy(beforeNote, copyNoteText(copiedName, mods)));
     step.data.insert(kAfterCopy, copiedName);
     undoSteps.append(step);
+}
+
+ResolveUndoStep effecthandlers::makeTempCopyEndedStep(const Server_Card *card, int playerId)
+{
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.handler = kFamily;
+    step.playerId = playerId;
+    step.cardId = card->getId();
+    step.data.insert(kRestoreTempCopy, true);
+    step.data.insert(kBeforeCopy, card->getCopyOf());
+    step.data.insert(kBeforeNote, card->getAnnotation());
+    saveMods(step, card->getCopyMods());
+    step.data.insert(kAfterCopy, card->getTempBeforeCopyOf());
+    step.data.insert(kTempBeforeCopy, card->getTempBeforeCopyOf());
+    step.data.insert(kTempBeforeNote, card->getTempBeforeNote());
+    step.data.insert(kTempBeforeMods, QVariant::fromValue(card->getTempBeforeMods()));
+    step.data.insert(kTempDuration, serverrules::toVariant(card->getTempCopyDuration()));
+    return step;
 }
 
 namespace
@@ -2834,6 +2867,17 @@ public:
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_Card *card = p->getZones().value(ZoneNames::TABLE)->getCard(step.cardId);
+        if (step.data.value(kRestoreTempCopy).toBool()) {
+            card->setCopyOf(step.data.value(kBeforeCopy).toString());
+            card->setCopyMods(loadMods(step));
+            card->setTempCopy(step.data.value(kTempBeforeCopy).toString(),
+                              step.data.value(kTempBeforeMods).value<CardRulesState::CopyMods>(),
+                              step.data.value(kTempBeforeNote).toString(),
+                              serverrules::durationFrom(step.data.value(kTempDuration)));
+            p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
+                                 step.data.value(kBeforeNote).toString());
+            return;
+        }
         card->setCopyOf(step.data.value(kBeforeCopy).toString());
         card->setCopyMods(loadMods(step));
         if (!step.data.value(kKeptTempCopy).toBool()) {

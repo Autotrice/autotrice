@@ -177,7 +177,7 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
             spent += QStringLiteral(", %1 life").arg(paid.spend.life);
         }
         event.set_notice_type(Event_GameLogNotice::COST_PAID);
-        event.set_card_name(card->getName().toStdString()); // face up now, so it may be named
+        event.set_card_name(serverrules::publicIdentityOf(card).name.toStdString()); // face up now
         event.set_value(paid.spend.spend.total());
         event.set_reason(QStringLiteral("%1; %2").arg(spent, changed).toStdString());
         ges.enqueueGameEvent(event, playerId);

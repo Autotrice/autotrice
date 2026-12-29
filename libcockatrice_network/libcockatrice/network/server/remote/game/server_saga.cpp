@@ -90,7 +90,7 @@ struct Batch
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
         notice.set_card_id(token->getId());
-        notice.set_card_name(saga->getName().toStdString());
+        notice.set_card_name(effecthandlers::nameOf(saga).toStdString());
         ges->enqueueGameEvent(notice, controller->getPlayerId());
         return true;
     }
@@ -233,9 +233,7 @@ void offerRaised(Server_Game *game,
         TriggerEvent event;
         event.kind = rules::TriggerSpec::Event::ChapterTriggered;
         event.subject = entry.first;
-        event.name = entry.first->getName();
-        event.activeFace = entry.first->getActiveFace();
-        event.providerId = entry.first->getProviderId();
+        serverrules::applyPublicIdentity(event, entry.first);
         event.controllerId = entry.second;
         event.facts = serverrules::factsOf(*library, entry.first, true); // TriggeredSpellAbility$CardManaCost
         events.append(event);

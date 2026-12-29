@@ -18,6 +18,9 @@ message Response_TapForMana {
     optional string reason = 6;
     // The key of the granted mana ability this answers (GRANTED-ABILITIES S2); absent for a printed one.
     optional string ability_key = 8;
+    // The permanent this answers (Command_TapForMana.card_id). A client tapping several lands at once can
+    // match each prompt, result or refusal to its own land.
+    optional sint32 card_id = 11 [default = -1];
 
     // One selectable option when needs_choice is true, carrying which mana ability it invokes and
     // any secondary cost or effect (painland self-damage, life cost, sacrifice, self-tap trigger).

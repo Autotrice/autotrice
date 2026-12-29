@@ -58,7 +58,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -137,13 +136,61 @@ const char *kScripts[][2] = {
                 "SVar:X:TriggeredCard$CastTotalManaSpent\nSVar:Y:Count$CardPower\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/3\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"},
+    // Toph, Greatest Earthbender: the ETB trigger reads what was spent to cast the permanent it became.
+    {"earthbender", "Name:Test Earthbender\nManaCost:2 R G\nTypes:Creature Human\nPT:3/3\n"
+                    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                    "Execute$ TrigGain\n"
+                    "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
+                    "SVar:X:Count$CastTotalManaSpent\n"},
+    // Prossh, Skyraider of Kher: the spell's own cast trigger reads the spell still on the stack.
+    {"skyraider", "Name:Test Skyraider\nManaCost:3 B R G\nTypes:Creature Dragon\nPT:5/5\n"
+                  "T:Mode$ SpellCast | ValidCard$ Card.Self | Execute$ TrigGain\n"
+                  "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
+                  "SVar:X:Count$CastTotalManaSpent\n"},
+    {"earthbender-treasure",
+     "Name:Test Earthbender Treasure\nManaCost:2 R G\nTypes:Creature Human\nPT:3/3\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigGain\n"
+     "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
+     "SVar:X:Count$CastTotalManaSpent Treasure\n"},
+    {"skyraider-treasure", "Name:Test Skyraider Treasure\nManaCost:3 B R G\nTypes:Creature Dragon\nPT:5/5\n"
+                           "T:Mode$ SpellCast | ValidCard$ Card.Self | Execute$ TrigGain\n"
+                           "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
+                           "SVar:X:Count$CastTotalManaSpent Treasure\n"},
+    {"skyraider-kicked", "Name:Test Skyraider Kicked\nManaCost:3 B R G\nTypes:Creature Dragon\nPT:5/5\n"
+                         "T:Mode$ SpellCast | ValidCard$ Card.Self | Execute$ TrigGain\n"
+                         "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
+                         "SVar:X:Count$Kicked.1.0\n"},
+    // Tellah, Great Sage: a token, then a draw gate, a sacrifice gate and damage gate all on the mana spent.
+    {"tellah",
+     "Name:Test Tellah\nManaCost:3 U R\nTypes:Legendary Creature Human Wizard\nPT:3/3\n"
+     "T:Mode$ SpellCast | ValidCard$ Card.nonCreature | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | "
+     "Execute$ TrigToken | TriggerDescription$ Whenever you cast a noncreature spell, create a 1/1 colorless Hero "
+     "creature token. If four or more mana was spent to cast that spell, draw two cards. If eight or more mana was "
+     "spent to cast that spell, sacrifice NICKNAME and it deals that much damage to each opponent.\n"
+     "SVar:TrigToken:DB$ Token | TokenScript$ c_1_1_hero | TokenOwner$ You | SubAbility$ DBDraw\n"
+     "SVar:DBDraw:DB$ Draw | NumCards$ 2 | ConditionCheckSVar$ X | ConditionSVarCompare$ GE4 | SubAbility$ DBSac\n"
+     "SVar:DBSac:DB$ Sacrifice | ConditionCheckSVar$ X | ConditionSVarCompare$ GE8 | SubAbility$ DBDealDamage\n"
+     "SVar:DBDealDamage:DB$ DealDamage | NumDmg$ X | ConditionCheckSVar$ X | ConditionSVarCompare$ GE8 | "
+     "Defined$ Opponent\n"
+     "SVar:X:TriggeredCard$CastTotalManaSpent\n"},
+    // Sea Gate Stormcaller's delayed SpellCast trigger: after the creature leaves and comes back, the trigger has
+    // no source permanent and must not read the kick count of the spell that set it off.
+    {"storm",
+     "Name:Test Storm\nManaCost:U\nTypes:Creature Human\nPT:2/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigEffect\n"
+     "SVar:TrigEffect:DB$ DelayedTrigger | Mode$ SpellCast | ValidCard$ Instant,Sorcery | "
+     "ValidActivatingPlayer$ You | ThisTurn$ True | Execute$ TrigGain\n"
+     "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
+     "SVar:X:Count$Kicked.2.1\n"},
     {"forest", "Name:Forest\nManaCost:no cost\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Conduit", "Test Opus", "Test Maestro", "Test Bear", "Test Bolt", "Test Bolt"}) {
+    for (const char *name : {"Test Conduit", "Test Opus", "Test Maestro", "Test Bear", "Test Bolt", "Test Bolt",
+                             "Test Earthbender", "Test Skyraider", "Test Earthbender Treasure",
+                             "Test Skyraider Treasure", "Test Skyraider Kicked", "Test Storm", "Test Tellah"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -170,6 +217,7 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
+        server.library.addTokenScript("c_1_1_hero", "Name:Hero Token\nManaCost:no cost\nTypes:Creature Hero\nPT:1/1\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -221,6 +269,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
     }
 
@@ -391,6 +440,98 @@ TEST_F(TriggeredManaSpentTest, AManualCastLeavesItUnknownNotZero)
     EXPECT_TRUE(staysManual());
 }
 
+// Toph, Greatest Earthbender: the ETB trigger reads the mana spent on the permanent it became.
+TEST_F(TriggeredManaSpentTest, AnETBTriggerReadsTheManaSpentToCastThePermanent)
+{
+    startGame();
+    Server_Card *earthbender = place(players[0], "Test Earthbender", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], earthbender, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    earthbender->setManaSpent(kSpent);
+    ASSERT_EQ(moveCmd(players[0], earthbender, ZoneNames::STACK, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(gained(), 3);
+}
+
+// Prossh, Skyraider of Kher: the spell's own cast trigger reads the cast spell while it is on the stack.
+TEST_F(TriggeredManaSpentTest, ASpellsOwnCastTriggerReadsTheManaSpentOnTheSpell)
+{
+    startGame();
+    Server_Card *skyraider = place(players[0], "Test Skyraider", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], skyraider, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    skyraider->setManaSpent(kSpent);
+    EXPECT_EQ(gained(), 3);
+}
+
+TEST_F(TriggeredManaSpentTest, AManualCastLeavesTheETBTriggerAmountUnknown)
+{
+    startGame();
+    Server_Card *earthbender = place(players[0], "Test Earthbender", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], earthbender, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_TRUE(earthbender->getManaSpent().isEmpty());
+    ASSERT_EQ(moveCmd(players[0], earthbender, ZoneNames::STACK, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_TRUE(staysManual());
+}
+
+TEST_F(TriggeredManaSpentTest, AManualCastLeavesTheCastTriggerAmountUnknown)
+{
+    startGame();
+    Server_Card *skyraider = place(players[0], "Test Skyraider", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], skyraider, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_TRUE(skyraider->getManaSpent().isEmpty());
+    EXPECT_TRUE(staysManual());
+}
+
+TEST_F(TriggeredManaSpentTest, CastTriggersReadTheManaProvenanceOfThePermanentOrSpell)
+{
+    startGame();
+    Server_Card *earthbender = place(players[0], "Test Earthbender Treasure", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], earthbender, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    earthbender->setManaSpent(kSpent);
+    rules::SpentProvenance spent;
+    spent.known = true;
+    spent.low[0] = spent.high[0] = 2; // Treasure
+    earthbender->setSpentFrom(spent);
+    ASSERT_EQ(moveCmd(players[0], earthbender, ZoneNames::STACK, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(gained(), 2);
+
+    Server_Card *skyraider = place(players[0], "Test Skyraider Treasure", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], skyraider, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    skyraider->setManaSpent(kSpent);
+    skyraider->setSpentFrom(spent);
+    EXPECT_EQ(gained(), 2);
+}
+
+TEST_F(TriggeredManaSpentTest, ASpellsOwnCastTriggerReadsWhetherTheSpellWasKicked)
+{
+    startGame();
+    Server_Card *skyraider = place(players[0], "Test Skyraider Kicked", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], skyraider, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    skyraider->setKickerPaid(1, false);
+    EXPECT_EQ(gained(), 1);
+}
+
+TEST_F(TriggeredManaSpentTest, ADelayedCastTriggerWithNoSourcePermanentDoesNotReadTheCastSpellsKick)
+{
+    startGame();
+    Server_Card *storm = place(players[0], "Test Storm", ZoneNames::HAND);
+    ASSERT_NE(storm, nullptr);
+    ASSERT_EQ(moveCmd(players[0], storm, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], storm, ZoneNames::STACK, ZoneNames::TABLE), Response::RespOk);
+    {
+        GameEventStorage etb;
+        resolveOffer(etb); // the ETB trigger sets up the delayed SpellCast trigger
+    }
+    ASSERT_EQ(moveCmd(players[0], storm, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], storm, ZoneNames::GRAVE, ZoneNames::TABLE), Response::RespOk);
+    for (Server_Card *offer : offers(players[0])) {
+        ASSERT_EQ(moveCmd(players[0], offer, ZoneNames::STACK, ZoneNames::GRAVE), Response::RespOk);
+    }
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    ASSERT_NE(bolt, nullptr);
+    ASSERT_EQ(moveCmd(players[0], bolt, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    bolt->setKickerPaid(1, false);
+    EXPECT_TRUE(staysManual()) << "the delayed trigger has no source permanent, so the cast spell's kick is not its";
+}
+
 TEST_F(TriggeredManaSpentTest, AThresholdGateReadsKnownTotalsOnBothSides)
 {
     startGame();
@@ -447,6 +588,64 @@ TEST_F(TriggeredManaSpentTest, AThresholdGateStaysManualWhenTheTotalIsUnknown)
     Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
     ASSERT_EQ(moveCmd(players[0], bolt, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     EXPECT_TRUE(staysManual()) << "an unknown total must not take the below-five branch";
+}
+
+/// Tellah, Great Sage's chain: at two mana the Hero token is made and the gated tail does nothing. The gated
+/// Sacrifice must stay planned with its condition read once (not guarded), or the earlier Token step would make
+/// the whole trigger refuse as depending on what the Token did first.
+TEST_F(TriggeredManaSpentTest, TellahChainAtTwoManaMakesTheHeroTokenAndSkipsTheGatedTail)
+{
+    startGame();
+    Server_Card *tellah = place(players[0], "Test Tellah", ZoneNames::TABLE);
+    ASSERT_NE(tellah, nullptr);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    ASSERT_NE(bolt, nullptr);
+    const int handBeforeCast = int(zone(players[0], ZoneNames::HAND)->getCards().size());
+    ASSERT_EQ(moveCmd(players[0], bolt, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    bolt->setManaSpent({0, 0, 0, 0, 0, 2});
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    GameEventStorage ges;
+    resolveOffer(ges);
+
+    EXPECT_EQ(int(zone(players[0], ZoneNames::HAND)->getCards().size()), handBeforeCast - 1)
+        << "no draw below four mana";
+    int heroes = 0;
+    for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        heroes += card->getTokenScript() == QLatin1String("c_1_1_hero") ? 1 : 0;
+    }
+    EXPECT_EQ(heroes, 1);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(tellah));
+    for (int i = 1; i < 3; ++i) {
+        EXPECT_EQ(players[i]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), 40);
+    }
+}
+
+/// At eight mana the same chain draws two, sacrifices Tellah and deals eight to each opponent.
+TEST_F(TriggeredManaSpentTest, TellahChainAtEightManaDrawsSacrificesAndDealsEight)
+{
+    startGame();
+    Server_Card *tellah = place(players[0], "Test Tellah", ZoneNames::TABLE);
+    ASSERT_NE(tellah, nullptr);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    ASSERT_NE(bolt, nullptr);
+    const int handBeforeCast = int(zone(players[0], ZoneNames::HAND)->getCards().size());
+    ASSERT_EQ(moveCmd(players[0], bolt, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    bolt->setManaSpent({0, 0, 0, 0, 0, 8});
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    GameEventStorage ges;
+    resolveOffer(ges);
+
+    EXPECT_EQ(int(zone(players[0], ZoneNames::HAND)->getCards().size()), handBeforeCast - 1 + 2);
+    int heroes = 0;
+    for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        heroes += card->getTokenScript() == QLatin1String("c_1_1_hero") ? 1 : 0;
+    }
+    EXPECT_EQ(heroes, 1);
+    EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().contains(tellah));
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().contains(tellah));
+    for (int i = 1; i < 3; ++i) {
+        EXPECT_EQ(players[i]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), 40 - 8);
+    }
 }
 
 TEST(TriggeredManaSpentSupport, OnlyASpellCastTriggerSuppliesIt)

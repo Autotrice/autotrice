@@ -25,12 +25,14 @@ const QString surveilReason = QStringLiteral("param:Surveil.Optional");
 
 TEST(LibraryLookOptionalTest, ScryOfOthersIsAskedOfEachOnlyWhenTheServerCanNameThem)
 {
-    for (const char *who : {"Player", "Opponent"}) {
+    for (const char *who : {"Player", "Opponent", "Player.Opponent", "Player.Other"}) {
         const QByteArray withNum = QByteArray("DB$ Scry | ScryNum$ 1 | Defined$ ") + who + " | Optional$ True";
         const QByteArray without = QByteArray("DB$ Scry | Defined$ ") + who + " | Optional$ True";
         EXPECT_EQ(reasonsOf(withNum.constData()), QStringList{}) << who;
         EXPECT_EQ(reasonsOf(without.constData()), QStringList{}) << who;
     }
+    EXPECT_TRUE(
+        hasReason("DB$ Scry | ScryNum$ 1 | Defined$ Opponent.withMoreLandsThanYou | Optional$ True", scryReason));
     EXPECT_TRUE(hasReason("DB$ Scry | ScryNum$ 1 | Defined$ TriggeredPlayer | Optional$ True", scryReason));
     EXPECT_TRUE(hasReason("DB$ Scry | Defined$ TriggeredPlayer | Optional$ True", scryReason));
 }
@@ -46,8 +48,12 @@ TEST(LibraryLookOptionalTest, ScryOfCasterStaysSupported)
 
 TEST(LibraryLookOptionalTest, SurveilOfOthersIsReadLikeScry)
 {
-    EXPECT_EQ(reasonsOf("DB$ Surveil | Amount$ 1 | Defined$ Player | Optional$ True"), QStringList{});
-    EXPECT_EQ(reasonsOf("DB$ Surveil | Amount$ 1 | Defined$ Opponent | Optional$ True"), QStringList{});
+    for (const char *who : {"Player", "Opponent", "Player.Opponent", "Player.Other"}) {
+        const QByteArray line = QByteArray("DB$ Surveil | Amount$ 1 | Defined$ ") + who + " | Optional$ True";
+        EXPECT_EQ(reasonsOf(line.constData()), QStringList{}) << who;
+    }
+    EXPECT_TRUE(
+        hasReason("DB$ Surveil | Amount$ 1 | Defined$ Opponent.withMoreLandsThanYou | Optional$ True", surveilReason));
     EXPECT_TRUE(hasReason("DB$ Surveil | Amount$ 1 | Defined$ TriggeredPlayer | Optional$ True", surveilReason));
     EXPECT_EQ(reasonsOf("DB$ Surveil | Amount$ 1 | Defined$ You | Optional$ True"), QStringList{});
     EXPECT_EQ(reasonsOf("DB$ Surveil | Amount$ 1 | Optional$ True"), QStringList{});

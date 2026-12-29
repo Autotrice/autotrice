@@ -4,6 +4,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_game.h"
+#include "server_rules_support.h"
 
 #include <libcockatrice/protocol/get_pb_extension.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
@@ -23,7 +24,7 @@ void addRef(const Server_Game *game, int playerId, const QString &zoneName, int 
     const Server_AbstractPlayer *player = game->getPlayer(playerId);
     Server_CardZone *zone = player ? player->getZones().value(zoneName, nullptr) : nullptr;
     if (const Server_Card *card = zone ? zone->getCard(cardId) : nullptr) {
-        ref.name = card->getName();
+        ref.name = serverrules::publicIdentityOf(card).name;
         ref.zoneChanges = card->getZoneChanges();
     } else {
         ref.zoneChanges = -1; // not there: a replay can never match it

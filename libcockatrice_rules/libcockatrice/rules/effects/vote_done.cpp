@@ -2,8 +2,9 @@
 // Copyright (C) 2026 Autotrice contributors
 // VoteDone: the support side. The resolve side is game/effects/vote_done_handler.cpp in the network library.
 //
-// The marker a finished vote plans after its branches (voteexpand): it notes who voted for what, for the cards that
-// watch it (Mode$ Vote). Nothing in a card script names it.
+// The markers a finished vote plans (voteexpand): `VoteDone | VoteReveal$ ...` before its branches tells the table
+// the votes, and `VoteDone | VoteResults$ ...` after them notes who voted for what, for the cards that watch it
+// (Mode$ Vote). Nothing in a card script names it.
 
 #include "../effect_registry.h"
 
@@ -15,7 +16,7 @@ namespace
 
 QStringList checkVoteDone(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"VoteResults"};
+    static const QSet<QString> allowed = {"VoteResults", "VoteReveal"};
     return checkLinkParams(ability, allowed, playerChosen);
 }
 

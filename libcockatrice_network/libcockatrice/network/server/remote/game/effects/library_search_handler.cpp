@@ -591,12 +591,22 @@ QString planSearchBy(const rules::ScriptAbility &link,
     // player searches): judged before the control static below swaps the chooser.
     const bool searchesOwnLibrary = !chooser || chooser == searcher;
     // SEARCH-CONTROL (CR 722.2): while a player searches their own library, a battlefield static (Opposition Agent)
-    // makes its controller answer the choices; the searcher still shuffles.
+    // makes its controller answer the choices; the searcher still shuffles. The controller also sees the searcher's
+    // view while the search question is open.
+    Server_Player *searchController = nullptr;
     if (ctx.game && searcher && (!chooser || chooser == searcher)) {
         if (Server_Player *controller = ctx.game->searchControllerOf(searcher)) {
             chooser = controller;
+            searchController = controller;
         }
     }
+    const auto markSearchPrompt = [&](PromptSpec &prompt) {
+        if (!searchController) {
+            return;
+        }
+        prompt.responderId = searchController->getPlayerId();
+        prompt.searchSearcherId = searcher->getPlayerId();
+    };
     const QString manual = QStringLiteral("this library search is not resolved by the server yet");
     using Zone = rules::ZoneMoveSpec::Zone;
     const bool otherChooser = chooser && chooser != searcher;
@@ -683,6 +693,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickMode;
             prompt.responderId = searcher ? searcher->getPlayerId() : 0;
+            markSearchPrompt(prompt);
             prompt.min = 1;
             prompt.max = 1;
             prompt.text = QStringLiteral("Put the found card(s) into the alternative zone?");
@@ -702,6 +713,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickMode;
         prompt.responderId = searcher ? searcher->getPlayerId() : 0;
+        markSearchPrompt(prompt);
         prompt.min = 1;
         prompt.max = 1;
         prompt.text = QStringLiteral("Put the found card into your hand or graveyard?");
@@ -877,6 +889,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickMode;
             prompt.responderId = searcher->getPlayerId();
+            markSearchPrompt(prompt);
             prompt.hidesAmounts = true; // the offer and its size say what the library holds
             prompt.text = QStringLiteral("While searching your library you may cast a card from it: cast it now?");
             PromptOption decline;
@@ -1069,6 +1082,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
             prompt.responderId = (otherChooser ? chooser : searcher)->getPlayerId(); // only the chooser sees the cards
+            markSearchPrompt(prompt);
             prompt.min = required; // failing to find is always allowed, unless the cards are known
             prompt.max = qMin(wanted, int(candidates.size()));
             QString where =
@@ -1164,6 +1178,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 PromptSpec order;
                 order.kind = PromptSpec::OrderCards;
                 order.responderId = (otherChooser ? chooser : searcher)->getPlayerId(); // the chooser orders
+                markSearchPrompt(order);
                 order.min = order.max = int(chosenCards.size());
                 order.text =
                     spec.libraryPosition == -1
@@ -1216,6 +1231,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickCards;
         prompt.responderId = searcher->getPlayerId();
+        markSearchPrompt(prompt);
         prompt.min = 1;
         prompt.max = 1;
         prompt.text = QStringLiteral("Choose a permanent to attach the found card to");
@@ -1281,8 +1297,9 @@ QString planSearchBy(const rules::ScriptAbility &link,
     // A line that is not about found cards but would move the card stays with blockingReplacer below. The line's
     // follow-up (the Agent's play permission) is planned for the line's controller and runs after the move.
     QList<std::shared_ptr<PlannedEffect>> foundFollowUps;
-    if (mode == SearchMode::Move && searchesOwnLibrary && searcher && !chosenCards.isEmpty() &&
-        destination != QLatin1String(ZoneNames::EXILE)) {
+    bool foundRedirected = false;
+    if ((mode == SearchMode::Move || mode == SearchMode::Position) && searchesOwnLibrary && searcher &&
+        !chosenCards.isEmpty()) {
         int redirected = 0;
         bool plainLine = false;
         for (Server_Card *chosen : chosenCards) {
@@ -1313,9 +1330,11 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 effectsupport::DiscardCause::Unknown, false, planFollowUp, -1, true);
             if (found.blocker && !found.choices.isEmpty()) {
                 // CR 616.1 with CR 722.2: two such lines whose controllers differ (two Agents); the player making the
-                // searcher's choices picks which applies. The card is in the library, so only they see the question.
+                // searcher's choices picks which applies. The card is in the library, so only they (and the searcher on
+                // a controlled search) see the question.
                 const int answererId = (chooser ? chooser : searcher)->getPlayerId();
-                if (!effectsupport::askMoveChoice(found, chosen, answererId, true, ctx.ask)) {
+                if (!effectsupport::askMoveChoice(found, chosen, answererId, true, ctx.ask,
+                                                  searchController ? searcher->getPlayerId() : -1)) {
                     return {}; // the question is pending
                 }
                 effectsupport::planMoveFollowUp(found, planFollowUp);
@@ -1338,6 +1357,11 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 return QStringLiteral("only some found cards are exiled instead; resolve it by hand");
             }
             destination = QString(ZoneNames::EXILE);
+            if (mode == SearchMode::Position) {
+                mode = SearchMode::Move; // the card leaves the library instead of going on top or at the bottom
+            }
+            receiver = nullptr; // exiled in its owner's zone: no other player receives it
+            foundRedirected = true;
         } else {
             foundFollowUps.clear();
         }
@@ -1374,7 +1398,12 @@ QString planSearchBy(const rules::ScriptAbility &link,
     const bool restricted = valid != QLatin1String("Card");
     const bool revealOptOut = paramTrue(link, QStringLiteral("NoReveal")) ||
                               link.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("False");
-    const bool reveal = !spec.exileFaceDown && !revealOptOut &&
+    // Opposition Agent's static ability makes the searching opponent exile each card they find instead of the spell
+    // or ability putting it where it says. Its effect does not say face down, so CR 406.3 keeps the found card face up
+    // (the source's `ExileFaceDown$ True` is the replaced instruction). The official ruling also says the search's
+    // other effects cannot see the found card in exile.
+    const bool exileFaceDown = spec.exileFaceDown && !foundRedirected;
+    const bool reveal = !exileFaceDown && !revealOptOut &&
                         (paramTrue(link, QStringLiteral("Reveal")) ||
                          // "reveal those cards": the scripts leave Reveal$ off a restricted EACH search to the hand
                          (!each.isEmpty() && destination == QLatin1String(ZoneNames::HAND)) ||
@@ -1387,13 +1416,23 @@ QString planSearchBy(const rules::ScriptAbility &link,
             ctx.remembered->pendingTokenGroups.clear();
         }
         if (spec.rememberChanged) {
-            for (Server_Card *chosen : chosenCards) {
-                if (!ctx.remembered->cards.contains(chosen)) {
-                    ctx.remembered->cards.append(chosen);
+            if (!foundRedirected) {
+                for (Server_Card *chosen : chosenCards) {
+                    if (!ctx.remembered->cards.contains(chosen)) {
+                        ctx.remembered->cards.append(chosen);
+                    }
                 }
             }
             ctx.remembered->produced = true;
             ctx.remembered->revealed = reveal;
+        }
+        if (foundRedirected) {
+            // The Agent took the found cards: the searcher's later links can no longer see them in exile, even if an
+            // earlier link of this resolve remembered them.
+            for (const Server_Card *chosen : std::as_const(chosenCards)) {
+                ctx.remembered->cards.removeAll(const_cast<Server_Card *>(chosen));
+                ctx.remembered->imprinted.removeAll(const_cast<Server_Card *>(chosen));
+            }
         }
         if (mode == SearchMode::Move) {
             for (const Server_Card *chosen : chosenCards) {
@@ -1411,10 +1450,12 @@ QString planSearchBy(const rules::ScriptAbility &link,
         if (!ctx.remembered || mode != SearchMode::Move) {
             return manual;
         }
-        ctx.remembered->imprinted.append(chosenCards);
-        if (ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
-            ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-            out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, chosenCards));
+        if (!foundRedirected) {
+            ctx.remembered->imprinted.append(chosenCards);
+            if (ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
+                ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, chosenCards));
+            }
         }
     }
     if (spec.forgetChanged && ctx.remembered) {
@@ -1427,7 +1468,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
     // support check judges the names and the amount).
     QString counterType;
     int counterAmount = 0;
-    if (!spec.withCountersType.isEmpty()) {
+    if (!spec.withCountersType.isEmpty() && !foundRedirected) {
+        // The Agent's replacement exiles the found cards instead of entering the battlefield, so the counters drop.
         if (destination != ZoneNames::TABLE) {
             return manual;
         }
@@ -1457,7 +1499,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     auto effect = std::make_shared<LibrarySearchEffect>(
         ctx.game, searcher, chosenIds, destination, spec.tapped, reveal, nameOf(ctx.spell), mode, shuffle,
         spec.libraryPosition == -1 ? -1 : 0, !fromRemembered, alsoFrom, std::move(manualTableReasons), attachHost,
-        attachController, attachPlayer, spec.exileFaceDown, receiver, counterType, counterAmount);
+        attachController, attachPlayer, exileFaceDown, receiver, counterType, counterAmount);
     if (looks) {
         effect->setSearch(restriction.cantSearch != nullptr);
     }
@@ -1709,8 +1751,8 @@ QString effecthandlers::libraryUndoRefusal(const ResolveUndoStep &step)
 namespace
 {
 
-/// `DB$ Shuffle | Defined$ You`: the caster shuffles. The support side is effects/library_search.cpp in the rules
-/// library.
+/// `DB$ Shuffle | Defined$ <player>`: the named player shuffles their library (the caster by default). The support
+/// side is effects/library_search.cpp in the rules library.
 class ShuffleHandler : public EffectHandler
 {
 public:
@@ -1726,26 +1768,37 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const QString who = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
         if (!ctx.caster) {
-            return QStringLiteral("this Shuffle is not resolved by the server yet");
+            return QStringLiteral("this Shuffle has no caster to shuffle for; resolve it by hand");
         }
-        Server_Player *shuffler = ctx.caster;
+        Server_Player *shuffler = nullptr;
         if (ctx.targeted) {
             // T6-VALIDTGTS: `ValidTgts$ Player` names the player who shuffles their library.
             if (!ctx.targetPlayer) {
                 return QStringLiteral("this Shuffle needs a player target; resolve it by hand");
             }
             shuffler = ctx.targetPlayer;
-        } else if (who != QLatin1String("You")) {
-            // DR2c: Defined$ Targeted / ParentTarget / TargetedController shuffles the earlier target's player.
-            if (!ctx.definedPlayers || (who != QLatin1String("Targeted") && who != QLatin1String("ParentTarget") &&
-                                        who != QLatin1String("TargetedController"))) {
-                return QStringLiteral("this Shuffle is not resolved by the server yet");
+        } else {
+            const QString who = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+            QList<Server_Player *> named;
+            QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, named);
+            if (!reason.isEmpty() &&
+                (who == QLatin1String("RememberedController") || who == QLatin1String("RememberedOwner")) &&
+                ctx.remembered && ctx.remembered->produced && ctx.remembered->cards.isEmpty() &&
+                ctx.chainTargets.size() == 1 && ctx.chainTargets.first().player && !ctx.chainTargets.first().card) {
+                // The earlier search remembered nothing (found no card, or the chooser took none), so there is no
+                // remembered card whose controller to read. The searched player is the first link's target.
+                named = {ctx.chainTargets.first().player};
+                reason.clear();
             }
-            const QList<Server_Player *> named = ctx.definedPlayers(who);
+            if (!reason.isEmpty()) {
+                return reason;
+            }
+            if (named.isEmpty()) {
+                return QStringLiteral("this Shuffle names nobody (Defined$ %1); resolve it by hand").arg(who);
+            }
             if (named.size() != 1) {
-                return QStringLiteral("this Shuffle names no single player; resolve it by hand");
+                return QStringLiteral("this Shuffle names no single player (Defined$ %1); resolve it by hand").arg(who);
             }
             shuffler = named.first();
         }

@@ -13,7 +13,7 @@
 #include <optional>
 
 /**
- * Payment planning for a parsed cost (plan-mana-costs.md decisions 4 and 9; plan-wave4-batch.md, MANA-S3a).
+ * Payment planning for a parsed cost (docs/forge-rules.md, "Mana and costs").
  * Pure: the pool is passed in (the server reads it from the six stock counters), nothing is stored and
  * nothing is paid here. The server half (`CostPayer`, `Command_PayCost`) deducts and records `payment`.
  */

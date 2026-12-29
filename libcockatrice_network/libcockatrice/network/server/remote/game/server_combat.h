@@ -59,6 +59,11 @@ struct CombatAttack
     /// BANDING (CR 702.22): attackers sharing a non-zero band id attack as one band, formed when attackers are
     /// declared. 0 = not in a band. Blocking one member blocks the whole band.
     int bandId = 0;
+    /// BANDING (CR 702.22c): the controller chose not to band this attacker with any other.
+    bool declineBanding = false;
+    /// Blockers whose declaration named this attacker, rather than being copied to it from a bandmate. Menace is
+    /// judged against the member the blocker was declared on (CR 702.22h).
+    QList<QPair<int, int>> declaredBlockers;
 };
 
 /// Something combat can't check, named after the card it concerns (shown to the players, never enforced).
@@ -68,6 +73,23 @@ struct CombatIssue
     int cardId = -1;
     QString reason;
 };
+
+/// One block an effect made: @p attacker became blocked (@p blockerCardId is -1 when no creature blocked it)
+/// and/or @p blocker blocks it.
+struct BlockChange
+{
+    int attackerPlayerId = -1;
+    int attackerCardId = -1;
+    int blockerPlayerId = -1;
+    int blockerCardId = -1;
+    /// Offer AttackerBlocked too: the attacker was not blocked before this change.
+    bool becomesBlocked = true;
+};
+
+namespace combat
+{
+using BlockChange = ::BlockChange;
+}
 
 /// The combat of the current turn. Pure bookkeeping: it never touches cards and never refuses
 /// anything. The commands in the combat namespace do the checking and keep the board in step.
@@ -266,16 +288,20 @@ public:
     }
     /// The attack the blocker blocks, or nullptr.
     const CombatAttack *findBlockedAttack(int blockerPlayerId, int blockerCardId) const;
-    /// How many attacks the creature is blocking.
+    /// How many blocks the creature uses: a band it blocks counts once (CR 702.22h).
     int blockedAttackCount(int blockerPlayerId, int blockerCardId) const;
+    /// How many attacking creatures the creature blocks: every member of a band counts separately (combat damage).
+    int blockedCreatureCount(int blockerPlayerId, int blockerCardId) const;
     /// Makes the creature a blocker of the attack, moving it from the attack it blocked before unless
-    /// @p keepOthers (a creature that can block additional creatures).
+    /// @p keepOthers (a creature that can block additional creatures). When a band is blocked the whole band
+    /// gains the blocker; @p changes receives one entry for every attacker whose block changed.
     /// Returns false when the attack doesn't exist.
     bool setBlocker(int attackerPlayerId,
                     int attackerCardId,
                     int blockerPlayerId,
                     int blockerCardId,
-                    bool keepOthers = false);
+                    bool keepOthers = false,
+                    QList<BlockChange> *changes = nullptr);
     /// Takes back the block of one attacker only. Returns whether it was blocking it.
     bool removeBlock(int attackerPlayerId, int attackerCardId, int blockerPlayerId, int blockerCardId);
     /// Returns whether the creature was blocking.
@@ -444,17 +470,6 @@ QString confirmCombat(Server_Game *game,
 void sendChanged(Server_Game *game, GameEventStorage &ges);
 /// How many creatures @p card can block: one, plus what `CanBlockAmount$` statics add; `CanBlockAny$` is unlimited.
 int blockCapacity(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
-/// One block an effect made: @p attacker became blocked (@p blockerCardId is -1 when no creature blocked it)
-/// and/or @p blocker blocks it.
-struct BlockChange
-{
-    int attackerPlayerId = -1;
-    int attackerCardId = -1;
-    int blockerPlayerId = -1;
-    int blockerCardId = -1;
-    /// Offer AttackerBlocked too: the attacker was not blocked before this change.
-    bool becomesBlocked = true;
-};
 /// Offers the Mode$ AttackerBlocked / AttackerBlockedByCreature / AttackerUnblocked / Blocks triggers: of the
 /// whole combat when @p changes is empty (the blockers were confirmed), or of the @p changes an effect made.
 void offerBlockTriggers(Server_Game *game,
@@ -557,10 +572,9 @@ public:
 
     /// BANDING (CR 702.22j): asks the defending player how a banded attacker divides its damage among its blockers.
     QString askBandedDivision(const CombatAttack &attack, Server_Card *card, PromptCursor &cursor);
-    /// Asks @p responderId to pick one split of @p power among @p recipients (any split); the answer lands in @p
-    /// chosen.
+    /// Asks @p responderId to divide @p power damage among @p recipients (any split) with a Divide prompt; the
+    /// answer lands in @p chosen.
     QString askFreeDivision(int responderId,
-                            const QString &prefix,
                             const Server_Card *source,
                             int power,
                             const QList<const Server_Card *> &recipients,

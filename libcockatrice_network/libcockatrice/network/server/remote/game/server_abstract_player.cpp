@@ -3,6 +3,7 @@
 #include "../server.h"
 #include "../server_room.h"
 #include "dump_zone_range.h"
+#include "effect_handler.h"
 #include "effect_support.h"
 #include "effects/replacement_body.h"
 #include "game/server_abstract_participant.h"
@@ -28,6 +29,7 @@
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
 #include "server_enter_copy.h"
+#include "server_enter_event.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
@@ -215,8 +217,11 @@ static Event_CreateToken makeCreateTokenEvent(Server_CardZone *zone,
     event.set_card_id(card->getId());
     event.set_face_down(card->getFaceDown());
 
-    if (!card->getFaceDown() || revealFacedownInfo) {
-        event.set_card_name(card->getName().toStdString());
+    if (!card->getFaceDown()) {
+        event.set_card_name(serverrules::publicIdentityOf(card).name.toStdString());
+        event.set_card_provider_id(card->getProviderId().toStdString());
+    } else if (revealFacedownInfo) {
+        event.set_card_name(card->getName().toStdString()); // hidden-name: reveal to the owner's own view
         event.set_card_provider_id(card->getProviderId().toStdString());
     }
 
@@ -455,10 +460,7 @@ void noteAttachedEvent(Server_Game *game, Server_Card *attachment, Server_Card *
     event.kind = rules::TriggerSpec::Event::Attached;
     event.subject = attachment;
     event.subjectZoneChanges = attachment->getZoneChanges();
-    event.name = attachment->getName();
-    event.activeFace = attachment->getActiveFace();
-    event.providerId = attachment->getProviderId();
-    event.faceDown = attachment->getFaceDown();
+    serverrules::applyPublicIdentity(event, attachment);
     Server_CardZone *attachmentZone = attachment->getZone();
     Server_CardZone *hostZone = host->getZone();
     event.controllerId =
@@ -518,6 +520,56 @@ void syncEotBuffsOnControlChange(Server_Game *game, int fromPlayerId, int oldCar
     }
 }
 
+/// The player an "Owner: name" line of @p annotation names, or nothing.
+static QString ownerNameIn(const QString &annotation)
+{
+    static const QRegularExpression ownerRegex{QStringLiteral("Owner: ?([^\n]+)")};
+    return ownerRegex.match(annotation).captured(1).trimmed();
+}
+
+/// @p annotation without any "Owner: name" line, keeping the other lines. The note is added as the first line with a
+/// blank line after it; removing it drops that separator too.
+static QString annotationWithoutOwner(const QString &annotation)
+{
+    if (!annotation.contains(QLatin1String("Owner:"))) {
+        return annotation;
+    }
+    static const QRegularExpression ownerLineRegex{QStringLiteral("^[ \\t]*Owner: ?[^\\n]*(?:\\n{1,2})?"),
+                                                   QRegularExpression::MultilineOption};
+    QString cleaned = annotation;
+    cleaned.remove(ownerLineRegex);
+    while (cleaned.startsWith(QLatin1Char('\n'))) {
+        cleaned.remove(0, 1);
+    }
+    while (cleaned.endsWith(QLatin1Char('\n'))) {
+        cleaned.chop(1);
+    }
+    return cleaned;
+}
+
+/// Whether no card in any of @p player's zones currently uses id @p cardId.
+static bool cardIdIsFree(const Server_AbstractPlayer *player, int cardId)
+{
+    if (!player || cardId < 0) {
+        return false;
+    }
+    for (const Server_CardZone *zone : player->getZones()) {
+        for (const Server_Card *each : zone->getCards()) {
+            if (each && each->getId() == cardId) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// The id @p card had while @p to controlled it, when that id is free there now; -1 otherwise.
+static int rememberedCardIdFor(const Server_Card *card, const Server_AbstractPlayer *to)
+{
+    const int previous = card->previousCardIdOf(to->getPlayerId());
+    return previous >= 0 && cardIdIsFree(to, previous) ? previous : -1;
+}
+
 void noteOwnerAnnotation(GameEventStorage &ges,
                          Server_Card *card,
                          const QString &recordedOwner,
@@ -525,15 +577,24 @@ void noteOwnerAnnotation(GameEventStorage &ges,
                          const Server_CardZone *targetzone)
 {
     const QString priorAnnotation = card->getAnnotation();
-    if (startzone->getPlayer() == targetzone->getPlayer() || priorAnnotation.contains(QLatin1String("Owner:"))) {
-        return;
-    }
     const auto nameOf = [](const Server_CardZone *zone) {
         return QString::fromStdString(zone->getPlayer()->getUserInfo()->name());
     };
-    const QString owner = recordedOwner.isEmpty() ? nameOf(startzone) : recordedOwner;
-    if (owner == nameOf(targetzone)) {
-        return; // back with its owner
+    const bool otherPlayer = startzone->getPlayer() != targetzone->getPlayer();
+    const QString namedOwner = recordedOwner.isEmpty() ? ownerNameIn(priorAnnotation) : recordedOwner;
+    const QString owner = namedOwner.isEmpty() && otherPlayer ? nameOf(startzone) : namedOwner;
+    if (!owner.isEmpty() && owner == nameOf(targetzone)) {
+        // Back with its owner: an "Owner:" note is stale and only gets in the way.
+        const QString cleaned = annotationWithoutOwner(priorAnnotation);
+        if (cleaned != priorAnnotation) {
+            targetzone->getPlayer()->setCardAttrHelper(ges, targetzone->getPlayer()->getPlayerId(),
+                                                       targetzone->getName(), card->getId(), AttrAnnotation, cleaned,
+                                                       card);
+        }
+        return;
+    }
+    if (!otherPlayer || priorAnnotation.contains(QLatin1String("Owner:")) || owner.isEmpty()) {
+        return;
     }
     const QString ownerAnnotation = QStringLiteral("Owner: ") + owner;
     targetzone->getPlayer()->setCardAttrHelper(
@@ -723,14 +784,12 @@ static TriggerEvent zoneBatchBefore(Server_Game *game,
         }
         ZoneBatchCard moved;
         moved.card = entry.card;
-        moved.cardKey = quintptr(entry.card);
+        moved.cardKey = entry.card->getSerial();
         moved.zoneChanges = card->getZoneChanges();
-        moved.name = card->getName();
-        moved.activeFace = card->getActiveFace();
-        moved.providerId = card->getProviderId();
-        moved.leftBattlefield = fromTable && !card->getFaceDown();
+        serverrules::applyPublicIdentity(moved, card, entry.cardToMove && entry.cardToMove->face_down());
+        moved.leftBattlefield = fromTable && !moved.faceDown;
         PreMoveLki lki;
-        if (shown && !card->getFaceDown()) {
+        if (shown && !moved.faceDown) {
             moved.facts = serverrules::factsOf(*library, card, false);
             lki.hasZoneFacts = true;
             lki.zoneFacts = moved.facts;
@@ -830,7 +889,7 @@ static void noteUnknownCastRider(Server_Game *game,
                            QStringLiteral("trigger"));
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-    notice.set_card_name(spell->getName().toStdString());
+    notice.set_card_name(effecthandlers::nameOf(spell).toStdString());
     notice.set_reason(noticeReason.toStdString());
     ges.enqueueGameEvent(notice, playerId);
 }
@@ -1051,10 +1110,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 diesEv.destinationZone = targetzone->getName();
                 diesEv.subject = card.card;
                 diesEv.subjectZoneChanges = card.card->getZoneChanges();
-                diesEv.name = card.card->getName();
-                diesEv.activeFace = card.card->getActiveFace();
-                diesEv.providerId = card.card->getProviderId();
-                diesEv.faceDown = card.card->getFaceDown();
+                serverrules::applyPublicIdentity(diesEv, card.card);
                 diesEv.token = card.card->getDestroyOnZoneChange();
                 diesEv.destroyed = game->isDestroying();
                 diesEv.causerId = game->getDestroyCauser();
@@ -1081,13 +1137,11 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 zcEv.kind = rules::TriggerSpec::Event::ZoneChanged;
                 zcEv.subject = card.card;
                 zcEv.subjectZoneChanges = card.card->getZoneChanges();
-                zcEv.name = card.card->getName();
-                zcEv.activeFace = card.card->getActiveFace();
-                zcEv.providerId = card.card->getProviderId();
-                zcEv.faceDown = card.card->getFaceDown() || card.cardToMove->face_down();
+                serverrules::applyPublicIdentity(zcEv, card.card, card.cardToMove && card.cardToMove->face_down());
                 zcEv.token = card.card->getDestroyOnZoneChange();
                 zcEv.originZone = startzone->getName();
                 zcEv.destinationZone = targetzone->getName();
+                zcEv.spellResolved = startzone->getName() == ZoneNames::STACK && card.card->isSpellResolved();
                 zcEv.ownerId = !toTable ? targetId : (!fromTable ? startId : -1);
                 zcEv.controllerId = fromTable ? startId : (toTable ? targetId : zcEv.ownerId);
                 zcEv.turnPlayerId = game->getActivePlayer();
@@ -1157,13 +1211,6 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
     }
 
     return Response::RespOk;
-}
-
-/// The player an "Owner: name" line of @p annotation names, or nothing.
-static QString ownerNameIn(const QString &annotation)
-{
-    static const QRegularExpression ownerRegex{QStringLiteral("Owner: ?([^\n]+)")};
-    return ownerRegex.match(annotation).captured(1).trimmed();
 }
 
 /// KW-MUTATE (CR 730.3): a merged permanent that leaves the battlefield puts every component into the zone it went to,
@@ -1291,7 +1338,9 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             }
             if (!countered) {
                 card->getOfferedTriggerSource()->unexhaust(card);
-                game->forgetActivation(card);
+                if (card->isOfferedAbility()) {
+                    game->forgetActivation(card);
+                }
             }
         }
         // Buffs that started on a spell follow it onto the battlefield (CR 400.7a). They come back with it only when a
@@ -1304,7 +1353,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         }
         // Keep until-end-of-turn buffs attached to this object on a battlefield control change; prune otherwise.
         if (!tableControlChange && startzone->getName() == ZoneNames::TABLE && startzone->getPlayer()) {
-            game->pruneEotBuffsOf(startzone->getPlayer()->getPlayerId(), card->getId(), quintptr(card));
+            game->pruneEotBuffsOf(startzone->getPlayer()->getPlayerId(), card->getId(), card);
         }
         if (keepsArrows) {
             preservedArrows = collectAndDeleteArrowsBeforeMove(game, card, ges);
@@ -1340,6 +1389,10 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
     }
 
     if (shouldDestroyOnMove(card, startzone, targetzone)) {
+        // A token destroyed on leaving the battlefield never reaches the ordinary move's noteCardEntered below.
+        if (startzone->getName() == ZoneNames::TABLE) {
+            game->forgetEndStepDutiesOf(card);
+        }
         // Clients look the card up in the zone of the player the event names: the one it leaves, who need not be the
         // player making the move (effectsupport::leaveBattlefield).
         Server_AbstractPlayer *holder = startzone->getPlayer();
@@ -1415,8 +1468,19 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
 
         // The new id comes first: the zone reports the card to the stack order under the id it is inserted with.
         const int oldCardId = card->getId();
+        const bool controlChange = targetzone->getPlayer() != startzone->getPlayer() && keepsArrows;
+        if (controlChange) {
+            // #4501: keep the id the card had for the player it leaves, so a return to that player can give it back.
+            card->rememberPreviousCardId(startzone->getPlayer()->getPlayerId(), oldCardId);
+        }
         if ((faceDown && (startzone != targetzone)) || (targetzone->getPlayer() != startzone->getPlayer())) {
-            card->setId(targetzone->getPlayer()->newCardId());
+            const int previousId = controlChange ? rememberedCardIdFor(card, targetzone->getPlayer()) : -1;
+            if (previousId >= 0) {
+                card->setId(previousId);
+                game->markRewindResync();
+            } else {
+                card->setId(targetzone->getPlayer()->newCardId());
+            }
         }
         targetzone->insertCard(card, newX, yCoord);
         if (!keepsArrows && startzone->getName() != targetzone->getName() &&
@@ -1604,6 +1668,8 @@ bool serverrules::changeController(Server_Game *game,
 
     const int oldCardId = card->getId();
     const QString recordedOwner = ownerNameIn(card->getAnnotation());
+    // #4501: remember the id the card has for the player it leaves, so a return can give it back when it is free.
+    card->rememberPreviousCardId(fromPlayer->getPlayerId(), oldCardId);
 
     // Preserve incident arrows around Event_MoveCard without bumping vanishedTargets.
     const QList<PreservedArrow> preservedArrows = collectAndDeleteArrowsBeforeMove(game, card, ges);
@@ -1623,7 +1689,13 @@ bool serverrules::changeController(Server_Game *game,
     // CR 701.54c: a Ring-bearer another player gains control of stops being the Ring-bearer.
     card->setRingBearer(false);
     card->setFreePosition(-1, -1);
-    card->setId(to->newCardId());
+    const int previousId = rememberedCardIdFor(card, to);
+    if (previousId >= 0) {
+        card->setId(previousId);
+        game->markRewindResync();
+    } else {
+        card->setId(to->newCardId());
+    }
     target->insertCard(card, newX, yCoord);
 
     enqueueMoveCardEvents(ges, fromPlayer->getPlayerId(), from, target, card, oldCardId, -1, false, false, faceDown,
@@ -1897,6 +1969,7 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
     if (game->getGameStarted() && (game->getActivePlayer() == playerId)) {
         game->nextTurn();
     }
+    game->finishPregameIfReady(); // a conceding player no longer delays the others' keeps
 
     return Response::RespOk;
 }
@@ -2165,7 +2238,8 @@ Response::ResponseCode Server_AbstractPlayer::playBorrowedCard(const Command_Mov
     for (const EffectStatic &entry : game->getEffectStatics()) {
         const auto holdsCard = [&](const QList<RememberedObject> &list) {
             return std::any_of(list.begin(), list.end(), [&](const RememberedObject &object) {
-                return object.card == card && object.cardId == card->getId() && object.zone == startZone->getName();
+                const bool same = object.serial != 0 ? object.serial == card->getSerial() : object.card == card;
+                return same && object.cardId == card->getId() && object.zone == startZone->getName();
             });
         };
         if (holdsCard(entry.remembered) || holdsCard(entry.imprinted)) { // CE5: the imprinted set too
@@ -2303,15 +2377,19 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
                 // Still there, without the card or with the id it had.
                 QList<RememberedObject> remembered = game->getEffectStatics().at(i).remembered;
                 QList<RememberedObject> imprinted = game->getEffectStatics().at(i).imprinted;
-                remembered.removeIf([&](const RememberedObject &object) { return object.card == card; });
-                imprinted.removeIf([&](const RememberedObject &object) { return object.card == card; });
+                remembered.removeIf([&](const RememberedObject &object) {
+                    return object.serial != 0 ? object.serial == card->getSerial() : object.card == card;
+                });
+                imprinted.removeIf([&](const RememberedObject &object) {
+                    return object.serial != 0 ? object.serial == card->getSerial() : object.card == card;
+                });
                 for (const RememberedObject &object : entry.remembered) {
-                    if (object.card == card) {
+                    if (object.serial != 0 ? object.serial == card->getSerial() : object.card == card) {
                         remembered.append(object);
                     }
                 }
                 for (const RememberedObject &object : entry.imprinted) {
-                    if (object.card == card) {
+                    if (object.serial != 0 ? object.serial == card->getSerial() : object.card == card) {
                         imprinted.append(object);
                     }
                 }
@@ -2325,7 +2403,8 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
         }
         for (QList<RememberedObject> *list : {&entry.remembered, &entry.imprinted}) {
             for (RememberedObject &object : *list) {
-                if (object.card == card && object.cardId == cast->cardIdBefore) {
+                if ((object.serial != 0 ? object.serial == card->getSerial() : object.card == card) &&
+                    object.cardId == cast->cardIdBefore) {
                     object.cardId = card->getId();
                     object.zoneChanges = object.zoneChanges < 0 ? -1 : card->getZoneChanges();
                 }
@@ -2591,12 +2670,12 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
         card->setCloaked(false); // #1986: turned face down by hand, it is not cloaked (no ward {2}, CR 701.58)
     }
     card->setManualPtDelta(0, 0); // #1212: a hand adjustment belonged to the face that was showing
-    if (faceDown && card->isTempCopy() && card->getTempCopyUntilPlayer() == -2) {
+    if (faceDown && card->isTempCopy()) {
         // T8-511: a copy made as it turned up (Duration$ UntilFacedown) ends when the permanent is turned face down.
-        card->clearTempCopy();
-        card->setCopyOf(card->getTempBeforeCopyOf());
-        card->setCopyMods(card->getTempBeforeMods());
-        setCardAttrHelper(ges, playerId, zone->getName(), card->getId(), AttrAnnotation, card->getTempBeforeNote());
+        serverrules::DurationMoment faceDownMoment;
+        faceDownMoment.kind = serverrules::DurationMoment::FaceDown;
+        faceDownMoment.subject = card;
+        game->sweepDurations(faceDownMoment, ges);
     }
 
     // Automated card effects: turning a face-down permanent on a battlefield face up (special action, no stack).
@@ -2616,7 +2695,7 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     event.set_zone_name(zone->getName().toStdString());
     event.set_card_id(card->getId());
     if (!faceDown) {
-        event.set_card_name(card->getName().toStdString());
+        event.set_card_name(serverrules::publicIdentityOf(card).name.toStdString());
         event.set_card_provider_id(card->getProviderId().toStdString());
         if (!card->getFoil().isEmpty()) {
             event.set_card_foil(card->getFoil().toStdString());
@@ -2778,8 +2857,13 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
                                                     bool faceDown,
                                                     const QString &color,
                                                     const QString &pt,
-                                                    const AbilityTokenMark &mark)
+                                                    const AbilityTokenMark &mark,
+                                                    bool manualToken)
 {
+    if (!faceDown && !manualToken && zone->getName() == ZoneNames::TABLE &&
+        EnterBatch::refuseUnhonourableTokenEntry(game, this, nullptr, cardRef.name, cardRef.tokenScript, ges)) {
+        return nullptr;
+    }
     int tokenId = -1;
     if (nextTokenId >= 0) {
         bool taken = false;
@@ -2791,18 +2875,16 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
         tokenId = taken ? -1 : nextTokenId;
         nextTokenId = -1;
     }
-    if (tokenId < 0 && (mark.abilityIndex >= 0 || mark.triggerIndex >= 0)) {
-        // The redo of an undone action: an offer comes back under the id the undone one had.
-        while (!releasedOfferIds.isEmpty() && tokenId < 0) {
-            const int candidate = releasedOfferIds.takeFirst();
-            bool taken = candidate >= nextCardId;
-            for (const Server_CardZone *z : zones) {
-                for (const Server_Card *c : z->getCards()) {
-                    taken = taken || c->getId() == candidate;
-                }
+    if (tokenId < 0 && !releasedTokenIds.isEmpty()) {
+        // The redo of an undone action: a token comes back under the id the undone one had, whichever link makes it.
+        const int candidate = releasedTokenIds.takeFirst();
+        bool taken = candidate >= nextCardId;
+        for (const Server_CardZone *z : zones) {
+            for (const Server_Card *c : z->getCards()) {
+                taken = taken || c->getId() == candidate;
             }
-            tokenId = taken ? -1 : candidate;
         }
+        tokenId = taken ? -1 : candidate;
     }
     auto *card = new Server_Card(CardRef{cardRef.name, cardRef.providerId}, tokenId >= 0 ? tokenId : newCardId(),
                                  xCoord, yCoord);
@@ -2885,8 +2967,9 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
     int yCoord = cmd.y();
 
     Server_Card *targetCard = nullptr;
+    Server_CardZone *targetZone = nullptr;
     if (cmd.has_target_card_id()) {
-        Server_CardZone *targetZone = zones.value(nameFromStdString(cmd.target_zone()));
+        targetZone = zones.value(nameFromStdString(cmd.target_zone()));
         if (targetZone) {
             targetCard = targetZone->getCard(cmd.target_card_id());
             if (targetCard && count > 1 &&
@@ -2894,27 +2977,10 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
                  cmd.target_mode() == Command_CreateToken::TRANSFORM_INTO)) {
                 return Response::RespFunctionNotAllowed;
             }
-            if (targetCard && cmd.target_mode() == Command_CreateToken::TRANSFORM_INTO) {
-                if (targetCard->getParentCard()) {
-                    ges.enqueueGameEvent(makeAttachCardEvent(targetCard), playerId);
-                }
-
-                for (Server_Card *attachedCard : targetCard->getAttachedCards()) {
-                    ges.enqueueGameEvent(makeAttachCardEvent(attachedCard),
-                                         attachedCard->getZone()->getPlayer()->getPlayerId());
-                }
-
-                if (zone->hasCoords() && zone == targetZone) {
-                    xCoord = targetCard->getX();
-                    yCoord = targetCard->getY();
-                }
-
-                targetZone->removeCard(targetCard);
-
-                Event_DestroyCard event;
-                event.set_zone_name(targetZone->getName().toStdString());
-                event.set_card_id(static_cast<::google::protobuf::uint32>(cmd.target_card_id()));
-                ges.enqueueGameEvent(event, playerId);
+            if (targetCard && cmd.target_mode() == Command_CreateToken::TRANSFORM_INTO && zone->hasCoords() &&
+                zone == targetZone) {
+                xCoord = targetCard->getX();
+                yCoord = targetCard->getY();
             }
         }
     }
@@ -2986,6 +3052,32 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
         }
     }
 
+    // A hand-made token that is a card with an "enters under an opponent's control" line is refused before anything
+    // changes (no target is replaced, no token exists); with automation off the players make it by hand.
+    if (!cmd.face_down() && zone->getName() == ZoneNames::TABLE && manualTypes.isEmpty() &&
+        EnterBatch::refuseUnhonourableTokenEntry(game, this, nullptr, cardName, scriptKey, ges)) {
+        return Response::RespOk;
+    }
+
+    // The target of a transform into is removed only after the refusal above, so a refused command changes nothing.
+    if (targetCard && targetZone && cmd.target_mode() == Command_CreateToken::TRANSFORM_INTO) {
+        if (targetCard->getParentCard()) {
+            ges.enqueueGameEvent(makeAttachCardEvent(targetCard), playerId);
+        }
+
+        for (Server_Card *attachedCard : targetCard->getAttachedCards()) {
+            ges.enqueueGameEvent(makeAttachCardEvent(attachedCard),
+                                 attachedCard->getZone()->getPlayer()->getPlayerId());
+        }
+
+        targetZone->removeCard(targetCard);
+
+        Event_DestroyCard event;
+        event.set_zone_name(targetZone->getName().toStdString());
+        event.set_card_id(static_cast<::google::protobuf::uint32>(cmd.target_card_id()));
+        ges.enqueueGameEvent(event, playerId);
+    }
+
     // Each token is made in turn, so getFreeGridColumn sees the earlier ones and gives every token its own slot; each
     // gets its own create events and enters triggers, and the whole command stays one undo step.
     const int baseX = xCoord;
@@ -3006,8 +3098,12 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
         }
 
         card = createTokenCard(zone, {cardName, cardProviderId, scriptKey, scriptTypes}, tokenX, tokenY, cardAnnotation,
-                               cmd.destroy_on_zone_change(), ges, cmd.face_down(), cardColor, cardPt, nextTokenMark);
+                               cmd.destroy_on_zone_change(), ges, cmd.face_down(), cardColor, cardPt, nextTokenMark,
+                               !manualTypes.isEmpty());
         nextTokenMark = AbilityTokenMark();
+        if (!card) {
+            return Response::RespOk;
+        }
 
         // MANUAL-TOKEN-TRIGGERS: a token made by hand enters the battlefield like one an effect creates, so the command
         // handler offers the watchers' enters triggers (noteEntered does nothing when automation is off). A token that
@@ -3902,6 +3998,7 @@ void Server_AbstractPlayer::getPlayerProperties(ServerInfo_PlayerProperties &res
     result.set_sideboard_locked(sideboardLocked);
     result.set_freeform_battlefield(freeformBattlefield);
     result.set_ready_start(readyStart);
+    result.set_kept_opening_hand(game->getGameStarted() && game->hasKeptOpeningHand(playerId));
     if (deck) {
         result.set_deck_hash(deck->getDeckHash().toStdString());
         const auto &playmat = deck->getPlaymat();

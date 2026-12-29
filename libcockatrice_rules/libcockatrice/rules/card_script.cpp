@@ -2152,9 +2152,9 @@ CardScript CardScript::parse(const QString &text)
     // `K:Fading:N` is the same with fade counters, except that the upkeep checks first and sacrifices when there is
     // none left to remove. The counters are the `etbCounter` keyword the server already applies as the permanent
     // enters; a bare `K:Vanishing` (Tidewalker) has its own and only needs the triggers. The sacrifice is a
-    // CounterRemoved trigger for Vanishing (any removal of the last counter counts) and the second of two gated
-    // upkeep triggers for Fading (checked when offered, before a removal runs: a Branch arm's gate is measured again
-    // after the other arm, which would sacrifice at the last counter instead of the next upkeep).
+    // CounterRemoved trigger for Vanishing (any removal of the last counter counts) and, for Fading, one upkeep
+    // trigger whose Branch is decided once when it resolves: a fade counter is removed if there is one, else the
+    // permanent is sacrificed.
     for (CardFace &face : script.faces) {
         QStringList etbKeywords;
         bool vanishing = false;
@@ -2190,10 +2190,11 @@ CardScript CardScript::parse(const QString &text)
                 }
                 face.triggers.append(ScriptAbility::parse(
                     QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
-                                   "CheckSVar$ FadingLeft | SVarCompare$ GE1 | Execute$ FadingRemove")));
-                face.triggers.append(ScriptAbility::parse(
-                    QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
-                                   "CheckSVar$ FadingLeft | SVarCompare$ LT1 | Execute$ FadingSac")));
+                                   "Execute$ FadingUpkeep")));
+                face.svars.insert(QStringLiteral("FadingUpkeep"),
+                                  QStringLiteral("DB$ Branch | BranchConditionSVar$ FadingLeft | "
+                                                 "BranchConditionSVarCompare$ GE1 | TrueSubAbility$ FadingRemove | "
+                                                 "FalseSubAbility$ FadingSac"));
                 face.svars.insert(QStringLiteral("FadingLeft"), QStringLiteral("Count$CardCounters.FADE"));
                 face.svars.insert(
                     QStringLiteral("FadingRemove"),
@@ -3058,7 +3059,8 @@ CardScript CardScript::parse(const QString &text)
     // creature). While the card sits in exile, whenever the encoded creature deals combat damage to a player, its
     // controller may cast a copy of the card without paying its mana cost. The encode is untargeted and optional (no
     // ValidTgts$: the controller picks a creature at resolution, or declines); the cast offer goes to the encoded
-    // creature's controller (OptionalDecider$), which differs from the exiled card's owner if the creature is stolen.
+    // creature's controller (OptionalDecider$), which differs from the exiled card's owner if the creature is stolen;
+    // the Play's Controller$ makes that same controller cast the copy on their own stack.
     for (CardFace &face : script.faces) {
         const bool spell =
             face.types.contains(QLatin1String("Instant")) || face.types.contains(QLatin1String("Sorcery"));
@@ -3071,10 +3073,10 @@ CardScript CardScript::parse(const QString &text)
                                          "Destination$ Exile | Haunting$ True | Optional$ True"));
         face.svars.insert(QStringLiteral("CipherCast"),
                           QStringLiteral("DB$ Play | Defined$ Self | CopyCard$ True | WithoutManaCost$ True | "
-                                         "Optional$ True"));
+                                         "Optional$ True | Controller$ TriggeredSourceController"));
         face.triggers.append(ScriptAbility::parse(QStringLiteral(
-            "Mode$ ChangesZone | Origin$ Stack | Destination$ Graveyard | ValidCard$ Card.Self | TriggerZones$ "
-            "Graveyard | "
+            "Mode$ ChangesZone | Origin$ Stack | Destination$ Graveyard | ValidCard$ Card.Self | SpellResolved$ True | "
+            "TriggerZones$ Graveyard | "
             "Execute$ CipherExile | TriggerDescription$ Cipher (Then you may exile this spell card encoded on a "
             "creature you control.)")));
         face.triggers.append(ScriptAbility::parse(QStringLiteral(
@@ -3517,43 +3519,67 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
-    // STACK-CASCADE: `S:Mode$ Continuous | AffectedZone$ Stack | AddKeyword$ Cascade` gives the spells it names the
-    // Cascade trigger. The grantor's face holds the trigger and its chain; the server offers it, in the grantor's name,
-    // when an affected spell is cast (the same SVar shape an Animate-granted trigger uses). An Effect's static lives in
-    // an SVar (`DB$ Effect | StaticAbilities$ GrantCascade`), so the SVar lines are read too.
+    // STACK-CASCADE / STACK-STORM: `S:Mode$ Continuous | AffectedZone$ Stack | AddKeyword$ Cascade|Storm` gives the
+    // spells it names the cast trigger. The grantor's face holds the trigger and its chain; the server offers it, in
+    // the grantor's name, when an affected spell is cast (the same SVar shape an Animate-granted trigger uses). An
+    // Effect's static lives in an SVar (`DB$ Effect | StaticAbilities$ GrantCascade|GrantStorm`), so the SVar lines
+    // are read too.
     for (CardFace &face : script.faces) {
-        const auto grantsStackCascade = [](const ScriptAbility &line) {
-            if (line.api != QLatin1String("Continuous") ||
-                line.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Stack")) {
+        const auto grantsStackKeyword = [](const ScriptAbility &line, const char *wanted) {
+            if (line.api != QLatin1String("Continuous")) {
+                return false;
+            }
+            bool stack = false;
+            for (const QString &zone : line.param(QStringLiteral("AffectedZone")).split(QLatin1Char(','))) {
+                stack = stack || zone.trimmed() == QLatin1String("Stack");
+            }
+            if (!stack) {
                 return false;
             }
             for (const QString &keyword : line.param(QStringLiteral("AddKeyword")).split(QLatin1Char('&'))) {
-                if (keyword.trimmed() == QLatin1String("Cascade")) {
+                if (keyword.trimmed() == QLatin1String(wanted)) {
                     return true;
                 }
             }
             return false;
         };
         bool cascade = false;
+        bool storm = false;
+        const auto scanLine = [&](const ScriptAbility &line) {
+            cascade = cascade || grantsStackKeyword(line, "Cascade");
+            storm = storm || grantsStackKeyword(line, "Storm");
+        };
         for (const ScriptAbility &line : std::as_const(face.statics)) {
-            cascade = cascade || grantsStackCascade(line);
+            scanLine(line);
         }
-        for (auto it = face.svars.cbegin(); !cascade && it != face.svars.cend(); ++it) {
+        for (auto it = face.svars.cbegin(); (!cascade || !storm) && it != face.svars.cend(); ++it) {
             if (!it.value().contains(QLatin1String("Mode$ Continuous"))) {
                 continue;
             }
-            cascade = grantsStackCascade(ScriptAbility::parse(it.value()));
+            scanLine(ScriptAbility::parse(it.value()));
         }
-        if (!cascade) {
-            continue;
+        if (cascade) {
+            face.svars.insert(QString::fromLatin1(kStackCascadeTrigger),
+                              QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ %1 | "
+                                             "TriggerDescription$ Cascade (When you cast this spell, exile cards "
+                                             "from the top of your library until you exile a nonland card that costs "
+                                             "less. You may cast it without paying its mana cost.)")
+                                  .arg(QString::fromLatin1(kStackCascadeRun)));
+            face.svars.insert(QString::fromLatin1(kStackCascadeRun), QStringLiteral("DB$ Cascade"));
         }
-        face.svars.insert(QString::fromLatin1(kStackCascadeTrigger),
-                          QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ %1 | "
-                                         "TriggerDescription$ Cascade (When you cast this spell, exile cards "
-                                         "from the top of your library until you exile a nonland card that costs "
-                                         "less. You may cast it without paying its mana cost.)")
-                              .arg(QString::fromLatin1(kStackCascadeRun)));
-        face.svars.insert(QString::fromLatin1(kStackCascadeRun), QStringLiteral("DB$ Cascade"));
+        if (storm) {
+            face.svars.insert(QString::fromLatin1(kStackStormTrigger),
+                              QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ %1 | "
+                                             "TriggerDescription$ Storm (When you cast this spell, copy it for each "
+                                             "spell cast before it this turn. You may choose new targets for the "
+                                             "copies.)")
+                                  .arg(QString::fromLatin1(kStackStormRun)));
+            face.svars.insert(QString::fromLatin1(kStackStormRun),
+                              QStringLiteral("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Amount$ %1 | "
+                                             "MayChooseTarget$ True")
+                                  .arg(QString::fromLatin1(kStackStormCount)));
+            face.svars.insert(QString::fromLatin1(kStackStormCount), QStringLiteral("TriggerCount$CurrentStormCount"));
+        }
     }
     // KW-REBOUND (CR 702.88): a bare `K:Rebound`. The server exiles a spell cast from hand as it resolves and puts a
     // REBOUND counter on it (CardEffectResolver, ReboundExile). The card then has an upkeep trigger in exile: clear the

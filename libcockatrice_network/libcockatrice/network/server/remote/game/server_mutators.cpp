@@ -2,6 +2,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "effect_handler.h"
 #include "effects/life_replace.h"
 #include "server_abstract_player.h"
 #include "server_card.h"
@@ -188,7 +189,11 @@ setCardDamage(Server_AbstractPlayer *player, GameEventStorage &ges, int cardId, 
     return response;
 }
 
-void changeLife(Server_Player *player, GameEventStorage &ges, int delta, ResolveUndoStep *undo, bool isDamage)
+void changeLife(Server_Player *player,
+                GameEventStorage &ges,
+                int delta,
+                QList<ResolveUndoStep> *undoSteps,
+                bool isDamage)
 {
     // CANT-CHANGE-LIFE: forward changes only. Undo calls Server_Player::changeLife, which nothing locks.
     if ((delta > 0 && !serverrules::canGainLife(player)) || (delta < 0 && !serverrules::canLoseLife(player))) {
@@ -214,7 +219,7 @@ void changeLife(Server_Player *player, GameEventStorage &ges, int delta, Resolve
                                                         game->lifeLossCauseController, &drawInstead);
                 if (drawInstead > 0) {
                     // Nefarious Lich: no life is gained; the player draws that many cards instead.
-                    player->drawCards(ges, drawInstead);
+                    player->drawCardsWithUndo(ges, drawInstead, undoSteps);
                 }
                 if (delta < 0) {
                     // A GainLife line replaced the gain with a loss (Plague Drone, Tainted Remedy): the loss's own
@@ -237,18 +242,13 @@ void changeLife(Server_Player *player, GameEventStorage &ges, int delta, Resolve
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
                 notice.set_card_id(unreadable->getId());
-                notice.set_card_name(unreadable->getName().toStdString());
+                notice.set_card_name(effecthandlers::nameOf(unreadable).toStdString());
                 notice.set_reason(QStringLiteral("%1 may change the life %2 %3; adjust the life total by hand")
-                                      .arg(unreadable->getName(), player->getPlayerName(), what)
+                                      .arg(effecthandlers::nameOf(unreadable), player->getPlayerName(), what)
                                       .toStdString());
                 ges.enqueueGameEvent(notice, player->getPlayerId());
             }
         }
-    }
-    if (undo) {
-        undo->kind = ResolveUndoStep::Life;
-        undo->playerId = player->getPlayerId();
-        undo->lifeDelta = delta;
     }
     // A forward gain (after replacements; damage is never one) offers LifeGained triggers once, however large (CR
     // 603.2, 119.9). Noted before the change so FirstTime$ sees the turn's earlier gains; the event also records the
@@ -263,7 +263,18 @@ void changeLife(Server_Player *player, GameEventStorage &ges, int delta, Resolve
     if (offersGain) {
         game->notePlayerEvent(rules::TriggerSpec::Event::LifeGained, player->getPlayerId(), actualGain);
     }
-    player->changeLife(delta, ges, !offersGain);
+    const int stepsBefore = undoSteps ? int(undoSteps->size()) : 0;
+    int landed = 0;
+    player->changeLife(delta, ges, !offersGain, false, &landed);
+    if (undoSteps && landed != 0) {
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Life;
+        step.playerId = player->getPlayerId();
+        step.lifeDelta = landed;
+        // A loss body this change set off appended its own steps while the life change was in progress: this step
+        // happened first chronologically, so undo applies it last (after the body's changes are taken back).
+        undoSteps->insert(std::min(stepsBefore, int(undoSteps->size())), step);
+    }
     if (delta != 0) {
         serverrules::invalidateActiveEvalCache(game);
     }

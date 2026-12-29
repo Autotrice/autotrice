@@ -213,6 +213,7 @@ protected:
 
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, true));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 };
 

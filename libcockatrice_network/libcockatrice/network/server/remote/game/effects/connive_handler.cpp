@@ -122,10 +122,7 @@ public:
                 connived.kind = rules::TriggerSpec::Event::Connives;
                 connived.subject = subject;
                 connived.subjectZoneChanges = subject->getZoneChanges();
-                connived.name = subject->getName();
-                connived.activeFace = subject->getActiveFace();
-                connived.providerId = subject->getProviderId();
-                connived.faceDown = subject->getFaceDown();
+                serverrules::applyPublicIdentity(connived, subject);
                 connived.controllerId = controller->getPlayerId();
                 connived.turnPlayerId = game->getActivePlayer();
                 if (scripts) {
@@ -141,29 +138,10 @@ public:
         }
         ResolveUndoStep drawn;
         if (drawCount > 0) {
-            QSet<int> beforeIds;
-            for (const Server_Card *c : hand->getCards()) {
-                beforeIds.insert(c->getId());
-            }
-            controller->drawCards(ges, drawCount);
-            drawn.kind = ResolveUndoStep::Draw;
-            drawn.playerId = controller->getPlayerId();
-            for (const Server_Card *c : hand->getCards()) {
-                if (!beforeIds.contains(c->getId())) {
-                    drawn.drawnCardIds.append(c->getId());
-                }
-            }
-            if (!drawn.drawnCardIds.isEmpty()) {
-                undoSteps.append(drawn);
-                controller->noteDrawEvents(drawn.drawnCardIds.size());
-            }
+            drawn = controller->drawCardsWithUndo(ges, drawCount, &undoSteps);
         }
         if (loseLife > 0) {
-            ResolveUndoStep lifeStep;
-            mutators::changeLife(controller, ges, -loseLife, &lifeStep);
-            if (lifeStep.lifeDelta != 0) {
-                undoSteps.append(lifeStep);
-            }
+            mutators::changeLife(controller, ges, -loseLife, &undoSteps);
         }
         // The chosen hand cards, then the first drawnDiscards cards this connive drew (they are interchangeable).
         QList<Server_Card *> pickedCards;

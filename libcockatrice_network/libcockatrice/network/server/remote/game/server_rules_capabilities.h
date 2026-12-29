@@ -73,6 +73,14 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
 /// stack, else `reason` says why. Mana abilities are left to Command_TapForMana.
 void appendGrantedAbilities(Server_Game *game, int activatorId, const Server_Card *card, Response_CardSupport &out);
 
+/// CAST-OPTION: appends to @p out the cast options @p card has in @p zone for @p askerId (normal cost, printed and
+/// granted alternative costs, graveyard keyword costs, permission statics), each with the Command_PayCost key.
+void appendCastOptions(Server_Game *game,
+                       int askerId,
+                       const Server_Card *card,
+                       const QString &zone,
+                       Response_CardSupport &out);
+
 } // namespace serverrules
 
 #endif

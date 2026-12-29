@@ -269,15 +269,114 @@ void registerDelayedTriggerChecks(EffectRegistry &registry);
 void registerManaChecks(EffectRegistry &registry);
 void registerImmediateTriggerChecks(EffectRegistry &registry);
 /// What a reflexive trigger's `Execute$` chain (and every SVar it names) reads beyond its own links: the objects
-/// `RememberObjects$` would carry (`Remembered`, `TriggerRemembered$...` and kin; a `Cleanup` link only forgets), and
-/// the trigger's own event amount (`TriggerCount$`). checkImmediateTrigger judges `RememberObjects$` against the first;
-/// the enter batch's follow-up gate (replacement_spec.cpp) refuses either when the trigger carries nothing.
+/// `RememberObjects$` would carry (`Remembered`, `TriggerRemembered$...`, `DelayTriggerRemembered...` and kin; a
+/// `Cleanup` link only forgets), and the trigger's own event amount (`TriggerCount$`). One predicate for the three
+/// readers: checkImmediateTrigger judges `RememberObjects$` against the detailed flags, the enter batch's follow-up
+/// gate (replacement_spec.cpp) refuses `carried` or `triggerCount` when the trigger carries nothing, and the resolve
+/// handler (immediate_trigger_handler.cpp) refuses a missing carried record only when `carried` is set.
 struct ImmediateExecuteReads
 {
     bool carried = false;      ///< reads the carried objects, in any form
     bool triggerCount = false; ///< reads `TriggerCount$` (the amount the trigger's own event carries)
+    bool cards = false;       ///< reads the carried cards (plain `Remembered` on a card API, `TriggerRemembered$Card*`)
+    bool players = false;     ///< reads the carried players (`Defined$ Remembered` on a player API)
+    bool cmc = false;         ///< reads `TriggerRemembered$CardManaCost`
+    bool unsupported = false; ///< reads a carried-object form the offer does not supply (CardCounters and kin)
+    bool delayTrigger = false; ///< reads `DelayTriggerRemembered` / `DelayTriggerRememberedLKI`, the delayed name
+    bool unknown = false;      ///< a strict read named an SVar the face lacks or that does not parse
 };
-ImmediateExecuteReads immediateExecuteReads(const QString &execute, const QMap<QString, QString> &svars);
+/// @p carriedPlayers says whether `RememberObjects$` puts players into the reflexive trigger, so a
+/// `DelayTriggerRemembered` read is judged as a player read; the enter gate and resolve handler pass false.
+/// @p strictUnknown also counts an SVar the chain names but @p svars lacks (or that does not parse) in `unknown`.
+ImmediateExecuteReads immediateExecuteReads(const QString &execute,
+                                            const QMap<QString, QString> &svars,
+                                            bool carriedPlayers = false,
+                                            bool strictUnknown = false);
+/// True when the Execute$ chain @p execute (or any SVar it names) reads what the resolve remembered. An unknown SVar,
+/// a missing @p svars map or an unreadable chain counts as reading it, so a guarded step never binds an opaque chain.
+bool immediateExecuteReadsRemembered(const QString &execute, const QMap<QString, QString> *svars);
+
+/// The context an ImmediateTrigger link of a replacement body (or a guarded step) is read in. The contexts differ only
+/// in what they seed as Remembered, which amounts exist and whether a number can be carried into the reflexive trigger.
+struct ImmediateTriggerContext
+{
+    enum class Remembered
+    {
+        None,        ///< no remembered card is seeded; Remembered comes from an earlier link or the source's memory
+        SeededCard,  ///< one card is seeded as Remembered: the moved, entering or damaged card
+        GuardedStep, ///< the cards a guarded step remembers, known only once that step ran
+    };
+    Remembered remembered = Remembered::None;
+    bool replacedDamage = false;             ///< `ReplaceCount$DamageAmount` names the damage this body replaces
+    bool carriesNumber = true;               ///< `TriggerAmount$` / `RememberSVarAmount$` may carry a number
+    bool remembersEach = true;               ///< `RememberEach$` may offer one trigger per remembered object
+    bool carriesDiscarded = true;            ///< `RememberDiscarded$` may carry discarded cards
+    bool announces = true;                   ///< `Announce$` / `AnnounceMax$` may name an announced cost count
+    bool onlySeededRememberObjects = false;  ///< `RememberObjects$` may only name the seeded remembered card
+    bool executeNeedsCarriedObjects = false; ///< an Execute$ read of Remembered needs RememberObjects$ to carry it
+    bool guardedGate = false;                ///< bind only the `ConditionDefined$ Remembered` card gate
+};
+
+/// The contexts of the readers: an ordinary trigger (the default context), a Moved body follow-up, an entering
+/// body's follow-up, a DamageDone chain link, and the gate after a guarded remembering step.
+inline ImmediateTriggerContext immediateTriggerDefaultContext()
+{
+    return {};
+}
+inline ImmediateTriggerContext immediateTriggerMovedContext()
+{
+    ImmediateTriggerContext context;
+    context.remembered = ImmediateTriggerContext::Remembered::SeededCard;
+    context.announces = false; // a replacement body's follow-up has no ability cost whose count is announced
+    return context;
+}
+inline ImmediateTriggerContext immediateTriggerEnterContext()
+{
+    ImmediateTriggerContext context;
+    context.remembered = ImmediateTriggerContext::Remembered::SeededCard;
+    context.carriesNumber = false;
+    context.remembersEach = false;
+    context.carriesDiscarded = false;
+    context.announces = false;
+    context.onlySeededRememberObjects = true;
+    context.executeNeedsCarriedObjects = true;
+    return context;
+}
+inline ImmediateTriggerContext immediateTriggerDamageContext()
+{
+    ImmediateTriggerContext context;
+    context.remembered = ImmediateTriggerContext::Remembered::SeededCard;
+    context.replacedDamage = true;
+    context.announces = false;
+    return context;
+}
+inline ImmediateTriggerContext immediateTriggerGuardedContext()
+{
+    ImmediateTriggerContext context;
+    context.remembered = ImmediateTriggerContext::Remembered::GuardedStep;
+    context.carriesNumber = false;
+    context.remembersEach = false;
+    context.carriesDiscarded = false;
+    context.announces = false;
+    context.guardedGate = true;
+    return context;
+}
+
+/// What the shared ImmediateTrigger check found. @ref reasons is every reason the link cannot be read;
+/// @ref contextReasons is the subset the context itself refuses (a key the context has nothing to supply for), so the
+/// enter gate can name its own refusal before the link's other reasons.
+struct ImmediateTriggerCheck
+{
+    QStringList reasons;
+    QStringList contextReasons;
+};
+
+/// The one check of whether an ImmediateTrigger link may be read in @p context. registerImmediateTriggerChecks uses
+/// the default context; replacement-body Moved, enter and DamageDone paths and the guarded-step gate pass their own.
+ImmediateTriggerCheck checkImmediateTriggerInContext(const ScriptAbility &ability,
+                                                     bool playerChosen,
+                                                     const QMap<QString, QString> *svars,
+                                                     const ImmediateTriggerContext &context);
 void registerAttackExertChecks(EffectRegistry &registry);
 void registerAttackEnlistChecks(EffectRegistry &registry);
 void registerPeekAndRevealChecks(EffectRegistry &registry);

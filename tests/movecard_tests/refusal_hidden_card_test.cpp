@@ -213,6 +213,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         watcherInfo.set_name("W");
         watcherInfo.set_user_level(ServerInfo_User::IsRegistered);
         watcher = new QuietUserInterface(&server, watcherInfo);

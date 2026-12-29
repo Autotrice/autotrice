@@ -23,12 +23,16 @@
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cost_payment.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -207,6 +211,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         game->setActivePhase(3); // first main phase: a sorcery may be cast
     }
 
@@ -284,6 +289,74 @@ protected:
         Command_UndoMana cmd;
         ResponseContainer undoRc(0);
         return player->cmdUndoMana(cmd, undoRc, ges);
+    }
+
+    /// Answers the two Assist prompts: @p helper is named by @p caster, who then pays @p amount of generic mana.
+    void answerAssist(Server_Player *caster, Server_Player *helper, int amount, GameEventStorage &ges)
+    {
+        const PendingResolve *first = game->getPendingResolve();
+        ASSERT_NE(first, nullptr) << "the caster is asked which player assists";
+        EXPECT_EQ(first->responderId, caster->getPlayerId());
+        int helperIndex = -1;
+        for (int i = 0; i < first->spec.options.size(); ++i) {
+            if (first->spec.options[i].key == QStringLiteral("p%1").arg(helper->getPlayerId())) {
+                helperIndex = i;
+            }
+        }
+        ASSERT_GE(helperIndex, 0);
+        Command_PromptResponse named;
+        named.set_prompt_id(first->promptId);
+        named.add_option(helperIndex);
+        ResponseContainer rc1(0);
+        ASSERT_EQ(caster->cmdPromptResponse(named, rc1, ges), Response::RespOk);
+
+        const PendingResolve *second = game->getPendingResolve();
+        ASSERT_NE(second, nullptr) << "the helper is asked how much they pay";
+        EXPECT_EQ(second->responderId, helper->getPlayerId());
+        ASSERT_GT(second->spec.options.size(), amount);
+        Command_PromptResponse payAmount;
+        payAmount.set_prompt_id(second->promptId);
+        payAmount.add_option(amount);
+        ResponseContainer rc2(0);
+        ASSERT_EQ(helper->cmdPromptResponse(payAmount, rc2, ges), Response::RespOk);
+    }
+
+    void payWithAssist(Server_Player *caster,
+                       Server_Player *helper,
+                       const Server_Card *spell,
+                       int amount,
+                       GameEventStorage &ges)
+    {
+        const Paid asked = pay(caster, spell, ges);
+        ASSERT_EQ(asked.code, Response::RespOk);
+        answerAssist(caster, helper, amount, ges);
+        ASSERT_EQ(game->getPendingResolve(), nullptr);
+    }
+
+    static Response::ResponseCode run(Server_Player *player, const GameCommand &command)
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->processGameCommand(command, rc, ges);
+    }
+
+    static Response::ResponseCode castCard(Server_Player *player, const Server_Card *card)
+    {
+        GameCommand command;
+        auto *move = command.MutableExtension(Command_MoveCard::ext);
+        move->set_start_player_id(player->getPlayerId());
+        move->set_start_zone(ZoneNames::HAND);
+        move->set_target_player_id(player->getPlayerId());
+        move->set_target_zone(ZoneNames::STACK);
+        move->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        return run(player, command);
+    }
+
+    static Response::ResponseCode undoCast(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
+        return run(player, command);
     }
 };
 
@@ -454,4 +527,101 @@ TEST_F(AssistAutoPayTest, TheHelperMayOnlyPayWhatIsLeftOfTheGenericCostAfterARed
     const PendingResolve *second = game->getPendingResolve();
     ASSERT_NE(second, nullptr);
     EXPECT_EQ(second->spec.options.size(), 2) << "the cost is {1}{B} after the reduction: 0..1";
+}
+
+TEST_F(AssistAutoPayTest, PayWithHelperThenUndoManaRestoresBothPools)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    Server_Player *helper = players[1];
+    Server_Card *spell = put(caster, "Test Choice Cost", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    setPool(caster, "b", 1);
+    setPool(helper, "r", 3);
+
+    GameEventStorage ges;
+    payWithAssist(caster, helper, spell, 2, ges);
+    ASSERT_EQ(pool(caster, "b"), 0);
+    ASSERT_EQ(pool(helper, "r"), 1);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoMana(caster, undoGes), Response::RespOk);
+    EXPECT_EQ(pool(caster, "b"), 1) << "the caster's payment is back";
+    EXPECT_EQ(pool(helper, "r"), 3) << "the helper's share is back";
+}
+
+TEST_F(AssistAutoPayTest, UndoCastWithHelperRestoresBothPools)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    Server_Player *helper = players[1];
+    Server_Card *spell = put(caster, "Test Choice Cost", ZoneNames::HAND);
+    ASSERT_NE(spell, nullptr);
+    setPool(caster, "b", 1);
+    setPool(helper, "r", 3);
+
+    ASSERT_EQ(castCard(caster, spell), Response::RespOk);
+    ASSERT_EQ(spell->getZone()->getName(), ZoneNames::STACK);
+    GameEventStorage ges;
+    payWithAssist(caster, helper, spell, 2, ges);
+    ASSERT_EQ(pool(caster, "b"), 0);
+    ASSERT_EQ(pool(helper, "r"), 1);
+
+    ASSERT_EQ(undoCast(caster), Response::RespOk);
+    EXPECT_TRUE(zone(caster, ZoneNames::HAND)->getCards().contains(spell)) << "the spell is back in hand";
+    EXPECT_EQ(pool(caster, "b"), 1) << "the caster's payment is back";
+    EXPECT_EQ(pool(helper, "r"), 3) << "the helper's share is back";
+}
+
+TEST_F(AssistAutoPayTest, HelperPersistentManaIsCountedDownAndRestoredOnUndo)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    Server_Player *helper = players[1];
+    Server_Card *spell = put(caster, "Test Choice Cost", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    setPool(caster, "b", 1);
+    setPool(helper, "r", 2);
+    const int red = rules::ManaPool::indexOf(QLatin1Char('R'));
+    helper->addPersistentMana(red, 2);
+    ASSERT_EQ(helper->getPersistentMana().at(red), 2);
+
+    GameEventStorage ges;
+    payWithAssist(caster, helper, spell, 2, ges);
+    EXPECT_EQ(pool(helper, "r"), 0);
+    EXPECT_EQ(helper->getPersistentMana().at(red), 0) << "the helper's persistent mana is counted down";
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoMana(caster, undoGes), Response::RespOk);
+    EXPECT_EQ(pool(helper, "r"), 2);
+    EXPECT_EQ(helper->getPersistentMana().at(red), 2) << "undo restores the helper's persistent mana";
+}
+
+TEST_F(AssistAutoPayTest, ManaSpentToCastCountsTheHelpersMana)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    Server_Player *helper = players[1];
+    Server_Card *spell = put(caster, "Test Choice Cost", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    setPool(caster, "b", 1);
+    setPool(helper, "r", 3);
+
+    GameEventStorage ges;
+    payWithAssist(caster, helper, spell, 2, ges);
+    const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
+    ASSERT_NE(history, nullptr);
+    EXPECT_EQ(history->manaSpentCastingSpells.value(caster->getPlayerId(), 0), 1);
+    EXPECT_EQ(history->manaSpentCastingSpells.value(helper->getPlayerId(), 0), 2)
+        << "the helper's mana counts as spent to cast the spell";
+    EXPECT_EQ(spell->getManaSpent(), (QList<int>{0, 0, 1, 2, 0, 0}))
+        << "the spell's total mana spent includes the helper's share";
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoMana(caster, undoGes), Response::RespOk);
+    const std::shared_ptr<const rules::TurnHistory> afterUndo = game->getTurnHistory();
+    ASSERT_NE(afterUndo, nullptr);
+    EXPECT_EQ(afterUndo->manaSpentCastingSpells.value(caster->getPlayerId(), 0), 0);
+    EXPECT_EQ(afterUndo->manaSpentCastingSpells.value(helper->getPlayerId(), 0), 0);
+    EXPECT_TRUE(spell->getManaSpent().isEmpty());
 }

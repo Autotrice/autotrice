@@ -23,6 +23,8 @@ struct DepartedEventCard;
 class Server_Game;
 class Server_Player;
 struct CombatBlockSnapshot;
+struct TriggerEvent;
+struct ZoneBatchCard;
 
 namespace rules
 {
@@ -60,6 +62,32 @@ bool exists(const Server_Card *card);
 
 /// On the battlefield and not phased out: a phased-out permanent is treated as though it doesn't exist (CR 702.26).
 bool onBattlefield(const Server_Card *card);
+
+/// The public identity of @p card (CR 708.2): its name, active face and printing, and whether it is face down and
+/// therefore nameless. A face-down card has no public name, face or printing; only the hidden-information paths
+/// (reveal, turn face up, the owner's own view) read the card's real face on purpose.
+struct CardPublicIdentity
+{
+    QString name;
+    QString activeFace;
+    QString providerId;
+    bool faceDown = false;
+    bool nameless = false;
+};
+
+/// @p card's public identity. @p forceFaceDown treats it as face down even while the card is still face up (a move
+/// made face down).
+CardPublicIdentity publicIdentityOf(const Server_Card *card, bool forceFaceDown = false);
+
+/// Fills a TriggerEvent subject's identity fields through publicIdentityOf.
+void applyPublicIdentity(TriggerEvent &event, const Server_Card *card, bool forceFaceDown = false);
+
+/// Fills a NameRef from @p src's public facts: a nameless (face-down) card contributes no name and shares no name
+/// (CR 708.2), while its public mana value still counts.
+void fillNameRefFromFacts(const rules::CardFacts &src, rules::CardFacts::NameRef &out);
+
+/// Fills a ZoneBatchCard's identity fields through publicIdentityOf.
+void applyPublicIdentity(ZoneBatchCard &entry, const Server_Card *card, bool forceFaceDown = false);
 
 /// E5: the creature @p card is soulbond-paired with, or nullptr. A recorded pair still counts only while both are
 /// creatures on the same player's battlefield (CR 702.95e: the pair ends when either leaves, changes controller or
@@ -152,7 +180,9 @@ int playerCounterIdByName(const Server_Player *p, const QString &name);
 /// Sorts and deduplicates @p colors (layer 5 colour sets compared order-insensitively).
 QStringList canonicalColors(QStringList colors);
 
-/// The card on @p game's battlefield owned by @p playerId with @p cardId, or nullptr.
+/// The card on @p game's battlefield owned by @p playerId with @p cardId, or nullptr. A phased-out card is not on the
+/// battlefield for rules purposes (CR 702.26b), so this returns nullptr for it. Protocol, undo and manual-play code
+/// that needs the physical card uses the zones through tableCardsOf instead.
 Server_Card *tableCard(Server_Game *game, int playerId, int cardId);
 
 /// A script token made with `TokenTypes$ ChosenType` / `TokenColors$ ChosenColor` carries the chosen creature type in

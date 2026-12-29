@@ -21,7 +21,12 @@ CardFace face(const char *text)
 /// failure.
 QStringList reasonsOf(const CardFace &f)
 {
-    const QStringList reasons = checkStaticLine(f, f.statics.value(0));
+    QStringList reasons = checkStaticLine(f, f.statics.value(0));
+    for (const QString &why : checkSupport(f).manualReasons) {
+        if (!reasons.contains(why)) {
+            reasons.append(why);
+        }
+    }
     if (reasons.isEmpty()) {
         return reasons;
     }
@@ -98,8 +103,9 @@ TEST(ContinuousStaticKeys315, CreatureTypeRemovalOnCreatureSelectorStaysManual)
         << reasons.join(",").toStdString();
 }
 
-// A card-type and artifact-type removal beside an AddType$ of two types and a cost-bearing keyword: the
-// affected set is the attached permanent, which no type change can un-match.
+// A card-type and artifact-type removal beside an AddType$ of two types and a cost-bearing keyword: the affected set
+// is the attached permanent, which no type change can un-match. The cost-bearing keyword itself is not run from the
+// static grant, so it reports its manual family (GRANTED-KW-MANUAL) without refusing the type change on its account.
 TEST(ContinuousStaticKeys315, RemoveCardAndArtifactTypesBesideTypeAndKeywordGrant)
 {
     const CardFace f = face("Name:Test Reconfiguration\n"
@@ -110,5 +116,9 @@ TEST(ContinuousStaticKeys315, RemoveCardAndArtifactTypesBesideTypeAndKeywordGran
                             "S:Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Artifact & Vehicle | "
                             "AddKeyword$ Crew:5 | RemoveCardTypes$ True | RemoveArtifactTypes$ True\n");
     const QStringList reasons = reasonsOf(f);
-    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
+    EXPECT_TRUE(reasons.contains(QStringLiteral("granted-kw-manual:Crew"))) << reasons.join(",").toStdString();
+    EXPECT_FALSE(reasons.contains(QStringLiteral("static-param:Continuous.RemoveCardTypes")))
+        << reasons.join(",").toStdString();
+    EXPECT_FALSE(reasons.contains(QStringLiteral("static-param:Continuous.RemoveArtifactTypes")))
+        << reasons.join(",").toStdString();
 }

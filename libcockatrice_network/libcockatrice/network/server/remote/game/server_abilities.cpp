@@ -117,7 +117,7 @@ bool attackedThisTurn(const Server_Game *game, const Server_Card *card)
 {
     const auto history = game->getTurnHistory();
     return history &&
-           !history->attackedPlayersBySource.value(qMakePair(quintptr(card), card->getZoneChanges())).isEmpty();
+           !history->attackedPlayersBySource.value(qMakePair(card->getSerial(), card->getZoneChanges())).isEmpty();
 }
 
 /// A combat step with creatures flagged attacking by hand but no declared attack on record: the server can't tell
@@ -315,9 +315,7 @@ void noteAbilityActivated(Server_Player *player,
     event.subject = source;
     event.abilityToken = token;
     event.subjectZoneChanges = source->getZoneChanges();
-    event.name = source->getName();
-    event.activeFace = source->getActiveFace();
-    event.providerId = source->getProviderId();
+    serverrules::applyPublicIdentity(event, source);
     event.token = source->getDestroyOnZoneChange();
     event.controllerId = player->getPlayerId();
     event.turnPlayerId = game->getActivePlayer();

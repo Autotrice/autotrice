@@ -107,6 +107,9 @@ CardMenu::CardMenu(PlayerGraphicsItem *_player, CardItem *_card, bool _shortcuts
     aPlay = makeAction(this, [actions, sel]() { actions->actPlay(sel()); });
     aPlayFacedown = makeAction(this, [actions, sel]() { actions->actPlayFacedown(sel()); });
     aCastFacedown = makeAction(this, [actions, sel]() { actions->actCastFacedown(sel()); });
+    aPlot = makeAction(this, [actions, sel]() { actions->actPlot(sel()); });
+    aForetell = makeAction(this, [actions, sel]() { actions->actForetell(sel()); });
+    aPutCompanionIntoHand = makeAction(this, [actions, sel]() { actions->actPutCompanionIntoHand(sel()); });
     aTurnFaceUpPaid = makeAction(this, [actions, sel]() { actions->actTurnFaceUpPaid(sel()); });
     aUnlockDoorPaid = makeAction(this, [actions, sel]() { actions->actUnlockDoorPaid(sel()); });
     aHide = makeAction(this, [actions, sel]() { actions->actHide(sel()); });
@@ -346,6 +349,14 @@ void CardMenu::createHandOrCustomZoneMenu(bool canModifyCard)
             addAction(aCastFacedown);
         }
     }
+    // Offer the special actions on every card of the zone the server reads: it knows the printed/granted keyword and
+    // refuses what does not apply (a granted foretell from Dream Devourer, a PlotZone static for the library top).
+    if (card->getZone()->getName() == ZoneNames::HAND) {
+        addAction(aPlot);
+        addAction(aForetell);
+    } else if (card->getZone()->getName() == ZoneNames::SIDEBOARD) {
+        addAction(aPutCompanionIntoHand);
+    }
 
     QMenu *revealMenu = addMenu(tr("Re&veal to..."));
 
@@ -542,6 +553,9 @@ void CardMenu::retranslateUi()
     aHide->setText(tr("&Hide"));
     aPlayFacedown->setText(tr("Play &Face Down"));
     aCastFacedown->setText(tr("Cast Face Down (Morph/Disguise)"));
+    aPlot->setText(tr("Plot"));
+    aForetell->setText(tr("Foretell"));
+    aPutCompanionIntoHand->setText(tr("Put companion into hand"));
     aTurnFaceUpPaid->setText(tr("Turn Face Up (pay cost)"));
     aUnlockDoorPaid->setText(tr("Unlock Door (pay cost)"));
     aRevealToAll->setText(tr("&All players"));

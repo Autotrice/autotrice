@@ -187,6 +187,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -474,9 +475,14 @@ TEST_F(T8306StaticJumpStartOutlivesItsSourceTest, UndoingThePaymentClearsTheMark
     const int bearOption = optionOf(bear);
     ASSERT_GE(bearOption, 0);
     ASSERT_EQ(answer(players[0], {bearOption}), Response::RespOk);
-    ASSERT_TRUE(spell->getExileInsteadOfGrave());
+    ASSERT_TRUE(spell->getCastOptionExilesOnLeave());
+    ASSERT_FALSE(spell->getExileInsteadOfGrave());
+    const QString optionBefore = spell->getCastOption();
+    const QString reasonBefore = spell->getCastOptionLeaveReason();
     ASSERT_EQ(undoMana(players[0]), Response::RespOk);
-    EXPECT_FALSE(spell->getExileInsteadOfGrave()) << "the undone payment takes its exile mark back";
+    EXPECT_EQ(spell->getCastOption(), optionBefore) << "the undone payment keeps the cast option the cast stored";
+    EXPECT_EQ(spell->getCastOptionLeaveReason(), reasonBefore);
+    EXPECT_FALSE(spell->getExileInsteadOfGrave());
 }
 
 } // namespace

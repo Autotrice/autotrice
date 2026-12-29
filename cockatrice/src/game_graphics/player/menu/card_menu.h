@@ -39,6 +39,7 @@ public:
 
     QAction *aPlay, *aPlayFacedown;
     QAction *aCastFacedown, *aTurnFaceUpPaid; ///< KW-MORPH
+    QAction *aPlot, *aForetell, *aPutCompanionIntoHand;
     QAction *aUnlockDoorPaid;                 ///< ROOM-UNLOCK
     QAction *aRevealToAll;
     QAction *aHide;

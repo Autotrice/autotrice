@@ -9,8 +9,9 @@ class GameEventStorage;
 class ResponseContainer;
 class Server_AbstractParticipant;
 
-/// L1 (plan-shortcuts.md section 4): repeat one command from the proposer's journal a number of times. Each repeat
-/// goes through processGameCommand like a command a client sent, so every rule and refusal applies unchanged.
+/// L1 (docs/forge-rules.md, "Shortcuts"): repeat one command from the proposer's journal a number of times. Each
+/// repeat goes through processGameCommand like a command a client sent, so every rule and refusal applies
+/// unchanged.
 namespace shortcut
 {
 /// Runs Command_ProposeShortcut for @p who. A refusal changes nothing and logs SHORTCUT_REFUSED. A run ends with

@@ -361,6 +361,9 @@ bool hasRepeatStop(const rules::ScriptAbility &link);
 
 /// The most passes an optional Repeat runs, one more than a Commander library has cards. The passes made stay.
 constexpr int kMaxOptionalPasses = 100;
+/// The most links a RepeatEach expansion may splice. Large enough for a board-wide loop (Ezuri's Predation is
+/// three links per opposing creature), while still bounding a runaway script.
+constexpr int kMaxRepeatLinks = 1024;
 
 enum class RepeatVerdict
 {
@@ -429,10 +432,6 @@ Response::ResponseCode moveCards(GameEventStorage &ges,
                                  int x,
                                  const QString &activeFace = QString());
 
-/// True while @ref moveCards runs: the server moves the card to pay a cost or carry out an effect, not a player by
-/// hand.
-[[nodiscard]] bool serverIsMovingCards();
-
 /// The card with @p id in @p zone, searched by id (a library addresses its cards by position, not id). Null when
 /// @p zone is null, @p id is negative or no card has it.
 [[nodiscard]] Server_Card *cardInZone(const Server_CardZone *zone, int id);
@@ -465,6 +464,12 @@ void restoreCardState(Server_Player *owner,
                       Server_Card *card,
                       const ResolveSnapshotCard &snap,
                       GameEventStorage &ges);
+
+/// The shared last act of the undo of a move: @p card has just moved back into @p origin, where it had id @p fromId
+/// before the move. A move can give the card a new id (a face-down move between zones, or a move to another
+/// player's zone), and then the undo can too; restoring @p fromId keeps earlier undo entries, redo and clients
+/// pointing at the card. Marks the game for a final resync when the id changed.
+void restoreMovedCardId(Server_Game *game, Server_Card *card, const Server_CardZone *origin, int fromId);
 
 /// Makes a token again from its snapshot (undo of a token that left). Returns it, or nullptr.
 Server_Card *
@@ -860,7 +865,8 @@ bool askMoveChoice(MoveVerdict &verdict,
                    const Server_Card *card,
                    int chooserId,
                    bool hidden,
-                   const std::function<bool(const PromptSpec &, QStringList &)> &ask);
+                   const std::function<bool(const PromptSpec &, QStringList &)> &ask,
+                   int searchSearcherId = -1);
 
 /// True when @p card on @p controller's battlefield was granted "if this would leave the battlefield, exile it
 /// instead" (EndOfTurnBuff::exileIfLeaves).
@@ -1004,26 +1010,30 @@ bool effectPreventsDamage(Server_Game *game,
 bool retireEffectStatic(Server_Game *game, int effectId, ResolveUndoStep &step);
 
 /// DAMAGE-AMOUNT: the damage that really lands when @p amount from @p source (controlled by @p sourceControllerId) is
-/// dealt to @p victim, or to @p victimCard on its battlefield, after every face-up permanent's DamageAmountLine
-/// (doubling, tripling, "prevent N", "prevent half", "prevent all but N", "minus N", "plus N", raise to power). The
-/// affected player orders the lines, so the server tries every order and takes the one that deals least (then uses
-/// the least shield). @p prevented gets how much
-/// was stopped and @p preventedBy the name of a preventing card. Nothing is changed on the board, so there is no undo
-/// step; manual damage never calls this. Callers that don't apply it must pass `appliesDamageAmount = false` to
-/// blockingReplacer so the line still refuses automation. Call after effectPreventsDamage said no.
+/// dealt to @p victim, or to @p victimCard on its battlefield, after every face-up permanent's and resolved Effect's
+/// DamageAmountLine (doubling, tripling, "prevent N", "prevent half", "prevent all but N", "minus N", "plus N", raise
+/// to power, "put that many counters on it instead"). CR 616.1: the affected player orders every replacement line on
+/// the event, including the "put counters" lines and the prevention shield, so the server tries every order and takes
+/// the outcome that player wants: more +1/+1 counters (and other helpful counters), fewer -1/-1 counters (and other
+/// harmful ones), less damage, and for equal wishes the one that uses the least shield. When the wishes conflict (no
+/// order is at least as good on every one), or the result needs two kinds of counters, @p refusal gets the reason
+/// (already in the gap log), no counters are reported and the caller must refuse the damage: every caller that passes
+/// @p counters passes @p refusal too. @p prevented gets how much was stopped and @p preventedBy the name of a
+/// preventing card. Nothing is changed on the board, so there is no undo step; manual damage never calls this.
+/// Callers that don't apply it must pass `appliesDamageAmount = false` to blockingReplacer so the line still refuses
+/// automation. Call after effectPreventsDamage said no.
 /// A victim's own "put that many counters on it instead" line (ToCounters) is read only when @p counters is given: all
 /// the damage then counts as prevented, and @p counters / @p counterType say what to put on @p victimCard.
 /// UNPREVENTABLE-EFFECTS: when the damage can't be prevented (CR 615.12) that line prevents nothing: with
 /// `AlwaysReplace$ True` ("that many") the damage is dealt in full and @p counters gets the same number, once per
-/// event; without it ("for each 1 damage prevented this way") the damage is dealt and no counters come.
-/// Several such lines with the same result put the counters once. When the result depends on the order a player picks
-/// (CR 616.1), @p refusal gets the reason (already in the gap log), no counters are reported and the caller must refuse
-/// the damage: every caller that passes @p counters passes @p refusal too.
-/// F2-2: @p shield is what the victim's prevention shields can still stop. It is one more prevention line, applied
-/// after the permanents' "prevent N" lines and before any doubling (CR 616.1: the damaged side picks the order, and
-/// this one deals least and keeps the most shield). @p shieldUsed gets how much of it the damage uses; the caller
-/// takes that much from the shields (usePreventShields) or plans a Prevent step, and the return value already has it
-/// off. With card effects off nothing else applies and only the shield comes off.
+/// event; without it ("for each 1 damage prevented this way") the damage is dealt and no counters come. A duplicate
+/// line on the same card is one replacement effect and applies once; several lines that put the same counters once
+/// they have replaced the damage put them once.
+/// F2-2: @p shield is what the victim's prevention shields can still stop. It is one more prevention line in the same
+/// ordering (CR 616.1: the damaged side picks the order; for example a shield can stop damage before a -1/-1 counter
+/// line, or stay unused after a +1/+1 counter line has replaced the damage). @p shieldUsed gets how much of it the
+/// damage uses; the caller takes that much from the shields (usePreventShields) or plans a Prevent step, and the
+/// return value already has it off. With card effects off nothing else applies and only the shield comes off.
 /// t8-588: @p retire is the Effects already used up by this resolve. An Effect's once-only amount line ("the next time
 /// that source would deal damage, it deals double instead") that applies is added to it, and one already listed is
 /// skipped; the caller retires the added Effects (retireEffectStatic) as part of the same undo unit. Without it the

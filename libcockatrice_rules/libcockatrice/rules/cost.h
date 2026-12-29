@@ -11,7 +11,7 @@
 #include <optional>
 
 /**
- * Parsed Forge costs (docs/forge-rules.md; plan-mana-costs.md, slice S1). Parsing only: nothing here
+ * Parsed Forge costs (docs/forge-rules.md, "Mana and costs"). Parsing only: nothing here
  * pays, taps or touches a pool. Paying is explicit and later, and never blocks resolving.
  */
 namespace rules

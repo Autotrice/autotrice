@@ -3,6 +3,7 @@
 #include "protection_spec.h"
 
 #include "gap_report.h"
+#include "player_spec.h"
 
 #include <algorithm>
 
@@ -31,7 +32,7 @@ QString qualitySelectorText(const QString &quality)
         // Runed Halo: the name the source stored is what the matcher reads as `NamedCard`.
         return QStringLiteral("Card.NamedCard");
     }
-    if (quality == QLatin1String("Player.Opponent") || quality == QLatin1String("Player.PlayerUID_ChosenPlayerUID")) {
+    if (PlayerSpec::parse(quality).isOpponentsOnly() || quality == QLatin1String("Player.PlayerUID_ChosenPlayerUID")) {
         QString player = quality;
         player.replace(QLatin1String("PlayerUID_ChosenPlayerUID"), QLatin1String("Player.Chosen"));
         return QStringLiteral("Card.ControlledBy ") + player;

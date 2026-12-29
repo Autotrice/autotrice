@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_lost_abilities.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -136,6 +137,24 @@ const char *kScripts[][2] = {
             "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | EffectZone$ All | CheckSVar$ X | "
             "SVarCompare$ GE1\n"
             "SVar:X:Count$xPaid\n"},
+    {"yourturn", "Name:Test Your Turn\nManaCost:2 W\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"
+                 "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | PlayerTurn$ You | "
+                 "EffectZone$ All\n"},
+    {"yourend", "Name:Test Your End\nManaCost:3 W\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"
+                "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | Phases$ End of Turn | "
+                "PlayerTurn$ You | EffectZone$ All\n"},
+    {"advocate", "Name:Test Advocate\nManaCost:2\nTypes:Artifact\n"
+                 "S:Mode$ RaiseCost | ValidCard$ Instant | ValidTarget$ Creature.YouCtrl+inZoneBattlefield | "
+                 "UnlessValidTarget$ True | Activator$ You | Type$ Spell | Amount$ 8\n"},
+    {"nudge", "Name:Test Nudge\nManaCost:W\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1\n"},
+    {"drought", "Name:Test Drought\nManaCost:2 W W\nTypes:Enchantment\n"
+                "S:Mode$ RaiseCost | Type$ Spell | ForEachShard$ Black | Cost$ Sac<1/Swamp> | EffectZone$ All\n"
+                "S:Mode$ RaiseCost | Type$ Ability | ForEachShard$ Black | Cost$ Sac<1/Swamp> | EffectZone$ All\n"},
+    {"inkwell", "Name:Test Inkwell\nManaCost:1\nTypes:Artifact\n"
+                "A:AB$ Draw | Cost$ B | NumCards$ 1\nA:AB$ Draw | Cost$ 2 | NumCards$ 1\n"},
+    {"madeup", "Name:Test Made Up\nManaCost:1\nTypes:Artifact\n"
+               "S:Mode$ RaiseCost | ValidCard$ Instant | Type$ Spell | Activator$ You | Amount$ 1 | OnlyIfRaining$ "
+               "True\n"},
     {"aimed", "Name:Test Aimed\nManaCost:3 W\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1\n"
               "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | EffectZone$ All | ValidTarget$ "
               "Creature.Bear\n"},
@@ -145,6 +164,18 @@ const char *kScripts[][2] = {
     {"lender", "Name:Test Lender\nManaCost:1\nTypes:Artifact\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ Cheap\n"
                "SVar:Cheap:Mode$ ReduceCost | ValidCard$ Instant | Type$ Spell | Activator$ You | Amount$ 1\n"},
+    {"dressdown", "Name:Test Dress Down\nManaCost:1 U\nTypes:Enchantment\n"
+                  "S:Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True\n"},
+    {"toll", "Name:Test Toll\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
+             "S:Mode$ RaiseCost | ValidCard$ Card | Type$ Spell | Activator$ Opponent | Amount$ 1\n"},
+    // Humility and March of the Machines: March's type grant makes Humility's "Creature" unreadable, so both
+    // permanents' ability loss is unclear. Neither Continuous line changes a cost.
+    {"humility",
+     "Name:Test Humility\nManaCost:2 W W\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1 | RemoveAllAbilities$ True\n"},
+    {"march", "Name:Test March\nManaCost:3 U\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Artifact.nonCreature | AddType$ Creature | SetPower$ AffectedX | "
+              "SetToughness$ AffectedX\nSVar:AffectedX:Count$CardManaCost\n"},
     {"warrior", "Name:Test Warrior\nManaCost:1\nTypes:Creature Orc Warrior\nPT:3/1\n"},
     {"shifter", "Name:Test Shifter\nManaCost:1\nTypes:Creature Shapeshifter\nPT:1/2\nK:Changeling\n"},
     {"wiz", "Name:Test Wizard\nManaCost:1\nTypes:Creature Human Wizard\nPT:1/1\n"},
@@ -234,11 +265,22 @@ std::string makeDeck(bool withBanner)
                              "Test Chk",
                              "Test Unk",
                              "Test Aimed",
+                             "Test Your Turn",
+                             "Test Your End",
+                             "Test Advocate",
+                             "Test Nudge",
+                             "Test Drought",
+                             "Test Inkwell",
+                             "Test Made Up",
                              "Test Taxed",
                              "Test Wizard",
                              "Test Warrior",
                              "Test Shifter",
                              "Test Lender",
+                             "Test Dress Down",
+                             "Test Toll",
+                             "Test Humility",
+                             "Test March",
                              "Test Taxer",
                              "Test Radix",
                              "Coveted Prize",
@@ -374,6 +416,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -971,6 +1014,109 @@ TEST_F(CostChangeTest, AConditionTheServerCannotMeasureVetoesAutoPay)
     EXPECT_TRUE(pay(p, spell, g, Pay{.preview = true}).hasIssueContaining("Test Unk"));
 }
 
+// #4455: "during your turn" and "during your end step" are conditions of the discount.
+TEST_F(CostChangeTest, ADiscountOnYourTurnOrInYourEndStepNeedsThatTurnAndStep)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *turn = put(p, "Test Your Turn", ZoneNames::STACK);
+    Server_Card *end = put(p, "Test Your End", ZoneNames::STACK);
+    const auto price = [&](const Server_Card *spell) {
+        GameEventStorage g;
+        const Paid planned = pay(p, spell, g, Pay{.preview = true});
+        EXPECT_FALSE(planned.hasIssueContaining("may be changed"));
+        return planned.response.cost();
+    };
+    game->setActivePlayer(p->getPlayerId());
+    game->setActivePhase(3);
+    EXPECT_EQ(price(turn), "1 W");
+    EXPECT_EQ(price(end), "3 W");
+    game->setActivePhase(10);
+    EXPECT_EQ(price(turn), "1 W");
+    EXPECT_EQ(price(end), "1 W");
+    game->setActivePlayer(players[1]->getPlayerId());
+    game->setActivePhase(10);
+    EXPECT_EQ(price(turn), "2 W");
+    EXPECT_EQ(price(end), "3 W");
+}
+
+// `UnlessValidTarget$ True`: {8} more unless the spell targets a creature you control.
+TEST_F(CostChangeTest, ATaxUnlessTheSpellTargetsYourCreature)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Advocate");
+    Server_Card *mine = put(p, "Test King");
+    Server_Card *theirs = put(players[1], "Test King");
+    Server_Card *spell = put(p, "Test Nudge", ZoneNames::STACK);
+    GameEventStorage g1;
+    EXPECT_TRUE(pay(p, spell, g1, Pay{.preview = true}).hasIssueContaining("Test Advocate")); // no target yet
+    ASSERT_EQ(aimAt(p, spell, theirs), Response::RespOk);
+    GameEventStorage g2;
+    const Paid away = pay(p, spell, g2, Pay{.preview = true});
+    EXPECT_EQ(away.response.cost(), "8 W");
+    EXPECT_FALSE(away.hasIssueContaining("may be changed"));
+
+    Server_Card *second = put(p, "Test Nudge", ZoneNames::STACK);
+    ASSERT_EQ(aimAt(p, second, mine), Response::RespOk);
+    GameEventStorage g3;
+    const Paid home = pay(p, second, g3, Pay{.preview = true});
+    EXPECT_EQ(home.response.cost(), "W");
+    EXPECT_FALSE(home.hasIssueContaining("may be changed"));
+
+    // A spell that never has a target doesn't target a creature you control.
+    Server_Card *charm = put(p, "Test Charm", ZoneNames::STACK);
+    GameEventStorage g4;
+    EXPECT_EQ(pay(p, charm, g4, Pay{.preview = true}).response.cost(), "10 W");
+}
+
+// Drought: only a cost with a black symbol is touched, and that one is paid by hand.
+TEST_F(CostChangeTest, ACostWithoutTheSymbolALineCountsIsNormal)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(players[1], "Test Drought");
+    GameEventStorage g1;
+    const Paid white = pay(p, put(p, "Test Charm", ZoneNames::STACK), g1, Pay{.preview = true});
+    EXPECT_EQ(white.response.cost(), "2 W");
+    EXPECT_FALSE(white.hasIssueContaining("may be changed"));
+    GameEventStorage g2;
+    EXPECT_TRUE(pay(p, put(p, "Test Edict", ZoneNames::STACK), g2, Pay{.preview = true})
+                    .hasIssueContaining("changed by Test Drought"));
+    Server_Card *inkwell = put(p, "Test Inkwell");
+    for (const int ability : {0, 1}) {
+        Command_ActivateAbility act;
+        act.set_card_id(inkwell->getId());
+        act.set_ability_index(ability);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(p->cmdActivateAbility(act, rc, ges), Response::RespOk);
+        GameEventStorage g3;
+        const Paid planned = pay(p, zone(p, ZoneNames::STACK)->getCards().last(), g3, Pay{.preview = true});
+        EXPECT_EQ(planned.hasIssueContaining("changed by Test Drought"), ability == 0);
+    }
+}
+
+// A parameter nobody reads may be a condition: the line isn't applied without it, and only the costs it can be about
+// are left to the payer.
+TEST_F(CostChangeTest, AnUnreadParameterLeavesOnlyTheCostsItMayTouch)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Made Up");
+    GameEventStorage g1;
+    const Paid mine = pay(p, put(p, "Test Charm", ZoneNames::STACK), g1, Pay{.preview = true});
+    EXPECT_EQ(mine.response.cost(), "2 W");
+    EXPECT_TRUE(mine.hasIssueContaining("changed by Test Made Up"));
+    GameEventStorage g2;
+    const Paid sorcery = pay(p, put(p, "Test Edict", ZoneNames::STACK), g2, Pay{.preview = true});
+    EXPECT_FALSE(sorcery.hasIssueContaining("may be changed")); // the line is about instants
+    GameEventStorage g3;
+    Server_Player *other = players[1];
+    const Paid theirs = pay(other, put(other, "Test Charm", ZoneNames::STACK), g3, Pay{.preview = true});
+    EXPECT_FALSE(theirs.hasIssueContaining("may be changed")); // and about its controller's spells
+}
+
 TEST_F(CostChangeTest, ValidTargetReductionIsPricedOnceTargetsAreChosen)
 {
     startGame();
@@ -1534,4 +1680,95 @@ TEST_F(CostChangeTest, TheTypePickedAsItEntersIsShownAndReducesOnlyThatType)
     EXPECT_FALSE(incubator->getAnnotation().contains(QStringLiteral("Chosen:")));
     EXPECT_EQ(cost(crafter), "3 U") << "no type is chosen any more";
     EXPECT_EQ(cost(ogre), "3 R");
+}
+
+/// A cost static another permanent granted to a creature (`AddStaticAbility$`): a later Dress Down takes the
+/// creature's abilities, and the granted static with them (CR 613.1f).
+TEST_F(CostChangeTest, AGrantedCostStaticIsLostWhenTheReceiverLosesAbilities)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Lender");
+    put(p, "Test Bear");
+    Server_Card *charm = put(p, "Test Charm", ZoneNames::STACK);
+    ASSERT_NE(charm, nullptr);
+    auto price = [&]() {
+        GameEventStorage ges;
+        return pay(p, charm, ges, Pay{.preview = true});
+    };
+    const Paid before = price();
+    ASSERT_EQ(before.code, Response::RespOk);
+    EXPECT_EQ(before.response.cost(), "1 W");
+    ASSERT_NE(put(p, "Test Dress Down"), nullptr);
+    const Paid after = price();
+    ASSERT_EQ(after.code, Response::RespOk);
+    EXPECT_EQ(after.response.cost(), "2 W");
+    EXPECT_FALSE(after.hasIssueContaining("may be changed"));
+}
+
+/// A cost static on a creature (printed or granted): once the creature loses all abilities, the static no longer
+/// changes any cost.
+TEST_F(CostChangeTest, ACostStaticOnACreatureStopsWhenItLosesAbilities)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Player *opponent = players[1];
+    put(opponent, "Test Toll");
+    Server_Card *charm = put(p, "Test Charm", ZoneNames::STACK);
+    ASSERT_NE(charm, nullptr);
+    auto price = [&]() {
+        GameEventStorage ges;
+        return pay(p, charm, ges, Pay{.preview = true});
+    };
+    const Paid before = price();
+    ASSERT_EQ(before.code, Response::RespOk);
+    EXPECT_EQ(before.response.cost(), "3 W");
+    ASSERT_NE(put(opponent, "Test Dress Down"), nullptr);
+    const Paid after = price();
+    ASSERT_EQ(after.code, Response::RespOk);
+    EXPECT_EQ(after.response.cost(), "2 W");
+    EXPECT_FALSE(after.hasIssueContaining("may be changed"));
+}
+
+/// A permanent whose ability loss is unclear does not put a cost in doubt when none of its statics could change that
+/// cost: Humility and March of the Machines only have plain Continuous lines, so a plain spell is still auto-paid.
+TEST_F(CostChangeTest, AnUnclearAbilityLossWithoutACostStaticLeavesTheCostAlone)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *humility = put(p, "Test Humility");
+    Server_Card *march = put(p, "Test March");
+    ASSERT_TRUE(humility && march);
+    ASSERT_EQ(abilityLossOf(game, server.library, humility).kind, AbilityLossKind::Unknown);
+    ASSERT_EQ(abilityLossOf(game, server.library, march).kind, AbilityLossKind::Unknown);
+    Server_Card *charm = put(p, "Test Charm", ZoneNames::STACK);
+    ASSERT_NE(charm, nullptr);
+    GameEventStorage preview;
+    const Paid planned = pay(p, charm, preview, Pay{.preview = true});
+    ASSERT_EQ(planned.code, Response::RespOk);
+    EXPECT_EQ(planned.response.cost(), "2 W");
+    EXPECT_FALSE(planned.hasIssueContaining("may be changed"));
+
+    setPool(p, "w", 3);
+    GameEventStorage ges;
+    const Paid paid = pay(p, charm, ges);
+    ASSERT_EQ(paid.code, Response::RespOk);
+    EXPECT_TRUE(paid.response.paid()) << "the exact pool pays the spell automatically";
+    EXPECT_FALSE(paid.hasIssueContaining("may be changed"));
+}
+
+/// The same unclear loss still leaves a cost in doubt when the permanent's static could change it.
+TEST_F(CostChangeTest, AnUnclearAbilityLossWithACostStaticStillRaisesTheDoubt)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Humility"), nullptr);
+    ASSERT_NE(put(p, "Test March"), nullptr);
+    ASSERT_NE(put(players[1], "Test Toll"), nullptr);
+    Server_Card *charm = put(p, "Test Charm", ZoneNames::STACK);
+    ASSERT_NE(charm, nullptr);
+    GameEventStorage preview;
+    const Paid planned = pay(p, charm, preview, Pay{.preview = true});
+    ASSERT_EQ(planned.code, Response::RespOk);
+    EXPECT_TRUE(planned.hasIssueContaining("Test Toll"));
 }

@@ -43,7 +43,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -142,15 +141,26 @@ const char *kScripts[][2] = {
                     "SVar:X:ReplaceCount$CounterNum/Plus.1\n"},
     {"grow1", "Name:Test Grow One\nManaCost:G\nTypes:Sorcery\n"
               "A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"lichshape", "Name:Test Lich Shape\nManaCost:3 G G\nTypes:Creature Plant Fungus\nPT:5/5\n"
+                  "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | "
+                  "Description$ counters instead\n"
+                  "SVar:Counters:DB$ PutCounter | Defined$ Self | CounterType$ M1M1 | CounterNum$ X\n"
+                  "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"venomshape", "Name:Test Venom Shape\nManaCost:W W W\nTypes:Creature Spirit\nPT:5/5\n"
+                   "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | "
+                   "PreventionEffect$ True | AlwaysReplace$ True | Description$ counters instead\n"
+                   "SVar:Counters:DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X\n"
+                   "SVar:X:ReplaceCount$DamageAmount\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 4; ++i) {
-        for (const char *name : {"Test Any Bolt", "Test Bear", "Test Furnace", "Test Tusk", "Test Doubler",
-                                 "Test Lessener", "Test Wither One", "Test Wither Two", "Test Grow One", "Test Doom",
-                                 "Test Rip A", "Test Rip B", "Test Hander", "Test Constrictor"}) {
+        for (const char *name :
+             {"Test Any Bolt", "Test Bear", "Test Furnace", "Test Tusk", "Test Doubler", "Test Lessener",
+              "Test Wither One", "Test Wither Two", "Test Grow One", "Test Doom", "Test Rip A", "Test Rip B",
+              "Test Hander", "Test Constrictor", "Test Lich Shape", "Test Venom Shape"}) {
             deck.addCard(name, "main");
         }
     }
@@ -226,6 +236,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -549,4 +560,32 @@ TEST_F(DamageOrderTest, PlusOneCounterIsNotReadByTheMinusOneCounterLine)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(countOf(bear, "+1/+1"), 2); // the constrictor line applies; the lessener line does not
+}
+
+TEST_F(DamageOrderTest, ShieldComesOffBeforeAMinusCounterLineForFewerCounters)
+{
+    startGame();
+    Server_Card *hydra = put(players[1], "Test Lich Shape", ZoneNames::TABLE);
+    addShield(1, hydra->getId(), 2);
+    Server_Card *bolt = put(players[0], "Test Any Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bolt, hydra), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(hydra->getDamage(), 0);
+    EXPECT_EQ(countOf(hydra, "-1/-1"), 1); // 3 - 2 shield = 1 counter; counter line first would be 3
+    EXPECT_EQ(game->preventShieldOf(1, hydra->getId()), 0);
+}
+
+TEST_F(DamageOrderTest, APositiveCounterLineLeavesTheShieldUnusedForMoreCounters)
+{
+    startGame();
+    Server_Card *venom = put(players[1], "Test Venom Shape", ZoneNames::TABLE);
+    addShield(1, venom->getId(), 2);
+    Server_Card *bolt = put(players[0], "Test Any Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bolt, venom), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(venom->getDamage(), 0);
+    EXPECT_EQ(countOf(venom, "+1/+1"), 3); // the counter line first gives all 3 counters and keeps the shield
+    EXPECT_EQ(game->preventShieldOf(1, venom->getId()), 2);
 }

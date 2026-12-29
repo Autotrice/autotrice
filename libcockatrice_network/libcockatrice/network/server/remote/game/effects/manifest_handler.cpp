@@ -80,7 +80,9 @@ public:
             return; // the top of the library changed since the plan: skip, never act on the wrong card
         }
         // Where each looked-at card went, in the looked order: "t<id>" on the battlefield, "g<id>" in the graveyard.
+        // "fromIds" keeps the id each had in the library so undo can give it back.
         QStringList placed;
+        QVariantList fromIds;
         for (int id : looked) {
             int now = -1;
             QString where;
@@ -98,6 +100,7 @@ public:
             }
             if (now >= 0) {
                 placed.append(where + QString::number(now));
+                fromIds.append(id);
             }
         }
         if (placed.isEmpty()) {
@@ -118,6 +121,7 @@ public:
         step.handler = kManifest;
         step.playerId = player->getPlayerId();
         step.data.insert(QStringLiteral("placed"), placed);
+        step.data.insert(QStringLiteral("fromIds"), fromIds);
         undoSteps.append(step);
     }
 
@@ -268,6 +272,9 @@ public:
         const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
         Server_Card *token = caster->createTokenCard(table, {look.name, QString(), kIncubatorScript, look.types}, x,
                                                      look.row, look.annotation, true, ges, false, look.color, look.pt);
+        if (!token) {
+            return;
+        }
         ResolveUndoStep tokenStep;
         tokenStep.kind = ResolveUndoStep::CreateTokens;
         tokenStep.playerId = caster->getPlayerId();
@@ -374,8 +381,7 @@ public:
                 return QStringLiteral("%1 needs the controller of one earlier target").arg(link.api);
             }
             manifesters = {ctx.parentTargetController};
-        } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player") ||
-                   who == QLatin1String("Player.Opponent")) {
+        } else if (who == QLatin1String("Player") || rules::PlayerSpec::parse(who).isOpponentsOnly()) {
             if (!ctx.definedPlayers) {
                 return QStringLiteral("%1 can't name its players here yet").arg(link.api);
             }
@@ -840,14 +846,30 @@ public:
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
         const QStringList placed = step.data.value(QStringLiteral("placed")).toStringList();
+        const QVariantList fromIds = step.data.value(QStringLiteral("fromIds")).toList();
         // Last looked-at card first, each to the top, so the first one ends up on top again.
         for (int i = placed.size() - 1; i >= 0; --i) {
             const bool onTable = placed[i].startsWith(QLatin1Char('t'));
             Server_CardZone *zone = p->getZones().value(onTable ? ZoneNames::TABLE : ZoneNames::GRAVE);
+            const int nowId = placed[i].mid(1).toInt();
+            Server_Card *card = nullptr;
+            if (onTable) {
+                for (Server_Card *permanent : serverrules::tableCardsOf(p)) {
+                    if (permanent->getId() == nowId) {
+                        card = permanent;
+                        break;
+                    }
+                }
+            } else if (Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE)) {
+                card = grave->getCard(nowId);
+            }
             CardToMove move;
-            move.set_card_id(placed[i].mid(1).toInt());
+            move.set_card_id(nowId);
             move.set_face_down(false);
             mutators::moveCard(p, ges, zone, {&move}, deck, 0, 0, false);
+            if (i < fromIds.size()) {
+                effectsupport::restoreMovedCardId(game, card, deck, fromIds.at(i).toInt());
+            }
         }
     }
 
@@ -885,10 +907,8 @@ public:
         mutators::moveCard(owner, ges, table, {&back}, to, slot, 0, false);
         // The move may have given the card another id; the earlier undo steps of this resolve still name the one it
         // had in the origin zone (a stacked card keeps its stack order, so it is left alone there).
-        const int fromId = step.data.value(QStringLiteral("fromId")).toInt();
-        if (card->getZone() == to && to->getName() != QLatin1String(ZoneNames::STACK) && card->getId() != fromId) {
-            card->setId(fromId);
-            game->markRewindResync(); // the clients only know the id the move gave it
+        if (to->getName() != QLatin1String(ZoneNames::STACK)) {
+            effectsupport::restoreMovedCardId(game, card, to, step.data.value(QStringLiteral("fromId")).toInt());
         }
     }
 };

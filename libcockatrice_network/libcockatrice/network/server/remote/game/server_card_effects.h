@@ -23,7 +23,8 @@
 namespace gamestate
 {
 struct GameStateDelta;
-}
+struct GameStateSnapshot;
+} // namespace gamestate
 
 namespace rules
 {
@@ -62,6 +63,8 @@ struct ResolveSnapshotCard
     bool wasToken = false;
     /// A token's object, gone once it left: only compared, to find what still names it when undo makes it again.
     const Server_Card *tokenObject = nullptr;
+    /// The token object's stable serial, so a new object made by undo can take over its identity.
+    quintptr tokenSerial = 0;
     /// An offered trigger token (see Server_Card::isOfferedTrigger): its index in the source face's triggers, the
     /// source's id and the player whose battlefield it was on, so undo can restore the marker.
     int offeredTrigger = -1;
@@ -129,6 +132,8 @@ struct EndOfTurnBuff
     /// battlefield the same object is on now, or ends it when the object is gone or changed zones (CR 400.7).
     QPointer<QObject> targetCard;
     int targetZoneChanges = -1;
+    /// Stable serial of the target permanent (0: not recorded): follows a token made again by undo.
+    quintptr targetSerial = 0;
     /// The buff describes the face-down permanent only (`FaceDownSetType$`): it ends when it is turned face up.
     bool whileFaceDown = false;
     /// KEPT-IN-EXILE (t8-507): a buff on a card kept outside the battlefield (exile) holds the card's zone-change
@@ -184,6 +189,7 @@ struct EndOfTurnBuff
     /// S5-1: the same four for the attacker. The card id is kOffBattlefield once it is a new object.
     QPointer<QObject> mustBlockAttackerCard;
     int mustBlockAttackerZoneChanges = -1;
+    quintptr mustBlockAttackerSerial = 0;
     int recordedAttackerPlayerId = -1;
     int recordedAttackerCardId = -1;
     /// COMBAT-REQS: a Pump's `CanBlockAny$ True`: the permanent may block any number of creatures this turn
@@ -531,8 +537,12 @@ struct ResolveRecord
         /// A command that pushed no record of its own: undo applies `delta` (the reverse of what it changed).
         Snapshot,
     } kind = Spell;
-    /// Snapshot: what the command changed, as the values to put back (game_state_snapshot.h).
+    /// Every record keeps the command's reverse delta (game_state_snapshot.h): Snapshot entries from their start, and
+    /// records with hand-written steps so undo can put back what no step noted after the steps ran.
     std::shared_ptr<const gamestate::GameStateDelta> delta;
+    /// The game as it was before the command that made this record, carried while a prompt waits on its answer so the
+    /// record's delta spans all of its segments. Cleared once the record's delta is attached.
+    std::shared_ptr<const gamestate::GameStateSnapshot> beforeCapture;
     int combatStepBefore = 0;                     ///< CombatDamage: CombatState damage step before the deal
     int combatStepAfter = 0;                      ///< CombatDamage: and after it
     QSet<QPair<int, int>> dealtFirstStrikeBefore; ///< CombatDamage: CombatState::getDealtFirstStrike() before the deal
@@ -549,12 +559,17 @@ struct ResolveRecord
     bool step = false;
     int activePlayerId = -1; ///< whose turn it was when the entry was made
     int casterPlayerId = -1;
+    /// The player whose stack zone held the token that resolved when it differs from the ability's controller
+    /// (`OptionalDecider$`): undo puts the token back on that stack. -1: the caster's stack.
+    int stackOwnerPlayerId = -1;
     int resolvedById = -1; ///< OPPONENT-RESOLVES: who pressed Resolve when it wasn't the caster
     int id = -1;           ///< stable id from the game's counter, set when pushed (Server_Game::pushResolveRecord)
     int turn = 0;          ///< turn number when it resolved
     int phase = -1;        ///< phase when it resolved
-    /// A state-based action the server did (zero toughness): there is no spell on the stack to put back, and
-    /// casterPlayerId is the controller of the first creature moved.
+    /// The record has no spell on the stack to put back: a state-based action, a trigger or other server-made
+    /// resolve, a paused resolve, or a mana ability. A state-based action's owner (casterPlayerId) is the caster of
+    /// the resolve the command finished, else the command's player while they are still in the game, else the
+    /// controller of the first card that died.
     bool noSpell = false;
     QString undoBlockedBy; ///< non-empty: it can't be undone exactly, so undo is refused with this reason
     int spellCardId = -1;
@@ -752,6 +767,10 @@ int opponentWhoMayResolve(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           const Server_Player *controller,
                           Server_Card *offer);
+
+/// The controller of the triggered ability @p offer stands for: the recorded ability controller when
+/// `OptionalDecider$` let another player hold the offer token (CR 603.3a), otherwise @p fallback (the stack owner).
+Server_Player *offerAbilityController(Server_Game *game, const Server_Card *offer, Server_Player *fallback);
 } // namespace serverrules
 
 namespace creaturedamage

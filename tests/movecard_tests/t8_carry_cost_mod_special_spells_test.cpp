@@ -220,6 +220,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -382,7 +383,25 @@ protected:
     Server_Card *plot(const QString &name, GameEventStorage &ges)
     {
         Server_Card *card = toHand(name);
-        return card ? move(card, ZoneNames::HAND, ZoneNames::EXILE, false, &ges) : nullptr;
+        if (!card) {
+            return nullptr;
+        }
+        Command_MoveCard cmd;
+        cmd.set_start_player_id(players[0]->getPlayerId());
+        cmd.set_start_zone(ZoneNames::HAND);
+        cmd.set_target_player_id(players[0]->getPlayerId());
+        cmd.set_target_zone(ZoneNames::EXILE);
+        cmd.set_x(0);
+        cmd.set_y(0);
+        cmd.set_intent(Command_MoveCard::INTENT_PLOT);
+        auto *m = cmd.mutable_cards_to_move()->add_card();
+        m->set_card_id(card->getId());
+        m->set_face_down(false);
+        ResponseContainer rc(0);
+        EXPECT_EQ(players[0]->cmdMoveCard(cmd, rc, ges), Response::RespOk);
+        return zone(players[0], ZoneNames::EXILE)->getCards().isEmpty()
+                   ? nullptr
+                   : zone(players[0], ZoneNames::EXILE)->getCards().last();
     }
 
     Response_PayCost preview(Server_Card *spell, Response::ResponseCode *code = nullptr)

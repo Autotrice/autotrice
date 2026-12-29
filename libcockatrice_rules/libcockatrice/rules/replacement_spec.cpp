@@ -6,6 +6,7 @@
 #include "choose_spec.h"
 #include "count_expr.h"
 #include "effect_registry.h"
+#include "paused_pick.h"
 #include "player_spec.h"
 #include "script_support.h"
 #include "set_state_spec.h"
@@ -107,22 +108,24 @@ bool readableAtEntryExpr(const CountExpr &expr, const QString &svarExpr)
 /// `Compare$`/`Zone$`) read the entering card and stay read. Returns a reason, empty when the link is fine.
 QString enterImmediateTriggerReason(const ScriptAbility &link, const QMap<QString, QString> &svars)
 {
-    static const QStringList unread = {"TriggerAmount", "RememberSVarAmount", "RememberEach",
-                                       "Announce",      "AnnounceMax",        "RememberDiscarded"};
-    for (const QString &key : unread) {
-        if (link.has(key)) {
-            return QStringLiteral("enterFollowUp.ImmediateTrigger.") + key;
+    const ImmediateTriggerCheck check =
+        checkImmediateTriggerInContext(link, false, &svars, immediateTriggerEnterContext());
+    const auto refused = [&check](const char *key) {
+        return check.contextReasons.contains(QStringLiteral("param:ImmediateTrigger.") + QLatin1String(key));
+    };
+    for (const char *key :
+         {"TriggerAmount", "RememberSVarAmount", "RememberEach", "Announce", "AnnounceMax", "RememberDiscarded"}) {
+        if (refused(key)) {
+            return QStringLiteral("enterFollowUp.ImmediateTrigger.") + QLatin1String(key);
         }
     }
-    const QString remember = link.param(QStringLiteral("RememberObjects")).trimmed();
-    if (!remember.isEmpty() && remember != QLatin1String("Remembered") && remember != QLatin1String("RememberedCard")) {
+    if (refused("RememberObjects")) {
         return QStringLiteral("enterFollowUp.ImmediateTrigger.RememberObjects");
     }
-    const ImmediateExecuteReads reads = immediateExecuteReads(link.param(QStringLiteral("Execute")), svars);
-    if (reads.triggerCount) {
+    if (refused("TriggerCount")) {
         return QStringLiteral("enterFollowUp.ImmediateTrigger.TriggerCount");
     }
-    if (remember.isEmpty() && reads.carried) {
+    if (refused("Remembered")) {
         return QStringLiteral("enterFollowUp.ImmediateTrigger.Remembered");
     }
     return {};
@@ -209,7 +212,10 @@ QString bodyFollowUpReason(const QMap<QString, QString> &svars,
                     return QStringLiteral("followUp.LKIController");
                 }
             }
-            const QStringList why = checkAbilityLink(link, false, &svars, scope);
+            const QStringList why =
+                link.api == QLatin1String("ImmediateTrigger") && !entering
+                    ? checkImmediateTriggerInContext(link, false, &svars, immediateTriggerMovedContext()).reasons
+                    : checkAbilityLink(link, false, &svars, scope);
             if (!why.isEmpty()) {
                 return QStringLiteral("followUp.") + link.api + QLatin1Char('(') + why.join(QLatin1Char(';')) +
                        QLatin1Char(')');
@@ -664,7 +670,7 @@ bool parsePayBefore(const CardFace &face,
     if (!onlyKeys(body, discard ? discardKeys : sacKeys) ||
         (discard ? (!definedWho.isEmpty() && definedWho != QLatin1String("You") &&
                     definedWho != QLatin1String("Player.You")) ||
-                       (body.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose") ||
+                       (!discardModeIs(body, "TgtChoose") ||
                         (body.has(QStringLiteral("NumCards")) &&
                          body.param(QStringLiteral("NumCards")).trimmed() != QLatin1String("1")))
                  : definedWho != QLatin1String("You"))) {
@@ -1202,7 +1208,7 @@ bool parseEnterPrompt(const CardFace &face, const ScriptAbility &line, Replaceme
                                                  "StackDescription"};
         // KW-TRIBUTE: `Defined$ Opponent` is the opponent the controller chose answering instead of the controller.
         const QString chooser = body.param(QStringLiteral("Defined")).trimmed();
-        out.opponentChooses = chooser == QLatin1String("Opponent");
+        out.opponentChooses = PlayerSpec::parse(chooser).isOpponentsOnly();
         if (!onlyKeys(body, choiceKeys) || (chooser != QLatin1String("You") && !out.opponentChooses)) {
             out.reasons.append(QStringLiteral("etbchoice:shape"));
             return true;
@@ -4276,10 +4282,9 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
                                         who == QLatin1String("Self") || who == QLatin1String("Remembered"));
     }
     if (link.api == QLatin1String("ImmediateTrigger")) {
-        // The reflexive trigger runs an SVar of the same face; its amount is the replaced damage when it names one.
-        // RememberSVarAmount$ carries that number into the reflex chain (the server reads it as an amount).
-        static const QSet<QString> keys = {"Execute",    "TriggerAmount",    "RememberSVarAmount",
-                                           "SubAbility", "SpellDescription", "StackDescription"};
+        // The reflexive trigger runs an SVar of the same face; its amounts are the replaced damage when they name one
+        // (`ReplaceCount$DamageAmount`). The one shared ImmediateTrigger check reads its keys, conditions, carried
+        // objects and amounts in the DamageDone context; only the application's own call is part of the body.
         const QString execute = link.param(QStringLiteral("Execute")).trimmed();
         // t8-484: a reflex that asks for its own target is fine when it resolves as its own offered trigger (the
         // target is chosen then, not while this body is planned); a target form the resolver can't read is not.
@@ -4288,11 +4293,8 @@ static bool damageChainLinkOk(const CardFace &face, const ScriptAbility &link)
             !rules::TargetSpec::parse(reflex.param(QStringLiteral("ValidTgts")), true).isSupported()) {
             return false;
         }
-        return onlyKeys(link, keys) && !execute.isEmpty() && face.svars.contains(execute) &&
-               (!link.has(QStringLiteral("TriggerAmount")) ||
-                damageBodyAmountOk(face, link.param(QStringLiteral("TriggerAmount")), true)) &&
-               (!link.has(QStringLiteral("RememberSVarAmount")) ||
-                damageBodyAmountOk(face, link.param(QStringLiteral("RememberSVarAmount")), true));
+        return checkImmediateTriggerInContext(link, false, &face.svars, immediateTriggerDamageContext())
+            .reasons.isEmpty();
     }
     if (link.api == QLatin1String("Destroy")) {
         // t8-597: the damaged card (or the remembered one) is destroyed instead (Kill-Suit Cultist's Effect). A
@@ -6267,8 +6269,7 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
                                                       "SubAbility", "SpellDescription", "StackDescription"};
             bool amountOk = false;
             const int amount = link.param(QStringLiteral("NumCards"), QStringLiteral("1")).trimmed().toInt(&amountOk);
-            const QString mode = link.param(QStringLiteral("Mode")).trimmed();
-            if (!onlyKeys(link, discardKeys) || !amountOk || amount < 1 || mode != QLatin1String("TgtChoose") ||
+            if (!onlyKeys(link, discardKeys) || !amountOk || amount < 1 || !discardModeIs(link, "TgtChoose") ||
                 who.isEmpty()) {
                 return false;
             }

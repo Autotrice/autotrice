@@ -23,6 +23,7 @@
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
+#include "../undo_entries.h"
 #include "replacement_body.h"
 
 #include <QRegularExpression>
@@ -72,11 +73,12 @@ const QString kCopyNote = QStringLiteral("copyNote");
 const QString kCopyBefore = QStringLiteral("copyBefore");
 const QString kCopyBeforeMods = QStringLiteral("copyBeforeMods");
 const QString kCopyBeforeNote = QStringLiteral("copyBeforeNote");
+const QString kCopyDuration = QStringLiteral("copyDuration");
 
 /// A copy that lasts until the permanent is turned face down (Vesuvan Shapeshifter).
 bool copyEndsFaceDown(const Server_Card *card)
 {
-    return card->isTempCopy() && card->getTempCopyUntilPlayer() == -2;
+    return card->isTempCopy() && card->getTempCopyDuration().kind == serverrules::Duration::Kind::UntilFaceDown;
 }
 
 /// `FaceDownSetType$` beyond the face-down "Creature": the types the set-types buff adds (empty when there are none).
@@ -233,6 +235,7 @@ public:
             undoStep.data.insert(kCopyBefore, card->getTempBeforeCopyOf());
             undoStep.data.insert(kCopyBeforeMods, QVariant::fromValue(card->getTempBeforeMods()));
             undoStep.data.insert(kCopyBeforeNote, card->getTempBeforeNote());
+            undoStep.data.insert(kCopyDuration, serverrules::toVariant(card->getTempCopyDuration()));
         }
         Command_FlipCard cmd;
         cmd.set_zone(ZoneNames::TABLE);
@@ -341,7 +344,7 @@ void enqueueExileFlip(GameEventStorage &ges, int playerId, const Server_Card *ca
     event.set_zone_name(ZoneNames::EXILE);
     event.set_card_id(card->getId());
     if (!faceDown) {
-        event.set_card_name(card->getName().toStdString());
+        event.set_card_name(serverrules::publicIdentityOf(card).name.toStdString());
         event.set_card_provider_id(card->getProviderId().toStdString());
         if (!card->getFoil().isEmpty()) {
             event.set_card_foil(card->getFoil().toStdString());
@@ -1481,9 +1484,7 @@ public:
         move.set_card_id(from->getType() == ServerInfo_Zone::HiddenZone ? int(from->getCards().indexOf(card))
                                                                         : card->getId());
         mutators::moveCard(p, ges, from, {&move}, exile, 0, 0, false);
-        if (card->getZone() == exile) {
-            card->setId(step.data.value(QStringLiteral("fromId")).toInt());
-        }
+        effectsupport::restoreMovedCardId(game, card, exile, step.data.value(QStringLiteral("fromId")).toInt());
     }
 
 private:
@@ -1532,16 +1533,19 @@ private:
         if (step.data.contains(kCopyOf)) {
             card->setCopyOf(step.data.value(kCopyOf).toString());
             card->setCopyMods(step.data.value(kCopyMods).value<CardRulesState::CopyMods>());
+            const serverrules::Duration copyDuration = step.data.contains(kCopyDuration)
+                                                           ? serverrules::durationFrom(step.data.value(kCopyDuration))
+                                                           : serverrules::Duration::untilFaceDown();
             card->setTempCopy(step.data.value(kCopyBefore).toString(),
                               step.data.value(kCopyBeforeMods).value<CardRulesState::CopyMods>(),
-                              step.data.value(kCopyBeforeNote).toString(), -2);
+                              step.data.value(kCopyBeforeNote).toString(), copyDuration);
             p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
                                  step.data.value(kCopyNote).toString());
         }
         Event_FlipCard event;
         event.set_zone_name(ZoneNames::TABLE);
         event.set_card_id(card->getId());
-        event.set_card_name(card->getName().toStdString());
+        event.set_card_name(serverrules::publicIdentityOf(card).name.toStdString());
         event.set_card_provider_id(card->getProviderId().toStdString());
         if (!card->getFoil().isEmpty()) {
             event.set_card_foil(card->getFoil().toStdString());
@@ -1578,6 +1582,7 @@ void exilelinks::followMelded(Server_Game *game, GameEventStorage &ges)
     ResolveRecord record;
     record.noSpell = true;
     record.spellName = QStringLiteral("A melded permanent left the battlefield");
+    record.beforeCapture = undoentries::recordBeforeForCapture(game);
     int casterId = -1;
     const QList<EffectStatic> entries = game->getEffectStatics(); // a copy: the loop drops entries
     for (const EffectStatic &entry : entries) {
@@ -1653,5 +1658,7 @@ void exilelinks::followMelded(Server_Game *game, GameEventStorage &ges)
         game->pushResolveRecord(record);
         serverrules::invalidateActiveEvalCache(game);
         game->recomputeStatics(ges);
+    } else {
+        undoentries::discardRecordBefore(game, record.beforeCapture);
     }
 }

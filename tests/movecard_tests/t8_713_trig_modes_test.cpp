@@ -211,6 +211,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -357,6 +358,7 @@ protected:
         cmd->set_target_zone(ZoneNames::EXILE);
         cmd->set_x(0);
         cmd->set_y(0);
+        cmd->set_intent(Command_MoveCard::INTENT_PLOT);
         ResponseContainer rc(0);
         GameEventStorage ges;
         EXPECT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);

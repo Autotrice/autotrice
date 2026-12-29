@@ -232,6 +232,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -475,27 +476,36 @@ TEST_F(T8995bVoteChainOrderTest, AVoteAfterOnlyNeutralLinksIsStillAskedWhilePlan
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
-TEST_F(T8995bVoteChainOrderTest, AVoteThatCannotWaitForTheSearchIsRefusedNotAskedFirst)
+TEST_F(T8995bVoteChainOrderTest, ATwoVotesAfterTheSearchPauseAndAskEveryPlayerInOrder)
 {
     startGame();
     CAST(spell, "Test Two Votes", players[0]);
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
     const int libraryBefore = zone(players[0], ZoneNames::DECK)->getCards().size();
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr) << "the search is asked";
     EXPECT_FALSE(isVote(game->getPendingResolve())) << "never the vote first";
     GameEventStorage searched;
-    EXPECT_NE(answer(players[0], game->getPendingResolve()->promptId, {0}, searched), Response::RespOk)
-        << "the plan can't stop before the second vote, so the chain is refused once the search is answered";
-    EXPECT_EQ(game->getPendingResolve(), nullptr) << "no vote is asked";
-    QStringList seen;
-    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
-        seen << gap.code + QStringLiteral("/") + gap.api + QStringLiteral("/") + gap.detail;
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, searched), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1) << "the search has run";
+    for (int round = 0; round < 2; ++round) {
+        for (int voter = 0; voter < 3; ++voter) {
+            ASSERT_NE(game->getPendingResolve(), nullptr) << "vote " << round << " voter " << voter;
+            EXPECT_TRUE(isVote(game->getPendingResolve()));
+            EXPECT_EQ(game->getPendingResolve()->responderId, players[voter]->getPlayerId());
+            GameEventStorage voted;
+            ASSERT_EQ(answer(players[voter], game->getPendingResolve()->promptId, {0}, voted), Response::RespOk);
+        }
     }
-    EXPECT_TRUE(seen.join(QStringLiteral(";")).contains(QStringLiteral("vote:late:no-pause")))
-        << "the refusal is logged; saw " << seen.join("; ").toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 + 3 + 3) << "two votes for Gain, each +3";
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
-    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), libraryBefore) << "the search did not run";
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), libraryBefore);
 }
 
 TEST_F(T8995bVoteChainOrderTest, AVoteWithNoEarlierQuestionIsStillAskedWhilePlanning)

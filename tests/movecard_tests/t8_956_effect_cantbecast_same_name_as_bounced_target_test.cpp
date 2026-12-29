@@ -229,6 +229,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -350,6 +351,35 @@ TEST_F(BounceNameTest, UndoLiftsTheBar)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, ges), Response::RespOk);
     EXPECT_TRUE(refusal(players[1], bear).isEmpty());
+}
+
+TEST_F(BounceNameTest, AFaceDownPermanentIsBouncedAndLocksNoName)
+{
+    startGame();
+    Server_Card *bear = put(players[1], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    bear->setFaceDown(true);
+    bounce(bear);
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::HAND));
+    Server_Card *anotherBear = put(players[1], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    Server_Card *other = put(players[1], QStringLiteral("Test Other"), ZoneNames::HAND);
+    ASSERT_NE(anotherBear, nullptr);
+    ASSERT_NE(other, nullptr);
+    EXPECT_TRUE(refusal(players[1], anotherBear).isEmpty()) << "a face-down permanent has no name to bar";
+    EXPECT_TRUE(refusal(players[1], other).isEmpty());
+}
+
+TEST_F(BounceNameTest, ACopyIsBouncedAndLocksNoName)
+{
+    startGame();
+    Server_Card *copy = put(players[1], QStringLiteral("Test Other"), ZoneNames::TABLE);
+    ASSERT_NE(copy, nullptr);
+    copy->setCopyOf(QStringLiteral("Test Bear"));
+    bounce(copy);
+    EXPECT_EQ(copy->getZone()->getName(), QString(ZoneNames::HAND));
+    Server_Card *bear = put(players[1], QStringLiteral("Test Bear"), ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    EXPECT_TRUE(refusal(players[1], bear).isEmpty()) << "a copy's name isn't tracked here, so nothing is barred";
 }
 
 } // namespace

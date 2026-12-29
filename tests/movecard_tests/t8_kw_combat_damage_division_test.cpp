@@ -110,6 +110,9 @@ std::string makeDeck()
     for (const char *name : {"Test Bear", "Test Spider", "Test Orgg", "Test Giant"}) {
         deck.addCard(name, "main");
     }
+    for (int i = 0; i < 3; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -185,6 +188,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -292,6 +296,24 @@ static Response::ResponseCode answerOption(Server_Game *game, Server_Player *pla
     return player->processGameCommand(command, rc, ges);
 }
 
+static Response::ResponseCode answerDivide(Server_Game *game, Server_Player *player, const QList<int> &amounts)
+{
+    const PendingResolve *pending = game->getPendingResolve();
+    if (!pending) {
+        ADD_FAILURE() << "no question is open";
+        return Response::RespContextError;
+    }
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+    cmd->set_prompt_id(pending->promptId);
+    for (int amount : amounts) {
+        cmd->add_amount(amount);
+    }
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    return player->processGameCommand(command, rc, ges);
+}
+
 TEST_F(DivisionTest, ButcherOrggSplitsUnblockedDamageBetweenThePlayerAndACreature)
 {
     startGame();
@@ -299,11 +321,14 @@ TEST_F(DivisionTest, ButcherOrggSplitsUnblockedDamageBetweenThePlayerAndACreatur
     put(players[1], "Test Bear");
     fight(game, players, {orgg}, {});
     EXPECT_NE(dealDamage(players[0]), Response::RespOk);
-    ASSERT_NE(game->getPendingResolve(), nullptr) << "the attacker's controller divides the damage";
-    EXPECT_EQ(game->getPendingResolve()->responderId, 0);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr) << "the attacker's controller divides the damage";
+    EXPECT_EQ(pending->responderId, 0);
+    EXPECT_EQ(pending->spec.kind, PromptSpec::Divide);
+    EXPECT_EQ(pending->spec.total, 6);
+    ASSERT_EQ(pending->spec.options.size(), 2); // the defending player, then the bear
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
-    // Splits (player, bear): [0,6] [1,5] [2,4] [3,3] [4,2] ... pick 4 to the player and 2 to the bear.
-    ASSERT_EQ(answerOption(game, players[0], 4), Response::RespOk);
+    ASSERT_EQ(answerDivide(game, players[0], {4, 2}), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 40 - 4);
     ASSERT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1) << "the bear took lethal damage";
 }
@@ -315,7 +340,7 @@ TEST_F(DivisionTest, ButcherOrggMayGiveAllItsDamageToACreatureAndNoneToThePlayer
     put(players[1], "Test Bear");
     fight(game, players, {orgg}, {});
     dealDamage(players[0]);
-    ASSERT_EQ(answerOption(game, players[0], 0), Response::RespOk);
+    ASSERT_EQ(answerDivide(game, players[0], {0, 6}), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
     EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
 }
@@ -328,7 +353,7 @@ TEST_F(DivisionTest, ButcherOrggBlockedMayStillSendItsDamageToThePlayer)
     fight(game, players, {orgg}, {{spider, orgg}});
     dealDamage(players[0]);
     ASSERT_NE(game->getPendingResolve(), nullptr);
-    ASSERT_EQ(answerOption(game, players[0], 6), Response::RespOk); // [6,0]: all to the player
+    ASSERT_EQ(answerDivide(game, players[0], {6, 0}), Response::RespOk); // all to the player
     EXPECT_EQ(players[1]->getLifeTotal(), 40 - 6);
     EXPECT_EQ(spider->getDamage(), 0);
     EXPECT_EQ(orgg->getDamage(), 1) << "the blocker still deals its damage";
@@ -382,6 +407,36 @@ TEST_F(DivisionTest, CunningGiantBlockedDealsDamageAsUsualWithoutAsking)
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
+TEST_F(DivisionTest, ButcherOrggWithFourDefendingCreaturesAndASecondAttackerDealsAllDamage)
+{
+    startGame();
+    Server_Card *orgg = put(players[0], "Test Orgg");
+    Server_Card *spider = put(players[0], "Test Spider");
+    QList<Server_Card *> defenders;
+    for (int i = 0; i < 4; ++i) {
+        defenders.append(put(players[1], "Test Bear"));
+    }
+    fight(game, players, {orgg, spider}, {});
+    EXPECT_NE(dealDamage(players[0]), Response::RespOk);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    EXPECT_EQ(pending->responderId, 0);
+    EXPECT_EQ(pending->spec.kind, PromptSpec::Divide);
+    EXPECT_EQ(pending->spec.total, 6);
+    ASSERT_EQ(pending->spec.options.size(), 5); // the defending player and four creatures, with no split list cap
+    // A total other than the power is refused and the question stays open.
+    EXPECT_EQ(answerDivide(game, players[0], {1, 1, 1, 1, 1}), Response::RespContextError);
+    EXPECT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    // 2 to the player and 1 to each of the four creatures; the second attacker deals its 1 damage too.
+    ASSERT_EQ(answerDivide(game, players[0], {2, 1, 1, 1, 1}), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 2 - 1);
+    for (Server_Card *defender : defenders) {
+        EXPECT_EQ(defender->getDamage(), 1);
+    }
+}
+
 TEST_F(DivisionTest, TheDivisionUndoesWithTheCombatDamage)
 {
     startGame();
@@ -389,7 +444,7 @@ TEST_F(DivisionTest, TheDivisionUndoesWithTheCombatDamage)
     Server_Card *bear = put(players[1], "Test Bear");
     fight(game, players, {orgg}, {});
     dealDamage(players[0]);
-    ASSERT_EQ(answerOption(game, players[0], 4), Response::RespOk);
+    ASSERT_EQ(answerDivide(game, players[0], {4, 2}), Response::RespOk);
     ASSERT_EQ(players[1]->getLifeTotal(), 36);
     GameCommand command;
     command.MutableExtension(Command_UndoResolve::ext);
