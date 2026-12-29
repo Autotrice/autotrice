@@ -1332,6 +1332,21 @@ ManaTapResult refused(const QString &reason, bool unsupported = false)
     return r;
 }
 
+/// Why a face with no runnable mana ability has none: a printed `AB$ Mana` line the mana path refuses names its cost
+/// part (`mana-cost:...`) instead of the generic "no mana ability" answer.
+QString noManaAbilityReason(const rules::CardFace &face)
+{
+    QStringList reasons;
+    for (int i = 0; i < face.abilities.size(); ++i) {
+        reasons += rules::manaAbilityReasons(face, i);
+    }
+    reasons.removeDuplicates();
+    if (reasons.isEmpty()) {
+        return QStringLiteral("this card has no mana ability the server knows");
+    }
+    return QStringLiteral("not automated yet (%1)").arg(reasons.join(QStringLiteral(", ")));
+}
+
 void addToCounter(Server_Player *player, int counterId, int delta, GameEventStorage &ges)
 {
     Server_Counter *counter = player->getCounters().value(counterId, nullptr);
@@ -2391,7 +2406,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             }
             return refused(QStringLiteral("%1 has lost all abilities").arg(card->getName()), false);
         }
-        return refused(QStringLiteral("this card has no mana ability the server knows"), true);
+        return refused(noManaAbilityReason(checkFace), true);
     }
     if (!abilityKey.isEmpty()) {
         // A granted ability is addressed by its key, never by a position that drifts when a grant changes.
@@ -3578,7 +3593,7 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
             }
             return refused(QStringLiteral("%1 has lost all abilities").arg(card->getName()), false);
         }
-        return refused(QStringLiteral("this card has no mana ability the server knows"), true);
+        return refused(noManaAbilityReason(face), true);
     }
     auto keyAt = [&](int i) { return isGranted(abilities[i]) ? abilities[i].source : QString(); };
     if (abilities.size() == 1) {
