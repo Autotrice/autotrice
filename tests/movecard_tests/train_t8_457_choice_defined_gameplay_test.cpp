@@ -371,8 +371,8 @@ TEST_F(ChoiceDefinedGameplayTest, CopiesAPlainTarget)
     EXPECT_EQ(tableSize(players[0]), before);
 }
 
-// A token target can't be copied by the server: the resolve is refused (no silent no-op) and nothing changes.
-TEST_F(ChoiceDefinedGameplayTest, ATokenTargetIsRefusedNotSilentlySkipped)
+// A token target is copied with its copiable values and exceptions (CR 707.2, 707.9).
+TEST_F(ChoiceDefinedGameplayTest, ATokenTargetIsCopiedWithItsExceptions)
 {
     startGame();
     place(players[0], "Test Duplimancy", ZoneNames::TABLE);
@@ -393,6 +393,24 @@ TEST_F(ChoiceDefinedGameplayTest, ATokenTargetIsRefusedNotSilentlySkipped)
     Server_Card *boon2 = place(players[0], "Test Twin Boon", ZoneNames::HAND);
     ASSERT_EQ(moveCmd(players[0], boon2, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     ASSERT_EQ(aim(players[0], boon2, token), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(tableSize(players[0]), before + 1);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(tableSize(players[0]), before);
+}
+
+// A face-down target can't be copied by the server: the resolve is refused (no silent no-op) and nothing changes.
+TEST_F(ChoiceDefinedGameplayTest, AFaceDownTargetIsRefusedNotSilentlySkipped)
+{
+    startGame();
+    place(players[0], "Test Duplimancy", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    bear->setFaceDown(true);
+    const int before = tableSize(players[0]);
+    Server_Card *boon = place(players[0], "Test Twin Boon", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], boon, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(aim(players[0], boon, bear), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
     EXPECT_NE(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
     EXPECT_EQ(tableSize(players[0]), before);

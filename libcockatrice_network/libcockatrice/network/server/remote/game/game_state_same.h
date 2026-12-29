@@ -257,7 +257,8 @@ inline bool same(const CardRulesState::CopyMods &a, const CardRulesState::CopyMo
            same(a.setsCreatureTypes, b.setsCreatureTypes) && same(a.creatureTypes, b.creatureTypes) &&
            same(a.setsPower, b.setsPower) && same(a.setsToughness, b.setsToughness) && same(a.newName, b.newName) &&
            same(a.nonLegendary, b.nonLegendary) && same(a.power, b.power) && same(a.toughness, b.toughness) &&
-           same(a.grantedAbility, b.grantedAbility);
+           same(a.grantedAbility, b.grantedAbility) && same(a.copyTokenScript, b.copyTokenScript) &&
+           same(a.copyFace, b.copyFace);
 }
 
 inline bool same(const CardRulesState::DepartedMemory &a, const CardRulesState::DepartedMemory &b)

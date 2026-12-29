@@ -11373,7 +11373,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             }
                             spec.options.append({QString::number(arrow->getId()), label});
                         }
-                        if (!spec.options.isEmpty()) {
+                        if (spec.options.isEmpty()) {
+                            if (lo > 0) {
+                                return QStringLiteral("this spell needs %1 targets for %2, but none of the drawn "
+                                                      "arrows fit; draw or remove arrows")
+                                    .arg(lo)
+                                    .arg(supportedLinks.at(range.index).api);
+                            }
+                        } else {
                             QStringList keys;
                             if (!ask(spec, keys)) {
                                 return prompts.refusal;

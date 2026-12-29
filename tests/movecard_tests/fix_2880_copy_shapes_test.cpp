@@ -142,6 +142,9 @@ const char *kScripts[][2] = {
 
 const char *kTokens[][2] = {
     {"test_buckler", "Name:Test Buckler Token\nManaCost:no cost\nTypes:Artifact Equipment\n"},
+    {"test_df_token", "Name:Test Shell Token\nManaCost:no cost\nTypes:Artifact\n"
+                      "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Awake Token\nTypes:Artifact Creature\n"
+                      "PT:4/4\n"},
 };
 
 std::string makeDeck()
@@ -736,6 +739,28 @@ TEST_F(CopyShapesTest, RealFleetingReflectionCopiesTheChosenCreature)
     EXPECT_TRUE(mine->isTempCopy());
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(mine->getCopyOf().isEmpty());
+}
+
+TEST_F(CopyShapesTest, CopyPermanentOfTransformedScriptTokenKeepsActiveFace)
+{
+    startGame();
+    Server_Card *backToken = token(players[0], "Test Shell Token", "test_df_token");
+    backToken->setActiveFace("Test Awake Token");
+    Server_Card *spell = put(players[0], "Test Copy Creature", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, backToken), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2);
+    const Server_Card *made = zone(players[0], ZoneNames::TABLE)->getCards().last();
+    EXPECT_EQ(made->getCopyOf(), QString("Test Awake Token"));
+    EXPECT_EQ(made->getCopyMods().copyTokenScript, QString("test_df_token"));
+    EXPECT_EQ(made->getCopyMods().copyFace, QString("Test Awake Token"));
+    const rules::CardFacts facts = serverrules::factsOf(server.library, made, true);
+    EXPECT_TRUE(facts.types.contains("Creature"));
+    EXPECT_EQ(facts.power, 4);
+    EXPECT_EQ(facts.toughness, 4);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
 }
 
 } // namespace

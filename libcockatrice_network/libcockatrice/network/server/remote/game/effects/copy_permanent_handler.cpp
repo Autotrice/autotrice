@@ -430,7 +430,7 @@ QString copyOriginBlock(const rules::CardScriptLibrary &library, const Server_Ca
         out.name = face->name;
     } else {
         copyOf = card->getName();
-        out.name = face->name.isEmpty() ? card->getName() : face->name;
+        out.name = face->name.isEmpty() ? serverrules::publicIdentityOf(card).name : face->name;
     }
     if (const QString why = chosenControlBlock(library, card); !why.isEmpty()) {
         return why;
@@ -470,7 +470,7 @@ QString publicZoneCopyOrigin(const rules::CardScriptLibrary &library, const Serv
     if (const QString why = chosenControlBlock(library, card); !why.isEmpty()) {
         return why;
     }
-    out.name = face->name.isEmpty() ? card->getName() : face->name;
+    out.name = face->name.isEmpty() ? serverrules::publicIdentityOf(card).name : face->name;
     out.copyOf = card->getName();
     out.mods = card->getCopyMods();
     return {};
@@ -1026,7 +1026,7 @@ QString makeCloneEffect(const rules::CardScriptLibrary &library,
         if (!face || !face->copyFaceFrom.isEmpty()) {
             return QStringLiteral("the server has no script for %1; copy it by hand").arg(nameOf(copied));
         }
-        origin.name = copied->getName();
+        origin.name = serverrules::publicIdentityOf(copied).name;
         origin.copyOf = copied->getName();
     } else {
         const bool onTable = copied && copied->getZone() && copied->getZone()->getName() == ZoneNames::TABLE;
@@ -1262,7 +1262,7 @@ std::shared_ptr<PlannedEffect> effecthandlers::makeCopyTokensOfPermanent(const r
     }
     const rules::CardFace *face = serverrules::printedFaceOf(library, copied);
     const rules::CardFacts copyFacts = serverrules::factsOf(library, copied, true);
-    if (isScriptTokenSource(copied) && origin.mods.isEmpty()) {
+    if (isScriptTokenSource(copied) && origin.mods.isEmpty() && copied->getActiveFace().isEmpty()) {
         const rules::TokenAppearance look = rules::tokenAppearance(*face);
         return std::make_shared<CopyTokensEffect>(controller, origin.name, QString(), copied->getColor(), look.pt,
                                                   amount, false, look.row, copied->getTokenScript(), QString(),
@@ -1513,7 +1513,7 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
         }
     }
     std::shared_ptr<CopyTokensEffect> effect;
-    if (isScriptTokenSource(copied) && mods.isEmpty()) {
+    if (isScriptTokenSource(copied) && mods.isEmpty() && copied->getActiveFace().isEmpty()) {
         const rules::TokenAppearance look = rules::tokenAppearance(*face);
         effect = std::make_shared<CopyTokensEffect>(ctx.caster, origin.name, QString(), copied->getColor(), look.pt,
                                                     numCopies, spec.tapped, look.row, copied->getTokenScript(),
@@ -1807,7 +1807,7 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
             blockPlayerId = attack->attackerPlayerId;
             blockCardId = attack->attackerCardId;
         }
-        if (onTable && isScriptTokenSource(card) && mods.isEmpty()) {
+        if (onTable && isScriptTokenSource(card) && mods.isEmpty() && card->getActiveFace().isEmpty()) {
             const rules::TokenAppearance look = rules::tokenAppearance(*face);
             planned.append({origin.name, QString(), card->getColor(), look.pt, numCopies, look.row, look.annotation,
                             CardRulesState::CopyMods(), blockPlayerId, blockCardId, card->getTokenScript(), QString()});
@@ -2591,6 +2591,12 @@ public:
             (spec.api == rules::CopySpec::Api::CopyPermanent && (spec.populate && !modsOf(spec).isEmpty()))) {
             return QStringLiteral("this %1 is done by hand").arg(link.api);
         }
+        if (spec.api == rules::CopySpec::Api::Clone &&
+            (spec.duration == rules::CopySpec::Duration::UntilUnattached ||
+             spec.duration == rules::CopySpec::Duration::UntilHostLeavesPlay) &&
+            !ctx.sourcePermanent) {
+            return QStringLiteral("the source of this copy is not known; copy by hand");
+        }
         if (!spec.withCountersType.isEmpty() && spec.withCountersAmount > 0 && ctx.library) {
             // WithCountersType$: the token copies are not on the board yet, so any counter line the server can't
             // read could apply to them (replacedCounterCount only applies the lines it reads).
@@ -2870,7 +2876,9 @@ public:
             CopyOrigin origin;
             if (lastKnown) {
                 // LKI of the trigger's event card: lkiSource checked it was last seen as this plain printed card.
-                origin.name = copied->getName();
+                origin.name = ctx.spell && ctx.spell->getOfferedEvent().cardLki
+                                  ? ctx.spell->getOfferedEvent().cardLki->name
+                                  : serverrules::publicIdentityOf(copied).name;
                 origin.copyOf = copied->getName();
             } else if (onTable) {
                 if (const QString reason = copyOriginBlock(*ctx.library, copied, origin); !reason.isEmpty()) {
@@ -2947,7 +2955,8 @@ public:
                     *ctx.tokensPlanned = already + numCopies;
                 }
                 std::shared_ptr<CopyTokensEffect> effect;
-                if (!lastKnown && onTable && isScriptTokenSource(copied) && mods.isEmpty()) {
+                if (!lastKnown && onTable && isScriptTokenSource(copied) && mods.isEmpty() &&
+                    copied->getActiveFace().isEmpty()) {
                     const rules::TokenAppearance look = rules::tokenAppearance(*face);
                     effect = std::make_shared<CopyTokensEffect>(controller, origin.name, QString(), copied->getColor(),
                                                                 look.pt, numCopies, spec.tapped, look.row,
