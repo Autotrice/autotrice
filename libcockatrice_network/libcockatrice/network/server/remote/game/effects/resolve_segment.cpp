@@ -3593,106 +3593,16 @@ QString runResolveSegment(SegmentContext &seg,
             continue;
         }
         if (api == QLatin1String("Mill")) {
-            QList<Server_Player *> milling;
-            if (const QString why = definedresolver::affectedPlayers(link, handlerContext, milling); !why.isEmpty()) {
-                return why;
+            const resolvearms::MillDeps millDeps{milledSoFar, handChangedBy, [&](const Server_Player *p) {
+                                                     handChangedByOther = true;
+                                                     handChangedPlayers.add({p->getPlayerId()});
+                                                     handChangedBy = QStringLiteral("mill");
+                                                 }};
+            const QString armReason =
+                resolvearms::planMillArm(armContext, link, supportedLinks, linkIndex, millDeps);
+            if (!armReason.isEmpty()) {
+                return armReason;
             }
-            int amount = 0;
-            if (!effectsupport::amountOf(link, QStringLiteral("NumCards"), handlerContext, &amount) || amount < 0) {
-                return QStringLiteral("this spell has no mill amount the server can read");
-            }
-            const bool rememberMilled = link.param(QStringLiteral("RememberMilled")).trimmed() == QLatin1String("True");
-            // CHOSEN-STATE: Imprint$ True keeps the milled cards on the source permanent, where a later link reads
-            // them as Defined$ Imprinted. Only a permanent on the battlefield can hold them.
-            const bool imprint = link.param(QStringLiteral("Imprint")).trimmed() == QLatin1String("True");
-            if (imprint && (!sourcePermanent || !sourcePermanent->getZone() ||
-                            sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
-                return QStringLiteral("the source of the imprint is not on the battlefield; resolve it by hand");
-            }
-            if (rememberMilled && !handChangedBy.isEmpty()) {
-                return QStringLiteral("remembering the milled cards depends on what %1 did first "
-                                      "(prompt:after-%1); resolve it by hand")
-                    .arg(handChangedBy);
-            }
-            bool fetchesFromGraveyardLater =
-                false; // a later link takes cards out of a graveyard to somewhere not exile
-            for (auto later = linkIndex + 1; later < supportedLinks.size(); ++later) {
-                const rules::ScriptAbility &next = supportedLinks.at(later);
-                fetchesFromGraveyardLater =
-                    fetchesFromGraveyardLater ||
-                    (next.param(QStringLiteral("Origin")).contains(QLatin1String("Graveyard")) &&
-                     next.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile"));
-            }
-            QList<Server_Card *> imprintCards; // CHOSEN-STATE: the milled cards Imprint$ True keeps on the source
-            for (Server_Player *p : milling) {
-                // The cards a Mill takes are the library's top ones as the plan sees it; one Mill link after another
-                // continues below the cards the earlier ones take.
-                Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
-                const int already = milledSoFar.value(p);
-                const int size = deck ? int(deck->getCards().size()) : 0;
-                // MILL-REPLACE: Bruvac the Grandiloquent and The Water Crystal change how many cards an opponent
-                // mills. A line the server can't apply leaves the mill to the player.
-                const Server_Card *millReplacer = nullptr;
-                const int millAmount = effectsupport::replacedMillCount(library, players, p, amount, &millReplacer);
-                if (millReplacer) {
-                    return QStringLiteral("%1 changes how many cards %2 mills; resolve it by hand")
-                        .arg(nameOf(millReplacer), p->getPlayerName());
-                }
-                const int taken = qMax(0, qMin(millAmount, size - already));
-                // A redirect to exile, hand or the library's bottom is applied when the step runs; a replacer the
-                // server can't apply, or a redirect to the library's top (the card would still be there to be taken by
-                // the next link), leaves the mill to the player.
-                for (int i = 0; i < taken; ++i) {
-                    Server_Card *top = deck->getCards().at(already + i);
-                    const effectsupport::MoveVerdict verdict = moveVerdict(
-                        library, players, top, p, p, QStringLiteral("Library"), QStringLiteral("Graveyard"));
-                    const bool toTop = verdict.zone == QLatin1String(ZoneNames::DECK) && verdict.libraryPosition != -1;
-                    if (const Server_Card *replacer = verdict.blocker ? verdict.blocker
-                                                      : toTop         ? verdict.redirector
-                                                                      : nullptr) {
-                        return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
-                    }
-                    const bool toExile = verdict.zone == QLatin1String(ZoneNames::EXILE);
-                    if (verdict.zone == QLatin1String(ZoneNames::HAND)) {
-                        // The planned hand doesn't hold this card yet, so later hand picks can't be asked.
-                        handChangedByOther = true;
-                        handChangedPlayers.add({p->getPlayerId()});
-                        handChangedBy = QStringLiteral("mill");
-                    }
-                    // CR 701.17c: a milled card is still found in a public zone, not in a hand or library.
-                    const bool countsAsMilled = !verdict.redirector || toExile;
-                    if (imprint && countsAsMilled) {
-                        imprintCards.append(top);
-                    }
-                    if (!rememberMilled) {
-                        continue;
-                    }
-                    if (toExile && fetchesFromGraveyardLater) {
-                        // CR 701.17c: the later link could find the card in exile, but only looks in the graveyard.
-                        return QStringLiteral("%1 changes where cards go; resolve it by hand")
-                            .arg(nameOf(verdict.redirector));
-                    }
-                    if (countsAsMilled) {
-                        remembered.cards.append(top);
-                    }
-                }
-                milledSoFar[p] = already + taken;
-                // One step per player: a replacement may mill a different number from the same event.
-                steps.append({Step::Mill, {p}, millAmount});
-            }
-            if (rememberMilled) {
-                remembered.produced = true;
-            }
-            if (imprint && !imprintCards.isEmpty()) {
-                // The later links of this plan read the cards now; the source keeps them once the plan runs.
-                remembered.imprinted.append(imprintCards);
-            }
-            if (imprint && !imprintCards.isEmpty()) {
-                Step imprintStep{Step::Handler, {}, 0};
-                imprintStep.effect = effecthandlers::makeImprintEffect(sourcePermanent, imprintCards, true);
-                steps.append(imprintStep);
-            }
-            ++supportedEffects;
         } else if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
             resolvearms::ArmOutcome outcome;
             const QString armReason =

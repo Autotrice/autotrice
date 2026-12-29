@@ -267,6 +267,18 @@ Server_Card *undoCounterSpellStep(Server_Game *game, const ResolveUndoStep &step
 /// The Step::Mill execute case, and the ResolveUndoStep::Mill and MillExile check and undo cases
 /// (effects/mill_handler.cpp). milledZone is where a Mill or MillExile step's cards are; milledCardRef is where the
 /// milled card @p id sits in @p holder as a move addresses it (its id, or its position in a library; -1 gone).
+/// The resolver's bookkeeping a Mill plan reads and writes, beyond PlanArmContext.
+struct MillDeps
+{
+    QHash<const Server_Player *, int> &milledSoFar; ///< cards earlier links take off each library
+    const QString &handChangedBy;                   ///< the earlier effect that changes a hand; empty: none
+    std::function<void(const Server_Player *)> milledToHand; ///< a redirect puts a milled card into this hand
+};
+QString planMillArm(PlanArmContext &arm,
+                    const rules::ScriptAbility &link,
+                    const QList<rules::ScriptAbility> &supportedLinks,
+                    int linkIndex,
+                    const MillDeps &deps);
 QString milledZone(const ResolveUndoStep &step);
 int milledCardRef(const Server_CardZone *holder, int id);
 void executeMillStep(Server_Game *game,
