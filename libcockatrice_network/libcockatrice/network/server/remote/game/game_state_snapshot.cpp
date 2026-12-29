@@ -1802,12 +1802,12 @@ bool GameStateDelta::reconcile(Server_Game *game,
             const bool replaced =
                 (card->getDestroyOnZoneChange() && missingTokenSerials.contains(card->getSerial())) ||
                 (curState != now.cards.constEnd() &&
-                std::any_of(restoredMissing.cbegin(), restoredMissing.cend(), [&](const Server_CardState *before) {
-                    return before->id == curState.value().id &&
-                           before->ownerPlayerId == curState.value().ownerPlayerId && before->destroyOnZoneChange &&
-                           curState.value().destroyOnZoneChange &&
-                           before->cardRef.name == curState.value().cardRef.name;
-                }));
+                 std::any_of(restoredMissing.cbegin(), restoredMissing.cend(), [&](const Server_CardState *before) {
+                     return before->id == curState.value().id &&
+                            before->ownerPlayerId == curState.value().ownerPlayerId && before->destroyOnZoneChange &&
+                            curState.value().destroyOnZoneChange &&
+                            before->cardRef.name == curState.value().cardRef.name;
+                 }));
             bool recordAdded = false;
             for (const QPointer<Server_Card> &addedCard : added) {
                 if (addedCard.data() == card) {
