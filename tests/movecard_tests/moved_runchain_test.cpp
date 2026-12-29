@@ -190,7 +190,8 @@ std::string makeDeck()
     }
     for (const char *name : {"Test Mystery", "Test Colossus", "Test Doomed", "Test Snatcher", "Test Wipe",
                              "Test Cantrip", "Test Void", "Test Gatekeeper", "Test Will", "Test Decoy", "Test Jailer",
-                             "Test Bringer", "Test Absorb", "Test Dreamer", "Test Negate", "Test Edict"}) {
+                             "Test Bringer", "Test Absorb", "Test Absorb", "Test Dreamer", "Test Negate",
+                             "Test Edict"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -862,6 +863,53 @@ TEST_F(MovedRunchainTest, ARodOwnedByChooserIsChosenWithoutAsking)
         links += entry.exiledWith && !entry.remembered.isEmpty() && entry.sourceCardId == rod->getId() ? 1 : 0;
     }
     EXPECT_EQ(links, 1) << "the Rod's exiled-with link is kept";
+}
+
+// #4353: two Rods controlled by the spell's controller are two distinct consequences (each wants its own ExiledWith
+// link), so the server must still ask the controller which Rod gets the spell (CR 616.1).
+TEST_F(MovedRunchainTest, TwoRodsOwnedByChooserStillAskWhichGetsTheLink)
+{
+    startGame();
+    Server_Card *cantrip = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    Server_Card *rodA = put(players[0], "Test Absorb", ZoneNames::STACK);
+    ASSERT_NE(cantrip, nullptr);
+    ASSERT_NE(rodA, nullptr);
+    ASSERT_EQ(arrow(players[0], rodA, cantrip), Response::RespOk);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], rodA, first), Response::RespOk) << noticeText(first).toStdString();
+    Server_Card *rodB = put(players[0], "Test Absorb", ZoneNames::STACK);
+    ASSERT_NE(rodB, nullptr);
+    ASSERT_EQ(arrow(players[0], rodB, cantrip), Response::RespOk);
+    GameEventStorage second;
+    ASSERT_EQ(resolve(players[0], rodB, second), Response::RespOk) << noticeText(second).toStdString();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], cantrip, ges), Response::RespOk) << noticeText(ges).toStdString();
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr) << "two chooser-owned Rods must still ask which gets the ExiledWith link";
+    EXPECT_EQ(pending->responderId, players[0]->getPlayerId());
+    ASSERT_EQ(pending->spec.options.size(), 2);
+    Command_PromptResponse answer;
+    answer.set_prompt_id(pending->promptId);
+    answer.add_option(1);
+    ResponseContainer rc(0);
+    GameEventStorage done;
+    ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Cantrip"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Cantrip"), 0);
+    int linksA = 0;
+    int linksB = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.exiledWith && !entry.remembered.isEmpty()) {
+            if (entry.sourceCardId == rodA->getId()) {
+                ++linksA;
+            } else if (entry.sourceCardId == rodB->getId()) {
+                ++linksB;
+            }
+        }
+    }
+    EXPECT_EQ(linksA, 0) << "picking option 1 does not link the spell to the first Rod";
+    EXPECT_EQ(linksB, 1) << "picking option 1 links the spell to the second Rod";
 }
 
 // #4353: the spell's controller answers the replacement question; the answer is consumed before the unused-answer

@@ -302,12 +302,7 @@ public:
                 if (move.verdict.redirector) {
                     // An unearthed permanent is exiled instead of going to the graveyard; the verdict says where it
                     // goes, so apply that move and sacrifice the rest normally.
-                    const bool selfExile =
-                        move.verdict.redirector == card &&
-                        (card->isUnearthed() || effectsupport::exiledIfLeaves(card, p)) &&
-                        move.verdict.zone == QLatin1String(ZoneNames::EXILE) && move.verdict.followUp.svar.isEmpty() &&
-                        move.verdict.followUp.counterType.isEmpty() && !move.verdict.shuffle && !move.verdict.madness;
-                    if (!selfExile) {
+                    if (!effectsupport::selfExileRedirect(move.verdict, card, p)) {
                         return refuse(QStringLiteral("%1 changes where cards go; resolve it by hand")
                                           .arg(nameOf(move.verdict.redirector)));
                     }

@@ -17096,7 +17096,14 @@ QString runResolveSegment(SegmentContext &seg,
                     return reason;
                 }
             }
+            QList<std::shared_ptr<PlannedEffect>> checkFollowUp;
             effectsupport::AutomatedMoveOptions checkOptions;
+            checkOptions.cause =
+                fizzled ? effectsupport::DiscardCause::Countered : effectsupport::DiscardCause::Unknown;
+            checkOptions.planFollowUp = [&](const effectsupport::MoveFollowUp &body) {
+                return effecthandlers::planMoveBodyFollowUp(game, library, players, {}, body, caster, spellOwner,
+                                                            checkFollowUp);
+            };
             checkOptions.chooserId = caster ? caster->getPlayerId() : -1; // CR 616.1: the spell's controller chooses
             const effectsupport::AutomatedMoveResult checkMove =
                 effectsupport::automatedMove(library, players, card, caster, spellOwner, QStringLiteral("Stack"),

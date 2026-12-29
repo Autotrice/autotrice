@@ -803,6 +803,8 @@ struct MoveChoice
     int effectId = -1;
     bool retiresEffect = false;
     bool exiledWithEffect = false;
+    /// Controller of the replacement line (EffectStatic::controllerId for an Effect's line).
+    int controllerId = -1;
 };
 
 /// Why a card moves from a hand to the graveyard: `Discard$ True | EffectOnly$ True` lines (Library of Leng) apply to
@@ -952,6 +954,10 @@ AutomatedMoveResult automatedMove(const rules::CardScriptLibrary &library,
 
 /// R5: the verdict sends the card to exile instead (a replacement the server applied, nothing blocking).
 bool exileRedirect(const MoveVerdict &verdict);
+
+/// #4353: the verdict is @p card's own self-replacement to exile (unearthed or exiledIfLeaves) with no extra
+/// follow-up, shuffle or madness flag.
+bool selfExileRedirect(const MoveVerdict &verdict, const Server_Card *card, const Server_Player *controller);
 
 /// R5: the verdict is @p card's own madness exile (CR 702.35a): the card redirects itself to exile. @p
 /// requireMadnessFlag also asks that the redirect is flagged as madness (a cycled card's discard is read without it).

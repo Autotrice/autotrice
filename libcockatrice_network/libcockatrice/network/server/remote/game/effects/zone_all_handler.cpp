@@ -1121,13 +1121,7 @@ public:
                         // A self-replacement (an unearthed permanent or "exile it if it would leave") sends this card
                         // to exile instead of the link's destination; the verdict says where it goes, so exile this
                         // card and keep moving the rest.
-                        const bool selfExile = move.verdict.redirector == card &&
-                                               (card->isUnearthed() || effectsupport::exiledIfLeaves(card, p)) &&
-                                               move.verdict.zone == QLatin1String(ZoneNames::EXILE) &&
-                                               move.verdict.followUp.svar.isEmpty() &&
-                                               move.verdict.followUp.counterType.isEmpty() && !move.verdict.shuffle &&
-                                               !move.verdict.madness;
-                        if (!selfExile) {
+                        if (!effectsupport::selfExileRedirect(move.verdict, card, p)) {
                             return QStringLiteral("%1 changes where cards go; resolve it by hand")
                                 .arg(nameOf(move.verdict.redirector));
                         }

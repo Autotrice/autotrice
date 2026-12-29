@@ -131,6 +131,9 @@ const char *kScripts[][2] = {
     {"sorceryexile", "Name:Test Sorcery Exile\nManaCost:1\nTypes:Sorcery\n"
                      "A:SP$ ChangeZoneAll | ChangeType$ Creature.YouCtrl | Origin$ Battlefield | "
                      "Destination$ Exile\n"},
+    {"void", "Name:Test Void\nManaCost:1 W\nTypes:Enchantment\n"
+             "R:Event$ Moved | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ Exile\n"
+             "SVar:Exile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ All | Destination$ Exile\n"},
 };
 
 std::string makeDeck()
@@ -142,7 +145,7 @@ std::string makeDeck()
     for (const char *name :
          {"Test Master", "Test Maker", "Test Sacrificer", "Test Sweeper", "Test Exiler", "Test Spell Sweep",
           "Test Selfmaker", "Test Actmaker", "Test Selfexiler", "Test Sac Lock", "Test Exile Lock", "Test Eot Exile",
-          "Test Eot Sac", "Test Eot Combat", "Test Sorcery Exile"}) {
+          "Test Eot Sac", "Test Eot Combat", "Test Sorcery Exile", "Test Void"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -559,6 +562,18 @@ TEST_F(T81055CantSacrificeExileValidCauseTest, NonTriggeredExileStillMovesCovere
         EXPECT_FALSE(c->getTokenScript() == QLatin1String("w_1_1_test"))
             << "a spell's exile is not a triggered ability";
     }
+}
+
+TEST_F(T81055CantSacrificeExileValidCauseTest, SacrificeRedirectedToExileRespectsCantExile)
+{
+    startGame();
+    put(players[0], "Test Exile Lock");
+    Server_Card *token = makeToken(players[0]);
+    put(players[0], "Test Void");
+    GameEventStorage ges;
+    ASSERT_EQ(runUpkeepTrigger("Test Sweeper", ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_TRUE(onTable(players[0], token)) << "CantExile stops a triggered sacrifice redirected to exile";
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0);
 }
 
 TEST_F(T81055CantSacrificeExileValidCauseTest, UndoRestoresTheTriggeredMoves)
