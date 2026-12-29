@@ -14045,6 +14045,11 @@ QString runResolveSegment(SegmentContext &seg,
                     if (plan.amountFromVotes) {
                         eachLink = voteexpand::withVotes(eachLink, remembered.voteCounts.value(each));
                     }
+                    // Deferred RepeatEach skips expandLink, so an optional Attach choice has not been asked yet.
+                    if (eachLink.api == QLatin1String("Attach") && eachLink.has(QStringLiteral("Choices")) &&
+                        eachLink.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) {
+                        eachLink.params.append({QStringLiteral("OptionalChoiceUnasked"), QStringLiteral("1")});
+                    }
                     spliced.append(eachLink);
                     passOf.append(pass);
                 }

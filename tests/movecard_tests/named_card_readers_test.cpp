@@ -105,7 +105,9 @@ const char *kScripts[][2] = {
      "DefinedPlayer$ Targeted | Chooser$ You | Destination$ Exile | ChangeNum$ Y | Hidden$ True | "
      "RememberChanged$ True | SubAbility$ ExileHand\n"
      "SVar:ExileHand:DB$ ChangeZone | Origin$ Hand | Destination$ Exile | DefinedPlayer$ Targeted | ChangeType$ "
-     "Card.NamedCard | ChangeNum$ Y | Chooser$ You | RememberChanged$ True | Imprint$ True | SubAbility$ DBGain\n"
+     "Card.NamedCard | ChangeNum$ Y | Chooser$ You | RememberChanged$ True | Imprint$ True | SubAbility$ ExileLib\n"
+     "SVar:ExileLib:DB$ ChangeZone | Origin$ Library | Destination$ Exile | DefinedPlayer$ Targeted | ChangeType$ "
+     "Card.NamedCard | ChangeNum$ Y | Chooser$ You | Shuffle$ True | SubAbility$ DBGain\n"
      "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ Z\n"
      "SVar:X:Remembered$Amount\nSVar:Y:SVar$X/NMinus.4\nSVar:Z:Imprinted$Amount\n"},
 };
@@ -344,18 +346,17 @@ TEST_F(NamedCardReadersTest, FreeNamingStaysManualAndChangesNothing)
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
 }
 
-TEST_F(NamedCardReadersTest, AnAbilityWhoseCostExiledItselfNamesACardAndSearchesGraveyardAndHandUpToFour)
+TEST_F(NamedCardReadersTest, AnAbilityWhoseCostExiledItselfNamesACardAndSearchesGraveyardHandAndLibraryUpToFour)
 {
     startGame();
     Server_Card *brain = put(players[0], "Test Brain");
     ASSERT_NE(brain, nullptr);
     ASSERT_NE(fromDeck(players[1], "Test Bear", ZoneNames::GRAVE), nullptr);
-    ASSERT_NE(fromDeck(players[1], "Test Bear", ZoneNames::GRAVE), nullptr);
-    ASSERT_NE(fromDeck(players[1], "Test Bear", ZoneNames::HAND), nullptr);
     ASSERT_NE(fromDeck(players[1], "Test Bear", ZoneNames::HAND), nullptr);
     ASSERT_NE(fromDeck(players[1], "Test Bear", ZoneNames::HAND), nullptr);
     ASSERT_NE(put(players[1], "Test Wolf"), nullptr);
     const int bearsInHandBefore = namedIn(ZoneNames::HAND, players[1], "Test Bear");
+    const int bearsInDeckBefore = namedIn(ZoneNames::DECK, players[1], "Test Bear");
     const int lifeBefore = players[0]->getLifeTotal();
     Command_ActivateAbility act;
     act.set_card_id(brain->getId());
@@ -379,7 +380,7 @@ TEST_F(NamedCardReadersTest, AnAbilityWhoseCostExiledItselfNamesACardAndSearches
     ASSERT_EQ(players[0]->cmdPromptResponse(answer, answerRc, answerGes), Response::RespOk);
     EXPECT_EQ(refusalOf(answerGes), QString()) << refusalOf(answerGes).toStdString();
     // The search takes up to ChangeNum cards, so each zone asks which cards to exile; take as many as offered.
-    for (int guard = 0; game->getPendingResolve() && guard < 4; ++guard) {
+    for (int guard = 0; game->getPendingResolve() && guard < 6; ++guard) {
         const PendingResolve *pending = game->getPendingResolve();
         Command_PromptResponse pick;
         pick.set_prompt_id(pending->promptId);
@@ -394,9 +395,11 @@ TEST_F(NamedCardReadersTest, AnAbilityWhoseCostExiledItselfNamesACardAndSearches
         EXPECT_EQ(refusalOf(pickGes), QString()) << refusalOf(pickGes).toStdString();
     }
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(namedIn(ZoneNames::GRAVE, players[1], "Test Bear"), 0) << "both graveyard Bears exiled";
+    EXPECT_EQ(namedIn(ZoneNames::GRAVE, players[1], "Test Bear"), 0) << "the graveyard Bear is exiled";
     EXPECT_EQ(namedIn(ZoneNames::HAND, players[1], "Test Bear"), bearsInHandBefore - 2)
-        << "the remembered cap leaves ChangeNum 2 for the hand";
+        << "both Bears in hand are exiled (ChangeNum 3 after 1 in graveyard)";
+    EXPECT_EQ(namedIn(ZoneNames::DECK, players[1], "Test Bear"), bearsInDeckBefore - 1)
+        << "the library search exiles only 1 remaining Bear (ChangeNum 4 - 3)";
     EXPECT_EQ(namedIn(ZoneNames::EXILE, players[1], "Test Bear"), 4);
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1) << "the Wolf is not named";
     const int lifeAfter = players[0]->getLifeTotal();

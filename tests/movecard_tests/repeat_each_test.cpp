@@ -142,6 +142,7 @@ const char *kScripts[][2] = {
      "SVar:DBAttach:DB$ Attach | Choices$ Equipment.YouCtrl+!IsRemembered | Defined$ Imprinted | RememberAttached$ "
      "True | Optional$ True\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearImprinted$ True | ClearRemembered$ True\n"},
+    {"blade", "Name:Test Blade\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:1\n"},
     // Luminate Primordial's shape: each targeted creature is exiled, then its controller gains life equal to the
     // power that target had before it left.
     {"luminate", "Name:Test Luminate\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Battlefield | "
@@ -341,6 +342,9 @@ std::string makeDeck()
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Bear", "main");
     }
+    for (int i = 0; i < 2; ++i) {
+        deck.addCard("Test Blade", "main");
+    }
     deck.addCard("Test Bare", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Forest", "main");
@@ -513,6 +517,18 @@ protected:
         }
         ResponseContainer rc(0);
         return player->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    static QString refusalOf(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+            }
+        }
+        return {};
     }
 
     static int handSize(Server_Player *player)
@@ -901,6 +917,115 @@ TEST_F(RepeatEachTest, GambitTokensAreRememberedBeforeTheLoopSplices)
     GameEventStorage undone;
     ASSERT_EQ(undoResolve(caster, undone), Response::RespOk);
     EXPECT_TRUE(zone(caster, ZoneNames::TABLE)->getCards().isEmpty());
+}
+
+TEST_F(RepeatEachTest, GambitExcludesRememberedEquipmentAndAttachesDistinctEquipmentToEachToken)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    Server_Card *blade1 = put(caster, "Test Blade");
+    Server_Card *blade2 = put(caster, "Test Blade");
+    ASSERT_NE(blade1, nullptr);
+    ASSERT_NE(blade2, nullptr);
+    CAST(spell, "Test Gambit", caster);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(caster, spell, ges), Response::RespOk);
+    EXPECT_EQ(refusalOf(ges), QString()) << refusalOf(ges).toStdString();
+
+    // Pass 1: accept Optional$ True, then pick the first Equipment (2 offered).
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::Confirm);
+    GameEventStorage accept1;
+    ASSERT_EQ(answer(caster, game->getPendingResolve()->promptId, {0}, accept1), Response::RespOk);
+    EXPECT_EQ(refusalOf(accept1), QString()) << refusalOf(accept1).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickCards);
+    ASSERT_EQ(game->getPendingResolve()->spec.options.size(), 2) << "both Equipment are unremembered on pass 1";
+    GameEventStorage pick1;
+    ASSERT_EQ(answer(caster, game->getPendingResolve()->promptId, {0}, pick1), Response::RespOk);
+    EXPECT_EQ(refusalOf(pick1), QString()) << refusalOf(pick1).toStdString();
+
+    // Pass 2: accept Optional$ True; the first Equipment is now remembered and excluded, leaving only the other.
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage accept2;
+    ASSERT_EQ(answer(caster, game->getPendingResolve()->promptId, {0}, accept2), Response::RespOk);
+    EXPECT_EQ(refusalOf(accept2), QString()) << refusalOf(accept2).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "only one unremembered Equipment remains so it auto-attaches";
+
+    Server_Card *firstHost = blade1->getParentCard();
+    Server_Card *secondHost = blade2->getParentCard();
+    ASSERT_NE(firstHost, nullptr);
+    ASSERT_NE(secondHost, nullptr);
+    EXPECT_NE(firstHost, secondHost) << "!IsRemembered prevents attaching the same Equipment to both tokens";
+    EXPECT_EQ(firstHost->getTokenScript(), QLatin1String("r_2_2_rebel"));
+    EXPECT_EQ(secondHost->getTokenScript(), QLatin1String("r_2_2_rebel"));
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(caster, undone), Response::RespOk);
+    EXPECT_EQ(blade1->getParentCard(), nullptr);
+    EXPECT_EQ(blade2->getParentCard(), nullptr);
+    EXPECT_EQ(zone(caster, ZoneNames::TABLE)->getCards().size(), 2);
+}
+
+TEST_F(RepeatEachTest, GambitDecliningOptionalAttachLeavesEquipmentAvailableForSecondToken)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    Server_Card *blade = put(caster, "Test Blade");
+    ASSERT_NE(blade, nullptr);
+    CAST(spell, "Test Gambit", caster);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(caster, spell, ges), Response::RespOk);
+    EXPECT_EQ(refusalOf(ges), QString()) << refusalOf(ges).toStdString();
+
+    // Pass 1: decline Optional$ True (option 1 = No).
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::Confirm);
+    GameEventStorage decline1;
+    ASSERT_EQ(answer(caster, game->getPendingResolve()->promptId, {1}, decline1), Response::RespOk);
+    EXPECT_EQ(refusalOf(decline1), QString()) << refusalOf(decline1).toStdString();
+    EXPECT_EQ(blade->getParentCard(), nullptr);
+
+    // Pass 2: accept Optional$ True; the declined Equipment was not remembered, so it attaches to the second token.
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage accept2;
+    ASSERT_EQ(answer(caster, game->getPendingResolve()->promptId, {0}, accept2), Response::RespOk);
+    EXPECT_EQ(refusalOf(accept2), QString()) << refusalOf(accept2).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    ASSERT_NE(blade->getParentCard(), nullptr);
+    EXPECT_EQ(blade->getParentCard()->getTokenScript(), QLatin1String("r_2_2_rebel"));
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(caster, undone), Response::RespOk);
+    EXPECT_EQ(blade->getParentCard(), nullptr);
+    EXPECT_EQ(zone(caster, ZoneNames::TABLE)->getCards().size(), 1);
+}
+
+TEST_F(RepeatEachTest, GambitAcceptingSingleEquipmentSkipsPromptOnSecondToken)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    Server_Card *blade = put(caster, "Test Blade");
+    ASSERT_NE(blade, nullptr);
+    CAST(spell, "Test Gambit", caster);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(caster, spell, ges), Response::RespOk);
+    EXPECT_EQ(refusalOf(ges), QString()) << refusalOf(ges).toStdString();
+
+    // Pass 1: accept Optional$ True; the sole unremembered Equipment attaches, then pass 2 has no legal choice.
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::Confirm);
+    GameEventStorage accept1;
+    ASSERT_EQ(answer(caster, game->getPendingResolve()->promptId, {0}, accept1), Response::RespOk);
+    EXPECT_EQ(refusalOf(accept1), QString()) << refusalOf(accept1).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "!IsRemembered excludes the attached Equipment on pass 2";
+    ASSERT_NE(blade->getParentCard(), nullptr);
+    EXPECT_EQ(blade->getParentCard()->getTokenScript(), QLatin1String("r_2_2_rebel"));
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(caster, undone), Response::RespOk);
+    EXPECT_EQ(blade->getParentCard(), nullptr);
+    EXPECT_EQ(zone(caster, ZoneNames::TABLE)->getCards().size(), 1);
 }
 
 TEST_F(RepeatEachTest, DirectRememberedWithNoTargetsDoesNothing)
