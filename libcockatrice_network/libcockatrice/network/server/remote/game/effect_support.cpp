@@ -117,6 +117,9 @@ Server_Card *effectsupport::scriptSourceOf(const EffectPlanContext &ctx)
     if (ctx.sourcePermanent) {
         return ctx.sourcePermanent;
     }
+    if (rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
+        return nullptr;
+    }
     if (Server_Card *departed = departedOfferedSource(ctx.spell)) {
         return departed;
     }

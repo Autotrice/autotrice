@@ -789,9 +789,11 @@ public:
         if (!source && !detachedParent && ctx.caster && ctx.spell && ctx.spell->isOfferedTrigger() &&
             (sourceGone || ctx.spell->getOfferedEvent().cardIsSource) && triggersOnly) {
             departed.detachedSource = true;
-            departed.sourceName = ctx.spell->getName();
+            departed.sourceName = !ctx.spell->getCopyOf().isEmpty() ? ctx.spell->getCopyOf() : ctx.spell->getName();
             departed.sourceProviderId = ctx.spell->getProviderId();
             departed.sourceActiveFace = ctx.spell->getActiveFace();
+            departed.sourceCopyOf = ctx.spell->getCopyOf();
+            departed.sourceTokenScript = ctx.spell->getTokenScript();
             departed.sourcePlayerId = ctx.caster->getPlayerId();
             detachedParent = &departed;
         }

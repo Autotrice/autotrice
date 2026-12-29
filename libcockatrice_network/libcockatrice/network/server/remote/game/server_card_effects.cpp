@@ -10245,10 +10245,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 if (candidate.id == rules::effectIdOfOffer(index)) {
                     sourcePermanent = serverrules::effectSourceCard(game, candidate);
                     if (candidate.delayed && sourcePermanent && candidate.sourceZoneChanges >= 0 &&
-                        sourcePermanent->getZone() &&
-                        sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
                         sourcePermanent->getZoneChanges() != candidate.sourceZoneChanges) {
-                        sourcePermanent = nullptr; // it left the battlefield and came back: a new object (CR 400.7)
+                        sourcePermanent = nullptr; // it changed zones: a new object (CR 400.7)
                     }
                     break;
                 }

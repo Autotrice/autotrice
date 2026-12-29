@@ -590,9 +590,34 @@ TEST_F(ObjectGoneResolutionTest, ADelayedTriggerLeavesTheNewObjectItsSourceBecam
         }
         game->setActivePhase(10);
         ASSERT_EQ(offers(players[0]).size(), 1);
-        resolve(players[0], offers(players[0]).first());
+        ASSERT_EQ(resolve(players[0], offers(players[0]).first()), Response::RespOk);
         EXPECT_EQ(martyr->getZone()->getName(), QString(ZoneNames::TABLE));
     }
+}
+
+// CR 400.7: a departed source in the graveyard that leaves and returns is a new object, so the delayed trigger leaves
+// it there instead of returning it to the battlefield.
+TEST_F(ObjectGoneResolutionTest, ADelayedTriggerLeavesAReturnedGraveyardSourceAlone)
+{
+    startGame();
+    Server_Card *phoenix = put(players[0], QStringLiteral("Test Phoenix"));
+    ASSERT_NE(phoenix, nullptr);
+    Server_Card *ability = attackTrigger(phoenix);
+    ASSERT_NE(ability, nullptr);
+    ASSERT_EQ(moveTo(phoenix, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], ability), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    ASSERT_EQ(moveTo(phoenix, ZoneNames::EXILE), Response::RespOk);
+    ASSERT_EQ(moveTo(phoenix, ZoneNames::GRAVE), Response::RespOk);
+    game->setActivePhase(10);
+    const QList<Server_Card *> waiting = offers(players[0]);
+    ASSERT_EQ(waiting.size(), 1);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(waiting.first()->getId());
+    GameEventStorage ges;
+    const auto resp = players[0]->cmdResolveCard(cmd, rc, ges);
+    EXPECT_EQ(resp, Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(phoenix->getZone()->getName(), QString(ZoneNames::GRAVE));
 }
 
 TEST_F(ObjectGoneResolutionTest, ATokenSourceThatCeasedToExistStillMakesItsDelayedTrigger)
