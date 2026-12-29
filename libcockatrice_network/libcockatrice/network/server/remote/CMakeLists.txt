@@ -155,6 +155,7 @@ add_library(
   game/effects/add_phase_handler.cpp
   game/effects/put_sticker_handler.cpp
   game/effects/repeat_expand.cpp
+  game/effects/late_repeat.cpp
   game/effects/regenerate_handler.cpp
   game/effects/replacement_body.cpp
   game/effects/mana_handler.cpp
