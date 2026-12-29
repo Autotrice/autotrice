@@ -295,10 +295,16 @@ public:
                 }
                 auto *made = new Server_Arrow(game->generateArrowId(), copy, target, drawColor, game->getActivePhase(),
                                               game->getActivePhase());
-                // Judge the copied target as of now, as an arrow drawn for the spell itself is (CR 608.2b, 707.10).
-                quint64 legalLinks = 0;
-                made->setDrawnLegality(arrowLegalityAtDraw(game, caster, copy, target, &legalLinks));
-                made->setDrawnLegalLinks(legalLinks);
+                if (fixedTarget) {
+                    // COPY-FOR-EACH: this copy gets a new target chosen now, so judge it as of now.
+                    quint64 legalLinks = 0;
+                    made->setDrawnLegality(arrowLegalityAtDraw(game, caster, copy, target, &legalLinks));
+                    made->setDrawnLegalLinks(legalLinks);
+                } else {
+                    // CR 707.10: a copy inherits the original's targets as chosen when the original was cast/drawn.
+                    made->setDrawnLegality(arrow->getDrawnLegality());
+                    made->setDrawnLegalLinks(arrow->getDrawnLegalLinks());
+                }
                 caster->addArrow(made);
                 Event_CreateArrow event;
                 ServerInfo_Arrow *info = event.mutable_arrow_info();
