@@ -30,7 +30,7 @@ namespace rules
 {
 class CountExpr;
 struct CardFacts;
-}
+} // namespace rules
 
 class CombatState;
 struct CombatAdvance;
@@ -346,6 +346,9 @@ struct EndOfTurnBuff
                (o.recordedAttackerCardId >= 0 && o.recordedAttackerPlayerId == mustBlockAttackerPlayerId &&
                 o.recordedAttackerCardId == mustBlockAttackerCardId);
     }
+    /// "The same buff" for undo, which removes a buff by value: looser than field equality on purpose (no timestamp,
+    /// the subject by sameSubjectAs), so it is not defaulted. Undo snapshots compare every field with
+    /// rsame(EndOfTurnBuff) in game_state_rules.h instead.
     bool operator==(const EndOfTurnBuff &o) const
     {
         return sameSubjectAs(o) && addPower == o.addPower && addToughness == o.addToughness &&
@@ -803,8 +806,8 @@ enum class LethalLeftStatus
 struct LethalLeft
 {
     LethalLeftStatus status = LethalLeftStatus::NotTracked;
-    int left = 0;      ///< damage still needed to be lethal (0 when lethal already)
-    QString reason;    ///< when Unknown: the refusal to show ("...; resolve it by hand")
+    int left = 0;   ///< damage still needed to be lethal (0 when lethal already)
+    QString reason; ///< when Unknown: the refusal to show ("...; resolve it by hand")
 };
 
 /// The damage still needed to be lethal to @p card after @p damageAlready (default: the damage marked on it), with
