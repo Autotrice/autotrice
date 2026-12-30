@@ -321,6 +321,17 @@ QList<Server_Player *> livePlayers(Server_Game *game)
     return players;
 }
 
+QList<Server_Player *> liveOpponents(Server_Game *game, const Server_Player *player)
+{
+    QList<Server_Player *> found;
+    for (Server_Player *p : livePlayers(game)) {
+        if (p != player) {
+            found.append(p);
+        }
+    }
+    return found;
+}
+
 namespace
 {
 // RING-TEMPTS: the Ring emblem is a token with no Forge script of its own, so its face is built in. Its statics are

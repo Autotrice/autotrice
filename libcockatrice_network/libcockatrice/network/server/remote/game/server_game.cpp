@@ -8970,11 +8970,8 @@ bool Server_Game::refusePass(const Server_AbstractParticipant *asker, GameEventS
     }
     // Sent as it is: the token is on a stack, so its name is public, and the reason names no card. No card id, as
     // the server did not refuse to resolve this trigger.
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-    notice.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
-    notice.set_reason(whatWaits.toStdString());
-    ges.enqueueGameEvent(notice, asker->getPlayerId());
+    ges.enqueueGameEvent(gaplog::resolveRefusedNotice(-1, effecthandlers::nameOf(card), {}, whatWaits, true),
+                         asker->getPlayerId());
     return true;
 }
 

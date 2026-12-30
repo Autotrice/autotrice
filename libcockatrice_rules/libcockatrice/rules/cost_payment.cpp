@@ -526,11 +526,7 @@ PaymentPlan planPayment(const Cost &cost,
     PaymentPlan plan;
     Cost effective = cost;
     if (commanderTax > 0 && !effective.mana.noCost) {
-        ManaShard tax;
-        tax.kind = ManaShard::Generic;
-        tax.generic = commanderTax;
-        tax.text = QString::number(commanderTax);
-        effective.mana.shards.append(tax);
+        effective.mana.addGeneric(commanderTax);
         effective.empty = false;
     }
     if (!modifiers.isEmpty()) {
@@ -949,21 +945,7 @@ Cost addModeCosts(const Cost &baseCost,
         }
         for (const ManaShard &shard : spec.cost.mana.shards) {
             if (shard.kind == ManaShard::Generic) {
-                if (shard.generic == 0) {
-                    continue;
-                }
-                bool merged = false;
-                for (ManaShard &existing : out.mana.shards) {
-                    if (existing.kind == ManaShard::Generic) {
-                        existing.generic += shard.generic;
-                        existing.text = QString::number(existing.generic);
-                        merged = true;
-                        break;
-                    }
-                }
-                if (!merged) {
-                    out.mana.shards.prepend(shard);
-                }
+                out.mana.addGeneric(shard.generic);
             } else {
                 out.mana.shards.append(shard);
             }

@@ -508,7 +508,7 @@ TEST_F(ModesAtCastTest, ArchdruidModeIsStoredAtCastShownAndUsedAtResolve)
     EXPECT_TRUE(back->getAnnotation().contains("Chosen mode"));
 }
 
-TEST_F(ModesAtCastTest, TargetBecomingIllegalIsRefusedByTheExistingRules)
+TEST_F(ModesAtCastTest, TargetBecomingIllegalLeavesTheOtherTargetResolving)
 {
     NEED_FORGE();
     startGame();
@@ -529,15 +529,15 @@ TEST_F(ModesAtCastTest, TargetBecomingIllegalIsRefusedByTheExistingRules)
     GameEventStorage away;
     ASSERT_EQ(players[1]->moveCard(away, table, {&move}, zone(players[1], ZoneNames::GRAVE), 0, 0), Response::RespOk);
     GameEventStorage ges3;
-    const Response::ResponseCode result = resolve(players[0], spell, ges3);
-    // The existing target rules apply unchanged: the arrow to the departed creature is gone, so the resolve is refused
-    // for the missing target, nothing is asked again, and the spell stays on the stack with the mode it was cast with.
-    EXPECT_NE(result, Response::RespOk);
-    EXPECT_TRUE(refusalOf(ges3).contains("2 targets")) << refusalOf(ges3).toStdString();
+    // CR 608.2b: one of its two targets is still legal, so the spell resolves for that one. The other half does
+    // nothing, nothing is asked again and the spell leaves the stack.
+    ASSERT_EQ(resolve(players[0], spell, ges3), Response::RespOk) << refusalOf(ges3).toStdString();
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(countOf(bear, "P1P1"), 0);
-    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
-    EXPECT_TRUE(spell->getCastModesChosen());
+    EXPECT_EQ(countOf(bear, "P1P1"), 1);
+    EXPECT_EQ(bear->getDamage(), 0);
+    EXPECT_EQ(foe->getDamage(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
 }
 
 TEST_F(ModesAtCastTest, SecondCharmTakingNoTargetsAndUndoOfTheCast)

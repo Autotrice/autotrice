@@ -559,7 +559,7 @@ TEST_F(TrinisphereTest, CommanderTaxCountsTowardTheMinimum)
     dog = move(players[0], move(players[0], dog, ZoneNames::COMMAND), ZoneNames::STACK);
     const Response_PayCost taxed = pay(dog, {}, {}, 0, nullptr, true);
     EXPECT_EQ(taxed.commander_tax(), 2);
-    EXPECT_EQ(taxed.cost(), "W 2"); // {W} and {2} tax are three already
+    EXPECT_EQ(taxed.cost(), "2 W"); // {W} and {2} tax are three already
     const QList<int> artifacts = {sphere->getId(), statuary->getId(), equipment->getId()};
     EXPECT_EQ(pay(dog, {}, artifacts.mid(0, 2), 0, nullptr, true).cost(), "W");
     const Response_PayCost tooMany = pay(dog, {}, artifacts, 0, nullptr, true);

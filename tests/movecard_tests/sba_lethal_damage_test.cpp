@@ -14,7 +14,6 @@
 
 #include <QDir>
 #include <QFile>
-#include <QFileInfo>
 #include <QList>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
@@ -878,9 +877,9 @@ TEST_F(LethalTest, LethalLeftReadsToughnessDeathtouchLoyaltyAndDefense)
 
 TEST(LethalLeftSourceTest, ExcessDamageComesFromTheOneLethalLeftHelper)
 {
-    QDir root = QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir(); // tests/movecard_tests
-    root.cdUp();
-    root.cdUp();
+    // Set by CMake: __FILE__ can be relative (ccache base_dir), which would resolve against the test's working
+    // directory.
+    const QDir root(QString::fromUtf8(COCKATRICE_SOURCE_DIR));
     const QString gameDir = QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game/");
     const QStringList sites = {
         QStringLiteral("effect_support.cpp"),
