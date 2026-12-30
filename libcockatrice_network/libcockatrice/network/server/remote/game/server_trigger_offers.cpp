@@ -449,15 +449,15 @@ int leaverZoneChangesOf(const Watcher &watcher, const QList<TriggerEvent> &event
     return -1;
 }
 
-/// Whether the leaver watcher's card was on the battlefield when it triggered (never a Cycled card from hand, or a
-/// ZoneChanged / ChangesZoneAll move from another zone).
+/// Whether the leaver watcher's card was on the battlefield when it triggered (never a Cycled card from hand, a
+/// SpellCast self-trigger on the stack, or a ZoneChanged / ChangesZoneAll move from another zone).
 bool leaverWasOnBattlefield(const Watcher &watcher, const QList<TriggerEvent> &events)
 {
     if (watcher.leaverEvent < 0 || watcher.leaverEvent >= events.size()) {
         return false;
     }
     const TriggerEvent &ev = events.at(watcher.leaverEvent);
-    if (ev.kind == rules::TriggerSpec::Event::Cycled) {
+    if (ev.kind == rules::TriggerSpec::Event::Cycled || ev.kind == rules::TriggerSpec::Event::SpellCast) {
         return false;
     }
     if (ev.kind == rules::TriggerSpec::Event::ZoneChanged || ev.kind == rules::TriggerSpec::Event::ChangesZoneAll) {
@@ -3848,7 +3848,8 @@ void offerTriggers(Server_Game *game,
             Server_Card *memberSource = watcher.card.data();
             int memberChanges = -2;
             bool memberOnBattlefield = false;
-            if (!fromEffect && !memberSource && watcher.leaverEvent >= 0) {
+            if (!fromEffect && !memberSource && watcher.leaverEvent >= 0 && watcher.leaverEvent < events.size() &&
+                events[watcher.leaverEvent].kind != rules::TriggerSpec::Event::SpellCast) {
                 memberSource = leaverCardOf(watcher, events);
                 memberChanges = leaverZoneChangesOf(watcher, events);
                 if (memberSource && memberChanges < 0) {
@@ -3959,7 +3960,8 @@ void offerTriggers(Server_Game *game,
         Server_Card *offerSource = fromEffect ? nullptr : watcher.card.data();
         int offerSourceChanges = -2;
         bool offerSourceOnBattlefield = false;
-        if (!fromEffect && !offerSource && watcher.leaverEvent >= 0) {
+        if (!fromEffect && !offerSource && watcher.leaverEvent >= 0 && watcher.leaverEvent < events.size() &&
+            events[watcher.leaverEvent].kind != rules::TriggerSpec::Event::SpellCast) {
             // A leaver watcher has no live permanent: its source is the card the event moved, recorded with the count
             // it had while it was still the permanent that triggered.
             offerSource = leaverCardOf(watcher, events);

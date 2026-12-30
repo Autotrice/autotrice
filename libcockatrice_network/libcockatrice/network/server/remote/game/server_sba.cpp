@@ -815,11 +815,14 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     }
     SbaState &state = game->getSbaState();
     // CHANGEZONE-DURATION: cards exiled "until this leaves the battlefield" return once their host has gone.
-    const int fxBefore = game->getEffectStatics().size();
-    exilelinks::returnOrphaned(game, ges);
-    exilelinks::followMelded(game, ges); // MELD: the other half follows a melded permanent that left
-    if (game->getEffectStatics().size() != fxBefore) {
-        serverrules::invalidateActiveEvalCache(game);
+    // An undo restores the link and the card's original zone-change count; leave them alone until the next command.
+    if (!afterUndo) {
+        const int fxBefore = game->getEffectStatics().size();
+        exilelinks::returnOrphaned(game, ges);
+        exilelinks::followMelded(game, ges); // MELD: the other half follows a melded permanent that left
+        if (game->getEffectStatics().size() != fxBefore) {
+            serverrules::invalidateActiveEvalCache(game);
+        }
     }
     const Server_Game::EndedEffectNotes notesBefore = game->endedEffectNotes();
     const std::shared_ptr<const EffectsBeforeDeaths> effectsBefore = game->effectsBeforeDeaths();
