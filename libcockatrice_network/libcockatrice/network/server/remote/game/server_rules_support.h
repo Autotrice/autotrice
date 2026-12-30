@@ -55,6 +55,9 @@ QStringList effectiveEnchantKeywords(const Server_Game *game,
 /// Players still in the game: everyone who has not conceded.
 QList<Server_Player *> livePlayers(Server_Game *game);
 
+/// Players still in the game other than @p player (CR 800.4a: a player who has left is no longer an opponent).
+QList<Server_Player *> liveOpponents(Server_Game *game, const Server_Player *player);
+
 /// PHASING: false for a phased-out permanent, which the rules treat as though it does not exist. True for every other
 /// card, in any zone. Automation code tests this on a card it reaches by an arrow, a stored id or a pointer, and
 /// enumerates the battlefield through permanentsOf.
