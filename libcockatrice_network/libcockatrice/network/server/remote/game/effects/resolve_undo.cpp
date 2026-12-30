@@ -649,6 +649,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     }
     Server_Card *spellBack = nullptr;   // the spell once it is back on the stack
     QMap<QPair<int, int>, int> leftIds; // (controller, id) of a permanent that left -> the id it has again
+    QMap<QPair<int, int>, int> stackIds; // (controller, id) of a spell a steal took -> the id it has back
     if (record.noSpell) {
         // A state-based action has no spell. F1-6: one that only ran in part never left the stack, but may have lost
         // the arrows at what its first part moved.
@@ -847,7 +848,21 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     Server_CardZone *takerTable = taker ? taker->getZones().value(ZoneNames::TABLE) : nullptr;
                     controlMovedCard = takerTable ? takerTable->getCard(step.cardId) : nullptr;
                 }
+                // #2906: a stolen spell goes back to the stack it came from, maybe under another id; the arrows that
+                // pointed at it (the stealer's own) follow it there.
+                Server_Card *controlSpellCard = nullptr;
+                if (step.handler == QLatin1String("GainControl") &&
+                    step.data.value(QStringLiteral("controlSpell")).toBool()) {
+                    Server_Player *taker = findLivePlayer(game, step.playerId);
+                    Server_CardZone *takerStack = taker ? taker->getZones().value(ZoneNames::STACK) : nullptr;
+                    controlSpellCard = takerStack ? takerStack->getCard(step.cardId) : nullptr;
+                }
                 EffectHandlerRegistry::instance().findFamily(step.handler)->undo(game, step, ges);
+                if (controlSpellCard && controlSpellCard->getZone() && controlSpellCard->getZone()->getPlayer()) {
+                    stackIds.insert({step.data.value(QStringLiteral("from")).toInt(),
+                                     step.data.value(QStringLiteral("fromCardId")).toInt()},
+                                    controlSpellCard->getId());
+                }
                 for (const Server_Card *c : originZone ? originZone->getCards() : QList<Server_Card *>()) {
                     if (!beforeIds.contains(c->getId())) {
                         restoredIds.insert(restoredKeyOf(step), c->getId());
@@ -1025,6 +1040,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         if (!arrowSnap.targetZone.isEmpty()) {
             if (arrowSnap.targetZone == QLatin1String(ZoneNames::TABLE)) {
                 targetCardId = leftIds.value({arrowSnap.targetPlayerId, targetCardId}, targetCardId);
+            }
+            if (arrowSnap.targetZone == QLatin1String(ZoneNames::STACK)) {
+                targetCardId = stackIds.value({arrowSnap.targetPlayerId, targetCardId}, targetCardId);
             }
             Server_CardZone *targetZone = targetPlayer->getZones().value(arrowSnap.targetZone);
             targetItem = targetZone ? targetZone->getCard(targetCardId) : nullptr;

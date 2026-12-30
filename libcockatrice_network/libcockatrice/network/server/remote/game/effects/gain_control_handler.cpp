@@ -955,6 +955,9 @@ public:
                 }
             }
             out.effects.append(std::make_shared<ControlSpellEffect>(ctx.game, spell, holder, taker, exchangeWith));
+            if (ctx.plannedSpellController) {
+                ctx.plannedSpellController->insert(spell, taker); // a later link sees the spell under its new controller
+            }
             if (spec.remember || spec.rememberTargets) {
                 if (!ctx.remembered) {
                     return QStringLiteral("this effect remembers the spell, which the server does not keep here; "

@@ -105,6 +105,8 @@ const char *kScripts[][2] = {
     {"snatchlink", "Name:Test Snatch Link\nManaCost:1 U\nTypes:Instant\n"
                    "A:SP$ TargetOnly | ValidTgts$ Card | TgtZone$ Stack | SubAbility$ DBTake\n"
                    "SVar:DBTake:DB$ ControlSpell | Defined$ Targeted | Mode$ Gain\n"},
+    {"ownbolt", "Name:Test Own Bolt\nManaCost:R\nTypes:Instant\n"
+                "A:SP$ DealDamage | ValidTgts$ Creature.YouCtrl | NumDmg$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"snatchturn", "Name:Test Snatch Turn\nManaCost:4 U U\nTypes:Instant\n"
                    "A:SP$ ControlSpell | ValidTgts$ Card | TargetType$ Spell | Mode$ Gain | SubAbility$ DBChoose\n"
@@ -126,7 +128,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Bolt", "Test Snatch", "Test Snatch Link", "Test Bear", "Test Exchanger", "Test Twin Bolt",
-          "Test Ward Counter", "Test Bear", "Test Snatch Turn", "Test Snatch Player"}) {
+          "Test Ward Counter", "Test Bear", "Test Snatch Turn", "Test Snatch Player", "Test Own Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -577,6 +579,36 @@ TEST_F(ControlSpellTest, UndoTakesTheSpellBackToItsControllerAndSlot)
     EXPECT_FALSE(bolt->getAnnotation().contains(QStringLiteral("Owner:"))) << bolt->getAnnotation().toStdString();
 }
 
+// #2906: undoing a steal draws the taker's own arrow to the stolen spell again, on the spell's old stack.
+TEST_F(ControlSpellTest, UndoRedrawsTheStealersOwnArrowToTheSpell)
+{
+    startGame();
+    Server_Card *bear = place(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[1], "Test Bolt", ZoneNames::HAND);
+    Server_Card *snatch = place(players[0], "Test Snatch", ZoneNames::HAND);
+    ASSERT_TRUE(bear && bolt && snatch);
+    ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[1], bolt, players[2], bear), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {snatch}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], snatch, players[0], bolt), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], snatch), Response::RespOk);
+    ASSERT_EQ(bolt->getZone()->getPlayer(), players[0]);
+    // The old controller's stack gets a card that takes the id the spell had there.
+    Server_Card *filler = place(players[1], "Test Bear", ZoneNames::STACK);
+    ASSERT_TRUE(filler);
+
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    ASSERT_EQ(bolt->getZone()->getPlayer(), players[1]);
+    Server_Card *snatchBack = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        snatchBack = card;
+    }
+    ASSERT_TRUE(snatchBack);
+    const QList<Server_Arrow *> own = arrowsFrom(players[0], snatchBack);
+    ASSERT_EQ(own.size(), 1) << "the stealer's own arrow is drawn again";
+    EXPECT_EQ(own.first()->getTargetItem(), bolt) << "to the spell as it is back on its old stack";
+}
+
 TEST_F(ControlSpellTest, StealsWhatAnEarlierLinkTargeted)
 {
     startGame();
@@ -785,4 +817,39 @@ TEST_F(ControlSpellTest, TargetValidTargetingLeavesASpellThatTargetsAPermanent)
         resolveCmd(players[0], snatch);
     }
     EXPECT_EQ(bolt->getZone()->getPlayer(), players[1]) << "a spell aimed at a creature is not taken";
+}
+
+// #2906: a stolen "target creature you control" spell is judged for its new controller: the taker picks among their
+// own creatures (CR 115.1, 601.2c), not the old controller's.
+TEST_F(ControlSpellTest, ANewTargetOfAStolenSpellIsJudgedForTheNewController)
+{
+    startGame();
+    Server_Card *theirs = place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *mine = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[1], "Test Own Bolt", ZoneNames::HAND);
+    Server_Card *snatch = place(players[0], "Test Snatch Turn", ZoneNames::HAND);
+    ASSERT_TRUE(theirs && mine && bolt && snatch);
+    ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[1], bolt, players[1], theirs), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {snatch}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], snatch, players[0], bolt), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], snatch), Response::RespOk);
+    for (int asked = 0; asked < 2 && game->getPendingResolve(); ++asked) {
+        const auto &options = game->getPendingResolve()->spec.options;
+        unsigned choice = 0;
+        for (int i = 0; i < options.size(); ++i) {
+            if (options[i].cardId == mine->getId() && options[i].playerId == players[0]->getPlayerId()) {
+                choice = unsigned(i);
+            }
+        }
+        GameCommand command;
+        auto *answer = command.MutableExtension(Command_PromptResponse::ext);
+        answer->set_prompt_id(game->getPendingResolve()->promptId);
+        answer->add_option(choice);
+        ASSERT_EQ(send(players[0], command), Response::RespOk);
+    }
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(bolt->getZone()->getPlayer(), players[0]);
+    ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), mine) << "the taker's own creature";
 }
