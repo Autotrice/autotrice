@@ -1552,6 +1552,20 @@ inline QList<EffectTarget> linkTargets(const EffectPlanContext &ctx, bool cardOn
     return named;
 }
 
+/// The targets a `Defined$ Targeted` read names: every target the chain chose (`ctx.chainTargets`), else this link's
+/// own (linkTargets). Forge getAllTargetChoices; CR 608.2c "that"/"it" refers to the object the spell chose.
+inline QList<EffectTarget> chainLinkTargets(const EffectPlanContext &ctx, bool cardOnly = false)
+{
+    return ctx.chainTargets.isEmpty() ? linkTargets(ctx, cardOnly) : ctx.chainTargets;
+}
+
+/// The targets a `ParentTarget` read names: the nearest earlier targeted link's (`ctx.parentTargets`), else this
+/// link's own (linkTargets) for a context built without the chain.
+inline QList<EffectTarget> parentLinkTargets(const EffectPlanContext &ctx, bool cardOnly = false)
+{
+    return ctx.parentTargets.isEmpty() ? linkTargets(ctx, cardOnly) : ctx.parentTargets;
+}
+
 /// std::shuffle of @p items with @p gen (the caller keeps its generator).
 template <typename List, typename Generator> void shuffleInPlace(List &items, Generator &&gen)
 {

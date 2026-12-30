@@ -8,6 +8,7 @@
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "vote_expand.h"
@@ -37,9 +38,7 @@ inline QList<Server_Player *> targetedPlayers(const EffectPlanContext &ctx)
 {
     QList<EffectTarget> targets = ctx.parentTargets;
     if (ctx.targeted) {
-        targets = !ctx.targets.isEmpty()
-                      ? ctx.targets
-                      : QList<EffectTarget>{{ctx.targetPlayer, ctx.targetCard, ctx.targetController}};
+        targets = effectsupport::linkTargets(ctx);
     }
     QList<Server_Player *> out;
     for (const EffectTarget &each : targets) {
