@@ -466,7 +466,13 @@ private:
 
 public:
     static constexpr int UPKEEP_PHASE = 1;
+    static constexpr int MAIN1_PHASE = 3;
+    static constexpr int MAIN2_PHASE = 9;
     static constexpr int END_PHASE = 10;
+    static constexpr bool isMainPhase(int phase)
+    {
+        return phase == MAIN1_PHASE || phase == MAIN2_PHASE;
+    }
 
     /// #2013: whether a player's untap-all should leave this permanent tapped because the server's own untap step just
     /// left it tapped (held, phased out or a one-shot "doesn't untap" mark). Old clients still send their untap-all
