@@ -508,6 +508,13 @@ std::shared_ptr<const RulesCapture> mergedRules(const RulesCapture &first, const
         merged->turnBack = second.turnBack;
         any = true;
     }
+    if (second.stackOrderAfter) {
+        merged->stackOrderAfter = second.stackOrderAfter;
+        any = true;
+    } else if (first.stackOrderAfter) {
+        merged->stackOrderAfter = first.stackOrderAfter;
+        any = true;
+    }
     return any ? std::shared_ptr<const RulesCapture>(merged) : nullptr;
 }
 

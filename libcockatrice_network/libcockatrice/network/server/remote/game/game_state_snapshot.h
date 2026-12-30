@@ -56,6 +56,7 @@ struct Access
     static void setZoneCards(Server_CardZone &zone, const QList<Server_Card *> &cards);
     /// Gives a card kept on a coords zone its place in the grid, or a free one, and updates its coordinates.
     static void placeKeptGridCard(Server_CardZone &zone, Server_Card *card);
+    static void removeFromCoordMap(Server_CardZone &zone, Server_Card *card, int oldX, int oldY);
     static PlayerState capturePlayer(const Server_AbstractPlayer &player);
     static void restoreScalars(Server_AbstractPlayer &player, const AbstractPlayerScalars &state);
     static void restoreArrows(Server_AbstractPlayer &player, const QList<ArrowValue> &arrows);

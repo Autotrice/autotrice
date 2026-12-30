@@ -1166,3 +1166,116 @@ TEST_F(GameStateSnapshotTest, PlaceKeptGridCardSkipsAttachedCards)
         }
     }
 }
+
+TEST_F(GameStateSnapshotTest, MergedDeltaPreservesStackOrderAfter)
+{
+    for (int i = 0; i < 3; ++i) {
+        put(players[0], ZoneNames::HAND);
+    }
+    put(players[1], ZoneNames::HAND);
+    const auto putOnStack = [&](Server_Player *player) -> Server_Card * {
+        Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+        Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
+        Server_Card *card = hand->getCards().first();
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        EXPECT_EQ(player->moveCard(ges, hand, {&move}, stack, -1, 0), Response::RespOk);
+        return stack->getCards().last();
+    };
+    Server_Card *s0 = putOnStack(players[0]);
+
+    GameStateSnapshot snap0 = GameStateSnapshot::capture(game);
+    hold(snap0);
+    Server_Card *s1 = putOnStack(players[0]);
+    GameStateSnapshot snap1 = GameStateSnapshot::capture(game);
+    hold(snap1);
+    Server_Card *s2 = putOnStack(players[0]);
+    GameStateSnapshot snap2 = GameStateSnapshot::capture(game);
+
+    const GameStateDelta d1 = GameStateDelta::diff(snap0, snap1);
+    const GameStateDelta d2 = GameStateDelta::diff(snap1, snap2);
+    GameStateDelta merged = d1.mergedWith(d2);
+    ASSERT_TRUE(merged.rules && merged.rules->stackOrderAfter);
+    EXPECT_EQ(merged.rules->stackOrderAfter->size(), 3);
+    game->snapshotRegistry().hold(&merged, merged.referencedCards());
+
+    Server_Card *s3 = putOnStack(players[1]);
+    ASSERT_EQ(game->getStackOrder().size(), 4);
+
+    QString why;
+    ASSERT_TRUE(merged.apply(game, &why)) << why.toStdString();
+    const QList<StackRef> order = game->getStackOrder();
+    ASSERT_EQ(order.size(), 2);
+    EXPECT_EQ(order.at(0).cardId, s0->getId());
+    EXPECT_EQ(order.at(1).cardId, s3->getId());
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::STACK)->getCards(), (QList<Server_Card *>{s0}));
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::STACK)->getCards(), (QList<Server_Card *>{s3}));
+    EXPECT_FALSE(players[0]->getZones().value(ZoneNames::STACK)->getCards().contains(s1));
+    EXPECT_FALSE(players[0]->getZones().value(ZoneNames::STACK)->getCards().contains(s2));
+    game->snapshotRegistry().release(&merged);
+}
+
+TEST_F(GameStateSnapshotTest, MergedDeltaUpdatesCountersAfterToFinalCount)
+{
+    Server_Player *p = players[0];
+    setLife(p, 20);
+    GameStateSnapshot snap0 = GameStateSnapshot::capture(game);
+    hold(snap0);
+    setLife(p, 18);
+    GameStateSnapshot snap1 = GameStateSnapshot::capture(game);
+    hold(snap1);
+    setLife(p, 15);
+    GameStateSnapshot snap2 = GameStateSnapshot::capture(game);
+
+    const GameStateDelta d1 = GameStateDelta::diff(snap0, snap1);
+    const GameStateDelta d2 = GameStateDelta::diff(snap1, snap2);
+    GameStateDelta merged = d1.mergedWith(d2);
+    game->snapshotRegistry().hold(&merged, merged.referencedCards());
+
+    // Later independent life change: 15 -> 12 (-3). Undoing merged (20 -> 15, i.e. -5) must yield 12 + 20 - 15 = 17.
+    setLife(p, 12);
+    QString why;
+    ASSERT_TRUE(merged.apply(game, &why)) << why.toStdString();
+    EXPECT_EQ(p->getCounters().value(0)->getCount(), 17);
+    game->snapshotRegistry().release(&merged);
+}
+
+TEST_F(GameStateSnapshotTest, WriteBackDoesNotRePlaceCardAttachedByLaterEntry)
+{
+    Server_Player *p = players[0];
+    Server_Card *host = put(p, ZoneNames::TABLE);
+    Server_Card *aura = put(p, ZoneNames::TABLE);
+    Server_Card *other = put(p, ZoneNames::TABLE);
+    ASSERT_GE(aura->getX(), 0);
+
+    // Entry moves `other` off TABLE so TABLE's zone snapshot is recorded; `aura` stays unattached on TABLE and untouched.
+    GameStateSnapshot before = GameStateSnapshot::capture(game);
+    hold(before);
+    moveTo(p, other, ZoneNames::GRAVE);
+    GameStateSnapshot after = GameStateSnapshot::capture(game);
+    GameStateDelta delta = GameStateDelta::diff(before, after);
+    ASSERT_TRUE(delta.zones.contains({p->getPlayerId(), QString(ZoneNames::TABLE)}));
+    ASSERT_FALSE(delta.cards.contains(aura));
+    game->snapshotRegistry().hold(&delta, delta.referencedCards());
+
+    // Later entry attaches `aura` to `host`.
+    attach(p, aura, host);
+    ASSERT_EQ(aura->getParentCard(), host);
+    ASSERT_EQ(aura->getX(), -1);
+    const int attachedY = aura->getY();
+
+    QString why;
+    ASSERT_TRUE(delta.apply(game, &why)) << why.toStdString();
+    EXPECT_EQ(aura->getParentCard(), host);
+    EXPECT_EQ(aura->getX(), -1);
+    EXPECT_EQ(aura->getY(), attachedY);
+    const GameStateSnapshot now = GameStateSnapshot::capture(game);
+    const CardZoneState &tableState = now.zones.value({p->getPlayerId(), QString(ZoneNames::TABLE)});
+    for (const auto &row : tableState.coordinateMap) {
+        for (const Server_Card *placed : row) {
+            EXPECT_NE(placed, aura);
+        }
+    }
+    game->snapshotRegistry().release(&delta);
+}
