@@ -110,6 +110,9 @@ const char *kScripts[][2] = {
     {"flex",
      "Name:Test Flex\nManaCost:1 R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 2 | "
      "NumAtt$ 1 | SubAbility$ DBHit\nSVar:DBHit:DB$ DealDamage | ValidTgts$ Player | NumDmg$ 3\n"},
+    {"flexreq",
+     "Name:Test Flex Req\nManaCost:1 R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | TargetMin$ 1 | TargetMax$ 2 | "
+     "NumAtt$ 1 | SubAbility$ DBHit\nSVar:DBHit:DB$ DealDamage | ValidTgts$ Player | NumDmg$ 3\n"},
     {"crown", "Name:Test Crown\nManaCost:1 W\nTypes:Instant\nA:SP$ BecomeMonarch | ValidTgts$ Opponent\n"},
     {"divide", "Name:Test Divide\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | "
                "DividedAsYouChoose$ 2 | NumDmg$ 2\n"},
@@ -124,7 +127,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Volley", "Test Pair", "Test Split", "Test X Targets", "Test Tapper", "Test Same Controller",
-          "Test Count X", "Test Strike", "Test Flex", "Test Crown", "Test Divide", "Test Counter"}) {
+          "Test Count X", "Test Strike", "Test Flex", "Test Flex Req", "Test Crown", "Test Divide", "Test Counter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -532,7 +535,7 @@ TEST_F(MultiTargetsTest, AnOpenSplitAsksWhichArrowsGoToTheFirstLink)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 3);
+    EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 2);
     Command_PromptResponse reply;
     reply.set_prompt_id(game->getPendingResolve()->promptId);
     reply.add_option(0);
@@ -543,6 +546,20 @@ TEST_F(MultiTargetsTest, AnOpenSplitAsksWhichArrowsGoToTheFirstLink)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(life(players[1]), 37);
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Flex"), 1);
+}
+
+TEST_F(MultiTargetsTest, OpenSplitWithNoArrowFittingRequiredLinkRefuses)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Test Flex Req", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, players[2]), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Flex Req"), 1);
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(life(players[2]), 40);
 }
 
 TEST_F(MultiTargetsTest, BecomeMonarchGivesTheCrownToTheTargetedPlayerAndUndoes)
