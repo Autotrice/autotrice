@@ -12,6 +12,7 @@
 #include "server_gap_recorder.h"
 #include "server_player.h"
 #include "server_cardzone.h"
+#include "server_eval_cache.h"
 #include "server_rules_support.h"
 #include "server_card.h"
 #include "undo_entries.h"
