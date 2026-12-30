@@ -173,8 +173,7 @@ public:
             }
             for (Server_Card *card : arriving) {
                 out.effects.append(std::make_shared<GrantArrivingEffect>(
-                    ctx.game, ctx.players, card, ctx.caster->getPlayerId(),
-                    ctx.sourceLabel(), permanent));
+                    ctx.game, ctx.players, card, ctx.caster->getPlayerId(), ctx.sourceLabel(), permanent));
             }
             return {};
         }
