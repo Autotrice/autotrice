@@ -281,7 +281,7 @@ inline bool rsame(const TriggerEvent &a, const TriggerEvent &b)
     const auto fields = [](const TriggerEvent &x) {
         [[maybe_unused]] const auto &[departedGrants, kind, subject, subjectZoneChanges, newCardZoneChanges, name,
                                       activeFace, providerId, faceDown, abilitiesLost, abilitiesLossUnknown, token,
-                                      destroyed, causerId, enterReplaced, enterHeld, controllerId, ownerId,
+                                      destroyed, causerId, enterReplaced, enterHeld, factsFrozen, controllerId, ownerId,
                                       priorThisTurn, rollSides, voteVoters, voteChoices, rollHighest, rollNumber,
                                       eventAmount, scryBottom, firstCardInDrawStep, abilityToken, tappedCostPaid, facts,
                                       spell, spellTargetEvent, spellPaidEvent, abilityPaidEvent, target,
@@ -300,7 +300,7 @@ inline bool rsame(const TriggerEvent &a, const TriggerEvent &b)
             x;
         return std::tie(
             departedGrants, kind, subject, subjectZoneChanges, newCardZoneChanges, name, activeFace, providerId,
-            faceDown, abilitiesLost, abilitiesLossUnknown, token, destroyed, causerId, enterReplaced, enterHeld,
+            faceDown, abilitiesLost, abilitiesLossUnknown, token, destroyed, causerId, enterReplaced, enterHeld, factsFrozen,
             controllerId, ownerId, priorThisTurn, rollSides, voteVoters, voteChoices, rollHighest, rollNumber,
             eventAmount, scryBottom, firstCardInDrawStep, abilityToken, tappedCostPaid, spell, spellTargetEvent,
             spellPaidEvent, abilityPaidEvent, target, spellOnlyTarget, priorTargets, eventCmc, castHistory, counterType,
