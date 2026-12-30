@@ -41,8 +41,9 @@ struct ParsedSpecs
     qsizetype keywordCount = 0;
 };
 
-/// The parsed lines of @p face. The reference stays valid while @p face does. Safe from several game threads.
-const ParsedSpecs &parsedSpecs(const CardFace &face);
+/// The parsed lines of @p face. Safe from several game threads. The pointer keeps the specs alive on its own: a
+/// rebuild after the face changes replaces the face's copy but never frees one a caller still holds.
+std::shared_ptr<const ParsedSpecs> parsedSpecs(const CardFace &face);
 
 /// TriggerSpec::parse(@p line) for a line that is an element of face.triggers, served from the cache; any other
 /// ScriptAbility is parsed directly.
