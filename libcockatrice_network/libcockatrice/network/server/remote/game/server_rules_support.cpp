@@ -955,13 +955,24 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
     }
     if (!card->getCopyOf().isEmpty()) {
         // COPY-S1b: a copy has the copied card's characteristics. A copied card with no script leaves it unknown; the
-        // printed face of a Clone is never read in its place.
-        const auto lookup = library.find(card->getCopyOf());
-        if (!lookup) {
-            return store(nullptr);
+        // printed face of a Clone is never read in its place. A copy of a token script reads that token script's face
+        // (CR 707.2: a token's copiable values come from its token script).
+        const rules::CardFace *copied = nullptr;
+        const CardRulesState::CopyMods &mods = card->getCopyMods();
+        if (!mods.copyTokenScript.isEmpty()) {
+            const auto token = library.findToken(mods.copyTokenScript);
+            if (!token) {
+                return store(nullptr);
+            }
+            copied = &token->faces[qMax(0, token->faceIndex(mods.copyFace))];
+        } else {
+            const auto lookup = library.find(card->getCopyOf());
+            if (!lookup) {
+                return store(nullptr);
+            }
+            copied = &lookup.script->faces[lookup.face];
         }
-        const rules::CardFace *copied = &lookup.script->faces[lookup.face];
-        const QString &granted = card->getCopyMods().grantedAbility;
+        const QString &granted = mods.grantedAbility;
         // A copy of a prototyped spell is prototyped too (CR 707.10, 718.3b): its copiable values are the prototype's.
         // Only a token made by copying the spell carries the flag that way; a permanent that entered as a copy of
         // something has its own cast state, which says nothing about what it copied.

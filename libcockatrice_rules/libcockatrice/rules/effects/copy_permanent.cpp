@@ -31,8 +31,9 @@
 // the tokens; without it, other durations) and CopySpellAbility stay manual. A Clone's `CloneTarget$ Targeted` (its own
 // target becomes a copy of a `Choices$` pick), `Self`, `ParentTarget` and `Valid <selector>` (every permanent the
 // selector names becomes a copy of the card `Defined$ Targeted` names: this link's target or the earlier link's,
-// asking first when the line is optional) are read; other `CloneTarget$` values stay manual. The handler also refuses,
-// per resolve, sources that are face down, tokens, copies or not on the battlefield.
+// asking first when the line is optional) are read; other `CloneTarget$` values stay manual. The handler snapshots a
+// source's copiable values (a token's token script, a copy's base face and exceptions, the shown face of another-face
+// permanent, or a target leaving the battlefield); face-down, prototyped and script-less sources stay manual.
 //
 // T5A-COPY-SUBJECT: a copy subject (`Defined$` on both APIs, `CloneTarget$` on Clone) written as `Enchanted`,
 // `Exiled` / `ExiledWith`, `Valid <selector>` or `Triggered*LKICopy` is read by CopySpec::isSubjectForm, the shared
@@ -73,17 +74,6 @@ bool copyPermanentHandlesSubject(const QString &value)
            kind.kind == DefinedSpec::ValidZone || kind.kind == DefinedSpec::Enchanted ||
            kind.kind == DefinedSpec::Equipped || kind.kind == DefinedSpec::ExiledWith ||
            kind.kind == DefinedSpec::Sacrificed;
-}
-
-/// True when every alternative of `ValidTgts$` asks for a token (`Permanent.token+YouCtrl`).
-bool targetsOnlyTokens(const CopySpec &spec)
-{
-    for (const QString &part : spec.validTgts.split(QLatin1Char(','))) {
-        if (!part.section(QLatin1Char('.'), 1).split(QLatin1Char('+')).contains(QLatin1String("token"))) {
-            return false;
-        }
-    }
-    return true;
 }
 
 QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QString> *svars)
@@ -192,13 +182,9 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
                                 spec.setsPower || spec.setsToughness || spec.setsColor || spec.setsNoManaCost ||
                                 spec.setsCreatureTypes || spec.removeCardTypes || spec.removeSubTypes ||
                                 !spec.newName.isEmpty() || !spec.withoutSelfSvar.isEmpty() || spec.setsLoyalty;
-        // A targeted token is copied the way populate copies one, without the link's exceptions; when every target
-        // alternative is a token the exceptions can't be applied. (The check can't see a token's own copy exceptions,
-        // a face-down token or a token without a script: the handler refuses those at resolve.)
-        const bool tokenTarget = targeted && !spec.targetsController() && targetsOnlyTokens(spec);
-        if ((tokenTarget && (exceptions || (!spec.pumpKeywords.isEmpty() && !spec.pumpIsHasteUntilEot() &&
-                                            !spec.pumpIsHasteUntilNextTurn()))) ||
-            (!spec.pumpKeywords.isEmpty() && !pumpAsKeywords && !spec.populatePumpsHasteAtEot()) ||
+        // A targeted token is copied with the link's exceptions applied on top of its copiable face (a token script,
+        // a card, or a copy's own exceptions); the handler refuses a face-down or script-less token at resolve.
+        if ((!spec.pumpKeywords.isEmpty() && !pumpAsKeywords && !spec.populatePumpsHasteAtEot()) ||
             (spec.populate && exceptions) ||
             (!spec.definedName.isEmpty() && (exceptions || !spec.pumpKeywords.isEmpty()))) {
             reasons.append(QStringLiteral("copy:exceptions"));
