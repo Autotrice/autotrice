@@ -428,6 +428,7 @@ TEST_F(ManaTest, RealFaeburrowElderScript)
     server.library.addScript("f/real_faeburrow.txt", text);
     startGame();
     Server_Card *elder = put(players[0], "Test Faeburrow");
+    elder->setSummoningSick(false);
     EXPECT_EQ(ptOf(elder), "2/2");
     put(players[0], "Test Blue");
     EXPECT_EQ(ptOf(elder), "3/3");

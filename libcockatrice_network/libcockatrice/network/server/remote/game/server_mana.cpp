@@ -2419,7 +2419,7 @@ struct InspectedManaSource
     const rules::CardFace *face = nullptr;
     AbilityLoss loss;
     QList<rules::ManaAbility> abilities;
-    ManaTapResult refusal;
+    ManaTapResult blocked;
 };
 
 InspectedManaSource
@@ -2427,29 +2427,29 @@ inspectManaSourceForTap(Server_Game *game, const rules::CardScriptLibrary &libra
 {
     InspectedManaSource out;
     if (!serverrules::exists(card)) {
-        out.refusal = refused(QStringLiteral("%1 is phased out").arg(card->getName())); // PHASING
+        out.blocked = refused(QStringLiteral("%1 is phased out").arg(card->getName())); // PHASING
         return out;
     }
     const rules::CardFace *face = effectiveManaFaceOf(game, library, card);
     if (!face) {
         if (card->getFaceDown()) {
-            out.refusal = refused(QStringLiteral("face-down permanents are tapped for mana by hand"), true);
+            out.blocked = refused(QStringLiteral("face-down permanents are tapped for mana by hand"), true);
         } else if (card->getCopyOf().isEmpty() && card->getManualTypes().isEmpty() &&
                    serverrules::chooseFace(library, card).script) {
-            out.refusal = refused(QStringLiteral("split card: tap it for mana by hand"), true);
+            out.blocked = refused(QStringLiteral("split card: tap it for mana by hand"), true);
         } else {
-            out.refusal = refused(QStringLiteral("no card script for this card"), true);
+            out.blocked = refused(QStringLiteral("no card script for this card"), true);
         }
         return out;
     }
     out.loss = game->getAutomateCardEffects() ? abilityLossOf(game, library, card) : AbilityLoss{};
     if (out.loss.kind == AbilityLossKind::Unknown) {
         if (const QString changer = manaChangingPermanent(game, library, card); !changer.isEmpty()) {
-            out.refusal =
+            out.blocked =
                 refused(QStringLiteral("%1 may change what this taps for; tap it by hand").arg(changer), true);
             return out;
         }
-        out.refusal =
+        out.blocked =
             refused(QStringLiteral("%1 may have lost its abilities; tap it by hand").arg(card->getName()), true);
         return out;
     }
@@ -2457,15 +2457,15 @@ inspectManaSourceForTap(Server_Game *game, const rules::CardScriptLibrary &libra
     if (out.abilities.isEmpty()) {
         if (out.loss.kind == AbilityLossKind::Lost) {
             if (grantedManaOf(game, library, card).unknown) {
-                out.refusal = refused(
+                out.blocked = refused(
                     QStringLiteral("whether %1 has a mana ability is uncertain; tap it by hand").arg(card->getName()),
                     true);
                 return out;
             }
-            out.refusal = refused(QStringLiteral("%1 has lost all abilities").arg(card->getName()), false);
+            out.blocked = refused(QStringLiteral("%1 has lost all abilities").arg(card->getName()), false);
             return out;
         }
-        out.refusal = refused(noManaAbilityReason(*face), true);
+        out.blocked = refused(noManaAbilityReason(*face), true);
         return out;
     }
     out.face = face;
@@ -2540,7 +2540,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     }
     const InspectedManaSource inspected = inspectManaSourceForTap(game, library, card);
     if (!inspected.face) {
-        return inspected.refusal;
+        return inspected.blocked;
     }
     const rules::CardFace &checkFace = *inspected.face;
     const AbilityLoss &loss = inspected.loss;
@@ -3692,7 +3692,7 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
     serverrules::BoardEvalScope evalScope(game, library);
     const InspectedManaSource inspected = inspectManaSourceForTap(game, library, card);
     if (!inspected.face) {
-        return inspected.refusal;
+        return inspected.blocked;
     }
     const rules::CardFace &face = *inspected.face;
     const AbilityLoss &loss = inspected.loss;
