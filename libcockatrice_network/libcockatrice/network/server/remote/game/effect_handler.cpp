@@ -191,6 +191,11 @@ const EffectHandler *EffectHandlerRegistry::findFamily(const QString &family) co
     return byFamily.value(family).get();
 }
 
+QStringList EffectHandlerRegistry::apis() const
+{
+    return byApi.keys();
+}
+
 namespace effecthandlers
 {
 

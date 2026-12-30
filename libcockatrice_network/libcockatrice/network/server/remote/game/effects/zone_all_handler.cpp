@@ -809,7 +809,11 @@ public:
                     return QStringLiteral("ChangeZoneAll can't work out the counter amount; resolve it by hand");
                 }
                 if (counterAmount < 1) {
-                    return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+                    if (spec.withCountersAmountExpr.isEmpty()) {
+                        return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+                    }
+                    counterType.clear(); // the amount came to 0: the cards move and enter with no counters
+                    counterAmount = 0;
                 }
             }
             valid = spec.changeType;

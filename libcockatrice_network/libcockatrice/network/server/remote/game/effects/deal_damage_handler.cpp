@@ -733,13 +733,14 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
     } else if (targeted && link.has(QStringLiteral("DividedAsYouChoose"))) {
         // Divided damage: the caster splits the total among the targets (at least 1 each) through a DIVIDE
         // prompt. One target takes it all without asking. Answers are replayed like any other prompt.
-        int total = 0;
-        if (!effectsupport::amountOf(link, QStringLiteral("DividedAsYouChoose"), handlerContext, &total) || total < 0) {
+        const auto read = effectsupport::readCount(link, QStringLiteral("DividedAsYouChoose"), handlerContext);
+        if (!read) {
             return QStringLiteral("this spell has no divided amount the server can read");
         }
-        QList<Target> hit;
+        const int total = *read;
+        QList<Target> hit; // stays empty with nothing to divide: no target is dealt damage
         for (const Target &each : allTargets) {
-            if (each.card || each.player) {
+            if (total > 0 && (each.card || each.player)) {
                 hit.append(each);
             }
         }
