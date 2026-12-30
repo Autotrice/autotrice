@@ -2267,7 +2267,8 @@ void applySelfColorCdas(const rules::CardScriptLibrary &library,
                 continue;
             }
             const QList<Server_Player *> players = livePlayers(game);
-            const std::shared_ptr<const rules::BoardView> boardShared = buildBoardShared(players, library, player, card, anyTypeChangingStatic(players, library));
+            const std::shared_ptr<const rules::BoardView> boardShared =
+                buildBoardShared(players, library, player, card, anyTypeChangingStatic(players, library));
             const rules::BoardView &board = *boardShared;
             if (color.condition.evaluate(color.condition.measure(board, face->svars)) != rules::Match::Yes) {
                 continue;

@@ -131,7 +131,8 @@ int declarerOf(Server_Game *game,
         }
         const QList<Server_Player *> players = serverrules::livePlayers(game);
         const bool typesMutable = serverrules::anyTypeChangingStatic(players, library);
-        const std::shared_ptr<const rules::BoardView> boardShared = serverrules::buildBoardShared(players, library, controller, source, typesMutable);
+        const std::shared_ptr<const rules::BoardView> boardShared =
+            serverrules::buildBoardShared(players, library, controller, source, typesMutable);
         const rules::BoardView &board = *boardShared;
         if (declares.condition.evaluate(declares.condition.measure(board, face->svars)) != rules::Match::Yes) {
             return -1;
@@ -1396,8 +1397,8 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         if (!typesMutable) {
                             typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
                         }
-                        const std::shared_ptr<const rules::BoardView> boardShared = serverrules::buildBoardShared(livePlayers, library, holder.controller,
-                                                                               holder.source, *typesMutable);
+                        const std::shared_ptr<const rules::BoardView> boardShared = serverrules::buildBoardShared(
+                            livePlayers, library, holder.controller, holder.source, *typesMutable);
                         const rules::BoardView &board = *boardShared;
                         if (restriction.condition.evaluate(restriction.condition.measure(
                                 board, sourceFace ? sourceFace->svars : QMap<QString, QString>())) !=
@@ -1532,7 +1533,8 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         if (!typesMutable) {
                             typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
                         }
-                        const std::shared_ptr<const rules::BoardView> boardShared = serverrules::buildBoardShared(livePlayers, library, controller, source, *typesMutable);
+                        const std::shared_ptr<const rules::BoardView> boardShared =
+                            serverrules::buildBoardShared(livePlayers, library, controller, source, *typesMutable);
                         const rules::BoardView &board = *boardShared;
                         if (cap.condition.evaluate(cap.condition.measure(board, gateFace->svars)) !=
                             rules::Match::Yes) {
@@ -1586,7 +1588,8 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         if (!typesMutable) {
                             typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
                         }
-                        const std::shared_ptr<const rules::BoardView> boardShared = serverrules::buildBoardShared(livePlayers, library, controller, source, *typesMutable);
+                        const std::shared_ptr<const rules::BoardView> boardShared =
+                            serverrules::buildBoardShared(livePlayers, library, controller, source, *typesMutable);
                         const rules::BoardView &board = *boardShared;
                         const rules::Match gate = requirement.condition.evaluate(requirement.condition.measure(
                             board, sourceFace ? sourceFace->svars : QMap<QString, QString>()));
@@ -1782,7 +1785,8 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     if (!typesMutable) {
                         typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
                     }
-                    const std::shared_ptr<const rules::BoardView> boardShared = serverrules::buildBoardShared(livePlayers, library, controller, source, *typesMutable);
+                    const std::shared_ptr<const rules::BoardView> boardShared =
+                        serverrules::buildBoardShared(livePlayers, library, controller, source, *typesMutable);
                     const rules::BoardView &board = *boardShared;
                     const rules::Match gate = restriction.condition.evaluate(restriction.condition.measure(
                         board, sourceFace ? sourceFace->svars : QMap<QString, QString>()));
@@ -1823,8 +1827,8 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                             typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
                         }
                         ctx.xValue = rules::CountExpr::parseAmount(xName, xFace->svars)
-                                         .evaluate(*serverrules::buildBoardShared(livePlayers, library, controller, source,
-                                                                                  *typesMutable));
+                                         .evaluate(*serverrules::buildBoardShared(livePlayers, library, controller,
+                                                                                  source, *typesMutable));
                     } else if (xName == QLatin1String("ChosenNumber") ||
                                xFace->svars.value(xName).trimmed() == QLatin1String("Count$ChosenNumber")) {
                         // `X:Count$ChosenNumber` / `cmcEQChosen`: the number the Effect stamped with
@@ -2768,7 +2772,8 @@ QHash<const Server_Card *, AttackRequirementMarker> attackRequirementMarkers(Ser
                 if (!typesMutable) {
                     typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
                 }
-                const std::shared_ptr<const rules::BoardView> boardShared = serverrules::buildBoardShared(livePlayers, library, controller, source, *typesMutable);
+                const std::shared_ptr<const rules::BoardView> boardShared =
+                    serverrules::buildBoardShared(livePlayers, library, controller, source, *typesMutable);
                 const rules::BoardView &board = *boardShared;
                 if (restriction.condition.evaluate(restriction.condition.measure(
                         board, sourceFace ? sourceFace->svars : QMap<QString, QString>())) != rules::Match::Yes) {
@@ -2968,7 +2973,8 @@ bool staticAppliesTo(Server_Game *game,
                     if (!typesMutable) {
                         typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
                     }
-                    const std::shared_ptr<const rules::BoardView> boardShared = serverrules::buildBoardShared(livePlayers, library, controller, source, *typesMutable);
+                    const std::shared_ptr<const rules::BoardView> boardShared =
+                        serverrules::buildBoardShared(livePlayers, library, controller, source, *typesMutable);
                     const rules::BoardView &board = *boardShared;
                     if (restriction.condition.evaluate(restriction.condition.measure(board, face->svars)) !=
                         rules::Match::Yes) {

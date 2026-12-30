@@ -586,7 +586,8 @@ ExistingLossResult existingCardLoss(Server_Game *game,
             if (!boardTypesMutable) {
                 boardTypesMutable = anyExistingUncertainTypeChanger(players, library, excluded);
             }
-            const std::shared_ptr<const rules::BoardView> boardShared = serverrules::buildBoardShared(players, library, r.player, r.source, *boardTypesMutable);
+            const std::shared_ptr<const rules::BoardView> boardShared =
+                serverrules::buildBoardShared(players, library, r.player, r.source, *boardTypesMutable);
             const rules::BoardView &board = *boardShared;
             gate = r.spec.condition.evaluate(r.spec.condition.measure(board, r.face->svars));
             if (gate == rules::Match::No) {
