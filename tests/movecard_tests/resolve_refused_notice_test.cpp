@@ -40,4 +40,12 @@ TEST(ResolveRefusedNotice, TriggerWithNoObjectLeavesIdAndZoneUnset)
     EXPECT_EQ(n.reason(), "r");
 }
 
+TEST(ResolveRefusedNotice, AlwaysNamedKeepsAnEmptyNameSet)
+{
+    const Event_GameLogNotice n =
+        gaplog::resolveRefusedNotice(3, {}, QStringLiteral("table"), QStringLiteral("r"), true);
+    EXPECT_TRUE(n.has_card_name());
+    EXPECT_EQ(n.card_name(), "");
+}
+
 } // namespace

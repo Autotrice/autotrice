@@ -57,7 +57,7 @@ void refuse(Server_Game *game,
     gaplog::noteResolveGap(game, QStringLiteral("pick:enter-choice-manual"), card->getName(), {}, {},
                            QStringLiteral("%1: %2").arg(what, reason), QStringLiteral("enter-copy")); // GAP-LOG-2
     game->enqueueRefusal(gaplog::resolveRefusedNotice(card->getId(), effecthandlers::nameOf(card), ZoneNames::TABLE,
-                                                      QStringLiteral("%1 by hand: %2").arg(what, reason)),
+                                                      QStringLiteral("%1 by hand: %2").arg(what, reason), true),
                          controller->getPlayerId(), card, ges);
 }
 

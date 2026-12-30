@@ -81,7 +81,7 @@ void emitPreMoveRefusal(Server_Game *game,
     gaplog::noteResolveGap(game, QStringLiteral("pick:enter-choice-manual"), card->getName(), {}, {},
                            QStringLiteral("%1: %2").arg(notice.what, notice.reason), notice.gapBucket);
     game->enqueueRefusal(gaplog::resolveRefusedNotice(card->getId(), effecthandlers::nameOf(card), ZoneNames::TABLE,
-                                                      QStringLiteral("%1 by hand: %2").arg(notice.what, notice.reason)),
+                                                      QStringLiteral("%1 by hand: %2").arg(notice.what, notice.reason), true),
                          controller->getPlayerId(), card, ges);
 }
 
