@@ -727,4 +727,12 @@ private:
     const rules::CardScriptLibrary *library;
 };
 
+/// Canonical tap-for-mana color signature for intelligent land grid grouping: WUBRG-ordered colored letters
+/// (projected onto the controller's non-empty commander color identity when intersecting), "C" for colorless-only
+/// lands, or empty when the land produces no mana, has an unchosen dynamic color, or its tap mana is unreadable.
+QString landTapManaSignature(Server_Game *game,
+                             Server_Player *player,
+                             const rules::CardScriptLibrary &library,
+                             const Server_Card *card);
+
 #endif

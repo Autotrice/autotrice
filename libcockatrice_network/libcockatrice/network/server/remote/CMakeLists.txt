@@ -210,6 +210,7 @@ add_library(
   game/server_cant_actions.cpp
   game/server_cant_target.cpp
   game/server_cardzone.cpp
+  game/server_grid_grouping.cpp
   game/server_counter.cpp
   game/server_game.cpp
   game/server_mana.cpp

@@ -534,9 +534,8 @@ QList<Server_Card *> createTokens(GameEventStorage &ges,
     step.kind = ResolveUndoStep::CreateTokens;
     step.playerId = owner->getPlayerId();
     for (int i = 0; i < count; ++i) {
-        const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
         Server_Card *token =
-            owner->createTokenCard(table, {look.name, QString(), script, look.types}, x, look.row, look.annotation,
+            owner->createTokenCard(table, {look.name, QString(), script, look.types}, -1, look.row, look.annotation,
                                    true, ges, false, look.color, pt.isEmpty() ? look.pt : pt);
         if (!token) {
             break;

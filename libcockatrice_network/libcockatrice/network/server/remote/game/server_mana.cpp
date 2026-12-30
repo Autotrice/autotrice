@@ -11249,3 +11249,195 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     result.outcome = CostPayResult::Paid;
     return result;
 }
+
+QString landTapManaSignature(Server_Game *game,
+                             Server_Player *player,
+                             const rules::CardScriptLibrary &library,
+                             const Server_Card *card)
+{
+    if (!game || !player || !card || card->getFaceDown()) {
+        return {};
+    }
+    const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card);
+    if (!chosen) {
+        return {};
+    }
+    const rules::CardFace &face = chosen.script->faces[chosen.face];
+    QList<rules::ManaAbility> abilities = manaAbilitiesOf(game, library, card, face);
+
+    // Entering lands (e.g. Urborg/Yavimaya shapes) are not yet in zone->getCards(), so typeGrantsOf() cannot see
+    // their own Continuous AddType$ statics. Apply any self-matching static grant here to collect intrinsic basics.
+    if (const Server_CardZone *zone = card->getZone();
+        zone && zone->getName() == ZoneNames::TABLE && !zone->getCards().contains(const_cast<Server_Card *>(card))) {
+        rules::CardFacts selfFacts = serverrules::factsOf(library, card, true, false);
+        selfFacts.isSource = true;
+        const QList<Server_Player *> players = serverrules::livePlayers(game);
+        const bool typesMutable = serverrules::anyTypeChangingStatic(players, library);
+        for (const rules::ScriptAbility &st : face.statics) {
+            if (st.api != QLatin1String("Continuous") || !rules::TypeGrant::isOn(st)) {
+                continue;
+            }
+            const rules::TypeGrant grant = rules::TypeGrant::parse(st, face.svars);
+            if (!grant.supported() || grant.types.isEmpty()) {
+                continue;
+            }
+            if (grant.condition.conditional) {
+                const bool includeKw = serverrules::conditionReadsKeywords(grant.condition, face.svars);
+                const auto board = serverrules::buildBoardShared(
+                    players, library, player,
+                    serverrules::conditionNeedsSource(grant.condition, face.svars) ? card : nullptr, typesMutable,
+                    includeKw);
+                if (grant.condition.evaluate(grant.condition.measure(*board, face.svars)) != rules::Match::Yes) {
+                    continue;
+                }
+            }
+            if (grant.affected.matches(selfFacts) != rules::Match::Yes) {
+                continue;
+            }
+            QStringList withLand = grant.types;
+            if (!withLand.contains(QLatin1String("Land"))) {
+                withLand.prepend(QStringLiteral("Land"));
+            }
+            for (const rules::ManaAbility &basic : rules::manaAbilities(rules::CardFace{}, withLand)) {
+                if (!basic.source.startsWith(QLatin1String("basic:"))) {
+                    continue;
+                }
+                const bool alreadyPresent =
+                    std::any_of(abilities.cbegin(), abilities.cend(),
+                                [&](const rules::ManaAbility &existing) { return existing.source == basic.source; });
+                if (!alreadyPresent) {
+                    abilities.append(basic);
+                }
+            }
+        }
+    }
+
+    auto isCostUnsupported = [](const rules::ManaAbility &a) {
+        return std::any_of(a.unsupported.cbegin(), a.unsupported.cend(), [](const QString &reason) {
+            return reason.startsWith(QLatin1String("mana-cost:")) || reason == QLatin1String("grant:Mana.cost");
+        });
+    };
+    auto hasDisqualifyingUnsupported = [](const rules::ManaAbility &a) {
+        if (a.condition.conditional && !a.condition.reasons.isEmpty()) {
+            return true;
+        }
+        static const QSet<QString> kHarmlessReasons = {
+            QStringLiteral("param:Mana.SubAbility"),        QStringLiteral("param:Mana.AddsKeywords"),
+            QStringLiteral("param:Mana.AddsKeywordsUntil"), QStringLiteral("param:Mana.AddsTriggers"),
+            QStringLiteral("param:Mana.RestrictValid"),     QStringLiteral("param:Mana.ActivationLimit"),
+            QStringLiteral("param:Mana.Exhaust"),           QStringLiteral("param:Mana.SorcerySpeed"),
+            QStringLiteral("param:Mana.ActivationPhases"),  QStringLiteral("param:SubAbility"),
+            QStringLiteral("param:ActivationLimit"),        QStringLiteral("param:Exhaust"),
+        };
+        return std::any_of(a.unsupported.cbegin(), a.unsupported.cend(),
+                           [](const QString &reason) { return !kHarmlessReasons.contains(reason); });
+    };
+
+    QList<rules::ManaAbility> freeTier;
+    QList<rules::ManaAbility> paidTier;
+    for (const rules::ManaAbility &a : abilities) {
+        if (!a.taps || a.untaps || a.sacrificesSelf || !a.sacValid.isEmpty() || !a.tapValid.isEmpty() ||
+            !a.cardPick.kind.isEmpty() || a.doublePool || a.notedType || isCostUnsupported(a)) {
+            continue;
+        }
+        if (!a.hasManaCost && a.counterCostType.isEmpty() && a.xCounter.isEmpty()) {
+            freeTier.append(a);
+        } else {
+            paidTier.append(a);
+        }
+    }
+
+    auto collectTier = [&](const QList<rules::ManaAbility> &tier, bool &unusable) {
+        unusable = false;
+        QString raw;
+        for (const rules::ManaAbility &a : tier) {
+            if (a.chosenColor && card->getChosenColor().isEmpty()) {
+                unusable = true;
+                return QString();
+            }
+            if (!a.isSupported() && hasDisqualifyingUnsupported(a)) {
+                unusable = true;
+                return QString();
+            }
+            if (a.condition.conditional) {
+                const rules::Match cond = conditionHolds(a, face, card, player, game, library);
+                if (cond == rules::Match::No) {
+                    continue;
+                }
+                if (cond == rules::Match::Unknown) {
+                    unusable = true;
+                    return QString();
+                }
+            }
+            if (a.reflected) {
+                bool known = true;
+                const QString got = reflectedOptions(a, card, player, game, library, known);
+                if (!known) {
+                    unusable = true;
+                    return QString();
+                }
+                raw += got;
+            } else if (a.eachColor) {
+                bool known = true;
+                const QString got = eachColorLetters(a, player, game, library, known);
+                if (!known) {
+                    unusable = true;
+                    return QString();
+                }
+                raw += got;
+            } else {
+                raw += lettersOf(a, card, player, library);
+            }
+        }
+        return raw;
+    };
+
+    bool unusable = false;
+    QString raw = collectTier(freeTier, unusable);
+    if (unusable) {
+        return {};
+    }
+    if (raw.isEmpty()) {
+        raw = collectTier(paidTier, unusable);
+        if (unusable) {
+            return {};
+        }
+    }
+
+    QString colored;
+    for (const QChar c : QStringLiteral("WUBRG")) {
+        if (raw.contains(c)) {
+            colored.append(c);
+        }
+    }
+    if (!colored.isEmpty()) {
+        QString idRaw;
+        for (const Server_Card *commander : player->getCommanders()) {
+            if (const auto found = library.find(commander->getName())) {
+                idRaw += rules::colorIdentity(*found.script);
+            }
+        }
+        QString identity;
+        for (const QChar c : QStringLiteral("WUBRG")) {
+            if (idRaw.contains(c)) {
+                identity.append(c);
+            }
+        }
+        if (!identity.isEmpty()) {
+            QString inIdentity;
+            for (const QChar c : colored) {
+                if (identity.contains(c)) {
+                    inIdentity.append(c);
+                }
+            }
+            if (!inIdentity.isEmpty()) {
+                colored = inIdentity;
+            }
+        }
+        return colored;
+    }
+    if (raw.contains(QLatin1Char('C'))) {
+        return QStringLiteral("C");
+    }
+    return {};
+}

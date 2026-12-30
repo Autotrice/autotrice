@@ -34,6 +34,7 @@
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
+#include "server_grid_grouping.h"
 #include "server_keyword_statics.h"
 #include "server_lost_abilities.h"
 #include "server_move_card_struct.h"
@@ -1086,6 +1087,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
     const TriggerEvent zoneBatch = zoneBatchBefore(game, startzone, targetzone, cardsToMove, &preMoveLki);
 
     bool isFromBottom = shouldBeFromTheBottom(startzone, cardsToMove);
+    const bool autoPlaceX = targetzone->hasCoords() && (xCoord == -1 || yCoord == kAutoTableRow);
     QList<Server_Card *> movedCards;
     movedCards.reserve(static_cast<qsizetype>(cardsToMove.size()));
 
@@ -1163,7 +1165,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
         }
         const bool keepsCounters = countersRemainOnLeaving(game, startzone, card.card, lki);
         return processMoveCard(ges, startzone, targetzone, card, xCoord, cardY, xIndex, revealTopStart, revealTopTarget,
-                               isReversed, undoingDraw, keepsCounters);
+                               isReversed, undoingDraw, keepsCounters, autoPlaceX);
     };
 
     if (isFromBottom) {
@@ -1263,7 +1265,8 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                                                     bool &revealTopTarget,
                                                     bool isReversed,
                                                     bool undoingDraw,
-                                                    bool keepsCounters)
+                                                    bool keepsCounters,
+                                                    bool autoPlaceX)
 {
     Server_Card *card = cardStruct.card;
     int originalPosition = cardStruct.position;
@@ -1426,16 +1429,13 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             card->setAnnotation(QString());
         }
 
-        if (tableControlChange) {
-            if (card->getParentCard()) {
-                newX = -1;
-            } else if (!card->getAttachedCards().isEmpty() && !targetzone->isColumnEmpty(newX, yCoord)) {
-                newX = targetzone->getFreeGridColumn(-1, yCoord, card->getName(), true);
-            } else {
-                newX = targetzone->getFreeGridColumn(newX, yCoord, card->getName(), faceDown);
-            }
-        } else if (targetzone->hasCoords()) {
-            newX = targetzone->getFreeGridColumn(newX, yCoord, card->getName(), faceDown);
+        const CardToMove *toMove = cardStruct.cardToMove;
+        QString effectiveActiveFace;
+        if (toMove && toMove->has_active_face()) {
+            const QString requested = QString::fromStdString(toMove->active_face());
+            effectiveActiveFace = requested.size() > MAX_NAME_LENGTH ? QString() : requested;
+        } else if (startzone->getName() == ZoneNames::STACK || tableControlChange) {
+            effectiveActiveFace = card->getActiveFace();
         }
         // The card's recorded owner, read before the reset below wipes the annotation that names it.
         const QString recordedOwner = ownerNameIn(card->getAnnotation());
@@ -1482,6 +1482,25 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                 card->setId(targetzone->getPlayer()->newCardId());
             }
         }
+        if (tableControlChange) {
+            if (card->getParentCard()) {
+                newX = -1;
+            } else if (!card->getAttachedCards().isEmpty() && !targetzone->isColumnEmpty(newX, yCoord)) {
+                newX = targetzone->getEmptyGridColumn(yCoord);
+            } else if (autoPlaceX) {
+                newX =
+                    serverrules::autoGridColumn(game, targetzone, card, yCoord, faceDown, false, effectiveActiveFace);
+            } else {
+                newX = targetzone->getFreeGridColumn(newX, yCoord, card->getName(), faceDown);
+            }
+        } else if (targetzone->hasCoords()) {
+            if (autoPlaceX) {
+                newX =
+                    serverrules::autoGridColumn(game, targetzone, card, yCoord, faceDown, false, effectiveActiveFace);
+            } else {
+                newX = targetzone->getFreeGridColumn(newX, yCoord, card->getName(), faceDown);
+            }
+        }
         targetzone->insertCard(card, newX, yCoord);
         if (!keepsArrows && startzone->getName() != targetzone->getName() &&
             targetzone->getName() == ZoneNames::EXILE) {
@@ -1491,7 +1510,6 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             game->settleStackBuffs(card);
         }
         // FREEFORM: a battlefield move may carry where the card sits in freeform view; any other move clears it.
-        const CardToMove *toMove = cardStruct.cardToMove;
         if (targetzone->getName() == ZoneNames::TABLE && toMove && toMove->has_free_x() && toMove->has_free_y()) {
             card->setFreePosition(std::clamp(toMove->free_x(), 0, 1000), std::clamp(toMove->free_y(), 0, 1000));
         } else {
@@ -1683,7 +1701,7 @@ bool serverrules::changeController(Server_Game *game,
     from->removeCard(card, sourceBeingLookedAt);
 
     const int yCoord = resolveTableRow(game, card, target, kAutoTableRow);
-    const int newX = card->getParentCard() ? -1 : target->getFreeGridColumn(-1, yCoord, card->getName(), true);
+    const int newX = card->getParentCard() ? -1 : target->getEmptyGridColumn(yCoord);
     const bool faceDown = card->getFaceDown();
 
     // CR 701.54c: a Ring-bearer another player gains control of stops being the Ring-bearer.
@@ -2862,7 +2880,8 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
                                                     const QString &color,
                                                     const QString &pt,
                                                     const AbilityTokenMark &mark,
-                                                    bool manualToken)
+                                                    bool manualToken,
+                                                    const std::function<void(Server_Card *)> &beforeInsert)
 {
     if (!faceDown && !manualToken && zone->getName() == ZoneNames::TABLE &&
         EnterBatch::refuseUnhonourableTokenEntry(game, this, nullptr, cardRef.name, cardRef.tokenScript, ges)) {
@@ -2937,6 +2956,13 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
             }
         }
         card->setTokenTypes(types);
+    }
+    if (beforeInsert) {
+        beforeInsert(card);
+    }
+    if (zone->hasCoords() && xCoord == -1) {
+        xCoord = qMax(0, serverrules::autoGridColumn(game, zone, card, yCoord, faceDown, false));
+        card->setCoords(xCoord, yCoord);
     }
     game->noteCardEntered(card, QString()); // THIS-TURN-ENTERED: a token comes from no zone
     if (zone->getName() == ZoneNames::TABLE) {
@@ -3093,11 +3119,11 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
     for (int made = 0; made < count; ++made) {
         int tokenX = baseX;
         int tokenY = baseY;
-        if (zone->hasCoords()) {
+        if (zone->hasCoords() && tokenX >= 0) {
             bool dontStackSameName = cmd.face_down();
             tokenX = zone->getFreeGridColumn(tokenX, tokenY, cardName, dontStackSameName);
         }
-        if (tokenX < 0) {
+        if (!zone->hasCoords() && tokenX < 0) {
             tokenX = 0;
         }
         if (tokenY < 0) {
@@ -3106,7 +3132,11 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
 
         card = createTokenCard(zone, {cardName, cardProviderId, scriptKey, scriptTypes}, tokenX, tokenY, cardAnnotation,
                                cmd.destroy_on_zone_change(), ges, cmd.face_down(), cardColor, cardPt, nextTokenMark,
-                               !manualTypes.isEmpty());
+                               !manualTypes.isEmpty(), [&](Server_Card *c) {
+                                   if (!manualTypes.isEmpty()) {
+                                       c->setManualTypes(manualTypes);
+                                   }
+                               });
         nextTokenMark = AbilityTokenMark();
         if (!card) {
             return Response::RespOk;
@@ -3118,9 +3148,6 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
         if (game->getAutomateCardEffects() && zone->getName() == ZoneNames::TABLE && !isTransformInto &&
             !cmd.face_down()) {
             game->noteEntered(card);
-        }
-        if (!manualTypes.isEmpty()) {
-            card->setManualTypes(manualTypes);
         }
     }
 
