@@ -31,6 +31,32 @@ struct SacrificeFilter
     const Server_Card *source = nullptr;
 };
 
+/// Whether @p card, on @p payer's battlefield, is a candidate before its selector is read: not skipped, existing
+/// (CR 702.26b: a phased-out permanent is treated as though it doesn't exist) and not covered by a CantSacrifice static
+/// (CR 701.21, CR 117.12).
+inline bool sacrificeable(const Server_Card *card, Server_Player *payer, const SacrificeFilter &filter)
+{
+    if ((filter.skip && filter.skip->contains(card)) || (filter.skipOfferedTriggers && card->isOfferedTrigger()) ||
+        !serverrules::exists(card)) {
+        return false;
+    }
+    return serverrules::canSacrifice(card, filter.forCost, payer);
+}
+
+/// Every permanent on @p payer's battlefield that @p payer may sacrifice, whatever it is (exists, can't-sacrifice), in
+/// battlefield order: "sacrifice that many permanents".
+inline QList<Server_Card *> sacrificeCandidates(Server_Player *payer, const SacrificeFilter &filter = {})
+{
+    QList<Server_Card *> result;
+    const Server_CardZone *table = payer->getZones().value(ZoneNames::TABLE, nullptr);
+    for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        if (sacrificeable(card, payer, filter)) {
+            result.append(card);
+        }
+    }
+    return result;
+}
+
 /// The permanents on @p payer's battlefield that match @p selector and that @p payer may sacrifice (exists, selector,
 /// can't-sacrifice), in battlefield order.
 inline QList<Server_Card *> sacrificeCandidates(const rules::CardScriptLibrary &library,
@@ -39,15 +65,7 @@ inline QList<Server_Card *> sacrificeCandidates(const rules::CardScriptLibrary &
                                                 const SacrificeFilter &filter = {})
 {
     QList<Server_Card *> result;
-    const Server_CardZone *table = payer->getZones().value(ZoneNames::TABLE, nullptr);
-    for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-        if ((filter.skip && filter.skip->contains(card)) || (filter.skipOfferedTriggers && card->isOfferedTrigger()) ||
-            !serverrules::exists(card)) {
-            continue;
-        }
-        if (!serverrules::canSacrifice(card, filter.forCost, payer)) {
-            continue;
-        }
+    for (Server_Card *card : sacrificeCandidates(payer, filter)) {
         rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
         facts.isSource = filter.source && card == filter.source;
         const rules::Match m = selector.matches(facts);
