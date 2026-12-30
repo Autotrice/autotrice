@@ -4961,7 +4961,8 @@ nonTokenNamesExcluding(Server_Game *game, const rules::CardScriptLibrary &librar
 namespace
 {
 thread_local const RefCardsScope *activeRefCards = nullptr;
-}
+thread_local quint64 refCardsScopeSerials = 0;
+} // namespace
 
 RefCardsScope::RefCardsScope(const Server_Card *targetedCard,
                              bool hasTargeted,
@@ -4973,7 +4974,7 @@ RefCardsScope::RefCardsScope(const Server_Card *targetedCard,
                              const QList<Server_Card *> *exiled)
     : targeted(targetedCard), triggered(triggeredCard), targetedSet(hasTargeted), triggeredSet(hasTriggered),
       rememberedCards(remembered), sacrificedFacts(sacrificed), discardedFacts(discarded), exiledCards(exiled),
-      previous(activeRefCards)
+      serial(++refCardsScopeSerials), previous(activeRefCards)
 {
     activeRefCards = this;
 }
@@ -5126,6 +5127,24 @@ void attachPowerExtremes(const rules::CardScriptLibrary &library, rules::CardFac
     }
     // Kept per walk state, as the BoardView cache keys it; not kept under RefCardsScope/TriggeredObjectsScope (-1).
     const int outerFlags = factsWalkFlags();
+    // #4651: under a RefCardsScope the BoardView cache keeps no board, so the open scope keeps the two reads taken
+    // from it, for that RefCardsScope only (a resolve naming Remembered would otherwise read the whole board again for
+    // every card it judges).
+    const RefCardsScope *refs = RefCardsScope::current();
+    const int refFlags = refs ? factsWalkFlagsBesideResolveObjects() : -1;
+    RefScopedExtremes *refSlot = nullptr;
+    std::array<qint64, 5> refKey{};
+    if (refs) {
+        auto sizeOf = [](const auto *list) { return list ? static_cast<qint64>(list->size()) : qint64(-1); };
+        refKey = {static_cast<qint64>(refs->serial), sizeOf(refs->rememberedCards), sizeOf(refs->sacrificedFacts),
+                  sizeOf(refs->discardedFacts), sizeOf(refs->exiledCards)};
+        refSlot = refScopedExtremes(game, library, refFlags);
+        if (refSlot && refSlot->filled && refSlot->refKey == refKey) {
+            facts.powerExtremes = refSlot->powerExtremes;
+            facts.boardSummary = refSlot->boardSummary;
+            return;
+        }
+    }
     struct Reset
     {
         ~Reset()
@@ -5150,6 +5169,13 @@ void attachPowerExtremes(const rules::CardScriptLibrary &library, rules::CardFac
     }
     facts.powerExtremes = board->powerExtremes;
     facts.boardSummary = board->boardSummary;
+    // Looked up again: the build may have dropped the scope's reads.
+    if (refSlot && (refSlot = refScopedExtremes(game, library, refFlags))) {
+        refSlot->refKey = refKey;
+        refSlot->filled = true;
+        refSlot->powerExtremes = board->powerExtremes;
+        refSlot->boardSummary = board->boardSummary;
+    }
 }
 
 /// The player "you" for one facts build: the card's controller when it is yours, else the source's controller.
@@ -6721,6 +6747,11 @@ int factsWalkFlags()
     if (RefCardsScope::current() || TriggeredObjectsScope::current()) {
         return -1;
     }
+    return factsWalkFlagsBesideResolveObjects();
+}
+
+int factsWalkFlagsBesideResolveObjects()
+{
     return (abilityLossWalkActive() ? 1 : 0) | (keywordWalkActive() ? 2 : 0) | (grantingTypes ? 4 : 0) |
            (judgingAbilityChanges ? 8 : 0) | (keywordRemovalWalkActive() ? 16 : 0) | (checkingPair ? 32 : 0) |
            (goadFillActive ? 64 : 0) | (matchingNameStatic ? 128 : 0) | (fillingPowerExtremes ? 256 : 0) |

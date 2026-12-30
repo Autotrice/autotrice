@@ -118,6 +118,14 @@ uncachedExtremesBoard(Server_Game *game, const rules::CardScriptLibrary &library
     return &t_openScope->boardsOwner->extremesBoards[walkFlags];
 }
 
+RefScopedExtremes *refScopedExtremes(Server_Game *game, const rules::CardScriptLibrary &library, int walkFlags)
+{
+    if (!evalScopeOpen(game, library)) {
+        return nullptr;
+    }
+    return &t_openScope->boardsOwner->refExtremes[walkFlags];
+}
+
 BoardEvalCache *activeEvalCache(Server_Game *game)
 {
     if (t_evalCache && t_evalCache->game == game) {
@@ -149,6 +157,7 @@ void invalidateActiveEvalCache(Server_Game *game)
 {
     if (t_openScope && t_openScope->scopeGame == game) {
         t_openScope->boardsOwner->extremesBoards.clear();
+        t_openScope->boardsOwner->refExtremes.clear();
     }
     if (t_evalCache && t_evalCache->game == game) {
         const rules::CardScriptLibrary *lib = t_evalCache->library;

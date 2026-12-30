@@ -11,6 +11,7 @@
 #include <QPair>
 #include <QSet>
 #include <QStringList>
+#include <array>
 #include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -181,6 +182,17 @@ inline size_t qHash(const BoardEvalCache::BoardViewKey &key, size_t seed = 0) no
     return qHashMulti(seed, key.controller, key.source, key.typesMutable, key.walkFlags);
 }
 
+/// #4651: what greatestPower takes from its board (the power extremes and the board summary), read under one
+/// RefCardsScope. @c refKey names that scope (its serial) and the sizes of its memory lists when it was read: a list
+/// that grew since is a different read.
+struct RefScopedExtremes
+{
+    std::array<qint64, 5> refKey{};
+    bool filled = false;
+    rules::PowerExtremes powerExtremes;
+    rules::BoardSummary boardSummary;
+};
+
 class BoardEvalScope
 {
 public:
@@ -202,6 +214,8 @@ private:
     friend std::shared_ptr<const rules::BoardView> *
     uncachedExtremesBoard(Server_Game *game, const rules::CardScriptLibrary &library, int walkFlags);
     friend void invalidateActiveEvalCache(Server_Game *game);
+    friend RefScopedExtremes *
+    refScopedExtremes(Server_Game *game, const rules::CardScriptLibrary &library, int walkFlags);
 
     std::optional<BoardEvalCache> storage;
     BoardEvalCache *prev = nullptr;
@@ -215,10 +229,18 @@ private:
     // invalidateActiveEvalCache.
     // A nested scope for the same game and library shares its outer scope's boards, as it shares its cache.
     QHash<int, std::shared_ptr<const rules::BoardView>> extremesBoards;
+    // #4651: the same two reads of greatestPower's board under a RefCardsScope, cache on or off, by walk state beside
+    // the resolve's objects. Each entry names the RefCardsScope it was read in, so it is never served outside it.
+    QHash<int, RefScopedExtremes> refExtremes;
     BoardEvalScope *boardsOwner = nullptr;
 };
 
 BoardEvalCache *activeEvalCache(Server_Game *game);
+/// #4651: the open scope's slot for greatestPower's reads under a RefCardsScope in walk state @p walkFlags
+/// (factsWalkFlagsBesideResolveObjects()), with the cache on or off; nullptr when no scope for @p game and @p library
+/// is open. The BoardView cache keeps no board there (factsWalkFlags() is -1), so without this every facts build would
+/// read the whole board again. The caller checks refKey. Dropped by invalidateActiveEvalCache.
+RefScopedExtremes *refScopedExtremes(Server_Game *game, const rules::CardScriptLibrary &library, int walkFlags);
 /// True inside a BoardEvalScope for @p game and @p library, also when the cache is turned off (the scope then keeps
 /// nothing). A choice of what to read (not just whether to keep it) asks this, never activeEvalCache: cached and
 /// uncached reads must give the same facts (#4651).

@@ -351,6 +351,9 @@ public:
     const QList<rules::CardFacts> *sacrificedFacts = nullptr;
     const QList<rules::CardFacts> *discardedFacts = nullptr;
     const QList<Server_Card *> *exiledCards = nullptr;
+    /// #4651: unique for each scope opened on this thread, so what a scope keeps can't be served to a later one at the
+    /// same address.
+    const quint64 serial;
 
 private:
     const RefCardsScope *previous;
@@ -650,6 +653,8 @@ private:
 /// The walk states above, and the others that change what factsOf answers, as one number: two reads of a board with the
 /// same number see the same facts. -1 while a resolving ability lends the facts its objects (those are never shared).
 int factsWalkFlags();
+/// #4651: factsWalkFlags() as it would be without the resolving ability's objects; never -1.
+int factsWalkFlagsBesideResolveObjects();
 
 /// How many times this thread worked out a card's facts from scratch (not served from a BoardEvalScope). For tests.
 quint64 factsBuiltCount();

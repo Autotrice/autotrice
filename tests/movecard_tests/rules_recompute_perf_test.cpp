@@ -69,6 +69,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
+#include <optional>
 #include <tuple>
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (see CMakeLists.txt).
@@ -2638,4 +2639,76 @@ TEST_F(RulesRecomputePerfTest, RestoringASnapshotDropsTheScopesFacts)
     ASSERT_TRUE(untapped.restore(game));
     ASSERT_FALSE(bear->getTapped());
     EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).tapped);
+}
+
+/// #4651: a resolve that names Remembered (or Sacrificed, Discarded, Exiled, a trigger's cards) plans under a
+/// RefCardsScope, where the BoardView cache keeps no board. Fumigate (`X:Remembered$Amount`) judges every permanent;
+/// greatestPower's board must still be read once for the scope, not once per card judged, with the cache on or off.
+/// The answers are the ones a plain read gives (CR 613.1d: the crown's grant is judged from the battlefield as it is).
+TEST_F(RulesRecomputePerfTest, AResolveNamingRememberedReadsTheGreatestPowerBoardOnce)
+{
+    struct ResetGuard
+    {
+        ~ResetGuard()
+        {
+            serverrules::setEvalCacheEnabledForTest(true);
+        }
+    } guard;
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(makeCard(players[0], QStringLiteral("Test Mightiest Crown")), nullptr);
+    for (int i = 0; i < 30; ++i) {
+        ASSERT_NE(makeCard(players[1], QStringLiteral("Test Dies Watcher")), nullptr);
+        ASSERT_NE(makeCard(players[i % 2], QStringLiteral("Test Dies Watcher"), ZoneNames::GRAVE), nullptr);
+    }
+    QList<Server_Card *> judged;
+    for (int p = 0; p < 2; ++p) {
+        judged.append(zone(players[p], ZoneNames::TABLE)->getCards());
+    }
+    ASSERT_GE(judged.size(), 32);
+
+    struct Read
+    {
+        quint64 built = 0;
+        QStringList bearTypes;
+        bool extremesKnown = false;
+        int greatest = 0;
+    };
+    auto judgeAll = [&](bool underRefs) {
+        Read out;
+        const serverrules::BoardEvalScope scope(game, server.library);
+        const QList<Server_Card *> remembered;
+        std::optional<serverrules::RefCardsScope> refs;
+        if (underRefs) {
+            refs.emplace(nullptr, false, nullptr, false, &remembered);
+        }
+        const quint64 before = serverrules::factsBuiltCount();
+        for (const Server_Card *card : std::as_const(judged)) {
+            (void)serverrules::factsOf(server.library, card, false);
+        }
+        const rules::CardFacts bearFacts = serverrules::factsOf(server.library, bear, true);
+        out.built = serverrules::factsBuiltCount() - before;
+        out.bearTypes = bearFacts.types;
+        out.bearTypes.sort();
+        out.extremesKnown = bearFacts.powerExtremes.allKnown;
+        out.greatest = bearFacts.powerExtremes.allMax;
+        return out;
+    };
+    for (const bool cacheEnabled : {true, false}) {
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        const Read plain = judgeAll(false);
+        const Read underRefs = judgeAll(true);
+        std::cerr << "[PERF] AResolveNamingRememberedReadsTheGreatestPowerBoardOnce: cache "
+                  << (cacheEnabled ? "on" : "off") << ", facts built for " << judged.size()
+                  << " cards: plain=" << plain.built << ", under RefCardsScope=" << underRefs.built << "\n";
+        EXPECT_TRUE(plain.extremesKnown);
+        EXPECT_TRUE(plain.bearTypes.contains(QStringLiteral("Giant"))) << plain.bearTypes.join(' ').toStdString();
+        EXPECT_EQ(underRefs.extremesKnown, plain.extremesKnown);
+        EXPECT_EQ(underRefs.greatest, plain.greatest);
+        EXPECT_EQ(underRefs.bearTypes, plain.bearTypes) << underRefs.bearTypes.join(' ').toStdString();
+        // The same reads as a plain resolve (one board of about 60 cards and one read per judged card), not a board
+        // per judged card.
+        EXPECT_LE(underRefs.built, plain.built + static_cast<quint64>(judged.size()))
+            << "cache " << (cacheEnabled ? "on" : "off");
+    }
 }
