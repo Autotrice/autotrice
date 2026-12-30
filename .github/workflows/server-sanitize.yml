@@ -54,18 +54,19 @@ env:
   # The same as the nightly sanitizer leg in .ci/compile.sh.
   ASAN_OPTIONS: "detect_leaks=0:abort_on_error=1:print_stacktrace=1:symbolize=1"
   UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1:symbolize=1"
-  SHARDS: 4
+  SHARDS: 6
 
 jobs:
   shards:
     name: Sanitized shard ${{ matrix.shard }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # A PR that changes a widely used header misses the cache and compiles nearly everything.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         # Keep SHARDS above equal to the number of entries; the first step checks it.
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
 
     steps:
       - name: "Check the number of shards"
@@ -75,14 +76,25 @@ jobs:
       - name: "Checkout"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Debug: asserts stay on and nothing strips the symbols. -g1 keeps file and line for the reports and is much
-      # smaller than full debug information.
+      # The test programs link the libraries statically, so instrumented they fill the runner's disk. These are
+      # tools this build does not use.
+      - name: "Free disk space"
+        shell: bash
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift \
+            /opt/hostedtoolcache/CodeQL
+          df -h .
+
+      # Debug: asserts stay on and nothing strips the symbols. -g1 keeps file and line for the reports. -O1 and
+      # compressed debug information make the programs much smaller.
       - name: "Set up the build"
         uses: ./.github/actions/server-tests-setup
         with:
           ccache-name: server-asan-ccache
           cmake-args: >-
-            -DCMAKE_BUILD_TYPE=Debug -DENABLE_SANITIZERS=ON -DCOCKATRICE_DEBUG_INFO_LEVEL=1
+            -DCMAKE_BUILD_TYPE=Debug -DENABLE_SANITIZERS=ON -DCOCKATRICE_SANITIZER_OPTIMIZATION=-O1
+            -DCOCKATRICE_DEBUG_INFO_LEVEL=1 -DCMAKE_CXX_FLAGS=-gz
+            -DCMAKE_EXE_LINKER_FLAGS=-Wl,--compress-debug-sections=zlib
 
       - name: "Build this shard"
         id: build
@@ -90,9 +102,13 @@ jobs:
         run: |
           python3 .ci/server_test_shards.py shard \
             --index ${{ strategy.job-index }} --count ${{ strategy.job-total }} > targets.txt
-          xargs -a targets.txt ninja -C build
+          df -h .
+          status=0
+          xargs -a targets.txt ninja -C build || status=$?
           ccache -s
           df -h .
+          du -sh build
+          exit "$status"
 
       - name: "Run tests"
         shell: bash
