@@ -145,7 +145,34 @@
             "do": "activate",
             "index": 0,
             "pay_cost": true
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Wishclaw Talisman"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ]
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ],
+            "expect": {
+                "accepted": true,
+                "cards": [
+                    {
+                        "controller": "B",
+                        "name": "Wishclaw Talisman",
+                        "zone": "battlefield"
+                    }
+                ],
+                "invariants": true,
+                "offers": []
+            }
         }
-    ],
-    "xfail": "a565104a invariant:2 (Wishclaw Talisman): card conservation: seat A: missing Wishclaw Talisman (now C.table) ( non-token cards, started with ) A.table: Plains(T), Plains(T), Plains, Plains, ..."
+    ]
 }

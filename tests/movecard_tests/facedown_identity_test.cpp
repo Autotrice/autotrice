@@ -545,8 +545,10 @@ TEST(FaceDownIdentityGuardTest, TriggerIdentityAndNameRefsComeFromTheHelper)
     const QString game =
         QDir(root).filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"));
     const QRegularExpression eventField(
-        QStringLiteral(R"(\b(?:event|diesEv|zcEv|championed|connived|counteredEvent|cycled|cast|action|own|"
+        QStringLiteral(R"(\b(?:event|diesEv|zcEv|championed|connived|counteredEvent|cycled|cast|action|own|)"
                        R"(upkeepEvent|chapterEvent|blocks)\.(?:name|activeFace|providerId|faceDown)\s*=\s*[^;\n]*get(?:Name|ActiveFace|ProviderId|FaceDown)\(\))"));
+    ASSERT_TRUE(eventField.isValid()) << eventField.errorString().toStdString();
+    ASSERT_TRUE(eventField.match(QStringLiteral("event.name = card->getName();")).hasMatch());
     const QRegularExpression directName(QStringLiteral(R"(\.(?:name|subjectName)\s*=\s*[^;\n]*(?:->|\.)getName\(\))"));
     const QRegularExpression nameRefGetName(
         QStringLiteral(R"(\.(?:names|targetedNames|sourceNameRef|rememberedRef)\b[^;\n]*getName\(\))"));
