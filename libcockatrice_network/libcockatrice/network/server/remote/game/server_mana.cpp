@@ -1525,8 +1525,8 @@ ManaReplacement replaceProduced(Server_Game *game,
                 return out;
             }
             line.type = chosenColor;
-            single = single || line.singleMana;
         }
+        single = single || line.singleMana;
         multiply *= line.amountMultiplier;
         if (line.type < 0 && line.color < 0) {
             continue;
@@ -1540,6 +1540,29 @@ ManaReplacement replaceProduced(Server_Game *game,
         color = line.color;
         only = line.only;
     }
+    // CR 616.1f: once the mana is multiplied, a line about an amount it did not reach before (Damping Sphere and a
+    // doubled Forest) applies as well.
+    bool singleAfter = false;
+    const int multiplied = (single ? 1 : amount.value_or(0)) * multiply;
+    if (amount && multiplied > *amount) {
+        for (const MayApply &may : gather(game, library, source, activator, multiplied, madeBy)) {
+            const rules::ReplacementSpec::ManaProduce &line = may.line;
+            if (!line.hasAmount || line.amount.test(*amount, line.amount.value)) {
+                continue; // applied above
+            }
+            const bool sameType =
+                (type < 0 && color < 0) || (line.type == type && line.color == color && line.only == only);
+            if (may.verdict == Verdict::Unknown || !line.replacesMana() || line.chooseAny ||
+                line.amountMultiplier > 1 || !sameType) {
+                out.refuse = QStringLiteral("several mana replacements apply; tap it by hand");
+                return out;
+            }
+            type = line.type;
+            color = line.color;
+            only = line.only;
+            singleAfter = singleAfter || line.singleMana;
+        }
+    }
     QString mapped;
     for (const QChar letter : mana) {
         int index = rules::ManaPool::indexOf(letter);
@@ -1552,9 +1575,13 @@ ManaReplacement replaceProduced(Server_Game *game,
         }
         mapped.append(index >= 0 ? rules::ManaPool::letter(index) : letter);
     }
+    // "... instead of any other type and amount" (Damping Sphere, Harvest Mage): a single mana. Of the orders the player
+    // may choose (CR 616.1), one mana first and the multipliers after it makes the most.
+    if (single) {
+        mapped = mapped.left(1);
+    }
     out.mana = mapped.repeated(multiply);
-    if (single && out.mana.size() > 1) {
-        // "one mana ... instead of any other type and amount" (Harvest Mage): the ability's mana is a single one.
+    if (singleAfter) {
         out.mana = out.mana.left(1);
     }
     return out;
@@ -3832,7 +3859,10 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
                         resolveTapMana(game, library, player, card, /*tapsForMana=*/true, /*plainPick=*/false,
                                        QString(pick), /*bonusBaseExact=*/true, QString(*counted, pick),
                                        std::optional<int>(*counted), noPicks, bonusRiders);
-                    if (resolved.status != TapManaOutcome::Done || !bonusRiders.isEmpty()) {
+                    // Fewer than the ability says ("one mana ... instead of any other type and amount") would be
+                    // counted on for too much.
+                    if (resolved.status != TapManaOutcome::Done || !bonusRiders.isEmpty() ||
+                        resolved.produced.size() < *counted) {
                         picksSettle = false;
                         break;
                     }

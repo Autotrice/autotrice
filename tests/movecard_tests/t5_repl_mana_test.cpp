@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
@@ -92,6 +93,7 @@ const char *kScripts[][2] = {
     {"plains", "Name:Plains\nTypes:Basic Land Plains\n"},
     {"mountain", "Name:Mountain\nTypes:Basic Land Mountain\n"},
     {"twin", "Name:Test Twin\nTypes:Artifact Land\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ 2\n"},
+    {"prism", "Name:Test Prism\nTypes:Artifact Land\nA:AB$ Mana | Cost$ T | Produced$ Combo G W | Amount$ 2\n"},
     {"taint", "Name:Test Taint\nTypes:Enchantment\n"
               "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidCard$ Land | ReplaceWith$ DBB\n"
               "SVar:DBB:DB$ ReplaceMana | ReplaceType$ B\n"},
@@ -110,6 +112,10 @@ const char *kScripts[][2] = {
     {"sphere", "Name:Test Sphere\nTypes:Artifact\n"
                "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidCard$ Land | ManaAmount$ GE2 | "
                "ReplaceWith$ ProduceC\nSVar:ProduceC:DB$ ReplaceMana | ReplaceMana$ C\n"},
+    {"garden", "Name:Test Garden\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G W\n"},
+    {"blight", "Name:Test Blight\nTypes:Enchantment\n"
+               "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidCard$ Land | ReplaceWith$ ProduceB\n"
+               "SVar:ProduceB:DB$ ReplaceMana | ReplaceMana$ B\n"},
     {"choicebody", "Name:Test Choice Body\nTypes:Enchantment\n"
                    "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidCard$ Land | ReplaceWith$ ProduceAny\n"
                    "SVar:ProduceAny:DB$ ReplaceMana | ReplaceType$ Any\n"},
@@ -121,8 +127,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Taint", "Test Whiten", "Test Doubler", "Test Tripler", "Test Quarum", "Test Sphere",
-                             "Test Choice Body", "Test Spell Only", "Test Twin"}) {
+    for (const char *name :
+         {"Test Taint", "Test Whiten", "Test Doubler", "Test Tripler", "Test Quarum", "Test Sphere", "Test Choice Body",
+          "Test Spell Only", "Test Twin", "Test Garden", "Test Blight", "Test Prism"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -320,8 +327,106 @@ TEST_F(ReplManaTest, AmountFilterSeparatesOneManaFromTwo)
     Server_Card *twin = put(players[0], "Test Twin");
     ASSERT_NE(twin, nullptr);
     EXPECT_EQ(tap(players[0], twin), Response::RespOk);
-    EXPECT_EQ(pool(players[0], "x"), 2);
+    EXPECT_EQ(pool(players[0], "x"), 1) << "{C} instead of any other type and amount";
     EXPECT_EQ(pool(players[0], "g"), 1);
+
+    EXPECT_EQ(tap(players[0], put(players[0], "Test Garden")), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "x"), 2) << "one more for a land that makes two colours";
+    EXPECT_EQ(totalPool(players[0]), 3);
+}
+
+TEST_F(ReplManaTest, AFixedTypeAndAmountMakesOneManaOfEveryLand)
+{
+    startGame();
+    put(players[1], "Test Blight"); // "it produces {B} instead of any other type and amount"
+    int expected = 0;
+    for (const char *name : {"Forest", "Test Twin", "Test Garden"}) {
+        EXPECT_EQ(tap(players[0], put(players[0], name)), Response::RespOk) << name;
+        EXPECT_EQ(pool(players[0], "b"), ++expected) << name;
+        EXPECT_EQ(totalPool(players[0]), expected) << name;
+    }
+}
+
+TEST_F(ReplManaTest, ATypeAloneKeepsTheAmount)
+{
+    startGame();
+    put(players[1], "Test Taint"); // "it produces {B} instead of any other type"
+    EXPECT_EQ(tap(players[0], put(players[0], "Test Twin")), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "b"), 2);
+    EXPECT_EQ(totalPool(players[0]), 2);
+}
+
+// The player tapping orders the replacements (CR 616.1): one {C} first and then twice as much is the better order.
+TEST_F(ReplManaTest, OneManaIsDoubledAfterwards)
+{
+    startGame();
+    put(players[1], "Test Sphere");
+    put(players[0], "Test Doubler");
+    EXPECT_EQ(tap(players[0], put(players[0], "Test Twin")), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "x"), 2);
+    EXPECT_EQ(totalPool(players[0]), 2);
+}
+
+// Here only one order is possible: the sphere says nothing about one mana until it has been doubled (CR 616.1f).
+TEST_F(ReplManaTest, DoublingBringsALandUnderTheAmountFilter)
+{
+    startGame();
+    put(players[1], "Test Sphere");
+    put(players[0], "Test Doubler");
+    EXPECT_EQ(tap(players[0], put(players[0], "Forest")), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "x"), 1);
+    EXPECT_EQ(totalPool(players[0]), 1);
+}
+
+// {B} doubled is two mana again, so the sphere applies in one order and not in the other: the player's choice.
+TEST_F(ReplManaTest, ATypeThatDependsOnTheOrderIsRefused)
+{
+    startGame();
+    put(players[1], "Test Sphere");
+    put(players[1], "Test Blight");
+    put(players[0], "Test Doubler");
+    Server_Card *forest = put(players[0], "Forest");
+    EXPECT_NE(tap(players[0], forest), Response::RespOk);
+    EXPECT_FALSE(forest->getTapped());
+    EXPECT_EQ(totalPool(players[0]), 0);
+}
+
+TEST_F(ReplManaTest, UndoTakesTheOneManaBack)
+{
+    startGame();
+    put(players[1], "Test Sphere");
+    Server_Card *twin = put(players[0], "Test Twin");
+    ASSERT_EQ(tap(players[0], twin), Response::RespOk);
+    ASSERT_EQ(totalPool(players[0]), 1);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_EQ(players[0]->cmdUndoMana(Command_UndoMana(), rc, ges), Response::RespOk);
+    EXPECT_FALSE(twin->getTapped());
+    EXPECT_EQ(totalPool(players[0]), 0);
+}
+
+// Payment planning counts what the tap makes; a land with a colour choice that makes less is left to the player.
+TEST_F(ReplManaTest, ThePlannerDoesNotCountOnManaTheLandNoLongerMakes)
+{
+    startGame();
+    const Server_Card *forest = put(players[0], "Forest");
+    const Server_Card *twin = put(players[0], "Test Twin");
+    const Server_Card *prism = put(players[0], "Test Prism");
+    ASSERT_NE(prism, nullptr);
+    const auto planned = [this](const Server_Card *card) {
+        for (const ManaSource &source : ManaTapper(game, players[0], server.library).sources()) {
+            if (source.cardId == card->getId()) {
+                return source.amount;
+            }
+        }
+        return 0;
+    };
+    ASSERT_EQ(planned(twin), 2);
+    ASSERT_EQ(planned(prism), 2);
+    put(players[1], "Test Sphere");
+    EXPECT_EQ(planned(twin), 1);
+    EXPECT_EQ(planned(prism), 0);
+    EXPECT_EQ(planned(forest), 1);
 }
 
 TEST_F(ReplManaTest, SpellOnlyLineDoesNotHoldAManaAbility)
