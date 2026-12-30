@@ -378,6 +378,46 @@ TEST_F(ReplManaTest, DoublingBringsALandUnderTheAmountFilter)
     EXPECT_EQ(totalPool(players[0]), 1);
 }
 
+// The best order puts the sphere between the multipliers: two mana, then one {C}, then three (CR 616.1). Each applies
+// once.
+TEST_F(ReplManaTest, OneManaFallsBetweenTwoMultipliers)
+{
+    startGame();
+    put(players[1], "Test Sphere");
+    put(players[0], "Test Doubler");
+    put(players[0], "Test Tripler");
+    EXPECT_EQ(tap(players[0], put(players[0], "Forest")), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "x"), 3) << "doubled, one {C}, tripled";
+    EXPECT_EQ(totalPool(players[0]), 3);
+
+    EXPECT_EQ(tap(players[0], put(players[0], "Test Twin")), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "x"), 3 + 6) << "a two-mana land: one {C} first, then both multipliers";
+    EXPECT_EQ(totalPool(players[0]), 9);
+}
+
+// The second sphere applies as soon as the one {C} is doubled, so it can't be put before the doubler.
+TEST_F(ReplManaTest, TwoLinesAboutTheAmountEachApply)
+{
+    startGame();
+    put(players[1], "Test Sphere");
+    put(players[0], "Test Sphere");
+    put(players[0], "Test Doubler");
+    EXPECT_EQ(tap(players[0], put(players[0], "Test Twin")), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "x"), 1);
+    EXPECT_EQ(totalPool(players[0]), 1);
+}
+
+// Without a multiplier every order ends in one {B}: the blight applies whatever the sphere did.
+TEST_F(ReplManaTest, TwoTypesThatEndTheSameInEveryOrderAreNotRefused)
+{
+    startGame();
+    put(players[1], "Test Sphere");
+    put(players[1], "Test Blight");
+    EXPECT_EQ(tap(players[0], put(players[0], "Test Twin")), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "b"), 1);
+    EXPECT_EQ(totalPool(players[0]), 1);
+}
+
 // {B} doubled is two mana again, so the sphere applies in one order and not in the other: the player's choice.
 TEST_F(ReplManaTest, ATypeThatDependsOnTheOrderIsRefused)
 {
