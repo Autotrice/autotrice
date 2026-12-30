@@ -11169,6 +11169,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
+    // EXILED-WITH (CR 607.2a): only a cost the host's own script wrote is linked to its exiled-with reader. A cost a
+    // granted keyword (Underworld Breach's escape), an alternative cost, delve or a hand-exile discount brings is not,
+    // so only the two blocks below add to this list.
+    const size_t exiledBeforeOwnCost = paidCards.exiledObjects.size();
     if (!exileCostIds.isEmpty()) {
         rules::AltCostPick fromTable;
         fromTable.kind = rules::AltCostPick::ReturnToHand; // the permanent path, sent to exile instead
@@ -11188,6 +11192,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         applyAltPicks(game, player, *library, fromHand, handIds, *ges, record, result.issues, &paidCards);
         applyAltPicks(game, player, *library, fromTable, tableIds, *ges, record, result.issues, &paidCards, -1, true);
     }
+    const QList<RememberedObject> ownCostExiled = paidCards.exiledObjects.mid(exiledBeforeOwnCost);
     if (harmonizeTapId >= 0 && table) {
         // KW-HARMONIZE: the creature tapped for the reduction is part of this payment; undo untaps it with the rest.
         if (Server_Card *creature = table->getCard(harmonizeTapId)) {
@@ -11246,13 +11251,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         record.paidRecorded = true;
     }
-    if (!paidCards.exiledObjects.isEmpty()) {
-        // EXILED-WITH (CR 607.2a): a card exiled to pay the cost is exiled with the spell (or the source of the
-        // ability), so `Defined$ ExiledWith` finds it. The record follows the spell onto the battlefield.
+    if (!ownCostExiled.isEmpty()) {
+        // EXILED-WITH (CR 607.2a): a card exiled to pay the host's own cost is exiled with the spell (or the source of
+        // the ability), so `Defined$ ExiledWith` finds it. The record follows the spell onto the battlefield.
         const bool offered = spell->isOfferedTrigger() || spell->isOfferedAbility();
         Server_Card *host = offered ? spell->getOfferedTriggerSource() : spell;
         if (host && effecthandlers::hostReadsExiledWith(*library, host)) {
-            for (const RememberedObject &object : paidCards.exiledObjects) {
+            for (const RememberedObject &object : ownCostExiled) {
                 if (Server_Card *exiled = serverrules::sameObject(game, object)) {
                     record.exiledWithIds.append(
                         effecthandlers::addExiledWithRecord(game, host, host->getZoneChanges(), player, exiled));

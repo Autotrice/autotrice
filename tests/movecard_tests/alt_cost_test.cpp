@@ -8,6 +8,7 @@
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 #include "game/game_config.h"
 #include "game/server_card.h"
+#include "game/server_effect_statics.h"
 #include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_cast_options.h"
@@ -163,6 +164,11 @@ const char *kScripts[][2] = {
     {"breach", "Name:Test Breach\nManaCost:1 R\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ "
                "Card.YouOwn+nonLand | AffectedZone$ Graveyard | AddKeyword$ Escape:CardManaCost "
                "ExileFromGrave<3/Card.Other> | Description$ x\n"},
+    {"ring",
+     "Name:Test Ring\nManaCost:W\nTypes:Enchantment\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigReturn | "
+     "TriggerDescription$ x\nSVar:TrigReturn:DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | "
+     "Destination$ Battlefield\n"},
     {"will", "Name:Test Will\nManaCost:2 B\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Card.YouOwn | "
              "AffectedZone$ Graveyard | MayPlay$ True | Description$ x\n"},
     {"omni", "Name:Test Omni\nManaCost:7 U U U\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ "
@@ -231,7 +237,7 @@ std::string makeDeck()
                              "Test Grave Alt",      "Test Harmonize",   "Test Reprieve",
                              "Test Sneak",          "Test Sneak Spell", "Test Scout",
                              "Skyshroud Cutter",    "Test Storm",       "Test Once",
-                             "Test Once",           "Test Breach",      "Test Will",
+                             "Test Once",           "Test Ring",        "Test Breach",      "Test Will",
                              "Test Omni",           "Test Flash Spell", "Test Shoulder",
                              "Test Beamer",         "Test Own Alt Bear", "Test Voidwalker",
                              "Test Free Caster",    "Test Two Caster",  "Test Plain Exile Caster",
@@ -1997,6 +2003,46 @@ TEST_F(AltCostTest, BreachEscapeOfAFlashbackCardIsChosenAndGoesToTheGraveyard)
     ASSERT_EQ(resolve(p, spell, resolveGes), Response::RespOk);
     EXPECT_NE(zone(p, ZoneNames::GRAVE)->getCard(card->getId()), nullptr) << "Escape is not exiled";
     EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCard(card->getId()), nullptr);
+}
+
+/// #4594, CR 607.2a: the cards a granted Escape (Underworld Breach) exiles are not exiled with the escaped permanent,
+/// so its "return the exiled card" ability never returns them.
+TEST_F(AltCostTest, GrantedEscapeExileIsNotExiledWithTheEscapedCard)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Test Breach");
+    Server_Card *card = put(p, "Test Ring", ZoneNames::GRAVE);
+    ASSERT_NE(card, nullptr);
+    ASSERT_NE(put(p, "Test Bear", ZoneNames::GRAVE), nullptr);
+    ASSERT_NE(put(p, "Test Scout", ZoneNames::GRAVE), nullptr);
+    ASSERT_NE(put(p, "Test Blue Card", ZoneNames::GRAVE), nullptr);
+    move(p, card, ZoneNames::GRAVE, ZoneNames::STACK);
+    Server_Card *spell = zone(p, ZoneNames::STACK)->getCard(card->getId());
+    ASSERT_NE(spell, nullptr);
+    const QList<serverrules::CastOption> options = serverrules::castOptionsFor(game, server.library, p, spell);
+    const QString escapeKey = optionKey(options, [](const serverrules::CastOption &o) {
+        return o.kind == serverrules::CastOptionKind::GraveyardKeyword && o.spec.kind == rules::AltCastSpec::Escape;
+    });
+    ASSERT_FALSE(escapeKey.isEmpty()) << optionKeys(options).join(',').toStdString();
+    setPool(p, "w", 1);
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.castOption = escapeKey, .hasPayment = true, .w = 1});
+    ASSERT_EQ(paid.code, Response::RespOk) << paid.response.DebugString();
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    Command_PromptResponse answerCmd;
+    answerCmd.set_prompt_id(prompt->promptId);
+    for (int i = 0; i < 3; ++i) {
+        answerCmd.add_option(i);
+    }
+    ResponseContainer rcAnswer(0);
+    GameEventStorage answerGes;
+    ASSERT_EQ(p->cmdPromptResponse(answerCmd, rcAnswer, answerGes), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 3);
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        EXPECT_FALSE(entry.exiledWith) << "the escape cost's cards are not exiled with the Ring";
+    }
 }
 
 TEST_F(AltCostTest, FlashbackCardUnderYawgmothsWillCanBeCastForItsManaCostAndStaysInGrave)
