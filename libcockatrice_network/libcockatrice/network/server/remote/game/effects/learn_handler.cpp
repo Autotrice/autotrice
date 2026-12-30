@@ -136,10 +136,7 @@ public:
             !table->getCard(id)) {
             return;
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = player->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, player->getPlayerId(), -1);
         step.data.insert(kReturned, id);
         undoSteps.append(step);
     }
@@ -176,10 +173,7 @@ public:
             CardToMove move;
             move.set_card_id(position); // a hidden zone addresses a card by position
             if (mutators::moveCard(player, ges, sideboard, {&move}, hand, 0, 0) == Response::RespOk) {
-                ResolveUndoStep step;
-                step.kind = ResolveUndoStep::Handler;
-                step.handler = kFamily;
-                step.playerId = player->getPlayerId();
+                ResolveUndoStep step = effecthandlers::handlerStep(kFamily, player->getPlayerId(), -1);
                 step.data.insert(kCard, fetchId);
                 undoSteps.append(step);
             }

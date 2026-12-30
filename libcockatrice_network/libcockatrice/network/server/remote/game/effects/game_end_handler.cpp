@@ -150,10 +150,7 @@ public:
             if (!now || now->getCount() == before) {
                 continue;
             }
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::Handler;
-            step.handler = kFamily;
-            step.playerId = p->getPlayerId();
+            ResolveUndoStep step = effecthandlers::handlerStep(kFamily, p->getPlayerId(), -1);
             step.data.insert(QStringLiteral("counterId"), id);
             step.data.insert(QStringLiteral("delta"), now->getCount() - before);
             step.data.insert(QStringLiteral("after"), now->getCount());

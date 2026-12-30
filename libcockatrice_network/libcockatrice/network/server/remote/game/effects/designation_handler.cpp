@@ -234,10 +234,7 @@ public:
             return;
         }
         const int playerId = caster->getPlayerId();
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = playerId;
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, playerId, -1);
 
         // A completed dungeon leaves the command zone as the next one is entered (309.7 is applied late here).
         if (Server_Card *done = findCard(command, completedId)) {
@@ -822,11 +819,7 @@ void completeDungeonIfDone(Server_Game *game,
         return;
     }
     const int playerId = caster->getPlayerId();
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = kFamily;
-    step.playerId = playerId;
-    step.cardId = -1;
+    ResolveUndoStep step = effecthandlers::handlerStep(kFamily, playerId, -1);
     step.data.insert(QStringLiteral("doneRoom"), roomIndex);
     step.data.insert(QStringLiteral("completedDungeon"), spec.name);
     step.leftBattlefield.append(effectsupport::snapshotCard(dungeon, playerId, playerId));

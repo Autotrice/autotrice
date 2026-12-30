@@ -26,10 +26,7 @@ public:
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = playerId;
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, playerId, -1);
         step.data.insert(QStringLiteral("previousController"), game->pendingTurnController(playerId));
         step.data.insert(QStringLiteral("previousSerial"), game->pendingTurnControlSerial(playerId));
         step.data.insert(QStringLiteral("previousCombatOnly"), game->pendingTurnControlCombatOnly(playerId));

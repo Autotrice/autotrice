@@ -82,11 +82,8 @@ public:
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         source->charmPicks().append(pick);
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = source->getZone()->getPlayer()->getPlayerId();
-        undoStep.cardId = source->getId();
+        ResolveUndoStep undoStep =
+            effecthandlers::handlerStep(kFamily, source->getZone()->getPlayer()->getPlayerId(), source->getId());
         undoStep.counterType = pick.ability;
         undoStep.delta = pick.epoch;
         undoStep.drawnCardIds = {pick.playerId};
@@ -113,11 +110,8 @@ public:
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = source->getZone()->getPlayer()->getPlayerId();
-        undoStep.cardId = source->getId();
+        ResolveUndoStep undoStep =
+            effecthandlers::handlerStep(kFamily, source->getZone()->getPlayer()->getPlayerId(), source->getId());
         undoStep.counterType = kModeFamily;
         undoStep.data.insert(QStringLiteral("old"), source->getChosenMode());
         undoSteps.append(undoStep);

@@ -257,11 +257,8 @@ public:
         eraseArrow(owner, arrowId, ges);
         const int madeId = drawArrow(game, owner, spell, newTarget, arrowColor, ges);
 
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = spell->getZone()->getPlayer()->getPlayerId();
-        step.cardId = spell->getId();
+        ResolveUndoStep step =
+            effecthandlers::handlerStep(kFamily, spell->getZone()->getPlayer()->getPlayerId(), spell->getId());
         step.data.insert("owner", owner->getPlayerId());
         step.data.insert("oldArrow", arrowId);
         step.data.insert("made", madeId);

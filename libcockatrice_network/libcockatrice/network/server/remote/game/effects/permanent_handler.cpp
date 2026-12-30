@@ -264,11 +264,7 @@ bool effecthandlers::enterPermanentSpell(Server_Game *game,
         stack->getCard(cardId) == spell) {
         return false;
     }
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = kFamily;
-    step.playerId = caster->getPlayerId();
-    step.cardId = spell->getId();
+    ResolveUndoStep step = effecthandlers::handlerStep(kFamily, caster->getPlayerId(), spell->getId());
     step.data.insert(QStringLiteral("stackIndex"), stackIndex);
     step.data.insert(QStringLiteral("globalIndex"), globalIndex);
     undoSteps.append(step);

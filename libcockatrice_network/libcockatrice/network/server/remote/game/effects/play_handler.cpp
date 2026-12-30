@@ -170,11 +170,7 @@ public:
         // PLAY-REMEMBER: only a copy that reached the stack was cast, so only that one is remembered.
         madeCopy = copy;
 
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = caster->getPlayerId();
-        undoStep.cardId = copy->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, caster->getPlayerId(), copy->getId());
         undoStep.data.insert(QStringLiteral("copy"), true);
         undoStep.data.insert(QStringLiteral("name"), name);
         undoSteps.append(undoStep);
@@ -333,11 +329,7 @@ public:
             card->setExileInsteadOfGrave(true);
         }
 
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = caster->getPlayerId();
-        undoStep.cardId = card->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, caster->getPlayerId(), card->getId());
         undoStep.countered.rules = rulesBefore; // the only part of `countered` this step fills
         undoStep.data.insert(QStringLiteral("copy"), false);
         undoStep.data.insert(QStringLiteral("origin"), origin);
