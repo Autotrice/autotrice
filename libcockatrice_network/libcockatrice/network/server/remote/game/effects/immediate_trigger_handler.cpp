@@ -634,10 +634,7 @@ public:
             } else if (form == QLatin1String("Targeted") || form == QLatin1String("ParentTarget")) {
                 carriesCards = true;
                 carriesPlayers = true;
-                QList<EffectTarget> named = ctx.parentTargets;
-                if (named.isEmpty() && (ctx.targetCard || ctx.targetPlayer)) {
-                    named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
-                }
+                const QList<EffectTarget> named = effectsupport::parentLinkTargets(ctx);
                 for (const EffectTarget &target : named) {
                     if (target.card) {
                         cards.append(target.card);
@@ -680,8 +677,13 @@ public:
                             playerIds.append(target.player->getPlayerId());
                         }
                     }
-                    if (playerIds.isEmpty() && ctx.targetPlayer) {
-                        playerIds.append(ctx.targetPlayer->getPlayerId());
+                    if (playerIds.isEmpty()) {
+                        for (const EffectTarget &target : effectsupport::linkTargets(ctx)) {
+                            if (target.player) {
+                                playerIds.append(target.player->getPlayerId());
+                                break;
+                            }
+                        }
                     }
                 }
                 if (playerIds.isEmpty()) {

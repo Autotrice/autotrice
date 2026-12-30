@@ -348,13 +348,9 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             // the chain chose (Forge getAllTargetChoices: "Destroy target artifact, target creature, target
             // enchantment, and target land"), so a later link still reads them when the nearest one took none;
             // `ctx.targets` is the fallback for contexts built without the chain.
-            QList<EffectTarget> named =
-                spec.parent ? ctx.parentTargets : (ctx.chainTargets.isEmpty() ? ctx.targets : ctx.chainTargets);
+            QList<EffectTarget> named = spec.parent ? ctx.parentTargets : effectsupport::chainLinkTargets(ctx);
             if (named.isEmpty() && spec.parent && (ctx.parentTargetCard || ctx.parentTargetController)) {
                 named.append({nullptr, ctx.parentTargetCard, ctx.parentTargetController});
-            }
-            if (named.isEmpty() && !spec.parent) {
-                named = effectsupport::linkTargets(ctx);
             }
             if (named.isEmpty()) {
                 return QStringLiteral(

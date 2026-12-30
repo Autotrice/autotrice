@@ -56,7 +56,7 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
             // `Defined$ Targeted` on a card-condition names every target card the chain chose, as a spell's target
             // choices add up across its links; a player target (Chandra, Pyromaster's first link) is not a card.
             const QList<EffectTarget> named =
-                ctx.chainTargets.isEmpty() ? effectsupport::linkTargets(ctx) : ctx.chainTargets;
+                effectsupport::chainLinkTargets(ctx);
             if (named.isEmpty()) {
                 return manual;
             }
