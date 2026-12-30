@@ -1523,11 +1523,11 @@ QString runResolveSegment(SegmentContext &seg,
             // Only the first segment does this; a resumed one reads the board after earlier links ran and keeps
             // refusing.
             if (!shouldPause && !seg.repeatPass.contains(linkIndex) &&
-                rules::linkfacts::readsPendingTokens(
-                    linkGates.at(linkIndex), face.svars,
-                    !remembered.pendingTokenGroups.isEmpty() || tokenImprintPending ||
-                        !remembered.pendingImprintGroups.isEmpty(),
-                    tokenImprintPending || !remembered.pendingImprintGroups.isEmpty(), tokensPlanned > 0)) {
+                rules::linkfacts::readsPendingTokens(linkGates.at(linkIndex), face.svars,
+                                                     !remembered.pendingTokenGroups.isEmpty() || tokenImprintPending ||
+                                                         !remembered.pendingImprintGroups.isEmpty(),
+                                                     tokenImprintPending || !remembered.pendingImprintGroups.isEmpty(),
+                                                     tokensPlanned > 0)) {
                 // The tokens an earlier Token link of this chain makes exist only once its steps run, so this link
                 // is planned in the resumed segment, on the real board (the remembered list then holds them).
                 shouldPause = true;

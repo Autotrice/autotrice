@@ -971,8 +971,11 @@ inline bool countsRememberedInZone(const ScriptAbility &link, const QMap<QString
 /// `Imprinted`, a gate's SVar included) or picks among them from a `Choices$` list that can match a token
 /// (@p tokensPending: an earlier Token link of the chain was planned). The shapes planned while the tokens are pending
 /// (a counter of one kind on them, the token-tail attach, the sweeps and pumps that spare them) stay with those paths.
-inline bool readsPendingTokens(const ScriptAbility &link, const QMap<QString, QString> &svars, bool memoryPending,
-                               bool imprintedPending, bool tokensPending)
+inline bool readsPendingTokens(const ScriptAbility &link,
+                               const QMap<QString, QString> &svars,
+                               bool memoryPending,
+                               bool imprintedPending,
+                               bool tokensPending)
 {
     const auto reads = [&]() {
         bool found = false;
@@ -984,8 +987,7 @@ inline bool readsPendingTokens(const ScriptAbility &link, const QMap<QString, QS
                 found = found || value.contains(QLatin1String("Remembered")) ||
                         (imprintedPending && value.contains(QLatin1String("Imprinted")));
             }
-            if (tokensPending && key == QLatin1String("Choices") &&
-                value.contains(QLatin1String("token"))) {
+            if (tokensPending && key == QLatin1String("Choices") && value.contains(QLatin1String("token"))) {
                 found = true;
             }
         }

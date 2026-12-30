@@ -1,5 +1,6 @@
 /** @file token_memory_pause_test.cpp
- *  @brief #4241: a later link that acts on tokens made earlier in the same resolve is planned after the Token link runs (CR 608.2c).
+ *  @brief #4241: a later link that acts on tokens made earlier in the same resolve is planned after the Token link runs
+ * (CR 608.2c).
  *  @ingroup Tests
  */
 
@@ -102,10 +103,9 @@ const char *kScripts[][2] = {
      "RememberTokens$ True | SubAbility$ A\nSVar:A:DB$ Attach | Optional$ True | Choices$ Equipment.YouCtrl | "
      "ChoiceTitle$ Choose an Equipment | Defined$ Remembered | SubAbility$ C\nSVar:C:DB$ Cleanup | "
      "ClearRemembered$ True\n"},
-    {"engineer",
-     "Name:Test Engineer\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Token | TokenScript$ g_1_1_saproling | "
-     "SubAbility$ D\nSVar:D:DB$ Clone | Choices$ Card.token+YouCtrl | ChoiceTitle$ Choose a token | "
-     "ChoiceOptional$ True | ExcludeChosen$ True | CloneTarget$ Valid Card.token+YouCtrl\n"},
+    {"engineer", "Name:Test Engineer\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Token | TokenScript$ g_1_1_saproling | "
+                 "SubAbility$ D\nSVar:D:DB$ Clone | Choices$ Card.token+YouCtrl | ChoiceTitle$ Choose a token | "
+                 "ChoiceOptional$ True | ExcludeChosen$ True | CloneTarget$ Valid Card.token+YouCtrl\n"},
     {"blade", "Name:Test Blade\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -322,7 +322,6 @@ protected:
 };
 
 } // namespace
-
 
 namespace
 {
