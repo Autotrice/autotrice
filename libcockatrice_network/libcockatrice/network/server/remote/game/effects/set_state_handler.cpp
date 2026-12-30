@@ -599,8 +599,8 @@ QString planChoicesTurnUp(const rules::ScriptAbility &link,
     prompt.text = title.isEmpty() ? QStringLiteral("Choose a permanent to turn face up") : title;
     QMap<QString, EffectTarget> byKey;
     for (Server_Player *p : ctx.players) {
-        for (Server_Card *card : serverrules::permanentsOf(p)) {
-            if (card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
+        for (Server_Card *card : effectsupport::livePermanentsOf(ctx, p)) {
+            if (card->isOfferedTrigger()) {
                 continue;
             }
             rules::CardFacts facts = serverrules::factsOf(
@@ -1203,8 +1203,8 @@ private:
         prompt.text = title.isEmpty() ? QStringLiteral("Choose a Room whose doors to change") : title;
         QMap<QString, EffectTarget> byKey;
         for (Server_Player *p : ctx.players) {
-            for (Server_Card *card : serverrules::permanentsOf(p)) {
-                if (card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
+            for (Server_Card *card : effectsupport::livePermanentsOf(ctx, p)) {
+                if (card->isOfferedTrigger()) {
                     continue;
                 }
                 rules::CardFacts facts = serverrules::factsOf(

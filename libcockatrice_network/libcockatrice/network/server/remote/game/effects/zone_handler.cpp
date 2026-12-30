@@ -2374,8 +2374,8 @@ public:
                 }
                 return QString();
             };
-            for (Server_Card *card : serverrules::permanentsOf(ctx.caster)) {
-                if (taken.contains(card->getId()) || card->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(card))) {
+            for (Server_Card *card : effectsupport::livePermanentsOf(ctx, ctx.caster)) {
+                if (taken.contains(card->getId()) || card->getFaceDown()) {
                     continue;
                 }
                 const QString reason = consider(card, serverrules::factsOf(*ctx.library, card, true, card == source));
