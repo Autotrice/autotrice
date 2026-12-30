@@ -806,6 +806,77 @@ TEST_F(RoomUnlockTest, GlimmerDoesNotPriceCastingTheRoomAsASpell)
     ges.sendToGame(game);
 }
 
+/// #4245 item 1: unlocking another door by hand since the payment stays unlocked when Undo mana locks the paid one.
+TEST_F(RoomUnlockTest, UndoManaLocksOnlyTheDoorItOpened)
+{
+    startGame();
+    Server_Card *room = place(players[0], "Test Lobby", ZoneNames::TABLE);
+    ASSERT_NE(room, nullptr);
+    ASSERT_TRUE(room->getUnlockedDoors().isEmpty());
+    game->setActivePhase(3);
+    setPool(players[0], "w", 1);
+    setPool(players[0], "x", 1);
+    ASSERT_EQ(unlock(players[0], room, "Test Lobby"), Response::RespOk);
+    ASSERT_EQ(room->getUnlockedDoors(), QStringList{"Test Lobby"});
+    ASSERT_EQ(unlock(players[0], room, "Test Cellar", false), Response::RespOk);
+    ASSERT_EQ(room->getUnlockedDoors(), (QStringList{"Test Lobby", "Test Cellar"}));
+    ASSERT_EQ(room->getActiveFace(), QString("Test Cellar"));
+
+    ASSERT_EQ(undoMana(players[0]), Response::RespOk);
+    EXPECT_EQ(room->getUnlockedDoors(), QStringList{"Test Cellar"});
+    EXPECT_EQ(room->getActiveFace(), QString("Test Cellar"));
+}
+
+/// #4245 item 2: with no door open before, the undo shows the empty face and tells the clients so.
+TEST_F(RoomUnlockTest, UndoManaOfTheFirstDoorSendsAnEmptyFace)
+{
+    startGame();
+    Server_Card *room = place(players[0], "Test Lobby", ZoneNames::TABLE);
+    ASSERT_NE(room, nullptr);
+    ASSERT_TRUE(room->getUnlockedDoors().isEmpty());
+    game->setActivePhase(3);
+    setPool(players[0], "w", 1);
+    setPool(players[0], "x", 1);
+    ASSERT_EQ(unlock(players[0], room, "Test Lobby"), Response::RespOk);
+    ASSERT_EQ(room->getUnlockedDoors(), QStringList{"Test Lobby"});
+
+    Command_UndoMana cmd;
+    ResponseContainer undoC(0);
+    GameEventStorage uges;
+    ASSERT_EQ(players[0]->cmdUndoMana(cmd, undoC, uges), Response::RespOk);
+    EXPECT_TRUE(room->getUnlockedDoors().isEmpty());
+    EXPECT_TRUE(room->getActiveFace().isEmpty());
+    bool sent = false;
+    for (const GameEventStorageItem *item : uges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (!event.HasExtension(Event_SetCardAttr::ext)) {
+            continue;
+        }
+        const Event_SetCardAttr &attr = event.GetExtension(Event_SetCardAttr::ext);
+        if (attr.card_id() == room->getId() && attr.attribute() == AttrActiveFace) {
+            sent = true;
+            EXPECT_EQ(attr.attr_value(), std::string());
+        }
+    }
+    EXPECT_TRUE(sent);
+}
+
+/// A door the payment opened that is no longer open blocks the undo and changes nothing.
+TEST_F(RoomUnlockTest, UndoManaIsRefusedWhenTheDoorIsNoLongerOpen)
+{
+    startGame();
+    Server_Card *room = place(players[0], "Test Lobby", ZoneNames::TABLE);
+    ASSERT_NE(room, nullptr);
+    game->setActivePhase(3);
+    setPool(players[0], "w", 1);
+    setPool(players[0], "x", 1);
+    ASSERT_EQ(unlock(players[0], room, "Test Lobby"), Response::RespOk);
+    room->setUnlockedDoors({});
+    ASSERT_NE(undoMana(players[0]), Response::RespOk);
+    EXPECT_TRUE(room->getUnlockedDoors().isEmpty());
+    EXPECT_EQ(pool(players[0], "w"), 0);
+}
+
 TEST_F(RoomUnlockTest, GlimmerLeavesAColoredOnlyDoorUnchanged)
 {
     startGame();

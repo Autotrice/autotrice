@@ -97,13 +97,7 @@ public:
         if (buffs.isEmpty()) {
             return;
         }
-        game->addEotBuffs(buffs);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = buffs.first().targetPlayerId;
-        step.addedBuffs = buffs;
-        undoSteps.append(step);
+        effecthandlers::addBuffsWithUndo(game, buffs, kFamily, undoSteps);
     }
 
 private:
@@ -206,10 +200,8 @@ public:
         }
         int omitted = 0;
         for (Server_Player *p : valid.isEmpty() ? QList<Server_Player *>() : ctx.players) {
-            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                if (!serverrules::exists(permanent) || permanent->getFaceDown() ||
-                    (ctx.isLeaving && ctx.isLeaving(permanent))) {
+            for (Server_Card *permanent : effectsupport::livePermanentsOf(ctx, p)) {
+                if (permanent->getFaceDown()) {
                     continue;
                 }
                 rules::CardFacts facts = serverrules::factsOf(

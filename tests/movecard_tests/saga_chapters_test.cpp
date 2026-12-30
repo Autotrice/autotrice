@@ -485,6 +485,7 @@ protected:
         GameCommand command;
         command.MutableExtension(Command_SetActivePhase::ext)->set_phase(newPhase);
         GameEventStorage ges;
+        passAsJudge(command, ges);
         const Response::ResponseCode code = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         return code;

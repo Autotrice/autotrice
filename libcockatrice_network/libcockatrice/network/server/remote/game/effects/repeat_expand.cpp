@@ -311,7 +311,9 @@ QString rememberedRepeatBlocker(const QList<rules::ScriptAbility> &links, int ma
             const bool votes = link.api == QLatin1String("Vote") && key == QLatin1String("RememberVotedObjects");
             // T8-789: a TapAll that remembers what it tapped; the permanents stay on the battlefield.
             const bool taps = link.api == QLatin1String("TapAll") && key == QLatin1String("RememberTapped");
-            if (!destroys && !sacrifices && !discards && !votes && !taps) {
+            // TOKEN-MEMORY: a Token that remembers the tokens it makes; they stay on the battlefield once made.
+            const bool tokens = link.api == QLatin1String("Token") && key == QLatin1String("RememberTokens");
+            if (!destroys && !sacrifices && !discards && !votes && !taps && !tokens) {
                 return QStringLiteral("repeat:RepeatEach.remembered-from:%1.%2").arg(link.api, key);
             }
             produced = true;

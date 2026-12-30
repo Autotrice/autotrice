@@ -206,9 +206,10 @@ struct ManaRecord
     /// PayCost (KW-MORPH): the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
     /// pay_cost); undoing it turns the permanent face down again, while it is still face up there.
     bool turnedUpRecorded = false;
-    /// PayCost (ROOM-UNLOCK): the payment unlocked a door of Room `cardId`; undoing it puts the door list
-    /// `doorsBefore` and the active face `doorFaceBefore` back, while the door is still unlocked.
+    /// PayCost (ROOM-UNLOCK): the payment unlocked `unlockedDoor` of Room `cardId`; undoing it locks only that door
+    /// again (keeping doors unlocked later) and restores the resulting face, while the door is still open.
     bool unlockedRecorded = false;
+    QString unlockedDoor;
     QStringList doorsBefore;
     QString doorFaceBefore;
     /// PayCost (`IgnoreEffectCost$`): the payment let the payer ignore the statics of permanent `cardId` of player
@@ -725,5 +726,15 @@ private:
     Server_Player *player;
     const rules::CardScriptLibrary *library;
 };
+
+/// Canonical tap-for-mana color signature for intelligent land grid grouping: evaluates the card's own printed/copied
+/// mana abilities (plus self-matching AddType$ statics such as Urborg/Yavimaya shapes) so removable board statics like
+/// Blood Moon do not scramble land organization. Returns WUBRG-ordered colored letters (projecting WUBRG/"Any" lands
+/// onto the controller's non-empty commander color identity), "C" for colorless-only lands, or empty when the land
+/// produces no mana, has an unchosen dynamic color, or its tap mana is unreadable.
+QString landTapManaSignature(Server_Game *game,
+                             Server_Player *player,
+                             const rules::CardScriptLibrary &library,
+                             const Server_Card *card);
 
 #endif

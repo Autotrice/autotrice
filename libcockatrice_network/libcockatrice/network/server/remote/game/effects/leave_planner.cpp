@@ -12,7 +12,6 @@
 using effecthandlers::nameOf;
 using effectsupport::findOwner;
 using effectsupport::forgeZone;
-using effectsupport::moveVerdict;
 
 namespace leaveplanner
 {
@@ -41,18 +40,26 @@ QString LeavePlanner::leave(Server_Card *permanent, Server_Player *battlefield, 
     const effectsupport::MoveFollowUpPlanner planFollowUp = [&](const effectsupport::MoveFollowUp &body) {
         return effecthandlers::planMoveBodyFollowUp(game, library, players, ask, body, battlefield, owner, followUp);
     };
-    effectsupport::MoveVerdict verdict =
-        moveVerdict(library, players, permanent, battlefield, owner, QStringLiteral("Battlefield"),
-                    forgeZone(step.destination), effectsupport::DiscardCause::Unknown, false, planFollowUp);
-    if (verdict.blocker && mayAsk && reason.isEmpty() && steps.isEmpty() && !verdict.choices.isEmpty() &&
-        step.destination == QLatin1String(ZoneNames::GRAVE)) {
-        if (!effectsupport::askMoveChoice(verdict, permanent, battlefield->getPlayerId(), false, ask)) {
-            return QStringLiteral("asking");
-        }
-        effectsupport::planMoveFollowUp(verdict, planFollowUp);
+    effectsupport::AutomatedMoveOptions options;
+    options.planFollowUp = planFollowUp;
+    options.sacrifice = step.sacrificed;
+    options.ask = ask;
+    options.chooserId = battlefield->getPlayerId();
+    options.mayAskChoice = [&](const effectsupport::MoveVerdict &verdict) {
+        return mayAsk && reason.isEmpty() && steps.isEmpty() && !verdict.choices.isEmpty() &&
+               step.destination == QLatin1String(ZoneNames::GRAVE);
+    };
+    effectsupport::AutomatedMoveResult result =
+        effectsupport::automatedMove(library, players, permanent, battlefield, owner, QStringLiteral("Battlefield"),
+                                     forgeZone(step.destination), options);
+    effectsupport::MoveVerdict &verdict = result.verdict;
+    if (result.pending) {
+        return QStringLiteral("asking");
     }
     if (verdict.blocker) {
-        return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(verdict.blocker));
+        return result.refusal.isEmpty()
+                   ? QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(verdict.blocker))
+                   : result.refusal;
     }
     if (reason.isEmpty()) {
         leaving.insert(permanent);

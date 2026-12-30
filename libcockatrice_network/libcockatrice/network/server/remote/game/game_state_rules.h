@@ -389,7 +389,8 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.spawnerEvent.get(), b.spawnerEvent.get()) && rsame(a.armed, b.armed) && rsame(a.fired, b.fired) &&
            rsame(a.oneOffTriggers, b.oneOffTriggers) && rsame(a.spentTriggers, b.spentTriggers) &&
            rsame(a.sourceCard, b.sourceCard) && rsame(a.sourceObject, b.sourceObject) &&
-           rsame(a.sourceRecorded, b.sourceRecorded) && rsame(a.hostZoneChanges, b.hostZoneChanges) &&
+           rsame(a.sourceRecorded, b.sourceRecorded) && rsame(a.sourceSerial, b.sourceSerial) &&
+           rsame(a.hostZoneChanges, b.hostZoneChanges) &&
            rsame(a.exileLink, b.exileLink) && rsame(a.returnSvar, b.returnSvar) &&
            rsame(a.returnValid, b.returnValid) && rsame(a.returnText, b.returnText) &&
            rsame(a.returnName, b.returnName) && rsame(a.returnProviderId, b.returnProviderId) &&
@@ -653,6 +654,9 @@ struct RulesCapture
         int lastMoment = -1; ///< id of the last one at the end of the delta: a later one means such a change was made
     };
     std::optional<TurnBack> turnBack;
+    /// Set only in a delta: the stack order after the entry, so restore keeps newer stack objects and puts back only
+    /// the entry's own. Unset in a captured snapshot (whole restore).
+    std::optional<QList<StackRef>> stackOrderAfter;
 };
 
 } // namespace gamestate

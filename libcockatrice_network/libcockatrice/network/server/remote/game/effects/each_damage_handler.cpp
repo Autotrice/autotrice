@@ -390,7 +390,7 @@ public:
                     if (recipientFacts.types.contains(QStringLiteral("Planeswalker")) ||
                         recipientFacts.types.contains(QStringLiteral("Battle"))) {
                         return refuse(
-                            QStringLiteral("%1 needs exactly one kind of counter to take damage; do it by hand")
+                            QStringLiteral("%1 has no loyalty or defense counter to take damage; do it by hand")
                                 .arg(nameOf(recipient.card)));
                     }
                     return QStringLiteral("%1 is not a creature; do it by hand").arg(nameOf(recipient.card));

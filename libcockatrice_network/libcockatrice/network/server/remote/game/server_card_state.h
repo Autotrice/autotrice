@@ -51,6 +51,8 @@ using ArrowTargetPtr = QPointer<Server_ArrowTarget>;
     X(int, enchantedPlayerId)                                                                                          \
     X(int, enchantedGraveCardId)                                                                                       \
     X(int, enchantedGraveOwnerId)                                                                                      \
+    X(int, enchantedGraveZoneChanges)                                                                                  \
+    X(quintptr, enchantedGraveHostObject)                                                                              \
     X(Server_Card *, stashedCard)                                                                                      \
     X(CardPtrList, mergedCards)                                                                                        \
     X(int, mergedTop)                                                                                                  \

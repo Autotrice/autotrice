@@ -387,10 +387,7 @@ public:
             }
         }
 
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = player->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, player->getPlayerId(), -1);
         step.data.insert(QStringLiteral("looked"), toVariants(result.looked));
         step.data.insert(QStringLiteral("fromBottom"), result.fromBottom);
         step.data.insert(QStringLiteral("exileCounters"), result.exileCountersType);

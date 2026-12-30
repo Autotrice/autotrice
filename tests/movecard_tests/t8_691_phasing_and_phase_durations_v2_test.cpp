@@ -318,6 +318,7 @@ Response::ResponseCode command(Server_Player *player, GameCommand &cmd)
 {
     ResponseContainer rc(0);
     GameEventStorage ges;
+    passAsJudge(cmd, ges);
     return player->processGameCommand(cmd, rc, ges);
 }
 

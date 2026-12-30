@@ -71,6 +71,11 @@ enum class ObjectState
     return offeredSourceState(ctx.spell);
 }
 
+/// The source card of an offered trigger as the same object (or, for a battlefield source that left, the object it
+/// became one zone change later). Null when the token has no recorded source, it ceased to exist, or it moved again
+/// (CR 400.7: a new object, unknown). Never guessed from the event card.
+[[nodiscard]] Server_Card *triggerSourceFor(const Server_Card *spell);
+
 /// CR 113.7a / 608.2h: the card an offered trigger came from when it has left its battlefield or stack and is now in
 /// another zone, so its last-known information is read from the card in that zone. Null when the source is not gone,
 /// has ceased to exist (a token), or is a new object on a battlefield or the stack (CR 400.7).
@@ -824,6 +829,8 @@ struct MoveChoice
     int effectId = -1;
     bool retiresEffect = false;
     bool exiledWithEffect = false;
+    /// Controller of the replacement line (EffectStatic::controllerId for an Effect's line).
+    int controllerId = -1;
 };
 
 /// Why a card moves from a hand to the graveyard: `Discard$ True | EffectOnly$ True` lines (Library of Leng) apply to
@@ -905,8 +912,78 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         int causeControllerId = -1,
                         bool foundSearching = false);
 
+/// #4353: the CantExile / CantSacrifice refusal for an automated move of @p card to @p destination (a Forge zone
+/// name): a sacrifice (@p sacrifice) or a move that would end in exile. Effect moves pass @p forCost false; a move
+/// paid as a cost stays exempt. @p causePlayer is the player whose spell or ability causes it (null when unknown);
+/// @p causeTriggered is true when a triggered ability causes it. Empty when the move is allowed.
+QString moveProhibitedRefusal(const Server_Card *card,
+                              bool sacrifice,
+                              const QString &destination,
+                              Server_Player *causePlayer,
+                              bool causeTriggered,
+                              bool forCost = false);
+
+/// #4353: what an automated move needs beyond the card and zones.
+struct AutomatedMoveOptions
+{
+    DiscardCause cause = DiscardCause::Unknown;
+    bool cycled = false;
+    MoveFollowUpPlanner planFollowUp;
+    int causeControllerId = -1;
+    bool foundSearching = false;
+
+    /// The move is paid as a cost: effect-only CantExile / CantSacrifice statics (ForCost$ False) do not stop it.
+    bool forCost = false;
+    /// The move is a sacrifice, so CantSacrifice applies.
+    bool sacrifice = false;
+    /// Overrides for the cause when it is not the effect resolving now (delayed duties, direct callers).
+    Server_Player *causePlayer = nullptr;
+    bool causeTriggered = false;
+    bool causeTriggeredKnown = false;
+
+    /// Asking the affected player which replacement applies (askMoveChoice). An empty ask or chooserId < 0 means the
+    /// caller cannot ask: the choice blocker is kept and the move is refused.
+    std::function<bool(const PromptSpec &, QStringList &)> ask;
+    int chooserId = -1;
+    bool hidden = false;
+    int searchSearcherId = -1;
+    /// Optional gate: when it returns false the choices are not asked and the choice blocker is kept.
+    std::function<bool(const MoveVerdict &)> mayAskChoice;
+};
+
+/// #4353: the result of the shared automated move step.
+struct AutomatedMoveResult
+{
+    MoveVerdict verdict;
+    /// Non-empty when the move is refused; names the prohibition or replacer and ends "; resolve it by hand".
+    QString refusal;
+    /// The replacement choice question is waiting for an answer (ask returned false); verdict is unchanged.
+    bool pending = false;
+    /// Refused by a CantExile / CantSacrifice static (batch callers may skip such a card).
+    bool prohibited = false;
+    /// The verdict had two or more replacement choices before the step settled them.
+    bool hadChoices = false;
+};
+
+/// #4353: the one step every automated move goes through. Calls moveVerdict(), then checks CantExile / CantSacrifice
+/// for the cause (except for a cost), asks the affected player to order replacements when the caller can ask (choices
+/// that all send the card to the same zone with no conflicting consequence are settled without asking), and plans the
+/// settled verdict's follow-up. A caller that cannot ask keeps the blocker and refuses.
+AutomatedMoveResult automatedMove(const rules::CardScriptLibrary &library,
+                                  const QList<Server_Player *> &players,
+                                  const Server_Card *affected,
+                                  const Server_Player *affectedController,
+                                  const Server_Player *affectedOwner,
+                                  const QString &origin,
+                                  const QString &destination,
+                                  const AutomatedMoveOptions &options = {});
+
 /// R5: the verdict sends the card to exile instead (a replacement the server applied, nothing blocking).
 bool exileRedirect(const MoveVerdict &verdict);
+
+/// #4353: the verdict is @p card's own self-replacement to exile (unearthed or exiledIfLeaves) with no extra
+/// follow-up, shuffle or madness flag.
+bool selfExileRedirect(const MoveVerdict &verdict, const Server_Card *card, const Server_Player *controller);
 
 /// R5: the verdict is @p card's own madness exile (CR 702.35a): the card redirects itself to exile. @p
 /// requireMadnessFlag also asks that the redirect is flagged as madness (a cycled card's discard is read without it).
@@ -1475,6 +1552,20 @@ inline QList<EffectTarget> linkTargets(const EffectPlanContext &ctx, bool cardOn
     return named;
 }
 
+/// The targets a `Defined$ Targeted` read names: every target the chain chose (`ctx.chainTargets`), else this link's
+/// own (linkTargets). Forge getAllTargetChoices; CR 608.2c "that"/"it" refers to the object the spell chose.
+inline QList<EffectTarget> chainLinkTargets(const EffectPlanContext &ctx, bool cardOnly = false)
+{
+    return ctx.chainTargets.isEmpty() ? linkTargets(ctx, cardOnly) : ctx.chainTargets;
+}
+
+/// The targets a `ParentTarget` read names: the nearest earlier targeted link's (`ctx.parentTargets`), else this
+/// link's own (linkTargets) for a context built without the chain.
+inline QList<EffectTarget> parentLinkTargets(const EffectPlanContext &ctx, bool cardOnly = false)
+{
+    return ctx.parentTargets.isEmpty() ? linkTargets(ctx, cardOnly) : ctx.parentTargets;
+}
+
 /// std::shuffle of @p items with @p gen (the caller keeps its generator).
 template <typename List, typename Generator> void shuffleInPlace(List &items, Generator &&gen)
 {
@@ -1497,6 +1588,15 @@ QString liveSubjects(const EffectPlanContext &ctx,
                      LeavingPolicy policy,
                      const QString &verb,
                      QList<EffectTarget> &kept);
+
+/// The cards of @p in that no earlier link of this resolve sends off the battlefield (CR 400.7: a card that changed
+/// zones is a new object, so a later instruction does nothing to it). Order kept; the Skip policy of liveSubjects for
+/// plain card lists.
+QList<Server_Card *> liveCards(const EffectPlanContext &ctx, const QList<Server_Card *> &in);
+
+/// @p player's permanents that exist (not phased out) and that no earlier link of this resolve sends off the
+/// battlefield: serverrules::permanentsOf through liveCards.
+QList<Server_Card *> livePermanentsOf(const EffectPlanContext &ctx, const Server_Player *player);
 
 /// What kind of stack object @p card is, as TargetType$ names it: Triggered, Activated or Spell.
 QString stackKindOf(const Server_Card *card);

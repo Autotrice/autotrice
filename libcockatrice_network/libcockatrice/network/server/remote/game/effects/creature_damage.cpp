@@ -215,11 +215,7 @@ void regenerateCard(Server_Game *game,
     // REGEN-THIS-TURN: the shield was used (or the card regenerates itself), so this permanent regenerated once more
     // this turn. The resolve's history snapshot puts it back if the resolve is undone.
     game->noteRegenerated(qMakePair(card->getSerial(), card->getZoneChanges()));
-    ResolveUndoStep undoStep;
-    undoStep.kind = ResolveUndoStep::Handler;
-    undoStep.handler = QStringLiteral("Regenerate");
-    undoStep.playerId = playerId;
-    undoStep.cardId = card->getId();
+    ResolveUndoStep undoStep = effecthandlers::handlerStep(QStringLiteral("Regenerate"), playerId, card->getId());
     undoStep.tappedBefore = card->getTapped();
     undoStep.delta = card->getDamage();
     if (found) {
@@ -468,20 +464,14 @@ Step umbraStep(Server_Card *card, Server_Player *controller, Server_Card *aura, 
     return step;
 }
 
-/// The zone a ChangeZone Destination$ names, or an empty string for zones not resolved yet.
+/// The zone a ChangeZone Destination$ names, or an empty string for zones not resolved yet (a countered spell is never
+/// put onto the battlefield, the stack or the command zone here).
 QString zoneFor(const QString &destination)
 {
-    if (destination == QLatin1String("Graveyard")) {
-        return ZoneNames::GRAVE;
-    }
-    if (destination == QLatin1String("Exile")) {
-        return ZoneNames::EXILE;
-    }
-    if (destination == QLatin1String("Hand")) {
-        return ZoneNames::HAND;
-    }
-    if (destination == QLatin1String("Library")) {
-        return ZoneNames::DECK;
+    const QString zone = rules::ZoneMoveSpec::serverZoneName(destination);
+    if (zone == QLatin1String(ZoneNames::GRAVE) || zone == QLatin1String(ZoneNames::EXILE) ||
+        zone == QLatin1String(ZoneNames::HAND) || zone == QLatin1String(ZoneNames::DECK)) {
+        return zone;
     }
     return {};
 }
@@ -546,9 +536,15 @@ QString planDying(Server_Game *game,
     const effectsupport::MoveFollowUpPlanner planFollowUp = [&](const effectsupport::MoveFollowUp &body) {
         return effecthandlers::planMoveBodyFollowUp(game, library, players, {}, body, controller, owner, followUp);
     };
-    const effectsupport::MoveVerdict verdict =
-        moveVerdict(library, players, card, controller, owner, QStringLiteral("Battlefield"),
-                    QStringLiteral("Graveyard"), effectsupport::DiscardCause::Unknown, false, planFollowUp);
+    effectsupport::AutomatedMoveOptions moveOptions;
+    moveOptions.planFollowUp = planFollowUp;
+    const effectsupport::AutomatedMoveResult move =
+        effectsupport::automatedMove(library, players, card, controller, owner, QStringLiteral("Battlefield"),
+                                     QStringLiteral("Graveyard"), moveOptions);
+    const effectsupport::MoveVerdict &verdict = move.verdict;
+    if (move.prohibited) {
+        return move.refusal;
+    }
     if (verdict.blocker) {
         return QStringLiteral("%1 changes where cards go; move it by hand").arg(nameOf(verdict.blocker));
     }

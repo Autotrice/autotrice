@@ -58,11 +58,7 @@ public:
         const QString before = card->getAnnotation();
         const QString after = withChange(before, from, to);
         owner->setCardAttrHelper(ges, owner->getPlayerId(), zone->getName(), card->getId(), AttrAnnotation, after);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = owner->getPlayerId();
-        step.cardId = card->getId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, owner->getPlayerId(), card->getId());
         step.data.insert(kZone, zone->getName());
         step.data.insert(kBeforeNote, before);
         step.data.insert(kAfterNote, after);

@@ -415,6 +415,57 @@ TriggerEventRecord recordFor(Server_Game *game, const Candidate &candidate, cons
     return record;
 }
 
+/// The card a leaver watcher stands for: the event's subject (or batch card for ChangesZoneAll), even after a
+/// token was retired (the pointer stays while the undo snapshot parks it).
+Server_Card *leaverCardOf(const Watcher &watcher, const QList<TriggerEvent> &events)
+{
+    if (watcher.leaverEvent < 0 || watcher.leaverEvent >= events.size()) {
+        return nullptr;
+    }
+    const TriggerEvent &ev = events.at(watcher.leaverEvent);
+    if (watcher.leaverCard >= 0) {
+        return qobject_cast<Server_Card *>(ev.batch.value(watcher.leaverCard).card.data());
+    }
+    return qobject_cast<Server_Card *>(ev.subject.data());
+}
+
+/// The zone-change count the leaver had before the event moved it: the object that triggered was that one, and its
+/// remembered / exiled-with records carry that count.
+int leaverZoneChangesOf(const Watcher &watcher, const QList<TriggerEvent> &events)
+{
+    if (watcher.leaverEvent < 0 || watcher.leaverEvent >= events.size()) {
+        return -1;
+    }
+    const TriggerEvent &ev = events.at(watcher.leaverEvent);
+    if (watcher.leaverCard >= 0) {
+        return ev.batch.value(watcher.leaverCard).zoneChanges;
+    }
+    if (ev.subjectZoneChanges >= 0) {
+        return ev.subjectZoneChanges;
+    }
+    if (ev.newCardZoneChanges >= 1) {
+        return ev.newCardZoneChanges - 1;
+    }
+    return -1;
+}
+
+/// Whether the leaver watcher's card was on the battlefield when it triggered (never a Cycled card from hand, a
+/// SpellCast self-trigger on the stack, or a ZoneChanged / ChangesZoneAll move from another zone).
+bool leaverWasOnBattlefield(const Watcher &watcher, const QList<TriggerEvent> &events)
+{
+    if (watcher.leaverEvent < 0 || watcher.leaverEvent >= events.size()) {
+        return false;
+    }
+    const TriggerEvent &ev = events.at(watcher.leaverEvent);
+    if (ev.kind == rules::TriggerSpec::Event::Cycled || ev.kind == rules::TriggerSpec::Event::SpellCast) {
+        return false;
+    }
+    if (ev.kind == rules::TriggerSpec::Event::ZoneChanged || ev.kind == rules::TriggerSpec::Event::ChangesZoneAll) {
+        return ev.originZone == QLatin1String(ZoneNames::TABLE);
+    }
+    return true;
+}
+
 /// Marks @p record when the offering permanent is itself the card that left the battlefield: alone (its Dies or
 /// ZoneChanged event) or as one of a ChangesZoneAll batch, whose facts then become its last-known ones.
 void noteDepartedSource(TriggerEventRecord &record,
@@ -540,11 +591,8 @@ static void endEffectStatic(Server_Game *game, int effectId, const QString &sour
     const EffectStatic entry = entries[index];
     game->removeEffectStaticById(effectId);
     serverrules::invalidateActiveEvalCache(game);
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = QStringLiteral("EffectStatic");
-    step.playerId = entry.controllerId;
-    step.cardId = entry.sourceCardId;
+    ResolveUndoStep step =
+        effecthandlers::handlerStep(QStringLiteral("EffectStatic"), entry.controllerId, entry.sourceCardId);
     step.data.insert(QStringLiteral("ended"), true);
     step.data.insert(QStringLiteral("endedIndex"), index);
     step.data.insert(QStringLiteral("endedMoment"), game->effectsNextMoment());
@@ -634,11 +682,8 @@ void offerSpentManaTriggers(Server_Game *game,
                                        QStringLiteral("the mana pool was mixed; the spent-mana trigger may have been "
                                                       "missed"),
                                        QStringLiteral("trigger"), spec.mode);
-                Event_GameLogNotice notice;
-                notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-                notice.set_card_name(effecthandlers::nameOf(host).toStdString());
-                notice.set_reason(reason.toStdString());
-                ges.enqueueGameEvent(notice, caster->getPlayerId());
+                ges.enqueueGameEvent(gaplog::resolveRefusedNotice(-1, effecthandlers::nameOf(host), {}, reason),
+                                     caster->getPlayerId());
                 continue;
             }
             for (int n = 0; n < source.low; ++n) {
@@ -1548,12 +1593,11 @@ void offerTriggers(Server_Game *game,
         reportedUnknownLoss.insert(key);
         gaplog::noteResolveGap(game, QStringLiteral("trigger:lose-abilities-unknown"), cardName, source, {}, {},
                                QStringLiteral("trigger"), mode);
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-        notice.set_card_name(cardName.toStdString());
-        notice.set_reason(
-            QStringLiteral("%1 may have lost its abilities; resolve its trigger by hand").arg(cardName).toStdString());
-        ges.enqueueGameEvent(notice, playerId);
+        ges.enqueueGameEvent(
+            gaplog::resolveRefusedNotice(
+                -1, cardName, {},
+                QStringLiteral("%1 may have lost its abilities; resolve its trigger by hand").arg(cardName)),
+            playerId);
     };
     auto watcherFactsOf = [&](const Watcher &watcher) {
         if (watcher.card) {
@@ -3794,12 +3838,30 @@ void offerTriggers(Server_Game *game,
                 firstCapped = firstCapped ? firstCapped : controller;
                 continue;
             }
-            OfferedMember member{recordFor(game, c, event), watcher.card.data(), -1};
+            Server_Card *memberSource = watcher.card.data();
+            int memberChanges = -2;
+            bool memberOnBattlefield = false;
+            if (!fromEffect && !memberSource && watcher.leaverEvent >= 0 && watcher.leaverEvent < events.size() &&
+                events[watcher.leaverEvent].kind != rules::TriggerSpec::Event::SpellCast) {
+                memberSource = leaverCardOf(watcher, events);
+                memberChanges = leaverZoneChangesOf(watcher, events);
+                if (memberSource && memberChanges < 0) {
+                    memberChanges = memberSource->getZoneChanges();
+                }
+                memberOnBattlefield = leaverWasOnBattlefield(watcher, events);
+            }
+            OfferedMember member{recordFor(game, c, event), memberSource, -1};
             member.event.abilityController = abilityController->getPlayerId();
             noteDepartedSource(member.event, watcher, c, event);
-            // A watcher that left in the same move has no card here, as for the offer's first member.
             member.chosenPlayerId = watcher.card ? watcher.card->getChosenPlayerId() : -1;
             member.chosenNumber = watcher.card ? watcher.card->getChosenNumber() : std::nullopt;
+            if (memberSource) {
+                member.sourceZoneChanges = memberChanges == -2 ? memberSource->getZoneChanges() : memberChanges;
+                member.sourceSerial = memberSource->getSerial();
+                member.sourceOnBattlefield =
+                    memberOnBattlefield ||
+                    (memberSource->getZone() && memberSource->getZone()->getName() == QLatin1String(ZoneNames::TABLE));
+            }
             if ((event.kind == rules::TriggerSpec::Event::Entered ||
                  event.kind == rules::TriggerSpec::Event::SpellCast) &&
                 watcher.card && watcher.card.data() == event.subject.data() && watcher.card->getXPaid() >= 0) {
@@ -3888,15 +3950,33 @@ void offerTriggers(Server_Game *game,
                               : rules::effectTriggerLine(face->svars.value(watcher.effectSvars.value(c.trigger)), true))
             : granted  ? grantedTriggerLineOf(*face, grantSvar)
                        : face->triggers[c.trigger];
+        Server_Card *offerSource = fromEffect ? nullptr : watcher.card.data();
+        int offerSourceChanges = -2;
+        bool offerSourceOnBattlefield = false;
+        if (!fromEffect && !offerSource && watcher.leaverEvent >= 0 && watcher.leaverEvent < events.size() &&
+            events[watcher.leaverEvent].kind != rules::TriggerSpec::Event::SpellCast) {
+            // A leaver watcher has no live permanent: its source is the card the event moved, recorded with the count
+            // it had while it was still the permanent that triggered.
+            offerSource = leaverCardOf(watcher, events);
+            offerSourceChanges = leaverZoneChangesOf(watcher, events);
+            if (offerSource && offerSourceChanges < 0) {
+                offerSourceChanges = offerSource->getZoneChanges();
+            }
+            offerSourceOnBattlefield = leaverWasOnBattlefield(watcher, events);
+        }
         Server_Card *offer = effectsupport::createAbilityOffer(
             controller, stack,
             granted ? CardRef{watcher.grantName, watcher.grantProviderId} : CardRef{watcher.name, watcher.providerId},
             annotationFor(line, textNameOf(watcher, face), event.kind),
-            AbilityTokenMark{fromEffect ? nullptr : watcher.card.data(), -1,
+            AbilityTokenMark{offerSource, -1,
                              fromEffect ? rules::effectTriggerOfferIndex(watcher.effectId, c.trigger)
                              : granted  ? rules::kGrantedTriggerOffer
-                                        : c.trigger},
+                                        : c.trigger,
+                             nullptr, offerSourceChanges},
             ges);
+        if (offer && offerSourceOnBattlefield) {
+            offer->setOfferedSourceOnBattlefield(true);
+        }
         // The token keeps the card's name (clients look it up by that), so carry the face that was up with it: the
         // resolver reads the trigger line by the token's name and would otherwise take the front face's line at the
         // same index (a transformed permanent's back-face trigger running the front face's effect, #1762). A granted

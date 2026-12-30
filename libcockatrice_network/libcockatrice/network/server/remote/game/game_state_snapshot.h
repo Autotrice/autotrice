@@ -52,13 +52,19 @@ struct Access
 
     static CardZoneState captureZone(const Server_CardZone &zone);
     static void restoreZone(Server_CardZone &zone, const CardZoneState &state);
+    /// Sets only the card list of a zone (per-item restore; the metadata and grid are handled separately).
+    static void setZoneCards(Server_CardZone &zone, const QList<Server_Card *> &cards);
+    /// Gives a card kept on a coords zone its place in the grid, or a free one, and updates its coordinates.
+    static void placeKeptGridCard(Server_CardZone &zone, Server_Card *card);
+    static void removeFromCoordMap(Server_CardZone &zone, Server_Card *card, int oldX, int oldY);
     static PlayerState capturePlayer(const Server_AbstractPlayer &player);
     static void restoreScalars(Server_AbstractPlayer &player, const AbstractPlayerScalars &state);
     static void restoreArrows(Server_AbstractPlayer &player, const QList<ArrowValue> &arrows);
     static void dropArrowsOf(Server_AbstractPlayer &player, const QList<Server_Card *> &cards);
     static void restoreScalars(Server_Player &player, const PlayerScalars &state);
     static void restoreCounters(Server_Player &player, const PlayerDelta &delta);
-    static void restoreMana(Server_Player &player, const ManaState &state);
+    static void restoreMana(Server_Player &player, const ManaState &state, const ManaState *afterState = nullptr);
+    static QList<ManaRecord> newerManaAfter(const Server_Player &player, int serial);
     static Server_Card *stashOf(const Server_Card *card);
     /// Cuts @p card's own links; with @p neighboursLive also the neighbours' links to it (what its destructor does).
     static void unlink(Server_Card *card, bool neighboursLive);
@@ -97,6 +103,7 @@ struct ArrowValue
     int phaseCreated = 0;
     int phaseDeleted = 0;
     Server_Arrow::DrawnLegality legality = Server_Arrow::DrawnLegality::Unknown;
+    quint64 legalLinks = 0;
     bool operator==(const ArrowValue &other) const;
 };
 
@@ -188,7 +195,7 @@ struct PlayerDelta
     /// took its part back.
     std::optional<QMap<int, int>> countersAfterAll;
     std::optional<ManaState> mana;
-    /// The mana group in the after state, when @p mana changed: reconcile keeps what a mana action did since.
+    /// The mana group in the after state, when @p mana changed: apply and reconcile keep what a mana action did since.
     std::optional<ManaState> manaAfter;
     [[nodiscard]] bool isEmpty() const
     {
@@ -284,7 +291,11 @@ struct GameStateDelta
     /// by the undo history, so the game's own token lifetime is unchanged; a token that left is simply gone.
     QList<QPointer<Server_Card>> added;
     QMap<ZoneKey, CardZoneState> zones; ///< zones whose order or grid changed
+    /// The cards each changed zone held after the entry; apply restores only the entry's own cards, keeping newer ones.
+    QMap<ZoneKey, QList<Server_Card *>> zoneCardsAfter;
     QMap<int, PlayerDelta> players;
+    /// Every player's mana action count after the entry (by player id), to tell newer mana actions from the entry's.
+    QHash<int, int> manaActionsAfter;
     QHash<const Server_Card *, ZoneKey> places;      ///< where the attached cards and arrow ends named above were
     QHash<const Server_Card *, ZoneKey> placesAfter; ///< where the changed and added cards were in the after state
     std::optional<GameScalars> game;                 ///< the before-values when they changed
@@ -304,7 +315,8 @@ struct GameStateDelta
     [[nodiscard]] QSet<const Server_Card *> recordReferencedCards() const;
     /// Turns the "after" state back into the "before" state in place. Only valid while the game is in the "after"
     /// state this delta was diffed against. False, changing nothing, when a card it names is gone or has moved since.
-    bool apply(Server_Game *game) const;
+    /// On false, @p why (when given) says what blocked and which later action to undo first, when one does.
+    bool apply(Server_Game *game, QString *why = nullptr) const;
     /// After hand-written undo steps ran, puts back only what this delta changed and no step took back. @p beforeSteps
     /// is the game right before the steps ran: counters and the mana group are measured from it against the
     /// after-values, so a mana action made after the record stays and a step that already took its part back is not

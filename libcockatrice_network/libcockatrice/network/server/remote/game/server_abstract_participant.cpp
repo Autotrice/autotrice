@@ -438,6 +438,9 @@ Response::ResponseCode Server_AbstractParticipant::cmdKeepHandSize(const Command
     if (isSpectator() || !game->getGameStarted()) {
         return Response::RespFunctionNotAllowed;
     }
+    if (game->handSizeHeldPlayer() == playerId && game->refusePass(this, ges)) {
+        return Response::RespContextError; // keeping the hand passes the turn
+    }
     return game->keepHandSize(playerId, ges) ? Response::RespOk : Response::RespContextError;
 }
 
@@ -1425,7 +1428,11 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         // action
         // A refused command is kept when it changed something anyway (finish pushes nothing for an empty delta): a
         // half-done command's changes must stay undoable.
-        undoScope->finish(!justPaused &&
+        // #3313: a refused pass changed nothing, while the comparison takes a waiting trigger for a change (#4364).
+        const bool refusedPass =
+            response != Response::RespOk && (type == GameCommand::NEXT_TURN || type == GameCommand::SET_ACTIVE_PHASE ||
+                                             type == GameCommand::KEEP_HAND_SIZE);
+        undoScope->finish(!refusedPass && !justPaused &&
                           (!undoentries::promptMakesRecord(g) ||
                            (promptWasOpen && !undoentries::promptPaused(g) && type != GameCommand::PROMPT_RESPONSE)) &&
                           (getManaActionsRecorded() == manaBefore || undoentries::keepsEntry(g)));

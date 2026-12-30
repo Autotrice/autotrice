@@ -147,6 +147,13 @@ struct StaticCondition
     [[nodiscard]] QStringList unmeasurable(const QMap<QString, QString> &svars,
                                            bool triggeredPlayerKnown = false) const;
 
+    /// Whether the condition is supported and every count it reads can be measured from @p svars: the one guard a
+    /// reader runs before it trusts evaluate(). False means evaluation would be a guess.
+    [[nodiscard]] bool measurable(const QMap<QString, QString> &svars, bool triggeredPlayerKnown = false) const
+    {
+        return isSupported() && unmeasurable(svars, triggeredPlayerKnown).isEmpty();
+    }
+
     /// Measures what evaluate() needs from @p board: the CheckSVar$ expression and the IsPresent$ count in
     /// PresentZone$ (counters included, through the SVar's `$CardCounters.TYPE`). A part that can't be known
     /// is left empty.

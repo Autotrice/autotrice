@@ -23,6 +23,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -31,16 +32,6 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("DelayedTrigger");
-
-/// The server zone name of a Forge `ConditionZone$` word (the zone a delayed trigger's condition checks).
-QString serverZoneName(const QString &forgeZone)
-{
-    static const QMap<QString, QString> zones = {{"Battlefield", ZoneNames::TABLE}, {"Graveyard", ZoneNames::GRAVE},
-                                                 {"Exile", ZoneNames::EXILE},       {"Hand", ZoneNames::HAND},
-                                                 {"Stack", ZoneNames::STACK},       {"Library", ZoneNames::DECK},
-                                                 {"Command", ZoneNames::COMMAND}};
-    return zones.value(forgeZone);
-}
 
 class DelayedTriggerEffect : public PlannedEffect
 {
@@ -94,10 +85,7 @@ public:
         if (!deduped) {
             entry.id = game->addEffectStatic(entry);
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = entry.controllerId;
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, entry.controllerId, -1);
         undoStep.data.insert(QStringLiteral("effectId"), deduped ? -1 : entry.id);
         undoSteps.append(undoStep);
     }
@@ -268,10 +256,7 @@ public:
                                                  "remembers; do it by hand"));
                 }
                 for (Server_Player *player : ctx.players) {
-                    for (Server_Card *permanent : serverrules::permanentsOf(player)) {
-                        if (ctx.isLeaving && ctx.isLeaving(permanent)) {
-                            continue;
-                        }
+                    for (Server_Card *permanent : effectsupport::livePermanentsOf(ctx, player)) {
                         // A face-down permanent is judged as what it shows: factsOf gives it the 2/2 creature it is,
                         // with no name and no types beyond that, so it can match `Creature` without leaking its face.
                         rules::CardFacts facts = serverrules::factsOf(*ctx.library, permanent, player == ctx.caster);
@@ -360,8 +345,9 @@ public:
         // carried ones ("if you control a Wizard").
         const QString conditionZone =
             spec.conditionOnZone
-                ? serverZoneName(spec.conditionZone.isEmpty() ? QStringLiteral("Battlefield") : spec.conditionZone)
-                : (spec.conditionZone.isEmpty() ? QString() : serverZoneName(spec.conditionZone));
+                ? rules::ZoneMoveSpec::serverZoneName(spec.conditionZone.isEmpty() ? QStringLiteral("Battlefield")
+                                                                                   : spec.conditionZone)
+                : (spec.conditionZone.isEmpty() ? QString() : rules::ZoneMoveSpec::serverZoneName(spec.conditionZone));
         if (spec.conditionOnZone) {
             judged.clear();
             for (auto *each : ctx.game->getPlayers()) {

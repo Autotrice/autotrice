@@ -86,8 +86,7 @@ public:
             const bool onTable = zoneName == QLatin1String(ZoneNames::TABLE);
             // A library position is an index: the top is 0, else a random one (the cards are shuffled in).
             const int size = int(zone->getCards().size());
-            const int x = onTable ? qMax(0, zone->getFreeGridColumn(-1, gridRow, name, false))
-                                  : (library ? (onTop ? 0 : int(rng->rand(0, size))) : size);
+            const int x = onTable ? -1 : (library ? (onTop ? 0 : int(rng->rand(0, size))) : size);
             Server_Card *card = player->createTokenCard(zone, {name, QString()}, x, onTable ? gridRow : 0, QString(),
                                                         false, ges, hidden);
             if (!card) {

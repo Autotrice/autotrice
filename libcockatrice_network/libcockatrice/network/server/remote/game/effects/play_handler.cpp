@@ -170,11 +170,7 @@ public:
         // PLAY-REMEMBER: only a copy that reached the stack was cast, so only that one is remembered.
         madeCopy = copy;
 
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = caster->getPlayerId();
-        undoStep.cardId = copy->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, caster->getPlayerId(), copy->getId());
         undoStep.data.insert(QStringLiteral("copy"), true);
         undoStep.data.insert(QStringLiteral("name"), name);
         undoSteps.append(undoStep);
@@ -333,11 +329,7 @@ public:
             card->setExileInsteadOfGrave(true);
         }
 
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = caster->getPlayerId();
-        undoStep.cardId = card->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, caster->getPlayerId(), card->getId());
         undoStep.countered.rules = rulesBefore; // the only part of `countered` this step fills
         undoStep.data.insert(QStringLiteral("copy"), false);
         undoStep.data.insert(QStringLiteral("origin"), origin);
@@ -1018,20 +1010,19 @@ public:
              (!controllerParam.isEmpty() && controllerParam != QLatin1String("You")) ||
              (computedAmount && !pickedWithMinZero)) &&
             !anyNumber && !chosen.isEmpty()) {
-            PromptSpec spec;
-            spec.kind = PromptSpec::Confirm;
-            spec.responderId = otherController ? player->getPlayerId() : -1;
             QStringList names;
+            bool hidesAmounts = false;
             for (const Candidate &cand : chosen) {
                 names.append(cand.card->getName());
                 // #3761: a card only this player has seen (the top of their library) is named to nobody else.
-                spec.hidesAmounts = spec.hidesAmounts || !effectsupport::isPublicCard(cand.card);
+                hidesAmounts = hidesAmounts || !effectsupport::isPublicCard(cand.card);
             }
-            spec.text = QStringLiteral("Cast %1%2?")
-                            .arg(names.join(QStringLiteral(", ")),
-                                 payCost ? QString() : QStringLiteral(" without paying its mana cost"));
-            spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                            {QStringLiteral("no"), QStringLiteral("No")}};
+            PromptSpec spec =
+                confirmPrompt(otherController ? player->getPlayerId() : -1,
+                              QStringLiteral("Cast %1%2?")
+                                  .arg(names.join(QStringLiteral(", ")),
+                                       payCost ? QString() : QStringLiteral(" without paying its mana cost")));
+            spec.hidesAmounts = hidesAmounts;
             QStringList keys;
             if (!ctx.ask || !ctx.ask(spec, keys)) {
                 return {}; // resolver checks halted / prompt cursor

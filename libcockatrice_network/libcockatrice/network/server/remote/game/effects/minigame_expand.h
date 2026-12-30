@@ -516,8 +516,7 @@ public:
         } else if (step == QLatin1String("Unchosen")) {
             ctx.remembered->cards = it->unchosen;
         } else {
-            const bool rememberChosen =
-                link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True");
+            const bool rememberChosen = link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True");
             // KeepRemembered$ True: what was remembered before the piles stays (a second TwoPiles reads it again).
             const bool keep = link.param(QStringLiteral("KeepRemembered")).trimmed() == QLatin1String("True");
             if (it->gathered || keep) {
@@ -970,18 +969,16 @@ bool expand(const rules::ScriptAbility &link,
         if (!tops.at(i)) {
             continue;
         }
-        PromptSpec spec;
-        spec.kind = PromptSpec::PickMode;
-        spec.responderId = clashers.at(i)->getPlayerId();
-        spec.text = QStringLiteral("Clash: %1 revealed %2 (mana value %3) and %4 revealed %5 (mana value %6). Put %7 "
-                                   "on the top or the bottom of your library?")
-                        .arg(playerName(caster), tops.at(0) ? tops.at(0)->getName() : QStringLiteral("nothing"))
-                        .arg(values.at(0))
-                        .arg(playerName(opponent), tops.at(1) ? tops.at(1)->getName() : QStringLiteral("nothing"))
-                        .arg(values.at(1))
-                        .arg(tops.at(i)->getName());
-        spec.options = {{QStringLiteral("top"), QStringLiteral("Top")},
-                        {QStringLiteral("bottom"), QStringLiteral("Bottom")}};
+        PromptSpec spec = twoOptionPrompt(
+            PromptSpec::PickMode, clashers.at(i)->getPlayerId(),
+            QStringLiteral("Clash: %1 revealed %2 (mana value %3) and %4 revealed %5 (mana value %6). Put %7 "
+                           "on the top or the bottom of your library?")
+                .arg(playerName(caster), tops.at(0) ? tops.at(0)->getName() : QStringLiteral("nothing"))
+                .arg(values.at(0))
+                .arg(playerName(opponent), tops.at(1) ? tops.at(1)->getName() : QStringLiteral("nothing"))
+                .arg(values.at(1))
+                .arg(tops.at(i)->getName()),
+            QStringLiteral("top"), QStringLiteral("bottom"), QStringLiteral("Top"), QStringLiteral("Bottom"));
         spec.min = 1;
         spec.max = 1;
         if (!ask(spec, keys)) {
@@ -998,13 +995,11 @@ bool expand(const rules::ScriptAbility &link,
                            moves.isEmpty() ? QStringLiteral("%1:-1:top").arg(caster->getPlayerId()) : moves.join(',')});
     // CLASHED-TRIGGER: who clashed and whether each of them won, for Mode$ Clashed (fired as ClashEffect executes).
     // A tie leaves both players not winning.
-    clashed.params.append(
-        {QStringLiteral("ClashResults"),
-         QStringLiteral("%1:%2,%3:%4")
-             .arg(caster->getPlayerId())
-             .arg(won ? 1 : 0)
-             .arg(opponent->getPlayerId())
-             .arg(values.at(1) > values.at(0) ? 1 : 0)});
+    clashed.params.append({QStringLiteral("ClashResults"), QStringLiteral("%1:%2,%3:%4")
+                                                               .arg(caster->getPlayerId())
+                                                               .arg(won ? 1 : 0)
+                                                               .arg(opponent->getPlayerId())
+                                                               .arg(values.at(1) > values.at(0) ? 1 : 0)});
     clashed.params.append(
         {QStringLiteral("ClashLog"),
          QStringLiteral("Clash: %1 revealed %2 (%3), %4 revealed %5 (%6); %7")

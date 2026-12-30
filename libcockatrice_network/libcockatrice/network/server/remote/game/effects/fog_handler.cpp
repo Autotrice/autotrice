@@ -33,14 +33,7 @@ public:
         buff.targetCardId = -1;
         buff.combatFog = true;
         buff.sourceName = sourceName;
-        game->addEotBuffs({buff});
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = casterId;
-        undoStep.cardId = -1;
-        undoStep.addedBuffs = {buff};
-        undoSteps.append(undoStep);
+        effecthandlers::addBuffsWithUndo(game, {buff}, kFamily, undoSteps);
     }
 
 private:

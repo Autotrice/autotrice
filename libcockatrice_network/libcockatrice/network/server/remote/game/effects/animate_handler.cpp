@@ -173,13 +173,7 @@ public:
             }
         }
         followControlChanges();
-        game->addEotBuffs(buffs);
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = buffs.first().targetPlayerId;
-        undoStep.cardId = buffs.first().targetCardId;
-        undoStep.addedBuffs = buffs;
+        ResolveUndoStep &undoStep = effecthandlers::addBuffsWithUndo(game, buffs, kFamily, undoSteps);
         if (atEot != rules::TokenEffect::EndStep::None) {
             // ANIMATE-ATEOT: one duty per animated permanent. A permanent that already has one (a second animation, a
             // pump) keeps it, and undo leaves it alone: only the duties added here are recorded.
@@ -209,7 +203,6 @@ public:
                 undoStep.data.insert(QStringLiteral("endStepDuties"), added);
             }
         }
-        undoSteps.append(undoStep);
     }
 
 private:

@@ -42,10 +42,7 @@ public:
         notice.set_reason("restarts the game");
         ges.enqueueGameEvent(notice, request.activatorId);
         game->requestRestart(request);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = request.activatorId;
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, request.activatorId, -1);
         undoSteps.append(step);
     }
 

@@ -5,7 +5,8 @@
         "Mountain",
         "Swamp",
         "Plains",
-        "Island"
+        "Island",
+        "Grizzly Bears"
     ],
     "name": "luminate-primordial-support-mismatch-36a14e0d",
     "origin": "found by sim_runner --probe-card \"Luminate Primordial\" --policy first --seed 1: support_mismatch (RESOLVE_REFUSED: Luminate Primordial code 11: this spell has no life amount the server can work out; resolve it by hand)",
@@ -33,8 +34,7 @@
                 "Forest",
                 "Forest"
             ],
-            "graveyard": [
-            ],
+            "graveyard": [],
             "hand": [
                 "Luminate Primordial"
             ],
@@ -55,11 +55,10 @@
         },
         "B": {
             "battlefield": [
+                "Grizzly Bears"
             ],
-            "graveyard": [
-            ],
-            "hand": [
-            ],
+            "graveyard": [],
+            "hand": [],
             "library_top": [
                 "Plains",
                 "Island",
@@ -87,8 +86,8 @@
         {
             "card": "Luminate Primordial",
             "do": "move",
-            "from": "stack",
-            "to": "graveyard"
+            "from": "hand",
+            "to": "stack"
         },
         {
             "card": "Plains",
@@ -196,7 +195,41 @@
                 "u": 3,
                 "w": 4
             }
+        },
+        {
+            "card": "Luminate Primordial",
+            "do": "resolve",
+            "expect": {
+                "accepted": true
+            }
+        },
+        {
+            "do": "create_arrow",
+            "card": "Luminate Primordial",
+            "from": "stack",
+            "target": {
+                "card": "Grizzly Bears",
+                "player": "B",
+                "zone": "battlefield"
+            }
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Luminate Primordial",
+            "expect": {
+                "accepted": true,
+                "cards": [
+                    {
+                        "name": "Grizzly Bears",
+                        "owner": "B",
+                        "zone": "exile"
+                    }
+                ],
+                "life": {
+                    "A": 40,
+                    "B": 42
+                }
+            }
         }
-    ],
-    "xfail": "36a14e0d support_mismatch (Luminate Primordial): RESOLVE_REFUSED: Luminate Primordial code : this spell has no life amount the server can work out; resolve it by hand"
+    ]
 }

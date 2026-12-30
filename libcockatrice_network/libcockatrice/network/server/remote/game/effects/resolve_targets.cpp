@@ -1622,7 +1622,8 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
                         bool dropIllegal,
                         bool allowX,
                         std::optional<int> xValue,
-                        Server_Player *parentTargetController)
+                        Server_Player *parentTargetController,
+                        QList<const Server_Arrow *> *keptArrows)
 {
     QList<Target> seenTargets;
     for (const Server_Arrow *arrow : arrows) {
@@ -1649,6 +1650,9 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
         }
         seenTargets.append(target);
         targets.append(target);
+        if (keptArrows) {
+            keptArrows->append(arrow);
+        }
     }
     // TargetsWithDefinedController$: every target is a card controlled by the player the link names.
     QList<Server_Player *> named;

@@ -139,13 +139,15 @@ public:
         QList<Subject> subjects;
         if (ctx.targeted) {
             QList<EffectTarget> named = effectsupport::linkTargets(ctx, true);
-            for (const EffectTarget &each : named) {
+            QList<EffectTarget> live;
+            if (const QString reason = effectsupport::liveSubjects(ctx, named, effectsupport::LeavingPolicy::Refuse,
+                                                                   QStringLiteral("change the counters"), live);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            for (const EffectTarget &each : live) {
                 if (!each.card || !each.controller) {
                     return QStringLiteral("this effect targets a player, not a permanent");
-                }
-                if (ctx.isLeaving && ctx.isLeaving(each.card)) {
-                    return QStringLiteral("%1 is leaving the battlefield; change the counters by hand")
-                        .arg(nameOf(each.card));
                 }
                 subjects.append({each.card, each.controller});
             }

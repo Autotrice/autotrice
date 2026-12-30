@@ -363,9 +363,8 @@ void undoslots::restore(Server_Game *game, const QList<ResolveTableSlot> &tableS
     }
 }
 
-QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges)
+QString CardEffectResolver::checkUndo(Server_Game *game, const ResolveRecord &record)
 {
-    const Server_Game::ResolveUndoScope undoing(game);
     // Phase 1: check every precondition before mutating anything.
     if (!record.undoBlockedBy.isEmpty()) {
         return record.undoBlockedBy;
@@ -611,6 +610,26 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             return QStringLiteral("the city's blessing changed since the resolve");
         }
     }
+    return {};
+}
+
+QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges)
+{
+    const Server_Game::ResolveUndoScope undoing(game);
+    if (const QString problem = checkUndo(game, record); !problem.isEmpty()) {
+        return problem;
+    }
+    Server_Player *stackOwner =
+        findLivePlayer(game, record.stackOwnerPlayerId >= 0 ? record.stackOwnerPlayerId : record.casterPlayerId);
+    Server_CardZone *casterStack = stackOwner ? stackOwner->getZones().value(ZoneNames::STACK) : nullptr;
+    Server_Player *spellOwner = record.spellOwnerPlayerId < 0 ? findLivePlayer(game, record.casterPlayerId)
+                                                              : findLivePlayer(game, record.spellOwnerPlayerId);
+    Server_CardZone *casterGrave =
+        spellOwner ? spellOwner->getZones().value(record.spellZone.isEmpty() ? QString::fromLatin1(ZoneNames::GRAVE)
+                                                                             : record.spellZone)
+                   : nullptr;
+    const int spellNowId = record.spellMovedCardId >= 0 ? record.spellMovedCardId : record.spellCardId;
+    const int spellNowAt = casterGrave ? milledCardRef(casterGrave, spellNowId) : -1;
 
     // Phase 2: apply exact inverse operations in reverse order. The offers this resolve made go first.
     if (record.advance) {
@@ -1025,6 +1044,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         auto *arrow = new Server_Arrow(arrowId, spell, targetItem, arrowSnap.arrowColor, arrowSnap.phaseCreated,
                                        arrowSnap.phaseDeleted);
         arrow->setDrawnLegality(static_cast<Server_Arrow::DrawnLegality>(arrowSnap.drawnLegality));
+        arrow->setDrawnLegalLinks(arrowSnap.drawnLegalLinks);
         drawer->addArrow(arrow);
         Event_CreateArrow event;
         ServerInfo_Arrow *arrowInfo = event.mutable_arrow_info();

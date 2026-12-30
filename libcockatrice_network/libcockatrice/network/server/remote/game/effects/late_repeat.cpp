@@ -97,12 +97,9 @@ std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paused)
     }
     if (optional && verdict == effectsupport::RepeatVerdict::Again) {
         // T8-514: the stop condition, if any, still allows a pass, so the caster decides.
-        PromptSpec spec;
-        spec.kind = PromptSpec::Confirm;
         const QString text = markerLink.param(QStringLiteral("RepeatOptionalMessage")).trimmed();
-        spec.text = text.isEmpty() ? QStringLiteral("Repeat this effect?") : text;
-        spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
-        spec.responderId = caster->getPlayerId();
+        PromptSpec spec =
+            confirmPrompt(caster->getPlayerId(), text.isEmpty() ? QStringLiteral("Repeat this effect?") : text);
         QStringList keys;
         if (!ask(spec, keys)) {
             return prompts.refusal; // the question is open: the resolve is planned again with the answer
@@ -427,6 +424,20 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
         return refuseRepeat(QStringLiteral("repeat:RepeatEach.unspliced"),
                             QStringLiteral("this repeated effect can't be planned; resolve it by hand"));
     }
+    if (plan.fromRemembered && !plan.fromChosen && !plan.fromImprinted && !remembered.pendingTokenGroups.isEmpty()) {
+        // A remembered loop after a `Token | RememberTokens$ True` link (Goldwardens' Gambit): the tokens
+        // exist only once that link's steps run. Pause before the loop where the plan can stop, then splice
+        // its passes in the resumed segment once the real tokens are remembered.
+        if (allowPause) {
+            pausedAtLink = linkIndex;
+            pauseApiName = QStringLiteral("RepeatEach");
+            *stop = true;
+            return std::nullopt;
+        }
+        return refuseRepeat(QStringLiteral("repeat:RepeatEach.remembered-tokens"),
+                            QStringLiteral("the cards this effect repeats for can't be worked out before the "
+                                           "earlier effects run; resolve it by hand"));
+    }
     if (plan.fromImprinted && !steps.isEmpty()) {
         // `RepeatCards$ Card.IsImprinted` after a dig: the found cards are only where they landed (and under
         // their live controller) once the earlier steps have run, so the resolve pauses here and the marker
@@ -705,6 +716,11 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
             if (plan.amountFromVotes) {
                 eachLink = voteexpand::withVotes(eachLink, remembered.voteCounts.value(each));
             }
+            // Deferred RepeatEach skips expandLink, so an optional Attach choice has not been asked yet.
+            if (eachLink.api == QLatin1String("Attach") && eachLink.has(QStringLiteral("Choices")) &&
+                eachLink.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) {
+                eachLink.params.append({QStringLiteral("OptionalChoiceUnasked"), QStringLiteral("1")});
+            }
             spliced.append(eachLink);
             passOf.append(pass);
         }
@@ -843,20 +859,21 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
             const TriggerEventRecord *offerEvent = card->isOfferedTrigger() ? &card->getOfferedEvent() : nullptr;
             const QString costText = unless.partText();
             if (unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent)) {
-                PromptSpec spec;
-                spec.kind = PromptSpec::UnlessPay;
-                spec.responderId = payer->getPlayerId();
-                spec.text = unless.switched
-                                ? QStringLiteral("Pay %1 to get the effect of %2?").arg(costText, nameOf(card))
-                                : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(costText, nameOf(card));
+                QString promptText =
+                    unless.switched
+                        ? QStringLiteral("Pay %1 to get the effect of %2?").arg(costText, nameOf(card))
+                        : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(costText, nameOf(card));
                 // Name the pass's card, but only to the player who holds it: it may be in a hidden zone.
+                bool hidesCard = false;
                 const Server_Card *about = passCards.value(passOf.at(at), nullptr);
                 if (about && about->getZone()->getPlayer() == payer) {
-                    spec.text += QStringLiteral(" (for %1)").arg(nameOf(about));
-                    spec.hidesAmounts = spec.hidesAmounts || !effectsupport::isPublicCard(about);
+                    promptText += QStringLiteral(" (for %1)").arg(nameOf(about));
+                    hidesCard = !effectsupport::isPublicCard(about);
                 }
-                spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costText)},
-                                {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
+                PromptSpec spec = twoOptionPrompt(PromptSpec::UnlessPay, payer->getPlayerId(), promptText,
+                                                  QStringLiteral("pay"), QStringLiteral("decline"),
+                                                  QStringLiteral("Pay %1").arg(costText), QStringLiteral("Don't pay"));
+                spec.hidesAmounts = hidesCard;
                 QStringList keys;
                 if (!(shownDraw ? handlerContext.askRevealingDraw : handlerContext.ask)(spec, keys)) {
                     if (prompts.truncated) {

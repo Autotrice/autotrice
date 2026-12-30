@@ -315,11 +315,7 @@ public:
                          !entry.abilities.isEmpty())) {
             entry.id = game->addEffectStatic(entry);
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = entry.controllerId;
-        undoStep.cardId = entry.sourceCardId;
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, entry.controllerId, entry.sourceCardId);
         undoStep.data.insert(QStringLiteral("sourcePlayerId"), entry.sourcePlayerId);
         undoStep.data.insert(QStringLiteral("svar"), entry.statics.join(QLatin1Char(',')));
         undoStep.data.insert(QStringLiteral("replacements"), entry.replacements.join(QLatin1Char(',')));
@@ -524,15 +520,8 @@ public:
         shield.preventSourcePlayerId = source->getZone() ? source->getZone()->getPlayer()->getPlayerId() : -1;
         shield.preventSourceCardId = source->getId();
         shield.preventSourceZoneChanges = source->getZoneChanges();
-        game->addEotBuffs({shield});
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = QStringLiteral("PreventDamage");
-        undoStep.playerId = shield.targetPlayerId;
-        undoStep.cardId = shield.targetCardId;
-        undoStep.addedBuffs = {shield};
-        undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("grant"));
-        undoSteps.append(undoStep);
+        effecthandlers::addBuffsWithUndo(game, {shield}, QStringLiteral("PreventDamage"), undoSteps)
+            .data.insert(QStringLiteral("mode"), QStringLiteral("grant"));
     }
 
 private:
@@ -1269,8 +1258,8 @@ public:
                 const rules::ValidSelector selector =
                     rules::ValidSelector::parse(spec.rememberValid, false, false, true);
                 for (Server_Player *p : ctx.players) {
-                    for (Server_Card *permanent : serverrules::permanentsOf(p)) {
-                        if (permanent->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(permanent))) {
+                    for (Server_Card *permanent : effectsupport::livePermanentsOf(ctx, p)) {
+                        if (permanent->getFaceDown()) {
                             continue;
                         }
                         rules::CardFacts facts = serverrules::factsOf(
@@ -1303,9 +1292,8 @@ public:
                     // applies, by the zones the effect watches (ForgetOnMoved$): a card that never reached exile is
                     // not remembered.
                     const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
-                    auto *moved = static_cast<Server_Card *>(event.newCard.data());
-                    const int sinceDeath = moved ? moved->getZoneChanges() - event.newCardZoneChanges : -1;
-                    if (!moved || !moved->getZone() || sinceDeath < 0 || sinceDeath > 1) {
+                    Server_Card *moved = event.newCardPtr(); // still the object it became; a later move is new
+                    if (!moved || !moved->getZone()) {
                         return {};
                     }
                     cards.append(moved);
@@ -1661,10 +1649,7 @@ public:
                 keys.append(key);
             }
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFlashbackFamily;
-        step.playerId = caster->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFlashbackFamily, caster->getPlayerId(), -1);
         step.data.insert(QStringLiteral("grants"), keys.join(QLatin1Char(';')));
         step.data.insert(QStringLiteral("castKeywords"), keywordIds.join(QLatin1Char(',')));
         undoSteps.append(step);

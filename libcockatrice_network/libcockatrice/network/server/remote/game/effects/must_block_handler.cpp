@@ -7,6 +7,7 @@
 // reports an untapped creature that could block the attacker and doesn't. Undo removes the buffs.
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -37,14 +38,7 @@ public:
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
-        game->addEotBuffs({buff});
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = buff.targetPlayerId;
-        undoStep.cardId = buff.targetCardId;
-        undoStep.addedBuffs = {buff};
-        undoSteps.append(undoStep);
+        effecthandlers::addBuffsWithUndo(game, {buff}, kFamily, undoSteps);
     }
 
 private:
@@ -181,8 +175,8 @@ public:
                                                                                : QStringLiteral("the attacker"));
         QMap<QString, EffectTarget> byKey;
         for (Server_Player *p : ctx.players) {
-            for (Server_Card *card : serverrules::permanentsOf(p)) {
-                if (card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
+            for (Server_Card *card : effectsupport::livePermanentsOf(ctx, p)) {
+                if (card->isOfferedTrigger()) {
                     continue;
                 }
                 rules::CardFacts facts = serverrules::factsOf(

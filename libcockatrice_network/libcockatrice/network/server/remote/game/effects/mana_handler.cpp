@@ -237,10 +237,7 @@ public:
             addToPool(player, it.key(), it.value(), ges);
             flat << it.key() << it.value();
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = player->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, player->getPlayerId(), -1);
         step.data.insert(QStringLiteral("pool"), flat);
         if (!lotList.isEmpty()) {
             step.data.insert(QStringLiteral("lots"), lotList);
@@ -347,10 +344,7 @@ public:
         }
         const QVariantList drainedLots = lotList;
         const QVariantList drainedPool = pool;
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = player->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, player->getPlayerId(), -1);
         step.data.insert(QStringLiteral("drain"), true);
         step.data.insert(QStringLiteral("pool"), pool);
         if (!lotList.isEmpty()) {
@@ -384,10 +378,7 @@ public:
         if (gained.isEmpty()) {
             return;
         }
-        ResolveUndoStep gain;
-        gain.kind = ResolveUndoStep::Handler;
-        gain.handler = kFamily;
-        gain.playerId = gainer->getPlayerId();
+        ResolveUndoStep gain = effecthandlers::handlerStep(kFamily, gainer->getPlayerId(), -1);
         gain.data.insert(QStringLiteral("pool"), gained);
         if (!drainedLots.isEmpty()) {
             gain.data.insert(QStringLiteral("lots"), drainedLots);
@@ -432,11 +423,7 @@ public:
             if (result.status != ManaTapResult::Done) {
                 continue;
             }
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::Handler;
-            step.handler = kFamily;
-            step.playerId = player->getPlayerId();
-            step.cardId = id;
+            ResolveUndoStep step = effecthandlers::handlerStep(kFamily, player->getPlayerId(), id);
             step.data.insert(QStringLiteral("tap"), QVariant::fromValue(result.record));
             undoSteps.append(step);
         }

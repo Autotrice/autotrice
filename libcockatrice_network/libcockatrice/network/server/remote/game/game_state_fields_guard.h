@@ -42,7 +42,8 @@ concept HasAllCardRulesStateFields = requires(const T &s) {
                      saddledEpoch, saddlerEpoch, saddledMountIds, crewedEpoch, pendingCrewCount, suspected, prepared,
                      solved, plotted, harnessed, unlockedDoors, zoneChanges, timestamp, stackStamp, defaultControllerId,
                      exhausted, exhaustKey, exhaustSourceZoneChanges, offeredSourceZoneChanges,
-                     offeredSourceOnBattlefield, offeredChosenNumber, offeredSourceFacts, mayLookFaceDownPlayers] = x;
+                     offeredSourceOnBattlefield, offeredSourceSerial, offeredChosenNumber, offeredSourceFacts,
+                     mayLookFaceDownPlayers] = x;
     }(s);
 };
 
@@ -81,7 +82,8 @@ concept HasAllEffectStaticFields = requires(const T &s) {
                      chosenNumber, chosenName, chosenColor, chosenPlayerId, remembersPlayer, rememberedPlayers, delayed,
                      extraTurnDelayed, delayedExecute, detachedSource, sourceName, sourceProviderId, sourceActiveFace,
                      sourceCopyOf, sourceTokenScript, faceScript, faceName, spawnerEvent, spellCopy, armed, fired,
-                     oneOffTriggers, spentTriggers, sourceCard, sourceObject, sourceRecorded, hostZoneChanges,
+                     oneOffTriggers, spentTriggers, sourceCard, sourceObject, sourceRecorded, sourceSerial,
+                     hostZoneChanges,
                      exileLink, returnSvar, returnValid, returnText, returnName, returnProviderId, returnFace,
                      returnPlayerId, exiledWith, hauntLink, melded, sourceZoneChanges, lkiZoneChanges, lkiPower,
                      lkiToughness, lkiCounters, timestamp] = x;
@@ -94,7 +96,9 @@ static_assert(HasAllEffectStaticFields<EffectStatic>,
 
 template <class T>
 concept HasAllAbilityTokenMarkFields = requires(const T &s) {
-    [](const T &x) { const auto &[source, abilityIndex, triggerIndex, originalHost, sourceZoneChanges] = x; }(s);
+    [](const T &x) {
+        const auto &[source, abilityIndex, triggerIndex, originalHost, sourceZoneChanges, sourceSerial] = x;
+    }(s);
 };
 
 static_assert(HasAllAbilityTokenMarkFields<AbilityTokenMark>,

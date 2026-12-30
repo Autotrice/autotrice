@@ -77,6 +77,9 @@ effectsupport::ObjectState effectsupport::objectState(const Server_Card *card, i
     if (!card || recordedZoneChanges < 0) {
         return ObjectState::Unknown;
     }
+    if (!card->getZone()) {
+        return ObjectState::Gone; // a retired token, or a card no longer in any zone
+    }
     return card->getZoneChanges() == recordedZoneChanges ? ObjectState::Same : ObjectState::Gone;
 }
 
@@ -96,18 +99,35 @@ effectsupport::ObjectState effectsupport::offeredSourceState(const Server_Card *
     return objectState(source, recorded);
 }
 
+Server_Card *effectsupport::triggerSourceFor(const Server_Card *spell)
+{
+    if (!spell || !spell->isOfferedTrigger()) {
+        return nullptr;
+    }
+    Server_Card *source = spell->getOfferedTriggerSource();
+    const int recorded = spell->getOfferedSourceZoneChanges();
+    if (!source || recorded < 0 || !source->getZone()) {
+        return nullptr;
+    }
+    if (source->getZoneChanges() == recorded) {
+        return source; // still the same object
+    }
+    // A source that was a battlefield permanent when the trigger was offered is found in its new zone only as the
+    // object it became on leaving (one zone change). Any further move is a different object (CR 400.7).
+    const QString &zone = source->getZone()->getName();
+    if (spell->isOfferedSourceOnBattlefield() && source->getZoneChanges() == recorded + 1 &&
+        zone != QLatin1String(ZoneNames::TABLE) && zone != QLatin1String(ZoneNames::STACK)) {
+        return source;
+    }
+    return nullptr;
+}
+
 Server_Card *effectsupport::departedOfferedSource(const Server_Card *spell)
 {
     if (offeredSourceState(spell) != ObjectState::Gone) {
         return nullptr;
     }
-    Server_Card *source = spell->getOfferedTriggerSource();
-    const Server_CardZone *zone = source ? source->getZone() : nullptr;
-    if (!zone || zone->getName() == QLatin1String(ZoneNames::TABLE) ||
-        zone->getName() == QLatin1String(ZoneNames::STACK)) {
-        return nullptr; // the token ceased to exist, or it is a new object (CR 400.7)
-    }
-    return source;
+    return triggerSourceFor(spell);
 }
 
 Server_Card *effectsupport::scriptSourceOf(const EffectPlanContext &ctx)
@@ -935,8 +955,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         departedSource = offeredSource->departedStatsAt(ctx.spell->getOfferedSourceZoneChanges());
     }
 
-    const Server_Card *triggerSource =
-        ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().newCardPtr() : nullptr;
+    const Server_Card *triggerSource = effectsupport::triggerSourceFor(ctx.spell);
     // #1909: a card an earlier link of this resolve sends off the battlefield is gone by the time a later link's
     // amount is read (Roiling Terrain counts the land it just destroyed), so it is counted in the zone it goes to,
     // under its owner. A token ceases to exist off the battlefield and arrives nowhere; a card that comes straight
@@ -2168,6 +2187,13 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.remembered = list;
         // The stored memory keeps its players with its cards; they are part of the set's size too.
         board.rememberedPlayerCount = static_cast<int>(source->getRememberedPlayers().size());
+    } else if (ctx.remembered && !(ctx.sourcePermanent && source == ctx.sourcePermanent && source->getZone() &&
+                                   source->getZone()->getName() == ZoneNames::TABLE && !source->isRememberedKnown())) {
+        // No battlefield source can hold stored memory for this resolve: its remembered set starts empty, so a
+        // count over it is a real zero (The Stone Brain's `4 - Remembered$Amount` cap before its first exile). Only a
+        // source permanent on the battlefield with unknown stored memory leaves the list unset (refused).
+        board.remembered = QList<rules::CardFacts>();
+        board.rememberedPlayerCount = 0;
     }
     // ChosenCard$...: the cards Defined$ ChosenCard names, resolved by the same reader (a ChooseCard link's picks,
     // else the ones the source permanent keeps). An empty list is a real zero; a refusal leaves it unknown.
@@ -2805,7 +2831,7 @@ recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapsh
         // With the source as it was then, so the create event doesn't take a later face-down card for the same one.
         owner->setNextTokenMark(AbilityTokenMark{markSource, snap.offeredAbility >= 0 ? snap.offeredAbility : -1,
                                                  snap.offeredAbility >= 0 ? -1 : snap.offeredTrigger, nullptr,
-                                                 snap.rules.offeredSourceZoneChanges});
+                                                 snap.rules.offeredSourceZoneChanges, snap.rules.offeredSourceSerial});
     }
     ResponseContainer rc(0);
     // Back under the id and on the slot it had.
@@ -4255,9 +4281,43 @@ bool exileRedirect(const MoveVerdict &verdict)
     return !verdict.blocker && verdict.redirector && verdict.zone == QLatin1String(ZoneNames::EXILE);
 }
 
+bool selfExileRedirect(const MoveVerdict &verdict, const Server_Card *card, const Server_Player *controller)
+{
+    return card && exileRedirect(verdict) && verdict.redirector == card &&
+           (card->isUnearthed() || exiledIfLeaves(card, controller)) && verdict.followUp.svar.isEmpty() &&
+           verdict.followUp.counterType.isEmpty() && !verdict.shuffle && !verdict.madness;
+}
+
 bool madnessExile(const MoveVerdict &verdict, const Server_Card *card, bool requireMadnessFlag)
 {
     return exileRedirect(verdict) && verdict.redirector == card && (!requireMadnessFlag || verdict.madness);
+}
+
+QString moveProhibitedRefusal(const Server_Card *card,
+                              bool sacrifice,
+                              const QString &destination,
+                              Server_Player *causePlayer,
+                              bool causeTriggered,
+                              bool forCost)
+{
+    if (!card) {
+        return {};
+    }
+    if (sacrifice) {
+        if (!serverrules::canSacrifice(card, forCost, causePlayer, causeTriggered)) {
+            return QStringLiteral("%1 can't be sacrificed%2; resolve it by hand")
+                .arg(nameOf(card), causeTriggered && !forCost ? QStringLiteral(" by a triggered ability") : QString());
+        }
+        return {};
+    }
+    if (forCost || (destination != QLatin1String("Exile") && destination != QLatin1String(ZoneNames::EXILE))) {
+        return {};
+    }
+    if (!serverrules::canExile(card, causePlayer, causeTriggered)) {
+        return QStringLiteral("%1 can't be exiled%2; resolve it by hand")
+            .arg(nameOf(card), causeTriggered ? QStringLiteral(" by a triggered ability") : QString());
+    }
+    return {};
 }
 
 CostMoveJudgement costMoveRefusal(Server_Game *game,
@@ -4278,7 +4338,11 @@ CostMoveJudgement costMoveRefusal(Server_Game *game,
             return out;
         }
     }
-    out.verdict = moveVerdict(library, serverrules::livePlayers(game), card, payer, owner, origin, destination);
+    AutomatedMoveOptions options;
+    options.forCost = true;
+    out.verdict =
+        automatedMove(library, serverrules::livePlayers(game), card, payer, owner, origin, destination, options)
+            .verdict;
     if (out.verdict.blocker) {
         out.culprit = out.verdict.blocker;
     } else if (out.verdict.redirector && !(allowExile && out.verdict.zone == QLatin1String(ZoneNames::EXILE))) {
@@ -4333,7 +4397,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
     auto addResult = [&results, &verdict](const Server_Card *redirector, const QString &zone, int position,
                                           bool madness, bool replaceSame, bool shuffle = false,
                                           const MoveFollowUp &followUp = {}, int effectId = -1,
-                                          bool retiresEffect = false, bool exiledWithEffect = false) {
+                                          bool retiresEffect = false, bool exiledWithEffect = false,
+                                          int controllerId = -1) {
         for (MoveChoice &have : results) {
             // An Effect's link (ExiledWith), its retirement and which Effect it is change what the move does beyond
             // where the card lands, so such lines are separate results the affected player orders (CR 616.1).
@@ -4342,8 +4407,11 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             const auto controllerOf = [](const Server_Card *holder) {
                 return holder && holder->getZone() ? holder->getZone()->getPlayer() : nullptr;
             };
-            const bool sameFollowUpController = have.followUp.svar.isEmpty() || followUp.svar.isEmpty() ||
-                                                controllerOf(have.followUp.source) == controllerOf(followUp.source);
+            const bool sameFollowUpController =
+                have.followUp.svar.isEmpty() || followUp.svar.isEmpty() ||
+                (have.controllerId >= 0 && controllerId >= 0
+                     ? have.controllerId == controllerId
+                     : controllerOf(have.followUp.source) == controllerOf(followUp.source));
             if (have.zone == zone && have.libraryPosition == position && have.madness == madness &&
                 have.shuffle == shuffle && have.effectId == effectId && have.retiresEffect == retiresEffect &&
                 have.exiledWithEffect == exiledWithEffect && sameFollowUpController) {
@@ -4366,6 +4434,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         result.effectId = effectId;
         result.retiresEffect = retiresEffect;
         result.exiledWithEffect = exiledWithEffect;
+        result.controllerId = controllerId;
         results.append(result);
     };
     // DISCARD-LIBRARY: the holder of an optional line that applies; the owner may decline it (the card then goes to the
@@ -4508,7 +4577,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         }
         addResult(holder, zone, dest == QLatin1String("Library") ? position : 0, false, false, shuffle, followUp,
                   fromEffect && body ? effectId : -1, body && r.has(QStringLiteral("RetiresEffect")),
-                  body && spec.moveBody.exiledWithEffectSource);
+                  body && spec.moveBody.exiledWithEffectSource, p ? p->getPlayerId() : -1);
         if (verdict.blocker) {
             return true;
         }
@@ -4686,6 +4755,152 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         verdict.blocker = results.first().redirector; // a caller that can't ask refuses
     }
     return verdict;
+}
+
+AutomatedMoveResult automatedMove(const rules::CardScriptLibrary &library,
+                                  const QList<Server_Player *> &players,
+                                  const Server_Card *affected,
+                                  const Server_Player *affectedController,
+                                  const Server_Player *affectedOwner,
+                                  const QString &origin,
+                                  const QString &destination,
+                                  const AutomatedMoveOptions &options)
+{
+    AutomatedMoveResult out;
+    out.verdict =
+        moveVerdict(library, players, affected, affectedController, affectedOwner, origin, destination, options.cause,
+                    options.cycled, options.planFollowUp, options.causeControllerId, options.foundSearching);
+    out.hadChoices = out.verdict.choices.size() >= 2;
+
+    // #4353: CantExile / CantSacrifice for a move of a permanent (a cost checks only the cost forms).
+    auto refuseIfProhibited = [&](bool checkSacrifice, bool checkExile) {
+        if (!affected || origin != QLatin1String("Battlefield")) {
+            return false;
+        }
+        Server_Game *game = affected->getZone() && affected->getZone()->getPlayer()
+                                ? affected->getZone()->getPlayer()->getGame()
+                                : nullptr;
+        if (!game && !players.isEmpty() && players.first()) {
+            game = players.first()->getGame();
+        }
+        const bool causeTriggered =
+            options.causeTriggeredKnown ? options.causeTriggered : (game && game->isResolvingTriggered());
+        Server_Player *causePlayer = options.causePlayer;
+        if (!causePlayer) {
+            int causeId = options.causeControllerId >= 0 ? options.causeControllerId
+                                                         : (game ? game->getResolvingControllerId() : -1);
+            if (causeId >= 0) {
+                for (Server_Player *p : players) {
+                    if (p && p->getPlayerId() == causeId) {
+                        causePlayer = p;
+                        break;
+                    }
+                }
+                if (!causePlayer && game) {
+                    causePlayer = qobject_cast<Server_Player *>(game->getPlayers().value(causeId, nullptr));
+                }
+            }
+        }
+        QString refusal;
+        if (checkSacrifice && options.sacrifice) {
+            refusal = moveProhibitedRefusal(affected, true, QStringLiteral("Graveyard"), causePlayer, causeTriggered,
+                                            options.forCost);
+        }
+        if (refusal.isEmpty() && checkExile && !options.forCost) {
+            refusal = moveProhibitedRefusal(affected, false, QStringLiteral("Exile"), causePlayer, causeTriggered,
+                                            options.forCost);
+        }
+        if (!refusal.isEmpty()) {
+            out.prohibited = true;
+            out.refusal = refusal;
+            out.verdict.blocker = affected;
+            out.verdict.redirector = nullptr;
+            out.verdict.zone.clear();
+            out.verdict.followUp = MoveFollowUp();
+            out.verdict.choices.clear();
+            return true;
+        }
+        return false;
+    };
+
+    bool allChoicesExile = !out.verdict.choices.isEmpty();
+    for (const MoveChoice &choice : out.verdict.choices) {
+        if (choice.zone != QLatin1String(ZoneNames::EXILE)) {
+            allChoicesExile = false;
+            break;
+        }
+    }
+    const bool wouldExileBeforeChoice = destination == QLatin1String("Exile") ||
+                                        out.verdict.zone == QLatin1String(ZoneNames::EXILE) || allChoicesExile;
+    if (refuseIfProhibited(true, wouldExileBeforeChoice)) {
+        return out;
+    }
+
+    if (out.verdict.choices.size() >= 2) {
+        const MoveChoice &first = out.verdict.choices.first();
+        const auto sameDestination = [](const MoveChoice &a, const MoveChoice &b) {
+            return a.zone == b.zone && a.libraryPosition == b.libraryPosition && a.shuffle == b.shuffle &&
+                   a.madness == b.madness && a.reveal == b.reveal;
+        };
+        bool same = true;
+        int consequenceCount = 0;
+        int consequenceController = -2;
+        int picked = -1;
+        for (int i = 0; i < out.verdict.choices.size(); ++i) {
+            const MoveChoice &choice = out.verdict.choices.at(i);
+            same = same && sameDestination(first, choice);
+            const bool consequence = choice.effectId >= 0 || choice.retiresEffect || choice.exiledWithEffect ||
+                                     !choice.followUp.svar.isEmpty() || !choice.followUp.counterType.isEmpty() ||
+                                     choice.followUp.source;
+            if (!consequence) {
+                continue;
+            }
+            ++consequenceCount;
+            if (picked < 0) {
+                picked = i;
+                consequenceController = choice.controllerId;
+            }
+        }
+        const bool extraBelongsToChooser =
+            consequenceCount == 0 ||
+            (consequenceCount == 1 && options.chooserId >= 0 && consequenceController == options.chooserId);
+        if (same && extraBelongsToChooser) {
+            // Every result sends the card to the same kind of place and at most one extra consequence belongs to the
+            // chooser (or there is none): use that result without asking (keeping the richest one when there is one).
+            const MoveChoice chosen = out.verdict.choices.at(picked < 0 ? 0 : picked);
+            out.verdict.redirector = chosen.redirector;
+            out.verdict.zone = chosen.zone;
+            out.verdict.libraryPosition = chosen.libraryPosition;
+            out.verdict.shuffle = chosen.shuffle;
+            out.verdict.madness = chosen.madness;
+            out.verdict.reveal = chosen.reveal;
+            out.verdict.followUp = chosen.followUp;
+            out.verdict.effectId = chosen.effectId;
+            out.verdict.retiresEffect = chosen.retiresEffect;
+            out.verdict.exiledWithEffect = chosen.exiledWithEffect;
+            out.verdict.blocker = nullptr;
+            out.verdict.choices.clear();
+            if (out.verdict.zone == QLatin1String(ZoneNames::EXILE) && refuseIfProhibited(false, true)) {
+                return out;
+            }
+            planMoveFollowUp(out.verdict, options.planFollowUp);
+        } else if (options.ask && options.chooserId >= 0 &&
+                   (!options.mayAskChoice || options.mayAskChoice(out.verdict))) {
+            if (!askMoveChoice(out.verdict, affected, options.chooserId, options.hidden, options.ask,
+                               options.searchSearcherId)) {
+                out.pending = true;
+                return out; // the question is waiting; the blocker and choices stay
+            }
+            if (out.verdict.zone == QLatin1String(ZoneNames::EXILE) && refuseIfProhibited(false, true)) {
+                return out;
+            }
+            planMoveFollowUp(out.verdict, options.planFollowUp);
+        }
+    }
+    if (out.verdict.blocker && out.refusal.isEmpty()) {
+        out.refusal = QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(out.verdict.blocker));
+    }
+    return out;
 }
 
 bool isPublicCard(const Server_Card *card)
@@ -8271,6 +8486,22 @@ QString liveSubjects(const EffectPlanContext &ctx,
     }
     kept = result;
     return {};
+}
+
+QList<Server_Card *> liveCards(const EffectPlanContext &ctx, const QList<Server_Card *> &in)
+{
+    QList<Server_Card *> result;
+    for (Server_Card *card : in) {
+        if (!ctx.leaving(card)) {
+            result.append(card);
+        }
+    }
+    return result;
+}
+
+QList<Server_Card *> livePermanentsOf(const EffectPlanContext &ctx, const Server_Player *player)
+{
+    return liveCards(ctx, serverrules::permanentsOf(player));
 }
 
 bool pickManaValue(const EffectPlanContext &ctx, const Server_Card *card, int &value)

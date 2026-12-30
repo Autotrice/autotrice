@@ -144,6 +144,21 @@ QList<Server_Card *> permanentsOf(const Server_Player *player)
     return out;
 }
 
+QList<Permanent> permanentsInPlay(Server_Game *game, Scan scan)
+{
+    QList<Permanent> out;
+    if (!game) {
+        return out;
+    }
+    for (Server_Player *player : livePlayers(game)) {
+        const QList<Server_Card *> cards = scan == Scan::Existing ? permanentsOf(player) : tableCardsOf(player);
+        for (Server_Card *card : cards) {
+            out.append({player, card});
+        }
+    }
+    return out;
+}
+
 namespace
 {
 /// NAME-STATIC: set while a `SetName$` line's Affected$ is matched, as building those facts reads names again.
@@ -955,13 +970,24 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
     }
     if (!card->getCopyOf().isEmpty()) {
         // COPY-S1b: a copy has the copied card's characteristics. A copied card with no script leaves it unknown; the
-        // printed face of a Clone is never read in its place.
-        const auto lookup = library.find(card->getCopyOf());
-        if (!lookup) {
-            return store(nullptr);
+        // printed face of a Clone is never read in its place. A copy of a token script reads that token script's face
+        // (CR 707.2: a token's copiable values come from its token script).
+        const rules::CardFace *copied = nullptr;
+        const CardRulesState::CopyMods &mods = card->getCopyMods();
+        if (!mods.copyTokenScript.isEmpty()) {
+            const auto token = library.findToken(mods.copyTokenScript);
+            if (!token) {
+                return store(nullptr);
+            }
+            copied = &token->faces[qMax(0, token->faceIndex(mods.copyFace))];
+        } else {
+            const auto lookup = library.find(card->getCopyOf());
+            if (!lookup) {
+                return store(nullptr);
+            }
+            copied = &lookup.script->faces[lookup.face];
         }
-        const rules::CardFace *copied = &lookup.script->faces[lookup.face];
-        const QString &granted = card->getCopyMods().grantedAbility;
+        const QString &granted = mods.grantedAbility;
         // A copy of a prototyped spell is prototyped too (CR 707.10, 718.3b): its copiable values are the prototype's.
         // Only a token made by copying the spell carries the flag that way; a permanent that entered as a copy of
         // something has its own cast state, which says nothing about what it copied.
@@ -1005,18 +1031,66 @@ bool isCreature(const rules::CardScriptLibrary &library, const Server_Card *card
     return face ? hasType(face, QStringLiteral("Creature")) : !card->getPT().isEmpty();
 }
 
+int loyaltyCountersOn(const Server_Card *card)
+{
+    int sum = 0;
+    for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
+        const QString type = card->getCounterType(it.key());
+        if (type == QLatin1String("loyalty") || type == QLatin1String("defense")) {
+            sum += it.value();
+        }
+    }
+    return sum;
+}
+
+QString damageCounterKind(const rules::CardScriptLibrary &library, const Server_Card *target, bool &known)
+{
+    known = false;
+    if (!target) {
+        return {};
+    }
+    const rules::CardFacts facts = factsOf(library, target, false);
+    if (!facts.typesKnown && facts.types.isEmpty()) {
+        return {};
+    }
+    const bool walker = facts.types.contains(QStringLiteral("Planeswalker"));
+    const bool battle = facts.types.contains(QStringLiteral("Battle"));
+    if (!walker && !battle) {
+        known = true;
+        return {};
+    }
+    if (facts.types.contains(QStringLiteral("Creature")) || (walker && battle)) {
+        return {};
+    }
+    known = true;
+    return walker ? QStringLiteral("loyalty") : QStringLiteral("defense");
+}
+
 bool loyaltyCounterOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &counterId)
 {
-    const rules::CardFace *face = card->getFaceDown() ? nullptr : printedFaceOf(library, card);
-    if (!face || hasType(face, QStringLiteral("Creature")) ||
-        !(hasType(face, QStringLiteral("Planeswalker")) || hasType(face, QStringLiteral("Battle")))) {
+    // A face-down permanent is a 2/2 creature with no other characteristics (CR 708.2), so it is neither a
+    // planeswalker nor a battle; damage to it is creature damage (CR 120.3e) whatever counters it carries.
+    if (card->getFaceDown()) {
         return false;
     }
-    if (card->getCounters().size() != 1) {
+    bool known = false;
+    const QString wanted = damageCounterKind(library, card, known);
+    if (wanted.isEmpty()) {
         return false;
     }
-    counterId = card->getCounters().cbegin().key();
-    return true;
+    for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
+        if (card->getCounterType(it.key()) == wanted) {
+            counterId = it.key();
+            return true;
+        }
+    }
+    // A client that sets counters by plain id leaves them unnamed: its one counter on the permanent is the loyalty
+    // or defense counter.
+    if (card->getCounters().size() == 1 && card->getCounterType(card->getCounters().cbegin().key()).isEmpty()) {
+        counterId = card->getCounters().cbegin().key();
+        return true;
+    }
+    return false;
 }
 
 bool isPermanentFace(const rules::CardFace &face)
@@ -1774,8 +1848,7 @@ AddColorStatic parseAddColorStatic(const rules::ScriptAbility &ability, const QM
         return result;
     }
     result.condition = rules::StaticCondition::parse(ability);
-    if (result.condition.conditional &&
-        (!result.condition.isSupported() || !result.condition.unmeasurable(svars).isEmpty())) {
+    if (result.condition.conditional && !result.condition.measurable(svars)) {
         return result;
     }
     result.supported = true;
@@ -5453,6 +5526,34 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
     }
 }
 
+Server_Card *graveyardHostCard(const Server_Game *game, const Server_Card *aura)
+{
+    if (!game || !aura || aura->getEnchantedGraveCardId() < 0) {
+        return nullptr;
+    }
+    auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(aura->getEnchantedGraveOwnerId(), nullptr));
+    Server_CardZone *grave = owner ? owner->getZones().value(ZoneNames::GRAVE) : nullptr;
+    if (!grave) {
+        return nullptr;
+    }
+    Server_Card *host = nullptr;
+    if (const quintptr object = aura->getEnchantedGraveHostObject(); object != 0) {
+        for (Server_Card *card : grave->getCards()) {
+            if (reinterpret_cast<quintptr>(card) == object) {
+                host = card;
+                break;
+            }
+        }
+    } else {
+        host = grave->getCard(aura->getEnchantedGraveCardId());
+    }
+    if (!host) {
+        return nullptr;
+    }
+    const int recorded = aura->getEnchantedGraveZoneChanges();
+    return recorded < 0 || host->getZoneChanges() == recorded ? host : nullptr;
+}
+
 QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *host)
 {
     QSet<const Server_Card *> out;
@@ -6209,6 +6310,24 @@ std::optional<int>
 countPermanentsOfType(const rules::CardScriptLibrary &library, const Server_Player *who, const QString &type);
 } // namespace
 
+rules::CardFacts sacrificedFactsOf(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    // CR 708.2a: factsOf already gives a face-down permanent its public body (a nameless 2/2 Creature with no
+    // subtypes, colours or mana cost, mana value 0), and never reads its hidden face; that is its last-known info.
+    return factsOf(library, card, true, false);
+}
+
+void noteSacrificeHistory(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          Server_Player *controller,
+                          Server_Player *owner,
+                          const Server_Card *card,
+                          const rules::CardFacts *captured)
+{
+    game->noteSacrificed(controller->getPlayerId(), owner->getPlayerId(),
+                         captured ? *captured : sacrificedFactsOf(library, card), card);
+}
+
 void noteSacrificeHistory(Server_Game *game, Server_Player *controller, const Server_Card *card)
 {
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
@@ -6216,13 +6335,17 @@ void noteSacrificeHistory(Server_Game *game, Server_Player *controller, const Se
     if (!library || !effectsupport::findOwner(game, card, controller, owner).isEmpty()) {
         return;
     }
-    rules::CardFacts facts = factsOf(*library, card, true, false);
-    game->noteSacrificed(controller->getPlayerId(), owner->getPlayerId(), facts, card);
+    noteSacrificeHistory(game, *library, controller, owner, card);
+}
+
+void noteSacrificeEvent(Server_Game *game, Server_Player *controller, Server_Card *card)
+{
+    game->noteSacrificed(card, controller->getPlayerId());
 }
 
 void noteSacrifice(Server_Game *game, Server_Player *controller, Server_Card *card)
 {
-    game->noteSacrificed(card, controller->getPlayerId());
+    noteSacrificeEvent(game, controller, card);
     noteSacrificeHistory(game, controller, card);
 }
 
@@ -7049,6 +7172,25 @@ void noteTargetVanished(Server_Game *game,
     QList<VanishedTarget> all = spell->getVanishedFacts();
     all.append(gone);
     spell->setVanishedFacts(all);
+}
+
+rules::Match staticConditionMatch(Server_Game *game,
+                                  const rules::CardScriptLibrary &library,
+                                  const QList<Server_Player *> &players,
+                                  const rules::StaticCondition &condition,
+                                  const rules::CardFace &face,
+                                  Server_Player *controller,
+                                  const Server_Card *source)
+{
+    if (!condition.conditional) {
+        return rules::Match::Yes;
+    }
+    if (!game || !controller || !condition.measurable(face.svars)) {
+        return rules::Match::Unknown;
+    }
+    rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
+    board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+    return condition.evaluate(condition.measure(board, face.svars));
 }
 
 } // namespace serverrules

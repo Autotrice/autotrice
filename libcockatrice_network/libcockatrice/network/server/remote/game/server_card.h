@@ -344,6 +344,11 @@ struct CardRulesState
         /// "except it has this ability" (Clone GainThisAbility$, activated form): the host's ability line as written,
         /// added to the copy's face (printedFaceOf). Empty = none.
         QString grantedAbility;
+        /// The copied base face is a token script (`copyTokenScript` key) rather than a card script (CR 707.2: a
+        /// token's copiable values come from its token script). `copyFace` is the face name shown within that token
+        /// script (empty = front face). Neither is a copy exception, so isEmpty() ignores them.
+        QString copyTokenScript;
+        QString copyFace;
         [[nodiscard]] bool isEmpty() const
         {
             return grantedAbility.isEmpty() && addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower &&
@@ -885,6 +890,9 @@ struct CardRulesState
     /// LKI (CR 113.7a): on an ability or trigger token, whether its source was a permanent on the battlefield when the
     /// token was put on the stack. A non-battlefield source that later changes zone reads where it is, not as left.
     bool offeredSourceOnBattlefield = false;
+    /// Never-reused serial of the source card recorded on this ability/trigger token (0: unknown). Survives a retired
+    /// token being deleted (deleteLater) or undone so `ExiledWith` still identifies the exact source object (CR 400.7).
+    quintptr offeredSourceSerial = 0;
     /// LKI (CR 608.2h / 400.7): on an ability or trigger token, the number its source had chosen when the token was put
     /// on the stack (t8-742); unset when the source had none. Z: cleared with the token; R: no (server-only); U: yes.
     std::optional<int> offeredChosenNumber;
@@ -936,6 +944,11 @@ struct OfferedMember
     int chosenPlayerId = -1;
     /// Last known information: the number the source had chosen when the member was put on the stack (`powerEQChosen`).
     std::optional<int> chosenNumber;
+    /// LKI (CR 113.7a): the source's zone-change count when the member was offered, and whether it was then a
+    /// battlefield permanent (a leaver's source was on the battlefield when it triggered).
+    int sourceZoneChanges = -1;
+    bool sourceOnBattlefield = false;
+    quintptr sourceSerial = 0;
 };
 
 class Server_Card : public Server_ArrowTarget
@@ -1003,6 +1016,12 @@ private:
     /// different zone name; R: not sent (no client attach shape for a graveyard host); U: the Attach handler's undo.
     int enchantedGraveCardId = -1;
     int enchantedGraveOwnerId = -1;
+    /// GRAVE-HOST: the graveyard card's zone-change count when recorded, so a card that left that graveyard and
+    /// came back (CR 400.7) is not taken for the same object (-1: not recorded).
+    int enchantedGraveZoneChanges = -1;
+    /// GRAVE-HOST: the host card's object address when recorded (0: unknown). The card keeps its address when it
+    /// changes zones under another player's control and only its id changes, so an undo can follow it.
+    quintptr enchantedGraveHostObject = 0;
     Server_Card *stashedCard;
     // Merged permanents (mutate, CR 702.140 / 730): the cards merged into this one, oldest first, owned by it and in
     // no zone (like stashedCard). mergedTop says which component is on top: 0 = this card, n = mergedCards[n - 1].
@@ -1248,6 +1267,11 @@ public:
     {
         return rules.zoneChanges;
     }
+    /// Restores the zone-change count when an undo moves a card back to the zone it left, matching the snapshot path.
+    void setZoneChanges(int n)
+    {
+        rules.zoneChanges = n;
+    }
     /// The source's zoneChanges when this ability/trigger token was put on the stack; -1 when unknown.
     int getOfferedSourceZoneChanges() const
     {
@@ -1269,6 +1293,18 @@ public:
     bool isOfferedSourceOnBattlefield() const
     {
         return rules.offeredSourceOnBattlefield;
+    }
+    void setOfferedSourceOnBattlefield(bool value)
+    {
+        rules.offeredSourceOnBattlefield = value;
+    }
+    quintptr getOfferedSourceSerial() const
+    {
+        return rules.offeredSourceSerial;
+    }
+    void setOfferedSourceSerial(quintptr value)
+    {
+        rules.offeredSourceSerial = value;
     }
     const std::optional<rules::CardFacts> &getOfferedSourceFacts() const
     {
@@ -2246,11 +2282,24 @@ public:
     {
         return enchantedGraveOwnerId;
     }
-    /// GRAVE-HOST: sets (or with -1, -1 clears) the graveyard card this Aura enchants.
-    void setEnchantedGraveHost(int cardId, int ownerId)
+    /// GRAVE-HOST: the recorded host's zone-change count, or -1 when not recorded.
+    int getEnchantedGraveZoneChanges() const
+    {
+        return enchantedGraveZoneChanges;
+    }
+    /// GRAVE-HOST: the recorded host's object address, or 0 when not recorded.
+    quintptr getEnchantedGraveHostObject() const
+    {
+        return enchantedGraveHostObject;
+    }
+    /// GRAVE-HOST: sets (or with -1, -1 clears) the graveyard card this Aura enchants, with its zone-change count
+    /// and object address.
+    void setEnchantedGraveHost(int cardId, int ownerId, int zoneChanges = -1, quintptr hostObject = 0)
     {
         enchantedGraveCardId = cardId;
         enchantedGraveOwnerId = ownerId;
+        enchantedGraveZoneChanges = cardId >= 0 ? zoneChanges : -1;
+        enchantedGraveHostObject = cardId >= 0 ? hostObject : 0;
     }
 
     void setId(int _id)
@@ -2838,8 +2887,15 @@ public:
     /// The member the token stands for now (offeredEvent and its source).
     OfferedMember currentOfferedMember() const
     {
-        return {offeredEvent,    offeredTriggerSource,  rules.xPaid,
-                offeredOriginId, offeredChosenPlayerId, rules.offeredChosenNumber};
+        return {offeredEvent,
+                offeredTriggerSource,
+                rules.xPaid,
+                offeredOriginId,
+                offeredChosenPlayerId,
+                rules.offeredChosenNumber,
+                rules.offeredSourceZoneChanges,
+                rules.offeredSourceOnBattlefield,
+                rules.offeredSourceSerial};
     }
     /// Resolved the current member: the next one becomes current. False (nothing changes) when there is none.
     bool advanceOfferedMember()
@@ -2850,7 +2906,9 @@ public:
         const OfferedMember next = offeredQueue.takeFirst();
         offeredEvent = next.event;
         offeredTriggerSource = next.source;
-        rules.offeredSourceZoneChanges = -1;
+        rules.offeredSourceZoneChanges = next.sourceZoneChanges;
+        rules.offeredSourceOnBattlefield = next.sourceOnBattlefield;
+        rules.offeredSourceSerial = next.sourceSerial;
         rules.offeredChosenNumber = next.chosenNumber;
         rules.xPaid = next.xPaid;
         offeredOriginId = next.originId;
@@ -2863,7 +2921,9 @@ public:
         offeredQueue.prepend(currentOfferedMember());
         offeredEvent = member.event;
         offeredTriggerSource = member.source;
-        rules.offeredSourceZoneChanges = -1;
+        rules.offeredSourceZoneChanges = member.sourceZoneChanges;
+        rules.offeredSourceOnBattlefield = member.sourceOnBattlefield;
+        rules.offeredSourceSerial = member.sourceSerial;
         rules.offeredChosenNumber = member.chosenNumber;
         rules.xPaid = member.xPaid;
         offeredOriginId = member.originId;

@@ -152,6 +152,9 @@ struct EffectStatic
     const Server_Card *sourceCard = nullptr;
     QPointer<QObject> sourceObject = {}; ///< the same card, null once it is deleted (see RememberedObject::object)
     bool sourceRecorded = false;         ///< whether sourceObject was set
+    /// Never-reused serial of @ref sourceCard (0: unknown). Matches retired/deleted token sources without
+    /// dereferencing sourceCard or colliding on reused card ids (CR 400.7).
+    quintptr sourceSerial = 0;
     /// `UntilHostLeavesPlayOrEOT`: sourceCard's zone-change count when the effect was made (-1: not tied to its host).
     /// The effect then ends as soon as that object is no longer on a battlefield, and at end of turn anyway.
     int hostZoneChanges = -1;

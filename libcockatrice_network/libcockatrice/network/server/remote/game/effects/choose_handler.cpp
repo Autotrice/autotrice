@@ -342,11 +342,18 @@ public:
             }
         }
         Server_Card *source = spellChoice ? ctx.spell : ctx.sourcePermanent;
-        if (!spellChoice && (!source || !source->getZone() || source->getZone()->getName() != ZoneNames::TABLE ||
-                             !source->getZone()->getPlayer())) {
+        const bool sourceOnBattlefield = source && source->getZone() &&
+                                         source->getZone()->getName() == ZoneNames::TABLE &&
+                                         source->getZone()->getPlayer();
+        // A NameCard whose source left the battlefield as a cost (The Stone Brain exiles itself): the ability's
+        // controller still chooses, and the name lasts for this resolve only (plannedChosenName), like a spell's.
+        const bool sourceGoneName = isName && !spellChoice && source && !sourceOnBattlefield;
+        if (!spellChoice && !sourceOnBattlefield && !sourceGoneName) {
             return QStringLiteral("the permanent that makes the choice is not on the battlefield; choose by hand");
         }
-        auto *controller = spellChoice ? ctx.caster : qobject_cast<Server_Player *>(source->getZone()->getPlayer());
+        auto *controller = spellChoice           ? ctx.caster
+                           : sourceOnBattlefield ? qobject_cast<Server_Player *>(source->getZone()->getPlayer())
+                                                 : ctx.caster;
         if (!controller) {
             return QStringLiteral("the permanent that makes the choice has no controller; choose by hand");
         }
@@ -372,7 +379,8 @@ public:
         // EXCLUDE-CHOSEN: the names this permanent has already chosen are not offered again. With none left the
         // link does nothing and asks nothing (Garth One-Eye after its sixth name).
         if (isName && spec.excludeChosen) {
-            for (const QString &chosen : source->getChosenNames()) {
+            const QStringList alreadyChosen = source ? source->getChosenNames() : QStringList();
+            for (const QString &chosen : alreadyChosen) {
                 spec.options.removeAll(chosen);
             }
             if (spec.options.isEmpty()) {
@@ -591,9 +599,14 @@ public:
         if (isName && ctx.remembered) {
             ctx.remembered->plannedChosenName = value; // E7: later links of this resolve read it as `NamedCard`
         }
-        if (isName && ctx.remembered && ctx.sourcePermanent && ctx.isLeaving && ctx.isLeaving(ctx.sourcePermanent)) {
-            // An earlier link of this chain sacrifices the source, so there is no permanent left to keep the name on:
-            // it lasts for this resolve only, like a spell's name (The Heron Moon).
+        if (isName && (sourceGoneName || (ctx.remembered && ctx.sourcePermanent && ctx.isLeaving &&
+                                          ctx.isLeaving(ctx.sourcePermanent)))) {
+            // An earlier link of this chain sacrifices the source, or its cost already moved it off the battlefield,
+            // so there is no permanent left to keep the name on: it lasts for this resolve only, like a spell's name
+            // (The Heron Moon, The Stone Brain).
+            if (!ctx.remembered) {
+                return QStringLiteral("the chosen name can't be kept for this resolve; choose by hand");
+            }
             if (!rules::chosenNameSpellReaderReasons(link, svars).isEmpty()) {
                 return QStringLiteral(
                     "a later part of this effect reads the chosen name in a way the server can't give "
@@ -1018,11 +1031,8 @@ public:
             return; // the source left the battlefield: a new object keeps nothing
         }
         if (kind == ChosenPlayer) {
-            ResolveUndoStep undo;
-            undo.kind = ResolveUndoStep::Handler;
-            undo.handler = kStateFamily;
-            undo.playerId = controller->getPlayerId();
-            undo.cardId = source->getId();
+            ResolveUndoStep undo =
+                effecthandlers::handlerStep(kStateFamily, controller->getPlayerId(), source->getId());
             undo.data.insert(kKind, static_cast<int>(kind));
             undo.data.insert(kBeforeKnown, source->getChosenPlayerId());
             source->setChosenPlayerId(players.value(0, -1));
@@ -1089,11 +1099,7 @@ public:
             source->setChosenCards(after);
         }
         serverrules::invalidateActiveEvalCache(controller->getGame());
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kStateFamily;
-        step.playerId = controller->getPlayerId();
-        step.cardId = source->getId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kStateFamily, controller->getPlayerId(), source->getId());
         step.data.insert(kKind, static_cast<int>(kind));
         step.data.insert(kBefore, cardRefs(before));
         QStringList playerIds;
@@ -2093,11 +2099,7 @@ void applyValue(Server_Card *card,
     store(controller, ges, card, kind == ChoiceKind::Type ? value : oldType,
           kind == ChoiceKind::Color ? value : oldColor, kind == ChoiceKind::Name ? value : oldName);
 
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = kFamily;
-    step.playerId = controller->getPlayerId();
-    step.cardId = card->getId();
+    ResolveUndoStep step = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
     step.data.insert(kType, oldType);
     step.data.insert(kColor, oldColor);
     step.data.insert(kName, oldName);
@@ -2130,11 +2132,7 @@ public:
                                       annotationWith(oldAnnotation, card->chosenSummary()));
         serverrules::invalidateActiveEvalCache(controller->getGame());
 
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = controller->getPlayerId();
-        step.cardId = card->getId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
         step.data.insert(kType, card->getChosenType());
         step.data.insert(kColor, card->getChosenColor());
         step.data.insert(kName, oldName);
@@ -2193,11 +2191,7 @@ void effecthandlers::applyChosenNumber(Server_Card *card,
                                        GameEventStorage &ges,
                                        QList<ResolveUndoStep> &undoSteps)
 {
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = kFamily;
-    step.playerId = controller->getPlayerId();
-    step.cardId = card->getId();
+    ResolveUndoStep step = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
     step.data.insert(kType, card->getChosenType());
     step.data.insert(kColor, card->getChosenColor());
     step.data.insert(kName, card->getChosenName());
@@ -2222,11 +2216,7 @@ void effecthandlers::applyChosenParity(Server_Card *card,
                                        GameEventStorage &ges,
                                        QList<ResolveUndoStep> &undoSteps)
 {
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = kFamily;
-    step.playerId = controller->getPlayerId();
-    step.cardId = card->getId();
+    ResolveUndoStep step = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
     step.data.insert(kType, card->getChosenType());
     step.data.insert(kColor, card->getChosenColor());
     step.data.insert(kName, card->getChosenName());
@@ -2249,11 +2239,7 @@ void effecthandlers::applyChosenMode(Server_Card *card,
                                      GameEventStorage &ges,
                                      QList<ResolveUndoStep> &undoSteps)
 {
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = kFamily;
-    step.playerId = controller->getPlayerId();
-    step.cardId = card->getId();
+    ResolveUndoStep step = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
     step.data.insert(kType, card->getChosenType());
     step.data.insert(kColor, card->getChosenColor());
     step.data.insert(kName, card->getChosenName());

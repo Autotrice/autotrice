@@ -73,11 +73,7 @@ public:
             return;
         }
         card->setPrepared(prepare);
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = controller->getPlayerId();
-        undoStep.cardId = card->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
         undoStep.data.insert(kAttrKey, kPrepared);
         undoStep.data.insert(kBeforeKey, !prepare);
         undoSteps.append(undoStep);
@@ -108,11 +104,7 @@ public:
         }
         const bool before = card->isSuspected();
         card->setSuspected(suspect);
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = controller->getPlayerId();
-        undoStep.cardId = card->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
         undoStep.data.insert(kAttrKey, QStringLiteral("Suspected"));
         undoStep.data.insert(kBeforeKey, before);
         undoSteps.append(undoStep);
@@ -144,11 +136,7 @@ public:
             return;
         }
         owner->registerCommander(card, &ges, owner->getGame() && owner->getGame()->getGameStarted());
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = owner->getPlayerId();
-        undoStep.cardId = card->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, owner->getPlayerId(), card->getId());
         undoStep.data.insert(kAttrKey, kCommander);
         undoSteps.append(undoStep);
     }
@@ -245,11 +233,7 @@ public:
                 controller->getGame()->noteCardEvent(rules::TriggerSpec::Event::BecomesPlotted, card);
             }
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = controller->getPlayerId();
-        undoStep.cardId = card->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
         undoStep.data.insert(kAttrKey, attribute);
         undoStep.data.insert(kBeforeKey, false);
         undoStep.data.insert(kZoneKey, card->getZone() ? card->getZone()->getName() : QString());
@@ -278,11 +262,7 @@ public:
         if (card->isSaddled(epoch)) {
             return; // already saddled this turn: nothing to change or undo
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = controller->getPlayerId();
-        undoStep.cardId = card->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
         undoStep.data.insert(kSaddledBeforeKey, card->getSaddledEpoch());
         undoStep.data.insert(kSaddledNowKey, epoch);
         card->setSaddledEpoch(epoch);

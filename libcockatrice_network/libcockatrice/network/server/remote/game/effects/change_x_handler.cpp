@@ -54,10 +54,7 @@ public:
             return; // it left the stack while the chain was planned: nothing to change
         }
         spell->setXPaid(newX);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = zone->getPlayer()->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, zone->getPlayer()->getPlayerId(), -1);
         step.data.insert(kCard, spell->getId());
         step.data.insert(kOldX, oldX);
         undoSteps.append(step);

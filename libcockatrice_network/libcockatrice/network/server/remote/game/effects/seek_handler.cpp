@@ -70,10 +70,7 @@ public:
         if (moved.isEmpty()) {
             return;
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = player->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, player->getPlayerId(), -1);
         // A later link of this resolve may move the found card on out of the hand (`Origin$ Hand | Defined$
         // Remembered`); the resolver then skips this step's check, as the later undo puts the card back first.
         step.cardId = moved.first();

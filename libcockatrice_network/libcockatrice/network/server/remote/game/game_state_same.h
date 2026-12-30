@@ -250,6 +250,7 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.exhaustKey, b.exhaustKey) && same(a.exhaustSourceZoneChanges, b.exhaustSourceZoneChanges) &&
            same(a.offeredSourceZoneChanges, b.offeredSourceZoneChanges) &&
            same(a.offeredSourceOnBattlefield, b.offeredSourceOnBattlefield) &&
+           same(a.offeredSourceSerial, b.offeredSourceSerial) &&
            same(a.offeredChosenNumber, b.offeredChosenNumber) && same(a.offeredSourceFacts, b.offeredSourceFacts) &&
            same(a.mayLookFaceDownPlayers, b.mayLookFaceDownPlayers);
 }
@@ -257,7 +258,9 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
 inline bool same(const OfferedMember &a, const OfferedMember &b)
 {
     return same(a.event, b.event) && same(a.source, b.source) && same(a.xPaid, b.xPaid) &&
-           same(a.originId, b.originId) && same(a.chosenPlayerId, b.chosenPlayerId);
+           same(a.originId, b.originId) && same(a.chosenPlayerId, b.chosenPlayerId) &&
+           same(a.chosenNumber, b.chosenNumber) && same(a.sourceZoneChanges, b.sourceZoneChanges) &&
+           same(a.sourceOnBattlefield, b.sourceOnBattlefield) && same(a.sourceSerial, b.sourceSerial);
 }
 
 inline bool same(const CardRulesState::CopyMods &a, const CardRulesState::CopyMods &b)
@@ -268,7 +271,8 @@ inline bool same(const CardRulesState::CopyMods &a, const CardRulesState::CopyMo
            same(a.setsCreatureTypes, b.setsCreatureTypes) && same(a.creatureTypes, b.creatureTypes) &&
            same(a.setsPower, b.setsPower) && same(a.setsToughness, b.setsToughness) && same(a.newName, b.newName) &&
            same(a.nonLegendary, b.nonLegendary) && same(a.power, b.power) && same(a.toughness, b.toughness) &&
-           same(a.grantedAbility, b.grantedAbility);
+           same(a.grantedAbility, b.grantedAbility) && same(a.copyTokenScript, b.copyTokenScript) &&
+           same(a.copyFace, b.copyFace);
 }
 
 inline bool same(const CardRulesState::DepartedMemory &a, const CardRulesState::DepartedMemory &b)

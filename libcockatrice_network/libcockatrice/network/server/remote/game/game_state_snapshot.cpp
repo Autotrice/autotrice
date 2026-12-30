@@ -51,7 +51,8 @@ inline bool same(const color &a, const color &b)
 inline bool same(const AbilityTokenMark &a, const AbilityTokenMark &b)
 {
     return a.source == b.source && a.abilityIndex == b.abilityIndex && a.triggerIndex == b.triggerIndex &&
-           a.originalHost == b.originalHost && a.sourceZoneChanges == b.sourceZoneChanges;
+           a.originalHost == b.originalHost && a.sourceZoneChanges == b.sourceZoneChanges &&
+           a.sourceSerial == b.sourceSerial;
 }
 
 bool sameCard(const Server_CardState &a, const Server_CardState &b)
@@ -77,7 +78,7 @@ bool ArrowValue::operator==(const ArrowValue &other) const
 {
     return id == other.id && startCard == other.startCard && targetItem == other.targetItem &&
            same(arrowColor, other.arrowColor) && phaseCreated == other.phaseCreated &&
-           phaseDeleted == other.phaseDeleted && legality == other.legality;
+           phaseDeleted == other.phaseDeleted && legality == other.legality && legalLinks == other.legalLinks;
 }
 
 bool CounterValue::operator==(const CounterValue &other) const
@@ -145,6 +146,41 @@ void Access::restoreZone(Server_CardZone &zone, const CardZoneState &state)
     zone.staticLookAtTopCard = state.staticLookAtTopCard;
 }
 
+void Access::setZoneCards(Server_CardZone &zone, const QList<Server_Card *> &cards)
+{
+    zone.cards = cards;
+}
+
+void Access::placeKeptGridCard(Server_CardZone &zone, Server_Card *card)
+{
+    if (!zone.has_coords || !card || card->getParentCard()) {
+        return;
+    }
+    int x = card->getX();
+    int y = card->getY();
+    if (y < 0) {
+        y = 0;
+    }
+    const QMap<int, Server_Card *> &row = zone.coordinateMap.value(y);
+    if (x < 0 || row.contains(x)) {
+        // Pass -1 so getFreeGridColumn allocates an empty pile rather than stacking onto x + 1 / x + 2.
+        x = zone.getFreeGridColumn(-1, y, card->getName(), true);
+        if (x < 0 || row.contains(x) || row.contains(x + 1) || row.contains(x + 2)) {
+            x = 0;
+            while (row.contains(x) || row.contains(x + 1) || row.contains(x + 2)) {
+                x += 3;
+            }
+        }
+    }
+    card->setCoords(x, y);
+    zone.insertCardIntoCoordMap(card, x, y);
+}
+
+void Access::removeFromCoordMap(Server_CardZone &zone, Server_Card *card, int oldX, int oldY)
+{
+    zone.removeCardFromCoordMap(card, oldX, oldY);
+}
+
 /// Whether @p target is a player of @p game, found by address alone: a saved target may be deleted by now.
 static bool isPlayer(const Server_Game *game, const Server_ArrowTarget *target)
 {
@@ -177,6 +213,7 @@ PlayerState Access::capturePlayer(const Server_AbstractPlayer &player)
         value.phaseCreated = arrow->getPhaseCreated();
         value.phaseDeleted = arrow->getPhaseDeleted();
         value.legality = arrow->getDrawnLegality();
+        value.legalLinks = arrow->getDrawnLegalLinks();
         state.arrows.append(value);
     }
     if (const auto *p = qobject_cast<const Server_Player *>(&player)) {
@@ -228,6 +265,7 @@ void Access::restoreArrows(Server_AbstractPlayer &player, const QList<ArrowValue
         auto *arrow = new Server_Arrow(value.id, value.startCard, value.targetItem, value.arrowColor,
                                        value.phaseCreated, value.phaseDeleted);
         arrow->setDrawnLegality(value.legality);
+        arrow->setDrawnLegalLinks(value.legalLinks);
         player.arrows.insert(value.id, arrow);
     }
 }
@@ -305,14 +343,197 @@ void Access::restoreCounters(Server_Player &p, const PlayerDelta &delta)
     }
 }
 
-void Access::restoreMana(Server_Player &p, const ManaState &state)
+namespace
 {
-    p.manaHistory = state.history;
-    p.manaActionsRecorded = state.actionsRecorded;
-    p.restrictedLots = state.restricted;
-    p.persistentMana = state.persistent;
-    p.combatMana = state.combat;
-    p.companionActionUsed = state.companionActionUsed;
+QList<rules::ManaLot> lotsOnlyIn(const QList<rules::ManaLot> &from, const QList<rules::ManaLot> &subtract)
+{
+    QList<rules::ManaLot> rest = from;
+    for (const rules::ManaLot &lot : subtract) {
+        int need = lot.count;
+        for (rules::ManaLot &have : rest) {
+            if (need > 0 && have.sameKind(lot)) {
+                const int cut = qMin(need, have.count);
+                have.count -= cut;
+                need -= cut;
+            }
+        }
+    }
+    rest.removeIf([](const rules::ManaLot &lot) { return lot.count <= 0; });
+    return rest;
+}
+
+QList<rules::ProvenanceLot> provenanceOnlyIn(const QList<rules::ProvenanceLot> &from,
+                                             const QList<rules::ProvenanceLot> &subtract)
+{
+    QList<rules::ProvenanceLot> rest = from;
+    for (const rules::ProvenanceLot &lot : subtract) {
+        int need = lot.count;
+        for (rules::ProvenanceLot &have : rest) {
+            if (need > 0 && have.sameKind(lot)) {
+                const int cut = qMin(need, have.count);
+                have.count -= cut;
+                need -= cut;
+            }
+        }
+    }
+    rest.removeIf([](const rules::ProvenanceLot &lot) { return lot.count <= 0; });
+    return rest;
+}
+
+ManaState mergeManaState(const ManaState &before, const ManaState &after, const ManaState &live)
+{
+    ManaState target = before;
+    bool hasNewer = false;
+    for (const ManaRecord &record : live.history) {
+        if (record.serial > after.actionsRecorded) {
+            target.history.append(record); // a mana action taken after the record
+            hasNewer = true;
+        }
+    }
+    target.actionsRecorded = before.actionsRecorded + (live.actionsRecorded - after.actionsRecorded);
+    if (hasNewer) {
+        // Never reuse a serial still held by a kept ManaRecord.
+        target.actionsRecorded = std::max(target.actionsRecorded, live.actionsRecorded);
+    }
+    for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+        target.persistent.at(i) = qMax(0, live.persistent.at(i) + before.persistent.at(i) - after.persistent.at(i));
+        target.combat.at(i) =
+            qBound(0, live.combat.at(i) + before.combat.at(i) - after.combat.at(i), target.persistent.at(i));
+    }
+    target.restricted = before.restricted;
+    for (const rules::ManaLot &lot : lotsOnlyIn(live.restricted.lots(), after.restricted.lots())) {
+        target.restricted.add(lot);
+    }
+    const QList<rules::ManaLot> spentLots = lotsOnlyIn(after.restricted.lots(), live.restricted.lots());
+    if (!spentLots.isEmpty()) {
+        (void)target.restricted.remove(spentLots);
+    }
+    for (const rules::ProvenanceLot &lot :
+         provenanceOnlyIn(live.restricted.provenance(), after.restricted.provenance())) {
+        target.restricted.addProvenance(lot);
+    }
+    const QList<rules::ProvenanceLot> spentProvenance =
+        provenanceOnlyIn(after.restricted.provenance(), live.restricted.provenance());
+    if (!spentProvenance.isEmpty()) {
+        target.restricted.removeProvenance(spentProvenance);
+    }
+    if (live.companionActionUsed != after.companionActionUsed) {
+        target.companionActionUsed = live.companionActionUsed;
+    }
+    return target;
+}
+
+/// If @p record references a card moved by the entry, returns a display name for that card; otherwise empty.
+QString movedCardNamedByManaRecord(const ManaRecord &record,
+                                   int payerId,
+                                   const QHash<int, QSet<int>> &movedCardIds,
+                                   const QHash<int, QSet<int>> &movedOntoStack)
+{
+    const auto fallbackName = [&record](const QString &name) {
+        if (!name.isEmpty()) {
+            return name;
+        }
+        return record.cardName.isEmpty() ? QStringLiteral("a card") : record.cardName;
+    };
+    const auto isMoved = [&movedCardIds](int playerId, int cardId) {
+        return cardId >= 0 && movedCardIds.value(playerId).contains(cardId);
+    };
+    if (record.kind == ManaRecord::PayCost && movedOntoStack.value(payerId).contains(record.cardId)) {
+        // The payment for the spell this entry put on the stack is the payment undoEntryWithPayments
+        // handles; a stuck one is deliberately left behind instead of blocking the cast's undo.
+        return {};
+    }
+    if (isMoved(payerId, record.cardId)) {
+        return fallbackName(record.cardName);
+    }
+    for (int i = 0; i < record.tappedIds.size(); ++i) {
+        if (isMoved(payerId, record.tappedIds.at(i))) {
+            return fallbackName(record.tappedNames.value(i));
+        }
+    }
+    for (const ManaRecord::UntappedPick &pick : record.untappedPicks) {
+        if (isMoved(pick.playerId, pick.cardId)) {
+            return fallbackName(pick.name);
+        }
+    }
+    if (isMoved(payerId, record.sacrificedCardId)) {
+        return fallbackName(record.cardName);
+    }
+    for (int id : record.sacrificedCardIds) {
+        if (isMoved(payerId, id)) {
+            return fallbackName(record.cardName);
+        }
+    }
+    for (const ManaRecord::AltExiled &exiled : record.altExiled) {
+        if (isMoved(payerId, exiled.cardId)) {
+            return fallbackName(exiled.name);
+        }
+    }
+    for (const ResolveUndoStep &step : record.altLeft) {
+        for (const ResolveSnapshotCard &card : step.leftBattlefield) {
+            if (isMoved(card.playerId, card.cardId) || isMoved(card.ownerId, card.movedCardId)) {
+                return fallbackName(card.name);
+            }
+        }
+    }
+    for (const ManaRecord::UnattachedForCost &unattached : record.unattachedForCost) {
+        if (isMoved(unattached.attachedPlayerId, unattached.attachedCardId) ||
+            isMoved(unattached.hostPlayerId, unattached.hostCardId)) {
+            return fallbackName(record.cardName);
+        }
+    }
+    if (record.loyaltyRecorded && isMoved(payerId, record.loyaltySourceId)) {
+        return fallbackName(record.loyaltySourceName);
+    }
+    if (record.counterAllRecorded && isMoved(payerId, record.counterAllSourceId)) {
+        return fallbackName(record.cardName);
+    }
+    if (isMoved(payerId, record.selfCostSourceId)) {
+        return fallbackName(record.cardName);
+    }
+    if (record.ninjaRecorded && isMoved(payerId, record.ninjaCardId)) {
+        return fallbackName(record.cardName);
+    }
+    return {};
+}
+} // namespace
+
+void Access::restoreMana(Server_Player &p, const ManaState &state, const ManaState *afterState)
+{
+    if (!afterState) {
+        p.manaHistory = state.history;
+        p.manaActionsRecorded = state.actionsRecorded;
+        p.restrictedLots = state.restricted;
+        p.persistentMana = state.persistent;
+        p.combatMana = state.combat;
+        p.companionActionUsed = state.companionActionUsed;
+        return;
+    }
+    ManaState live;
+    live.history = p.manaHistory;
+    live.actionsRecorded = p.manaActionsRecorded;
+    live.restricted = p.restrictedLots;
+    live.persistent = p.persistentMana;
+    live.combat = p.combatMana;
+    live.companionActionUsed = p.companionActionUsed;
+    const ManaState target = mergeManaState(state, *afterState, live);
+    p.manaHistory = target.history;
+    p.manaActionsRecorded = target.actionsRecorded;
+    p.restrictedLots = target.restricted;
+    p.persistentMana = target.persistent;
+    p.combatMana = target.combat;
+    p.companionActionUsed = target.companionActionUsed;
+}
+
+QList<ManaRecord> Access::newerManaAfter(const Server_Player &player, int serial)
+{
+    QList<ManaRecord> out;
+    for (const ManaRecord &record : player.manaHistory) {
+        if (record.serial > serial) {
+            out.append(record);
+        }
+    }
+    return out;
 }
 
 Server_Card *Access::stashOf(const Server_Card *card)
@@ -455,8 +676,13 @@ public:
         const Server_AbstractPlayer *player = all.value(key.first, nullptr);
         return player ? player->getZones().value(key.second, nullptr) : nullptr;
     }
-    /// The abilities and other tokens on a restored stack that nothing accounts for. A paid activation makes no entry,
-    /// so an older entry doesn't know of its token. Undoing that entry takes the token away.
+    bool restoredContains(const Server_CardZone *zone) const
+    {
+        return restored.contains(zone);
+    }
+    /// The activated-ability tokens on a restored stack that nothing accounts for and no payment still backs: a paid
+    /// activation makes no entry, so an older entry doesn't know of its token, and once its payment was taken back
+    /// undoing that older entry takes the unpaid token away. Newer paid abilities, spells and trigger offers stay.
     QList<Server_Card *> unknownOnStack(const QHash<Server_Card *, Server_CardState> &cards,
                                         const QMap<ZoneKey, CardZoneState> &zones,
                                         const QList<Server_Card *> &toRetire) const
@@ -467,11 +693,16 @@ public:
             if (!zone || zone->getName() != ZoneNames::STACK) {
                 continue;
             }
+            const auto *holder = qobject_cast<const Server_Player *>(zone->getPlayer());
             for (Server_Card *card : zone->getCards()) {
-                if (card->getDestroyOnZoneChange() && !it.value().cards.contains(card) && !cards.contains(card) &&
-                    !toRetire.contains(card)) {
-                    unknown.append(card);
+                if (!card->getDestroyOnZoneChange() || !card->isOfferedAbility() || it.value().cards.contains(card) ||
+                    cards.contains(card) || toRetire.contains(card)) {
+                    continue;
                 }
+                if (holder && holder->isPaidFor(card)) {
+                    continue;
+                }
+                unknown.append(card);
             }
         }
         return unknown;
@@ -562,20 +793,104 @@ bool writeBack(Server_Game *game,
                QMap<int, PlayerDelta> players,
                const GameStateDelta *entry,
                QList<Server_Card *> toRetire,
-               QString *failure = nullptr,
+               QString *why,
                bool checkMoved = true)
 {
-    const auto fail = [failure](const QString &why) {
-        if (failure) {
-            *failure = why;
-        }
-        return false;
-    };
+    const bool perItemZones = entry && checkMoved;
     SnapshotRegistry &registry = game->snapshotRegistry();
     const QSet<Server_Card *> live = liveCards(game);
     const QMap<int, Server_AbstractPlayer *> all = game->getPlayers();
     const CardsMadeAgain madeAgain(game, live, toRetire);
     const Places places(all, zones);
+    const auto refuse = [&](const QString &reason) {
+        if (why) {
+            *why = reason;
+        }
+        qWarning().noquote() << "writeBack:" << reason;
+        return false;
+    };
+    const auto cardName = [](const Server_Card *card) {
+        return card && !card->getFaceDown() ? card->getName() : QStringLiteral("a card");
+    };
+    const auto laterEntryTouching = [&](const Server_Card *card) -> QString {
+        if (!entry) {
+            return {};
+        }
+        int self = -1;
+        for (int i = 0; i < game->resolveRecordCount(); ++i) {
+            if (game->resolveRecordAt(i).delta.get() == entry) {
+                self = i;
+                break;
+            }
+        }
+        if (self < 0) {
+            return {};
+        }
+        const auto touches = [card](const GameStateDelta &delta) {
+            Server_Card *p = const_cast<Server_Card *>(card);
+            if (delta.cards.contains(p) || delta.added.contains(p) || delta.places.contains(card) ||
+                delta.placesAfter.contains(card)) {
+                return true;
+            }
+            for (const auto &z : delta.zones) {
+                if (z.cards.contains(p)) {
+                    return true;
+                }
+            }
+            for (const auto &z : delta.zoneCardsAfter) {
+                if (z.contains(p)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const int id = card->getId();
+        std::function<bool(const ResolveRecord &)> stepsTouch = [&](const ResolveRecord &record) {
+            const auto stepTouches = [id](const ResolveUndoStep &step) {
+                if (step.cardId == id || step.countered.cardId == id || step.drawnCardIds.contains(id) ||
+                    step.milledCardIds.contains(id) || step.discardedCardIds.contains(id) ||
+                    step.createdTokenIds.contains(id)) {
+                    return true;
+                }
+                for (const ResolveSnapshotCard &snap : step.leftBattlefield) {
+                    if (snap.cardId == id) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            for (const ResolveUndoStep &step : record.steps) {
+                if (stepTouches(step)) {
+                    return true;
+                }
+            }
+            for (const ResolveRecord &member : record.members) {
+                if (member.spellCardId == id || member.spellMovedCardId == id || stepsTouch(member)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        for (int i = game->resolveRecordCount() - 1; i > self; --i) {
+            const ResolveRecord &later = game->resolveRecordAt(i);
+            const bool names = (later.delta && touches(*later.delta)) || later.spellCardId == id ||
+                               later.spellMovedCardId == id || stepsTouch(later);
+            if (names) {
+                const QString label = later.displayName(false);
+                if (!label.isEmpty()) {
+                    return label;
+                }
+            }
+        }
+        return {};
+    };
+    const auto movedSince = [&](const Server_Card *card, const QString &what) {
+        const QString blocker = laterEntryTouching(card);
+        return refuse(blocker.isEmpty()
+                          ? QStringLiteral("%1 %2; undo what came after it first").arg(cardName(card), what)
+                          : QStringLiteral("%1 %2; undo \"%3\" first").arg(cardName(card), what, blocker));
+    };
+
     QHash<Server_Card *, Server_CardState> cards;
     for (auto it = changed.constBegin(); it != changed.constEnd(); ++it) {
         // #3671: what a token was before goes to the one in its place now; one that never came back is gone.
@@ -583,14 +898,11 @@ bool writeBack(Server_Game *game,
             it.key()->getDestroyOnZoneChange() ? madeAgain.current(it.key(), it.value().zone) : nullptr;
         if (entry && it.key()->getDestroyOnZoneChange() && !live.contains(it.key()) && !again &&
             entry->placesAfter.contains(it.key())) {
-            qWarning() << "writeBack: a token changed by the entry is gone and was not made again";
-            return false;
+            return refuse(QStringLiteral("a token changed by the entry is gone and was not made again"));
         }
         Server_Card *card = again ? again : it.key();
         if (entry && checkMoved && places.zoneOf(card) != places.zoneAt(entry->placesAfter.value(it.key(), NO_PLACE))) {
-            qWarning() << "writeBack: card" << it.value().id << "has moved since";
-            return fail(
-                QStringLiteral("card %1 (#%2) has moved since").arg(it.value().cardRef.name).arg(it.value().id));
+            return movedSince(card, QStringLiteral("has moved since this entry"));
         }
         Server_CardState state = it.value();
         if (again) {
@@ -601,25 +913,22 @@ bool writeBack(Server_Game *game,
     }
     for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
         if (!live.contains(it.key()) && !registry.isParked(it.key())) {
-            qWarning() << "writeBack: card" << it.value().id << "is neither in play nor parked";
-            return fail(QStringLiteral("card %1 (#%2) is gone").arg(it.value().cardRef.name).arg(it.value().id));
+            return refuse(QStringLiteral("card %1 is neither in play nor parked").arg(it.value().id));
         }
         // restoreAll puts the stash pointer back, so the stashed card must still exist too.
         Server_Card *stash = it.value().stashedCard;
         if (stash && !cards.contains(stash) && !live.contains(stash) && !registry.isParked(stash)) {
-            qWarning() << "writeBack: the card stashed behind card" << it.value().id << "is gone";
-            return fail(QStringLiteral("a card stashed behind card #%1 is gone").arg(it.value().id));
+            return refuse(QStringLiteral("the card stashed behind card %1 is gone").arg(it.value().id));
         }
         for (Server_Card *merged : it.value().mergedCards) {
             if (!cards.contains(merged) && !live.contains(merged) && !registry.isParked(merged)) {
-                qWarning() << "writeBack: a card merged into card" << it.value().id << "is gone";
-                return fail(QStringLiteral("a card merged into card #%1 is gone").arg(it.value().id));
+                return refuse(QStringLiteral("a card merged into card %1 is gone").arg(it.value().id));
             }
         }
     }
     for (auto it = zones.constBegin(); it != zones.constEnd(); ++it) {
         if (!all.contains(it.key().first) || !all.value(it.key().first)->getZones().contains(it.key().second)) {
-            return fail(QStringLiteral("zone %1 of player %2 is gone").arg(it.key().second).arg(it.key().first));
+            return refuse(QStringLiteral("a zone of the entry is gone"));
         }
     }
     // #3674: the zones, attachments and arrows name cards too, and those may be gone.
@@ -628,19 +937,26 @@ bool writeBack(Server_Game *game,
     };
     for (auto it = zones.begin(); it != zones.end(); ++it) {
         const Server_CardZone *zone = all.value(it.key().first)->getZones().value(it.key().second);
-        for (Server_Card *&card : it.value().cards) {
+        QList<Server_Card *> remapped;
+        QSet<Server_Card *> seen;
+        remapped.reserve(it.value().cards.size());
+        for (Server_Card *card : it.value().cards) {
             card = nowOf(card, zone);
             if (!card) {
-                qWarning() << "writeBack: a card that was in zone" << it.key().second << "is gone";
-                return fail(QStringLiteral("a card that was in %1 is gone").arg(it.key().second));
+                return refuse(QStringLiteral("a card that was in zone %1 is gone").arg(it.key().second));
+            }
+            if (!seen.contains(card)) {
+                seen.insert(card);
+                remapped.append(card);
             }
         }
+        it.value().cards = remapped;
         for (auto &row : it.value().coordinateMap) {
             for (Server_Card *&card : row) {
                 card = nowOf(card, zone);
                 if (!card) {
-                    qWarning() << "writeBack: a card that was in the grid of zone" << it.key().second << "is gone";
-                    return fail(QStringLiteral("a card in the grid of %1 is gone").arg(it.key().second));
+                    return refuse(
+                        QStringLiteral("a card that was in the grid of zone %1 is gone").arg(it.key().second));
                 }
             }
         }
@@ -648,12 +964,220 @@ bool writeBack(Server_Game *game,
     if (entry) {
         toRetire.append(places.unknownOnStack(cards, zones, toRetire));
     }
-    if (entry && !places.zonesAddUp(cards, zones, toRetire)) {
-        return fail(QStringLiteral("the cards in a zone do not add up"));
+    // Per-item zone restore: only the entry's own cards move; newer cards stay, and a changed library stays strict.
+    QMap<ZoneKey, QList<Server_Card *>> finalZoneCards;
+    QMap<ZoneKey, QList<Server_Card *>> mappedAfter;
+    if (perItemZones) {
+        const auto zoneOf = [&](const ZoneKey &key) -> Server_CardZone * {
+            const Server_AbstractPlayer *player = all.value(key.first, nullptr);
+            return player ? player->getZones().value(key.second, nullptr) : nullptr;
+        };
+        for (auto it = zones.begin(); it != zones.end(); ++it) {
+            const ZoneKey key = it.key();
+            Server_CardZone *zone = zoneOf(key);
+            if (!zone) {
+                return refuse(QStringLiteral("a zone of the entry is gone"));
+            }
+            const QList<Server_Card *> &beforeCards = it.value().cards;
+            QSet<Server_Card *> beforeSet;
+            for (Server_Card *card : beforeCards) {
+                beforeSet.insert(card);
+            }
+            QList<Server_Card *> afterCards;
+            for (Server_Card *raw : entry->zoneCardsAfter.value(key)) {
+                Server_Card *card = nowOf(raw, zone);
+                if (!card) {
+                    card = raw;
+                }
+                afterCards.append(card);
+            }
+            mappedAfter.insert(key, afterCards);
+            QSet<Server_Card *> afterSet;
+            for (Server_Card *card : afterCards) {
+                afterSet.insert(card);
+            }
+            const QList<Server_Card *> current = zone->getCards();
+            QSet<Server_Card *> currentSet;
+            for (Server_Card *card : current) {
+                currentSet.insert(card);
+            }
+            if (key.second == ZoneNames::DECK) {
+                // The library stays strict: its order matters, so anything changed since the entry refuses.
+                if (current != afterCards) {
+                    Server_Card *culprit = nullptr;
+                    for (Server_Card *card : current) {
+                        if (!afterSet.contains(card)) {
+                            culprit = card;
+                            break;
+                        }
+                    }
+                    if (!culprit) {
+                        for (Server_Card *card : afterCards) {
+                            if (!currentSet.contains(card)) {
+                                culprit = card;
+                                break;
+                            }
+                        }
+                    }
+                    if (!culprit) {
+                        const auto mismatch =
+                            std::mismatch(current.cbegin(), current.cend(), afterCards.cbegin(), afterCards.cend());
+                        culprit = mismatch.first != current.cend()
+                                      ? *mismatch.first
+                                      : (mismatch.second != afterCards.cend() ? *mismatch.second : nullptr);
+                    }
+                    if (culprit) {
+                        const QString blocker = laterEntryTouching(culprit);
+                        return refuse(blocker.isEmpty()
+                                          ? QStringLiteral("the library changed since this entry (%1); undo what "
+                                                           "changed it first")
+                                                .arg(cardName(culprit))
+                                          : QStringLiteral("the library changed since this entry (%1); undo \"%2\" "
+                                                           "first")
+                                                .arg(cardName(culprit), blocker));
+                    }
+                    return refuse(QStringLiteral("the library changed since this entry; undo what changed it first"));
+                }
+                finalZoneCards.insert(key, beforeCards);
+                continue;
+            }
+            // Cards the entry left in place must still be there; newer cards in the zone are kept.
+            for (Server_Card *card : beforeCards) {
+                if (afterSet.contains(card) && !currentSet.contains(card)) {
+                    const QString blocker = laterEntryTouching(card);
+                    return refuse(blocker.isEmpty()
+                                      ? QStringLiteral("%1 is no longer in %2; undo what came after it first")
+                                            .arg(cardName(card), key.second)
+                                      : QStringLiteral("%1 is no longer in %2; undo \"%3\" first")
+                                            .arg(cardName(card), key.second, blocker));
+                }
+            }
+            QSet<Server_Card *> entryAdded;
+            for (Server_Card *card : afterCards) {
+                if (!beforeSet.contains(card)) {
+                    entryAdded.insert(card);
+                }
+            }
+            QSet<Server_Card *> entryRemoved;
+            for (Server_Card *card : beforeCards) {
+                if (!afterSet.contains(card)) {
+                    entryRemoved.insert(card);
+                }
+            }
+            QSet<Server_Card *> retiring;
+            for (Server_Card *card : toRetire) {
+                retiring.insert(card);
+            }
+            QList<Server_Card *> withoutAdded;
+            for (Server_Card *card : current) {
+                if (!entryAdded.contains(card) && !retiring.contains(card)) {
+                    withoutAdded.append(card);
+                }
+            }
+            // Restore the before order of the entry's zone, keeping newer cards at their place relative to the
+            // surviving before cards.
+            QList<Server_Card *> activeBefore;
+            QHash<Server_Card *, int> activeBeforeIndex;
+            for (Server_Card *card : beforeCards) {
+                if (currentSet.contains(card) || entryRemoved.contains(card)) {
+                    activeBeforeIndex.insert(card, activeBefore.size());
+                    activeBefore.append(card);
+                }
+            }
+            QList<QList<Server_Card *>> newerAtGap(activeBefore.size() + 1);
+            int seenBefore = 0;
+            for (Server_Card *card : withoutAdded) {
+                const auto activeIt = activeBeforeIndex.constFind(card);
+                if (activeIt != activeBeforeIndex.constEnd()) {
+                    seenBefore = std::max(seenBefore, activeIt.value() + 1);
+                } else {
+                    newerAtGap[qBound(0, seenBefore, int(newerAtGap.size()) - 1)].append(card);
+                }
+            }
+            QList<Server_Card *> finalCards;
+            for (int gap = 0; gap <= activeBefore.size(); ++gap) {
+                finalCards.append(newerAtGap.at(gap));
+                if (gap < activeBefore.size()) {
+                    finalCards.append(activeBefore.at(gap));
+                }
+            }
+            finalZoneCards.insert(key, finalCards);
+        }
+        // A stack object newer than the entry must still be keepable; if its card cannot stay, say which blocks.
+        if (entry->rules && entry->rules->stack && entry->rules->stackOrderAfter) {
+            const QList<StackRef> &beforeOrder = std::get<0>(*entry->rules->stack);
+            const QList<StackRef> &afterOrder = *entry->rules->stackOrderAfter;
+            for (const StackRef &ref : game->getStackOrder()) {
+                if (beforeOrder.contains(ref) || afterOrder.contains(ref)) {
+                    continue;
+                }
+                Server_Card *stackCard = nullptr;
+                Server_CardZone *stackZone = zoneOf({ref.playerId, ZoneNames::STACK});
+                for (Server_Card *card : stackZone ? stackZone->getCards() : QList<Server_Card *>()) {
+                    if (card->getId() == ref.cardId) {
+                        stackCard = card;
+                        break;
+                    }
+                }
+                const bool retired = stackCard && toRetire.contains(stackCard);
+                const auto finalIt = finalZoneCards.constFind({ref.playerId, ZoneNames::STACK});
+                const bool keptByZone =
+                    finalIt == finalZoneCards.constEnd() || (stackCard && finalIt.value().contains(stackCard));
+                if (!stackCard || (!retired && !keptByZone)) {
+                    return refuse(QStringLiteral("a later %1 on the stack cannot be kept; undo what put it there first")
+                                      .arg(stackCard ? cardName(stackCard) : QStringLiteral("object")));
+                }
+            }
+        }
+        // A newer mana action that names a card this entry moves cannot be kept with the card gone: refuse and say
+        // which action blocks. (Its own actions are within manaActionsAfter and go with the entry.)
+        QHash<int, QSet<int>> movedCardIds;
+        QHash<int, QSet<int>> movedOntoStack;
+        for (auto it = zones.constBegin(); it != zones.constEnd(); ++it) {
+            const QList<Server_Card *> &after = mappedAfter.value(it.key());
+            for (Server_Card *card : it.value().cards) {
+                if (!after.contains(card)) {
+                    movedCardIds[it.key().first].insert(card->getId());
+                }
+            }
+            for (Server_Card *card : after) {
+                if (!it.value().cards.contains(card)) {
+                    movedCardIds[it.key().first].insert(card->getId());
+                    if (it.key().second == ZoneNames::STACK) {
+                        movedOntoStack[it.key().first].insert(card->getId());
+                    }
+                }
+            }
+        }
+        for (auto it = entry->manaActionsAfter.constBegin(); it != entry->manaActionsAfter.constEnd(); ++it) {
+            auto *payer = qobject_cast<Server_Player *>(all.value(it.key(), nullptr));
+            if (!payer) {
+                continue;
+            }
+            for (const ManaRecord &record : Access::newerManaAfter(*payer, it.value())) {
+                const QString blocking = movedCardNamedByManaRecord(record, it.key(), movedCardIds, movedOntoStack);
+                if (!blocking.isEmpty()) {
+                    return refuse(QStringLiteral("%1 was moved by this entry, but mana was made or spent on it since; "
+                                                 "undo the mana for %1 first")
+                                      .arg(blocking));
+                }
+            }
+        }
+    }
+    if (perItemZones) {
+        for (Server_Card *card : toRetire) {
+            const Server_CardZone *zone = places.zoneOf(card);
+            if (!zone || !places.restoredContains(zone)) {
+                return refuse(QStringLiteral("%1 is in a zone that is not restored").arg(cardName(card)));
+            }
+        }
+    } else if (entry && !places.zonesAddUp(cards, zones, toRetire)) {
+        return refuse(QStringLiteral("the cards in a zone do not add up"));
     }
     // A host, attachment or arrow end that did not change itself. One that was in no zone then is only a leftover: when
     // it is gone, just the link to it is dropped.
     bool lost = false;
+    Server_Card *lostCard = nullptr;
     const auto named = [&](Server_Card *card) -> Server_Card * {
         if (cards.contains(card)) {
             return card;
@@ -666,6 +1190,7 @@ bool writeBack(Server_Game *game,
         Server_Card *current = madeAgain.current(card, zone);
         if (!current || places.zoneOf(current) != zone) {
             lost = true;
+            lostCard = card;
             return nullptr;
         }
         return current;
@@ -699,18 +1224,16 @@ bool writeBack(Server_Game *game,
         delta.arrows = arrows;
     }
     if (lost) {
-        qWarning() << "writeBack: a host, attachment or arrow end is gone or has moved since";
-        return fail(QStringLiteral("a host, attachment or arrow end is gone or has moved since"));
+        return movedSince(lostCard, QStringLiteral("is gone or has moved since this entry"));
     }
     if (entry && !attachmentsAddUp(cards, live, toRetire)) {
-        qWarning() << "writeBack: an attachment has changed since";
-        return fail(QStringLiteral("an attachment has changed since"));
+        return refuse(QStringLiteral("an attachment has changed since this entry; undo what changed it first"));
     }
     for (auto it = players.constBegin(); it != players.constEnd(); ++it) {
         const Server_AbstractPlayer *player = all.value(it.key(), nullptr);
         if (!player || ((it.value().ps || it.value().counters || it.value().mana) &&
                         !qobject_cast<const Server_Player *>(player))) {
-            return fail(QStringLiteral("player %1 is gone or is not a full player").arg(it.key()));
+            return refuse(QStringLiteral("a player of the entry is gone"));
         }
     }
 
@@ -726,12 +1249,32 @@ bool writeBack(Server_Game *game,
         it.key()->restoreAll(it.value());
     }
     for (auto it = zones.constBegin(); it != zones.constEnd(); ++it) {
-        Access::restoreZone(*all.value(it.key().first)->getZones().value(it.key().second), it.value());
+        Server_CardZone *zone = all.value(it.key().first)->getZones().value(it.key().second);
+        Access::restoreZone(*zone, it.value());
+        const bool perItem = perItemZones && it.key().second != ZoneNames::DECK;
+        if (perItem) {
+            const QList<Server_Card *> finalCards = finalZoneCards.value(it.key());
+            Access::setZoneCards(*zone, finalCards);
+        }
         // A card that didn't change itself can have left and come back to another place on the grid (Undo mana).
+        QSet<Server_Card *> placedInGrid;
         for (auto row = it.value().coordinateMap.constBegin(); row != it.value().coordinateMap.constEnd(); ++row) {
             for (auto place = row.value().constBegin(); place != row.value().constEnd(); ++place) {
-                if (!cards.contains(place.value())) {
-                    place.value()->setCoords(place.key(), row.key());
+                if (perItem && place.value()->getParentCard()) {
+                    // A later entry attached this card to a host; leave its (-1, -1) coords and keep it off the grid.
+                    Access::removeFromCoordMap(*zone, place.value(), place.key(), row.key());
+                    continue;
+                }
+                place.value()->setCoords(place.key(), row.key());
+                placedInGrid.insert(place.value());
+            }
+        }
+        if (perItem && zone->hasCoords()) {
+            for (Server_Card *card : finalZoneCards.value(it.key())) {
+                if (!placedInGrid.contains(card) && !card->getParentCard()) {
+                    // A card kept from a later action, or detached since before, gets its grid place back, or a free
+                    // one.
+                    Access::placeKeptGridCard(*zone, card);
                 }
             }
         }
@@ -753,7 +1296,7 @@ bool writeBack(Server_Game *game,
                 Access::restoreCounters(*p, delta);
             }
             if (delta.mana) {
-                Access::restoreMana(*p, *delta.mana);
+                Access::restoreMana(*p, *delta.mana, (entry && delta.manaAfter) ? &*delta.manaAfter : nullptr);
             }
         }
     }
@@ -1044,7 +1587,7 @@ bool GameStateSnapshot::restore(Server_Game *game) const
     for (auto it = players.constBegin(); it != players.constEnd(); ++it) {
         deltas.insert(it.key(), wholePlayer(it.value()));
     }
-    if (!writeBack(game, cards, zones, deltas, nullptr, toRetire)) {
+    if (!writeBack(game, cards, zones, deltas, nullptr, toRetire, nullptr)) {
         return false;
     }
     restoreGameScalars(game, this->game);
@@ -1077,6 +1620,13 @@ GameStateDelta GameStateDelta::diff(const GameStateSnapshot &before, const GameS
         const auto other = after.zones.constFind(it.key());
         if (other == after.zones.constEnd() || !(it.value() == other.value())) {
             delta.zones.insert(it.key(), it.value());
+            delta.zoneCardsAfter.insert(it.key(),
+                                        other == after.zones.constEnd() ? QList<Server_Card *>() : other.value().cards);
+        }
+    }
+    for (auto it = after.players.constBegin(); it != after.players.constEnd(); ++it) {
+        if (it.value().isPlayer) {
+            delta.manaActionsAfter.insert(it.key(), it.value().mana.actionsRecorded);
         }
     }
     for (auto it = before.players.constBegin(); it != before.players.constEnd(); ++it) {
@@ -1110,7 +1660,7 @@ GameStateDelta GameStateDelta::diff(const GameStateSnapshot &before, const GameS
                 }
             }
         }
-        if (pd.counters && !pd.mana) {
+        if (pd.counters) {
             pd.counters->clear();
             pd.countersAfter.emplace();
             for (const CounterValue &value : a.counters) {
@@ -1227,6 +1777,11 @@ QSet<const Server_Card *> GameStateDelta::referencedCards() const
             out.insert(card);
         }
     }
+    for (const QList<Server_Card *> &cardsAfter : zoneCardsAfter) {
+        for (Server_Card *card : cardsAfter) {
+            out.insert(card);
+        }
+    }
     for (const PlayerDelta &player : players) {
         for (const ArrowValue &arrow : player.arrows.value_or(QList<ArrowValue>())) {
             out.insert(arrow.startCard);
@@ -1321,6 +1876,23 @@ GameStateDelta GameStateDelta::withoutGone(const Server_Game *game) const
             }
         }
         ++it;
+    }
+    for (auto it = out.zoneCardsAfter.begin(); it != out.zoneCardsAfter.end();) {
+        if (zoneGone(it.key())) {
+            it = out.zoneCardsAfter.erase(it);
+        } else {
+            it.value().removeIf([&live](const Server_Card *card) {
+                return !card || !live.contains(const_cast<Server_Card *>(card));
+            });
+            ++it;
+        }
+    }
+    for (auto it = out.manaActionsAfter.begin(); it != out.manaActionsAfter.end();) {
+        if (playerGone(it.key())) {
+            it = out.manaActionsAfter.erase(it);
+        } else {
+            ++it;
+        }
     }
     // A card that was in a leaving player's zone but is still in play (a stolen creature returned to its owner)
     // belongs to the live zone's start list too, so a hand-written step that restores the zone keeps it.
@@ -1433,7 +2005,7 @@ GameStateDelta GameStateDelta::withoutGone(const Server_Game *game) const
     return out;
 }
 
-bool GameStateDelta::apply(Server_Game *game) const
+bool GameStateDelta::apply(Server_Game *game, QString *why) const
 {
     const QSet<Server_Card *> live = liveCards(game);
     // #3668: a token that is gone may have been made again by an earlier undo.
@@ -1449,11 +2021,14 @@ bool GameStateDelta::apply(Server_Game *game) const
         const Server_AbstractPlayer *player = game->getPlayers().value(place.first, nullptr);
         Server_Card *current = madeAgain.current(card, player ? player->getZones().value(place.second) : nullptr);
         if (!current) {
+            if (why) {
+                *why = QStringLiteral("a token this entry made is gone; undo what removed it first");
+            }
             return false;
         }
         toRetire.append(current);
     }
-    if (!writeBack(game, cards, zones, players, this, toRetire)) {
+    if (!writeBack(game, cards, zones, players, this, toRetire, why)) {
         return false;
     }
     if (this->game) {
@@ -1488,10 +2063,19 @@ GameStateDelta GameStateDelta::mergedWith(const GameStateDelta &later) const
         }
     }
     out.zones = zones;
+    out.zoneCardsAfter = zoneCardsAfter;
     for (auto it = later.zones.constBegin(); it != later.zones.constEnd(); ++it) {
         if (!out.zones.contains(it.key())) {
             out.zones.insert(it.key(), it.value());
         }
+        const auto after = later.zoneCardsAfter.constFind(it.key());
+        if (after != later.zoneCardsAfter.constEnd()) {
+            out.zoneCardsAfter.insert(it.key(), after.value());
+        }
+    }
+    out.manaActionsAfter = manaActionsAfter;
+    for (auto it = later.manaActionsAfter.constBegin(); it != later.manaActionsAfter.constEnd(); ++it) {
+        out.manaActionsAfter.insert(it.key(), std::max(out.manaActionsAfter.value(it.key(), 0), it.value()));
     }
     out.players = players;
     for (auto it = later.players.constBegin(); it != later.players.constEnd(); ++it) {
@@ -1527,7 +2111,7 @@ GameStateDelta GameStateDelta::mergedWith(const GameStateDelta &later) const
                 have.insert(value.id);
             }
             for (const CounterValue &value : *src.counters) {
-                if (!have.contains(value.id)) {
+                if (!have.contains(value.id) && !(pd.countersAfter && pd.countersAfter->contains(value.id))) {
                     pd.counters->append(value);
                 }
             }
@@ -1536,9 +2120,7 @@ GameStateDelta GameStateDelta::mergedWith(const GameStateDelta &later) const
                     pd.countersAfter.emplace();
                 }
                 for (auto after = src.countersAfter->constBegin(); after != src.countersAfter->constEnd(); ++after) {
-                    if (!pd.countersAfter->contains(after.key())) {
-                        pd.countersAfter->insert(after.key(), after.value());
-                    }
+                    pd.countersAfter->insert(after.key(), after.value());
                 }
             }
             if (src.countersAfterAll) {
@@ -1674,41 +2256,6 @@ reconcileGame(const GameScalars &before, const GameScalars &after, const GameSca
                                                now.staticOfferQueue);
     return out;
 }
-
-QList<rules::ManaLot> lotsOnlyIn(const QList<rules::ManaLot> &from, const QList<rules::ManaLot> &subtract)
-{
-    QList<rules::ManaLot> rest = from;
-    for (const rules::ManaLot &lot : subtract) {
-        int need = lot.count;
-        for (rules::ManaLot &have : rest) {
-            if (need > 0 && have.sameKind(lot)) {
-                const int cut = qMin(need, have.count);
-                have.count -= cut;
-                need -= cut;
-            }
-        }
-    }
-    rest.removeIf([](const rules::ManaLot &lot) { return lot.count <= 0; });
-    return rest;
-}
-
-QList<rules::ProvenanceLot> provenanceOnlyIn(const QList<rules::ProvenanceLot> &from,
-                                             const QList<rules::ProvenanceLot> &subtract)
-{
-    QList<rules::ProvenanceLot> rest = from;
-    for (const rules::ProvenanceLot &lot : subtract) {
-        int need = lot.count;
-        for (rules::ProvenanceLot &have : rest) {
-            if (need > 0 && have.sameKind(lot)) {
-                const int cut = qMin(need, have.count);
-                have.count -= cut;
-                need -= cut;
-            }
-        }
-    }
-    rest.removeIf([](const rules::ProvenanceLot &lot) { return lot.count <= 0; });
-    return rest;
-}
 } // namespace
 
 bool GameStateDelta::reconcile(Server_Game *game,
@@ -1816,7 +2363,7 @@ bool GameStateDelta::reconcile(Server_Game *game,
                     cards.append(card);
                 }
                 restoredMissing.append(&remaining.cards[card]);
-                if (remaining.cards[card].destroyOnZoneChange) {
+                if (remaining.cards[card].destroyOnZoneChange && card->getSerial() != 0) {
                     missingTokenSerials.insert(card->getSerial());
                 }
             }
@@ -1965,44 +2512,7 @@ bool GameStateDelta::reconcile(Server_Game *game,
         if (before.mana) {
             ManaState target = *before.mana;
             if (before.manaAfter && basePlayer->isPlayer) {
-                const ManaState &afterMana = *before.manaAfter;
-                const ManaState &baseMana = basePlayer->mana;
-                target.history = before.mana->history;
-                for (const ManaRecord &record : baseMana.history) {
-                    if (record.serial > afterMana.actionsRecorded) {
-                        target.history.append(record); // a mana action taken after the record
-                    }
-                }
-                target.actionsRecorded =
-                    before.mana->actionsRecorded + (baseMana.actionsRecorded - afterMana.actionsRecorded);
-                for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
-                    target.persistent.at(i) =
-                        qMax(0, baseMana.persistent.at(i) + before.mana->persistent.at(i) - afterMana.persistent.at(i));
-                    target.combat.at(i) =
-                        qBound(0, baseMana.combat.at(i) + before.mana->combat.at(i) - afterMana.combat.at(i),
-                               target.persistent.at(i));
-                }
-                target.restricted = before.mana->restricted;
-                for (const rules::ManaLot &lot : lotsOnlyIn(baseMana.restricted.lots(), afterMana.restricted.lots())) {
-                    target.restricted.add(lot);
-                }
-                const QList<rules::ManaLot> spentLots =
-                    lotsOnlyIn(afterMana.restricted.lots(), baseMana.restricted.lots());
-                if (!spentLots.isEmpty()) {
-                    (void)target.restricted.remove(spentLots);
-                }
-                for (const rules::ProvenanceLot &lot :
-                     provenanceOnlyIn(baseMana.restricted.provenance(), afterMana.restricted.provenance())) {
-                    target.restricted.addProvenance(lot);
-                }
-                const QList<rules::ProvenanceLot> spentProvenance =
-                    provenanceOnlyIn(afterMana.restricted.provenance(), baseMana.restricted.provenance());
-                if (!spentProvenance.isEmpty()) {
-                    target.restricted.removeProvenance(spentProvenance);
-                }
-                if (baseMana.companionActionUsed != afterMana.companionActionUsed) {
-                    target.companionActionUsed = baseMana.companionActionUsed;
-                }
+                target = mergeManaState(*before.mana, *before.manaAfter, basePlayer->mana);
             }
             if (!(cur.mana == target)) {
                 pd.mana = target;

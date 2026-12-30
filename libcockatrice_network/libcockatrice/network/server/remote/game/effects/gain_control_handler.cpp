@@ -270,11 +270,7 @@ public:
             return;
         }
 
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = takerId;
-        step.cardId = card->getId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, takerId, card->getId());
         step.data.insert(QStringLiteral("effectId"), effectId);
         step.data.insert(QStringLiteral("from"), holderId);
         step.data.insert(QStringLiteral("fromCardId"), oldCardId);
@@ -459,11 +455,7 @@ public:
         const QVariantList pointers = arrowIdsFrom(to, spell);
         handOverArrows(targets, spell, from, to, ges);
         handOverArrows(pointers, spell, to, from, ges);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = to->getPlayerId();
-        step.cardId = spell->getId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, to->getPlayerId(), spell->getId());
         step.data.insert(QStringLiteral("controlSpell"), true);
         step.data.insert(QStringLiteral("from"), from->getPlayerId());
         step.data.insert(QStringLiteral("fromCardId"), oldId);
@@ -750,9 +742,8 @@ public:
         QList<std::shared_ptr<PlannedEffect>> own; // the taker's own matches: untap / keywords only
         for (int i = 0; i < seats.size() && (massTake || seats.size() > 1); ++i) {
             Server_Player *holder = seats[i];
-            Server_CardZone *table = tableOf(holder);
-            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-                if (card->isOfferedTrigger() || !serverrules::exists(card) || (ctx.isLeaving && ctx.isLeaving(card))) {
+            for (Server_Card *card : effectsupport::livePermanentsOf(ctx, holder)) {
+                if (card->isOfferedTrigger()) {
                     continue;
                 }
                 const Server_Card *source = ctx.sourcePermanent;

@@ -210,16 +210,16 @@ QString providerName(const Provider &p)
     return p.card ? p.card->getName() : (p.effect ? p.effect->sourceName : QString());
 }
 
+/// Whether the provider's condition holds. Unknown (a form or SVar the server can't measure) counts as not holding:
+/// a restriction is not enforced and a grant (flash, haste, extra loyalty activation) is not given on a guess, so an
+/// unmeasurable condition neither forbids nor allows a cast on its own and manual play decides (CR 101.2).
 bool conditionHolds(Server_Game *game, const rules::CardScriptLibrary &library, const Provider &p)
 {
     if (!p.spec.condition.conditional) {
         return true;
     }
-    const QList<Server_Player *> players = livePlayers(game);
-    rules::BoardView board =
-        buildBoard(players, library, p.controller, p.card, anyTypeChangingStatic(players, library));
-    board.yourTurn = game->getActivePlayer() == p.controller->getPlayerId();
-    return p.spec.condition.evaluate(p.spec.condition.measure(board, p.face->svars)) == rules::Match::Yes;
+    return staticConditionMatch(game, library, livePlayers(game), p.spec.condition, *p.face, p.controller, p.card) ==
+           rules::Match::Yes;
 }
 
 /// W23-1: whether @p caster controls more permanents of the qualifier's type than the static's controller. False when

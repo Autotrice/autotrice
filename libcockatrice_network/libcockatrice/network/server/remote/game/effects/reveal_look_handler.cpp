@@ -137,10 +137,7 @@ public:
             ResponseContainer shuffleRc(0);
             owner->cmdShuffle(command, shuffleRc, ges);
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = owner->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, owner->getPlayerId(), -1);
         step.data.insert(QStringLiteral("looked"), toVariants(looked));
         step.data.insert(QStringLiteral("ordered"), toVariants(ordered));
         step.data.insert(QStringLiteral("shuffled"), shuffle);
@@ -326,10 +323,7 @@ public:
             return;
         }
         applyOrder(owner, ges, zone, final);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = owner->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, owner->getPlayerId(), -1);
         step.data.insert(QStringLiteral("zoneOrder"), true);
         step.data.insert(QStringLiteral("zoneName"), zoneName);
         step.data.insert(QStringLiteral("before"), toVariants(before));
@@ -525,12 +519,10 @@ private:
             }
             bool shuffle = false;
             if (mayShuffle) {
-                PromptSpec confirm;
-                confirm.kind = PromptSpec::Confirm;
-                confirm.responderId = responder->getPlayerId();
-                confirm.text = QStringLiteral("Shuffle %1 library?").arg(whose);
-                confirm.options = {{QStringLiteral("yes"), QStringLiteral("Shuffle")},
-                                   {QStringLiteral("no"), QStringLiteral("Keep this order")}};
+                PromptSpec confirm =
+                    twoOptionPrompt(PromptSpec::Confirm, responder->getPlayerId(),
+                                    QStringLiteral("Shuffle %1 library?").arg(whose), QStringLiteral("yes"),
+                                    QStringLiteral("no"), QStringLiteral("Shuffle"), QStringLiteral("Keep this order"));
                 QStringList answer;
                 if (!ctx.ask(confirm, answer)) {
                     return {};

@@ -200,10 +200,7 @@ public:
         for (auto it = playerTotals.cbegin(); it != playerTotals.cend(); ++it) {
             playerChanges << it.key().first << it.key().second << it.value().first << it.value().second;
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = caster->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, caster->getPlayerId(), -1);
         step.data.insert(QStringLiteral("cards"), cardChanges);
         step.data.insert(QStringLiteral("players"), playerChanges);
         undoSteps.append(step);

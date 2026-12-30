@@ -2552,29 +2552,6 @@ bool attackedPermanent(const CombatState &state, int playerId, int cardId)
     return false;
 }
 
-/// The counters combat damage to @p target takes off (CR 120.3c, 120.3h): "loyalty" for a planeswalker, "defense" for a
-/// battle, empty for a creature (it is marked with damage instead). @p known is false when the types can't be read or
-/// a card is both (a creature planeswalker is damaged and loses loyalty at once).
-QString damageCounterKind(const rules::CardScriptLibrary &library, const Server_Card *target, bool &known)
-{
-    known = false;
-    QStringList types;
-    if (!target || !typesOf(library, target, types)) {
-        return {};
-    }
-    const bool walker = types.contains(QStringLiteral("Planeswalker"));
-    const bool battle = types.contains(QStringLiteral("Battle"));
-    if (!walker && !battle) {
-        known = true;
-        return {};
-    }
-    if (types.contains(QStringLiteral("Creature")) || (walker && battle)) {
-        return {};
-    }
-    known = true;
-    return walker ? QStringLiteral("loyalty") : QStringLiteral("defense");
-}
-
 bool stoppedOutright(Server_Game *game,
                      const rules::CardScriptLibrary &library,
                      const Server_Card *source,
@@ -2841,7 +2818,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                     continue;
                 }
                 bool kindKnown = false;
-                damageCounterKind(library, target, kindKnown);
+                serverrules::damageCounterKind(library, target, kindKnown);
                 if (!kindKnown) {
                     gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), nameOf(target), {}, {},
                                            QStringLiteral("attacked permanent type unreadable"),
@@ -3109,7 +3086,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                 continue;
             }
             bool kindKnown = false;
-            const QString counterKind = damageCounterKind(library, target, kindKnown);
+            const QString counterKind = serverrules::damageCounterKind(library, target, kindKnown);
             if (!kindKnown || counterKind.isEmpty()) {
                 gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), nameOf(target), {}, {},
                                        QStringLiteral("attacked permanent is not a plain planeswalker or battle"),
@@ -3325,8 +3302,7 @@ void makeOwedTokens(Server_Game *game,
     for (const auto &[name, count] : plan.tokens) {
         const rules::TokenAppearance look = rules::tokenAppearance(library.findToken(name)->faces[0]);
         for (int i = 0; i < count; ++i) {
-            const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
-            Server_Card *token = owner->createTokenCard(table, {look.name, QString(), name, look.types}, x, look.row,
+            Server_Card *token = owner->createTokenCard(table, {look.name, QString(), name, look.types}, -1, look.row,
                                                         look.annotation, true, ges, false, look.color, look.pt);
             if (!token) {
                 continue;
@@ -4060,7 +4036,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                 bool putsCounters = false;
                 if (redirect.holder) {
                     bool kindKnown = false;
-                    const bool loses = !damageCounterKind(library, redirect.holder, kindKnown).isEmpty();
+                    const bool loses = !serverrules::damageCounterKind(library, redirect.holder, kindKnown).isEmpty();
                     putsCounters = !loses && keywordDamage.minusCounters;
                 } else {
                     const bool infect = a.poison() || keywordDamage.poison;
@@ -4905,14 +4881,13 @@ QList<CombatAttack> mergeRestored(Server_Game *game,
                                   const QMap<QPair<int, int>, int> &restored)
 {
     auto remap = [&](QPair<int, int> key) { return QPair<int, int>(key.first, restored.value(key, key.second)); };
-    auto onTable = [&](QPair<int, int> key) { return tableCard(game, key.first, key.second) != nullptr; };
     QList<CombatAttack> merged;
     QSet<QPair<int, int>> seen;
     for (const CombatAttack &old : before.getAttacks()) {
         const QPair<int, int> attacker = remap({old.attackerPlayerId, old.attackerCardId});
         const CombatAttack *current = now.findAttack(attacker.first, attacker.second);
         const bool cameBack = restored.contains({old.attackerPlayerId, old.attackerCardId});
-        if (!current && !(cameBack && onTable(attacker))) {
+        if (!current && !(cameBack && tableCard(game, attacker.first, attacker.second))) {
             continue; // taken out of combat since, and not by this deal
         }
         CombatAttack attack = current ? *current : old;
@@ -4922,8 +4897,9 @@ QList<CombatAttack> mergeRestored(Server_Game *game,
         for (const auto &oldBlocker : old.blockers) {
             const QPair<int, int> blocker = remap(oldBlocker);
             const bool stillThere = current && current->blockers.contains(blocker);
-            const bool backNow = restored.contains(oldBlocker) && onTable(blocker);
-            if ((stillThere || backNow || (!current && onTable(blocker))) && !blockers.contains(blocker)) {
+            const bool backNow = restored.contains(oldBlocker) && tableCard(game, blocker.first, blocker.second);
+            if ((stillThere || backNow || (!current && tableCard(game, blocker.first, blocker.second))) &&
+                !blockers.contains(blocker)) {
                 blockers.append(blocker);
             }
         }

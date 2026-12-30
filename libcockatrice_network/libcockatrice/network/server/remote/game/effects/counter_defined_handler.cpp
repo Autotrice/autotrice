@@ -163,11 +163,8 @@ public:
                                                                  subject.card, -1, nullptr, QString(), QString(),
                                                                  number); // TriggerCount$Amount: the N
                 }
-                ResolveUndoStep undoStep;
-                undoStep.kind = ResolveUndoStep::Handler;
-                undoStep.handler = kFamily;
-                undoStep.playerId = subject.controller->getPlayerId();
-                undoStep.cardId = subject.card->getId();
+                ResolveUndoStep undoStep =
+                    effecthandlers::handlerStep(kFamily, subject.controller->getPlayerId(), subject.card->getId());
                 undoSteps.append(undoStep);
             }
         }
@@ -1156,13 +1153,15 @@ public:
             if (existing && named.size() == 1 && named.first().player && !named.first().card) {
                 return planExistingOnPlayer(link, ctx, named.first().player, count, rememberAmount, !eachExisting, out);
             }
-            for (const EffectTarget &each : named) {
+            QList<EffectTarget> live;
+            if (const QString reason = effectsupport::liveSubjects(ctx, named, effectsupport::LeavingPolicy::Refuse,
+                                                                   QStringLiteral("put the counters on"), live);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            for (const EffectTarget &each : live) {
                 if (!each.card || !each.controller) {
                     return QStringLiteral("this spell targets a player, not a card");
-                }
-                if (ctx.isLeaving && ctx.isLeaving(each.card)) {
-                    return QStringLiteral("%1 is leaving the battlefield; put the counters on by hand")
-                        .arg(nameOf(each.card));
                 }
                 subjects.append({each.card, each.controller});
             }

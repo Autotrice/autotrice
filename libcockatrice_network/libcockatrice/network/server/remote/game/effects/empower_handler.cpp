@@ -136,8 +136,8 @@ public:
             }
         }
         QList<Server_Card *> walkers;
-        for (Server_Card *card : serverrules::permanentsOf(ctx.caster)) {
-            if (card->getTokenScript() == script && !(ctx.isLeaving && ctx.isLeaving(card))) {
+        for (Server_Card *card : effectsupport::livePermanentsOf(ctx, ctx.caster)) {
+            if (card->getTokenScript() == script) {
                 walkers.append(card);
             }
         }

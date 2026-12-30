@@ -18,6 +18,7 @@
 #include "../server_cant_actions.h"
 #include "../server_cant_target.h"
 #include "../server_card.h"
+#include "../server_card_effects.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
@@ -154,10 +155,10 @@ public:
             AbilityTokenMark mark;
             if (original->isOfferedAbility()) { // first: isOfferedTrigger() is true for an activated ability too
                 mark = AbilityTokenMark{original->getOfferedTriggerSource(), original->getOfferedAbility(), -1, nullptr,
-                                        original->getOfferedSourceZoneChanges()};
+                                        original->getOfferedSourceZoneChanges(), original->getOfferedSourceSerial()};
             } else if (original->isOfferedTrigger()) {
                 mark = AbilityTokenMark{original->getOfferedTriggerSource(), -1, original->getOfferedTrigger(), nullptr,
-                                        original->getOfferedSourceZoneChanges()};
+                                        original->getOfferedSourceZoneChanges(), original->getOfferedSourceSerial()};
             }
             Server_Card *copy = caster->createTokenCard(
                 stack, {original->getName(), original->getProviderId()}, int(stack->getCards().size()), 0,
@@ -170,6 +171,7 @@ public:
             if (original->isOfferedTrigger() || original->isOfferedAbility()) {
                 copy->setOfferedChosenPlayerId(original->getOfferedChosenPlayerId()); // the original's LKI
                 copy->setOfferedChosenNumber(original->getOfferedChosenNumber());
+                copy->setOfferedSourceOnBattlefield(original->isOfferedSourceOnBattlefield());
                 if (original->getOfferedSourceFacts()) {
                     copy->setOfferedSourceFacts(*original->getOfferedSourceFacts());
                 }
@@ -298,6 +300,16 @@ public:
                 }
                 auto *made = new Server_Arrow(game->generateArrowId(), copy, target, drawColor, game->getActivePhase(),
                                               game->getActivePhase());
+                if (fixedTarget) {
+                    // COPY-FOR-EACH: this copy gets a new target chosen now, so judge it as of now.
+                    quint64 legalLinks = 0;
+                    made->setDrawnLegality(arrowLegalityAtDraw(game, caster, copy, target, &legalLinks));
+                    made->setDrawnLegalLinks(legalLinks);
+                } else {
+                    // CR 707.10: a copy inherits the original's targets as chosen when the original was cast/drawn.
+                    made->setDrawnLegality(arrow->getDrawnLegality());
+                    made->setDrawnLegalLinks(arrow->getDrawnLegalLinks());
+                }
                 caster->addArrow(made);
                 Event_CreateArrow event;
                 ServerInfo_Arrow *info = event.mutable_arrow_info();
@@ -336,10 +348,7 @@ public:
                 game->noteTriggerEvent(event);
             }
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = caster->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, caster->getPlayerId(), -1);
         step.data.insert(kCopyIds, ids);
         undoSteps.append(step);
     }

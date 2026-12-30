@@ -61,7 +61,7 @@ Server_Card::Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coo
     : zone(_zone), id(_id), serial(nextCardSerial()), coord_x(_coord_x), coord_y(_coord_y), cardRef(cardRef),
       tapped(false), attacking(false), facedown(false), ptOverride(false), destroyOnZoneChange(false),
       doesntUntap(false), commander(false), parentCard(nullptr), enchantedPlayerId(-1), enchantedGraveCardId(-1),
-      enchantedGraveOwnerId(-1), stashedCard(nullptr)
+      enchantedGraveOwnerId(-1), enchantedGraveZoneChanges(-1), enchantedGraveHostObject(0), stashedCard(nullptr)
 {
 }
 
@@ -152,6 +152,7 @@ void Server_Card::setOfferedAbility(int index, Server_Card *source, bool keepZon
     offeredTriggerSource = source;
     if (!keepZoneChanges) {
         rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
+        rules.offeredSourceSerial = source ? source->getSerial() : 0;
         rules.offeredSourceOnBattlefield =
             source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
         rules.offeredChosenNumber = source ? source->getChosenNumber() : std::nullopt;
@@ -165,6 +166,7 @@ void Server_Card::setOfferedTrigger(int index, Server_Card *source, bool keepZon
     offeredTriggerSource = source;
     if (!keepZoneChanges) {
         rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
+        rules.offeredSourceSerial = source ? source->getSerial() : 0;
         rules.offeredSourceOnBattlefield =
             source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
         rules.offeredChosenNumber = source ? source->getChosenNumber() : std::nullopt;
@@ -256,6 +258,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     unlockedDoors.clear();
     offeredSourceFacts.reset();
     offeredSourceOnBattlefield = false;
+    offeredSourceSerial = 0;
     timestamp = 0;
     defaultControllerId = -1;
 }
@@ -464,6 +467,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         combatBlockSnapshot.reset();        // COMBAT-SAC-SOURCE: the snapshot belongs to the stack entry
         offeredSourceFacts.reset();         // LKI belongs to the stack entry
         offeredSourceOnBattlefield = false; // and so does whether the source was a permanent when it was made
+        offeredSourceSerial = 0;
     }
 }
 
@@ -623,6 +627,8 @@ void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZo
         enchantedPlayerId = -1;
         enchantedGraveCardId = -1;
         enchantedGraveOwnerId = -1;
+        enchantedGraveZoneChanges = -1;
+        enchantedGraveHostObject = 0;
         hostLeftBattlefield = false;
     }
     // A face is only shown on the stack and the battlefield, and survives a move between them.

@@ -318,7 +318,7 @@ TEST_F(CloneTargetTest, TargetedWithNothingToCopyRefuses)
     EffectPlan plan;
     EXPECT_FALSE(planLine(*this,
                           "AB$ Clone | CloneTarget$ Targeted | Choices$ Creature.Other | ValidTgts$ Creature.YouCtrl",
-                          nullptr, bear, {}, plan)
+                          bear, bear, {}, plan)
                      .isEmpty());
     EXPECT_TRUE(plan.effects.isEmpty());
 }
@@ -371,7 +371,7 @@ TEST_F(CloneTargetTest, TargetedPendingPromptPlansNothingAndIsNotARefusal)
     EXPECT_TRUE(plan.effects.isEmpty());
 }
 
-TEST_F(CloneTargetTest, TargetedRefusesWhenEitherPermanentIsLeaving)
+TEST_F(CloneTargetTest, TargetedRefusesWhenBecomerIsLeavingButSnapshotsLeavingCopied)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
@@ -394,8 +394,14 @@ TEST_F(CloneTargetTest, TargetedRefusesWhenEitherPermanentIsLeaving)
             return true;
         };
         EffectPlan plan;
-        EXPECT_FALSE(handler->plan(rules::ScriptAbility::parse(line), ctx, plan).isEmpty());
-        EXPECT_TRUE(plan.effects.isEmpty());
+        const QString err = handler->plan(rules::ScriptAbility::parse(line), ctx, plan);
+        if (leaving == bear) {
+            EXPECT_FALSE(err.isEmpty());
+            EXPECT_TRUE(plan.effects.isEmpty());
+        } else {
+            EXPECT_TRUE(err.isEmpty()) << err.toStdString();
+            EXPECT_EQ(plan.effects.size(), 1);
+        }
     }
 }
 

@@ -432,14 +432,7 @@ public:
         buff.setPower = power ? life : 0;
         buff.setToughness = power ? 0 : life;
         buff.duration = serverrules::Duration::permanent();
-        game->addEotBuffs({buff});
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = buff.targetPlayerId;
-        step.cardId = buff.targetCardId;
-        step.addedBuffs = {buff};
-        undoSteps.append(step);
+        effecthandlers::addBuffsWithUndo(game, {buff}, kFamily, undoSteps);
     }
 
 private:

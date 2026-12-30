@@ -36,11 +36,7 @@ public:
         card->setExerted(true);
         // P5d: Mode$ Exerted triggers see the exerted permanent.
         controller->getGame()->noteCardEvent(rules::TriggerSpec::Event::Exerted, card);
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = controller->getPlayerId();
-        undoStep.cardId = card->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
         undoSteps.append(undoStep);
     }
 

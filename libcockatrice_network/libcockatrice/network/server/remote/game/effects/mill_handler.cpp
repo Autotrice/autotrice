@@ -23,7 +23,6 @@
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
-using effectsupport::moveVerdict;
 
 namespace resolvearms
 {
@@ -89,8 +88,9 @@ QString planMillArm(PlanArmContext &arm,
         // the next link), leaves the mill to the player.
         for (int i = 0; i < taken; ++i) {
             Server_Card *top = deck->getCards().at(already + i);
-            const effectsupport::MoveVerdict verdict =
-                moveVerdict(library, players, top, p, p, QStringLiteral("Library"), QStringLiteral("Graveyard"));
+            const effectsupport::AutomatedMoveResult millMove = effectsupport::automatedMove(
+                library, players, top, p, p, QStringLiteral("Library"), QStringLiteral("Graveyard"));
+            const effectsupport::MoveVerdict &verdict = millMove.verdict;
             const bool toTop = verdict.zone == QLatin1String(ZoneNames::DECK) && verdict.libraryPosition != -1;
             if (const Server_Card *replacer = verdict.blocker ? verdict.blocker
                                               : toTop         ? verdict.redirector
@@ -187,7 +187,9 @@ void executeMillStep(Server_Game *game,
             Server_Card *milled = deck->getCards().at(0);
             // Judged against the board as it is now, card by card.
             const effectsupport::MoveVerdict verdict =
-                moveVerdict(library, players, milled, p, p, QStringLiteral("Library"), QStringLiteral("Graveyard"));
+                effectsupport::automatedMove(library, players, milled, p, p, QStringLiteral("Library"),
+                                             QStringLiteral("Graveyard"))
+                    .verdict;
             // A blocker that turned up since planning, or a library-top redirect: to the graveyard.
             const bool toLibrary = verdict.zone == QLatin1String(ZoneNames::DECK);
             Server_CardZone *to = nullptr;
@@ -242,10 +244,7 @@ void executeMillStep(Server_Game *game,
             shuffleCmd.set_zone_name(ZoneNames::DECK);
             ResponseContainer shuffleRc(0);
             p->cmdShuffle(shuffleCmd, shuffleRc, ges);
-            ResolveUndoStep shuffleStep;
-            shuffleStep.kind = ResolveUndoStep::Handler;
-            shuffleStep.handler = QStringLiteral("Shuffle");
-            shuffleStep.playerId = p->getPlayerId();
+            ResolveUndoStep shuffleStep = effecthandlers::handlerStep(QStringLiteral("Shuffle"), p->getPlayerId(), -1);
             shuffleStep.data.insert(QStringLiteral("order"), order);
             record.append(shuffleStep);
         }

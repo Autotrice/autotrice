@@ -90,11 +90,7 @@ public:
                     }
                 }
                 host->setStoredDice(after);
-                ResolveUndoStep step;
-                step.kind = ResolveUndoStep::Handler;
-                step.handler = QStringLiteral("Dice");
-                step.playerId = hostPlayerId;
-                step.cardId = hostCardId;
+                ResolveUndoStep step = effecthandlers::handlerStep(QStringLiteral("Dice"), hostPlayerId, hostCardId);
                 QVariantList old;
                 for (const int one : before) {
                     old.append(one);
@@ -108,14 +104,7 @@ public:
             if (!game) {
                 break;
             }
-            game->addEotBuffs({buff});
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::Handler;
-            step.handler = QStringLiteral("Dice");
-            step.playerId = buff.targetPlayerId;
-            step.cardId = buff.targetCardId;
-            step.addedBuffs = {buff};
-            undo.append(step);
+            effecthandlers::addBuffsWithUndo(game, {buff}, QStringLiteral("Dice"), undo);
         }
         if (isDie && game && game->getAutomateCardEffects()) {
             if (dice.isEmpty()) {
@@ -192,11 +181,8 @@ private:
             if (holder && parts.at(3) == QLatin1String("1")) {
                 const int epoch = game->getTurnEpoch();
                 holder->addActivation(rules::rollAdjustActivationKey(), epoch, 1);
-                ResolveUndoStep step;
-                step.kind = ResolveUndoStep::Handler;
-                step.handler = QStringLiteral("Dice");
-                step.playerId = owner->getPlayerId();
-                step.cardId = holder->getId();
+                ResolveUndoStep step =
+                    effecthandlers::handlerStep(QStringLiteral("Dice"), owner->getPlayerId(), holder->getId());
                 step.data.insert(QStringLiteral("adjustEpoch"), epoch);
                 undo.append(step);
             }

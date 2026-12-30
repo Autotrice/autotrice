@@ -99,6 +99,11 @@ const char *kScripts[][2] = {
      "Name:Test Counter All\nManaCost:U U U\nTypes:Instant\n"
      "A:SP$ Counter | Defined$ ValidStack Spell.OppCtrl | RememberCounteredSA$ True | SubAbility$ DBGain\n"
      "SVar:DBGain:DB$ GainLife | LifeAmount$ X\nSVar:X:Count$RememberedSize\n"},
+    // Swift Silence's shape: counter every other spell and draw one card per spell countered this way. With none on
+    // the stack the remembered set is known-empty and the draw amount is 0.
+    {"swiftsilence", "Name:Test Swift Silence\nManaCost:2 W U U\nTypes:Instant\n"
+                     "A:SP$ Counter | Defined$ ValidStack Spell.Other | RememberCountered$ True | SubAbility$ DBDraw\n"
+                     "SVar:DBDraw:DB$ Draw | NumCards$ X\nSVar:X:Remembered$Amount\n"},
     // RememberLKI: the destroyed creature is remembered for the later link.
     {"destroyer", "Name:Test Destroyer\nManaCost:1 B\nTypes:Instant\n"
                   "A:SP$ Destroy | ValidTgts$ Creature | RememberLKI$ True | SubAbility$ DBGain\n"
@@ -151,9 +156,10 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Bystander", "Test Counterspell", "Test Counter All", "Test Destroyer",
-                             "Test Forgetter", "Test Sweeper", "Test Peeker", "Test Taster", "Test Imprinter",
-                             "Test Peek Imprint", "Test Hand Imprint", "Test Until Imprint", "Test Sacrificer"}) {
+    for (const char *name :
+         {"Test Bystander", "Test Counterspell", "Test Counter All", "Test Swift Silence", "Test Destroyer",
+          "Test Forgetter", "Test Sweeper", "Test Peeker", "Test Taster", "Test Imprinter", "Test Peek Imprint",
+          "Test Hand Imprint", "Test Until Imprint", "Test Sacrificer"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -332,6 +338,34 @@ TEST_F(TrainT5aRememberZoneMoveProducersBTest, CounterCounteredSARemembersEveryO
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, spell, ges), Response::RespOk);
     EXPECT_EQ(lifeOf(caster), life + 2);
+}
+
+TEST_F(TrainT5aRememberZoneMoveProducersBTest, SwiftSilenceWithNoOtherSpellDrawsZeroAndWithSpellsDrawsEach)
+{
+    startGame();
+    Server_Player *caster = players[0];
+    Server_Player *opponent = players[1];
+    Server_Card *spell = put(caster, "Test Swift Silence", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int handBefore = zone(caster, ZoneNames::HAND)->getCards().size();
+    GameEventStorage empty;
+    ASSERT_EQ(resolve(caster, spell, empty), Response::RespOk);
+    EXPECT_EQ(zone(caster, ZoneNames::HAND)->getCards().size(), handBefore) << "no spell countered: draw 0";
+
+    GameEventStorage undoEmpty;
+    ASSERT_EQ(undoResolve(caster, undoEmpty), Response::RespOk);
+    EXPECT_EQ(zone(caster, ZoneNames::STACK)->getCards().size(), 1);
+
+    ASSERT_NE(put(opponent, "Test Bystander", ZoneNames::STACK), nullptr);
+    ASSERT_NE(put(opponent, "Test Bystander", ZoneNames::STACK), nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(caster, spell, ges), Response::RespOk);
+    EXPECT_EQ(zone(opponent, ZoneNames::STACK)->getCards().size(), 0);
+    EXPECT_EQ(zone(caster, ZoneNames::HAND)->getCards().size(), handBefore + 2);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(caster, undone), Response::RespOk);
+    EXPECT_EQ(zone(opponent, ZoneNames::STACK)->getCards().size(), 2);
+    EXPECT_EQ(zone(caster, ZoneNames::HAND)->getCards().size(), handBefore);
 }
 
 TEST_F(TrainT5aRememberZoneMoveProducersBTest, DestroyRememberLkiFeedsTheLaterLink)

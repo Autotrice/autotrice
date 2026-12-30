@@ -136,10 +136,7 @@ public:
             !table->getCard(id)) {
             return;
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = player->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, player->getPlayerId(), -1);
         step.data.insert(kReturned, id);
         undoSteps.append(step);
     }
@@ -176,10 +173,7 @@ public:
             CardToMove move;
             move.set_card_id(position); // a hidden zone addresses a card by position
             if (mutators::moveCard(player, ges, sideboard, {&move}, hand, 0, 0) == Response::RespOk) {
-                ResolveUndoStep step;
-                step.kind = ResolveUndoStep::Handler;
-                step.handler = kFamily;
-                step.playerId = player->getPlayerId();
+                ResolveUndoStep step = effecthandlers::handlerStep(kFamily, player->getPlayerId(), -1);
                 step.data.insert(kCard, fetchId);
                 undoSteps.append(step);
             }
@@ -293,12 +287,9 @@ public:
                     .arg(effecthandlers::nameOf(replacer));
             }
             // CR 616.1: a replacement of "would learn" that the holder may decline; accepting replaces the learn.
-            PromptSpec ask;
-            ask.kind = PromptSpec::Confirm;
-            ask.responderId = player->getPlayerId();
-            ask.text = QStringLiteral("Return %1 to the battlefield instead of learning?").arg(holder->getName());
-            ask.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                           {QStringLiteral("no"), QStringLiteral("No")}};
+            PromptSpec ask = confirmPrompt(
+                player->getPlayerId(),
+                QStringLiteral("Return %1 to the battlefield instead of learning?").arg(holder->getName()));
             QStringList answer;
             if (!ctx.ask(ask, answer)) {
                 return {}; // the resolver reports the question

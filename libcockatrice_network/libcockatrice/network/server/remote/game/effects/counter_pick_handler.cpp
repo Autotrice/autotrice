@@ -861,9 +861,10 @@ public:
                 return why;
             }
             QList<EffectTarget> receivers;
-            for (const EffectTarget &t : subjects) {
-                if (t.card && t.controller && t.card != self.card && t.card->counterIdForType(kind) >= 0 &&
-                    !(ctx.isLeaving && ctx.isLeaving(t.card))) {
+            QList<EffectTarget> live;
+            effectsupport::liveSubjects(ctx, subjects, effectsupport::LeavingPolicy::Skip, QString(), live);
+            for (const EffectTarget &t : live) {
+                if (t.card && t.controller && t.card != self.card && t.card->counterIdForType(kind) >= 0) {
                     receivers.append(t);
                 }
             }
@@ -964,8 +965,10 @@ public:
             // Every giver's counters are put on at once, so "plus one" effects and counter triggers see one total.
             QList<QPair<EffectTarget, int>> givers;
             int total = 0;
-            for (const EffectTarget &t : subjects) {
-                if (!t.card || !t.controller || t.card == self.card || (ctx.isLeaving && ctx.isLeaving(t.card))) {
+            QList<EffectTarget> live;
+            effectsupport::liveSubjects(ctx, subjects, effectsupport::LeavingPolicy::Skip, QString(), live);
+            for (const EffectTarget &t : live) {
+                if (!t.card || !t.controller || t.card == self.card) {
                     continue;
                 }
                 const int have = t.card->getCounter(t.card->counterIdForType(kind));
