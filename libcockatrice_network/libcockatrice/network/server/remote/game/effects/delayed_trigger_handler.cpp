@@ -23,6 +23,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -31,16 +32,6 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("DelayedTrigger");
-
-/// The server zone name of a Forge `ConditionZone$` word (the zone a delayed trigger's condition checks).
-QString serverZoneName(const QString &forgeZone)
-{
-    static const QMap<QString, QString> zones = {{"Battlefield", ZoneNames::TABLE}, {"Graveyard", ZoneNames::GRAVE},
-                                                 {"Exile", ZoneNames::EXILE},       {"Hand", ZoneNames::HAND},
-                                                 {"Stack", ZoneNames::STACK},       {"Library", ZoneNames::DECK},
-                                                 {"Command", ZoneNames::COMMAND}};
-    return zones.value(forgeZone);
-}
 
 class DelayedTriggerEffect : public PlannedEffect
 {
@@ -360,8 +351,9 @@ public:
         // carried ones ("if you control a Wizard").
         const QString conditionZone =
             spec.conditionOnZone
-                ? serverZoneName(spec.conditionZone.isEmpty() ? QStringLiteral("Battlefield") : spec.conditionZone)
-                : (spec.conditionZone.isEmpty() ? QString() : serverZoneName(spec.conditionZone));
+                ? rules::ZoneMoveSpec::serverZoneName(spec.conditionZone.isEmpty() ? QStringLiteral("Battlefield")
+                                                                                   : spec.conditionZone)
+                : (spec.conditionZone.isEmpty() ? QString() : rules::ZoneMoveSpec::serverZoneName(spec.conditionZone));
         if (spec.conditionOnZone) {
             judged.clear();
             for (auto *each : ctx.game->getPlayers()) {
