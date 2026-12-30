@@ -94,8 +94,8 @@ and checked by `proto_numbers_test`.
 - **Events (`game_event.proto` & `event_*.proto`):** `Event_PromptRequest`, `Event_GameLogNotice`,
   `Event_StackChanged`, `Event_ChangeZoneProperties`, `Event_ReverseTurn`, `Event_PlayerOrderChanged`.
 
-When `libcockatrice_protocol/**` changes on `develop`, `.github/workflows/webatrice-submodule.yml` opens a PR in
-`Autotrice/autotrice-web` bumping its `vendor/cockatrice` submodule.
+`Autotrice/autotrice-web` reads these files from its `vendor/cockatrice` submodule. A web PR that needs a newer protocol
+moves the submodule to a commit on this repository's `develop` itself.
 
 ## 5. Layer 3 — Server Execution Engine
 
