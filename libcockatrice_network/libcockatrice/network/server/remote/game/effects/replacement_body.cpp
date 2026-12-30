@@ -7,6 +7,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"
+#include "../server_cost_parts.h"
 #include "../server_effect_statics.h"
 #include "../server_eval_cache.h"
 #include "../server_game.h"
@@ -1048,11 +1049,14 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
         if (cards.size() != 1) {
             return QStringLiteral("this puts counters on %1 cards; put them on by hand").arg(cards.size());
         }
-        int amount = 0;
-        if (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &amount, QStringLiteral("1")) ||
-            amount <= 0) {
+        const auto read = effectsupport::readCount(link, QStringLiteral("CounterNum"), ctx, QStringLiteral("1"));
+        if (!read) {
             return QStringLiteral("this counter amount is not one the server can read; put them on by hand");
         }
+        if (*read == 0) {
+            return {};
+        }
+        const int amount = *read;
         const QString type = link.param(QStringLiteral("CounterType")).trimmed();
         if (type.isEmpty()) {
             return QStringLiteral("this counter has no type; put it on by hand");
@@ -1140,11 +1144,14 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
                     .arg(nameOf(request.source))
                     .arg(request.rememberedCards.size() + rememberedPlayers.size());
             }
-            int rememberedAmount = 0;
-            if (!effectsupport::amountOf(link, QStringLiteral("NumDmg"), ctx, &rememberedAmount) ||
-                rememberedAmount <= 0) {
+            const auto read = effectsupport::readCount(link, QStringLiteral("NumDmg"), ctx);
+            if (!read) {
                 return QStringLiteral("this damage has an amount the server can't work out; deal it by hand");
             }
+            if (*read == 0) {
+                return {}; // 0 damage is no damage (CR 120.8)
+            }
+            const int rememberedAmount = *read;
             effectsupport::KeywordDamage sourceKeywords;
             if (const QString reason =
                     sourceKeywordDamage(request.outer.game, request.outer.library, request.source, sourceKeywords);
@@ -1217,10 +1224,14 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
                 !request.controller) {
                 return {}; // the creature left the battlefield: nothing to damage
             }
-            int cardAmount = 0;
-            if (!effectsupport::amountOf(link, QStringLiteral("NumDmg"), ctx, &cardAmount) || cardAmount <= 0) {
+            const auto read = effectsupport::readCount(link, QStringLiteral("NumDmg"), ctx);
+            if (!read) {
                 return QStringLiteral("this damage has an amount the server can't work out; deal it by hand");
             }
+            if (*read == 0) {
+                return {}; // 0 damage is no damage (CR 120.8)
+            }
+            const int cardAmount = *read;
             effectsupport::KeywordDamage sourceKeywords;
             if (const QString reason =
                     sourceKeywordDamage(request.outer.game, request.outer.library, request.source, sourceKeywords);
@@ -1250,10 +1261,14 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
         if (named.size() != 1) {
             return QStringLiteral("this reflected damage names no single player; deal it by hand");
         }
-        int amount = 0;
-        if (!effectsupport::amountOf(link, QStringLiteral("NumDmg"), ctx, &amount) || amount <= 0) {
+        const auto read = effectsupport::readCount(link, QStringLiteral("NumDmg"), ctx);
+        if (!read) {
             return QStringLiteral("this reflected damage has an amount the server can't work out; deal it by hand");
         }
+        if (*read == 0) {
+            return {}; // 0 damage is no damage (CR 120.8)
+        }
+        const int amount = *read;
         // t8-613: DamageSource$ EffectSource: the replacing Effect's card deals it, with its own keywords.
         const bool fromEffect = link.param(QStringLiteral("DamageSource")).trimmed() == QLatin1String("EffectSource");
         if (fromEffect && (!request.source || !request.controller)) {
@@ -1301,12 +1316,11 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
     }
     if (link.api == QLatin1String("RemoveCounter")) {
         const QString type = link.param(QStringLiteral("CounterType")).trimmed();
-        int amount = 0;
-        if (type.isEmpty() ||
-            !effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &amount, QStringLiteral("1")) ||
-            amount <= 0) {
+        const auto read = effectsupport::readCount(link, QStringLiteral("CounterNum"), ctx, QStringLiteral("1"));
+        if (type.isEmpty() || !read) {
             return QStringLiteral("this counter removal has an amount the server can't work out; do it by hand");
         }
+        const int amount = *read;
         const QString who = link.param(QStringLiteral("Defined")).trimmed();
         QList<EffectTarget> cards;
         if (const QString reason = definedresolver::resolveCards(
@@ -1322,6 +1336,9 @@ QString planDamageChainLink(const ReplacementBodyRequest &request,
             use.removedFrom = cards.first().card;
             use.removedBefore = counterId < 0 ? 0 : cards.first().card->getCounter(counterId);
             use.removedWanted = amount;
+        }
+        if (amount == 0) {
+            return {}; // nothing is taken off; a later "for each removed" link reads 0 wanted
         }
         out.append(std::make_shared<BodyEffect>(
             request.outer.game, std::make_shared<RemoveCounterBodyEffect>(cards.first().card, type, amount)));
@@ -1864,15 +1881,9 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                                              "hand"));
             }
             if (amount > 0) {
-                QList<Server_Card *> candidates;
-                for (Server_Card *card : serverrules::permanentsOf(controller)) {
-                    if (effectsupport::moveProhibitedRefusal(card, /*sacrifice=*/true, QStringLiteral("Graveyard"),
-                                                             controller,
-                                                             outer.game && outer.game->isResolvingTriggered())
-                            .isEmpty()) {
-                        candidates.append(card);
-                    }
-                }
+                costparts::SacrificeFilter filter;
+                filter.forCost = false; // an effect's sacrifice; the game knows a triggered ability is resolving
+                QList<Server_Card *> candidates = costparts::sacrificeCandidates(controller, filter);
                 QList<Server_Card *> picked = candidates;
                 if (candidates.size() > amount) {
                     PromptSpec prompt;
@@ -2044,13 +2055,12 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
         } else if (link.api == QLatin1String("Discard")) {
             // t8-911: "each opponent discards a card instead": every named player, in seat order, discards the
             // card(s) they pick from their own hand (all of it when it holds no more than the amount).
-            int amount = 0;
-            if (!rules::discardModeIs(link, "TgtChoose") ||
-                !effectsupport::amountOf(link, QStringLiteral("NumCards"), ctx, &amount, QStringLiteral("1")) ||
-                amount < 1) {
+            const auto read = effectsupport::readCount(link, QStringLiteral("NumCards"), ctx, QStringLiteral("1"));
+            if (!rules::discardModeIs(link, "TgtChoose") || !read) {
                 return refuse(request, link.api,
                               QStringLiteral("this discard can't run inside a replacement body; resolve it by hand"));
             }
+            const int amount = *read;
             const QList<Server_Player *> named =
                 ctx.definedPlayers ? ctx.definedPlayers(link.param(QStringLiteral("Defined")).trimmed())
                                    : QList<Server_Player *>();
@@ -2066,7 +2076,7 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                 const Server_CardZone *hand = who->getZones().value(ZoneNames::HAND);
                 const QList<Server_Card *> candidates = hand ? hand->getCards() : QList<Server_Card *>();
                 // Cards a planned draw puts in the hand are not discardable yet: the body runs instead of the draw.
-                if (candidates.isEmpty()) {
+                if (candidates.isEmpty() || amount == 0) {
                     continue;
                 }
                 QList<Server_Card *> picked = candidates;

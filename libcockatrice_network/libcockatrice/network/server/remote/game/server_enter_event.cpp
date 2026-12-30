@@ -12,6 +12,7 @@
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
+#include "server_cost_parts.h"
 #include "server_effect_statics.h"
 #include "server_enter_copy.h"
 #include "server_etb_counters.h"
@@ -412,8 +413,9 @@ ExistingTypesResult existingTypesOf(const QList<Server_Player *> &players,
             continue;
         }
         if (grant.condition.conditional) {
-            const rules::BoardView board = serverrules::buildBoard(
+            const std::shared_ptr<const rules::BoardView> boardShared = serverrules::buildBoardShared(
                 players, library, ts.player, ts.card, anyExistingUncertainTypeChanger(players, library, excluded));
+            const rules::BoardView &board = *boardShared;
             const rules::Match g = grant.condition.evaluate(grant.condition.measure(board, ts.face->svars));
             if (g == rules::Match::Unknown) {
                 res.typesUncertain = true;
@@ -585,8 +587,9 @@ ExistingLossResult existingCardLoss(Server_Game *game,
             if (!boardTypesMutable) {
                 boardTypesMutable = anyExistingUncertainTypeChanger(players, library, excluded);
             }
-            const rules::BoardView board =
-                serverrules::buildBoard(players, library, r.player, r.source, *boardTypesMutable);
+            const std::shared_ptr<const rules::BoardView> boardShared =
+                serverrules::buildBoardShared(players, library, r.player, r.source, *boardTypesMutable);
+            const rules::BoardView &board = *boardShared;
             gate = r.spec.condition.evaluate(r.spec.condition.measure(board, r.face->svars));
             if (gate == rules::Match::No) {
                 return rules::Match::No;
@@ -3068,26 +3071,12 @@ QList<Server_Card *> preMoveDevourCandidates(const rules::CardScriptLibrary &lib
                                              Server_Player *controller,
                                              const QSet<const Server_Card *> &excludedFromBoard)
 {
-    QList<Server_Card *> candidates;
-    const rules::ValidSelector selector = rules::ValidSelector::parse(devour.selector);
-    const Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
-    for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-        if (excludedFromBoard.contains(card) || card->isOfferedTrigger() || !serverrules::exists(card)) {
-            continue;
-        }
-        if (!effectsupport::moveProhibitedRefusal(card, /*sacrifice=*/true, QStringLiteral("Graveyard"), controller,
-                                                  controller && controller->getGame() &&
-                                                      controller->getGame()->isResolvingTriggered())
-                 .isEmpty()) {
-            continue;
-        }
-        const rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
-        const rules::Match m = selector.matches(facts);
-        if (m == rules::Match::Yes || (m == rules::Match::Unknown && facts.typesKnown)) {
-            candidates.append(card);
-        }
-    }
-    return candidates;
+    costparts::SacrificeFilter filter;
+    filter.forCost = false;
+    filter.unknownCountsWhenTypesKnown = true;
+    filter.skip = &excludedFromBoard;
+    filter.skipOfferedTriggers = true;
+    return costparts::sacrificeCandidates(library, rules::ValidSelector::parse(devour.selector), controller, filter);
 }
 
 bool evaluatePreMoveTapAndUntap(Server_Game *game,
