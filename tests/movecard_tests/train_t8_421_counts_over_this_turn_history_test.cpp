@@ -243,7 +243,8 @@ protected:
     int regenerated(Server_Card *card) const
     {
         const auto history = game->getTurnHistory();
-        return history ? history->regeneratedThisTurn.value(qMakePair(quintptr(card), card->getZoneChanges()), 0) : -1;
+        return history ? history->regeneratedThisTurn.value(qMakePair(card->getSerial(), card->getZoneChanges()), 0)
+                       : -1;
     }
 
     /// Casts @p spell at @p target and resolves it.
@@ -264,7 +265,7 @@ protected:
         rules::BoardView board;
         board.turnHistory = game->getTurnHistory();
         if (source) {
-            board.sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
+            board.sourceKey = qMakePair(source->getSerial(), source->getZoneChanges());
         }
         return expr.evaluate(board);
     }
@@ -350,7 +351,7 @@ TEST_F(CountsOverThisTurnHistoryTest, PhaseTriggerMakesATokenForEachRegeneration
     while (game->getActivePlayer() != players[0]->getPlayerId()) {
         game->nextTurn();
     }
-    game->noteRegenerated(qMakePair(quintptr(starfish), starfish->getZoneChanges()));
+    game->noteRegenerated(qMakePair(starfish->getSerial(), starfish->getZoneChanges()));
     game->setActivePhase(END_TURN_PHASE);
 
     Server_Card *offer = offeredTrigger(players[0]);

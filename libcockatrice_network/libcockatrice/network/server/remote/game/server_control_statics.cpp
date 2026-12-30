@@ -74,11 +74,12 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                             // is (rather than drop the Aura and move the permanent) and record why once per
                             // situation (the existing effect carries the mark across recomputes and loop passes).
                             leaveControlAsIs = true;
-                            const quintptr sourceKey = reinterpret_cast<quintptr>(source);
+                            const quintptr sourceKey = source->getSerial();
                             bool alreadyRecorded = false;
                             const auto marksSituation = [&](const ControlEffect &entry) {
                                 return entry.leftControlAsIs && entry.staticSourceKey == sourceKey &&
-                                       entry.staticSourceZc == source->getZoneChanges() && entry.subject == target &&
+                                       entry.staticSourceZc == source->getZoneChanges() &&
+                                       controlSubjectIs(entry, target) &&
                                        entry.subjectZoneChanges == target->getZoneChanges();
                             };
                             for (const ControlEffect &existing : game->getControlEffects()) {
@@ -113,12 +114,13 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                     ControlEffect aura;
                     aura.subject = target;
                     aura.subjectZoneChanges = target->getZoneChanges();
+                    aura.subjectSerial = target->getSerial();
                     aura.timestamp = timestamp;
                     aura.controllerId = leaveControlAsIs ? target->getZone()->getPlayer()->getPlayerId() : controllerId;
                     aura.leftControlAsIs = leaveControlAsIs;
                     aura.kind = ControlEffect::Kind::StaticAura;
                     aura.duration = serverrules::Duration::permanent();
-                    aura.staticSourceKey = reinterpret_cast<quintptr>(source);
+                    aura.staticSourceKey = source->getSerial();
                     aura.staticSourceZc = source->getZoneChanges();
                     activeAuras.append(aura);
                 }
@@ -191,7 +193,8 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                 }
                 continue;
             }
-            const quintptr key = (static_cast<quintptr>(entry.id) << 1) | 1; // never a card address (those are aligned)
+            const quintptr key =
+                (quintptr(1) << (sizeof(quintptr) * 8 - 1)) | quintptr(entry.id); // never a card serial
             for (const RememberedObject &object : entry.imprinted) {
                 Server_Card *target = serverrules::rememberedCard(game, object);
                 if (!target || !serverrules::rememberedObjectPresent(game, object) || !target->getZone() ||
@@ -201,13 +204,14 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                 ControlEffect aura;
                 aura.subject = target;
                 aura.subjectZoneChanges = target->getZoneChanges();
+                aura.subjectSerial = target->getSerial();
                 aura.controllerId = entry.controllerId;
                 aura.kind = ControlEffect::Kind::StaticAura;
                 aura.duration = serverrules::Duration::permanent();
                 aura.staticSourceKey = key;
                 for (const ControlEffect &existing : game->getControlEffects()) {
                     if (existing.kind == ControlEffect::Kind::StaticAura && existing.staticSourceKey == key &&
-                        existing.subject == target && existing.subjectZoneChanges == aura.subjectZoneChanges) {
+                        controlSubjectIs(existing, target) && existing.subjectZoneChanges == aura.subjectZoneChanges) {
                         aura.timestamp = existing.timestamp; // keeps its place among the control effects
                     }
                 }

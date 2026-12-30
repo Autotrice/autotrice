@@ -1174,7 +1174,7 @@ QString declareAttacker(Server_Game *game,
         for (const CombatAttack &existing : state.getAttacks()) {
             if (existing.attackerPlayerId == playerId && existing.attackerCardId == card->getId()) {
                 // ATTACKED-BY-SOURCE: undeclaring stands down the "already attacked" memory for this toggle.
-                game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, existing.defenderPlayerId, false,
+                game->noteAttackedPlayer({card->getSerial(), card->getZoneChanges()}, existing.defenderPlayerId, false,
                                          playerId);
                 break;
             }
@@ -1241,7 +1241,7 @@ QString declareAttacker(Server_Game *game,
         // Clicking the same defender again, or retargeting to another permanent of the same player, must not
         // count as a second attack: FirstAttack$ would then never offer for this attacker again this turn.
         if (existing.attackerPlayerId == playerId && existing.attackerCardId == card->getId()) {
-            game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, existing.defenderPlayerId, false,
+            game->noteAttackedPlayer({card->getSerial(), card->getZoneChanges()}, existing.defenderPlayerId, false,
                                      playerId);
             break;
         }
@@ -1255,7 +1255,7 @@ QString declareAttacker(Server_Game *game,
     attack.declineBanding = cmd.no_band();
     state.setAttack(attack);
     // ATTACKED-BY-SOURCE: remember so a later `Target$ Player.attackedBySourceThisTurn` static can see it.
-    game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, defender->getPlayerId(), true, playerId,
+    game->noteAttackedPlayer({card->getSerial(), card->getZoneChanges()}, defender->getPlayerId(), true, playerId,
                              attack.defenderCardId < 0);
     if (!card->getAttacking()) {
         setAttr(ges, owner, card->getId(), AttrAttacking, "1");
@@ -4322,6 +4322,7 @@ QString CombatResolver::deal(Server_Player *dealer,
     summary = describe(game, plan);
     ResolveRecord record;
     record.kind = ResolveRecord::CombatDamage;
+    record.beforeCapture = undoentries::recordBeforeForCapture(game);
     record.casterPlayerId = game->getActivePlayer();
     record.spellName = QStringLiteral("Combat damage");
     record.combatStepBefore = state.getDamageStep();
@@ -5475,11 +5476,18 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
             case ResolveUndoStep::CreateTokens: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                QList<int> removedTokenIds;
+                removedTokenIds.reserve(step.createdTokenIds.size());
                 for (int k = step.createdTokenIds.size() - 1; k >= 0; --k) {
                     if (Server_Card *token = table->getCard(step.createdTokenIds.at(k))) {
+                        removedTokenIds.prepend(token->getId());
                         // The token is destroyed on leaving the battlefield.
                         effectsupport::moveCards(ges, p, table, {token}, p->getZones().value(ZoneNames::GRAVE), 0);
                     }
+                }
+                if (!removedTokenIds.isEmpty()) {
+                    // The redo makes the same tokens as this deal: hand their ids back in creation order.
+                    p->releaseTokenIdsInCreationOrder(removedTokenIds);
                 }
                 break;
             }

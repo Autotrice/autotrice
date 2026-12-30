@@ -23,6 +23,16 @@
 #include <optional>
 
 class Event_GameLogNotice;
+class LibraryLedger;
+
+namespace damageplanner
+{
+class DamagePlanner;
+}
+namespace effecthandlers
+{
+struct ChainLibraryUse;
+}
 
 namespace leaveplanner
 {
@@ -215,6 +225,34 @@ void executeLifeStep(Server_Game *game,
 QString checkLifeUndo(Server_Game *game, const ResolveUndoStep &step);
 void undoLifeStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
 
+/// What the DealDamage / DamageAll arm takes from the resolver beyond PlanArmContext.
+struct DealDamageDeps
+{
+    damageplanner::DamagePlanner &damage;
+    EffectPlanContext &handlerContext; ///< ExcessSVar$ is set on it
+    Server_Game *game;
+    const QList<rules::ScriptAbility> &supportedLinks;
+    int linkIndex;
+    const QHash<int, std::pair<int, int>> &repeatPass;
+    const QHash<int, QList<Server_Player *>> &repeatPassPlayers;
+    const effecthandlers::ChainLibraryUse &chainUse;
+    const LibraryLedger &libraryLedger;
+    const QList<Target> &parentTargets;
+    const QList<bool> &skippedTargetedBefore;
+    const QSet<const Server_Card *> &leaving;
+    bool planPreventionStopped; ///< an earlier link said damage can't be prevented this turn
+    std::function<bool()> halted;
+};
+/// DealDamage and DamageAll links (effects/deal_damage_handler.cpp). Nothing when the link is planned (and counted)
+/// or, with @p skipLink, does nothing more; a value is what the resolver returns, empty when a question is pending.
+std::optional<QString> planDealDamageArm(PlanArmContext &arm,
+                                         const rules::ScriptAbility &link,
+                                         const QString &api,
+                                         const QString &defined,
+                                         bool targeted,
+                                         const DealDamageDeps &deps,
+                                         bool &skipLink);
+
 /// The resolver state the PutCounter / RemoveCounter / PutCounterAll arm shares with it: the steps planned so far, the
 /// cards an earlier link sends away, the replacement check, the divide prompt and the link's targets.
 struct CounterPlanService
@@ -253,6 +291,13 @@ using RedirectNoticeFn = std::function<
 /// The Step::Counter execute case, the ResolveUndoStep::CounterSpell check and undo cases
 /// (effects/counter_spell_handler.cpp). undoCounterSpellStep returns the spell it put back on the stack (null when
 /// none), for the caller to restore arrows.
+/// Plans a Counter link on a spell or ability on a stack. @p skipLink: the link is done and does nothing more.
+QString planCounterSpellArm(PlanArmContext &arm,
+                            const rules::ScriptAbility &link,
+                            const QString &api,
+                            const QString &defined,
+                            bool targeted,
+                            bool &skipLink);
 void executeCounterStep(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         const Step &step,
@@ -267,6 +312,18 @@ Server_Card *undoCounterSpellStep(Server_Game *game, const ResolveUndoStep &step
 /// The Step::Mill execute case, and the ResolveUndoStep::Mill and MillExile check and undo cases
 /// (effects/mill_handler.cpp). milledZone is where a Mill or MillExile step's cards are; milledCardRef is where the
 /// milled card @p id sits in @p holder as a move addresses it (its id, or its position in a library; -1 gone).
+/// The resolver's bookkeeping a Mill plan reads and writes, beyond PlanArmContext.
+struct MillDeps
+{
+    QHash<const Server_Player *, int> &milledSoFar;          ///< cards earlier links take off each library
+    const QString &handChangedBy;                            ///< the earlier effect that changes a hand; empty: none
+    std::function<void(const Server_Player *)> milledToHand; ///< a redirect puts a milled card into this hand
+};
+QString planMillArm(PlanArmContext &arm,
+                    const rules::ScriptAbility &link,
+                    const QList<rules::ScriptAbility> &supportedLinks,
+                    int linkIndex,
+                    const MillDeps &deps);
 QString milledZone(const ResolveUndoStep &step);
 int milledCardRef(const Server_CardZone *holder, int id);
 void executeMillStep(Server_Game *game,

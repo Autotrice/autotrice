@@ -844,7 +844,7 @@ void offerTriggers(Server_Game *game,
                                       : type == QLatin1String("-1/-1") ? QStringLiteral("M1M1")
                                                                        : type.toUpper();
                 game->noteCountersAdded({event.counterPutter, event.controllerId, forge, event.eventAmount,
-                                         qMakePair(quintptr(card), event.subjectZoneChanges),
+                                         qMakePair(objectSerial(card), event.subjectZoneChanges),
                                          serverrules::factsOf(*library, card, true)});
             }
         }
@@ -852,8 +852,8 @@ void offerTriggers(Server_Game *game,
         const auto *victim = qobject_cast<const Server_Card *>(event.damagedCard.data());
         if (event.kind == rules::TriggerSpec::Event::DamageDone && !event.excessDamage && source && victim &&
             event.eventAmount > 0) {
-            game->noteDamagedBy({quintptr(victim), victim->getZoneChanges()},
-                                {quintptr(source), source->getZoneChanges()});
+            game->noteDamagedBy({victim->getSerial(), victim->getZoneChanges()},
+                                {source->getSerial(), source->getZoneChanges()});
         }
     }
     const QList<int> seats = game->seatsFrom(game->getActivePlayer(), game->turnOrderStep());
@@ -1322,7 +1322,7 @@ void offerTriggers(Server_Game *game,
         }
         if (event.kind == rules::TriggerSpec::Event::ZoneChanged && event.originZone == ZoneNames::TABLE &&
             event.subject) {
-            leaversTogether.append({quintptr(event.subject.data()), event.subjectZoneChanges});
+            leaversTogether.append({objectSerial(event.subject.data()), event.subjectZoneChanges});
         }
     }
     for (int e = 0; e < events.size(); ++e) {
@@ -1396,7 +1396,7 @@ void offerTriggers(Server_Game *game,
                     leaver.activeFace.clear();
                 }
                 if (const rules::CardFace *swapped = serverrules::departedSwappedTextBoxFaceOf(
-                        game, quintptr(left), event.subjectZoneChanges, leaversTogether)) {
+                        game, left->getSerial(), event.subjectZoneChanges, leaversTogether)) {
                     leaver.name = swapped->name;
                     leaver.providerId.clear();
                     leaver.activeFace.clear();
@@ -1469,7 +1469,7 @@ void offerTriggers(Server_Game *game,
         const Watcher &watcher = watchers[w];
         const Server_Card *card = watcher.card.data();
         return QStringLiteral("%1/%2/%3/%4/%5")
-            .arg(quintptr(card))
+            .arg(objectSerial(card))
             .arg(card ? card->getZoneChanges() : 0)
             .arg(watcher.effectId)
             .arg(i)
@@ -1529,7 +1529,7 @@ void offerTriggers(Server_Game *game,
     QSet<QPair<quintptr, int>> reportedUnknownLoss;
     auto unknownLossKey = [&](int w, const Watcher &watcher) -> QPair<quintptr, int> {
         if (watcher.card) {
-            return {quintptr(watcher.card.data()), -1};
+            return {objectSerial(watcher.card.data()), -1};
         }
         if (watcher.leaverEvent >= 0) {
             const TriggerEvent &ev = events[watcher.leaverEvent];
@@ -1578,7 +1578,7 @@ void offerTriggers(Server_Game *game,
         const TriggerEvent &ev = events[watcher.leaverEvent];
         const quintptr key = watcher.leaverCard >= 0 ? ev.batch.value(watcher.leaverCard).cardKey : ev.subjectKey;
         return key != 0 && std::any_of(st.rememberedLeft.cbegin(), st.rememberedLeft.cend(),
-                                       [key](const Server_Card *left) { return quintptr(left) == key; });
+                                       [key](const Server_Card *left) { return left->getSerial() == key; });
     };
     auto watcherMatchesStatic = [&](const Doubler &st, const Watcher &watcher, const rules::CardFacts &watcherFacts) {
         rules::CardFacts watched = watcherFacts;
@@ -1864,7 +1864,7 @@ void offerTriggers(Server_Game *game,
             // `Card.AttachedBy`, `.EquippedBy`, `.EnchantedBy`: the card judged has this watcher attached to it. The
             // attachers were recorded with the facts, so a card that already left still answers.
             const auto attachedToWatcher = [&watcher](const rules::CardFacts &judged) {
-                return watcher.card && judged.attachedBy.contains(reinterpret_cast<quintptr>(watcher.card.data()));
+                return watcher.card && judged.attachedBy.contains(objectSerial(watcher.card.data()));
             };
             if (event.kind == rules::TriggerSpec::Event::CounterAddedOnce ||
                 event.kind == rules::TriggerSpec::Event::CounterAdded ||
@@ -2068,7 +2068,7 @@ void offerTriggers(Server_Game *game,
                         context.subjectIsRemembered =
                             entry.remembersPlayer && entry.rememberedPlayers.contains(event.controllerId);
                         for (const RememberedObject &held : entry.remembered) {
-                            const Server_Card *card = sameObject(held);
+                            const Server_Card *card = serverrules::sameObject(game, held);
                             const Server_CardZone *zone = card ? card->getZone() : nullptr;
                             if (zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && zone->getPlayer() &&
                                 zone->getPlayer()->getPlayerId() == event.controllerId) {
@@ -2203,7 +2203,9 @@ void offerTriggers(Server_Game *game,
                 if (watcher.effectId >= 0 && subject) {
                     for (const EffectStatic &entry : game->getEffectStatics()) {
                         if (entry.id == watcher.effectId) {
-                            delayedHostMoved = entry.delayed && entry.sourceCard == subject;
+                            delayedHostMoved =
+                                entry.delayed && entry.sourceCard && subject &&
+                                (entry.sourceCard == subject || entry.sourceCard->getSerial() == subject->getSerial());
                             break;
                         }
                     }
@@ -2243,7 +2245,9 @@ void offerTriggers(Server_Game *game,
                             continue;
                         }
                         for (const RememberedObject &held : entry.remembered) {
-                            if (held.card == watcher.card.data() && serverrules::rememberedObjectPresent(game, held)) {
+                            if ((held.serial != 0 ? held.serial == watcher.card->getSerial()
+                                                  : held.card == watcher.card.data()) &&
+                                serverrules::rememberedObjectPresent(game, held)) {
                                 context.facts.hauntedBySource = true;
                             }
                         }
@@ -2560,7 +2564,7 @@ void offerTriggers(Server_Game *game,
                     if (event.kind == rules::TriggerSpec::Event::Attacks) {
                         // FirstAttack$: the turn history counts every declaration of this attacker, this one included.
                         const auto *attackerCard = qobject_cast<const Server_Card *>(event.subject.data());
-                        const QPair<quintptr, int> attackerKey{quintptr(attackerCard),
+                        const QPair<quintptr, int> attackerKey{objectSerial(attackerCard),
                                                                attackerCard ? attackerCard->getZoneChanges() : 0};
                         context.firstAttack =
                             attackerCard && game->getTurnHistory()->attacksDeclaredBySource.value(attackerKey, 0) == 1;
@@ -2593,7 +2597,7 @@ void offerTriggers(Server_Game *game,
                     if (event.kind == rules::TriggerSpec::Event::Exploited && watcher.leaverEvent >= 0) {
                         // The exploiter sacrificed itself.
                         context.blocker.isSource =
-                            events[watcher.leaverEvent].subjectKey == quintptr(event.blockerCard.data());
+                            events[watcher.leaverEvent].subjectKey == objectSerial(event.blockerCard.data());
                     }
                     // ValidBlockerAmount$: every blocker of the attacker, as this watcher sees it.
                     context.blockers.clear();
@@ -2718,8 +2722,7 @@ void offerTriggers(Server_Game *game,
                     int damageSourceZoneChanges = -1;
                     if (!damageSource && watcher.leaverEvent >= 0) {
                         const TriggerEvent &left = events[watcher.leaverEvent];
-                        damageSource =
-                            serverrules::findCardByObject(game, reinterpret_cast<const Server_Card *>(left.subjectKey));
+                        damageSource = serverrules::findCardBySerial(game, left.subjectKey);
                         damageSourceZoneChanges = left.subjectZoneChanges;
                     }
                     QList<const Server_Card *> rememberedCards;
@@ -2848,7 +2851,8 @@ void offerTriggers(Server_Game *game,
                                     if (causeMatchesStatic(disabler, entry.facts, entry.controllerId,
                                                            entry.card.data())) {
                                         if (disabler.lossUnknown) {
-                                            reportUnknownLoss({quintptr(disabler.card), -1}, disabler.card->getName(),
+                                            reportUnknownLoss({disabler.card->getSerial(), -1},
+                                                              disabler.card->getName(),
                                                               QStringLiteral("S:DisableTriggers"), {},
                                                               disabler.controller->getPlayerId());
                                         } else {
@@ -2858,7 +2862,7 @@ void offerTriggers(Server_Game *game,
                                 }
                             } else if (causeMatchesStatic(disabler, subjectFacts, subjectController, subject)) {
                                 if (disabler.lossUnknown) {
-                                    reportUnknownLoss({quintptr(disabler.card), -1}, disabler.card->getName(),
+                                    reportUnknownLoss({disabler.card->getSerial(), -1}, disabler.card->getName(),
                                                       QStringLiteral("S:DisableTriggers"), {},
                                                       disabler.controller->getPlayerId());
                                 } else {
@@ -2891,7 +2895,7 @@ void offerTriggers(Server_Game *game,
                                                 .arg(i)
                                                 .arg(event.damageBatch)
                                                 .arg(event.damageToPlayer ? event.damagedPlayerId : -1)
-                                                .arg(quintptr(event.damagedCard.data()));
+                                                .arg(objectSerial(event.damagedCard.data()));
                         const auto seen = onceCandidate.constFind(key);
                         if (seen != onceCandidate.constEnd()) {
                             for (int idx : *seen) {
@@ -2915,7 +2919,7 @@ void offerTriggers(Server_Game *game,
                                                 .arg(w)
                                                 .arg(i)
                                                 .arg(event.damageBatch)
-                                                .arg(quintptr(event.subject.data()));
+                                                .arg(objectSerial(event.subject.data()));
                         const auto seen = dealtOnceCandidate.constFind(key);
                         if (seen != dealtOnceCandidate.constEnd()) {
                             for (int idx : *seen) {
@@ -3020,11 +3024,12 @@ void offerTriggers(Server_Game *game,
                     }
                     QString onceKey;
                     if (onceMode != Once::Never || spec.batchScope == rules::TriggerSpec::BatchScope::Player) {
-                        onceKey = QStringLiteral("once/%1/%2/%3/%4")
-                                      .arg(int(event.kind))
-                                      .arg(w)
-                                      .arg(i)
-                                      .arg(onceMode == Once::PerSubject ? quintptr(event.subject.data()) : quintptr(0));
+                        onceKey =
+                            QStringLiteral("once/%1/%2/%3/%4")
+                                .arg(int(event.kind))
+                                .arg(w)
+                                .arg(i)
+                                .arg(onceMode == Once::PerSubject ? objectSerial(event.subject.data()) : quintptr(0));
                         if (onceMode == Once::PerDefender) {
                             // One offer per attacking player and attacked player or planeswalker.
                             onceKey.append(QStringLiteral("/%1/%2/%3")
@@ -3345,7 +3350,7 @@ void offerTriggers(Server_Game *game,
                                 }
                                 if (causeOk && watcherMatchesStatic(doubler, watcher, watcherFacts)) {
                                     if (doubler.lossUnknown) {
-                                        reportUnknownLoss({quintptr(doubler.card), -1}, doubler.card->getName(),
+                                        reportUnknownLoss({doubler.card->getSerial(), -1}, doubler.card->getName(),
                                                           QStringLiteral("S:Panharmonicon"), {},
                                                           doubler.controller->getPlayerId());
                                     } else {
@@ -3524,7 +3529,7 @@ void offerTriggers(Server_Game *game,
                         continue;
                     }
                     if (doubler.lossUnknown) {
-                        reportUnknownLoss({quintptr(doubler.card), -1}, doubler.card->getName(),
+                        reportUnknownLoss({doubler.card->getSerial(), -1}, doubler.card->getName(),
                                           QStringLiteral("S:Panharmonicon"), {}, doubler.controller->getPlayerId());
                     } else {
                         candidates.append({e, int(watchers.size()) - 1, i, rankOf(caster->getPlayerId())});
@@ -3591,7 +3596,7 @@ void offerTriggers(Server_Game *game,
                             (doubler.spec.validZones.isEmpty() || doubler.spec.validZones.contains(ZoneNames::TABLE)) &&
                             watcherMatchesStatic(doubler, watchers[watcherIdx], wardSubjectFacts)) {
                             if (doubler.lossUnknown) {
-                                reportUnknownLoss({quintptr(doubler.card), -1}, doubler.card->getName(),
+                                reportUnknownLoss({doubler.card->getSerial(), -1}, doubler.card->getName(),
                                                   QStringLiteral("S:Panharmonicon"), {},
                                                   doubler.controller->getPlayerId());
                             } else {
