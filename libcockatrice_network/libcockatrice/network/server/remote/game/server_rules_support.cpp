@@ -1016,18 +1016,66 @@ bool isCreature(const rules::CardScriptLibrary &library, const Server_Card *card
     return face ? hasType(face, QStringLiteral("Creature")) : !card->getPT().isEmpty();
 }
 
+int loyaltyCountersOn(const Server_Card *card)
+{
+    int sum = 0;
+    for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
+        const QString type = card->getCounterType(it.key());
+        if (type == QLatin1String("loyalty") || type == QLatin1String("defense")) {
+            sum += it.value();
+        }
+    }
+    return sum;
+}
+
+QString damageCounterKind(const rules::CardScriptLibrary &library, const Server_Card *target, bool &known)
+{
+    known = false;
+    if (!target) {
+        return {};
+    }
+    const rules::CardFacts facts = factsOf(library, target, false);
+    if (!facts.typesKnown && facts.types.isEmpty()) {
+        return {};
+    }
+    const bool walker = facts.types.contains(QStringLiteral("Planeswalker"));
+    const bool battle = facts.types.contains(QStringLiteral("Battle"));
+    if (!walker && !battle) {
+        known = true;
+        return {};
+    }
+    if (facts.types.contains(QStringLiteral("Creature")) || (walker && battle)) {
+        return {};
+    }
+    known = true;
+    return walker ? QStringLiteral("loyalty") : QStringLiteral("defense");
+}
+
 bool loyaltyCounterOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &counterId)
 {
-    const rules::CardFace *face = card->getFaceDown() ? nullptr : printedFaceOf(library, card);
-    if (!face || hasType(face, QStringLiteral("Creature")) ||
-        !(hasType(face, QStringLiteral("Planeswalker")) || hasType(face, QStringLiteral("Battle")))) {
+    // A face-down permanent is a 2/2 creature with no other characteristics (CR 708.2), so it is neither a
+    // planeswalker nor a battle; damage to it is creature damage (CR 120.3e) whatever counters it carries.
+    if (card->getFaceDown()) {
         return false;
     }
-    if (card->getCounters().size() != 1) {
+    bool known = false;
+    const QString wanted = damageCounterKind(library, card, known);
+    if (wanted.isEmpty()) {
         return false;
     }
-    counterId = card->getCounters().cbegin().key();
-    return true;
+    for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
+        if (card->getCounterType(it.key()) == wanted) {
+            counterId = it.key();
+            return true;
+        }
+    }
+    // A client that sets counters by plain id leaves them unnamed: its one counter on the permanent is the loyalty
+    // or defense counter.
+    if (card->getCounters().size() == 1 && card->getCounterType(card->getCounters().cbegin().key()).isEmpty()) {
+        counterId = card->getCounters().cbegin().key();
+        return true;
+    }
+    return false;
 }
 
 bool isPermanentFace(const rules::CardFace &face)

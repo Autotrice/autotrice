@@ -530,20 +530,4 @@ TEST_F(EachDamagePlayersTest, PlaneswalkerRecipientWithADamageReplacementStaysMa
     EXPECT_EQ(counterOf(walker, "loyalty"), 6);
 }
 
-TEST_F(EachDamagePlayersTest, PlaneswalkerWithTwoCounterKindsStaysManual)
-{
-    startGame();
-    put(players[0], "Test Golem");
-    Server_Card *walker = put(players[1], "Test Walker");
-    ASSERT_TRUE(walker->setCounterByType(QStringLiteral("loyalty"), 3));
-    ASSERT_TRUE(walker->setCounterByType(QStringLiteral("+1/+1"), 1));
-    Server_Card *spell = put(players[0], "Test Zap Walker", ZoneNames::STACK);
-    ASSERT_EQ(arrow(players[0], spell, walker), Response::RespOk);
-    GameEventStorage ges;
-    resolve(players[0], spell, ges);
-    EXPECT_FALSE(refusalOf(ges).isEmpty());
-    EXPECT_EQ(counterOf(walker, "loyalty"), 3);
-    EXPECT_EQ(counterOf(walker, "+1/+1"), 1);
-}
-
 } // namespace

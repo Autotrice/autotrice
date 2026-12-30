@@ -154,28 +154,6 @@ QString prepareDamageHits(Server_Game *game,
     return {};
 }
 
-/// The kind of counter damage to @p target takes off (CR 120.3c, 120.3h), or empty for a creature. Unknown types
-/// read as empty: callers that plan combat damage already refuse unreadable targets.
-QString damageCounterKindOf(const rules::CardScriptLibrary &library, const Server_Card *target)
-{
-    if (!target) {
-        return {};
-    }
-    const rules::CardFacts facts = serverrules::factsOf(library, target, false);
-    if (!facts.typesKnown && facts.types.isEmpty()) {
-        return {};
-    }
-    const bool walker = facts.types.contains(QStringLiteral("Planeswalker"));
-    const bool battle = facts.types.contains(QStringLiteral("Battle"));
-    if (!walker && !battle) {
-        return {};
-    }
-    if (facts.types.contains(QStringLiteral("Creature")) || (walker && battle)) {
-        return {};
-    }
-    return walker ? QStringLiteral("loyalty") : QStringLiteral("defense");
-}
-
 bool hasCombatFog(Server_Game *game, QString *by = nullptr)
 {
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
@@ -529,7 +507,8 @@ QString applyDamageEvent(Server_Game *game,
         }
         result.dealt = amount;
         if (victimCard) {
-            const QString counterKindForTarget = damageCounterKindOf(library, victimCard);
+            bool counterKindKnown = false;
+            const QString counterKindForTarget = serverrules::damageCounterKind(library, victimCard, counterKindKnown);
             if (!counterKindForTarget.isEmpty()) {
                 Server_CardZone *victimTable = victim->getZones().value(ZoneNames::TABLE);
                 const int held = victimCard->getCounter(victimCard->counterIdForType(counterKindForTarget));
@@ -546,10 +525,7 @@ QString applyDamageEvent(Server_Game *game,
                                 QStringLiteral("; %1 lost %2 %3 counter(s)")
                                     .arg(nameOf(victimCard), QString::number(taken), counterKindForTarget);
                         }
-                        if (held == taken &&
-                            victimCard->getCounter(victimCard->counterIdForType(QStringLiteral("loyalty"))) +
-                                    victimCard->getCounter(victimCard->counterIdForType(QStringLiteral("defense"))) ==
-                                0 &&
+                        if (held == taken && serverrules::loyaltyCountersOn(victimCard) == 0 &&
                             options.noCountersLeft) {
                             options.noCountersLeft->append({victim, victimCard});
                         }
@@ -1327,7 +1303,7 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
         permanent->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, permanent);
     if (permanentFace &&
         (hasType(permanentFace, QStringLiteral("Planeswalker")) || hasType(permanentFace, QStringLiteral("Battle")))) {
-        return QStringLiteral("%1 needs exactly one kind of counter to take damage; resolve it by hand")
+        return QStringLiteral("%1 has no loyalty or defense counter to take damage; resolve it by hand")
             .arg(nameOf(permanent));
     }
     return QStringLiteral("%1 is not a creature, planeswalker or battle; resolve it by hand").arg(nameOf(permanent));

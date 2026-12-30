@@ -2552,29 +2552,6 @@ bool attackedPermanent(const CombatState &state, int playerId, int cardId)
     return false;
 }
 
-/// The counters combat damage to @p target takes off (CR 120.3c, 120.3h): "loyalty" for a planeswalker, "defense" for a
-/// battle, empty for a creature (it is marked with damage instead). @p known is false when the types can't be read or
-/// a card is both (a creature planeswalker is damaged and loses loyalty at once).
-QString damageCounterKind(const rules::CardScriptLibrary &library, const Server_Card *target, bool &known)
-{
-    known = false;
-    QStringList types;
-    if (!target || !typesOf(library, target, types)) {
-        return {};
-    }
-    const bool walker = types.contains(QStringLiteral("Planeswalker"));
-    const bool battle = types.contains(QStringLiteral("Battle"));
-    if (!walker && !battle) {
-        known = true;
-        return {};
-    }
-    if (types.contains(QStringLiteral("Creature")) || (walker && battle)) {
-        return {};
-    }
-    known = true;
-    return walker ? QStringLiteral("loyalty") : QStringLiteral("defense");
-}
-
 bool stoppedOutright(Server_Game *game,
                      const rules::CardScriptLibrary &library,
                      const Server_Card *source,
@@ -2841,7 +2818,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                     continue;
                 }
                 bool kindKnown = false;
-                damageCounterKind(library, target, kindKnown);
+                serverrules::damageCounterKind(library, target, kindKnown);
                 if (!kindKnown) {
                     gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), nameOf(target), {}, {},
                                            QStringLiteral("attacked permanent type unreadable"),
@@ -3109,7 +3086,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                 continue;
             }
             bool kindKnown = false;
-            const QString counterKind = damageCounterKind(library, target, kindKnown);
+            const QString counterKind = serverrules::damageCounterKind(library, target, kindKnown);
             if (!kindKnown || counterKind.isEmpty()) {
                 gaplog::noteResolveGap(game, QStringLiteral("refused:combat-damage"), nameOf(target), {}, {},
                                        QStringLiteral("attacked permanent is not a plain planeswalker or battle"),
@@ -4060,7 +4037,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                 bool putsCounters = false;
                 if (redirect.holder) {
                     bool kindKnown = false;
-                    const bool loses = !damageCounterKind(library, redirect.holder, kindKnown).isEmpty();
+                    const bool loses = !serverrules::damageCounterKind(library, redirect.holder, kindKnown).isEmpty();
                     putsCounters = !loses && keywordDamage.minusCounters;
                 } else {
                     const bool infect = a.poison() || keywordDamage.poison;
