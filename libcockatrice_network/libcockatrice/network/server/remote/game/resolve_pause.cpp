@@ -11,7 +11,13 @@
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_player.h"
+#include "server_cardzone.h"
+#include "server_rules_support.h"
+#include "server_card.h"
 #include "undo_entries.h"
+
+#include <libcockatrice/rules/card_script_library.h>
+#include <optional>
 
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
@@ -70,8 +76,22 @@ void holdTriggers(Server_Game *game)
     }
     const PendingResolve *pending = game->getPendingResolve();
     pending->paused->held = true;
-    for (const TriggerEvent &event : game->takeTriggerEvents()) {
+    Server_Room *room = game->getRoom();
+    const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    if (library) {
+        evalScope.emplace(game, *library);
+    }
+    for (TriggerEvent event : game->takeTriggerEvents()) {
         if (offeredByAutomation(event)) {
+            // The rest of the resolve may change what entered (a token that becomes a copy): an enters trigger is
+            // judged on the permanent as it entered (CR 603.6a, 603.10), so read it now.
+            const auto *subject = qobject_cast<const Server_Card *>(event.subject.data());
+            if (library && subject && event.kind == rules::TriggerSpec::Event::Entered && !event.playerSubject &&
+                subject->getZone() && subject->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                event.facts = serverrules::factsOf(*library, subject, true);
+                event.factsFrozen = true;
+            }
             pending->paused->heldTriggers.append(event);
         }
     }

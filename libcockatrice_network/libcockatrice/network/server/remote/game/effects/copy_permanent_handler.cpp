@@ -1228,9 +1228,10 @@ QString becomeCopyBlock(const Server_Card *card)
         !qobject_cast<Server_Player *>(card->getZone()->getPlayer())) {
         return QStringLiteral("the permanent that becomes a copy is not on the battlefield; copy it by hand");
     }
-    // A copy that kept the ability that made it (GainThisAbility$) may become a copy again.
+    // A copy may become a copy again: the later copy effect applies over the earlier one (CR 707.2, 613.2a), and
+    // applyCopyToCard replaces copyOf, the copy mods and the "Copy of:" note, with undo restoring all three.
     // A token (a For Mirrodin! Rebel) may become a copy: its copyOf then wins over its token script.
-    if (card->getFaceDown() || (!card->getCopyOf().isEmpty() && card->getCopyMods().grantedAbility.isEmpty())) {
+    if (card->getFaceDown()) {
         return QStringLiteral("%1 can't become a copy by the server; copy by hand").arg(nameOf(card));
     }
     return {};

@@ -968,8 +968,9 @@ inline bool countsRememberedInZone(const ScriptAbility &link, const QMap<QString
 /// #4241 (CR 608.2c): whether @p link acts on permanents an earlier Token link of its chain makes, which exist only
 /// once that link's steps run, so the link is planned in the resumed segment on the real board. It reads them by
 /// `Remembered` (@p memoryPending: tokens remembered or imprinted by the earlier link; @p imprintedPending adds
-/// `Imprinted`, a gate's SVar included) or picks among them from a `Choices$` list that can match a token
-/// (@p tokensPending: an earlier Token link of the chain was planned). The shapes planned while the tokens are pending
+/// `Imprinted`, a gate's SVar included) or has a `Choices$` list whose text contains `token`
+/// (@p tokensPending: an earlier Token link of the chain was planned). The check reads the text only, so a list such as
+/// `Creature.YouCtrl` that could match a new token is not recognised. The shapes planned while the tokens are pending
 /// (a counter of one kind on them, the token-tail attach, the sweeps and pumps that spare them) stay with those paths.
 inline bool readsPendingTokens(const ScriptAbility &link,
                                const QMap<QString, QString> &svars,
