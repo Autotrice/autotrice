@@ -451,6 +451,7 @@ TEST_F(ManaRidersTest, RemoveCounterImmediateTriggerAndMillRidersUndoCleanly)
 
     // ImmediateTrigger rider puts reflexive trigger on the stack; undoMana withdraws it.
     Server_Card *agent = put(players[0], "Test Agent");
+    agent->setSummoningSick(false);
     ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
     GameEventStorage agentGes;
     ASSERT_EQ(tap(players[0], agent, agentGes, 0).code, Response::RespOk);

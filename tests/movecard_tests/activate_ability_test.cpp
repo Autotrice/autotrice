@@ -342,7 +342,6 @@ protected:
     }
 };
 
-
 class ActivateTest : public ActivateAbilityTest
 {
 protected:
@@ -352,11 +351,8 @@ protected:
         return put(players[0], QStringLiteral("Test Seer"));
     }
 
-    Response::ResponseCode activate(Server_Card *card,
-                                    int index,
-                                    GameEventStorage &ges,
-                                    bool payCost = false,
-                                    Server_Player *who = nullptr)
+    Response::ResponseCode
+    activate(Server_Card *card, int index, GameEventStorage &ges, bool payCost = false, Server_Player *who = nullptr)
     {
         Command_ActivateAbility cmd;
         cmd.set_card_id(card ? card->getId() : 12345);
@@ -638,6 +634,7 @@ TEST_F(ActivateTest, ManualTappingStaysUnchanged)
 {
     startGame();
     Server_Card *card = seer();
+    card->setSummoningSick(false);
     GameEventStorage ges;
     ASSERT_EQ(activate(card, 1, ges), Response::RespOk);
     // Tapping by hand, and tapping for mana, work as before with an ability token on the stack.

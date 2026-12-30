@@ -535,6 +535,9 @@ protected:
             ADD_FAILURE() << "not cast";
             return nullptr;
         }
+        if (source) {
+            source->setSummoningSick(false);
+        }
         QList<Server_Card *> sources{source};
         for (int i = 0; i < forests; ++i) {
             sources.append(place(players[0], "Forest", ZoneNames::TABLE));
@@ -1126,6 +1129,8 @@ TEST_F(SpellCastTriggersTest, TwoTaggedSourcesOfOneSpellOfferTwoTriggers)
     game->setActivePhase(3); // first main phase: sorcery-speed spells may be cast
     Server_Card *first = place(players[0], "Test Spent Life", ZoneNames::TABLE);
     Server_Card *second = place(players[0], "Test Spent Scry", ZoneNames::TABLE);
+    first->setSummoningSick(false);
+    second->setSummoningSick(false);
     ASSERT_EQ(cast(players[0], "Test Dragon"), Response::RespOk);
     Server_Card *spell = onStack(players[0], "Test Dragon");
     ASSERT_NE(spell, nullptr);
@@ -1149,6 +1154,7 @@ TEST_F(SpellCastTriggersTest, SpentManaTappedBeforeThePaymentOffersItsTriggerAnd
     Server_Player *me = players[0];
     Server_Card *source = place(me, "Test Spent Draw", ZoneNames::TABLE);
     ASSERT_NE(source, nullptr);
+    source->setSummoningSick(false);
     // Float Gilanra-like mana first, then cast and pay with the rest of the cost tapped for the payment.
     ASSERT_EQ(tapForMana(me, source), Response::RespOk);
     ASSERT_TRUE(source->getTapped());
@@ -1190,6 +1196,7 @@ TEST_F(SpellCastTriggersTest, SpentManaTapFirstThenPayEntirelyFromThePoolOffersI
     Server_Player *me = players[0];
     Server_Card *source = place(me, "Test Spent Draw", ZoneNames::TABLE);
     ASSERT_NE(source, nullptr);
+    source->setSummoningSick(false);
     ASSERT_EQ(tapForMana(me, source), Response::RespOk);
     QList<Server_Card *> forests;
     for (int i = 0; i < 5; ++i) {
@@ -1235,6 +1242,7 @@ TEST_F(SpellCastTriggersTest, MixedFloatingPoolLogsANoticeNamingTheSourceAndOffe
     Server_Player *me = players[0];
     Server_Card *source = place(me, "Test Spent Life", ZoneNames::TABLE);
     ASSERT_NE(source, nullptr);
+    source->setSummoningSick(false);
     ASSERT_EQ(tapForMana(me, source), Response::RespOk);
     for (int i = 0; i < 2; ++i) {
         Server_Card *forest = place(me, "Forest", ZoneNames::TABLE);
@@ -1280,6 +1288,7 @@ TEST_F(SpellCastTriggersTest, FloatingTaggedManaLeftUnspentOffersNothing)
     Server_Player *me = players[0];
     Server_Card *source = place(me, "Test Spent Draw", ZoneNames::TABLE);
     ASSERT_NE(source, nullptr);
+    source->setSummoningSick(false);
     // The tagged mana floats while six tapped Forests pay for the spell exactly.
     ASSERT_EQ(tapForMana(me, source), Response::RespOk);
     ASSERT_EQ(cast(me, "Test Big Spell"), Response::RespOk);

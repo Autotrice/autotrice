@@ -1529,7 +1529,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             }
             charmModeChosen = charmModeChosen || !chosen.isEmpty();
             if (!chosen.isEmpty()) {
-                game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, caster->getPlayerId(), 0);
+                // #4646: noted when the plan commits, so a pause or refusal later in planning faces no dilemma
+                state.deferredNotes.append([game, chooserId = caster->getPlayerId()](GameEventStorage &) {
+                    game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooserId, 0);
+                });
             }
             for (const QString &key : chosen) {
                 const rules::ScriptAbility parsed = charmModeLink(key);
@@ -1689,14 +1692,12 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             const QString drawShape = link.api + QLatin1Char('|') + modes.join(QLatin1Char(',')) + QLatin1Char('#') +
                                       QString::number(chain.size()) + QLatin1Char('.') +
                                       QString::number(randomCharmsPlanned++);
-            bool drew = false;
             const auto draw = [&](const QString &what, int span) {
                 const int key = -(10000000 + int(qHash(drawShape + QLatin1Char('.') + what) % 900000));
                 std::optional<int> rank = card->getRolledResult(key);
                 if (!rank) {
                     rank = int(rng->rand(0, 1000000));
                     card->setRolledResult(key, *rank);
-                    drew = true;
                 }
                 return *rank % span;
             };
@@ -1725,8 +1726,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 refuseRandom(QStringLiteral("not enough modes fit the pawprint budget"));
                 return;
             }
-            if (drew) {
-                // Tell the table what the game drew: the modes are otherwise invisible.
+            {
+                // Tell the table what the game drew: the modes are otherwise invisible. #4646: said when the plan
+                // commits (once per resolve), not when it is planned, since a plan that pauses is planned again.
                 for (const QString &key : std::as_const(keys)) {
                     QString label = key;
                     for (const PromptOption &o : std::as_const(spec.options)) {
@@ -1740,7 +1742,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     }
                     Event_GameSay said;
                     said.set_message(QStringLiteral("%1 chooses %2 at random.").arg(nameOf(card), label).toStdString());
-                    ges.enqueueGameEvent(said, caster->getPlayerId());
+                    state.deferredNotes.append([said, sayerId = caster->getPlayerId()](GameEventStorage &out) {
+                        out.enqueueGameEvent(said, sayerId);
+                    });
                 }
             }
         } else if (spec.max > 0 && !ask(spec, keys)) { // with no mode to choose nobody is asked
@@ -1752,7 +1756,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         charmModeChosen = charmModeChosen || !keys.isEmpty();
         if (!keys.isEmpty()) {
             // Choosing modes is facing a dilemma (Mode$ FacesDilemma); Random$ True only for a random pick.
-            game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, caster->getPlayerId(), pickRandom ? 1 : 0);
+            state.deferredNotes.append(
+                [game, chooserId = caster->getPlayerId(), random = pickRandom ? 1 : 0](GameEventStorage &) {
+                    game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooserId, random);
+                }); // #4646: when the plan commits
         }
         expandLink(state, effecthandlers::charmMemoryLink(link, keys), depth + 1);
         if (spec.repeatable) {
@@ -2017,8 +2024,13 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 return;
             }
             // Choosing a mode for the spell or ability is facing a dilemma (Mode$ FacesDilemma).
-            game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooser->getPlayerId(),
-                                  link.param(QStringLiteral("AtRandom")).trimmed() == QLatin1String("True") ? 1 : 0);
+            // #4646: noted when the plan commits, so a pause or refusal later in planning faces no dilemma.
+            state.deferredNotes.append(
+                [game, chooserId = chooser->getPlayerId(),
+                 random = link.param(QStringLiteral("AtRandom")).trimmed() == QLatin1String("True") ? 1 : 0](
+                    GameEventStorage &) {
+                    game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooserId, random);
+                });
             charmModeChosen = true;
             if (link.param(QStringLiteral("SetChosenMode")).compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
                 // E3: the picked choice becomes the source's chosen mode (`ChosenMode<Name>`); the link records
@@ -3990,7 +4002,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     // counted it, and a Paid$ False trigger reads the counters as last known after the sacrifice.
                     upkeepEvent.facts.counters.insert(QStringLiteral("AGE"), upkeepAgeCounters);
                 }
-                game->noteTriggerEvent(upkeepEvent);
+                // #4646: noted when the plan commits (still before the steps run, so before the sacrifice).
+                state.deferredNotes.append(
+                    [game, upkeepEvent](GameEventStorage &) { game->noteTriggerEvent(upkeepEvent); });
             }
             // #4121: only a chain that names the sacrificed card remembers it. Any other reads `Remembered` as its own
             // cards (Living Lore's exiled card), and the sacrificed one is none of them.
