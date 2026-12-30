@@ -1,3 +1,4 @@
+#include "effect_handler_test_access.h"
 #include "game/effect_handler.h"
 #include "game/effects/guarded_effect.h"
 #include "game/game_config.h"
@@ -6,7 +7,6 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
-#include "effect_handler_test_access.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
