@@ -1595,8 +1595,8 @@ void offerTriggers(Server_Game *game,
                                QStringLiteral("trigger"), mode);
         ges.enqueueGameEvent(
             gaplog::resolveRefusedNotice(
-                -1, cardName,
-                {}, QStringLiteral("%1 may have lost its abilities; resolve its trigger by hand").arg(cardName)),
+                -1, cardName, {},
+                QStringLiteral("%1 may have lost its abilities; resolve its trigger by hand").arg(cardName)),
             playerId);
     };
     auto watcherFactsOf = [&](const Watcher &watcher) {

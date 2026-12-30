@@ -192,10 +192,8 @@ inline QString refuseResolve(const Server_Game *game,
 /// B1 companion: the RESOLVE_REFUSED log notice for a card, to hand to Server_Game::enqueueRefusal or
 /// GameEventStorage::enqueueGameEvent. Records nothing. A @p cardId below 0 and an empty @p cardName or @p zoneName
 /// leave that field unset (a hidden card is not named; a trigger with no object has no id).
-inline Event_GameLogNotice resolveRefusedNotice(int cardId,
-                                                const QString &cardName,
-                                                const QString &zoneName,
-                                                const QString &reason)
+inline Event_GameLogNotice
+resolveRefusedNotice(int cardId, const QString &cardName, const QString &zoneName, const QString &reason)
 {
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
