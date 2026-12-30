@@ -761,6 +761,46 @@ TEST_F(ServerInputValidationTest, OnlyTheActivePlayerPassesTheTurn)
     EXPECT_NE(game->getActivePlayer(), nowActive);
 }
 
+// A player who drops keeps their seat with no client; the others can still pass that turn and play on.
+TEST_F(ServerInputValidationTest, AnotherSeatPassesTheTurnOfAPlayerWhoDropped)
+{
+    Server_Game *game = startThreeSeatGame();
+    ASSERT_NE(game, nullptr);
+    const int active = game->getActivePlayer();
+    const int turn = game->getTurnNumber();
+    int other = -1;
+    for (const char *name : {"admin", "plain", "other-admin"}) {
+        if (ownPlayerId(game, name) != active) {
+            other = ownPlayerId(game, name);
+            break;
+        }
+    }
+    ASSERT_NE(other, -1);
+    GameCommand next;
+    next.MutableExtension(Command_NextTurn::ext);
+    ASSERT_EQ(gameCommand(handlerFor(game, other), game, next), Response::RespContextError);
+
+    Server_AbstractParticipant *dropped = game->getParticipants().value(active);
+    ASSERT_NE(dropped, nullptr);
+    dropped->disconnectClient();
+    ASSERT_EQ(game->getParticipants().value(active), dropped); // still seated
+
+    EXPECT_EQ(gameCommand(handlerFor(game, other), game, next), Response::RespOk);
+    EXPECT_NE(game->getActivePlayer(), active);
+    EXPECT_GT(game->getTurnNumber(), turn);
+
+    // The new active player is connected: the third seat still can't pass for them.
+    const int nowActive = game->getActivePlayer();
+    for (const char *name : {"admin", "plain", "other-admin"}) {
+        const int seat = ownPlayerId(game, name);
+        if (seat == active || seat == nowActive) {
+            continue;
+        }
+        EXPECT_EQ(gameCommand(handlerFor(game, seat), game, next), Response::RespContextError) << name;
+        EXPECT_EQ(game->getActivePlayer(), nowActive) << name;
+    }
+}
+
 // A container runs its commands last to first: the leave runs, then the draw would run on a seat with no zones.
 TEST_F(ServerInputValidationTest, CommandsSentWithALeaveDoNotRunForTheSeatThatLeft)
 {
