@@ -649,8 +649,10 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             return *it;
         }
     }
-    auto storeAndReturn = [cache, card](GrantedKeywords out) {
-        if (cache) {
+    const serverrules::KeepableRead keepable;
+    auto storeAndReturn = [cache, card, &keepable](GrantedKeywords out) {
+        // #4651: not a grant judged from greatestPower's board with a comparison left out
+        if (cache && keepable.keep()) {
             cache->grantedKeywords.insert(card, out);
         }
         return out;

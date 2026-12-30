@@ -27,6 +27,7 @@ namespace
 thread_local BoardEvalCache *t_evalCache = nullptr;
 thread_local std::optional<bool> t_evalCacheOverride;
 thread_local int t_explicitEvalScopes = 0;
+thread_local BoardEvalScope *t_openScope = nullptr;
 thread_local quint64 t_boardIndexBuilds = 0;
 thread_local quint64 t_unscopedBoardIndexBuilds = 0;
 
@@ -53,7 +54,16 @@ bool isEvalCacheEnabled()
 
 BoardEvalScope::BoardEvalScope(Server_Game *game, const rules::CardScriptLibrary &library, Origin origin)
 {
-    if (!game || !isEvalCacheEnabled()) {
+    if (!game) {
+        return;
+    }
+    scopeGame = game;
+    scopeLibrary = &library;
+    prevOpen = t_openScope;
+    t_openScope = this;
+    boardsOwner =
+        prevOpen && prevOpen->scopeGame == game && prevOpen->scopeLibrary == &library ? prevOpen->boardsOwner : this;
+    if (!isEvalCacheEnabled()) {
         return;
     }
     if (origin == Origin::Explicit) {
@@ -72,6 +82,9 @@ BoardEvalScope::BoardEvalScope(Server_Game *game, const rules::CardScriptLibrary
 
 BoardEvalScope::~BoardEvalScope()
 {
+    if (scopeGame) {
+        t_openScope = prevOpen;
+    }
     if (storage) {
         t_evalCache = prev;
     }
@@ -88,6 +101,21 @@ quint64 boardIndexBuiltCount()
 quint64 unscopedBoardIndexBuiltCount()
 {
     return t_unscopedBoardIndexBuilds;
+}
+
+bool evalScopeOpen(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    // The innermost scope decides, as for activeEvalCache: a scope for another game hides the outer one.
+    return t_openScope && t_openScope->scopeGame == game && t_openScope->scopeLibrary == &library;
+}
+
+std::shared_ptr<const rules::BoardView> *
+uncachedExtremesBoard(Server_Game *game, const rules::CardScriptLibrary &library, int walkFlags)
+{
+    if (isEvalCacheEnabled() || !evalScopeOpen(game, library)) {
+        return nullptr;
+    }
+    return &t_openScope->boardsOwner->extremesBoards[walkFlags];
 }
 
 BoardEvalCache *activeEvalCache(Server_Game *game)
@@ -119,6 +147,9 @@ BoardEvalCache *activeEvalCache(const rules::CardScriptLibrary &library, const S
 
 void invalidateActiveEvalCache(Server_Game *game)
 {
+    if (t_openScope && t_openScope->scopeGame == game) {
+        t_openScope->boardsOwner->extremesBoards.clear();
+    }
     if (t_evalCache && t_evalCache->game == game) {
         const rules::CardScriptLibrary *lib = t_evalCache->library;
         *t_evalCache = BoardEvalCache{};

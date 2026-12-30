@@ -633,6 +633,20 @@ bool isGrantingTypes();
 /// be about to lose, and a selector can ask for either, so they (and what is judged from them) aren't kept.
 bool readingHalfway();
 
+/// #4651: watches one read whose answer a BoardEvalCache keeps. keep() is false when the read was halfway
+/// (readingHalfway()), or when it ran while greatestPower's board was being filled and a selector met a board
+/// comparison those facts leave out (rules::boardReadMissCount()): that answer is no answer for a plain read. Most
+/// reads under the board fill meet none, and stay cached.
+class KeepableRead
+{
+public:
+    KeepableRead();
+    [[nodiscard]] bool keep() const;
+
+private:
+    quint64 missesBefore;
+};
+
 /// The walk states above, and the others that change what factsOf answers, as one number: two reads of a board with the
 /// same number see the same facts. -1 while a resolving ability lends the facts its objects (those are never shared).
 int factsWalkFlags();

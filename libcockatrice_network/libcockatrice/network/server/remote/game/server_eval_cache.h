@@ -198,12 +198,36 @@ public:
     BoardEvalScope &operator=(const BoardEvalScope &) = delete;
 
 private:
+    friend bool evalScopeOpen(Server_Game *game, const rules::CardScriptLibrary &library);
+    friend std::shared_ptr<const rules::BoardView> *
+    uncachedExtremesBoard(Server_Game *game, const rules::CardScriptLibrary &library, int walkFlags);
+    friend void invalidateActiveEvalCache(Server_Game *game);
+
     std::optional<BoardEvalCache> storage;
     BoardEvalCache *prev = nullptr;
     bool explicitScope = false;
+    // #4651: kept whether or not the cache is on, so what a read does inside a scope doesn't depend on it.
+    Server_Game *scopeGame = nullptr;
+    const rules::CardScriptLibrary *scopeLibrary = nullptr;
+    BoardEvalScope *prevOpen = nullptr;
+    // #4651: greatestPower's boards for this scope when the cache is off, by walk state as the BoardView cache keys
+    // them, so each facts build doesn't read the whole board again. Dropped with the cache by
+    // invalidateActiveEvalCache.
+    // A nested scope for the same game and library shares its outer scope's boards, as it shares its cache.
+    QHash<int, std::shared_ptr<const rules::BoardView>> extremesBoards;
+    BoardEvalScope *boardsOwner = nullptr;
 };
 
 BoardEvalCache *activeEvalCache(Server_Game *game);
+/// True inside a BoardEvalScope for @p game and @p library, also when the cache is turned off (the scope then keeps
+/// nothing). A choice of what to read (not just whether to keep it) asks this, never activeEvalCache: cached and
+/// uncached reads must give the same facts (#4651).
+bool evalScopeOpen(Server_Game *game, const rules::CardScriptLibrary &library);
+/// The open scope's slot for greatestPower's board read in walk state @p walkFlags (factsWalkFlags(), >= 0) when the
+/// cache is off; nullptr when the cache is on (the BoardView cache keeps it then) or no scope for @p game and
+/// @p library is open.
+std::shared_ptr<const rules::BoardView> *
+uncachedExtremesBoard(Server_Game *game, const rules::CardScriptLibrary &library, int walkFlags);
 BoardEvalCache *activeEvalCache(Server_Game *game, const rules::CardScriptLibrary &library);
 BoardEvalCache *activeEvalCache(const rules::CardScriptLibrary &library, const Server_Card *card);
 void ensureStaticIndex(BoardEvalCache &cache);

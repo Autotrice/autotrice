@@ -1616,6 +1616,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             }
         }
     }
+    const KeepableRead keepable;
     grantingTypes = true;
     // EFFECT-TYPES: @p effect is set when the line is an Effect's static (read from the card that made it).
     auto visitAbility = [&](const Server_Player *player, const Server_Card *source, const rules::CardFace *face,
@@ -1744,7 +1745,8 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
         }
     }
     grantingTypes = false;
-    if (typeCache) {
+    // #4651: a grant judged halfway, or from greatestPower's board with a board comparison left out, is not kept.
+    if (typeCache && keepable.keep()) {
         typeCache->insert(card, granted);
     }
     return withRing(granted);
@@ -3275,8 +3277,9 @@ void applyGrantsAndLosses(Server_Game *game,
             return; // every such line is about other cards
         }
     }
+    const KeepableRead keepable;
     const rules::AbilityFacts current = currentAbilityFacts(game, library, card, facts);
-    if (cache && !readingHalfway()) {
+    if (cache && keepable.keep()) {
         cache->abilityFacts.insert(card, current);
     }
     setAbilityFacts(facts, current);
@@ -3289,7 +3292,7 @@ class UnscopedReadScope
 public:
     UnscopedReadScope(Server_Game *game, const rules::CardScriptLibrary &library) : before(unscopedAbilityRead)
     {
-        unscopedAbilityRead = before || !activeEvalCache(game, library);
+        unscopedAbilityRead = before || !evalScopeOpen(game, library);
         scope.emplace(game, library, BoardEvalScope::Origin::UnscopedRead);
     }
     ~UnscopedReadScope()
@@ -3377,6 +3380,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                             int sourceZoneChanges = -1)
 {
     rules::CardFacts facts;
+    const KeepableRead keepable;
     BoardEvalCache *noHostCache =
         (!readHost && !source && !youControl && !sourceAttachedTo && !grantingTypes && !judgingAbilityChanges &&
          !goadFillActive && !keywordWalkActive() && !abilityLossWalkActive() && !RefCardsScope::current() &&
@@ -4473,7 +4477,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.nonTokenNames.known = nonTokenKnown;
             }
         }
-        if (baseMap && !baseHit && !readingHalfway()) {
+        if (baseMap && !baseHit && keepable.keep()) {
             rules::CardFacts cachedBase = facts;
             cachedBase.youControl = false;
             cachedBase.isSource = false;
@@ -4924,7 +4928,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     // read after the base-facts caches: a face-down card of another player is hidden, so its answer is Unknown, not No.
     facts.suspectedKnown = !card->getFaceDown() || youControl;
     facts.isSuspected = card->isSuspected();
-    if (noHostCache && !readingHalfway()) {
+    if (noHostCache && keepable.keep()) {
         noHostCache->sourceFactsNoHost.insert(card, facts);
     }
     overlayTriggeredObjects(facts, card);
@@ -5116,9 +5120,12 @@ void attachPowerExtremes(const rules::CardScriptLibrary &library, rules::CardFac
     }
     Server_Game *game =
         card && card->getZone() && card->getZone()->getPlayer() ? card->getZone()->getPlayer()->getGame() : nullptr;
-    if (!game || !activeEvalCache(game, library) || TriggeredObjectsScope::current()) {
+    // #4651: asks whether a scope is open, not whether it caches, so turning the cache off changes no answer.
+    if (!game || !evalScopeOpen(game, library) || TriggeredObjectsScope::current()) {
         return;
     }
+    // Kept per walk state, as the BoardView cache keys it; not kept under RefCardsScope/TriggeredObjectsScope (-1).
+    const int outerFlags = factsWalkFlags();
     struct Reset
     {
         ~Reset()
@@ -5129,9 +5136,18 @@ void attachPowerExtremes(const rules::CardScriptLibrary &library, rules::CardFac
     fillingPowerExtremes = true;
     // One neutral board per BoardEvalScope: the per-controller powers don't depend on who is asking, and the
     // BoardView cache keeps every later call O(1).
-    const QList<Server_Player *> players = livePlayers(game);
-    const std::shared_ptr<const rules::BoardView> board =
-        buildBoardShared(players, library, nullptr, nullptr, anyTypeChangingStatic(players, library), false);
+    // With the cache off the open scope keeps the board instead, so a read costs the same either way.
+    std::shared_ptr<const rules::BoardView> *slot =
+        outerFlags >= 0 ? uncachedExtremesBoard(game, library, outerFlags) : nullptr;
+    std::shared_ptr<const rules::BoardView> board = slot ? *slot : nullptr;
+    if (!board) {
+        const QList<Server_Player *> players = livePlayers(game);
+        board = buildBoardShared(players, library, nullptr, nullptr, anyTypeChangingStatic(players, library), false);
+        // Looked up again: the build may have dropped the scope's boards.
+        if (slot && (slot = uncachedExtremesBoard(game, library, outerFlags))) {
+            *slot = board;
+        }
+    }
     facts.powerExtremes = board->powerExtremes;
     facts.boardSummary = board->boardSummary;
 }
@@ -5309,7 +5325,7 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     const Server_CardZone *zone = card ? card->getZone() : nullptr;
     Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
     std::optional<UnscopedReadScope> readScope;
-    if (game && game->getAutomateCardEffects() && !insideAbilityWalk() && !activeEvalCache(game, library)) {
+    if (game && game->getAutomateCardEffects() && !insideAbilityWalk() && !evalScopeOpen(game, library)) {
         readScope.emplace(game, library);
     }
     // buildFacts overlays the resolving trigger's objects (TriggeredCard and kin) on every facts it returns.
@@ -6145,12 +6161,13 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
         controller ? controller->getGame() : (!players.isEmpty() ? players.first()->getGame() : nullptr);
     BoardEvalCache *cache = game ? activeEvalCache(game, library) : nullptr;
     BoardEvalCache::BoardViewKey cacheKey;
-    // A resolving trigger overlays its objects on the facts, so that board must not be shared through the cache.
-    const bool canCache = cache && players.size() == livePlayers(game).size() && !TriggeredObjectsScope::current();
+    // #4651: the board's facts are read under the same walk state as any facts, so the key is factsWalkFlags (a board
+    // built while greatestPower or a name static is being read sees less, and must not be served to a plain read).
+    // A resolving trigger or ability lends the facts its objects (-1), so that board is never shared.
+    const int factsFlags = cache ? factsWalkFlags() : -1;
+    const bool canCache = factsFlags >= 0 && players.size() == livePlayers(game).size();
     if (canCache) {
-        const int walkFlags = (abilityLossWalkActive() ? 1 : 0) | (keywordWalkActive() ? 2 : 0) |
-                              (grantingTypes ? 4 : 0) | (includeKeywords ? 0 : 8) | (judgingAbilityChanges ? 16 : 0) |
-                              (readingHalfway() ? 32 : 0) | (goadFillActive ? 64 : 0);
+        const int walkFlags = factsFlags | (includeKeywords ? 0 : 1024);
         cacheKey = {controller, source, typesMutable, walkFlags};
         if (const auto it = cache->boardViews.constFind(cacheKey); it != cache->boardViews.cend()) {
             return *it;
@@ -6688,6 +6705,15 @@ bool isGrantingTypes()
 bool readingHalfway()
 {
     return keywordRemovalWalkActive() || checkingPair;
+}
+
+KeepableRead::KeepableRead() : missesBefore(rules::boardReadMissCount())
+{
+}
+
+bool KeepableRead::keep() const
+{
+    return !readingHalfway() && !(fillingPowerExtremes && rules::boardReadMissCount() != missesBefore);
 }
 
 int factsWalkFlags()

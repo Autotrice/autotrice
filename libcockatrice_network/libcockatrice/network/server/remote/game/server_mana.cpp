@@ -7552,15 +7552,18 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     struct PrototypeProbe
     {
         Server_Card *card;
+        Server_Game *game;
         bool before;
         bool keep = false;
         ~PrototypeProbe()
         {
-            if (!keep) {
+            // #4651: an outer BoardEvalScope still holds the prototyped facts (mana value 3, not 7), so drop them.
+            if (!keep && card->isPrototyped() != before) {
                 card->setPrototyped(before);
+                serverrules::invalidateActiveEvalCache(game);
             }
         }
-    } prototypeProbe{spell, spell->isPrototyped()};
+    } prototypeProbe{spell, game, spell->isPrototyped()};
     // KW-BESTOW (CR 702.103b): likewise the spell is an Aura, not a creature spell, as soon as the bestow cost is
     // chosen.
     struct BestowProbe

@@ -19,6 +19,15 @@ namespace rules
 namespace
 {
 
+thread_local quint64 t_boardReadMisses = 0;
+
+/// A board comparison the facts carry no board read for: Unknown, counted for boardReadMissCount().
+Match boardReadMiss()
+{
+    ++t_boardReadMisses;
+    return Match::Unknown;
+}
+
 /// J5a: `Targeted` / `TargetedCard` as a base word names the effect's target card itself.
 bool isTargetedBase(const QString &word)
 {
@@ -1860,7 +1869,10 @@ Match matchSharesColor(const CardFacts &card, const QString &ref)
     CardFacts::ColorRef effective;
     if (ref == QLatin1String("MostProminentColor")) {
         // The most common colours among all permanents, ties included.
-        effective.known = card.boardSummary.known;
+        if (!card.boardSummary.known) {
+            return boardReadMiss();
+        }
+        effective.known = true;
         effective.colors = card.boardSummary.mostProminentColors;
     } else if (ref == QLatin1String("TriggeredProduced")) {
         // The mana the triggering tap produced, as the offer recorded its letters.
@@ -3392,8 +3404,11 @@ Match powerExtremeProp(const QString &prop, const CardFacts &card, bool greatest
         if (greatest ? card.power < extreme : card.power > extreme) {
             return Match::No; // a greater (smaller) creature was read, whatever else is unknown
         }
+        if (!card.powerExtremes.allKnown) {
+            return boardReadMiss();
+        }
         // The sentinel means no creature was read at all (an empty board): nothing is the least of it.
-        if (!card.powerExtremes.allKnown || extreme == std::numeric_limits<int>::max()) {
+        if (extreme == std::numeric_limits<int>::max()) {
             return Match::Unknown;
         }
         return Match::Yes;
@@ -3466,7 +3481,7 @@ Match powerExtremeProp(const QString &prop, const CardFacts &card, bool greatest
         return Match::No; // a greater (smaller) creature of that controller was read
     }
     if (it == byController.cend() || card.powerExtremes.unknownControllers.contains(controller)) {
-        return Match::Unknown;
+        return card.powerExtremes.allKnown ? Match::Unknown : boardReadMiss();
     }
     return Match::Yes;
 }
@@ -3493,7 +3508,7 @@ bool parseMostProminentColorProp(const QString &prop, QString &color)
 Match mostProminentColorMatch(const QString &color, const CardFacts &card)
 {
     if (!card.boardSummary.known) {
-        return Match::Unknown;
+        return boardReadMiss();
     }
     for (const QString &prominent : card.boardSummary.mostProminentColors) {
         if (prominent.compare(color, Qt::CaseInsensitive) == 0) {
@@ -3522,7 +3537,7 @@ bool parseMostProminentCreatureTypeProp(const QString &prop, QString &type)
 Match mostProminentCreatureTypeMatch(const QString &type, const CardFacts &card)
 {
     if (!card.boardSummary.creatureTypesKnown) {
-        return Match::Unknown;
+        return card.boardSummary.known ? Match::Unknown : boardReadMiss();
     }
     for (const QString &prominent : card.boardSummary.mostProminentCreatureTypes) {
         if (prominent.compare(type, Qt::CaseInsensitive) == 0) {
@@ -3550,7 +3565,10 @@ Match toughnessExtremeProp(const QString &prop, const CardFacts &card, bool grea
         if (greatest ? card.toughness < extreme : card.toughness > extreme) {
             return Match::No; // a greater (smaller) creature was read, whatever else is unknown
         }
-        if (!card.powerExtremes.allKnown || extreme == std::numeric_limits<int>::max()) {
+        if (!card.powerExtremes.allKnown) {
+            return boardReadMiss();
+        }
+        if (extreme == std::numeric_limits<int>::max()) {
             return Match::Unknown; // the sentinel means no creature was read at all
         }
         return Match::Yes;
@@ -3623,7 +3641,7 @@ Match toughnessExtremeProp(const QString &prop, const CardFacts &card, bool grea
         return Match::No;
     }
     if (it == byController.cend() || card.powerExtremes.unknownControllers.contains(controller)) {
-        return Match::Unknown;
+        return card.powerExtremes.allKnown ? Match::Unknown : boardReadMiss();
     }
     return Match::Yes;
 }
@@ -3642,7 +3660,10 @@ Match lowestCMCMatch(const CardFacts &card)
     if (card.cmc > extreme) {
         return Match::No;
     }
-    if (!card.powerExtremes.cmcAllKnown || extreme == std::numeric_limits<int>::max()) {
+    if (!card.powerExtremes.cmcAllKnown) {
+        return card.powerExtremes.allKnown ? Match::Unknown : boardReadMiss();
+    }
+    if (extreme == std::numeric_limits<int>::max()) {
         return Match::Unknown;
     }
     return Match::Yes;
@@ -3663,7 +3684,10 @@ Match greatestCreatureCMCMatch(const CardFacts &card)
     if (card.cmc < extreme) {
         return Match::No;
     }
-    return card.powerExtremes.cmcAllKnown ? Match::Yes : Match::Unknown;
+    if (!card.powerExtremes.cmcAllKnown) {
+        return card.powerExtremes.allKnown ? Match::Unknown : boardReadMiss();
+    }
+    return Match::Yes;
 }
 
 /// `yardGreatestPower`: the card's power is the greatest among the cards of its graveyard group (yours or the
@@ -3681,7 +3705,10 @@ Match yardGreatestPowerMatch(const CardFacts &card)
     if (card.power < extreme) {
         return Match::No;
     }
-    return known ? Match::Yes : Match::Unknown;
+    if (!known) {
+        return card.powerExtremes.allKnown ? Match::Unknown : boardReadMiss();
+    }
+    return Match::Yes;
 }
 
 /// `greatestRememberedCMC`: the card is one of the remembered cards and its mana value is the greatest among them
@@ -5082,6 +5109,11 @@ bool ValidSelector::readsChosenNumber(const QMap<QString, QString> &svars) const
 bool isCreatureTypeWord(const QString &word)
 {
     return creatureTypeWords().contains(word);
+}
+
+quint64 boardReadMissCount()
+{
+    return t_boardReadMisses;
 }
 
 } // namespace rules

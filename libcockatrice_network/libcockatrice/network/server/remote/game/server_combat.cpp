@@ -182,8 +182,10 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
         }
     }
     bool isUnknown = false;
+    const serverrules::KeepableRead keepable;
     auto storeAndReturn = [&](QStringList out) {
-        if (cache) {
+        // #4651: not keywords judged from greatestPower's board with a comparison left out
+        if (cache && keepable.keep()) {
             cache->combatKeywords.insert(card, {out, isUnknown});
         }
         if (unknown) {

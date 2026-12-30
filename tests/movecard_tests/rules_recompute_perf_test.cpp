@@ -8,6 +8,7 @@
 #include "game/effect_handler.h"
 #include "game/effect_support.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
@@ -169,6 +170,9 @@ const char *kScripts[][2] = {
      "Name:Test Devotion God\nManaCost:3 G W\nTypes:Legendary Enchantment Creature God\nPT:6/7\nK:Indestructible\n"
      "S:Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | CheckSVar$ X | SVarCompare$ LT7\n"
      "SVar:X:Count$DevotionDual.Green.White\n"},
+    // #4651: a type grant whose Affected$ reads greatestPower (CR 613.1d, 613.4) needs the board's power extremes.
+    {"test_mightiest_crown", "Name:Test Mightiest Crown\nManaCost:2 R\nTypes:Enchantment\n"
+                             "S:Mode$ Continuous | Affected$ Creature.greatestPower | AddType$ Giant\n"},
     {"test_keyword_lord", "Name:Test Keyword Lord\nManaCost:2 W W\nTypes:Creature Angel\nPT:3/4\nK:Flying\n"
                           "S:Mode$ Continuous | Affected$ Creature.YouCtrl+Other | AddKeyword$ Hexproof\n"},
     {"test_starfield", "Name:Test Starfield\nManaCost:4 W\nTypes:Enchantment\n"
@@ -768,7 +772,7 @@ TEST_F(RulesRecomputePerfTest, LargeBoardWithAbilityRemoval)
 
 TEST_F(RulesRecomputePerfTest, ReadOnlyCommandsSkipRecompute)
 {
-    Server_Card *bear = putQuiet(players[0], QStringLiteral("Test Bear"));
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
     Server_Card *bolt = putQuiet(players[0], QStringLiteral("Test Bolt"), ZoneNames::STACK);
     ASSERT_NE(bear, nullptr);
     ASSERT_NE(bolt, nullptr);
@@ -1068,7 +1072,7 @@ TEST_F(RulesRecomputePerfTest, EvalCacheDifferentialEquivalence)
 TEST_F(RulesRecomputePerfTest, ApplyChoiceInvalidatesActiveEvalCache)
 {
     Server_Card *lord = putQuiet(players[0], QStringLiteral("Test Single Choice Lord"));
-    Server_Card *bear = putQuiet(players[0], QStringLiteral("Test Bear"));
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
     ASSERT_NE(lord, nullptr);
     ASSERT_NE(bear, nullptr);
 
@@ -1141,7 +1145,7 @@ TEST_F(RulesRecomputePerfTest, EnterBatchSingleChoiceMatchesUncached)
 TEST_F(RulesRecomputePerfTest, OffBoardStaticIndexesTriggerGrantUnderEvalScope)
 {
     Server_Card *graveGrant = putQuiet(players[0], QStringLiteral("Test Grave Trigger Grant"), ZoneNames::GRAVE);
-    Server_Card *bear = putQuiet(players[0], QStringLiteral("Test Bear"));
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
     ASSERT_NE(graveGrant, nullptr);
     ASSERT_NE(bear, nullptr);
 
@@ -1334,7 +1338,7 @@ TEST_F(RulesRecomputePerfTest, ConditionalTypeGrantAndBoardViewCacheParity)
     // (adds 6 W devotion? No, place Keyword Lords on player 1 first, then add devotion for player 0).
     Server_Card *god1 = putQuiet(players[0], QStringLiteral("Test Devotion God"));
     Server_Card *god2 = putQuiet(players[0], QStringLiteral("Test Devotion God"));
-    Server_Card *bear = putQuiet(players[0], QStringLiteral("Test Bear"));
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
     Server_Card *starfield = putQuiet(players[0], QStringLiteral("Test Starfield"));
     Server_Card *anthem = putQuiet(players[0], QStringLiteral("Test Anthem"));
     ASSERT_NE(god1, nullptr);
@@ -1838,7 +1842,7 @@ TEST_F(RulesRecomputePerfTest, ReplacementIndexParity)
         TearDown();
         SetUp();
         const QString card = draw ? QStringLiteral("Test Draw Stopper") : QStringLiteral("Test Move Stopper");
-        EXPECT_NE(putQuiet(players[0], QStringLiteral("Test Bear")), nullptr);
+        EXPECT_NE(makeCard(players[0], QStringLiteral("Test Bear")), nullptr);
         switch (where) {
             case Where::Battlefield:
                 EXPECT_NE(putQuiet(players[0], card), nullptr);
@@ -1888,7 +1892,7 @@ TEST_F(RulesRecomputePerfTest, CounterLinesParity)
         serverrules::setEvalCacheEnabledForTest(cacheEnabled);
         TearDown();
         SetUp();
-        Server_Card *mine = putQuiet(players[0], QStringLiteral("Test Bear"));
+        Server_Card *mine = makeCard(players[0], QStringLiteral("Test Bear"));
         Server_Card *theirs = putQuiet(players[1], QStringLiteral("Test Bear"));
         for (const QString &name : board) {
             EXPECT_NE(makeCard(players[0], name), nullptr);
@@ -1940,8 +1944,8 @@ TEST_F(RulesRecomputePerfTest, GrantedCombatStaticsParity)
         serverrules::setEvalCacheEnabledForTest(cacheEnabled);
         TearDown();
         SetUp();
-        Server_Card *home = putQuiet(players[0], QStringLiteral("Test Bear"));
-        Server_Card *other = putQuiet(players[0], QStringLiteral("Test Bear"));
+        Server_Card *home = makeCard(players[0], QStringLiteral("Test Bear"));
+        Server_Card *other = makeCard(players[0], QStringLiteral("Test Bear"));
         EXPECT_NE(home, nullptr);
         home->setSummoningSick(false);
         other->setSummoningSick(false);
@@ -2491,3 +2495,147 @@ TEST_F(RulesRecomputePerfTest, AttackersAreJudgedBeforeAnyOfThemTaps)
 }
 
 } // namespace
+
+/// #4651 (Principle 11): what a read inside a BoardEvalScope answers must not depend on whether the scope caches. With
+/// the cache off the scope used to keep nothing at all, so greatestPower (which reads the board through the open scope)
+/// saw no board: the power extremes stayed unknown and Test Mightiest Crown's grant was never judged (CR 613.1d: the
+/// grant is a layer 4 type change, judged from the battlefield as it is).
+TEST_F(RulesRecomputePerfTest, GreatestPowerReadsTheSameBoardWithTheCacheOff)
+{
+    struct ResetGuard
+    {
+        ~ResetGuard()
+        {
+            serverrules::setEvalCacheEnabledForTest(true);
+        }
+    } guard;
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));            // 2/2: the greatest power
+    Server_Card *watcher = makeCard(players[1], QStringLiteral("Test Dies Watcher")); // 1/1
+    Server_Card *crown = makeCard(players[0], QStringLiteral("Test Mightiest Crown"));
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(watcher, nullptr);
+    ASSERT_NE(crown, nullptr);
+
+    struct Read
+    {
+        QStringList bearTypes;
+        QStringList watcherTypes;
+        bool extremesKnown = false;
+        int greatest = 0;
+        bool summaryKnown = false;
+        bool operator==(const Read &) const = default;
+    };
+    auto read = [&](bool cacheEnabled) {
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        const serverrules::BoardEvalScope scope(game, server.library);
+        Read out;
+        const rules::CardFacts bearFacts = serverrules::factsOf(server.library, bear, true);
+        out.bearTypes = bearFacts.types;
+        out.bearTypes.sort();
+        out.watcherTypes = serverrules::factsOf(server.library, watcher, false).types;
+        out.watcherTypes.sort();
+        out.extremesKnown = bearFacts.powerExtremes.allKnown;
+        out.greatest = bearFacts.powerExtremes.allMax;
+        out.summaryKnown = bearFacts.boardSummary.known;
+        return out;
+    };
+    const Read cached = read(true);
+    const Read uncached = read(false);
+    EXPECT_TRUE(cached.extremesKnown);
+    EXPECT_EQ(cached.greatest, 2);
+    EXPECT_TRUE(cached.bearTypes.contains(QStringLiteral("Giant"))) << cached.bearTypes.join(' ').toStdString();
+    EXPECT_FALSE(cached.watcherTypes.contains(QStringLiteral("Giant")));
+    EXPECT_EQ(uncached.extremesKnown, cached.extremesKnown);
+    EXPECT_EQ(uncached.greatest, cached.greatest);
+    EXPECT_EQ(uncached.summaryKnown, cached.summaryKnown);
+    EXPECT_EQ(uncached.bearTypes, cached.bearTypes) << uncached.bearTypes.join(' ').toStdString();
+    EXPECT_EQ(uncached.watcherTypes, cached.watcherTypes);
+}
+
+/// #4651: the board greatestPower reads is built with the power extremes left out of its own cards' facts (so it
+/// can't read itself). What was judged there (a type grant whose Affected$ is Creature.greatestPower, which can't be
+/// decided without them) used to be kept in the scope's per-card caches and handed to the next plain read, so the
+/// greatest creature lost its Giant type for the rest of the scope (CR 613.1d).
+TEST_F(RulesRecomputePerfTest, TheGreatestPowerBoardDoesNotLeakIntoLaterReads)
+{
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
+    Server_Card *watcher = makeCard(players[1], QStringLiteral("Test Dies Watcher"));
+    Server_Card *crown = makeCard(players[0], QStringLiteral("Test Mightiest Crown"));
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(watcher, nullptr);
+    ASSERT_NE(crown, nullptr);
+
+    QStringList fresh;
+    {
+        const serverrules::BoardEvalScope scope(game, server.library);
+        fresh = serverrules::factsOf(server.library, bear, true).types;
+    }
+    QStringList afterAnotherRead;
+    {
+        const serverrules::BoardEvalScope scope(game, server.library);
+        // Reading any other card first builds the greatestPower board, which reads the bear with the extremes out.
+        (void)serverrules::factsOf(server.library, crown, true);
+        afterAnotherRead = serverrules::factsOf(server.library, bear, true).types;
+    }
+    fresh.sort();
+    afterAnotherRead.sort();
+    EXPECT_TRUE(fresh.contains(QStringLiteral("Giant"))) << fresh.join(' ').toStdString();
+    EXPECT_EQ(afterAnotherRead, fresh) << afterAnotherRead.join(' ').toStdString();
+}
+
+/// #4651: the board greatestPower reads is built with the board comparisons left out of its cards' facts; a later
+/// plain board of the same scope must not be served that one. The bear is still the creature with the greatest power
+/// on the board it lists (CR 613.1d: the crown's type grant applies in layer 4).
+TEST_F(RulesRecomputePerfTest, TheGreatestPowerBoardIsNotServedAsAPlainBoard)
+{
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
+    Server_Card *watcher = makeCard(players[1], QStringLiteral("Test Dies Watcher"));
+    Server_Card *crown = makeCard(players[0], QStringLiteral("Test Mightiest Crown"));
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(watcher, nullptr);
+    ASSERT_NE(crown, nullptr);
+    const QList<Server_Player *> live = serverrules::livePlayers(game);
+    const bool typesMutable = serverrules::anyTypeChangingStatic(live, server.library);
+    auto bearTypesOn = [](const rules::BoardView &board) {
+        for (const rules::CardFacts &facts : board.battlefield) {
+            if (facts.name == QLatin1String("Test Bear")) {
+                QStringList types = facts.types;
+                types.sort();
+                return types;
+            }
+        }
+        return QStringList{QStringLiteral("<missing>")};
+    };
+
+    QStringList fresh;
+    {
+        const serverrules::BoardEvalScope scope(game, server.library);
+        fresh =
+            bearTypesOn(*serverrules::buildBoardShared(live, server.library, nullptr, nullptr, typesMutable, false));
+    }
+    QStringList afterAnotherRead;
+    {
+        const serverrules::BoardEvalScope scope(game, server.library);
+        (void)serverrules::factsOf(server.library, crown, true); // builds the greatestPower board
+        afterAnotherRead =
+            bearTypesOn(*serverrules::buildBoardShared(live, server.library, nullptr, nullptr, typesMutable, false));
+    }
+    EXPECT_TRUE(fresh.contains(QStringLiteral("Giant"))) << fresh.join(' ').toStdString();
+    EXPECT_EQ(afterAnotherRead, fresh) << afterAnotherRead.join(' ').toStdString();
+}
+
+/// #4651: putting a snapshot back (undo) changes the cards under an open BoardEvalScope; the facts the scope kept from
+/// before must not be served after it. Here the bear's tapped status (CR 110.5) goes back to untapped.
+TEST_F(RulesRecomputePerfTest, RestoringASnapshotDropsTheScopesFacts)
+{
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
+    ASSERT_NE(bear, nullptr);
+    ASSERT_FALSE(bear->getTapped());
+    const gamestate::GameStateSnapshot untapped = gamestate::GameStateSnapshot::capture(game);
+    bear->setTapped(true);
+    const serverrules::BoardEvalScope scope(game, server.library);
+    EXPECT_TRUE(serverrules::factsOf(server.library, bear, true).tapped);
+    ASSERT_TRUE(untapped.restore(game));
+    ASSERT_FALSE(bear->getTapped());
+    EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).tapped);
+}
