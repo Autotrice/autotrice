@@ -6248,6 +6248,24 @@ std::optional<int>
 countPermanentsOfType(const rules::CardScriptLibrary &library, const Server_Player *who, const QString &type);
 } // namespace
 
+rules::CardFacts sacrificedFactsOf(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    // CR 708.2a: factsOf already gives a face-down permanent its public body (a nameless 2/2 Creature with no
+    // subtypes, colours or mana cost, mana value 0), and never reads its hidden face; that is its last-known info.
+    return factsOf(library, card, true, false);
+}
+
+void noteSacrificeHistory(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          Server_Player *controller,
+                          Server_Player *owner,
+                          const Server_Card *card,
+                          const rules::CardFacts *captured)
+{
+    game->noteSacrificed(controller->getPlayerId(), owner->getPlayerId(),
+                         captured ? *captured : sacrificedFactsOf(library, card), card);
+}
+
 void noteSacrificeHistory(Server_Game *game, Server_Player *controller, const Server_Card *card)
 {
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
@@ -6255,13 +6273,17 @@ void noteSacrificeHistory(Server_Game *game, Server_Player *controller, const Se
     if (!library || !effectsupport::findOwner(game, card, controller, owner).isEmpty()) {
         return;
     }
-    rules::CardFacts facts = factsOf(*library, card, true, false);
-    game->noteSacrificed(controller->getPlayerId(), owner->getPlayerId(), facts, card);
+    noteSacrificeHistory(game, *library, controller, owner, card);
+}
+
+void noteSacrificeEvent(Server_Game *game, Server_Player *controller, Server_Card *card)
+{
+    game->noteSacrificed(card, controller->getPlayerId());
 }
 
 void noteSacrifice(Server_Game *game, Server_Player *controller, Server_Card *card)
 {
-    game->noteSacrificed(card, controller->getPlayerId());
+    noteSacrificeEvent(game, controller, card);
     noteSacrificeHistory(game, controller, card);
 }
 
