@@ -99,6 +99,22 @@ effectsupport::ObjectState effectsupport::offeredSourceState(const Server_Card *
     return objectState(source, recorded);
 }
 
+int effectsupport::zoneChangesAsSource(const Server_Card *spell, const Server_Card *host)
+{
+    if (spell && (spell->isOfferedTrigger() || spell->isOfferedAbility()) && spell->getOfferedTriggerSource() == host &&
+        spell->getOfferedSourceZoneChanges() >= 0) {
+        return spell->getOfferedSourceZoneChanges();
+    }
+    return host->getZoneChanges();
+}
+
+bool effectsupport::sourceStaysOnBattlefield(const EffectPlanContext &ctx)
+{
+    const Server_Card *host = ctx.sourcePermanent;
+    return host && host->getZone() && host->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+           host->getZoneChanges() == zoneChangesAsSource(ctx.spell, host);
+}
+
 Server_Card *effectsupport::triggerSourceFor(const Server_Card *spell)
 {
     if (!spell || !spell->isOfferedTrigger()) {
@@ -867,14 +883,12 @@ static std::optional<QList<rules::CardFacts>> exiledWithFacts(const EffectPlanCo
         return std::nullopt;
     }
     const QList<EffectStatic> entries = ctx.game->getEffectStatics();
-    // The host's id and zone-change count: its own while it is on a battlefield, else the last record it made.
+    // The host's id and zone-change count: while it is on a battlefield those of the object the resolving ability came
+    // from, else those of the last object it was that exiled a card.
     int hostId = host->getZone() && host->getZone()->getName() == QLatin1String(ZoneNames::TABLE) ? host->getId() : -1;
-    int hostChanges = hostId >= 0 ? host->getZoneChanges() : -1;
-    for (int i = entries.size() - 1; i >= 0 && hostId < 0; --i) {
-        if (entries[i].exiledWith && serverrules::isEffectSource(entries[i], host)) {
-            hostId = entries[i].sourceCardId;
-            hostChanges = entries[i].sourceZoneChanges;
-        }
+    int hostChanges = hostId >= 0 ? effectsupport::zoneChangesAsSource(ctx.spell, host) : -1;
+    if (hostId < 0) {
+        serverrules::lastExilingObject(entries, host, hostId, hostChanges);
     }
     QList<rules::CardFacts> out;
     for (const EffectStatic &entry : entries) {

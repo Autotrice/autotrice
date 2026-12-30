@@ -459,14 +459,6 @@ void linkToHost(const EffectPlanContext &ctx, const QList<Server_Card *> &cards,
     }
 }
 
-/// R1b: whether the source permanent of a `Duration$ UntilHostLeavesPlay` move is still on the battlefield (else the
-/// exiled cards would never return, rule 610.3c).
-bool hostOnBattlefield(const EffectPlanContext &ctx)
-{
-    const Server_Card *host = ctx.sourcePermanent;
-    return host && host->getZone() && host->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
-}
-
 /// EXILED-WITH: whether the script of @p host has a link that reads `Defined$ ExiledWith`. Only those hosts keep a
 /// record.
 bool readsExiledWith(const rules::CardFace *face)
@@ -577,11 +569,12 @@ class ExiledWithRecordEffect : public PlannedEffect
 public:
     ExiledWithRecordEffect(Server_Game *_game,
                            Server_Card *_host,
+                           int _hostZoneChanges,
                            Server_Player *_controller,
                            std::shared_ptr<QList<Server_Card *>> _before,
                            std::shared_ptr<QList<QPointer<Server_Card>>> _tokensBefore = nullptr)
-        : game(_game), host(_host), controller(_controller), before(std::move(_before)),
-          tokensBefore(std::move(_tokensBefore))
+        : game(_game), host(_host), hostZoneChanges(_hostZoneChanges), controller(_controller),
+          before(std::move(_before)), tokensBefore(std::move(_tokensBefore))
     {
     }
 
@@ -594,7 +587,9 @@ public:
             entry.sourceCardId = host->getId();
             entry.sourceCard = host;
             entry.exiledWith = true;
-            entry.sourceZoneChanges = host->getZoneChanges();
+            // The object whose ability this is, not what the host is now (CR 400.7, 607.2a). addEffectStatic adds the
+            // host's serial.
+            entry.sourceZoneChanges = hostZoneChanges;
             entry.duration = serverrules::Duration::permanent();
             if (card) {
                 entry.remembered.append({card, card->getId(), ZoneNames::EXILE});
@@ -623,6 +618,7 @@ public:
 private:
     Server_Game *game;
     Server_Card *host;
+    int hostZoneChanges;
     Server_Player *controller;
     std::shared_ptr<QList<Server_Card *>> before;
     std::shared_ptr<QList<QPointer<Server_Card>>> tokensBefore;
@@ -2421,8 +2417,8 @@ public:
                     std::make_shared<LeaveGraveyardEffect>(ctx.game, card, owner, QString(ZoneNames::EXILE), 0));
             }
         }
-        out.effects.append(
-            std::make_shared<ExiledWithRecordEffect>(ctx.game, source, ctx.caster, before, tokensBefore));
+        out.effects.append(std::make_shared<ExiledWithRecordEffect>(ctx.game, source, source->getZoneChanges(),
+                                                                    ctx.caster, before, tokensBefore));
         const EffectHandler *setState = EffectHandlerRegistry::instance().find(QStringLiteral("SetState"));
         if (!setState) {
             return QStringLiteral("turning the card over is not available; craft by hand");
@@ -2946,7 +2942,7 @@ public:
             (pickLink && ((spec.untilHostLeaves && !hostPick) || (playerPick && spec.transformed)))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
-        if (pickLink && spec.untilHostLeaves && !hostOnBattlefield(ctx)) {
+        if (pickLink && spec.untilHostLeaves && !effectsupport::sourceStaysOnBattlefield(ctx)) {
             return QStringLiteral("the source has left the battlefield, so nothing is exiled (it would never return); "
                                   "resolve it by hand");
         }
@@ -3525,8 +3521,7 @@ public:
                 return QStringLiteral("this ChangeZone is not resolved by the server yet");
             }
             untilHost = ctx.sourcePermanent;
-            if (!untilHost || !untilHost->getZone() ||
-                untilHost->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+            if (!effectsupport::sourceStaysOnBattlefield(ctx)) {
                 return QStringLiteral(
                     "the source has left the battlefield, so nothing is exiled (it would never return); "
                     "resolve it by hand");
@@ -7243,7 +7238,8 @@ QString effecthandlers::planRecordingExile(const rules::ScriptAbility &link,
     const auto tokensBefore = std::make_shared<QList<QPointer<Server_Card>>>();
     out.effects.append(std::make_shared<ExileSnapshotEffect>(ctx.game, before, tokensBefore));
     const QString reason = planMove();
-    out.effects.append(std::make_shared<ExiledWithRecordEffect>(ctx.game, host, ctx.caster, before, tokensBefore));
+    out.effects.append(std::make_shared<ExiledWithRecordEffect>(
+        ctx.game, host, effectsupport::zoneChangesAsSource(ctx.spell, host), ctx.caster, before, tokensBefore));
     return reason;
 }
 

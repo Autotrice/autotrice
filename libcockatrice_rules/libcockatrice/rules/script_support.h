@@ -333,6 +333,8 @@ bool isPlayerKeywordPump(const ScriptAbility &ability);
 /// of the chain chose (and `TargetedController` as the controller of the card it chose). The rules check and the
 /// server resolver both read this one table, so a form is never supported on one side only.
 const QSet<QString> &playerDefinedApis();
+/// Every effect API the support check knows, built in or registered: what a guard test must cover (sorted).
+QStringList effectApis();
 
 /// COUNTERS-REMAIN: true for `Mode$ CountersRemain | ValidCard$ Card.Self | EffectZone$ All`, the card's own line that
 /// keeps its counters when it moves to any zone but a hand or library. Any other form (another card, a gate, another
