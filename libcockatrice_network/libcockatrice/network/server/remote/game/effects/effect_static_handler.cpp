@@ -524,15 +524,8 @@ public:
         shield.preventSourcePlayerId = source->getZone() ? source->getZone()->getPlayer()->getPlayerId() : -1;
         shield.preventSourceCardId = source->getId();
         shield.preventSourceZoneChanges = source->getZoneChanges();
-        game->addEotBuffs({shield});
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = QStringLiteral("PreventDamage");
-        undoStep.playerId = shield.targetPlayerId;
-        undoStep.cardId = shield.targetCardId;
-        undoStep.addedBuffs = {shield};
-        undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("grant"));
-        undoSteps.append(undoStep);
+        effecthandlers::addBuffsWithUndo(game, {shield}, QStringLiteral("PreventDamage"), undoSteps)
+            .data.insert(QStringLiteral("mode"), QStringLiteral("grant"));
     }
 
 private:

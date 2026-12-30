@@ -97,13 +97,7 @@ public:
         if (buffs.isEmpty()) {
             return;
         }
-        game->addEotBuffs(buffs);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = buffs.first().targetPlayerId;
-        step.addedBuffs = buffs;
-        undoSteps.append(step);
+        effecthandlers::addBuffsWithUndo(game, buffs, kFamily, undoSteps);
     }
 
 private:
