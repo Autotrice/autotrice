@@ -252,7 +252,8 @@ void applyEtbCounters(Server_Game *game,
                                    QStringLiteral("enter"));
             const Event_GameLogNotice notice = gaplog::resolveRefusedNotice(
                 card->getId(), effecthandlers::nameOf(card), ZoneNames::TABLE,
-                QStringLiteral("Compleated by hand: lower its loyalty by 2 for each Phyrexian mana symbol paid with life"),
+                QStringLiteral(
+                    "Compleated by hand: lower its loyalty by 2 for each Phyrexian mana symbol paid with life"),
                 true);
             ges.enqueueGameEvent(notice, controller->getPlayerId());
         } else if (cast && card->getSpentFrom().phyrexianLife > 0 && loyalty > 0) {
