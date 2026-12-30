@@ -7,6 +7,7 @@
 // creature (serverrules::livePartnerOf). Pairing changes what `Paired`/`PairedWith` statics see, so the cached board
 // reads are dropped. Undo clears both records.
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_eval_cache.h"
@@ -129,8 +130,8 @@ public:
             }
         } else {
             QList<Server_Card *> candidates;
-            for (Server_Card *card : serverrules::permanentsOf(ctx.caster)) {
-                if (card == source || (ctx.isLeaving && ctx.isLeaving(card))) {
+            for (Server_Card *card : effectsupport::livePermanentsOf(ctx, ctx.caster)) {
+                if (card == source) {
                     continue;
                 }
                 const int state = pairable(*ctx.library, card);
