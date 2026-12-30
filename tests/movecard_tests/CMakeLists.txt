@@ -20,7 +20,9 @@ foreach(movecard_test_source IN LISTS movecard_test_sources)
   get_filename_component(movecard_test ${movecard_test_source} NAME_WE)
   list(APPEND MOVECARD_STANDARD_TESTS ${movecard_test})
 endforeach()
-list(REMOVE_ITEM MOVECARD_STANDARD_TESTS gap_queue_test rules_recompute_perf_test t8_850_connive_multi_subject_test)
+list(REMOVE_ITEM MOVECARD_STANDARD_TESTS gap_queue_test rules_recompute_perf_test t8_832_gainlife_cause_test
+     t8_850_connive_multi_subject_test
+)
 include(${CMAKE_CURRENT_LIST_DIR}/grouped-tests.cmake)
 
 # These tests read the sources; give them the tree root so they work from any working directory (a relative __FILE__
