@@ -8,13 +8,13 @@
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 #include "game/game_config.h"
 #include "game/server_card.h"
-#include "game/server_effect_statics.h"
 #include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_cast_options.h"
 #include "game/server_counter.h"
-#include "game/server_mana.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "game/server_prompt.h"
 #include "game/server_rules_capabilities.h"
@@ -190,10 +190,9 @@ const char *kScripts[][2] = {
      "Name:Test Free Caster\nManaCost:1\nTypes:Creature Wizard\nPT:1/1\n"
      "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | MayPlay$ True | MayPlayWithoutManaCost$ True | "
      "EffectZone$ Battlefield | AffectedZone$ Graveyard\n"},
-    {"twocaster",
-     "Name:Test Two Caster\nManaCost:1\nTypes:Creature Wizard\nPT:1/1\n"
-     "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | MayPlay$ True | MayPlayAltManaCost$ 2 | "
-     "EffectZone$ Battlefield | AffectedZone$ Exile\n"},
+    {"twocaster", "Name:Test Two Caster\nManaCost:1\nTypes:Creature Wizard\nPT:1/1\n"
+                  "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | MayPlay$ True | MayPlayAltManaCost$ 2 | "
+                  "EffectZone$ Battlefield | AffectedZone$ Exile\n"},
     {"plainexilecaster",
      "Name:Test Plain Exile Caster\nManaCost:1\nTypes:Creature Wizard\nPT:1/1\n"
      "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | MayPlay$ True | EffectZone$ Battlefield | "
@@ -227,21 +226,52 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Rhox",           "Test Bear",        "Test Deluge",
-                             "Test Life",           "Test Night",       "Test Odd",
-                             "Test Kick",           "Test Blue Card",   "Test Sac",
-                             "Test Return",         "Test Reveal Alt",  "Force of Vigor",
-                             "Fierce Guardianship", "Deadly Rollick",   "Force of Negation",
-                             "Invigorate",          "Refreshing Rain",  "Massacre",
-                             "Test Stack Alt",      "Test Shoal",       "Test Blue Two",
-                             "Test Grave Alt",      "Test Harmonize",   "Test Reprieve",
-                             "Test Sneak",          "Test Sneak Spell", "Test Scout",
-                             "Skyshroud Cutter",    "Test Storm",       "Test Once",
-                             "Test Once",           "Test Ring",        "Test Breach",      "Test Will",
-                             "Test Omni",           "Test Flash Spell", "Test Shoulder",
-                             "Test Beamer",         "Test Own Alt Bear", "Test Voidwalker",
-                             "Test Free Caster",    "Test Two Caster",  "Test Plain Exile Caster",
-                             "Test Big Beast",      "Test Price Only",  "Test Escape Spell"}) {
+    for (const char *name : {"Test Rhox",
+                             "Test Bear",
+                             "Test Deluge",
+                             "Test Life",
+                             "Test Night",
+                             "Test Odd",
+                             "Test Kick",
+                             "Test Blue Card",
+                             "Test Sac",
+                             "Test Return",
+                             "Test Reveal Alt",
+                             "Force of Vigor",
+                             "Fierce Guardianship",
+                             "Deadly Rollick",
+                             "Force of Negation",
+                             "Invigorate",
+                             "Refreshing Rain",
+                             "Massacre",
+                             "Test Stack Alt",
+                             "Test Shoal",
+                             "Test Blue Two",
+                             "Test Grave Alt",
+                             "Test Harmonize",
+                             "Test Reprieve",
+                             "Test Sneak",
+                             "Test Sneak Spell",
+                             "Test Scout",
+                             "Skyshroud Cutter",
+                             "Test Storm",
+                             "Test Once",
+                             "Test Once",
+                             "Test Ring",
+                             "Test Breach",
+                             "Test Will",
+                             "Test Omni",
+                             "Test Flash Spell",
+                             "Test Shoulder",
+                             "Test Beamer",
+                             "Test Own Alt Bear",
+                             "Test Voidwalker",
+                             "Test Free Caster",
+                             "Test Two Caster",
+                             "Test Plain Exile Caster",
+                             "Test Big Beast",
+                             "Test Price Only",
+                             "Test Escape Spell"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
