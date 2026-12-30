@@ -349,15 +349,36 @@ bool allTargetsVanished(const Server_Card *spell, qsizetype arrowCount);
 
 bool vanishedCoversShortfall(const Server_Card *spell, int min, qsizetype arrowCount);
 
-QList<int> vanishedFittingLink(Server_Player *caster,
-                               const Server_Card *spell,
-                               const Server_Card *source,
-                               const rules::ScriptAbility &link,
-                               const QStringList &otherZones,
-                               bool allowX,
-                               Server_Player *parentTargetController);
+bool vanishedFitsLink(const VanishedTarget &target,
+                      const rules::ScriptAbility &link,
+                      const QStringList &otherZones,
+                      bool allowX);
 
-bool vanishedCoversLinkShortfalls(const QList<int> &shortfalls, const QList<QList<int>> &fits);
+bool vanishedControllerFits(const VanishedTarget &target,
+                            Server_Player *caster,
+                            const Server_Card *spell,
+                            const Server_Card *source,
+                            const rules::ScriptAbility &link,
+                            Server_Player *parentTargetController);
+
+/// One target a multi-link stack object was given: a drawn arrow, or a target that left and took its arrow with it.
+struct ChosenTarget
+{
+    qint64 order = 0;       ///< the arrow's id: targets are chosen in this order
+    int arrow = -1;         ///< index into the arrows still drawn, -1 for a target that left
+    int vanished = -1;      ///< index into getVanishedFacts, -1 for a drawn arrow
+    quint64 links = 0;      ///< bit i: the i-th targeted link could have been given this target
+    quint64 otherLinks = 0; ///< links that would take it only now, tried when none of `links` has room
+};
+
+/// How many targets one link takes.
+struct LinkCount
+{
+    int min = 1;
+    int max = 1;
+};
+
+QList<int> splitTargets(const QList<ChosenTarget> &chosen, const QList<LinkCount> &counts, bool fillMinimums);
 
 QString arrowCountReason(const Server_Card *spell, const rules::ScriptAbility &link, int min, int max, int count);
 
