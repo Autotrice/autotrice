@@ -144,6 +144,21 @@ QList<Server_Card *> permanentsOf(const Server_Player *player)
     return out;
 }
 
+QList<Permanent> permanentsInPlay(Server_Game *game, Scan scan)
+{
+    QList<Permanent> out;
+    if (!game) {
+        return out;
+    }
+    for (Server_Player *player : livePlayers(game)) {
+        const QList<Server_Card *> cards = scan == Scan::Existing ? permanentsOf(player) : tableCardsOf(player);
+        for (Server_Card *card : cards) {
+            out.append({player, card});
+        }
+    }
+    return out;
+}
+
 namespace
 {
 /// NAME-STATIC: set while a `SetName$` line's Affected$ is matched, as building those facts reads names again.

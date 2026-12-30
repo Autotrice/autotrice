@@ -100,6 +100,24 @@ QList<Server_Card *> permanentsOf(const Server_Player *player);
 /// PHASING: every card physically on @p player's battlefield, phased out or not. For protocol and manual-play code.
 QList<Server_Card *> tableCardsOf(const Server_Player *player);
 
+/// A permanent and the live player whose battlefield it is on (its controller).
+struct Permanent
+{
+    Server_Player *controller = nullptr;
+    Server_Card *card = nullptr;
+};
+
+/// Which permanents permanentsInPlay lists.
+enum class Scan
+{
+    Existing, ///< PHASING: phased-out permanents left out (CR 702.26b: they are treated as though they don't exist)
+    Physical, ///< every card physically on a battlefield, phased out or not (a source that is still the same object)
+};
+
+/// Every permanent on every live player's (not conceded) battlefield, in player order then zone order. The one place
+/// that says "every permanent on the battlefield"; a conceded player's cards are gone with them.
+QList<Permanent> permanentsInPlay(Server_Game *game, Scan scan = Scan::Existing);
+
 /// ZONE-SET: the `AffectedZone$` word of a protocol zone name (table -> Battlefield, grave -> Graveyard, ...), or empty
 /// for a zone no Continuous line names (sideboard).
 QString affectedZoneWordOf(const QString &zoneName);

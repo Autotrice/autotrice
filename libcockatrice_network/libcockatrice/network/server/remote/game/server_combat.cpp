@@ -4882,14 +4882,13 @@ QList<CombatAttack> mergeRestored(Server_Game *game,
                                   const QMap<QPair<int, int>, int> &restored)
 {
     auto remap = [&](QPair<int, int> key) { return QPair<int, int>(key.first, restored.value(key, key.second)); };
-    auto onTable = [&](QPair<int, int> key) { return tableCard(game, key.first, key.second) != nullptr; };
     QList<CombatAttack> merged;
     QSet<QPair<int, int>> seen;
     for (const CombatAttack &old : before.getAttacks()) {
         const QPair<int, int> attacker = remap({old.attackerPlayerId, old.attackerCardId});
         const CombatAttack *current = now.findAttack(attacker.first, attacker.second);
         const bool cameBack = restored.contains({old.attackerPlayerId, old.attackerCardId});
-        if (!current && !(cameBack && onTable(attacker))) {
+        if (!current && !(cameBack && tableCard(game, attacker.first, attacker.second))) {
             continue; // taken out of combat since, and not by this deal
         }
         CombatAttack attack = current ? *current : old;
@@ -4899,8 +4898,9 @@ QList<CombatAttack> mergeRestored(Server_Game *game,
         for (const auto &oldBlocker : old.blockers) {
             const QPair<int, int> blocker = remap(oldBlocker);
             const bool stillThere = current && current->blockers.contains(blocker);
-            const bool backNow = restored.contains(oldBlocker) && onTable(blocker);
-            if ((stillThere || backNow || (!current && onTable(blocker))) && !blockers.contains(blocker)) {
+            const bool backNow = restored.contains(oldBlocker) && tableCard(game, blocker.first, blocker.second);
+            if ((stillThere || backNow || (!current && tableCard(game, blocker.first, blocker.second))) &&
+                !blockers.contains(blocker)) {
                 blockers.append(blocker);
             }
         }
