@@ -113,6 +113,11 @@ const char *kScripts[][2] = {
                "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidCard$ Land | ManaAmount$ GE2 | "
                "ReplaceWith$ ProduceC\nSVar:ProduceC:DB$ ReplaceMana | ReplaceMana$ C\n"},
     {"garden", "Name:Test Garden\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G W\n"},
+    {"vault", "Name:Test Vault\nTypes:Land\n"
+              "A:AB$ Mana | Cost$ T SubCounter<X/STORAGE> | Produced$ C | Amount$ X\nSVar:X:Count$xPaid\n"},
+    {"vista", "Name:Test Vista\nTypes:Land\n"
+              "A:AB$ Mana | Cost$ T | Produced$ Special EachColorAmong_Valid Permanent.YouCtrl\n"},
+    {"trio", "Name:Test Trio\nManaCost:W U B\nTypes:Enchantment\n"},
     {"blight", "Name:Test Blight\nTypes:Enchantment\n"
                "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidCard$ Land | ReplaceWith$ ProduceB\n"
                "SVar:ProduceB:DB$ ReplaceMana | ReplaceMana$ B\n"},
@@ -127,9 +132,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Taint", "Test Whiten", "Test Doubler", "Test Tripler", "Test Quarum", "Test Sphere", "Test Choice Body",
-          "Test Spell Only", "Test Twin", "Test Garden", "Test Blight", "Test Prism"}) {
+    for (const char *name : {"Test Taint", "Test Whiten", "Test Doubler", "Test Tripler", "Test Quarum", "Test Sphere",
+                             "Test Choice Body", "Test Spell Only", "Test Twin", "Test Garden", "Test Blight",
+                             "Test Prism", "Test Vault", "Test Vista", "Test Trio"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -261,11 +266,15 @@ protected:
         return n;
     }
 
-    static Response::ResponseCode tap(Server_Player *player, const Server_Card *card, int ability = 0)
+    static Response::ResponseCode
+    tap(Server_Player *player, const Server_Card *card, int ability = 0, const QStringList &choice = {})
     {
         Command_TapForMana cmd;
         cmd.set_card_id(card ? card->getId() : 12345);
         cmd.set_ability_index(ability);
+        for (const QString &entry : choice) {
+            cmd.add_choice(entry.toStdString());
+        }
         ResponseContainer rc(0);
         GameEventStorage ges;
         return player->cmdTapForMana(cmd, rc, ges);
@@ -405,6 +414,43 @@ TEST_F(ReplManaTest, TwoLinesAboutTheAmountEachApply)
     EXPECT_EQ(tap(players[0], put(players[0], "Test Twin")), Response::RespOk);
     EXPECT_EQ(pool(players[0], "x"), 1);
     EXPECT_EQ(totalPool(players[0]), 1);
+}
+
+// How much a storage land makes is known only when it is tapped: one mana for each counter removed.
+TEST_F(ReplManaTest, AStorageLandIsJudgedByTheManaItMakes)
+{
+    startGame();
+    Server_Card *vault = put(players[0], "Test Vault");
+    ASSERT_NE(vault, nullptr);
+    put(players[1], "Test Sphere");
+    const auto tapFor = [&](int counters) {
+        vault->setTapped(false);
+        EXPECT_TRUE(vault->setCounterByType(QStringLiteral("STORAGE"), counters, nullptr));
+        const int before = totalPool(players[0]);
+        EXPECT_EQ(tap(players[0], vault, 0, {QString::number(counters)}), Response::RespOk) << counters;
+        EXPECT_EQ(vault->getCounters().value(vault->counterIdForType(QStringLiteral("STORAGE")), 0), 0);
+        return totalPool(players[0]) - before;
+    };
+    EXPECT_EQ(tapFor(1), 1);
+    EXPECT_EQ(tapFor(3), 1) << "one {C} instead of {C}{C}{C}";
+    put(players[0], "Test Doubler");
+    EXPECT_EQ(tapFor(3), 2) << "one {C} first, then doubled";
+    EXPECT_EQ(tapFor(1), 1) << "doubled first, then one {C}";
+}
+
+TEST_F(ReplManaTest, ALandThatMakesOneOfEachColourIsJudgedByTheManaItMakes)
+{
+    startGame();
+    put(players[0], "Test Trio"); // white, blue and black
+    Server_Card *vista = put(players[0], "Test Vista");
+    ASSERT_NE(vista, nullptr);
+    EXPECT_EQ(tap(players[0], vista), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 3);
+    vista->setTapped(false);
+    put(players[1], "Test Sphere");
+    EXPECT_EQ(tap(players[0], vista), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "x"), 1);
+    EXPECT_EQ(totalPool(players[0]), 4);
 }
 
 // Without a multiplier every order ends in one {B}: the blight applies whatever the sphere did.

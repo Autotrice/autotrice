@@ -1527,8 +1527,7 @@ QList<MayApply> gather(Server_Game *game,
             if (!spec.manaProduce.present || !activeIn(spec, QStringLiteral("Battlefield"))) {
                 continue;
             }
-            const Verdict verdict =
-                lineVerdict(spec, library, holder, card, nullptr, source, activator, madeBy);
+            const Verdict verdict = lineVerdict(spec, library, holder, card, nullptr, source, activator, madeBy);
             if (verdict != Verdict::No) {
                 out.append({card->getName(), spec.manaProduce, verdict});
             }
@@ -3303,7 +3302,10 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     }
     const bool plainPick = !ability.choose && ability.xCounter.isEmpty();
     const bool prefixBonus = !plainPick;
-    const std::optional<int> replaceAmount = ability.doublePool ? std::nullopt : std::optional<int>(amount);
+    // The mana really made: `amount` stays 1 for one mana per counter removed (STORAGE-MANA) and for one of each
+    // colour.
+    const std::optional<int> replaceAmount =
+        ability.doublePool ? std::nullopt : std::optional<int>(static_cast<int>(produced.size()));
     QList<std::tuple<int, int, QString>> bonusRiders;
     const TapManaOutcome resolved = resolveTapMana(game, library, player, card, ability.taps, plainPick, baseProduced,
                                                    baseExact, produced, replaceAmount, bonusPicks, bonusRiders);
