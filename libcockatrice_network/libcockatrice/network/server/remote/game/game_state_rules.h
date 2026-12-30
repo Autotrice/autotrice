@@ -653,6 +653,9 @@ struct RulesCapture
         int lastMoment = -1; ///< id of the last one at the end of the delta: a later one means such a change was made
     };
     std::optional<TurnBack> turnBack;
+    /// Set only in a delta: the stack order after the entry, so restore keeps newer stack objects and puts back only
+    /// the entry's own. Unset in a captured snapshot (whole restore).
+    std::optional<QList<StackRef>> stackOrderAfter;
 };
 
 } // namespace gamestate

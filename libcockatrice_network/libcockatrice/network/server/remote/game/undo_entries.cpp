@@ -1048,7 +1048,11 @@ QString undoEntry(Server_Game *game, const ResolveRecord &entry, const PaymentUn
             return QStringLiteral("mana was made or spent since; undo the mana first");
         }
     }
-    if (!entry.delta || !entry.delta->apply(game)) {
+    QString why;
+    if (!entry.delta || !entry.delta->apply(game, &why)) {
+        if (!why.isEmpty()) {
+            return why;
+        }
         return QStringLiteral(
             "a card has moved since without an entry of its own; if it was used for mana, undo the mana first");
     }
@@ -1115,8 +1119,19 @@ undoEntryWithPayments(Server_Game *game, const ResolveRecord &entry, PaymentUndo
             for (const Server_Card *card : it.value().cards) {
                 stays.insert(card->getId());
             }
+            const auto afterIt = entry.delta->zoneCardsAfter.constFind(it.key());
+            const bool haveAfter = afterIt != entry.delta->zoneCardsAfter.constEnd();
+            QSet<int> addedByEntry;
+            if (haveAfter) {
+                for (const Server_Card *card : afterIt.value()) {
+                    if (card && !stays.contains(card->getId())) {
+                        addedByEntry.insert(card->getId());
+                    }
+                }
+            }
             for (Server_Card *card : stack->getCards()) {
-                if (!stays.contains(card->getId()) && holder->isPaidFor(card)) {
+                const bool ownedByEntry = payments.rewind || !haveAfter || addedByEntry.contains(card->getId());
+                if (!stays.contains(card->getId()) && ownedByEntry && holder->isPaidFor(card)) {
                     paid[holder].append(card);
                 }
             }

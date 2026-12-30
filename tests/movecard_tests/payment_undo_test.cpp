@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -575,6 +576,67 @@ TEST_F(PaymentUndoTest, APaidCyclingIsUndoneOnlyAfterTheManaMadeSince)
     EXPECT_EQ(send(p, undo, ges), Response::RespOk);
     EXPECT_EQ(cycler->getZone(), zone(p, ZoneNames::HAND));
     EXPECT_EQ(green(p), 1);
+}
+
+/// #3695 case 5: undoing a cycling takes out only its own payment from the mana history and keeps newer stuck mana.
+TEST_F(PaymentUndoTest, UndoingAPaidCyclingKeepsANewerStuckManaAction)
+{
+    startGame();
+    Server_Player *p = players[0];
+    game->setActivePlayer(p->getPlayerId());
+    game->setActivePhase(3);
+    GameEventStorage ges;
+    GameCommand makeToken;
+    auto *token = makeToken.MutableExtension(Command_CreateToken::ext);
+    token->set_zone(ZoneNames::TABLE);
+    token->set_card_name("Goblin");
+    token->set_destroy_on_zone_change(true);
+    token->set_x(0);
+    token->set_y(0);
+    ASSERT_EQ(send(p, makeToken, ges), Response::RespOk);
+    const int olderEntry = game->lastUndoEntry().id;
+    Server_Card *forestA = put(p, "Forest");
+    Server_Card *forestB = put(p, "Forest");
+    Server_Card *cycler = put(p, QStringLiteral("Test Cycler"), ZoneNames::HAND);
+
+    GameCommand tapA;
+    tapA.MutableExtension(Command_TapForMana::ext)->set_card_id(forestA->getId());
+    ASSERT_EQ(send(p, tapA, ges), Response::RespOk);
+    ASSERT_EQ(green(p), 1);
+    ASSERT_EQ(activateFrom(p, cycler, ZoneNames::HAND), Response::RespOk);
+    ASSERT_EQ(green(p), 0);
+    ASSERT_EQ(cycler->getZone(), zone(p, ZoneNames::GRAVE));
+
+    GameCommand tapB;
+    tapB.MutableExtension(Command_TapForMana::ext)->set_card_id(forestB->getId());
+    ASSERT_EQ(send(p, tapB, ges), Response::RespOk);
+    ASSERT_EQ(green(p), 1);
+    // Bury Forest B outside any command, so the newer tap can no longer be undone.
+    CardToMove bury;
+    bury.set_card_id(forestB->getId());
+    GameEventStorage buried;
+    ASSERT_EQ(p->moveCard(buried, zone(p, ZoneNames::TABLE), {&bury}, zone(p, ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+
+    GameEventStorage undo;
+    GameCommand undoResolve;
+    undoResolve.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(p, undoResolve, undo), Response::RespOk) << "the cycling";
+    EXPECT_EQ(cycler->getZone(), zone(p, ZoneNames::HAND));
+    EXPECT_EQ(green(p), 2) << "the cycling payment and the newer mana are both in the pool";
+
+    GameEventStorage stuck;
+    EXPECT_NE(undoMana(p, stuck), Response::RespOk) << "the newer stuck mana is still the newest action";
+    EXPECT_EQ(green(p), 2);
+    EXPECT_TRUE(forestA->getTapped());
+
+    GameEventStorage undoOlderEvents;
+    Command_UndoResolve undoOlder;
+    ResponseContainer olderRc(0);
+    const Response::ResponseCode olderResponse = p->cmdUndoResolve(undoOlder, olderRc, undoOlderEvents);
+    const auto failed = noticesOf(undoOlderEvents, Event_GameLogNotice::UNDO_RESOLVE_FAILED);
+    EXPECT_EQ(olderResponse, Response::RespOk) << (failed.isEmpty() ? std::string() : failed.first().reason());
+    EXPECT_EQ(game->findResolveRecord(olderEntry), -1);
 }
 
 TEST_F(PaymentUndoTest, AnUnearthPaymentIsUndoneSoItsTriggerIsWithdrawn)

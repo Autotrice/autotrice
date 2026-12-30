@@ -4403,6 +4403,16 @@ QString ManaTapper::undo(Server_Game *game,
         if (record.unlockedRecorded && (!spell || spell->getName() != record.cardName)) {
             return QStringLiteral("the Room is no longer on the battlefield");
         }
+        if (record.unlockedRecorded) {
+            const QStringList &doors = spell->getUnlockedDoors();
+            const bool priorOpen = std::all_of(record.doorsBefore.cbegin(), record.doorsBefore.cend(),
+                                               [&doors](const QString &door) { return doors.contains(door); });
+            if (record.unlockedDoor.isEmpty() || !doors.contains(record.unlockedDoor) || !priorOpen) {
+                return QStringLiteral("%1's doors are no longer the ones the payment left open; undo what changed "
+                                      "them first")
+                    .arg(record.cardName);
+            }
+        }
         if (record.turnedUpRecorded && spell->getFaceDown()) {
             return QStringLiteral("%1 was turned face down since").arg(record.cardName);
         }
@@ -4552,15 +4562,26 @@ QString ManaTapper::undo(Server_Game *game,
             return QStringLiteral("its extra effect has shown you cards; finish resolving it first");
         }
     }
-    // Riders are undone one after the other: a rider that is known to refuse is found now, so a refusal never comes
-    // after another rider has already been undone.
-    for (const ManaRecord::BonusRider &rider : record.bonusRiders) {
-        if (rider.record && !rider.record->undoBlockedBy.isEmpty()) {
-            return rider.record->undoBlockedBy;
+    // Riders are undone one after the other: a rider that is known to refuse is found now, in the same order the
+    // undo runs them and through the same checks, so a check-only answer never says yes when the undo says no.
+    for (auto it = record.bonusRiders.crbegin(); it != record.bonusRiders.crend(); ++it) {
+        if (!it->record) {
+            continue;
+        }
+        if (!it->record->undoBlockedBy.isEmpty()) {
+            return it->record->undoBlockedBy;
+        }
+        if (const QString problem = CardEffectResolver::checkUndo(game, *it->record); !problem.isEmpty()) {
+            return problem;
         }
     }
-    if (record.riderRecord && !record.riderRecord->undoBlockedBy.isEmpty()) {
-        return record.riderRecord->undoBlockedBy;
+    if (record.riderRecord) {
+        if (!record.riderRecord->undoBlockedBy.isEmpty()) {
+            return record.riderRecord->undoBlockedBy;
+        }
+        if (const QString problem = CardEffectResolver::checkUndo(game, *record.riderRecord); !problem.isEmpty()) {
+            return problem;
+        }
     }
     if (checkOnly) {
         return {}; // everything above is a check; nothing below runs until undo proper
@@ -4883,11 +4904,25 @@ QString ManaTapper::undo(Server_Game *game,
         }
     }
     if (record.unlockedRecorded && record.kind == ManaRecord::PayCost && table) {
-        // ROOM-UNLOCK: the door closes again and the Room shows the face it showed before.
-        if (Server_Card *room = table->getCard(record.cardId); room && room->getUnlockedDoors() != record.doorsBefore) {
-            room->setUnlockedDoors(record.doorsBefore);
+        // ROOM-UNLOCK: lock only the door this payment opened; doors unlocked later stay open.
+        if (Server_Card *room = table->getCard(record.cardId)) {
+            QStringList doors = room->getUnlockedDoors();
+            doors.removeOne(record.unlockedDoor);
+            room->setUnlockedDoors(doors);
+            QString face = room->getActiveFace();
+            if (face == record.unlockedDoor || !doors.contains(face)) {
+                if (doors.isEmpty()) {
+                    face = QString();
+                } else if (doors.contains(record.doorFaceBefore)) {
+                    face = record.doorFaceBefore;
+                } else {
+                    face = doors.first();
+                }
+            }
+            // Always send the resulting face, an empty one included: setCardAttrHelper drops a null string.
+            const QString sent = face.isEmpty() ? QStringLiteral("") : face;
             player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, room->getId(), AttrActiveFace,
-                                      record.doorFaceBefore);
+                                      sent);
             serverrules::invalidateActiveEvalCache(game);
         }
     }

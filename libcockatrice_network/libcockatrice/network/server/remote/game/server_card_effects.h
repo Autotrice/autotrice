@@ -690,6 +690,8 @@ public:
     /// resolve(). Changes nothing.
     void validTargets(const Server_Card *spell, Response_ValidTargets &out) const;
 
+    /// Checks every precondition of undo() without changing anything; empty when undo would go ahead.
+    static QString checkUndo(Server_Game *game, const ResolveRecord &record);
     /// Undoes @p record as a single unit. Checks all preconditions before mutating anything;
     /// returns an empty string on success, or the reason nothing happened.
     static QString undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges);
