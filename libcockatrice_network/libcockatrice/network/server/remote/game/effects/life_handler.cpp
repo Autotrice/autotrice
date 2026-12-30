@@ -161,11 +161,7 @@ QString planLifeArm(PlanArmContext &arm,
                                                           : nullptr;
         QList<Server_Player *> everyone;
         if (lossLibrary && game->getAutomateCardEffects()) {
-            for (Server_AbstractPlayer *other : game->getPlayers()) {
-                if (auto *real = qobject_cast<Server_Player *>(other)) {
-                    everyone.append(real);
-                }
-            }
+            everyone = serverrules::livePlayers(game);
         }
         int taken = 0;
         for (const Server_Player *p : affected) {

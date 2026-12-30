@@ -4380,12 +4380,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                 Server_Card *holder = body.hit.holder;
                 Server_CardZone *holderTable = p->getZones().value(ZoneNames::TABLE);
                 const QString kind = Server_Card::normalizeCounterType(body.hit.body.counterType);
-                QList<Server_Player *> livePlayers;
-                for (Server_AbstractPlayer *each : game->getPlayers()) {
-                    if (auto *live = qobject_cast<Server_Player *>(each)) {
-                        livePlayers.append(live);
-                    }
-                }
+                const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
                 const int landing =
                     effectsupport::replacedCounterCount(library, livePlayers, holder, p, kind, body.amount, p);
                 const int before = holder->getCounter(holder->counterIdForType(kind));

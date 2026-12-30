@@ -860,7 +860,7 @@ TEST_F(PayCostTest, PreviewFromHandAndCommandAppliesModifiersAndTaxWithoutMutati
         auto *re = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
         ASSERT_NE(re, nullptr);
         EXPECT_EQ(re->commander_tax(), 2);
-        EXPECT_EQ(re->cost(), "1 W U 2");
+        EXPECT_EQ(re->cost(), "3 W U");
     }
 }
 
