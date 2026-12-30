@@ -35,10 +35,16 @@ struct MemoryUse
     bool writesAsItEnters = false;
 };
 
-/// The memory use of @p face, kept per face contents (the scripts are not edited after loading).
+/// The memory use of @p face, kept per face contents (the scripts are not edited after loading) and per
+/// EffectRegistry::generation(). Safe from several game threads.
 /// Answers an empty MemoryUse while a memoryUseOf on this thread is still working out writerUnsupported (it runs
 /// checkSupport, which asks again); see memoryProbeActive.
 MemoryUse memoryUseOf(const CardFace &face);
+
+/// The most answers memoryUseOf keeps; reaching it empties the cache, so faces made on the fly can't grow it forever.
+constexpr qsizetype kMemoryUseCacheLimit = 4096;
+/// How many answers memoryUseOf keeps now (for tests).
+qsizetype memoryUseCacheSize();
 
 /// F3-5: whether a chain of @p face may read `Remembered` that no earlier link of its own resolve produced: another
 /// ability of the face remembers it onto the permanent and every such writer is automated, so the permanent's stored

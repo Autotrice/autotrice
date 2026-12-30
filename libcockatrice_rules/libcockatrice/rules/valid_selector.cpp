@@ -2766,9 +2766,15 @@ bool variableReads(const QString &name, const QMap<QString, QString> &svars)
         return false;
     }
     reading.append(name);
-    const bool supported = CountExpr::parseAmount(name, svars).isSupported();
-    reading.removeLast();
-    return supported;
+    struct Pop
+    {
+        QStringList &list;
+        ~Pop()
+        {
+            list.removeLast();
+        }
+    } pop{reading};
+    return CountExpr::parseAmount(name, svars).isSupported();
 }
 } // namespace
 
