@@ -1057,10 +1057,6 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         Server_Card *takenBack = casterStack->getCard(record.spellCardId);
         restoreCardState(stackOwner, ZoneNames::STACK, takenBack, record.spellSnapshot, ges);
         if (takenBack) {
-            // EXILED-WITH: the records of what the cost exiled name the spell again (the resolve gave them the
-            // battlefield object's count, one past the spell's).
-            game->restampExiledWithRecords(takenBack, record.spellSnapshot.rules.zoneChanges + 1,
-                                           record.spellSnapshot.rules.zoneChanges);
             game->restampStackBuffs(takenBack);
         }
         spellBack = takenBack; // its targets and arrows come back below, like any other spell's
