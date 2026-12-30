@@ -18,6 +18,7 @@ class GameEventStorage;
 class CombatState;
 class Server_Card;
 class Server_Arrow;
+struct VanishedTarget;
 class Server_ArrowTarget;
 class Server_CardZone;
 struct DepartedEventCard;
