@@ -526,11 +526,7 @@ PaymentPlan planPayment(const Cost &cost,
     PaymentPlan plan;
     Cost effective = cost;
     if (commanderTax > 0 && !effective.mana.noCost) {
-        ManaShard tax;
-        tax.kind = ManaShard::Generic;
-        tax.generic = commanderTax;
-        tax.text = QString::number(commanderTax);
-        effective.mana.shards.append(tax);
+        effective.mana.addGeneric(commanderTax);
         effective.empty = false;
     }
     if (!modifiers.isEmpty()) {

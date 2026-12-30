@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/cost.h>
+#include <libcockatrice/rules/cost_payment.h>
 
 using namespace rules;
 
@@ -43,4 +44,13 @@ TEST(FoldGeneric, FoldDropsZeroGenericAndKeepsOthers)
     c.foldGeneric();
     ASSERT_EQ(c.shards.size(), 1);
     EXPECT_EQ(c.shards[0].kind, ManaShard::Colored);
+}
+
+TEST(FoldGeneric, CommanderTaxMergesIntoTheGenericShard)
+{
+    // CR 903.8: the tax is an additional generic cost, so {2}{G} with tax 2 is one {4} shard and {G}.
+    const PaymentPlan plan = planPayment(Cost::parse(QStringLiteral("2 G")), ManaPool(), 2);
+    EXPECT_EQ(plan.effectiveCost.mana.shards.size(), 2);
+    EXPECT_EQ(plan.effectiveCost.mana.count(ManaShard::Generic), 1);
+    EXPECT_EQ(plan.effectiveCost.mana.genericAmount(), 4);
 }
