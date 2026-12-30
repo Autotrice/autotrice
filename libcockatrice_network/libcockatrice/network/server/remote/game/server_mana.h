@@ -95,6 +95,7 @@ struct ManaRecord
         rules::ManaPool persistentSpent; ///< PersistentMana$ True mana spent, restored by undo in the same turn
         rules::ManaPool combatSpent;     ///< CombatMana$ True part of persistentSpent, restored by undo too
         int persistentEpoch = -1;        ///< the turn epoch the mana was spent in
+        bool operator==(const Payer &) const = default;
     };
     QList<Payer> payers;
     /// F4-S3: restricted mana this action made float (a tap, or the taps of a payment), and the restricted mana it
@@ -133,6 +134,7 @@ struct ManaRecord
         int playerId = -1;
         int cardId = -1;
         QString name;
+        bool operator==(const UntappedPick &) const = default;
     };
     QList<UntappedPick> untappedPicks;
     /// TapForMana: the life the cost itself paid (a `PayLife<N>` cost, or life a payment spent). `lifePaid` is measured
@@ -152,6 +154,7 @@ struct ManaRecord
         bool discarded = false;  ///< COST-PAID-LKI: discarded to the graveyard (undone from there), not exiled
         bool redirected = false; ///< a discard that an exile-instead effect sent to exile (undone from there)
         bool fromGrave = false;  ///< Escape: exiled from the graveyard (undone back to it), not from the hand
+        bool operator==(const AltExiled &) const = default;
     };
     QList<AltExiled> altExiled;
     /// TapForMana: the card pick was `CollectEvidence<N>`: the picks were exiled as collecting evidence, which the
@@ -162,6 +165,7 @@ struct ManaRecord
     {
         int playerId = -1;
         int amount = 0; ///< what they really gained (a replacement may change it)
+        bool operator==(const AltLifeGain &) const = default;
     };
     QList<AltLifeGain> altLifeGains;
     /// PayCost (UNATTACH-COST): a card taken off its host to pay a granted ability's `Unattach<OriginalHost/...>`
@@ -173,6 +177,7 @@ struct ManaRecord
         int hostPlayerId = -1;
         int hostCardId = -1;
         quint64 timestamp = 0;
+        bool operator==(const UnattachedForCost &) const = default;
     };
     QList<UnattachedForCost> unattachedForCost;
     QList<int> exiledWithIds; ///< PayCost: ids of the exiled-with records the cost's exiled cards got; undo removes them
@@ -251,6 +256,7 @@ struct ManaRecord
         int cardId = -1;
         int epoch = -1;
         QList<int> mountIds;
+        bool operator==(const SaddlerBefore &) const = default;
     };
     QList<SaddlerBefore> saddlersBefore;
     bool crewRecorded = false; ///< PayCost (KW-CREW-COST): the payment tapped a Crew ability's crew; undoing it untaps
@@ -307,6 +313,7 @@ struct ManaRecord
         int sourcePlayerId = -1; ///< who controls that enchantment (not always the player who tapped)
         int sourceId = -1;
         std::shared_ptr<ResolveRecord> record;
+        bool operator==(const BonusRider &) const = default;
     };
     QList<BonusRider> bonusRiders;
     /// The face holding `riderSvar` for a granted ability (empty: the permanent's own), and whether the rider asks

@@ -82,6 +82,8 @@ struct PlayGate
 {
     std::shared_ptr<const rules::StaticCondition> condition;
     QMap<QString, QString> svars; ///< of the face the static is written on
+    /// A gate is immutable once built: the condition by address, the svars by value.
+    bool operator==(const PlayGate &) const = default;
 };
 
 /// One permission, derived or stored.
@@ -96,7 +98,7 @@ struct PlayPermission
     QString sourceZone;    ///< zone the source must stay in for WhileSource (ZoneNames::TABLE for a static)
     PlayDuration duration = PlayDuration::WhileSource;
     PlayReason reason = PlayReason::MayPlayEffect; ///< sent to clients; stored grants set their own
-    int epoch = 0;                ///< Server_Game::getTurnHistoryEpoch() when granted (stored grants)
+    int epoch = 0;                                 ///< Server_Game::getTurnHistoryEpoch() when granted (stored grants)
     bool started = false;         ///< UntilEndOfYourNextTurn: the permitted player's next turn has begun
     int limitGroup = 0;           ///< MayPlayLimit$ N: grants sharing a group allow N plays between them; 0: unlimited
     QPointer<QObject> card;       ///< the granted Server_Card, set with limitGroup to see where it went
@@ -131,6 +133,8 @@ struct PlayPermission
     /// that left (and so cleared its imprint) no longer reaches it. Null: not imprinted.
     QPointer<QObject> imprintHost = {};
     int imprintHostChanges = -1;
+    /// Every field, for undo snapshots (the gate by address).
+    bool operator==(const PlayPermission &) const = default;
 };
 
 /// The fields that identify a grant: who may play which card from which zone, and its source.
@@ -268,6 +272,7 @@ private:
         int zoneChanges = -1; ///< before the move
         QList<QPointer<QObject>> sources;
         QList<QPointer<QObject>> effectHosts;
+        bool operator==(const CastSources &) const = default;
     };
     QList<CastSources> castSources;
     friend QList<PlayPermission> playPermissionsOf(Server_Game *, const rules::CardScriptLibrary &, int);
@@ -296,6 +301,7 @@ private:
         QString zone;         ///< the zone it was offered from
         int zoneChanges = -1; ///< the card's count when it was offered; a later visit is a played card
         bool spent = false;
+        bool operator==(const LimitMember &) const = default;
     };
     QHash<int, QList<LimitMember>> limitMembers;
     [[nodiscard]] int spentInLimitGroup(int group) const;
