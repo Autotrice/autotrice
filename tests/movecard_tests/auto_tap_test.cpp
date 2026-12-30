@@ -792,9 +792,9 @@ TEST_F(AutoTapServerTest, SwappedTextBoxPermanentAutoTapsAndExecutes)
     ASSERT_TRUE(bearFace && dorkFace);
 
     TextBoxSwap swap;
-    swap.objectA = bear;
+    swap.serialA = bear->getSerial();
     swap.zoneChangesA = bear->getZoneChanges();
-    swap.objectB = dork;
+    swap.serialB = dork->getSerial();
     swap.zoneChangesB = dork->getZoneChanges();
     swap.endsWithEither = true;
     swap.facesForA = dorkFace;
