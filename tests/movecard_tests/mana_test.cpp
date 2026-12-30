@@ -121,6 +121,9 @@ const char *kScripts[][2] = {
     {"drawland", "Name:Test Drawland\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C\n"
                  "A:AB$ Mana | Cost$ T | Produced$ U | SubAbility$ DBDraw\n"
                  "SVar:DBDraw:DB$ Sacrifice | SacValid$ Self\n"},
+    {"daylight",
+     "Name:Test Daylight\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G | CheckSVar$ X | SVarCompare$ GE1\n"
+     "SVar:X:PlayerCountPropertyYou$HasPropertyActive\n"},
     {"verge", "Name:Test Verge\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ W\n"
               "A:AB$ Mana | Cost$ T | Produced$ U | IsPresent$ Plains.YouCtrl,Island.YouCtrl\n"},
     {"brass", "Name:Test Brass\nTypes:Land\n"
@@ -223,18 +226,20 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Tundra",       "Test Tower",     "Test Twins",        "Test Ring",       "Test Prism",
-          "Test Dual",         "Test Elf",       "Test Cabal",        "Test Vault",      "Test Pain",
-          "Test Ward",         "Test Drawland",  "Test Verge",        "Test Brass",      "Test Furnace",
-          "Test Altar",        "Test Gate",      "Test Leader",       "Test Moon",       "Test Urn",
-          "Test Fog",          "Test Reflector", "Test Blood",        "Test Dune",       "Test Cradle",
-          "Test Crypt",        "Test Marsh",     "Test Scorch",       "Test Brand",      "Test Gift",
-          "Test Counting",     "Test Fount",     "Test Dimir Signet", "Test Worship",    "Test Damage Watcher",
-          "Test Dimir Signet", "Test Bauble",    "Test Mill",         "Test Heart",      "Test Banner",
-          "Test Ashnod",       "Test PTower",    "Test PAltar",       "Test Prospector", "Test Discardland",
-          "Test GraveExile",   "Test HandExile", "Test Charger",      "Test Sylex",      "Test Shockland",
-          "Test Life Act",     "Test Vanguard",  "Test Banneret",     "Test Torment"}) {
+    for (const char *name : {"Test Tundra",       "Test Tower",        "Test Twins",      "Test Ring",
+                             "Test Prism",        "Test Dual",         "Test Elf",        "Test Cabal",
+                             "Test Vault",        "Test Pain",         "Test Ward",       "Test Drawland",
+                             "Test Verge",        "Test Daylight",     "Test Brass",      "Test Furnace",
+                             "Test Altar",        "Test Gate",         "Test Leader",     "Test Moon",
+                             "Test Urn",          "Test Fog",          "Test Reflector",  "Test Blood",
+                             "Test Dune",         "Test Cradle",       "Test Crypt",      "Test Marsh",
+                             "Test Scorch",       "Test Brand",        "Test Gift",       "Test Counting",
+                             "Test Fount",        "Test Dimir Signet", "Test Worship",    "Test Damage Watcher",
+                             "Test Dimir Signet", "Test Bauble",       "Test Mill",       "Test Heart",
+                             "Test Banner",       "Test Ashnod",       "Test PTower",     "Test PAltar",
+                             "Test Prospector",   "Test Discardland",  "Test GraveExile", "Test HandExile",
+                             "Test Charger",      "Test Sylex",        "Test Shockland",  "Test Life Act",
+                             "Test Vanguard",     "Test Banneret",     "Test Torment"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -1543,6 +1548,24 @@ TEST_F(ManaTest, PainlandTappedWithoutAnAbilityStepsAsideWhenDamageIsReplaced)
     EXPECT_EQ(pool(players[0], "x"), 0);
     EXPECT_TRUE(QString::fromStdString(refused.response.reason()).contains("Test Furnace"))
         << refused.response.reason();
+}
+
+TEST_F(ManaTest, TurnConditionOnAManaAbilityHoldsOnlyOnItsControllersTurn)
+{
+    startGame();
+    // CR 500.1: the active player is the player whose turn it is; a "your turn" count reads it for the ability's
+    // controller.
+    const int active = game->getActivePlayer();
+    Server_Player *mine = players[0]->getPlayerId() == active ? players[0] : players[1];
+    Server_Player *theirs = mine == players[0] ? players[1] : players[0];
+    Server_Card *ours = put(mine, "Test Daylight");
+    Server_Card *notOurs = put(theirs, "Test Daylight");
+    GameEventStorage denied;
+    EXPECT_EQ(tap(theirs, notOurs, denied).code, Response::RespContextError);
+    EXPECT_FALSE(notOurs->getTapped());
+    GameEventStorage ok;
+    EXPECT_EQ(tap(mine, ours, ok).code, Response::RespOk);
+    EXPECT_EQ(pool(mine, "g"), 1);
 }
 
 TEST_F(ManaTest, VergeChecksIsPresentUpdatesAutoPayAndReflector)

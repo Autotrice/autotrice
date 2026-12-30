@@ -619,6 +619,17 @@ int factsWalkFlags();
 /// How many times this thread worked out a card's facts from scratch (not served from a BoardEvalScope). For tests.
 quint64 factsBuiltCount();
 
+/// The one evaluator of a static's condition (`IsPresent$`, `CheckSVar$`, `Condition$`...) as it stands now for
+/// @p controller: Yes when it holds or there is none, No when it certainly does not, Unknown when the server can't
+/// measure it (an unsupported form, or an SVar it can't read). Each caller decides what Unknown means for it.
+rules::Match staticConditionMatch(Server_Game *game,
+                                  const rules::CardScriptLibrary &library,
+                                  const QList<Server_Player *> &players,
+                                  const rules::StaticCondition &condition,
+                                  const rules::CardFace &face,
+                                  Server_Player *controller,
+                                  const Server_Card *source);
+
 /// Whether some static or effect in force has the parameter @p key, or may grant a static that has it
 /// (rules::staticMayCarry). Reads the script text only, so it is cheap outside a BoardEvalScope too.
 bool boardStaticMayCarry(Server_Game *game, const rules::CardScriptLibrary &library, const QString &key);

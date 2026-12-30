@@ -1833,8 +1833,7 @@ AddColorStatic parseAddColorStatic(const rules::ScriptAbility &ability, const QM
         return result;
     }
     result.condition = rules::StaticCondition::parse(ability);
-    if (result.condition.conditional &&
-        (!result.condition.isSupported() || !result.condition.unmeasurable(svars).isEmpty())) {
+    if (result.condition.conditional && !result.condition.measurable(svars)) {
         return result;
     }
     result.supported = true;
@@ -7158,6 +7157,25 @@ void noteTargetVanished(Server_Game *game,
     QList<VanishedTarget> all = spell->getVanishedFacts();
     all.append(gone);
     spell->setVanishedFacts(all);
+}
+
+rules::Match staticConditionMatch(Server_Game *game,
+                                  const rules::CardScriptLibrary &library,
+                                  const QList<Server_Player *> &players,
+                                  const rules::StaticCondition &condition,
+                                  const rules::CardFace &face,
+                                  Server_Player *controller,
+                                  const Server_Card *source)
+{
+    if (!condition.conditional) {
+        return rules::Match::Yes;
+    }
+    if (!game || !controller || !condition.measurable(face.svars)) {
+        return rules::Match::Unknown;
+    }
+    rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
+    board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+    return condition.evaluate(condition.measure(board, face.svars));
 }
 
 } // namespace serverrules

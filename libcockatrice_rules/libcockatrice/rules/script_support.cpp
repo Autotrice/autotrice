@@ -11243,7 +11243,7 @@ FaceSupport checkSupport(const CardFace &face)
                 // ACTIVATION-WORD: the server enforces the gate when the ability is activated, and skips a gate it
                 // can't parse. So these keys stop being reasons only when the whole gate parses and measures.
                 const StaticCondition gate = StaticCondition::parseParams(a);
-                if (gate.conditional && gate.isSupported() && gate.unmeasurable(face.svars).isEmpty()) {
+                if (gate.conditional && gate.measurable(face.svars)) {
                     for (const QString &key : {QStringLiteral("PlayerTurn"), QStringLiteral("OpponentTurn")}) {
                         restrictionReasons.removeAll(QStringLiteral("param:%1.%2").arg(a.api, key));
                         readKeys.insert(key);

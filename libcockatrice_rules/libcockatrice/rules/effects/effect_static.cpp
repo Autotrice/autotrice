@@ -258,7 +258,7 @@ bool gateReadsTableOnly(const ScriptAbility &ability,
                         const QMap<QString, QString> &svars,
                         bool allowEffectSource = false)
 {
-    if (!condition.isSupported() || condition.presentSelfOnly || !condition.unmeasurable(svars).isEmpty()) {
+    if (condition.presentSelfOnly || !condition.measurable(svars)) {
         return false;
     }
     static const QRegularExpression needsMore(

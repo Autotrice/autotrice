@@ -371,6 +371,7 @@ set(MOVECARD_GROUPED_TESTS
     staples1_test
     state_trigger_test
     station_test
+    static_condition_match_test
     static_gate_server_test
     static_trigger_noop_test
     storm_test

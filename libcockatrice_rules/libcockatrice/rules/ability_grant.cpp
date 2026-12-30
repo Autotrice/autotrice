@@ -377,7 +377,7 @@ bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line, b
     }
     const ActivationRestriction restriction = ActivationRestriction::parse(line);
     const StaticCondition gate = StaticCondition::parseParams(line);
-    if (gate.conditional && (!gate.isSupported() || !gate.unmeasurable(grantor.svars).isEmpty())) {
+    if (gate.conditional && !gate.measurable(grantor.svars)) {
         return false;
     }
     // D2: `PlayerTurn$` / `OpponentTurn$` are part of the activation gate, which the grant is offered under
