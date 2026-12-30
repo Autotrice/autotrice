@@ -157,6 +157,36 @@ int ManaCost::genericAmount() const
     return total;
 }
 
+void ManaCost::addGeneric(int n)
+{
+    if (n <= 0) {
+        return;
+    }
+    for (ManaShard &shard : shards) {
+        if (shard.kind == ManaShard::Generic) {
+            shard.generic += n;
+            shard.text = QString::number(shard.generic);
+            return;
+        }
+    }
+    ManaShard shard;
+    if (ManaShard::parse(QString::number(n), shard)) {
+        shards.prepend(shard);
+    }
+}
+
+void ManaCost::foldGeneric()
+{
+    int generic = 0;
+    for (int i = shards.size() - 1; i >= 0; --i) {
+        if (shards[i].kind == ManaShard::Generic) {
+            generic += shards[i].generic;
+            shards.removeAt(i);
+        }
+    }
+    addGeneric(generic);
+}
+
 int ManaCost::count(ManaShard::Kind kind) const
 {
     int n = 0;
