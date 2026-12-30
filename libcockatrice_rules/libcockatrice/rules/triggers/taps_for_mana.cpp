@@ -11,6 +11,7 @@
 // The server does that in the mana path (manaBonuses, MANA-S7), so such a trigger is never offered here; it counts as
 // supported only when manaBonuses can read it (see checkTrigger). Any other effect goes on the stack as an offer.
 
+#include "../rules_primitives.h"
 #include "../trigger_mode.h"
 #include "event_params.h"
 
@@ -103,9 +104,7 @@ bool tapsForManaMatches(const TriggerSpec &spec, const TriggerContext &context)
         }
     }
     if (spec.producedChosen) {
-        static const QHash<QString, QChar> letters = {
-            {"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
-        const QChar chosen = letters.value(context.sourceChosenColor, QChar());
+        const QChar chosen = wubrgLetter(context.sourceChosenColor);
         if (!context.sourceChosenKnown || chosen.isNull() || !context.produced.contains(chosen)) {
             return false;
         }
