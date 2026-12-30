@@ -143,7 +143,7 @@ void populateSourceBoard(rules::BoardView &board,
     board.opponentCount =
         static_cast<int>(players.size()) - (players.contains(const_cast<Server_Player *>(player)) ? 1 : 0);
     if (card && card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-        board.sourceKey = qMakePair(quintptr(card), card->getZoneChanges());
+        board.sourceKey = qMakePair(card->getSerial(), card->getZoneChanges());
     }
     if (card && !card->getFaceDown()) {
         if (!card->getChosenColor().trimmed().isEmpty()) {

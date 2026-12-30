@@ -1,7 +1,8 @@
 /** @file t8_432_mana_ability_costs_with_fixed_parts_test.cpp
- *  @brief t8-432 mana ability costs with fixed parts: `CollectEvidence<N>` as a mana ability's cost is a graveyard
- *  pick judged by the picked cards' summed mana value (any number of cards), not by a fixed count; the picked cards
- *  are exiled, and undo returns all of them as one unit. Scripts are made up cards in Forge syntax.
+ *  @brief t8-432 mana ability costs with fixed parts: `CollectEvidence<N>` and multi-card graveyard picks as a mana
+ *  ability's cost need more than the one picked card the tap command can carry, so they stay manual with the cost part
+ *  named (#2666). Also covers the Jeweled Amulet and `TriggersWhenSpent$` mana lines. Scripts are made up cards in
+ *  Forge syntax.
  *  @ingroup Tests
  */
 
@@ -107,6 +108,12 @@ const char *kScripts[][2] = {
     {"evidenceany", "Name:Test Evidence Any\nManaCost:2\nTypes:Artifact\n"
                     "A:AB$ Mana | Cost$ T CollectEvidence<3> | Produced$ Any | SubAbility$ DBPutCounter\n"
                     "SVar:DBPutCounter:DB$ PutCounter | Defined$ Self | CounterType$ charge | CounterNum$ 1\n"},
+    {"cryptex", "Name:Cryptex\nManaCost:2\nTypes:Artifact\n"
+                "A:AB$ Mana | Cost$ T CollectEvidence<3> | Produced$ Any | SubAbility$ DBPutCounter\n"
+                "SVar:DBPutCounter:DB$ PutCounter | Defined$ Self | CounterType$ UNLOCK\n"},
+    // A multi-card graveyard pick: one picked card cannot pay this.
+    {"gravepicktwo", "Name:Test Grave Pick Two\nManaCost:2\nTypes:Artifact\n"
+                     "A:AB$ Mana | Cost$ T ExileFromGrave<2/Card> | Produced$ C\n"},
     // Evidence fodder with a known mana value: 1, 2 and 4.
     {"fodderone", "Name:Test Fodder One\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"},
     {"foddertwo", "Name:Test Fodder Two\nManaCost:2\nTypes:Creature Bear\nPT:2/2\n"},
@@ -116,8 +123,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Evidence Altar", "Test Evidence Any", "Test Fodder One", "Test Fodder Two",
-                             "Test Fodder Four", "Test Amulet"}) {
+    for (const char *name : {"Test Evidence Altar", "Test Evidence Any", "Cryptex", "Test Grave Pick Two",
+                             "Test Fodder One", "Test Fodder Two", "Test Fodder Four", "Test Amulet"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -324,15 +331,16 @@ protected:
     }
 };
 
-// The parser reads `CollectEvidence<N>` as the graveyard pick the mana path runs, with its counter rider.
-TEST(CollectEvidenceParse, ManaCostWithCollectEvidenceIsSupported)
+// #2666: collect evidence N needs any number of cards whose mana values total N; the tap command carries one picked
+// card, so the mana path leaves the cost manual with the part named.
+TEST(CollectEvidenceParse, ManaCostWithCollectEvidenceStaysManual)
 {
-    EXPECT_TRUE(supportReasons("Name:Test\nTypes:Artifact\nA:AB$ Mana | Cost$ T CollectEvidence<3> | Produced$ Any\n")
-                    .isEmpty());
-    EXPECT_TRUE(supportReasons("Name:Test\nTypes:Artifact\nA:AB$ Mana | Cost$ T CollectEvidence<3> | Produced$ Any | "
-                               "SubAbility$ DBPutCounter\nSVar:DBPutCounter:DB$ PutCounter | Defined$ Self | "
-                               "CounterType$ charge | CounterNum$ 1\n")
-                    .isEmpty());
+    EXPECT_EQ(supportReasons("Name:Test\nTypes:Artifact\nA:AB$ Mana | Cost$ T CollectEvidence<3> | Produced$ Any\n"),
+              QStringList{QStringLiteral("mana-cost:CollectEvidence<3>")});
+    EXPECT_EQ(supportReasons("Name:Test\nTypes:Artifact\nA:AB$ Mana | Cost$ T CollectEvidence<3> | Produced$ Any | "
+                             "SubAbility$ DBPutCounter\nSVar:DBPutCounter:DB$ PutCounter | Defined$ Self | "
+                             "CounterType$ charge | CounterNum$ 1\n"),
+              QStringList{QStringLiteral("mana-cost:CollectEvidence<3>")});
 }
 
 TEST(CollectEvidenceParse, AnUnannouncedAmountStaysManual)
@@ -343,127 +351,64 @@ TEST(CollectEvidenceParse, AnUnannouncedAmountStaysManual)
               QStringList{QStringLiteral("mana-cost:CollectEvidence<X>")});
 }
 
-// A single card whose mana value is the whole amount pays the cost; undo returns it.
-TEST_F(CollectEvidenceTest, OneCardOfEnoughManaValuePaysItAndUndoReturnsIt)
+TEST(CollectEvidenceParse, MultiCardExileFromGraveStaysManualWhileSingleCardExileRuns)
 {
-    startGame();
-    Server_Card *altar = put(players[0], "Test Evidence Altar");
-    Server_Card *fodder = putInGrave(players[0], "Test Fodder Four");
-    ASSERT_NE(altar, nullptr);
-    ASSERT_NE(fodder, nullptr);
-
-    GameEventStorage ask;
-    const Tapped asked = tap(players[0], altar, ask);
-    ASSERT_EQ(asked.code, Response::RespOk);
-    ASSERT_TRUE(asked.response.needs_choice());
-    ASSERT_EQ(asked.response.sacrifice_candidates_size(), 1);
-    EXPECT_EQ(asked.response.sacrifice_candidates(0), fodder->getId());
-
-    GameEventStorage ges;
-    ASSERT_EQ(tap(players[0], altar, ges, 0, {QString::number(fodder->getId())}).code, Response::RespOk);
-    EXPECT_TRUE(altar->getTapped());
-    EXPECT_TRUE(inZone(players[0], ZoneNames::EXILE, "Test Fodder Four"));
-    EXPECT_FALSE(inZone(players[0], ZoneNames::GRAVE, "Test Fodder Four"));
-    EXPECT_EQ(pool(players[0], "x"), 1);
-
-    GameEventStorage undo;
-    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
-    EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Fodder Four"));
-    EXPECT_FALSE(inZone(players[0], ZoneNames::EXILE, "Test Fodder Four"));
-    EXPECT_FALSE(altar->getTapped());
-    EXPECT_EQ(pool(players[0], "x"), 0);
+    EXPECT_EQ(supportReasons("Name:Test\nTypes:Artifact\nA:AB$ Mana | Cost$ T ExileFromGrave<2/Card> | Produced$ C\n"),
+              QStringList{QStringLiteral("mana-cost:ExileFromGrave<2/Card>")});
+    EXPECT_TRUE(supportReasons("Name:Test\nTypes:Artifact\nA:AB$ Mana | Cost$ T ExileFromGrave<1/Card> | Produced$ C\n")
+                    .isEmpty());
 }
 
-// Any number of cards: 1 + 2 reaches 3, both are exiled, and one undo returns both.
-TEST_F(CollectEvidenceTest, SeveralCardsSumToTheAmountAndUndoIsOneUnit)
+// Cryptex and the other collect-evidence mana lines stay manual: refused with the reason and nothing changes.
+TEST_F(CollectEvidenceTest, CollectEvidenceManaCostsAreRefusedWithReasonAndChangeNothing)
 {
     startGame();
-    Server_Card *altar = put(players[0], "Test Evidence Altar");
+    for (const char *name : {"Test Evidence Altar", "Test Evidence Any", "Cryptex"}) {
+        Server_Card *source = put(players[0], name);
+        ASSERT_NE(source, nullptr) << name;
+        Server_Card *one = putInGrave(players[0], "Test Fodder One");
+        Server_Card *two = putInGrave(players[0], "Test Fodder Two");
+        ASSERT_NE(one, nullptr) << name;
+        ASSERT_NE(two, nullptr) << name;
+
+        GameEventStorage ges;
+        const Tapped refused = tap(players[0], source, ges);
+        EXPECT_EQ(refused.code, Response::RespFunctionNotAllowed) << name;
+        EXPECT_FALSE(refused.response.needs_choice()) << name;
+        EXPECT_EQ(refused.response.reason(), "not automated yet (mana-cost:CollectEvidence<3>)") << name;
+        EXPECT_EQ(refused.response.sacrifice_candidates_size(), 0) << name;
+        EXPECT_FALSE(source->getTapped()) << name;
+        EXPECT_EQ(pool(players[0], "x"), 0) << name;
+        EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Fodder One")) << name;
+        EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Fodder Two")) << name;
+        EXPECT_FALSE(inZone(players[0], ZoneNames::EXILE, "Test Fodder One")) << name;
+        EXPECT_FALSE(inZone(players[0], ZoneNames::EXILE, "Test Fodder Two")) << name;
+    }
+}
+
+// A mana cost that picks two graveyard cards needs a multi-pick the tap command cannot carry: manual, with reason.
+TEST_F(CollectEvidenceTest, MultiCardExileFromGraveCostIsRefusedWithReason)
+{
+    startGame();
+    Server_Card *source = put(players[0], "Test Grave Pick Two");
     Server_Card *one = putInGrave(players[0], "Test Fodder One");
     Server_Card *two = putInGrave(players[0], "Test Fodder Two");
+    ASSERT_NE(source, nullptr);
     ASSERT_NE(one, nullptr);
     ASSERT_NE(two, nullptr);
 
-    GameEventStorage ask;
-    const Tapped asked = tap(players[0], altar, ask);
-    ASSERT_EQ(asked.code, Response::RespOk);
-    ASSERT_TRUE(asked.response.needs_choice());
-    EXPECT_EQ(asked.response.sacrifice_candidates_size(), 2);
-
     GameEventStorage ges;
-    ASSERT_EQ(tap(players[0], altar, ges, 0, {QString::number(one->getId()), QString::number(two->getId())}).code,
-              Response::RespOk);
-    EXPECT_TRUE(inZone(players[0], ZoneNames::EXILE, "Test Fodder One"));
-    EXPECT_TRUE(inZone(players[0], ZoneNames::EXILE, "Test Fodder Two"));
-    EXPECT_EQ(pool(players[0], "x"), 1);
-
-    GameEventStorage undo;
-    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    const Tapped refused = tap(players[0], source, ges);
+    EXPECT_EQ(refused.code, Response::RespFunctionNotAllowed);
+    EXPECT_FALSE(refused.response.needs_choice());
+    EXPECT_EQ(refused.response.reason(), "not automated yet (mana-cost:ExileFromGrave<2/Card>)");
+    EXPECT_EQ(refused.response.sacrifice_candidates_size(), 0);
+    EXPECT_FALSE(source->getTapped());
+    EXPECT_EQ(pool(players[0], "x"), 0);
     EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Fodder One"));
     EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Fodder Two"));
     EXPECT_FALSE(inZone(players[0], ZoneNames::EXILE, "Test Fodder One"));
     EXPECT_FALSE(inZone(players[0], ZoneNames::EXILE, "Test Fodder Two"));
-}
-
-// Picks whose total is short are refused, and nothing changes.
-TEST_F(CollectEvidenceTest, PicksBelowTheAmountAreRefused)
-{
-    startGame();
-    Server_Card *altar = put(players[0], "Test Evidence Altar");
-    Server_Card *one = putInGrave(players[0], "Test Fodder One");
-    Server_Card *two = putInGrave(players[0], "Test Fodder Two");
-    ASSERT_NE(one, nullptr);
-    ASSERT_NE(two, nullptr);
-
-    GameEventStorage ges;
-    EXPECT_EQ(tap(players[0], altar, ges, 0, {QString::number(one->getId())}).code, Response::RespContextError);
-    EXPECT_FALSE(altar->getTapped());
-    EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Fodder One"));
-    EXPECT_EQ(pool(players[0], "x"), 0);
-}
-
-// When the whole graveyard cannot reach the amount, the activation is refused before any pick.
-TEST_F(CollectEvidenceTest, AGraveyardTooSmallIsRefused)
-{
-    startGame();
-    Server_Card *altar = put(players[0], "Test Evidence Altar");
-    ASSERT_NE(putInGrave(players[0], "Test Fodder One"), nullptr);
-
-    GameEventStorage ges;
-    const Tapped refused = tap(players[0], altar, ges);
-    EXPECT_EQ(refused.code, Response::RespContextError);
-    EXPECT_FALSE(refused.response.needs_choice());
-    EXPECT_FALSE(altar->getTapped());
-}
-
-// The printed shape (Cryptex): any colour, then the counter rider runs with the mana.
-TEST_F(CollectEvidenceTest, AnyColourWithACounterRiderRuns)
-{
-    startGame();
-    Server_Card *altar = put(players[0], "Test Evidence Any");
-    Server_Card *one = putInGrave(players[0], "Test Fodder One");
-    Server_Card *two = putInGrave(players[0], "Test Fodder Two");
-    ASSERT_NE(altar, nullptr);
-    ASSERT_NE(one, nullptr);
-    ASSERT_NE(two, nullptr);
-    const int charge = altar->counterIdForType(QStringLiteral("charge"));
-
-    GameEventStorage ges;
-    ASSERT_EQ(tap(players[0], altar, ges, 0,
-                  {QStringLiteral("R"), QString::number(one->getId()), QString::number(two->getId())})
-                  .code,
-              Response::RespOk);
-    EXPECT_EQ(pool(players[0], "r"), 1);
-    EXPECT_TRUE(inZone(players[0], ZoneNames::EXILE, "Test Fodder One"));
-    EXPECT_TRUE(inZone(players[0], ZoneNames::EXILE, "Test Fodder Two"));
-    EXPECT_EQ(altar->getCounter(charge), 1);
-
-    GameEventStorage undo;
-    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
-    EXPECT_EQ(pool(players[0], "r"), 0);
-    EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Fodder One"));
-    EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Fodder Two"));
-    EXPECT_EQ(altar->getCounter(charge), 0);
 }
 
 } // namespace

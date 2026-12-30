@@ -239,7 +239,7 @@ protected:
         if (permanent) {
             buff.duration = serverrules::Duration::permanent();
         }
-        buff.duration.sourceKey = reinterpret_cast<quintptr>(source);
+        buff.duration.sourceKey = source->getSerial();
         buff.duration.sourceZoneChanges = source->getZoneChanges();
         buff.duration.sourceController = controller;
         buff.duration.sourceTapped = untapped;

@@ -155,6 +155,7 @@ add_library(
   game/effects/add_phase_handler.cpp
   game/effects/put_sticker_handler.cpp
   game/effects/repeat_expand.cpp
+  game/effects/late_repeat.cpp
   game/effects/regenerate_handler.cpp
   game/effects/replacement_body.cpp
   game/effects/mana_handler.cpp
@@ -191,6 +192,14 @@ add_library(
   game/server_arrowtarget.cpp
   game/server_card.cpp
   game/server_card_effects.cpp
+  game/effects/link_expand.cpp
+  game/effects/resolve_segment.cpp
+  game/effects/resolve_segment_support.cpp
+  game/effects/resolve_targets.cpp
+  game/effects/resolve_undo.cpp
+  game/effects/creature_damage.cpp
+  game/effects/unless_payment.cpp
+  game/effects/token_arm.cpp
   game/server_effect_statics.cpp
   game/server_commander_party.cpp
   game/server_combat.cpp

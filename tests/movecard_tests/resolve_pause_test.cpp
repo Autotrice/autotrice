@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
@@ -25,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -132,6 +134,16 @@ const char *kScripts[][2] = {
      "LifeAmount$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
+    {"ogre", "Name:Test Ogre\nManaCost:4 R\nTypes:Creature Ogre\nPT:5/5\n"},
+    {"mindaura", "Name:Test Mind Aura\nManaCost:3 U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+                 "S:Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ You\n"},
+    {"command", "Name:Test Command\nManaCost:1 R\nTypes:Instant\n"
+                "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | SubAbility$ DBDraw\n"
+                "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 2 | SubAbility$ DBDiscard\n"
+                "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ 2 | Mode$ TgtChoose\n"},
+    {"crawler", "Name:Test Crawler\nManaCost:3\nTypes:Artifact Creature Construct\nPT:*/*\n"
+                "S:Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X\n"
+                "SVar:X:Count$ValidHand Card\n"},
     {"piercing", "Name:Test Piercing\nManaCost:B\nTypes:Sorcery\n"
                  "A:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl | SubAbility$ DBDmg\n"
                  "SVar:DBDmg:DB$ DealDamage | ValidTgts$ Creature.OppCtrl | NumDmg$ 1 | "
@@ -171,9 +183,11 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Archive", "Test Recoil",    "Test Levy", "Test Study", "Test Barrow",   "Test Kiln",    "Test Witness",
-          "Test Rock",    "Test Leaf",      "Test Bear", "Test Snake", "Test Piercing", "Test Husk",    "Test Herald",
-          "Test Raise",   "Test Chronicle", "Test Saga", "Test Ahead", "Test Twofold",  "Test Manifold"}) {
+         {"Test Archive", "Test Recoil",    "Test Levy",  "Test Study", "Test Barrow",   "Test Kiln",
+          "Test Witness", "Test Rock",      "Test Leaf",  "Test Bear",  "Test Snake",    "Test Ogre",
+          "Test Piercing", "Test Husk",     "Test Herald", "Test Raise", "Test Chronicle", "Test Saga",
+          "Test Ahead",   "Test Twofold",   "Test Manifold", "Test Mind Aura", "Test Command",
+          "Test Crawler"}) {
         for (int i = 0; i < 8; ++i) {
             deck.addCard(name, "main");
         }
@@ -366,6 +380,23 @@ protected:
         return Response::RespContextError;
     }
 
+    /// Answers the open question with several option indices.
+    Response::ResponseCode answerMany(Server_Player *player, const QList<int> &options, GameEventStorage &ges)
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        if (!pending) {
+            ADD_FAILURE() << "no question is open";
+            return Response::RespContextError;
+        }
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(pending->promptId);
+        for (int option : options) {
+            cmd->add_option(option);
+        }
+        return run(player, command, ges);
+    }
+
     /// Moves a card between two of @p player's own zones by hand.
     static Response::ResponseCode moveByHand(Server_Player *player, const char *from, const char *to, int cardId)
     {
@@ -414,6 +445,19 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode attachCard(Server_Player *player, Server_Card *card, Server_Card *host)
+    {
+        Command_AttachCard cmd;
+        cmd.set_start_zone(ZoneNames::TABLE);
+        cmd.set_card_id(card->getId());
+        cmd.set_target_player_id(host->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_card_id(host->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdAttachCard(cmd, rc, ges);
     }
 
     /// Player 1 controls a Leaf and holds a Rock; player 0 casts Test Recoil at the Leaf, which stops at the discard.
@@ -895,6 +939,54 @@ TEST_F(ResolvePauseTest, UndoWhileWaitingRevertsFirstPart)
     EXPECT_EQ(names(players[1], ZoneNames::HAND), (QStringList{"Test Leaf", "Test Rock"}));
 }
 
+/// #4364 review: undo while waiting closes the question for the clients and reaches finishPausedResolve, and the
+/// reconcile resyncs the restored board.
+TEST_F(ResolvePauseTest, UndoWhileWaitingClosesThePromptForClients)
+{
+    startGame();
+    GameEventStorage ges;
+    recoilTheLeaf(ges);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const int promptId = game->getPendingResolve()->promptId;
+    for (auto *ui : uis) {
+        ui->sent.clear();
+    }
+
+    GameCommand command;
+    command.MutableExtension(Command_UndoResolve::ext);
+    GameEventStorage undoGes;
+    ResponseContainer rc(0);
+    ASSERT_EQ(run(players[0], command, undoGes), Response::RespOk);
+    undoGes.sendToGame(game);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+
+    int closed = 0;
+    int states = 0;
+    for (const GameEvent &event : uis[0]->sent) {
+        if (event.HasExtension(Event_PromptClosed::ext)) {
+            const auto &closedEvent = event.GetExtension(Event_PromptClosed::ext);
+            if (closedEvent.prompt_id() == promptId) {
+                ++closed;
+                EXPECT_EQ(closedEvent.reason(), Event_PromptClosed::CANCELLED);
+            }
+        }
+        if (event.HasExtension(Event_GameStateChanged::ext)) {
+            ++states;
+        }
+    }
+    EXPECT_EQ(closed, 1) << "the clients must be told the question closed";
+    EXPECT_EQ(states, 1) << "the paused undo must resync the clients";
+
+    // The old question is gone: its answer is refused rather than left on screen.
+    GameCommand lateCommand;
+    auto *late = lateCommand.MutableExtension(Command_PromptResponse::ext);
+    late->set_prompt_id(promptId);
+    late->add_option(0);
+    GameEventStorage lateGes;
+    ResponseContainer lateRc(0);
+    EXPECT_NE(players[1]->processGameCommand(lateCommand, lateRc, lateGes), Response::RespOk);
+}
+
 TEST_F(ResolvePauseTest, UndoWhileWaitingTakesBackTheDraw)
 {
     startGame();
@@ -1029,7 +1121,8 @@ TEST_F(ResolvePauseTest, CasterConcedesFlushesTheOthersTriggers)
     EXPECT_EQ(partialNotices(done), 1);
 }
 
-/// Somebody else leaving changes nothing for the question, and takes only their own trigger along.
+/// Somebody else leaving changes nothing for the question, and takes only their own trigger along. The resolve's
+/// undo must not name the zones of the player who is gone.
 TEST_F(ResolvePauseTest, BystanderLeavesKeepsThePrompt)
 {
     startGame();
@@ -1040,6 +1133,239 @@ TEST_F(ResolvePauseTest, BystanderLeavesKeepsThePrompt)
     ASSERT_EQ(answer(players[0], named(players[0], ZoneNames::TABLE, "Test Bear")->getId(), ges), Response::RespOk);
     EXPECT_EQ(offers(players[0]), 1);
     EXPECT_EQ(names(players[0], ZoneNames::GRAVE), (QStringList{"Test Bear", "Test Levy"}));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(names(players[0], ZoneNames::TABLE), (QStringList{"Test Bear", "Test Witness"}));
+    EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Levy"});
+    EXPECT_TRUE(names(players[0], ZoneNames::GRAVE).isEmpty());
+    EXPECT_EQ(snakesOn(players[0]), 0);
+    EXPECT_EQ(offers(players[0]), 0);
+    EXPECT_FALSE(game->hasResolveHistory());
+}
+
+/// The same when the bystander concedes: their zones are deleted while the question is still open.
+TEST_F(ResolvePauseTest, BystanderConcedesKeepsThePrompt)
+{
+    startGame();
+    pauseLevyWithWatchers();
+    GameEventStorage done;
+    ASSERT_EQ(concede(players[2], done), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(answer(players[0], named(players[0], ZoneNames::TABLE, "Test Bear")->getId(), ges), Response::RespOk);
+    EXPECT_EQ(offers(players[0]), 1);
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), (QStringList{"Test Bear", "Test Levy"}));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(names(players[0], ZoneNames::TABLE), (QStringList{"Test Bear", "Test Witness"}));
+    EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Levy"});
+    EXPECT_TRUE(names(players[0], ZoneNames::GRAVE).isEmpty());
+    EXPECT_EQ(snakesOn(players[0]), 0);
+    EXPECT_EQ(offers(players[0]), 0);
+    EXPECT_FALSE(game->hasResolveHistory());
+}
+
+/// A bystander leaving while the sacrifice question waits does not make the token the first part made part of the
+/// undo's start: sacrificing it and undoing leaves no Snake behind.
+TEST_F(ResolvePauseTest, BystanderLeavingAndTheMadeTokenIsSacrificed)
+{
+    for (const bool bystanderConcedes : {false, true}) {
+        SCOPED_TRACE(bystanderConcedes);
+        startGame();
+        pauseLevyWithWatchers();
+        if (bystanderConcedes) {
+            GameEventStorage done;
+            ASSERT_EQ(concede(players[2], done), Response::RespOk);
+        } else {
+            ASSERT_EQ(leave(players[2]), Response::RespOk);
+        }
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        int snakeId = -1;
+        for (const Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+            if (!card->getTokenScript().isEmpty()) {
+                snakeId = card->getId();
+            }
+        }
+        ASSERT_GE(snakeId, 0);
+        GameEventStorage ges;
+        ASSERT_EQ(answer(players[0], snakeId, ges), Response::RespOk);
+        EXPECT_EQ(snakesOn(players[0]), 0);
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        EXPECT_EQ(names(players[0], ZoneNames::TABLE), (QStringList{"Test Bear", "Test Witness"}));
+        EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Levy"});
+        EXPECT_TRUE(names(players[0], ZoneNames::GRAVE).isEmpty());
+        EXPECT_EQ(snakesOn(players[0]), 0);
+        EXPECT_EQ(offers(players[0]), 0);
+        delete game;
+        game = nullptr;
+    }
+}
+
+/// Undoing the resolve after a bystander left also takes back the draw from the turn history.
+TEST_F(ResolvePauseTest, BystanderLeavingAndTheDrawIsTakenBackFromTheTurnHistory)
+{
+    for (const bool bystanderConcedes : {false, true}) {
+        SCOPED_TRACE(bystanderConcedes);
+        startGame();
+        Server_Card *rock = put(players[0], "Test Rock", ZoneNames::TABLE);
+        Server_Card *spell = put(players[0], "Test Study", ZoneNames::STACK);
+        ASSERT_EQ(arrow(players[0], spell, rock), Response::RespOk);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        EXPECT_EQ(game->getTurnHistory()->drawn.value(players[0]->getPlayerId()), 1);
+        if (bystanderConcedes) {
+            GameEventStorage done;
+            ASSERT_EQ(concede(players[2], done), Response::RespOk);
+        } else {
+            ASSERT_EQ(leave(players[2]), Response::RespOk);
+        }
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        int drawnId = -1;
+        for (const Server_Card *card : players[0]->getZones().value(ZoneNames::HAND)->getCards()) {
+            if (card->getName() != QLatin1String("Test Rock")) {
+                drawnId = card->getId();
+            }
+        }
+        ASSERT_GE(drawnId, 0);
+        GameEventStorage answerGes;
+        ASSERT_EQ(answer(players[0], drawnId, answerGes), Response::RespOk);
+        EXPECT_EQ(game->getTurnHistory()->drawn.value(players[0]->getPlayerId()), 1);
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        EXPECT_EQ(game->getTurnHistory()->drawn.value(players[0]->getPlayerId(), 0), 0);
+        EXPECT_EQ(names(players[0], ZoneNames::TABLE), QStringList{"Test Rock"});
+        EXPECT_TRUE(names(players[0], ZoneNames::HAND).isEmpty());
+        EXPECT_TRUE(names(players[0], ZoneNames::GRAVE).isEmpty());
+        EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Study"});
+        delete game;
+        game = nullptr;
+    }
+}
+
+/// A stolen creature that comes back when the bystander leaves is neither changed nor added by the spell's undo.
+TEST_F(ResolvePauseTest, BystanderLeavingKeepsAStolenCreatureTheSpellDidNotAdd)
+{
+    for (const bool bystanderConcedes : {false, true}) {
+        SCOPED_TRACE(bystanderConcedes);
+        startGame();
+        Server_Card *stolen = put(players[0], "Test Bear", ZoneNames::TABLE);
+        Server_Card *other = put(players[0], "Test Ogre", ZoneNames::TABLE);
+        Server_Card *aura = put(players[2], "Test Mind Aura", ZoneNames::TABLE);
+        ASSERT_NE(stolen, nullptr);
+        ASSERT_NE(other, nullptr);
+        ASSERT_NE(aura, nullptr);
+        ASSERT_EQ(attachCard(players[2], aura, stolen), Response::RespOk);
+        GameEventStorage attachGes;
+        game->recomputeStatics(attachGes);
+        ASSERT_EQ(stolen->getZone(), players[2]->getZones().value(ZoneNames::TABLE));
+        Server_Card *spell = put(players[0], "Test Levy", ZoneNames::STACK);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        if (bystanderConcedes) {
+            GameEventStorage done;
+            ASSERT_EQ(concede(players[2], done), Response::RespOk);
+        } else {
+            ASSERT_EQ(leave(players[2]), Response::RespOk);
+        }
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        ASSERT_EQ(stolen->getZone(), players[0]->getZones().value(ZoneNames::TABLE));
+        GameEventStorage answerGes;
+        ASSERT_EQ(answer(players[0], other->getId(), answerGes), Response::RespOk);
+        ASSERT_EQ(snakesOn(players[0]), 1);
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        EXPECT_EQ(named(players[0], ZoneNames::TABLE, "Test Bear"), stolen)
+            << "the returned creature must not be taken away with what the spell added";
+        EXPECT_NE(named(players[0], ZoneNames::TABLE, "Test Ogre"), nullptr);
+        EXPECT_EQ(snakesOn(players[0]), 0);
+        EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Levy"});
+        EXPECT_TRUE(names(players[0], ZoneNames::GRAVE).isEmpty());
+        delete game;
+        game = nullptr;
+    }
+}
+
+/// A returned stolen creature the spell's second part changed stays on the battlefield when the resolve is undone.
+TEST_F(ResolvePauseTest, BystanderLeavingKeepsAStolenCreatureTheSpellChanged)
+{
+    for (const bool bystanderConcedes : {false, true}) {
+        SCOPED_TRACE(bystanderConcedes);
+        startGame();
+        Server_Card *crawler = put(players[0], "Test Crawler", ZoneNames::TABLE);
+        Server_Card *aura = put(players[2], "Test Mind Aura", ZoneNames::TABLE);
+        ASSERT_NE(crawler, nullptr);
+        ASSERT_NE(aura, nullptr);
+        for (int i = 0; i < 3; ++i) {
+            put(players[2], "Test Rock", ZoneNames::HAND);
+        }
+        for (int i = 0; i < 2; ++i) {
+            put(players[0], "Test Rock", ZoneNames::HAND);
+        }
+        ASSERT_EQ(attachCard(players[2], aura, crawler), Response::RespOk);
+        GameEventStorage attachGes;
+        game->recomputeStatics(attachGes);
+        ASSERT_EQ(crawler->getZone(), players[2]->getZones().value(ZoneNames::TABLE));
+        Server_Card *target = put(players[1], "Test Ogre", ZoneNames::TABLE);
+        Server_Card *spell = put(players[0], "Test Command", ZoneNames::STACK);
+        ASSERT_EQ(arrow(players[0], spell, target), Response::RespOk);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        ASSERT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), 4);
+        if (bystanderConcedes) {
+            GameEventStorage done;
+            ASSERT_EQ(concede(players[2], done), Response::RespOk);
+        } else {
+            ASSERT_EQ(leave(players[2]), Response::RespOk);
+        }
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        ASSERT_EQ(crawler->getZone(), players[0]->getZones().value(ZoneNames::TABLE));
+        GameEventStorage answerGes;
+        ASSERT_EQ(answerMany(players[0], {0, 1}, answerGes), Response::RespOk);
+        ASSERT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), 2);
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        EXPECT_EQ(named(players[0], ZoneNames::TABLE, "Test Crawler"), crawler)
+            << "the returned creature the spell changed must stay on the battlefield";
+        EXPECT_EQ(names(players[0], ZoneNames::HAND), (QStringList{"Test Rock", "Test Rock"}));
+        EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Command"});
+        EXPECT_TRUE(names(players[0], ZoneNames::GRAVE).isEmpty());
+        delete game;
+        game = nullptr;
+    }
+}
+
+/// Undo while the discard question waits takes the first part back even when a bystander left in between.
+TEST_F(ResolvePauseTest, BystanderLeavingAndUndoWhileWaitingTakesBackTheFirstPart)
+{
+    for (const bool bystanderConcedes : {false, true}) {
+        SCOPED_TRACE(bystanderConcedes);
+        startGame();
+        Server_Card *creature = put(players[2], "Test Ogre", ZoneNames::TABLE);
+        put(players[0], "Test Rock", ZoneNames::HAND);
+        put(players[0], "Test Rock", ZoneNames::HAND);
+        Server_Card *spell = put(players[0], "Test Command", ZoneNames::STACK);
+        ASSERT_EQ(arrow(players[0], spell, creature), Response::RespOk);
+        const int deckBefore = players[0]->getZones().value(ZoneNames::DECK)->getCards().size();
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        EXPECT_EQ(creature->getDamage(), 2);
+        EXPECT_EQ(names(players[0], ZoneNames::HAND).size(), 4);
+        EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().size(), deckBefore - 2);
+        if (bystanderConcedes) {
+            GameEventStorage done;
+            ASSERT_EQ(concede(players[2], done), Response::RespOk);
+        } else {
+            ASSERT_EQ(leave(players[2]), Response::RespOk);
+        }
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+        EXPECT_EQ(names(players[0], ZoneNames::HAND), (QStringList{"Test Rock", "Test Rock"}));
+        EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().size(), deckBefore);
+        EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Command"});
+        EXPECT_TRUE(names(players[0], ZoneNames::GRAVE).isEmpty());
+        delete game;
+        game = nullptr;
+    }
 }
 
 TEST_F(ResolvePauseTest, TimeoutFlushesHeldTriggersOnce)

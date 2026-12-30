@@ -218,10 +218,8 @@ private:
             Server_Player *owner = m.owner;
             Server_Card *permanent = m.card;
             if (isSacrifice && game && library) {
-                const rules::CardFacts sacFacts = serverrules::factsOf(*library, permanent, true, false);
-                game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts, permanent);
                 // Mode$ Sacrificed / SacrificedOnce: the trigger event, noted before the move while it is what it was.
-                game->noteSacrificed(permanent, battlefield->getPlayerId());
+                serverrules::noteSacrifice(game, battlefield, permanent);
             }
             snaps.append(effectsupport::snapshotCard(permanent, battlefield->getPlayerId(), owner->getPlayerId(),
                                                      destination, destX));

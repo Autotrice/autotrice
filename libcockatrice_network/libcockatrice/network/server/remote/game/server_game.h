@@ -157,6 +157,8 @@ struct EndStepDuty
     int creatorId = -1;
     int zoneChanges = 0;
     QPointer<QObject> object;
+    /// Stable serial of the permanent (0: not recorded); finds the same object after undo makes a token again.
+    quintptr cardSerial = 0;
 
     /// What the duty does.
     enum class What
@@ -197,6 +199,7 @@ struct ControlEffect
     int effectId = 0; ///< unique id assigned by Server_Game::addControlEffect (for GainControl undo push/pop)
     QPointer<Server_Card> subject;
     int subjectZoneChanges = 0;
+    quintptr subjectSerial = 0; ///< stable serial of the subject (0: not recorded)
     quint64 timestamp = 0;
     int controllerId = -1;
     Kind kind = Kind::Resolution;
@@ -209,6 +212,12 @@ struct ControlEffect
     int baselineControllerId = -1;
     bool leftControlAsIs = false; ///< StaticAura whose Affected$ was unreadable; control was left unchanged
 };
+
+/// Whether @p card is the permanent @p entry is about, following its stable serial across undo.
+inline bool controlSubjectIs(const ControlEffect &entry, const Server_Card *card)
+{
+    return card && (entry.subjectSerial != 0 ? entry.subjectSerial == card->getSerial() : entry.subject == card);
+}
 
 class SnapshotRegistry;
 namespace gamestate
@@ -853,6 +862,9 @@ public:
                            const QString &cardProviderId = QString());
     /// Replaces the newest Snapshot entry's delta (a later segment of the same chain joined it).
     void replaceLastSnapshotDelta(std::shared_ptr<const gamestate::GameStateDelta> delta);
+    /// Replaces the delta of the history entry with @p id, if it is still there (a record with hand-written steps
+    /// gets its command's final reverse delta when the command ends).
+    void replaceResolveDelta(int id, std::shared_ptr<const gamestate::GameStateDelta> delta);
     /// UNDO-S5: a rewind applied a Snapshot entry; the command's end sends every participant one full game state.
     void markRewindResync()
     {
@@ -1017,6 +1029,8 @@ public:
     void noteSacrificed(int playerId, int ownerId, const rules::CardFacts &facts, const Server_Card *card);
     /// THIS-TURN-ENTERED: @p card entered its zone this turn, from zone @p from (empty: from no zone, as a token).
     void noteCardEntered(const QObject *card, const QString &from);
+    /// Drops the end-step duties of @p card (a permanent that left the battlefield is a new object if it returns).
+    void forgetEndStepDutiesOf(const Server_Card *card);
     /// A token was created in @p zoneName for @p playerId: a turn-history entry from no zone (`ThisTurnEntered_*`).
     void noteTokenCreated(const Server_Card *card, const QString &zoneName, int playerId);
     /// While one is alive, noteTokenCreated notes the tokens without their facts; they are filled in once for all of
@@ -1451,10 +1465,11 @@ public:
     /// object, or phased out: a phased-out permanent does not exist) and, in @p controller, the player who controls it
     /// now. @p includePhasedOut is only for restoring an unearth duty that undo returned while its card is phased out,
     /// so the normal gate skips and spends it at the due moment.
-    Server_Card *endStepDutyCard(const EndStepDuty &duty,
-                                 Server_Player **controller = nullptr,
-                                 bool includePhasedOut = false) const;
+    Server_Card *
+    endStepDutyCard(const EndStepDuty &duty, Server_Player **controller = nullptr, bool includePhasedOut = false) const;
     const QList<EndOfTurnBuff> &getEotBuffs() const;
+    /// Points buffs whose token was made again by undo (same stable serial) at the new object's place.
+    void rebindEndOfTurnBuffs() const;
     /// TIMESTAMPS (CR 613.7): monotonically increasing timestamp allocated for permanents, attachments,
     /// EffectStatics, ControlEffects, and EndOfTurnBuffs (1+; 0 means unstamped).
     quint64 nextTimestamp();
@@ -1501,7 +1516,7 @@ public:
     void removeEotBuffs(const QList<EndOfTurnBuff> &buffs);
     /// @p cardKey (the leaving card's identity) lets a granted leaves-the-battlefield trigger outlive the buff for the
     /// one command that moved the card (see departedTriggerBuffs).
-    void pruneEotBuffsOf(int playerId, int cardId, quintptr cardKey = 0);
+    void pruneEotBuffsOf(int playerId, int cardId, Server_Card *card = nullptr);
     /// #3010: a buff that started on a spell stays with it as it resolves onto the battlefield (CR 400.7a), as that
     /// resolve is taken back to the stack, and as the spell changes controller there. holdStackBuffs is called with
     /// the place the card leaves, settleStackBuffs once it is in its new zone.

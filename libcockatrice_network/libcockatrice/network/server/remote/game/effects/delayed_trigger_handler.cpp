@@ -68,18 +68,24 @@ public:
                 }
             }
         }
+        // A source that had left when this was planned: an earlier link may have moved it since, so the object the
+        // trigger follows is the one it is now. A spell on the stack is followed to where it goes when it resolves.
+        const auto *source = qobject_cast<const Server_Card *>(entry.sourceObject.data());
+        if (source && entry.sourceZoneChanges < 0 && source->getZone() &&
+            source->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+            entry.sourceZoneChanges = source->getZoneChanges();
+        }
         bool deduped = false;
         if (!stackable) {
             // `Stackable$ False`: the same delayed trigger from a card of the same name, held by the same controller,
             // is already active, so resolving the link again makes no second one.
-            const Server_Card *self = serverrules::findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
             for (const EffectStatic &existing : game->getEffectStatics()) {
-                const Server_Card *other = serverrules::effectSourceCard(game, existing);
                 EffectStatic probe = existing;
                 probe.id = entry.id;
                 probe.sourcePlayerId = entry.sourcePlayerId;
                 probe.sourceCardId = entry.sourceCardId;
-                if (self && other && other->getName() == self->getName() && probe == entry) {
+                probe.sourceProviderId = entry.sourceProviderId; // another printing is still the same name
+                if (existing.sourceName == entry.sourceName && probe == entry) {
                     deduped = true;
                     break;
                 }
@@ -161,17 +167,10 @@ public:
         if (!spec.supported()) {
             return QStringLiteral("this delayed trigger is done by hand");
         }
-        Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
-        if (!source && ctx.spell) {
-            // DELAYED-REFS: a "when this dies" offer names no source permanent: its source is the event's own card.
-            auto *left = qobject_cast<Server_Card *>(ctx.spell->getOfferedEvent().newCard.data());
-            source = left && left->getName() == ctx.spell->getName() ? left : nullptr;
-        }
-        if (!source || !source->getZone() || !source->getZone()->getPlayer() || !ctx.caster) {
-            return QStringLiteral("the source of this delayed trigger has left; do it by hand");
-        }
-        const rules::CardFace *sourceFace = serverrules::printedFaceOf(*ctx.library, source);
-        if (!sourceFace || sourceFace->svars.value(spec.svar) != svars->value(spec.svar)) {
+        // Null when the source has ceased to exist or is a new object: the trigger is made all the same (CR 113.7a).
+        Server_Card *source = effectsupport::scriptSourceOf(ctx);
+        EffectStatic entry;
+        if (!effectsupport::bindDelayedTriggerSource(ctx, *svars, spec.svar, entry)) {
             return QStringLiteral("the face this delayed trigger comes from is not known; do it by hand");
         }
 
@@ -260,7 +259,7 @@ public:
                     addCard(target.card);
                 }
             } else if (form == QLatin1String("Self")) {
-                addCard(ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell);
+                addCard(source);
             } else if (form.startsWith(QLatin1String("Valid "))) {
                 // The battlefield permanents matching the selector when the link resolves (Maddening Imp).
                 const rules::ValidSelector selector = rules::ValidSelector::parse(form.mid(6).trimmed());
@@ -465,14 +464,7 @@ public:
             return reason;
         }
 
-        EffectStatic entry;
         entry.controllerId = ctx.caster->getPlayerId();
-        entry.sourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
-        entry.sourceCardId = source->getId();
-        entry.sourceCard = source;
-        if (source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-            entry.sourceZoneChanges = source->getZoneChanges(); // tells a source that left and came back
-        }
         entry.triggers = {spec.svar};
         entry.delayed = true;
         entry.duration = spec.thisTurn ? serverrules::Duration() : serverrules::Duration::permanent();
