@@ -2411,7 +2411,7 @@ TEST_F(RulesRecomputePerfTest, GrantedStaticBesideGoadAndKeywordRemoval)
     expectState(flyer, {"3/1", "Haste", "Trample", "goaded"});
     expectState(theirs, {"2/1", "not goaded"});
     const quint64 withAll = uncachedFacts();
-    // Measured: 702, 6327 and 26680. Without a cache each further kind of read still costs a multiple; when the goad,
+    // Measured: 94, 608 and 1350. Without a cache each further kind of read still costs a multiple; when the goad,
     // keyword and removal reads each worked out the Siege's grant this took over a minute.
     EXPECT_LT(withAll, 50000U);
     std::cerr << "[PERF] GrantedStaticBesideGoadAndKeywordRemoval: facts built without a cache: siege=" << siegeOnly
