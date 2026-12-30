@@ -15,7 +15,6 @@
 #include <QStringList>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/valid_selector.h>
 #include <optional>
 
 namespace
@@ -66,28 +65,27 @@ QString identicalTokenKey(const Server_Card *c)
            c->getColor() + sep + c->getBasePT() + sep + c->getAnnotation();
 }
 
-bool printedTypeHasLand(const Server_Card *c,
-                        int y,
-                        const rules::CardScriptLibrary &library,
-                        const QString &activeFaceOverride = QString())
+/// Returns the card's own printed/copied type words (ignoring removable board-wide statics such as Blood Moon or
+/// Enchanted Evening so land organization stays stable when those leave).
+QStringList
+ownTypesOf(const Server_Card *c, const rules::CardScriptLibrary &library, const QString &activeFaceOverride = QString())
 {
-    if (y == 2) {
-        return true;
-    }
-    if (c->getManualTypes().contains(QStringLiteral("Land"))) {
-        return true;
-    }
-    if (c->getTokenTypes().split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Land"))) {
-        return true;
-    }
-    if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, c, activeFaceOverride)) {
-        if (chosen.script->faces[chosen.face]
-                .types.split(QLatin1Char(' '), Qt::SkipEmptyParts)
-                .contains(QStringLiteral("Land"))) {
-            return true;
+    if (!activeFaceOverride.isEmpty() && c->getCopyOf().isEmpty() && c->getTokenScript().isEmpty()) {
+        if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, c, activeFaceOverride)) {
+            return chosen.script->faces[chosen.face].types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
         }
     }
-    return false;
+    if (const rules::CardFace *face = serverrules::printedFaceOf(library, c)) {
+        QStringList types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (!c->getCopyOf().isEmpty()) {
+            c->getCopyMods().applyToTypes(types);
+        }
+        return types;
+    }
+    if (!c->getManualTypes().isEmpty()) {
+        return c->getManualTypes();
+    }
+    return c->getTokenTypes().split(QLatin1Char(' '), Qt::SkipEmptyParts);
 }
 
 } // namespace
@@ -116,31 +114,24 @@ int autoGridColumn(Server_Game *game,
     }
 
     Server_Player *player = qobject_cast<Server_Player *>(targetZone->getPlayer());
-    std::optional<bool> typesMutableCache;
-    auto isTypesMutable = [&]() {
-        if (!typesMutableCache.has_value()) {
-            typesMutableCache = anyTypeChangingStatic(livePlayers(game), *library);
-        }
-        return *typesMutableCache;
-    };
 
-    // Fast path: non-land cards/tokens when no type-changing static is active never need BoardEvalScope, factsOf(), or
-    // temporary zone binding, preserving any caller BoardEvalScope (such as TokenFactsBatch during mass token
-    // creation).
-    const bool enteringMayBeLand = printedTypeHasLand(card, y, *library, activeFaceOverride) || isTypesMutable();
-    if (!enteringMayBeLand && !card->getDestroyOnZoneChange()) {
+    // Fast path: non-land cards/tokens never depend on board statics, so they skip temporary zone binding,
+    // BoardEvalScope, and cache invalidation entirely (preserving TokenFactsBatch during mass token creation).
+    const QStringList enteringTypes = ownTypesOf(card, *library, activeFaceOverride);
+    const bool enteringIsNonCreatureLand =
+        enteringTypes.contains(QStringLiteral("Land")) && !enteringTypes.contains(QStringLiteral("Creature"));
+    if (!enteringIsNonCreatureLand && !card->getDestroyOnZoneChange()) {
         return targetZone->getEmptyGridColumn(y);
     }
 
-    // Temporarily bind an entering card only when we actually need factsOf() or landTapManaSignature() on it.
-    // EvalScope is declared after restoreCard so it destructs before the card fields are restored, and we invalidate
-    // the active cache only if we actually mutated the card's zone/face while a cache was live.
+    // Temporarily bind an entering land only while evaluating its mana signature (in case a mana ability checks its
+    // zone or active face). EvalScope is declared after restoreCard so it destructs before the card is restored.
     Server_CardZone *oldZone = card->getZone();
     const bool oldFaceDown = card->getFaceDown();
     const QString oldActiveFace = card->getActiveFace();
     const bool needsBind =
-        enteringMayBeLand && ((oldZone != targetZone) || oldFaceDown ||
-                              (!activeFaceOverride.isEmpty() && oldActiveFace != activeFaceOverride));
+        enteringIsNonCreatureLand && ((oldZone != targetZone) || oldFaceDown ||
+                                      (!activeFaceOverride.isEmpty() && oldActiveFace != activeFaceOverride));
     bool bound = false;
     if (needsBind) {
         card->setZone(const_cast<Server_CardZone *>(targetZone));
@@ -165,20 +156,12 @@ int autoGridColumn(Server_Game *game,
     });
     std::optional<BoardEvalScope> evalScope;
 
-    auto keyOf = [&](const Server_Card *c, bool mayBeLand) -> QString {
+    auto keyOf = [&](const Server_Card *c, const QStringList &types) -> QString {
         if (!c || c->getFaceDown() || !c->getAttachedCards().isEmpty()) {
             return {};
         }
-        bool isLand = false;
-        bool isCreature = false;
-        if (mayBeLand) {
-            if (!evalScope.has_value()) {
-                evalScope.emplace(game, *library);
-            }
-            const rules::CardFacts facts = factsOf(*library, c, true, false);
-            isCreature = facts.types.contains(QStringLiteral("Creature"));
-            isLand = facts.types.contains(QStringLiteral("Land"));
-        }
+        const bool isLand = types.contains(QStringLiteral("Land"));
+        const bool isCreature = types.contains(QStringLiteral("Creature"));
         if (isLand && !isCreature) {
             if (!player) {
                 return {};
@@ -201,7 +184,7 @@ int autoGridColumn(Server_Game *game,
         return identicalTokenKey(c);
     };
 
-    const QString enteringKey = keyOf(card, enteringMayBeLand);
+    const QString enteringKey = keyOf(card, enteringTypes);
     if (enteringKey.isEmpty()) {
         return targetZone->getEmptyGridColumn(y);
     }
@@ -234,8 +217,7 @@ int autoGridColumn(Server_Game *game,
                 allMatch = false;
                 break;
             }
-            const bool occMayBeLand = printedTypeHasLand(occ, y, *library) || isTypesMutable();
-            if (keyOf(occ, occMayBeLand) != enteringKey) {
+            if (keyOf(occ, ownTypesOf(occ, *library)) != enteringKey) {
                 allMatch = false;
                 break;
             }

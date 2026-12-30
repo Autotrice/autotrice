@@ -11258,21 +11258,30 @@ QString landTapManaSignature(Server_Game *game,
     if (!game || !player || !card || card->getFaceDown()) {
         return {};
     }
-    const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card);
-    if (!chosen) {
+    const rules::CardFace *facePtr = serverrules::printedFaceOf(library, card);
+    if (!facePtr) {
         return {};
     }
-    const rules::CardFace &face = chosen.script->faces[chosen.face];
-    QList<rules::ManaAbility> abilities = manaAbilitiesOf(game, library, card, face);
+    const rules::CardFace &face = *facePtr;
 
-    // Entering lands (e.g. Urborg/Yavimaya shapes) are not yet in zone->getCards(), so typeGrantsOf() cannot see
-    // their own Continuous AddType$ statics. Apply any self-matching static grant here to collect intrinsic basics.
-    if (const Server_CardZone *zone = card->getZone();
-        zone && zone->getName() == ZoneNames::TABLE && !zone->getCards().contains(const_cast<Server_Card *>(card))) {
-        rules::CardFacts selfFacts = serverrules::factsOf(library, card, true, false);
+    // Group lands by their own printed/copied mana production (ignoring removable board-wide statics such as Blood Moon
+    // or other permanents' Urborg/Yavimaya effects) so board organization stays stable when those leave.
+    QList<rules::ManaAbility> abilities = rules::manaAbilities(face);
+    applyUpgrades(game, library, card, face, abilities);
+
+    // Apply the card's own self-matching Continuous AddType$ statics (e.g. Urborg/Yavimaya shapes) using its own
+    // printed/copied types only, so Urborg enters as "B" regardless of whether Blood Moon is on the board.
+    if (!face.statics.isEmpty()) {
+        QStringList ownTypes = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (!card->getCopyOf().isEmpty()) {
+            card->getCopyMods().applyToTypes(ownTypes);
+        }
+        rules::CardFacts selfFacts;
+        selfFacts.typesKnown = true;
+        selfFacts.types = ownTypes;
         selfFacts.isSource = true;
+        selfFacts.youControl = true;
         const QList<Server_Player *> players = serverrules::livePlayers(game);
-        const bool typesMutable = serverrules::anyTypeChangingStatic(players, library);
         for (const rules::ScriptAbility &st : face.statics) {
             if (st.api != QLatin1String("Continuous") || !rules::TypeGrant::isOn(st)) {
                 continue;
@@ -11285,8 +11294,8 @@ QString landTapManaSignature(Server_Game *game,
                 const bool includeKw = serverrules::conditionReadsKeywords(grant.condition, face.svars);
                 const auto board = serverrules::buildBoardShared(
                     players, library, player,
-                    serverrules::conditionNeedsSource(grant.condition, face.svars) ? card : nullptr, typesMutable,
-                    includeKw);
+                    serverrules::conditionNeedsSource(grant.condition, face.svars) ? card : nullptr,
+                    serverrules::anyTypeChangingStatic(players, library), includeKw);
                 if (grant.condition.evaluate(grant.condition.measure(*board, face.svars)) != rules::Match::Yes) {
                     continue;
                 }
@@ -11410,7 +11419,7 @@ QString landTapManaSignature(Server_Game *game,
             colored.append(c);
         }
     }
-    if (!colored.isEmpty()) {
+    if (colored == QLatin1String("WUBRG")) {
         QString idRaw;
         for (const Server_Card *commander : player->getCommanders()) {
             if (const auto found = library.find(commander->getName())) {
@@ -11424,16 +11433,10 @@ QString landTapManaSignature(Server_Game *game,
             }
         }
         if (!identity.isEmpty()) {
-            QString inIdentity;
-            for (const QChar c : colored) {
-                if (identity.contains(c)) {
-                    inIdentity.append(c);
-                }
-            }
-            if (!inIdentity.isEmpty()) {
-                colored = inIdentity;
-            }
+            return identity;
         }
+    }
+    if (!colored.isEmpty()) {
         return colored;
     }
     if (raw.contains(QLatin1Char('C'))) {

@@ -121,6 +121,7 @@ const char *kCardScripts[][2] = {
     {"mountain", "Name:Test Mountain\nTypes:Basic Land Mountain\n"},
     {"swamp", "Name:Test Swamp\nTypes:Basic Land Swamp\n"},
     {"ugdual", "Name:Test UG Dual\nTypes:Land Forest Island\n"},
+    {"bgdual", "Name:Test BG Dual\nTypes:Land Swamp Forest\n"},
     {"ugcheck", "Name:Test UG Check\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo U G\n"},
     {"ugpain", "Name:Test UG Pain\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C\n"
                "A:AB$ Mana | Cost$ T PayLife<1> | Produced$ Combo U G\n"},
@@ -160,6 +161,7 @@ const char *kTokenScripts[][2] = {
                          "A:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ Any\n"},
     {"c_a_food_sac", "Name:Food Token\nColors:colorless\nTypes:Artifact Food\n"
                      "A:AB$ GainLife | Cost$ 2 T Sac<1/CARDNAME> | LifeAmount$ 3\n"},
+    {"c_l_green_tok", "Name:Green Land Token\nColors:colorless\nTypes:Land Forest\n"},
 };
 
 std::string makeDeck(const QString &commanderName = QString())
@@ -187,6 +189,7 @@ std::string makeDeck(const QString &commanderName = QString())
         "Test Mountain",
         "Test Swamp",
         "Test UG Check",
+        "Test BG Dual",
         "Test UG Pain",
         "Test Any Pain",
         "Test Any Confluence",
@@ -692,13 +695,13 @@ TEST_F(IntelligentGridGroupingTest, StaticModifiersUnchosenColorMdfcAndMultiCard
     EXPECT_EQ(swamp->getX(), 6);
     EXPECT_EQ(urborg->getX(), 7);
 
-    // Blood Moon entering after Urborg strips Swamp from nonbasic lands (leaving them R), while basic Mountain keeps
-    // Swamp from Urborg (BR) and therefore sits in its own column.
+    // Blood Moon and Urborg on the board do NOT scramble other lands' grouping: removable board-wide statics are
+    // ignored, so Urborg enters as B (matching Swamp), Mountain stays R, and nonbasic UG dual stays UG.
     playToTable(p, "Test Blood Moon", -1, 1);
     Server_Card *mountain = playToTable(p, "Test Mountain", -1, 2);
     Server_Card *moonDual = playToTable(p, "Test UG Dual", -1, 2);
-    EXPECT_EQ(moonDual->getX(), 5); // matches thriving (3) + ugDual (4), all nonbasics turned into Mountain
-    EXPECT_EQ(mountain->getX(), 9); // BR because Urborg adds Swamp to basic Mountain
+    EXPECT_EQ(mountain->getX(), 9); // R: not merged with Swamp/Urborg
+    EXPECT_EQ(moonDual->getX(), 5); // UG: matches thriving (3) + ugDual (4), unaffected by Blood Moon
 
     // Multi-card move with x == -1 places each non-token creature in its own column (not x=0,1).
     Server_CardZone *deck = zone(p, ZoneNames::DECK);
@@ -724,16 +727,85 @@ TEST_F(IntelligentGridGroupingTest, StaticModifiersUnchosenColorMdfcAndMultiCard
     EXPECT_NE(multiBear->getX() / 3, multiElf->getX() / 3);
 }
 
-TEST_F(IntelligentGridGroupingTest, BloodMoonGroupsNonbasicWithMountain)
+TEST_F(IntelligentGridGroupingTest, BloodMoonDoesNotAffectLandGroupingAndUrborgEntersAsBlack)
 {
     startGame();
     Server_Player *p = players[0];
 
     playToTable(p, "Test Blood Moon", -1, 1);
+    Server_Card *swamp = playToTable(p, "Test Swamp", -1, 2);
+    Server_Card *urborg = playToTable(p, "Test Urborg", -1, 2);
     Server_Card *mountain = playToTable(p, "Test Mountain", -1, 2);
-    Server_Card *moonDual = playToTable(p, "Test UG Dual", -1, 2);
-    EXPECT_EQ(mountain->getX(), 0);
-    EXPECT_EQ(moonDual->getX(), 1);
+    Server_Card *ugDual = playToTable(p, "Test UG Dual", -1, 2);
+    EXPECT_EQ(swamp->getX(), 0);
+    EXPECT_EQ(urborg->getX(), 1);   // Urborg enters as B even under Blood Moon
+    EXPECT_EQ(mountain->getX(), 3); // R stays separate
+    EXPECT_EQ(ugDual->getX(), 6);   // UG stays separate even under Blood Moon
+}
+
+TEST_F(IntelligentGridGroupingTest, OffColorDualDoesNotCollapseInCommander)
+{
+    startGame(true, "Test UG Cmdr");
+    Server_Player *p = players[0];
+
+    Server_Card *forest = playToTable(p, "Test Forest", -1, 2);
+    Server_Card *bgDual = playToTable(p, "Test BG Dual", -1, 2);
+    Server_Card *city = playToTable(p, "Test Any Pain", -1, 2);
+    Server_Card *tower = playToTable(p, "Test Cmd Tower", -1, 2);
+    EXPECT_EQ(forest->getX(), 0);
+    EXPECT_EQ(bgDual->getX(), 3); // BG must NOT collapse to G under UG commander
+    EXPECT_EQ(city->getX(), 6);   // WUBRG projects to UG
+    EXPECT_EQ(tower->getX(), 7);  // Command Tower is UG
+}
+
+TEST_F(IntelligentGridGroupingTest, TokenLandCopiesResolveViaPrintedFace)
+{
+    startGame();
+    Server_Player *p = players[0];
+
+    Server_Card *forest = playToTable(p, "Test Forest", -1, 2);
+    EXPECT_EQ(forest->getX(), 0);
+
+    // Token copy of a land with CopyMods::newName (SetName$).
+    {
+        GameEventStorage ges;
+        CardRulesState::CopyMods renamedMods;
+        renamedMods.newName = QStringLiteral("Renamed Forest");
+        Server_Card *renamedCopy =
+            p->createTokenCard(zone(p, ZoneNames::TABLE), {QStringLiteral("Renamed Forest")}, -1, 2, QString(), true,
+                               ges, false, QString(), QString(), AbilityTokenMark(), false, [&](Server_Card *c) {
+                                   c->setCopyOf(QStringLiteral("Test Forest"));
+                                   c->setCopyMods(renamedMods);
+                               });
+        ASSERT_NE(renamedCopy, nullptr);
+        EXPECT_EQ(renamedCopy->getX(), 1);
+    }
+
+    // Token copy of a token land script (CopyMods::copyTokenScript).
+    {
+        GameEventStorage ges;
+        CardRulesState::CopyMods tokMods;
+        tokMods.copyTokenScript = QStringLiteral("c_l_green_tok");
+        Server_Card *tokCopy =
+            p->createTokenCard(zone(p, ZoneNames::TABLE), {QStringLiteral("Green Land Token")}, -1, 2, QString(), true,
+                               ges, false, QString(), QString(), AbilityTokenMark(), false, [&](Server_Card *c) {
+                                   c->setCopyOf(QStringLiteral("Green Land Token"));
+                                   c->setCopyMods(tokMods);
+                               });
+        ASSERT_NE(tokCopy, nullptr);
+        EXPECT_EQ(tokCopy->getX(), 2);
+    }
+
+    // Token copy of an MDFC land back face (copyOf names the back face).
+    {
+        GameEventStorage ges;
+        Server_Card *mdfcCopy =
+            p->createTokenCard(zone(p, ZoneNames::TABLE), {QStringLiteral("Test MDFC Back")}, -1, 2, QString(), true,
+                               ges, false, QString(), QString(), AbilityTokenMark(), false,
+                               [&](Server_Card *c) { c->setCopyOf(QStringLiteral("Test MDFC Back")); });
+        ASSERT_NE(mdfcCopy, nullptr);
+        EXPECT_EQ(mdfcCopy->getX(), 3); // overflows to second green column
+    }
 }
 
 TEST_F(IntelligentGridGroupingTest, ManualPlacementUndoAutomationOffAndEvalCacheParity)
@@ -767,7 +839,7 @@ TEST_F(IntelligentGridGroupingTest, ManualPlacementUndoAutomationOffAndEvalCache
     undoResolve(p);
     EXPECT_EQ(tableCardsNamed(p, "Soldier Token").size(), 0);
 
-    // Eval cache enabled vs disabled parity with Blood Moon, Urborg, City of Brass, and Command Tower.
+    // Eval cache enabled vs disabled parity with Blood Moon, Swamp, Urborg, City of Brass, and Command Tower.
     auto runParity = [&](bool cacheEnabled) {
         serverrules::setEvalCacheEnabledForTest(cacheEnabled);
         delete game;
@@ -776,10 +848,14 @@ TEST_F(IntelligentGridGroupingTest, ManualPlacementUndoAutomationOffAndEvalCache
         Server_Player *pl = players[0];
         playToTable(pl, "Test Blood Moon", -1, 1);
         Server_Card *m = playToTable(pl, "Test Mountain", -1, 2);
+        Server_Card *s = playToTable(pl, "Test Swamp", -1, 2);
         Server_Card *u = playToTable(pl, "Test Urborg", -1, 2);
         Server_Card *c = playToTable(pl, "Test Any Pain", -1, 2);
         Server_Card *t = playToTable(pl, "Test Cmd Tower", -1, 2);
-        return QList<int>{m->getX(), u->getX(), c->getX(), t->getX()};
+        EXPECT_EQ(u->getX(), s->getX() + 1); // Urborg groups with Swamp even under Blood Moon
+        EXPECT_NE(u->getX() / 3, m->getX() / 3);
+        EXPECT_EQ(t->getX(), c->getX() + 1);
+        return QList<int>{m->getX(), s->getX(), u->getX(), c->getX(), t->getX()};
     };
     EXPECT_EQ(runParity(true), runParity(false));
 }
