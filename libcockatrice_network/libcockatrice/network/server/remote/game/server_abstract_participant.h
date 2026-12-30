@@ -105,6 +105,10 @@ protected:
     mutable QMutex playerMutex;
 
 public:
+    /// #4662: the most game commands one container (or one judge command) may carry. A client sends one command per
+    /// selected card at most; more is refused before any of them runs.
+    static constexpr int MaxGameCommandsPerContainer = 1000;
+
     Server_AbstractParticipant(Server_Game *_game,
                                int _playerId,
                                const ServerInfo_User &_userInfo,
@@ -116,6 +120,9 @@ public:
         removeFromGame();
     }
     void removeFromGame();
+    /// #4662: whether this participant still sits in its game. After it leaves (or is kicked) the rest of the
+    /// commands it sent with the leave are dropped: its zones are gone.
+    bool isSeatedInGame() const;
     Server_AbstractUserInterface *getUserInterface() const
     {
         return userInterface;

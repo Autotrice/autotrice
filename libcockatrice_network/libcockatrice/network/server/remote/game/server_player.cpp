@@ -2864,6 +2864,11 @@ Server_Player::cmdNextTurn(const Command_NextTurn &cmd, ResponseContainer & /*rc
         return Response::RespContextError;
     }
 
+    // CR 102.1, CR 500.2: only the active player moves their turn on; a judge may pass it for anyone (#4662).
+    if (!isJudge() && ges.getForcedByJudge() == -1 && game->getActivePlayer() != playerId) {
+        return Response::RespContextError;
+    }
+
     if (game->refusePass(this, ges)) {
         return Response::RespContextError;
     }
