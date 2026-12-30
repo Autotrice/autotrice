@@ -107,6 +107,19 @@ const char *kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigReturn | "
      "TriggerDescription$ When this leaves the battlefield, return the exiled card to its owner's hand.\n"
      "SVar:TrigReturn:DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Hand\n"},
+    {"goblin", "Name:Test Goblin\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"},
+    // The real Forge script of Champion of the Weird.
+    {"champion_of_the_weird",
+     "Name:Champion of the Weird\n"
+     "ManaCost:3 B\n"
+     "Types:Creature Goblin Berserker\n"
+     "PT:5/5\n"
+     "S:Mode$ RaiseCost | ValidCard$ Card.Self | Activator$ You | Type$ Spell | Cost$ BeholdExile<1/Goblin> | EffectZone$ All | Description$ As an additional cost to cast this spell, behold a Goblin and exile it. (Exile a Goblin you control or a Goblin card from your hand.)\n"
+     "A:AB$ Blight | Cost$ PayLife<1> Blight<2> | SorcerySpeed$ True | ValidTgts$ Opponent | Num$ 2 | SpellDescription$ Target opponent blights 2. Activate only as a sorcery.\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigChangeZone | TriggerDescription$ When this creature leaves the battlefield, return the exiled card to its owner's hand.\n"
+     "SVar:TrigChangeZone:DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Hand\n"
+     "SVar:PlayMain1:TRUE\n"
+     "DeckHints:Type$Goblin\n"},
 };
 
 std::string makeDeck()
@@ -116,6 +129,8 @@ std::string makeDeck()
     deck.addCard("Test Elf", "main");
     deck.addCard("Test Champion", "main");
     deck.addCard("Test Keeper", "main");
+    deck.addCard("Test Goblin", "main");
+    deck.addCard("Champion of the Weird", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -387,6 +402,8 @@ protected:
     emptyHandOf(p, "Test Elf");                                                                                        \
     emptyHandOf(p, "Test Champion");                                                                                   \
     emptyHandOf(p, "Test Keeper");                                                                                     \
+    emptyHandOf(p, "Test Goblin");                                                                                     \
+    emptyHandOf(p, "Champion of the Weird");                                                                           \
     setPool(p, "g", 1)
 
 TEST_F(BeholdExileTest, AHandCardIsAskedForExiledAndUndone)
@@ -445,46 +462,74 @@ TEST_F(BeholdExileTest, RefusedWithNothingToBeholdAndNothingChanges)
 }
 
 /// #4594: the card a cost exiled is exiled with the spell, and the record follows it onto the battlefield, so the
-/// leaves-the-battlefield trigger returns it (CR 607.2a, CR 400.7).
+/// leaves-the-battlefield trigger returns it (CR 607.2a, CR 400.7). @p undoFirst resolves, undoes the resolve and
+/// resolves again before the creature leaves.
+#define LEAVES_RETURNS_BEHELD(creatureName, beheldName, undoFirst)                                                     \
+    do {                                                                                                               \
+        SETUP(p);                                                                                                      \
+        setPool(p, "b", 1);                                                                                            \
+        setPool(p, "g", 3);                                                                                            \
+        Server_Card *beheld = put(p, beheldName, ZoneNames::HAND);                                                     \
+        Server_Card *spell = put(p, creatureName, ZoneNames::STACK);                                                   \
+        ASSERT_TRUE(beheld && spell);                                                                                  \
+        GameEventStorage ges;                                                                                          \
+        pay(p, spell, ges);                                                                                            \
+        answer(p, 0);                                                                                                  \
+        ASSERT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 1);                                                    \
+        ASSERT_EQ(game->getEffectStatics().size(), 1);                                                                 \
+        EXPECT_TRUE(game->getEffectStatics().first().exiledWith);                                                      \
+        ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);                                                           \
+        if (undoFirst) {                                                                                               \
+            ASSERT_EQ(undoResolve(p, ges), Response::RespOk);                                                          \
+            ASSERT_EQ(game->getEffectStatics().size(), 1);                                                             \
+            ASSERT_EQ(game->getEffectStatics().first().sourceZoneChanges, spell->getZoneChanges());                    \
+            ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);                                                       \
+        }                                                                                                              \
+        ASSERT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 1);                                                    \
+        ASSERT_EQ(game->getEffectStatics().size(), 1);                                                                 \
+        EXPECT_EQ(game->getEffectStatics().first().sourceZoneChanges, spell->getZoneChanges());                        \
+        GameCommand command;                                                                                           \
+        auto *dies = command.MutableExtension(Command_MoveCard::ext);                                                  \
+        dies->set_start_player_id(p->getPlayerId());                                                                   \
+        dies->set_start_zone(ZoneNames::TABLE);                                                                        \
+        dies->mutable_cards_to_move()->add_card()->set_card_id(spell->getId());                                        \
+        dies->set_target_player_id(p->getPlayerId());                                                                  \
+        dies->set_target_zone(ZoneNames::GRAVE);                                                                       \
+        dies->set_x(0);                                                                                                \
+        dies->set_y(0);                                                                                                \
+        ResponseContainer rc(0);                                                                                       \
+        ASSERT_EQ(p->processGameCommand(command, rc, ges), Response::RespOk);                                          \
+        Server_Card *offer = nullptr;                                                                                  \
+        for (Server_Card *card : zone(p, ZoneNames::STACK)->getCards()) {                                              \
+            if (card->isOfferedTrigger()) {                                                                            \
+                offer = card;                                                                                          \
+            }                                                                                                          \
+        }                                                                                                              \
+        ASSERT_NE(offer, nullptr);                                                                                     \
+        const int hand = handSize(p);                                                                                  \
+        ASSERT_EQ(resolve(p, offer, ges), Response::RespOk);                                                           \
+        EXPECT_EQ(handSize(p), hand + 1);                                                                              \
+        EXPECT_TRUE(zone(p, ZoneNames::EXILE)->getCards().isEmpty());                                                  \
+    } while (false)
+
 TEST_F(BeholdExileTest, TheBeheldCardReturnsWhenTheCreatureLeaves)
 {
-    SETUP(p);
-    Server_Card *elf = put(p, "Test Elf", ZoneNames::HAND);
-    Server_Card *spell = put(p, "Test Keeper", ZoneNames::STACK);
-    ASSERT_TRUE(elf && spell);
-    GameEventStorage ges;
-    pay(p, spell, ges);
-    answer(p, 0);
-    ASSERT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 1);
-    ASSERT_EQ(game->getEffectStatics().size(), 1);
-    EXPECT_TRUE(game->getEffectStatics().first().exiledWith);
-    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
-    ASSERT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 1);
-    ASSERT_EQ(game->getEffectStatics().size(), 1);
-    EXPECT_EQ(game->getEffectStatics().first().sourceZoneChanges, spell->getZoneChanges());
+    LEAVES_RETURNS_BEHELD("Test Keeper", "Test Elf", false);
+}
 
-    GameCommand command;
-    auto *dies = command.MutableExtension(Command_MoveCard::ext);
-    dies->set_start_player_id(p->getPlayerId());
-    dies->set_start_zone(ZoneNames::TABLE);
-    dies->mutable_cards_to_move()->add_card()->set_card_id(spell->getId());
-    dies->set_target_player_id(p->getPlayerId());
-    dies->set_target_zone(ZoneNames::GRAVE);
-    dies->set_x(0);
-    dies->set_y(0);
-    ResponseContainer rc(0);
-    ASSERT_EQ(p->processGameCommand(command, rc, ges), Response::RespOk);
-    Server_Card *offer = nullptr;
-    for (Server_Card *card : zone(p, ZoneNames::STACK)->getCards()) {
-        if (card->isOfferedTrigger()) {
-            offer = card;
-        }
-    }
-    ASSERT_NE(offer, nullptr);
-    const int hand = handSize(p);
-    ASSERT_EQ(resolve(p, offer, ges), Response::RespOk);
-    EXPECT_EQ(handSize(p), hand + 1);
-    EXPECT_TRUE(zone(p, ZoneNames::EXILE)->getCards().isEmpty());
+TEST_F(BeholdExileTest, TheRecordSurvivesUndoAndRedoOfTheResolve)
+{
+    LEAVES_RETURNS_BEHELD("Test Keeper", "Test Elf", true);
+}
+
+TEST_F(BeholdExileTest, ChampionOfTheWeirdReturnsItsGoblin)
+{
+    LEAVES_RETURNS_BEHELD("Champion of the Weird", "Test Goblin", false);
+}
+
+TEST_F(BeholdExileTest, ChampionOfTheWeirdKeepsItsGoblinAcrossUndoAndRedo)
+{
+    LEAVES_RETURNS_BEHELD("Champion of the Weird", "Test Goblin", true);
 }
 
 TEST_F(BeholdExileTest, UndoOfThePaymentDropsTheExiledWithRecord)

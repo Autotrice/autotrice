@@ -1445,7 +1445,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             const int zoneChangesBefore = card->getZoneChanges();
             card->resetOnZoneChange(startzone->getName(), targetzone->getName(), !targetzone->hasCoords());
             if (startzone->getName() == ZoneNames::STACK && targetzone->getName() == ZoneNames::TABLE) {
-                game->carryExiledWithRecords(card, zoneChangesBefore);
+                game->restampExiledWithRecords(card, zoneChangesBefore, card->getZoneChanges());
             }
             if (keepsCounters && !keptCounters.isEmpty() && targetzone->getName() != QLatin1String(ZoneNames::HAND) &&
                 targetzone->getName() != QLatin1String(ZoneNames::DECK)) {

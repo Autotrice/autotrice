@@ -12426,11 +12426,11 @@ void Server_Game::removeEffectStaticById(int id)
     }
 }
 
-void Server_Game::carryExiledWithRecords(const Server_Card *card, int zoneChangesBefore)
+void Server_Game::restampExiledWithRecords(const Server_Card *card, int from, int to)
 {
     for (EffectStatic &entry : rules->effectStatics) {
-        if (entry.exiledWith && entry.sourceCard == card && entry.sourceZoneChanges == zoneChangesBefore) {
-            entry.sourceZoneChanges = card->getZoneChanges();
+        if (entry.exiledWith && entry.sourceCard == card && entry.sourceZoneChanges == from) {
+            entry.sourceZoneChanges = to;
         }
     }
 }

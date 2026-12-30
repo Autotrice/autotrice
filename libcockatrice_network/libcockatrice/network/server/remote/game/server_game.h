@@ -1613,8 +1613,8 @@ public:
     void markEffectStaticFired(int id, const QString &triggerSvar = QString());
     void removeEffectStaticById(int id);
     /// EXILED-WITH (CR 400.7): a spell that became a permanent is a new object; the records of what its cost exiled
-    /// (made while it was @p zoneChangesBefore) follow it.
-    void carryExiledWithRecords(const Server_Card *card, int zoneChangesBefore);
+    /// (made while it was @p from) follow it to @p to. Undo of the resolve moves them back the same way.
+    void restampExiledWithRecords(const Server_Card *card, int from, int to);
     /// Total (power, toughness) the active buffs add to the card, and the keywords they grant it. The keyword list
     /// is what combat math should merge into the card's own keywords.
     void eotDeltaOf(int playerId, int cardId, int &power, int &toughness) const;
