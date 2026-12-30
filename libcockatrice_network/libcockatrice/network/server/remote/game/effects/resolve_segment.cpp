@@ -55,6 +55,22 @@ QString runResolveSegment(SegmentContext &seg,
     std::optional<serverrules::BoardEvalScope> evalScope;
     evalScope.emplace(game, library);
     Server_Card *card = seg.card;
+    // #4646: the X a late unless cost's "Choose X" sets (link_expand.cpp) stays only once this segment commits; a
+    // resumed segment that pauses or refuses again is planned again and asks again. (CardEffectResolver::resolveImpl
+    // keeps the same for the first segment.)
+    bool planCommitted = false;
+    struct XPaidGuard
+    {
+        QPointer<Server_Card> card;
+        int before;
+        const bool &committed;
+        ~XPaidGuard()
+        {
+            if (card && !committed) {
+                card->setXPaid(before);
+            }
+        }
+    } xPaidGuard{card, card ? card->getXPaid() : -1, planCommitted};
     Server_CardZone *stack = seg.stack;
     const QString &faceName = seg.faceName;
     const rules::CardFace &face = seg.face;
@@ -2292,7 +2308,10 @@ QString runResolveSegment(SegmentContext &seg,
                                ? QStringLiteral("this effect's choices can't be read; resolve it by hand")
                                : prompts.refusal;
                 }
-                game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooser->getPlayerId());
+                // #4646: noted when the segment commits, so a later chooser's open question faces no dilemma yet
+                seg.deferredNotes.append([game, chooserId = chooser->getPlayerId()](GameEventStorage &) {
+                    game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooserId);
+                });
                 bool spent = false;
                 int links = 0;
                 for (QString key = keys.value(0); !key.isEmpty(); ++links) {
@@ -3556,6 +3575,9 @@ QString runResolveSegment(SegmentContext &seg,
         // Restore the pre-resolve state on undo (keeps what the payment recorded, clears a resolve-time answer).
         record.spellSnapshot.rules.bargained = seg.bargainedBefore;
         record.spellSnapshot.rules.teamwork = seg.teamworkBefore;
+        // #4646: and so are the optional-cost answer and an unless cost's X (resolve asks them again after undo)
+        record.spellSnapshot.rules.optionalCostPaid = seg.optionalCostBefore;
+        record.spellSnapshot.rules.xPaid = seg.xPaidBefore;
         seg.bargainedCommitted = true;
         record.tableSlots = undoslots::capture(game);
         record.spellVanishedTargets = card->getVanishedTargets();
@@ -3570,6 +3592,10 @@ QString runResolveSegment(SegmentContext &seg,
     if (seg.isResume && spellPlaced) {
         record.spellPlaced = true; // #2790: a link behind the pause moved the spell; undo must not look for it
     }
+    // #4646: the plan is final: what planning noted for the table (trigger events, a random pick's chat line) happens
+    // now, once, before any step runs, and the answers planning wrote on the card stay.
+    planCommitted = true;
+    resolvesegment::flushDeferredNotes(seg.deferredNotes, ges);
 
     QMap<const Server_Card *, int> dealt; // damage actually marked by this resolve, per card
     QSet<const Server_Card *> undealt;    // #3057: a damage step planned for it was skipped
