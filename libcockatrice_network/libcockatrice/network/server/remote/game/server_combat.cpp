@@ -4899,7 +4899,8 @@ QList<CombatAttack> mergeRestored(Server_Game *game,
             const QPair<int, int> blocker = remap(oldBlocker);
             const bool stillThere = current && current->blockers.contains(blocker);
             const bool backNow = restored.contains(oldBlocker) && tableCard(game, blocker.first, blocker.second);
-            if ((stillThere || backNow || (!current && tableCard(game, blocker.first, blocker.second))) && !blockers.contains(blocker)) {
+            if ((stillThere || backNow || (!current && tableCard(game, blocker.first, blocker.second))) &&
+                !blockers.contains(blocker)) {
                 blockers.append(blocker);
             }
         }

@@ -5569,11 +5569,10 @@ unspentManaFor(Server_Game *game, const rules::CardScriptLibrary &library, const
         }
         // faceOf also looks for ability loss, which reads the whole board: only a card with such a line asks.
         const rules::CardFace *printed = serverrules::textBoxFaceOf(library, card);
-        if (!printed || std::none_of(printed->statics.cbegin(), printed->statics.cend(),
-                                     [](const rules::ScriptAbility &ability) {
-                                         return ability.api == QLatin1String("UnspentMana") ||
-                                                ability.api == QLatin1String("ManaBurn");
-                                     })) {
+        if (!printed ||
+            std::none_of(printed->statics.cbegin(), printed->statics.cend(), [](const rules::ScriptAbility &ability) {
+                return ability.api == QLatin1String("UnspentMana") || ability.api == QLatin1String("ManaBurn");
+            })) {
             continue;
         }
         const rules::CardFace *face = serverrules::faceOf(library, card);
@@ -6532,11 +6531,9 @@ void Server_Game::holdUntapRestricted()
                 anyHold = anyHold || rules::UntapHoldStatic::parse(line, svars).present;
             };
             for (const auto &[holderPlayer, holder] : serverrules::permanentsInPlay(this)) {
-                const rules::CardFace *printed = holder->getFaceDown()
-                                                     ? nullptr
-                                                     : serverrules::printedFaceOf(*library, holder);
-                for (const rules::ScriptAbility &line :
-                     printed ? printed->statics : QList<rules::ScriptAbility>()) {
+                const rules::CardFace *printed =
+                    holder->getFaceDown() ? nullptr : serverrules::printedFaceOf(*library, holder);
+                for (const rules::ScriptAbility &line : printed ? printed->statics : QList<rules::ScriptAbility>()) {
                     holds(line, printed->svars);
                 }
             }
