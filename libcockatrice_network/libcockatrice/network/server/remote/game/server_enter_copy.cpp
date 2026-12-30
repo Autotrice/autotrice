@@ -976,11 +976,12 @@ QList<Server_Card *> backupCandidates(Server_Game *game,
                                       Server_Player *controller)
 {
     QList<Server_Card *> out;
-    QSet<int> seen;
+    // Card ids are per player (every player's cards start at 0), so the same id on two battlefields is two creatures.
+    QSet<const Server_Card *> seen;
     const rules::ValidSelector creature = rules::ValidSelector::parse(QStringLiteral("Creature"));
     auto consider = [&](Server_Player *owner, Server_Card *candidate) {
         if (!candidate || !owner || candidate->getFaceDown() || !serverrules::exists(candidate) ||
-            candidate->isOfferedTrigger() || seen.contains(candidate->getId())) {
+            candidate->isOfferedTrigger() || seen.contains(candidate)) {
             return;
         }
         const rules::CardFacts facts =
@@ -993,26 +994,19 @@ QList<Server_Card *> backupCandidates(Server_Game *game,
             TargetKeywordVerdict::Allowed) {
             return;
         }
-        seen.insert(candidate->getId());
+        seen.insert(candidate);
         out.append(candidate);
     };
     consider(controller, source);
-    for (Server_Player *p : serverrules::livePlayers(game)) {
-        if (p != controller) {
-            continue;
-        }
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        for (Server_Card *candidate : table ? table->getCards() : QList<Server_Card *>()) {
-            consider(p, candidate);
+    const QList<serverrules::Permanent> permanents = serverrules::permanentsInPlay(game);
+    for (const auto &[holder, candidate] : permanents) {
+        if (holder == controller) {
+            consider(holder, candidate);
         }
     }
-    for (Server_Player *p : serverrules::livePlayers(game)) {
-        if (p == controller) {
-            continue;
-        }
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        for (Server_Card *candidate : table ? table->getCards() : QList<Server_Card *>()) {
-            consider(p, candidate);
+    for (const auto &[holder, candidate] : permanents) {
+        if (holder != controller) {
+            consider(holder, candidate);
         }
     }
     return out;

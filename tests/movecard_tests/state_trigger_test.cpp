@@ -132,6 +132,7 @@ const char *kScripts[][2] = {
                "T:Mode$ Always | TriggerZones$ Battlefield | IsPresent$ Forest.YouCtrl | PresentCompare$ EQ0 | "
                "Execute$ TrigLife\n"
                "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"mimic", "Name:Test Mimic\nManaCost:2\nTypes:Creature Shapeshifter\nPT:0/0\n"},
 };
 
 std::string makeDeck()
@@ -141,6 +142,7 @@ std::string makeDeck()
     for (int i = 0; i < 29; ++i) {
         deck.addCard("Forest", "main");
     }
+    deck.addCard("Test Mimic", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -321,6 +323,19 @@ TEST_F(StateTriggerTest, OffersOnceWhilePendingAndAgainAfterResolving)
     EXPECT_EQ(life(players[0]), before + 1);
     check();
     EXPECT_EQ(offers(players[0]).size(), 1) << "the state still holds, so it triggers again";
+}
+
+// #4649, CR 603.8 and CR 707.2: a permanent that is a copy of a card with a state trigger has that trigger. The check
+// for whether any permanent could have one looked the permanent up by its own name, so a clone's never fired.
+TEST_F(StateTriggerTest, ACopyOfAStateTriggerCardTriggers)
+{
+    startGame();
+    Server_Card *mimic = watcher("Test Mimic");
+    ASSERT_NE(mimic, nullptr);
+    mimic->setCopyOf("Test Landless Hermit");
+    check();
+    ASSERT_EQ(offers(players[0]).size(), 1) << "the copy's state trigger is offered";
+    EXPECT_EQ(offers(players[0]).first()->getName(), QStringLiteral("Test Landless Hermit"));
 }
 
 TEST_F(StateTriggerTest, DeclinedStaysQuietUntilTheStateHasBeenFalse)

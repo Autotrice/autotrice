@@ -10,7 +10,10 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
+#include "game/server_text_box_swap.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -131,6 +134,12 @@ const char *kScripts[][2] = {
     {"Test G Creature", "Name:Test G Creature\nManaCost:G\nTypes:Creature Bear\nPT:2/2\n"},
     {"Test G Instant", "Name:Test G Instant\nManaCost:G\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"Test GG Instant", "Name:Test GG Instant\nManaCost:G G\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
+    {"Test Clone", "Name:Test Clone\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"},
+    {"Test Bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"Test Unknown Ability Loss",
+     "Name:Test Unknown Ability Loss\nManaCost:2 U\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Permanent | RemoveAllAbilities$ True | CheckSVar$ X | SVarCompare$ GE1\n"
+     "SVar:X:Count$BogusUnsupported\n"},
 };
 
 QString poolString(Server_Player *player)
@@ -720,6 +729,160 @@ TEST_F(AutoTapServerTest, MultiPickChooseWithReflectTriggerExecutesCleanly)
     EXPECT_TRUE(paid.response.paid());
     EXPECT_TRUE(multiLand->getTapped());
     EXPECT_TRUE(mountain->getTapped());
+}
+
+TEST_F(AutoTapServerTest, CloneCopyingManaPermanentAutoTapsAndExecutes)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *cloneRing = put(p0, "Test Clone");
+    cloneRing->setCopyOf(QStringLiteral("Test Sol Ring"));
+    Server_Card *cloneDork = put(p0, "Test Clone");
+    cloneDork->setCopyOf(QStringLiteral("Test Dork"));
+    cloneDork->setSummoningSick(false);
+
+    // Clone of Sol Ring (artifact, sick ignored) + Clone of Dork pay for {1} and {G}.
+    Server_Card *spell1 = put(p0, "Test 1 Instant", ZoneNames::HAND);
+    const PayReply preview1 = previewFromHand(p0, spell1);
+    ASSERT_EQ(preview1.code, Response::RespOk);
+    ASSERT_TRUE(preview1.response.has_auto_tap());
+    EXPECT_TRUE(preview1.response.auto_tap().feasible());
+
+    Server_Card *spellG = put(p0, "Test G Instant", ZoneNames::HAND);
+    const PayReply previewG = previewFromHand(p0, spellG);
+    ASSERT_EQ(previewG.code, Response::RespOk);
+    ASSERT_TRUE(previewG.response.has_auto_tap());
+    const auto &planG = previewG.response.auto_tap();
+    ASSERT_TRUE(planG.feasible());
+    ASSERT_EQ(planG.steps_size(), 1);
+    EXPECT_EQ(planG.steps(0).card_id(), cloneDork->getId());
+
+    moveToStack(p0, spellG);
+    const PayReply paidG = executeAutoTapPlan(p0, spellG, planG);
+    ASSERT_EQ(paidG.code, Response::RespOk);
+    EXPECT_TRUE(paidG.response.paid());
+    EXPECT_TRUE(cloneDork->getTapped());
+
+    // Now only Clone of Sol Ring remains untapped; it pays {1} and leaves {C} floating.
+    const PayReply previewRing = previewFromHand(p0, spell1);
+    ASSERT_EQ(previewRing.code, Response::RespOk);
+    ASSERT_TRUE(previewRing.response.has_auto_tap());
+    const auto &planRing = previewRing.response.auto_tap();
+    ASSERT_TRUE(planRing.feasible());
+    ASSERT_EQ(planRing.steps_size(), 1);
+    EXPECT_EQ(planRing.steps(0).card_id(), cloneRing->getId());
+
+    moveToStack(p0, spell1);
+    const PayReply paidRing = executeAutoTapPlan(p0, spell1, planRing);
+    ASSERT_EQ(paidRing.code, Response::RespOk);
+    EXPECT_TRUE(paidRing.response.paid());
+    EXPECT_TRUE(cloneRing->getTapped());
+    EXPECT_EQ(poolString(p0), "C");
+}
+
+TEST_F(AutoTapServerTest, SwappedTextBoxPermanentAutoTapsAndExecutes)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *bear = put(p0, "Test Bear");
+    Server_Card *dork = put(p0, "Test Dork");
+    bear->setSummoningSick(false);
+    dork->setSummoningSick(false);
+
+    const rules::CardFace *bearFace = serverrules::printedFaceOf(server.library, bear);
+    const rules::CardFace *dorkFace = serverrules::printedFaceOf(server.library, dork);
+    ASSERT_TRUE(bearFace && dorkFace);
+
+    TextBoxSwap swap;
+    swap.serialA = bear->getSerial();
+    swap.zoneChangesA = bear->getZoneChanges();
+    swap.serialB = dork->getSerial();
+    swap.zoneChangesB = dork->getZoneChanges();
+    swap.endsWithEither = true;
+    swap.facesForA = dorkFace;
+    swap.facesForB = bearFace;
+    game->textBoxSwaps().append(swap);
+
+    Server_Card *spell = put(p0, "Test G Instant", ZoneNames::HAND);
+    const PayReply preview = previewFromHand(p0, spell);
+    ASSERT_EQ(preview.code, Response::RespOk);
+    ASSERT_TRUE(preview.response.has_auto_tap());
+    const auto &plan = preview.response.auto_tap();
+    ASSERT_TRUE(plan.feasible());
+    ASSERT_EQ(plan.steps_size(), 1);
+    EXPECT_EQ(plan.steps(0).card_id(), bear->getId());
+
+    moveToStack(p0, spell);
+    const PayReply paid = executeAutoTapPlan(p0, spell, plan);
+    ASSERT_EQ(paid.code, Response::RespOk);
+    EXPECT_TRUE(paid.response.paid());
+    EXPECT_TRUE(bear->getTapped());
+    EXPECT_FALSE(dork->getTapped());
+}
+
+TEST_F(AutoTapServerTest, UnknownAbilityLossOnManaPermanentSetsHasManualOnly)
+{
+    Server_Player *p0 = players[0];
+    put(p0, "Test Unknown Ability Loss");
+    put(p0, "Test Bear"); // non-mana permanent: must not trigger hasManualOnly
+
+    ManaTapper tapper(game, p0, server.library);
+    bool hasManualOnly = true;
+    EXPECT_TRUE(tapper.autoTapSources(nullptr, {}, &hasManualOnly).isEmpty());
+    EXPECT_FALSE(hasManualOnly);
+
+    // Adding a mana permanent under AbilityLossKind::Unknown must set hasManualOnly == true.
+    put(p0, "Test Sol Ring");
+    EXPECT_TRUE(tapper.autoTapSources(nullptr, {}, &hasManualOnly).isEmpty());
+    EXPECT_TRUE(hasManualOnly);
+
+    Server_Card *spell = put(p0, "Test 1 Instant", ZoneNames::HAND);
+    const PayReply preview = previewFromHand(p0, spell);
+    ASSERT_EQ(preview.code, Response::RespOk);
+    ASSERT_TRUE(preview.response.has_auto_tap());
+    EXPECT_FALSE(preview.response.auto_tap().feasible());
+    EXPECT_TRUE(preview.response.auto_tap().has_manual_only_sources());
+}
+
+TEST_F(AutoTapServerTest, FaceDownBasicLandAppearsInAutoTapAndExecutes)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *hidden = put(p0, "Test Bear");
+    hidden->setFaceDown(true);
+    EndOfTurnBuff landBuff;
+    landBuff.targetPlayerId = p0->getPlayerId();
+    landBuff.targetCardId = hidden->getId();
+    landBuff.removeCardTypes = true;
+    landBuff.addTypes = {QStringLiteral("Land"), QStringLiteral("Forest")};
+    landBuff.duration = serverrules::Duration::permanent();
+    game->addEotBuffs({landBuff});
+
+    ManaTapper tapper(game, p0, server.library);
+    const QList<ManaSource> srcs = tapper.sources();
+    ASSERT_EQ(srcs.size(), 1);
+    EXPECT_EQ(srcs[0].cardId, hidden->getId());
+    EXPECT_TRUE(srcs[0].cardName.isEmpty()) << "hidden card name must not leak";
+    EXPECT_EQ(srcs[0].produces, QStringLiteral("G"));
+
+    const QList<rules::AutoTapPermanent> autoSrcs = tapper.autoTapSources(nullptr);
+    ASSERT_EQ(autoSrcs.size(), 1);
+    EXPECT_EQ(autoSrcs[0].cardId, hidden->getId());
+    EXPECT_TRUE(autoSrcs[0].cardName.isEmpty()) << "hidden card name must not leak";
+    EXPECT_TRUE(autoSrcs[0].isLand);
+    EXPECT_FALSE(autoSrcs[0].isCreature);
+
+    Server_Card *spell = put(p0, "Test G Instant", ZoneNames::HAND);
+    const PayReply preview = previewFromHand(p0, spell);
+    ASSERT_EQ(preview.code, Response::RespOk);
+    ASSERT_TRUE(preview.response.has_auto_tap());
+    const auto &plan = preview.response.auto_tap();
+    ASSERT_TRUE(plan.feasible());
+    ASSERT_EQ(plan.steps_size(), 1);
+    EXPECT_EQ(plan.steps(0).card_id(), hidden->getId());
+
+    moveToStack(p0, spell);
+    const PayReply paid = executeAutoTapPlan(p0, spell, plan);
+    ASSERT_EQ(paid.code, Response::RespOk);
+    EXPECT_TRUE(paid.response.paid());
+    EXPECT_TRUE(hidden->getTapped());
 }
 
 } // namespace

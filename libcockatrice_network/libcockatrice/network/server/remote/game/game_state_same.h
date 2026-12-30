@@ -21,7 +21,6 @@ namespace gamestate
 
 // Overloads for user types, declared first so the templates below find them.
 inline bool same(const RememberedObject &a, const RememberedObject &b);
-inline bool same(const rules::SpentProvenance &a, const rules::SpentProvenance &b);
 inline bool same(const rules::RestrictedMana &a, const rules::RestrictedMana &b);
 inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b);
 inline bool same(const CardRulesState &a, const CardRulesState &b);
@@ -95,35 +94,6 @@ inline bool same(const CardRef &a, const CardRef &b)
     return a.name == b.name && a.providerId == b.providerId;
 }
 
-/// SpentProvenance (rules lib, no operator==): known, the six low/high fact counts, snow low/high, sources,
-/// unknownHigh.
-inline bool same(const rules::SpentProvenance &a, const rules::SpentProvenance &b)
-{
-    if (a.known != b.known || a.unknownHigh != b.unknownHigh || a.phyrexianLife != b.phyrexianLife ||
-        a.sources.size() != b.sources.size()) {
-        return false;
-    }
-    for (int i = 0; i < rules::ManaOrigin::FactCount; ++i) {
-        if (a.low[i] != b.low[i] || a.high[i] != b.high[i]) {
-            return false;
-        }
-    }
-    for (int i = 0; i < 6; ++i) {
-        if (a.snowLow[i] != b.snowLow[i] || a.snowHigh[i] != b.snowHigh[i]) {
-            return false;
-        }
-    }
-    for (qsizetype i = 0; i < a.sources.size(); ++i) {
-        const auto &x = a.sources.at(i);
-        const auto &y = b.sources.at(i);
-        if (x.id != y.id || x.zoneChanges != y.zoneChanges || x.low != y.low || x.high != y.high ||
-            x.spentSvar != y.spentSvar) {
-            return false;
-        }
-    }
-    return true;
-}
-
 /// RestrictedMana: the lots and the provenance, in order, each by kind and count.
 inline bool same(const rules::RestrictedMana &a, const rules::RestrictedMana &b)
 {
@@ -136,8 +106,8 @@ inline bool same(const rules::RestrictedMana &a, const rules::RestrictedMana &b)
 inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b)
 {
     return same(a.departedCard, b.departedCard) && same(a.player, b.player) &&
-           same(a.abilityController, b.abilityController) && same(a.cmc, b.cmc) &&
-           same(a.owner, b.owner) && same(a.amount, b.amount) && same(a.addedCounterType, b.addedCounterType) &&
+           same(a.abilityController, b.abilityController) && same(a.cmc, b.cmc) && same(a.owner, b.owner) &&
+           same(a.amount, b.amount) && same(a.addedCounterType, b.addedCounterType) &&
            same(a.rollHighest, b.rollHighest) && same(a.scryBottom, b.scryBottom) &&
            same(a.rememberedAmount, b.rememberedAmount) && same(a.returnedFromExile, b.returnedFromExile) &&
            same(a.opponentsAttacked, b.opponentsAttacked) && same(a.attackers, b.attackers) &&
@@ -250,9 +220,8 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.exhaustKey, b.exhaustKey) && same(a.exhaustSourceZoneChanges, b.exhaustSourceZoneChanges) &&
            same(a.offeredSourceZoneChanges, b.offeredSourceZoneChanges) &&
            same(a.offeredSourceOnBattlefield, b.offeredSourceOnBattlefield) &&
-           same(a.offeredSourceSerial, b.offeredSourceSerial) &&
-           same(a.offeredChosenNumber, b.offeredChosenNumber) && same(a.offeredSourceFacts, b.offeredSourceFacts) &&
-           same(a.mayLookFaceDownPlayers, b.mayLookFaceDownPlayers);
+           same(a.offeredSourceSerial, b.offeredSourceSerial) && same(a.offeredChosenNumber, b.offeredChosenNumber) &&
+           same(a.offeredSourceFacts, b.offeredSourceFacts) && same(a.mayLookFaceDownPlayers, b.mayLookFaceDownPlayers);
 }
 
 inline bool same(const OfferedMember &a, const OfferedMember &b)

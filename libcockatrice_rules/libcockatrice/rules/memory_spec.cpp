@@ -5,6 +5,7 @@
 #include "defined_spec.h"
 #include "effect_registry.h"
 #include "player_spec.h"
+#include "scoped_value.h"
 #include "script_support.h"
 
 #include <QHash>
@@ -167,9 +168,10 @@ MemoryUse compute(const CardFace &face)
         }
     }
     if (use.persistsRemembered) {
-        probing = true;
-        const FaceSupport support = checkSupport(face);
-        probing = false;
+        const FaceSupport support = [&face] {
+            const ScopedValue<bool> probe(probing, true);
+            return checkSupport(face);
+        }();
         for (const Root &root : roots) {
             if (!root.remembers || root.source.isEmpty()) {
                 continue;
@@ -184,9 +186,10 @@ MemoryUse compute(const CardFace &face)
                 // The probe keeps the check from asking for this very answer.
                 const ScriptAbility chapter =
                     ScriptAbility::parse(face.svars.value(root.source.section(QLatin1Char(':'), 1)));
-                probing = true;
-                const bool manual = !checkAbilityChain(face, chapter, true).isEmpty();
-                probing = false;
+                const bool manual = [&face, &chapter] {
+                    const ScopedValue<bool> probe(probing, true);
+                    return !checkAbilityChain(face, chapter, true).isEmpty();
+                }();
                 use.writerUnsupported = use.writerUnsupported || manual;
                 continue;
             }
@@ -202,9 +205,10 @@ MemoryUse compute(const CardFace &face)
                     }
                 }
                 const ScriptAbility entering = ScriptAbility::parse(face.svars.value(kparts.value(2).trimmed()));
-                probing = true;
-                const bool manual = kparts.size() != 3 || !checkAbilityChain(face, entering).isEmpty();
-                probing = false;
+                const bool manual = [&face, &kparts, &entering] {
+                    const ScopedValue<bool> probe(probing, true);
+                    return kparts.size() != 3 || !checkAbilityChain(face, entering).isEmpty();
+                }();
                 if (!keywordOk || manual) {
                     use.writerUnsupported = true;
                 }
@@ -244,6 +248,22 @@ QString keyOf(const CardFace &face)
         parts.append(it.key() + QLatin1Char(':') + it.value());
     }
     return parts.join(QLatin1Char('\x1f'));
+}
+
+/// The process-wide memoryUseOf answers, keyed by face contents. Emptied when EffectRegistry::generation() moves (a
+/// check registered or removed can change whether a writer is automated) and when it reaches kMemoryUseCacheLimit, so
+/// faces made on the fly (probe faces, test faces) cannot grow it over the server's uptime.
+struct MemoryUseCache
+{
+    QMutex mutex;
+    QHash<QString, MemoryUse> entries;
+    quint64 generation = 0;
+};
+
+MemoryUseCache &memoryUseCache()
+{
+    static MemoryUseCache cache;
+    return cache;
 }
 
 } // namespace
@@ -289,19 +309,36 @@ MemoryUse memoryUseOf(const CardFace &face)
     if (probing) {
         return {};
     }
-    static QMutex mutex;
-    static QHash<QString, MemoryUse> cache;
+    MemoryUseCache &cache = memoryUseCache();
+    // Read before computing, so a registration made meanwhile leaves this answer out of the cache rather than in it.
+    const quint64 generation = EffectRegistry::instance().generation();
     const QString key = keyOf(face);
     {
-        QMutexLocker lock(&mutex);
-        if (const auto it = cache.constFind(key); it != cache.constEnd()) {
-            return *it;
+        QMutexLocker lock(&cache.mutex);
+        if (cache.generation == generation) {
+            if (const auto it = cache.entries.constFind(key); it != cache.entries.constEnd()) {
+                return *it;
+            }
         }
     }
     const MemoryUse use = compute(face);
-    QMutexLocker lock(&mutex);
-    cache.insert(key, use);
+    QMutexLocker lock(&cache.mutex);
+    if (generation != EffectRegistry::instance().generation()) {
+        return use; // worked out against checks that have changed since: answer it, don't keep it
+    }
+    if (cache.generation != generation || cache.entries.size() >= kMemoryUseCacheLimit) {
+        cache.entries.clear();
+        cache.generation = generation;
+    }
+    cache.entries.insert(key, use);
     return use;
+}
+
+qsizetype memoryUseCacheSize()
+{
+    MemoryUseCache &cache = memoryUseCache();
+    QMutexLocker lock(&cache.mutex);
+    return cache.entries.size();
 }
 
 bool chainRemembers(const CardFace &face, const ScriptAbility &root)

@@ -11,8 +11,10 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_life_statics.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
+#include "game/server_text_box_swap.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -221,6 +223,11 @@ const char *kScripts[][2] = {
     {"banner", "Name:Test Banner\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ Combo W Chosen\n"},
     {"urn", "Name:Test Urn\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ "
             "X\nSVar:X:Count$BogusCount\n"},
+    {"clone", "Name:Test Clone\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"},
+    {"solring", "Name:Test Sol Ring\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ 2\n"},
+    {"hasteelf",
+     "Name:Test Haste Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\nK:Haste\nA:AB$ Mana | Cost$ T | Produced$ G\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
@@ -239,7 +246,9 @@ std::string makeDeck()
                              "Test Banner",       "Test Ashnod",       "Test PTower",     "Test PAltar",
                              "Test Prospector",   "Test Discardland",  "Test GraveExile", "Test HandExile",
                              "Test Charger",      "Test Sylex",        "Test Shockland",  "Test Life Act",
-                             "Test Vanguard",     "Test Banneret",     "Test Torment"}) {
+                             "Test Vanguard",     "Test Banneret",     "Test Torment",    "Test Clone",
+                             "Test Clone",        "Test Clone",        "Test Sol Ring",   "Test Haste Elf",
+                             "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -672,6 +681,7 @@ TEST_F(ManaTest, TappedCreatureOrMissingCardOrFaceDownIsRefused)
 {
     startGame();
     Server_Card *elf = put(players[0], "Test Elf");
+    elf->setSummoningSick(false);
     GameEventStorage g1;
     EXPECT_EQ(tap(players[0], elf, g1).code, Response::RespOk);
     GameEventStorage g2;
@@ -2189,4 +2199,163 @@ TEST_F(ManaTest, AddCounterCostPutsACounterOnTheSourceAndUndoRemovesIt)
     EXPECT_FALSE(charger->getTapped());
     EXPECT_EQ(charger->getCounters().value(id, 0), 0);
     EXPECT_EQ(pool(players[0], "x"), 0);
+}
+
+// #4647 CR 302.6: summoning sickness blocks plain {T} mana creatures consistently across check, sources, and autoTap.
+TEST_F(ManaTest, SummoningSickPlainTapCreatureRefusedAcrossCheckSourcesAndAutoTap)
+{
+    startGame();
+    Server_Card *elf = put(players[0], "Test Elf");
+    ASSERT_TRUE(elf->getSummoningSick());
+
+    ManaTapper tapper(game, players[0], server.library);
+    EXPECT_TRUE(tapper.sources().isEmpty());
+    EXPECT_TRUE(tapper.autoTapSources(nullptr).isEmpty());
+
+    GameEventStorage g0;
+    EXPECT_EQ(tap(players[0], elf, g0, 0).code, Response::RespContextError);
+    EXPECT_FALSE(elf->getTapped());
+    EXPECT_EQ(pool(players[0], "g"), 0);
+    const auto notices = noticesOf(g0, Event_GameLogNotice::MANA_REFUSED);
+    ASSERT_FALSE(notices.isEmpty());
+    EXPECT_NE(notices.last().reason().find("summoning sickness"), std::string::npos);
+
+    GameEventStorage gAny;
+    EXPECT_EQ(tap(players[0], elf, gAny, -1).code, Response::RespContextError);
+    EXPECT_FALSE(elf->getTapped());
+
+    // A summoning-sick creature with Haste succeeds across all three paths.
+    Server_Card *hasteElf = put(players[0], "Test Haste Elf");
+    ASSERT_TRUE(hasteElf->getSummoningSick());
+    const QList<ManaSource> hasteSources = tapper.sources();
+    ASSERT_EQ(hasteSources.size(), 1);
+    EXPECT_EQ(hasteSources[0].cardId, hasteElf->getId());
+    const QList<rules::AutoTapPermanent> hasteAuto = tapper.autoTapSources(nullptr);
+    ASSERT_EQ(hasteAuto.size(), 1);
+    EXPECT_EQ(hasteAuto[0].cardId, hasteElf->getId());
+
+    GameEventStorage gHaste;
+    ASSERT_EQ(tap(players[0], hasteElf, gHaste, 0).code, Response::RespOk);
+    EXPECT_TRUE(hasteElf->getTapped());
+    EXPECT_EQ(pool(players[0], "g"), 1);
+
+    // Once sickness clears, the plain mana creature succeeds across all three paths too.
+    elf->setSummoningSick(false);
+    const QList<ManaSource> readySources = tapper.sources();
+    ASSERT_EQ(readySources.size(), 1);
+    EXPECT_EQ(readySources[0].cardId, elf->getId());
+    const QList<rules::AutoTapPermanent> readyAuto = tapper.autoTapSources(nullptr);
+    ASSERT_EQ(readyAuto.size(), 1);
+    EXPECT_EQ(readyAuto[0].cardId, elf->getId());
+
+    GameEventStorage gReady;
+    ASSERT_EQ(tap(players[0], elf, gReady, 0).code, Response::RespOk);
+    EXPECT_TRUE(elf->getTapped());
+    EXPECT_EQ(pool(players[0], "g"), 2);
+}
+
+// #4647: clones copying mana creatures / artifacts (and copyMods) resolve their copied face across all ManaTapper
+// paths.
+TEST_F(ManaTest, CloneCopyingManaCreatureAndSolRingWorksAcrossTapSourcesAndAutoTap)
+{
+    startGame();
+    ManaTapper tapper(game, players[0], server.library);
+
+    // Clone copying Llanowar Elves: blocked while summoning sick, works once sickness clears.
+    Server_Card *cloneElf = put(players[0], "Test Clone");
+    cloneElf->setCopyOf(QStringLiteral("Test Elf"));
+    ASSERT_TRUE(cloneElf->getSummoningSick());
+    EXPECT_TRUE(tapper.sources().isEmpty());
+    EXPECT_TRUE(tapper.autoTapSources(nullptr).isEmpty());
+    GameEventStorage gSick;
+    EXPECT_EQ(tap(players[0], cloneElf, gSick, 0).code, Response::RespContextError);
+    EXPECT_FALSE(cloneElf->getTapped());
+
+    cloneElf->setSummoningSick(false);
+    const QList<ManaSource> elfSources = tapper.sources();
+    ASSERT_EQ(elfSources.size(), 1);
+    EXPECT_EQ(elfSources[0].cardId, cloneElf->getId());
+    EXPECT_EQ(elfSources[0].produces, QStringLiteral("G"));
+    const QList<rules::AutoTapPermanent> elfAuto = tapper.autoTapSources(nullptr);
+    ASSERT_EQ(elfAuto.size(), 1);
+    EXPECT_EQ(elfAuto[0].cardId, cloneElf->getId());
+    EXPECT_TRUE(elfAuto[0].isCreature);
+
+    GameEventStorage gElf;
+    ASSERT_EQ(tap(players[0], cloneElf, gElf, -1).code, Response::RespOk);
+    EXPECT_TRUE(cloneElf->getTapped());
+    EXPECT_EQ(pool(players[0], "g"), 1);
+
+    // Clone copying Sol Ring: artifact, so not blocked by summoning sickness even on entry turn.
+    Server_Card *cloneRing = put(players[0], "Test Clone");
+    cloneRing->setCopyOf(QStringLiteral("Test Sol Ring"));
+    ASSERT_TRUE(cloneRing->getSummoningSick());
+    const QList<ManaSource> ringSources = tapper.sources();
+    ASSERT_EQ(ringSources.size(), 1);
+    EXPECT_EQ(ringSources[0].cardId, cloneRing->getId());
+    EXPECT_EQ(ringSources[0].produces, QStringLiteral("CC"));
+    const QList<rules::AutoTapPermanent> ringAuto = tapper.autoTapSources(nullptr);
+    ASSERT_EQ(ringAuto.size(), 1);
+    EXPECT_EQ(ringAuto[0].cardId, cloneRing->getId());
+    EXPECT_FALSE(ringAuto[0].isCreature);
+
+    GameEventStorage gRing;
+    ASSERT_EQ(tap(players[0], cloneRing, gRing, 0).code, Response::RespOk);
+    EXPECT_TRUE(cloneRing->getTapped());
+    EXPECT_EQ(pool(players[0], "x"), 2);
+
+    // Clone with CopyMods adding Forest subtype gains intrinsic {G} mana ability.
+    Server_Card *cloneLand = put(players[0], "Test Clone");
+    cloneLand->setCopyOf(QStringLiteral("Test Bear"));
+    CardRulesState::CopyMods mods;
+    mods.addTypes = {QStringLiteral("Land"), QStringLiteral("Forest")};
+    cloneLand->setCopyMods(mods);
+    cloneLand->setSummoningSick(false);
+    GameEventStorage gLand;
+    ASSERT_EQ(tap(players[0], cloneLand, gLand, 0).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 2);
+}
+
+// #4647: a permanent with a swapped text box taps for the received mana ability across check, sources, and autoTap.
+TEST_F(ManaTest, SwappedTextBoxTapsForManaAndAppearsInSourcesAndAutoTap)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *elf = put(players[0], "Test Elf");
+    bear->setSummoningSick(false);
+    elf->setSummoningSick(false);
+
+    const rules::CardFace *bearFace = serverrules::printedFaceOf(server.library, bear);
+    const rules::CardFace *elfFace = serverrules::printedFaceOf(server.library, elf);
+    ASSERT_TRUE(bearFace && elfFace);
+
+    TextBoxSwap swap;
+    swap.serialA = bear->getSerial();
+    swap.zoneChangesA = bear->getZoneChanges();
+    swap.serialB = elf->getSerial();
+    swap.zoneChangesB = elf->getZoneChanges();
+    swap.endsWithEither = true;
+    swap.facesForA = elfFace;
+    swap.facesForB = bearFace;
+    game->textBoxSwaps().append(swap);
+
+    ManaTapper tapper(game, players[0], server.library);
+    const QList<ManaSource> srcs = tapper.sources();
+    ASSERT_EQ(srcs.size(), 1);
+    EXPECT_EQ(srcs[0].cardId, bear->getId());
+    EXPECT_EQ(srcs[0].produces, QStringLiteral("G"));
+
+    const QList<rules::AutoTapPermanent> autoSrcs = tapper.autoTapSources(nullptr);
+    ASSERT_EQ(autoSrcs.size(), 1);
+    EXPECT_EQ(autoSrcs[0].cardId, bear->getId());
+
+    // Donor (now vanilla text box) is refused; recipient (now Elf text box) taps for {G}.
+    GameEventStorage gElf;
+    EXPECT_NE(tap(players[0], elf, gElf, 0).code, Response::RespOk);
+    EXPECT_FALSE(elf->getTapped());
+
+    GameEventStorage gBear;
+    ASSERT_EQ(tap(players[0], bear, gBear, 0).code, Response::RespOk);
+    EXPECT_TRUE(bear->getTapped());
+    EXPECT_EQ(pool(players[0], "g"), 1);
 }

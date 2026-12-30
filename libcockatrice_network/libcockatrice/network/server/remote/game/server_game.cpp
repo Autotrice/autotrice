@@ -1624,6 +1624,7 @@ void Server_Game::resetRulesForNewGame()
     // the published resolve ids. Of the players: the once-per-game companion action. Match-scoped and kept on purpose:
     // the id counters (nextEffectId, nextTimestamp, nextPromptId, nextResolveRecordId), the gap recorder and the replay
     // bookkeeping.
+    // #4649, also reset: the last turn's history, the command-start copy of the history and the extra-phase dirty flag.
     for (Server_AbstractPlayer *participant : getPlayers()) {
         if (auto *player = qobject_cast<Server_Player *>(participant)) {
             player->setCompanionActionUsed(false);
@@ -1710,6 +1711,10 @@ void Server_Game::resetRulesForNewGame()
     clearResolveHistory();
     rules->spellsCastThisGame.clear();
     rules->turnHistory = std::make_shared<rules::TurnHistory>(); // nothing carries over from the game before
+    // #4649: nor does the last turn of the game before (CR 730.2: the first turn's day/night check reads it), nor the
+    // command-start copy undo compares with.
+    rules->lastTurnHistory = std::make_shared<rules::TurnHistory>();
+    rules->historyAtCommandStart = rules->turnHistory;
     combat::discard(this);
     pendingTriggerEvents.clear();
     rules->pendingResolve.reset();
@@ -1728,6 +1733,7 @@ void Server_Game::resetRulesForNewGame()
     rules->endStepDuties.clear();
     rules->departedUnearths.clear();
     rules->extraPhaseQueue.clear();
+    rules->extraPhasesDirty = false; // the game-start state carries the (empty) extra phases
     rules->pendingSkippedSeats.clear();
 }
 
@@ -3159,14 +3165,6 @@ void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind,
     if (!automateCardEffects) {
         return;
     }
-    // One dilemma per chooser: a choice's plan may be rebuilt (after its own prompt answer) without facing it twice.
-    if (kind == rules::TriggerSpec::Event::FacesDilemma) {
-        for (const TriggerEvent &pending : pendingTriggerEvents) {
-            if (pending.kind == kind && pending.controllerId == playerId && pending.eventAmount == amount) {
-                return;
-            }
-        }
-    }
     TriggerEvent event;
     event.kind = kind;
     event.controllerId = playerId;
@@ -3264,9 +3262,11 @@ void Server_Game::showDayNightBoundFaces(GameEventStorage &ges, bool noteEvents)
             continue;
         }
         for (Server_Card *card : table->getCards()) {
-            // A token or copy of a double-faced card has no script of its own: leave its face to the player.
+            // A token or copy of a double-faced card has no script of its own: leave its face to the player. A
+            // phased-out permanent is treated as though it does not exist (CR 702.26b): it transforms as it phases in
+            // (phasing::phaseIn runs this again).
             if (card->getFaceDown() || card->getDestroyOnZoneChange() || !card->getTokenScript().isEmpty() ||
-                !card->getCopyOf().isEmpty()) {
+                !card->getCopyOf().isEmpty() || card->getPhasedOut()) {
                 continue;
             }
             const auto lookup = library->find(card->getName());
@@ -5189,18 +5189,43 @@ void Server_Game::offerStateTriggers(GameEventStorage &ges)
     // could carry a Mode$ Always line.
     bool possible = !serverrules::effectTriggerSources(this, *library).isEmpty() ||
                     hasAnyGrantedLines(this, GrantedLineKind::Triggers);
+    // #4649: look each permanent up by every name its trigger watchers use (offerTriggers): its own, the card it is a
+    // copy of, the cards merged into it and a text box it reads by exchange. By its own name alone, a clone of a
+    // card with a state trigger was never checked.
+    const auto hasAlways = [](const rules::CardFace &face) {
+        for (const rules::ScriptAbility &trigger : face.triggers) {
+            if (trigger.api == QLatin1String("Always")) {
+                return true;
+            }
+        }
+        for (const QString &svar : face.svars) {
+            if (svar.startsWith(QLatin1String("Mode$ Always "))) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto scriptHasAlways = [&](const QString &name) {
+        const auto lookup = library->find(name);
+        for (int f = 0; lookup && f < lookup.script->faces.size(); ++f) {
+            if (hasAlways(lookup.script->faces[f])) {
+                return true;
+            }
+        }
+        return false;
+    };
     for (Server_AbstractPlayer *player : getPlayers()) {
         const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         for (int c = 0; table && !possible && c < table->getCards().size(); ++c) {
-            const auto lookup = library->find(table->getCards()[c]->getName());
-            for (int f = 0; lookup && !possible && f < lookup.script->faces.size(); ++f) {
-                const rules::CardFace &face = lookup.script->faces[f];
-                for (const rules::ScriptAbility &trigger : face.triggers) {
-                    possible = possible || trigger.api == QLatin1String("Always");
-                }
-                for (const QString &svar : face.svars) {
-                    possible = possible || svar.startsWith(QLatin1String("Mode$ Always "));
-                }
+            Server_Card *card = table->getCards()[c];
+            possible = scriptHasAlways(card->getName()) ||
+                       (!card->getCopyOf().isEmpty() && scriptHasAlways(card->getCopyOf()));
+            for (int m = 0; !possible && card->isMerged() && m < card->getMergedCards().size(); ++m) {
+                possible = scriptHasAlways(card->getMergedCards()[m]->getName());
+            }
+            if (!possible) {
+                const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(this, card);
+                possible = swapped && hasAlways(*swapped);
             }
         }
     }
