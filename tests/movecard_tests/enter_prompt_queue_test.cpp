@@ -29,6 +29,7 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -128,6 +129,11 @@ const char *kScripts[][2] = {
                "ReplaceWith$ DoubleCounters | Description$ twice\n"
                "SVar:DoubleCounters:DB$ ReplaceCounter | Amount$ Y\n"
                "SVar:Y:ReplaceCount$CounterNum/Twice\n"},
+    {"siege", "Name:Test Siege\nManaCost:1 U R\nTypes:Enchantment\nK:ETBReplacement:Other:SiegeChoice\n"
+              "SVar:SiegeChoice:DB$ GenericChoice | Choices$ North,South | Defined$ You | SetChosenMode$ True | "
+              "ShowChoice$ ExceptSelf\nSVar:North:DB$ Nothing | SpellDescription$ North\n"
+              "SVar:South:DB$ Nothing | SpellDescription$ South\n"},
+    {"dye", "Name:Test Dye\nManaCost:U\nTypes:Sorcery\nA:SP$ ChooseColor | Defined$ You\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -155,6 +161,7 @@ protected:
     QuietUserInterface *uis[3] = {};
     Server_Game *game = nullptr;
     Server_Player *players[3] = {};
+    QList<int> closedReasons; ///< how the questions the last command closed ended
 
     void SetUp() override
     {
@@ -263,7 +270,15 @@ protected:
     {
         ResponseContainer rc(0);
         GameEventStorage ges;
-        return players[player]->processGameCommand(command, rc, ges);
+        const Response::ResponseCode result = players[player]->processGameCommand(command, rc, ges);
+        closedReasons.clear();
+        for (const GameEventStorageItem *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_PromptClosed::ext)) {
+                closedReasons.append(event.GetExtension(Event_PromptClosed::ext).reason());
+            }
+        }
+        return result;
     }
 
     /// Moves a batch of cards by hand, as a multi-card drag does.
@@ -781,4 +796,62 @@ TEST_F(EnterPromptQueueTest, AnAnswerWhoseRecordIsGoneMakesItsOwnEntry)
     ASSERT_TRUE(game->hasUndoEntries());
     undo();
     EXPECT_FALSE(land->getTapped());
+}
+
+// #4596: the question a resolve asked is about the spell on the stack. Moving that spell off by hand ends it, and the
+// permanent is asked what a card moved from the hand is asked.
+TEST_F(EnterPromptQueueTest, DraggingAWaitingPermanentSpellToTheBattlefieldAsksItsEnterQuestion)
+{
+    startGame();
+    Server_Card *siege = put(players[0], "Test Siege", ZoneNames::STACK);
+    resolve(siege);
+    ASSERT_EQ(asked(), 0);
+    ASSERT_TRUE(cards(players[0], ZoneNames::STACK).contains(siege)) << "the resolve waits for the answer";
+    const int resolveQuestion = game->getPendingResolve()->promptId;
+
+    drag(siege, ZoneNames::TABLE);
+    EXPECT_EQ(closedReasons, QList<int>{Event_PromptClosed::STALE});
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_NE(game->getPendingResolve()->promptId, resolveQuestion);
+    EXPECT_TRUE(game->getPendingResolve()->enterCopy);
+    EXPECT_EQ(game->getPendingResolve()->cardId, siege->getId());
+    answer({"South"});
+    EXPECT_EQ(asked(), -1);
+    EXPECT_EQ(siege->getChosenMode(), QString("South"));
+}
+
+TEST_F(EnterPromptQueueTest, MovingAWaitingSpellOffTheStackEndsItsQuestion)
+{
+    startGame();
+    for (const char *zone : {ZoneNames::HAND, ZoneNames::GRAVE, ZoneNames::EXILE}) {
+        Server_Card *siege = put(players[0], "Test Siege", ZoneNames::STACK);
+        resolve(siege);
+        ASSERT_EQ(asked(), 0) << zone;
+        drag(siege, zone);
+        EXPECT_EQ(closedReasons, QList<int>{Event_PromptClosed::STALE}) << zone;
+        EXPECT_EQ(asked(), -1) << zone;
+        drag(siege, ZoneNames::DECK);
+    }
+    Server_Card *dye = put(players[0], "Test Dye", ZoneNames::STACK);
+    resolve(dye);
+    ASSERT_EQ(asked(), 0);
+    drag(dye, ZoneNames::GRAVE);
+    EXPECT_EQ(asked(), -1);
+    EXPECT_FALSE(game->stepsWaitOnPlayer());
+}
+
+TEST_F(EnterPromptQueueTest, MovingAnotherCardLeavesTheWaitingSpellsQuestionOpen)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    Server_Card *siege = put(players[0], "Test Siege", ZoneNames::STACK);
+    resolve(siege);
+    ASSERT_EQ(asked(), 0);
+    const int question = game->getPendingResolve()->promptId;
+    drag(bear, ZoneNames::GRAVE);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->promptId, question);
+    answer({"South"});
+    EXPECT_TRUE(cards(players[0], ZoneNames::TABLE).contains(siege));
+    EXPECT_EQ(siege->getChosenMode(), QString("South"));
 }

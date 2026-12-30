@@ -2409,6 +2409,24 @@ void EnterPromptQueue::finishEntry(Server_Game *game, Entry &entry, GameEventSto
     }
 }
 
+namespace
+{
+/// Whether @p pending asks about a spell or ability on its caster's stack that is no longer there. A resolve that has
+/// run its first part (paused) is not counted: it goes on without its card.
+bool stackCardGone(const Server_Game *game, const PendingResolve &pending)
+{
+    const bool aboutStackCard = pending.cardId >= 0 && !pending.paused && !pending.enterCopy &&
+                                !pending.optionalUntap && !pending.openingHand && pending.enterTapUnlessLife <= 0 &&
+                                !pending.enterTapUnlessReveal && !pending.madness && !pending.miracle;
+    if (!aboutStackCard) {
+        return false;
+    }
+    const Server_AbstractPlayer *caster = game->getPlayer(pending.casterId);
+    const Server_CardZone *stack = caster ? caster->getZones().value(ZoneNames::STACK) : nullptr;
+    return !stack || !stack->getCard(pending.cardId);
+}
+} // namespace
+
 void EnterPromptQueue::advance(Server_Game *game, GameEventStorage &ges)
 {
     if (advancing) {
@@ -2421,6 +2439,11 @@ void EnterPromptQueue::advance(Server_Game *game, GameEventStorage &ges)
             !cardOf(game, *open)) {
             game->closePrompt(Event_PromptClosed::CANCELLED, {}, ges); // its card has left or was taken back
             open = nullptr;
+        }
+        if (open && stackCardGone(game, *open)) {
+            // Moved off the stack by hand (#4596). Left open, it would keep the card's own enter question waiting.
+            game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the spell is no longer on the stack"), ges);
+            open = game->getPendingResolve();
         }
         if (open && resolvepause::isPaused(game)) {
             break; // no trigger is put on the stack in the middle of a resolve
