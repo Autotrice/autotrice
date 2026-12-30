@@ -2249,10 +2249,9 @@ void offerTriggers(Server_Game *game,
                         if (entry.id == watcher.effectId) {
                             // #4643: compared by the stored serial; sourceCard may be a deleted token by now and is
                             // never dereferenced here (address equality only for an entry with no serial).
-                            delayedHostMoved =
-                                entry.delayed && subject &&
-                                (entry.sourceSerial != 0 ? entry.sourceSerial == subject->getSerial()
-                                                         : serverrules::isEffectSource(entry, subject));
+                            delayedHostMoved = entry.delayed && subject &&
+                                               (entry.sourceSerial != 0 ? entry.sourceSerial == subject->getSerial()
+                                                                        : serverrules::isEffectSource(entry, subject));
                             break;
                         }
                     }
