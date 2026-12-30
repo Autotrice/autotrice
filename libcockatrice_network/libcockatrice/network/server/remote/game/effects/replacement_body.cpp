@@ -353,12 +353,7 @@ public:
             return;
         }
         const QString kind = Server_Card::normalizeCounterType(counterType);
-        QList<Server_Player *> livePlayers;
-        for (Server_AbstractPlayer *each : game->getPlayers()) {
-            if (auto *live = qobject_cast<Server_Player *>(each)) {
-                livePlayers.append(live);
-            }
-        }
+        const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
         // #2297: the counters are an AddCounter event. A counter line the server can't apply to it keeps this by
         // hand: nothing is placed and the gap is recorded.
         if (const effectsupport::EventGateResult gate =

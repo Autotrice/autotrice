@@ -13,6 +13,7 @@
 #include "server_gap_recorder.h"
 #include "server_life_statics.h"
 #include "server_player.h"
+#include "server_rules_support.h"
 
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -205,12 +206,7 @@ void changeLife(Server_Player *player,
     Server_Game *game = player->getGame();
     if (delta != 0 && game && game->getAutomateCardEffects() && game->getRoom() && game->getRoom()->getServer()) {
         if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
-            QList<Server_Player *> all;
-            for (Server_AbstractPlayer *other : game->getPlayers()) {
-                if (auto *real = qobject_cast<Server_Player *>(other)) {
-                    all.append(real);
-                }
-            }
+            const QList<Server_Player *> all = serverrules::livePlayers(game);
             const Server_Card *unreadable = nullptr;
             const bool gain = delta > 0;
             int drawInstead = 0;
