@@ -30,17 +30,19 @@ flowchart LR
     Web["autotrice-web (Client)"] <-->|"WebSocket + Protobuf"| Proto["libcockatrice_protocol"]
     Proto <--> Serv["Servatrice (servatrice/ + libcockatrice_network/.../game/)"]
     Serv <--> Rules["libcockatrice_rules (Pure parser & support gates)"]
-    Forge["Forge cardsfolder + tokenscripts (runtime)"] --> Rules
+    Forge["Forge cardsfolder + tokenscripts + editions (runtime)"] --> Rules
 ```
 
 - **[Code Walkthrough](docs/code-walkthrough.md)** — Guided tour of the codebase, class/file map, effect pipeline, resolve pause/prompts, static evaluation & `BoardEvalCache`, and test suites.
 - [docs/rules-design-approach.md](docs/rules-design-approach.md) — Core design principles and new-slice checklist.
 - [docs/forge-rules.md](docs/forge-rules.md) — Forge script DSL decisions and subsystem notes.
+- [docs/reusable-blocks.md](docs/reusable-blocks.md) — How to find, make and keep reusable game-event blocks.
 - [docs/releasing.md](docs/releasing.md) — How server releases are cut and named.
-- [docs/labels.md](docs/labels.md) — Issue priority labels (`p0:urgent`…`p3:low`) and how agents pick and label work.
+- [docs/labels.md](docs/labels.md) — Issue priority (`p0:urgent`…`p4:lowest`) and type labels, and how agents pick and label work.
+- [docs/writing-issues.md](docs/writing-issues.md) — How to write one general issue per code path instead of one per card.
 - [docs/forge-coverage.md](docs/forge-coverage.md) — Generated per-face automation counts and top blocker reasons (never hand-edit).
 - [docs/proto-registry.md](docs/proto-registry.md) — Protobuf command/response/event numbers in use (`proto_numbers_test` enforces uniqueness).
-- [docs/sim-telemetry.md](docs/sim-telemetry.md) — Multi-player simulation runner telemetry and undo/parity flags.
+- [docs/sim-telemetry.md](docs/sim-telemetry.md) — `sim_runner` telemetry fields, Suite 3 flags (undo probe, adversarial policy, invariant cadence) and known XFAILs.
 - [tests/scenarios/README.md](tests/scenarios/README.md) — JSON end-to-end game scenario format.
 
 ## Forge Card Scripts (Licensing & Runtime Data)
@@ -51,7 +53,7 @@ Clone a shallow sparse checkout (~25 MB, ~34.5k card scripts + 864 token scripts
 
 ```bash
 git clone --depth 1 --filter=blob:none --sparse https://github.com/Card-Forge/forge.git forge-cards
-cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder forge-gui/res/tokenscripts
+cd forge-cards && git sparse-checkout set forge-gui/res/cardsfolder forge-gui/res/tokenscripts forge-gui/res/editions
 ```
 
 Point Servatrice at those directories in `servatrice.ini` (see [servatrice/servatrice.ini.example](servatrice/servatrice.ini.example)):
@@ -60,7 +62,21 @@ Point Servatrice at those directories in `servatrice.ini` (see [servatrice/serva
 [game]
 forge_cardsfolder=/path/to/forge-cards/forge-gui/res/cardsfolder
 forge_tokenscripts=/path/to/forge-cards/forge-gui/res/tokenscripts
+forge_editions=/path/to/forge-cards/forge-gui/res/editions
 ```
+
+The last two are optional: by default the server looks for `tokenscripts` and `editions` beside the cardsfolder.
+
+In Docker, mount all three folders, since the container sees only what is mounted:
+
+```yaml
+    volumes:
+      - /path/to/forge-cards/forge-gui/res/cardsfolder:/etc/servatrice/forge-cardsfolder:ro
+      - /path/to/forge-cards/forge-gui/res/tokenscripts:/etc/servatrice/tokenscripts:ro
+      - /path/to/forge-cards/forge-gui/res/editions:/etc/servatrice/editions:ro
+```
+
+With `forge_cardsfolder=/etc/servatrice/forge-cardsfolder`, the other two are found without a setting.
 
 ## Building, Running & Testing
 

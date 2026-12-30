@@ -5,6 +5,7 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
+#include "server_combat_restrictions.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
@@ -15,13 +16,17 @@
 #include "server_rules_support.h"
 #include "server_top_card_statics.h"
 
+#include <QPair>
+#include <QSet>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/event_card_effects_changed.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/protection_spec.h>
@@ -147,13 +152,13 @@ QStringList gateKeywordsRead(const rules::StaticCondition &condition)
 bool otherSourceOf(Server_Game *game, const QString &name)
 {
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (anyKeywordIs(buff.addKeywords, name) || anyKeywordIs(buff.removeKeywords, name)) {
+        if (anyKeywordIs(buff.addKeywords, name) || anyKeywordIs(buff.controllerTurnKeywords, name) ||
+            anyKeywordIs(buff.removeKeywords, name)) {
             return true;
         }
     }
     for (const Server_Player *player : serverrules::livePlayers(game)) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        for (const Server_Card *card : serverrules::permanentsOf(player)) {
             QStringList list = card->getCopyMods().addKeywords;
             addCounterKeywords(card, list);
             if (card->isSuspected()) {
@@ -170,6 +175,20 @@ bool otherSourceOf(Server_Game *game, const QString &name)
     return false;
 }
 
+/// The keywords @p buff grants now: the plain ones, plus the `Condition$ PlayerTurn` ones on their controller's turn.
+QStringList turnGatedKeywords(const Server_Game *game, const EndOfTurnBuff &buff)
+{
+    QStringList keywords = buff.addKeywords;
+    if (game->getActivePlayer() == buff.targetPlayerId) {
+        for (const QString &keyword : buff.controllerTurnKeywords) {
+            if (!keywords.contains(keyword)) {
+                keywords.append(keyword);
+            }
+        }
+    }
+    return keywords;
+}
+
 /// The keywords @p card has before the keyword statics that read keywords: printed, until-end-of-turn grants and
 /// @p granted (copy exceptions, counters, suspend and the statics that read none), less what a Debuff took away.
 QStringList keywordsSoFar(Server_Game *game,
@@ -180,7 +199,9 @@ QStringList keywordsSoFar(Server_Game *game,
 {
     QStringList list;
     if (loss.kind == AbilityLossKind::None) {
-        if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
+        if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
+            list = swapped->keywords; // EXCHANGE-TEXT-BOX: the exchanged text box's keywords
+        } else if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
             list = chosen.script->faces[qMax(0, chosen.face)].keywords;
         }
     }
@@ -195,13 +216,17 @@ QStringList keywordsSoFar(Server_Game *game,
         }
     } else {
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (buff.addKeywords.isEmpty() || buff.targetPlayerId != playerId || buff.targetCardId != card->getId()) {
+            if (buff.targetPlayerId != playerId || buff.targetCardId != card->getId()) {
+                continue;
+            }
+            const QStringList buffKeywords = turnGatedKeywords(game, buff);
+            if (buffKeywords.isEmpty()) {
                 continue;
             }
             // A keyword granted by the same Animate line that removed the abilities is one effect: the removal
             // applies first, the grant after it.
             if (grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities) == GrantedSurvival::Survives) {
-                for (const QString &keyword : buff.addKeywords) {
+                for (const QString &keyword : buffKeywords) {
                     if (!list.contains(keyword)) {
                         list.append(keyword);
                     }
@@ -237,7 +262,7 @@ QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
 {
     const QString unknownProtection = QString::fromLatin1(rules::kProtectionUnknownKeyword);
     const bool ownPermanentLine =
-        !line.effect && line.source && serverrules::printedFaceOf(library, line.source) == line.face;
+        !line.effect && line.source && serverrules::textBoxFaceOf(library, line.source) == line.face;
 
     if (rules::isChosenColorProtection(keyword)) {
         if (!ownPermanentLine) {
@@ -246,7 +271,24 @@ QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
         static const QStringList colors = {QStringLiteral("white"), QStringLiteral("blue"), QStringLiteral("black"),
                                            QStringLiteral("red"), QStringLiteral("green")};
         const QString chosen = line.source->getChosenColor().trimmed().toLower();
-        return {colors.contains(chosen) ? QStringLiteral("Protection from ") + chosen : unknownProtection};
+        if (!colors.contains(chosen)) {
+            return {unknownProtection};
+        }
+        // "This effect doesn't remove ..." (Pentarch Ward) stays on the resolved keyword.
+        const QString exceptions = keyword.section(QLatin1Char(':'), 3);
+        if (exceptions.isEmpty()) {
+            return {QStringLiteral("Protection from ") + chosen};
+        }
+        return {
+            QStringLiteral("Protection:Card.%1:%2:%3").arg(chosen.at(0).toUpper() + chosen.mid(1), chosen, exceptions)};
+    }
+    if (line.ability && line.face && rules::isOwnChosenValueProtection(*line.ability, keyword, line.face->svars)) {
+        if (!ownPermanentLine) {
+            return {unknownProtection};
+        }
+        const QString resolved = rules::resolveChosenValueProtection(keyword, line.source->getChosenParity(),
+                                                                     line.source->getChosenNumber());
+        return {resolved.isEmpty() ? unknownProtection : resolved};
     }
     if (rules::isChosenTypeProtection(keyword)) {
         if (!ownPermanentLine) {
@@ -309,6 +351,37 @@ QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
         }
         return out;
     }
+    if (line.ability && rules::isDefinedManaValueProtection(*line.ability, keyword)) {
+        // KEYWORD-DEFINED: protection from each mana value among the permanents KeywordDefined$ names now.
+        const rules::ValidSelector defined =
+            rules::ValidSelector::parse(line.ability->param(QStringLiteral("KeywordDefined")).trimmed());
+        QList<int> values;
+        bool unread = false;
+        for (const Server_Player *player : players) {
+            for (const Server_Card *perm : serverrules::permanentsOf(player)) {
+                const rules::CardFacts facts =
+                    serverrules::factsOf(library, perm, player == line.player, perm == line.source, false, line.source);
+                const rules::Match match = defined.matches(facts);
+                if (match == rules::Match::Yes && facts.cmcKnown) {
+                    if (!values.contains(facts.cmc)) {
+                        values.append(facts.cmc);
+                    }
+                } else if (match != rules::Match::No) {
+                    unread = true;
+                }
+            }
+        }
+        std::sort(values.begin(), values.end());
+        QStringList out;
+        for (const int value : values) {
+            out.append(QStringLiteral("Protection:Card.cmcEQ") + QString::number(value));
+        }
+        if (unread) {
+            unknown = true;
+            out.append(unknownProtection);
+        }
+        return out;
+    }
     QString varName;
     if (rules::isVariableWard(keyword, line.face->svars, &varName)) {
         if (!ownPermanentLine) {
@@ -330,8 +403,44 @@ QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
     return {keyword};
 }
 
+/// The qualities of the protections @p attached grants with an exception for itself ("Enchanted creature has protection
+/// from white. This effect doesn't remove White Ward."), as ProtectionSpec::quality spells them.
+QStringList selfExemptQualities(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *attached)
+{
+    QStringList out;
+    const rules::CardFace *face = attached->getFaceDown() ? nullptr : serverrules::faceOf(library, attached);
+    const Server_CardZone *zone = attached->getZone();
+    const auto *controller = zone ? qobject_cast<const Server_Player *>(zone->getPlayer()) : nullptr;
+    if (!face || !controller || !serverrules::exists(attached)) {
+        return out;
+    }
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    std::optional<bool> typesMutable;
+    for (const rules::ScriptAbility &ability : liveStaticsOf(attached, *face)) {
+        if (!ability.has(QStringLiteral("AddKeyword"))) {
+            continue;
+        }
+        const ContinuousStatic line{controller, attached, face, &ability, nullptr, false, attached->getTimestamp()};
+        for (const QString &keyword : rules::cachedKeywordGrant(*face, ability, true).keywords) {
+            if (!rules::ProtectionSpec::parse(keyword).hostException) {
+                continue;
+            }
+            bool unknown = false;
+            for (const QString &given : grantedKeywordsFor(library, players, line, keyword, unknown, typesMutable)) {
+                out.append(rules::ProtectionSpec::parse(given).quality);
+            }
+        }
+    }
+    return out;
+}
+
 QStringList printedKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
+    const Server_CardZone *zone = card->getZone();
+    Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
+    if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
+        return swapped->keywords; // EXCHANGE-TEXT-BOX
+    }
     if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
         return chosen.script->faces[qMax(0, chosen.face)].keywords;
     }
@@ -359,9 +468,14 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                                 const rules::ValidSelector &restrictions,
                                 const Server_Player *you,
                                 const Server_Card *source,
-                                const QString &keyword)
+                                const QString &keyword,
+                                const QList<Server_Card *> *remembered,
+                                QStringList *landwalks)
 {
     const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
+    // A bare `Landwalk` is every landwalk keyword of the matching cards, each carrying its own land selector.
+    const bool collectLandwalks = landwalks && keyword.trimmed() == QLatin1String("Landwalk");
+    bool found = false;
     bool unknown = false;
     for (const Server_Player *player : serverrules::livePlayers(game)) {
         for (const QString &zoneWord : sharedZones) {
@@ -371,7 +485,10 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                                    : zoneWord == QLatin1String("Command")   ? ZoneNames::COMMAND
                                    : zoneWord == QLatin1String("Stack")     ? ZoneNames::STACK
                                    : zoneWord == QLatin1String("Hand")      ? ZoneNames::HAND
-                                                                            : nullptr;
+                                   // SHARED-KEYWORDS-PINNED: the rules side lets a library through only when the
+                                   // restriction names one card (the triggering one or a remembered one).
+                                   : zoneWord == QLatin1String("Library") ? ZoneNames::DECK
+                                                                          : nullptr;
             if (!zoneName) {
                 unknown = true; // a zone the server doesn't read
                 continue;
@@ -381,10 +498,6 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                 continue;
             }
             for (const Server_Card *card : zone->getCards()) {
-                if (card->getFaceDown() || !serverrules::exists(card)) {
-                    unknown = true;
-                    continue;
-                }
                 const bool mine = zone->getPlayer() == you;
                 rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source,
                                                               source && source->getParentCard() == card, source);
@@ -392,9 +505,24 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                     facts.ownerKnown = true; // a card off the battlefield is in its owner's zone
                     facts.youOwn = mine;
                     facts.offBattlefield = true;
+                    // MYR-WELDER link: a card the source imprinted and that is in exile was exiled with it
+                    // (Death-Mask Duplicant's `Card.IsImprinted+ExiledWithSource`).
+                    if (zoneName == ZoneNames::EXILE && facts.imprintedKnown && facts.isImprinted) {
+                        facts.exiledWithSourceKnown = true;
+                        facts.exiledWithSource = true;
+                    }
+                }
+                if (remembered) {
+                    facts.rememberedKnown = true;
+                    facts.isRemembered = remembered->contains(const_cast<Server_Card *>(card));
                 }
                 const rules::Match match = restrictions.matches(facts);
                 if (match == rules::Match::No) {
+                    continue;
+                }
+                // A face-down or phased-out card is judged only when the restriction might pick it.
+                if (card->getFaceDown() || !serverrules::exists(card)) {
+                    unknown = true;
                     continue;
                 }
                 const AbilityLoss loss = abilityLossOf(game, library, card);
@@ -417,13 +545,27 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                     }
                 }
                 for (const QString &have : keywords) {
-                    if (keywordIs(have, name)) {
+                    if (!keywordIs(have, name)) {
+                        continue;
+                    }
+                    if (!collectLandwalks) {
                         return rules::Match::Yes;
+                    }
+                    if (have.trimmed() == name) {
+                        continue; // a bare `Landwalk` names no land: nothing to carry
+                    }
+                    found = true;
+                    if (!landwalks->contains(have.trimmed())) {
+                        landwalks->append(have.trimmed());
                     }
                 }
             }
         }
     }
+    if (found && !unknown) {
+        return rules::Match::Yes;
+    }
+    // An unreadable card may carry further landwalks: the caller keeps those found and marks the result unknown.
     return unknown ? rules::Match::Unknown : rules::Match::No;
 }
 
@@ -434,10 +576,11 @@ rules::Match sharedKeywordMatch(Server_Game *game,
                                 const rules::CardScriptLibrary &library,
                                 const ContinuousStatic &line,
                                 const rules::KeywordGrant &grant,
-                                const QString &keyword)
+                                const QString &keyword,
+                                QStringList *landwalks = nullptr)
 {
     return sharedKeywordAmong(game, library, grant.sharedZones, grant.sharedRestrictions, line.player, line.source,
-                              keyword);
+                              keyword, nullptr, landwalks);
 }
 
 bool anyKeywordLine(Server_Game *game, const rules::CardScriptLibrary &library)
@@ -463,7 +606,7 @@ bool anyKeywordLine(Server_Game *game, const rules::CardScriptLibrary &library)
             for (const Server_Card *source : zone ? zone->getCards() : QList<Server_Card *>()) {
                 const rules::CardFace *face = (source->getFaceDown() || !serverrules::exists(source))
                                                   ? nullptr
-                                                  : serverrules::printedFaceOf(library, source);
+                                                  : serverrules::textBoxFaceOf(library, source);
                 if (!face) {
                     continue;
                 }
@@ -602,11 +745,15 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     if (loss.kind != AbilityLossKind::None && card->getZone() && card->getZone()->getPlayer()) {
         const int playerId = card->getZone()->getPlayer()->getPlayerId();
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (!buff.addKeywords.isEmpty() && buff.targetPlayerId == playerId && buff.targetCardId == card->getId() &&
+            if (buff.targetPlayerId == playerId && buff.targetCardId == card->getId() &&
                 grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities) == GrantedSurvival::Unknown) {
+                const QStringList buffKeywords = turnGatedKeywords(game, buff);
+                if (buffKeywords.isEmpty()) {
+                    continue;
+                }
                 result.unknown = true;
-                addUncertain(buff.addKeywords);
-                if (anyProtection(buff.addKeywords)) {
+                addUncertain(buffKeywords);
+                if (anyProtection(buffKeywords)) {
                     markUncertainProtection();
                 }
             }
@@ -652,7 +799,9 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                         for (const QString &kw : grant.keywords) {
                             if (rules::isChosenColorProtection(kw) || rules::isChosenTypeProtection(kw) ||
                                 rules::isChosenPlayerProtection(kw) || rules::isChosenTypeLandwalk(kw) ||
-                                rules::isYourBasicLandwalk(kw) || rules::isVariableWard(kw, face->svars)) {
+                                rules::isYourBasicLandwalk(kw) || rules::isVariableWard(kw, face->svars) ||
+                                rules::isOwnChosenValueProtection(ability, kw, face->svars) ||
+                                rules::isDefinedManaValueProtection(ability, kw)) {
                                 entry.allLiteral = false;
                                 break;
                             }
@@ -762,8 +911,14 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         if (grant.shared) {
             QStringList kept;
             for (const QString &keyword : grant.keywords) {
-                const rules::Match shared = sharedKeywordMatch(game, library, line, grant, keyword);
-                if (shared == rules::Match::Yes) {
+                QStringList landwalks;
+                const rules::Match shared = sharedKeywordMatch(game, library, line, grant, keyword, &landwalks);
+                if (keyword.trimmed() == QLatin1String("Landwalk") && shared != rules::Match::No) {
+                    kept.append(landwalks); // each walker's own `Landwalk:<ValidLand>`
+                    if (shared == rules::Match::Unknown) {
+                        result.unknown = true;
+                    }
+                } else if (shared == rules::Match::Yes) {
                     kept.append(keyword);
                 } else if (shared == rules::Match::Unknown) {
                     kept.append(keyword);
@@ -776,14 +931,13 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         const bool sameLine = !line.effect && line.ability && line.ability->has(QStringLiteral("RemoveAllAbilities"));
         const GrantedSurvival survival = grantedSurvives(loss, line.timestamp, sameLine);
         if (!grant.supported()) {
-            result.unknown = true;
-            if (!secondPass && !grant.keywords.isEmpty() && survival != GrantedSurvival::Lost) {
-                bool unused = false;
-                const QStringList given = resolveGiven(line, grant.keywords, unused);
-                const bool mayAffect = grant.affected.source.isEmpty() || !grant.affected.isSupported() ||
-                                       walk.affects(line, grant.affected, nullptr, false) != rules::Match::No;
-                if (mayAffect) {
-                    addUncertain(given);
+            const bool mayAffect = grant.affected.source.isEmpty() || !grant.affected.isSupported() ||
+                                   walk.affects(line, grant.affected, nullptr, false) != rules::Match::No;
+            if (mayAffect) {
+                result.unknown = true;
+                if (!secondPass && !grant.keywords.isEmpty() && survival != GrantedSurvival::Lost) {
+                    bool unused = false;
+                    addUncertain(resolveGiven(line, grant.keywords, unused));
                 }
             }
             return;
@@ -1009,6 +1163,8 @@ GrantedKeywords grantedHandKeywordsOf(Server_Game *game,
     if (!game || !card || !zone || zone->getName() != ZoneNames::HAND || (!asHand && card->getFaceDown())) {
         return result;
     }
+    // #3911: the walk only reads, and each line judges the same card on the same board.
+    const serverrules::BoardEvalScope evalScope(game, library);
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
         const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(*line.ability);
@@ -1027,6 +1183,7 @@ GrantedKeywords grantedHandKeywordsOf(Server_Game *game,
         }
         if (match == rules::Match::Unknown) {
             result.unknown = true;
+            result.uncertainKeywords.append(grant.keywords);
         } else if (match == rules::Match::Yes) {
             for (const QString &keyword : grant.keywords) {
                 if (!result.keywords.contains(keyword)) {
@@ -1072,11 +1229,22 @@ grantedGraveyardKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &li
             result.keywords.append(keyword);
         }
     };
+    const AbilityLoss graveLoss =
+        game->getAutomateCardEffects() ? abilityLossInGraveyardOf(game, library, card) : AbilityLoss{};
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
-        const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(*line.ability);
+        const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(*line.ability, line.face->svars);
         if (!grant.supported() || !grant.graveyard) {
             return;
+        }
+        if (grant.condition.conditional) {
+            const rules::Match gate = walk.gate(line, grant.condition);
+            if (gate == rules::Match::Unknown) {
+                result.unknown = true;
+            }
+            if (gate != rules::Match::Yes) {
+                return;
+            }
         }
         // A card in a graveyard belongs to its owner, who is the one "You" names: owner == controller of the source.
         const bool mine = zone->getPlayer() == line.player;
@@ -1088,6 +1256,18 @@ grantedGraveyardKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &li
         rules::Match match = grant.affected.matches(facts);
         if (line.uncertain && match == rules::Match::Yes) {
             match = rules::Match::Unknown;
+        }
+        // Yixlid Jailer: a grant stamped before a removal that covers the graveyard card is removed in layer 6.
+        if (match != rules::Match::No) {
+            switch (grantedSurvives(graveLoss, line.source->getTimestamp())) {
+                case GrantedSurvival::Lost:
+                    return;
+                case GrantedSurvival::Unknown:
+                    match = rules::Match::Unknown;
+                    break;
+                case GrantedSurvival::Survives:
+                    break;
+            }
         }
         if (match == rules::Match::Unknown) {
             result.unknown = true;
@@ -1179,7 +1359,12 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
         } else if (match == rules::Match::Yes) {
             for (const QString &keyword : grant.keywords) {
                 if (keyword == QLatin1String("Cascade") && line.source) {
-                    result.cascadeGrantors.append(line.source); // each grantor is its own trigger (CR 702.85)
+                    result.cascadeGrantors.append(line.source);
+                    result.cascadeFaces.append(line.face); // each grantor is its own trigger (CR 702.85)
+                }
+                if (keyword == QLatin1String("Storm") && line.source) {
+                    result.stormGrantors.append(line.source);
+                    result.stormFaces.append(line.face); // each grant is its own Storm trigger (CR 702.40a)
                 }
                 if (!result.keywords.contains(keyword)) {
                     result.keywords.append(keyword);
@@ -1221,6 +1406,63 @@ bool hasGrantedBlitz(Server_Game *game, const rules::CardScriptLibrary &library,
     return false;
 }
 
+QStringList shownGrantedKeywords(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    QStringList keywords = grantedKeywordsOf(game, library, card).keywords;
+    keywords.removeAll(QString::fromLatin1(kProtectionMayBeLostKeyword));
+    return keywords;
+}
+
+void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage *ges)
+{
+    // Only a card a buff names has a summary, except while a prevention shield covers every victim.
+    QSet<QPair<int, int>> buffed;
+    bool shieldForAll = false;
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        buffed.insert({buff.targetPlayerId, buff.targetCardId});
+        shieldForAll = shieldForAll || (buff.preventAmount > 0 && buff.preventAnyVictim);
+    }
+    // ATTACK-REQ (#4306): the goaded_by / must_attack markers, computed in one pass over the board.
+    const QHash<const Server_Card *, AttackRequirementMarker> markers = attackRequirementMarkers(game, library);
+    Event_CardEffectsChanged event;
+    for (const Server_Player *player : serverrules::livePlayers(game)) {
+        const int playerId = player->getPlayerId();
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            const QString eotBuffs = shieldForAll || buffed.contains({playerId, card->getId()})
+                                         ? game->eotSummaryOf(playerId, card->getId())
+                                         : QString();
+            const QStringList keywords = shownGrantedKeywords(game, library, card);
+            const AttackRequirementMarker marker = markers.value(card);
+            const bool hidden = card->getFaceDown();
+            const QStringList goadedBy = hidden ? QStringList() : marker.goadedBy;
+            const bool mustAttack = hidden ? false : marker.mustAttack;
+            card->setAttackRequirementMarker(goadedBy, mustAttack);
+            if (!card->noteEffectsReported(eotBuffs, keywords, goadedBy, mustAttack) || !ges) {
+                continue;
+            }
+            auto *changed = event.add_cards();
+            changed->set_player_id(playerId);
+            changed->set_card_id(card->getId());
+            if (!eotBuffs.isEmpty()) {
+                changed->set_eot_buffs(eotBuffs.toStdString());
+            }
+            for (const QString &keyword : keywords) {
+                changed->add_granted_keywords(keyword.toStdString());
+            }
+            for (const QString &goader : goadedBy) {
+                changed->add_goaded_by(goader.toStdString());
+            }
+            if (mustAttack) {
+                changed->set_must_attack(true);
+            }
+        }
+    }
+    if (event.cards_size() > 0) {
+        ges->enqueueGameEvent(event, -1);
+    }
+}
+
 void syncHasteStatics(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)
 {
     struct HasteUpdate
@@ -1233,13 +1475,9 @@ void syncHasteStatics(Server_Game *game, const rules::CardScriptLibrary &library
     {
         serverrules::BoardEvalScope evalScope(game, library);
         for (Server_Player *player : serverrules::livePlayers(game)) {
-            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-            if (!table) {
-                continue;
-            }
-            for (Server_Card *card : table->getCards()) {
+            for (Server_Card *card : serverrules::permanentsOf(player)) {
                 bool haste = false;
-                if (!card->getFaceDown() && serverrules::exists(card)) {
+                if (!card->getFaceDown()) {
                     for (const QString &keyword : combatKeywordsOf(library, card, nullptr)) {
                         if (keyword.compare(QStringLiteral("Haste"), Qt::CaseInsensitive) == 0) {
                             haste = true;
@@ -1380,8 +1618,10 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
     return unknown ? TargetKeywordVerdict::Unknown : TargetKeywordVerdict::Allowed;
 }
 
-rules::Match
-protectedFrom(const rules::CardScriptLibrary &library, const Server_Card *protectedCard, const Server_Card *source)
+rules::Match protectedFrom(const rules::CardScriptLibrary &library,
+                           const Server_Card *protectedCard,
+                           const Server_Card *source,
+                           bool attached)
 {
     const Server_CardZone *zone = protectedCard ? protectedCard->getZone() : nullptr;
     Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
@@ -1390,7 +1630,7 @@ protectedFrom(const rules::CardScriptLibrary &library, const Server_Card *protec
     }
     const QStringList keywords = combatKeywordsOf(library, protectedCard);
     const bool mayBeLost = keywords.contains(QString::fromLatin1(kProtectionMayBeLostKeyword));
-    const QList<rules::ProtectionSpec> specs = rules::ProtectionSpec::allIn(keywords);
+    QList<rules::ProtectionSpec> specs = rules::ProtectionSpec::allIn(keywords);
     if (specs.isEmpty()) {
         return rules::Match::No;
     }
@@ -1419,12 +1659,36 @@ protectedFrom(const rules::CardScriptLibrary &library, const Server_Card *protec
                 youKnown = false; // an Aura an opponent controls may be the grantor
             }
         }
-        const Server_CardZone *table = you->getZones().value(ZoneNames::TABLE);
-        holder.youColorsKnown = youKnown && table;
-        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            if (!serverrules::exists(card)) {
-                continue; // CR 702.26b: a phased-out permanent is treated as though it doesn't exist
+        // `Protection from NotCommanderColorID`: the identity of the controller's commanders. With no commander the
+        // identity is undefined (CR 903.4f), so the creature gets no protection from it. When another player controls
+        // something attached, "your commander" may be that player's, so the answer stays unknown.
+        holder.commanderColorsKnown = youKnown;
+        const auto *youPlayer = qobject_cast<const Server_Player *>(you);
+        holder.noCommander = youPlayer && youPlayer->getCommanders().isEmpty();
+        if (!youPlayer) {
+            holder.commanderColorsKnown = false;
+        }
+        for (const Server_Card *commander : youPlayer ? youPlayer->getCommanders() : QList<const Server_Card *>()) {
+            const auto found = library.find(commander->getName());
+            if (!found) {
+                holder.commanderColorsKnown = false;
+                break;
             }
+            const QString letters = rules::colorIdentity(*found.script);
+            static const QList<QPair<QChar, QString>> names = {{QLatin1Char('W'), QStringLiteral("White")},
+                                                               {QLatin1Char('U'), QStringLiteral("Blue")},
+                                                               {QLatin1Char('B'), QStringLiteral("Black")},
+                                                               {QLatin1Char('R'), QStringLiteral("Red")},
+                                                               {QLatin1Char('G'), QStringLiteral("Green")}};
+            for (const auto &entry : names) {
+                if (letters.contains(entry.first) && !holder.commanderColors.contains(entry.second)) {
+                    holder.commanderColors.append(entry.second);
+                }
+            }
+        }
+        holder.youColorsKnown = youKnown && you->getZones().value(ZoneNames::TABLE);
+        // CR 702.26b: a phased-out permanent is treated as though it doesn't exist.
+        for (const Server_Card *card : serverrules::permanentsOf(youPlayer)) {
             const rules::CardFacts f = serverrules::factsOf(library, card, true, false);
             if (!f.colorsKnown) {
                 holder.youColorsKnown = false;
@@ -1437,9 +1701,33 @@ protectedFrom(const rules::CardScriptLibrary &library, const Server_Card *protec
             }
         }
     }
+    // "This effect doesn't remove White Ward" only spares the card that grants the protection. Two cards granting the
+    // same one share a keyword, and each one's effect removes the other.
+    QStringList spared;
+    if (attached && std::any_of(specs.cbegin(), specs.cend(),
+                                [](const rules::ProtectionSpec &spec) { return spec.hostException; })) {
+        spared = selfExemptQualities(game, library, source);
+        for (const Server_Card *other : protectedCard->getAttachedCards()) {
+            if (spared.isEmpty()) {
+                break;
+            }
+            if (other != source) {
+                for (const QString &quality : selfExemptQualities(game, library, other)) {
+                    spared.removeAll(quality);
+                }
+            }
+        }
+    }
+    rules::CardFacts grantorFacts = facts;
+    grantorFacts.isSource = true;
     rules::Match result = rules::Match::No;
-    for (const rules::ProtectionSpec &spec : specs) {
-        const rules::Match m = spec.matches(facts, &holder);
+    for (rules::ProtectionSpec &spec : specs) {
+        if (!attached && spec.exceptionsAttachedOnly) {
+            spec.exceptions.clear();
+            spec.exceptionUnreadable = false;
+        }
+        const bool grantedBySource = spec.hostException && spared.contains(spec.quality);
+        const rules::Match m = spec.matches(grantedBySource ? grantorFacts : facts, &holder);
         if (m == rules::Match::Yes) {
             // A lose-all-abilities effect may have removed this protection (timestamps aren't kept): not a confident
             // Yes.

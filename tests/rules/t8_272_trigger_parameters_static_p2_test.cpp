@@ -138,11 +138,11 @@ TEST(T8_272TriggerParametersStaticP2, ChangesZoneImprintsTriggeredCard)
     EXPECT_EQ(reasons, QStringList{}) << reasons.join(",").toStdString();
 }
 
-TEST(T8_272TriggerParametersStaticP2, ChangesZoneCostChainStaysManual)
+TEST(T8_272TriggerParametersStaticP2, ChangesZoneCostChainIsOffered)
 {
-    // Ulamog's Despoiler: "you may put two cards ... If you do" pays a cost, so the run has nobody to ask.
+    // Ulamog's Despoiler: "you may put two cards ... If you do" is offered like an enters trigger (#3851).
     const QStringList reasons = reasonsFor(kChangesZoneCost, kCostChain);
-    EXPECT_TRUE(reasons.contains(staticReason(QStringLiteral("ChangesZone")))) << reasons.join(",").toStdString();
+    EXPECT_FALSE(reasons.contains(staticReason(QStringLiteral("ChangesZone")))) << reasons.join(",").toStdString();
 }
 
 TEST(T8_272TriggerParametersStaticP2, DamageDoneImprintsTriggeredSource)

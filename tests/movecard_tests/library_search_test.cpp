@@ -28,6 +28,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/event_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -209,9 +210,17 @@ const char *kScripts[][2] = {
                "SVar:X:1\n"},
 };
 
-std::string makeDeck(int unscripted = 0, bool split = false, bool includeWalker = false, bool altCards = false)
+std::string makeDeck(int unscripted = 0,
+                     bool split = false,
+                     bool includeWalker = false,
+                     bool altCards = false,
+                     bool altTitles = false)
 {
     DeckList deck;
+    if (altTitles) {
+        deck.addCard("Test Jewel", "main"); // Test Gem under another title
+        deck.addCard("Test Jewel", "main");
+    }
     if (altCards) {
         for (const char *name : {"Test Alt True", "Test Alt False", "Test Alt May"}) {
             deck.addCard(name, "main");
@@ -286,6 +295,7 @@ protected:
     bool splitCard = false;     ///< a split card and a tutor for instants in every deck
     bool includeWalker = false; ///< a planeswalker and a planeswalker-to-battlefield tutor in every deck
     bool altCards = false;      ///< the DestAltSVar cards in every deck
+    bool altTitles = false;     ///< Test Gem printed as "Test Jewel" in every deck
 
     void SetUp() override
     {
@@ -338,13 +348,14 @@ protected:
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck(unscriptedCards, splitCard, includeWalker, altCards));
+            cmd.set_deck(makeDeck(unscriptedCards, splitCard, includeWalker, altCards, altTitles));
             GameEventStorage ges;
             ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
             players[i]->setReadyStart(true);
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to the stack, so only bears are left near the top.
@@ -467,6 +478,20 @@ bool hasShuffle(const GameEventStorage &ges)
         }
     }
     return false;
+}
+
+/// The card reveals sent to every player.
+QList<Event_RevealCards> publicReveals(const GameEventStorage &ges)
+{
+    QList<Event_RevealCards> result;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_RevealCards::ext)) {
+            EXPECT_TRUE(item->getRecipients().testFlag(GameEventStorageItem::SendToOthers));
+            result.append(event.GetExtension(Event_RevealCards::ext));
+        }
+    }
+    return result;
 }
 
 TEST_F(LibrarySearchTest, StrippedPromptHidesMatchingCardCount)
@@ -1293,6 +1318,45 @@ TEST_F(LibrarySearchTest, DifferentNamesTakesTwoDifferentlyNamedCardsAndShuffles
     EXPECT_EQ(library(players[0]).size(), before.size());
 }
 
+// #4302: a card under an alternate title still has its real name, so it doesn't differ from the card's other printings.
+TEST_F(LibrarySearchTest, DifferentNamesReadsAnAlternateTitleAsTheRealName)
+{
+    server.library.addEdition("1 C Test Gem @Some Artist ${\"flavorName\": \"Test Jewel\"}\n");
+    altTitles = true;
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Different Names");
+    const int before = library(players[0]).size();
+    const auto indexOf = [](const Event_PromptRequest &request, const std::string &label) {
+        for (int i = 0; i < request.prompt().options_size(); ++i) {
+            if (request.prompt().options(i).label() == label) {
+                return i;
+            }
+        }
+        ADD_FAILURE() << "not offered: " << label;
+        return 0;
+    };
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest first = requestOf(ges);
+    GameEventStorage refused;
+    EXPECT_NE(answer(players[0], first.prompt().prompt_id(),
+                     {unsigned(indexOf(first, "Test Jewel")), unsigned(indexOf(first, "Test Gem"))}, refused),
+              Response::RespOk);
+    EXPECT_EQ(library(players[0]).size(), before);
+    EXPECT_FALSE(hasShuffle(refused));
+
+    // Two truly different cards are taken.
+    GameEventStorage again;
+    ASSERT_EQ(resolve(players[0], spell, again), Response::RespOk);
+    const Event_PromptRequest second = requestOf(again);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], second.prompt().prompt_id(),
+                     {unsigned(indexOf(second, "Test Jewel")), unsigned(indexOf(second, "Test Idol"))}, done),
+              Response::RespOk);
+    EXPECT_EQ(library(players[0]).size(), before - 2);
+    EXPECT_TRUE(hasShuffle(done));
+}
+
 TEST_F(LibrarySearchTest, NoShuffleSearchLeavesTheShuffleToTheLaterLink)
 {
     startGame();
@@ -1358,6 +1422,57 @@ TEST_F(LibrarySearchTest, RevealItInTheDescriptionNamesTheFoundCard)
     ASSERT_EQ(notices.size(), 1);
     EXPECT_NE(notices[0].card_id(), -1);
     EXPECT_NE(notices[0].reason().find("Test Bear"), std::string::npos);
+}
+
+// #4301: "reveal it" shows everyone the found card itself, in the hand it went to.
+TEST_F(LibrarySearchTest, ARevealedFindIsShownToEveryone)
+{
+    startGame();
+    for (const char *name : {"Test Tutor", "Test Trinket Tutor"}) {
+        SCOPED_TRACE(name);
+        Server_Card *spell = cast(players[0], name);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        EXPECT_TRUE(publicReveals(ges).isEmpty()); // nothing is shown while the search is open
+        GameEventStorage done;
+        ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {0}, done), Response::RespOk);
+        const auto reveals = publicReveals(done);
+        ASSERT_EQ(reveals.size(), 1);
+        EXPECT_EQ(reveals[0].zone_name(), std::string(ZoneNames::HAND));
+        ASSERT_EQ(reveals[0].cards_size(), 1);
+        EXPECT_EQ(reveals[0].cards(0).name(), "Test Bear");
+    }
+}
+
+// #4301: a search that doesn't say "reveal" shows nobody anything.
+TEST_F(LibrarySearchTest, AFindThatIsNotRevealedIsShownToNobody)
+{
+    startGame();
+    for (const char *name : {"Test Any Tutor", "Test Must Tutor", "Test Quiet Tutor"}) {
+        SCOPED_TRACE(name);
+        Server_Card *spell = cast(players[0], name);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        GameEventStorage done;
+        ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {0}, done), Response::RespOk);
+        for (const GameEventStorage *events : {&ges, &done}) {
+            for (const auto *item : events->getGameEventList()) {
+                EXPECT_FALSE(item->getGameEvent().HasExtension(Event_RevealCards::ext));
+            }
+        }
+    }
+}
+
+// #4301: finding nothing reveals nothing.
+TEST_F(LibrarySearchTest, FindingNothingRevealsNothing)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Tutor");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {}, done), Response::RespOk);
+    EXPECT_TRUE(publicReveals(done).isEmpty());
 }
 
 // An unrestricted tutor ("a card") stays private.

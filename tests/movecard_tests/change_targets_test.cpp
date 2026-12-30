@@ -135,6 +135,10 @@ const char *kScripts[][2] = {
     {"relic", "Name:Test Relic\nManaCost:2\nTypes:Artifact\n"},
     {"swat", "Name:Test Swat\nManaCost:1 R\nTypes:Instant\n"
              "A:SP$ ChangeTargets | TargetType$ Spell,Activated,Triggered | Optional$ True | ValidTgts$ Card,Emblem\n"},
+    {"reroute", "Name:Test Reroute\nManaCost:U\nTypes:Instant\n"
+                "A:SP$ ChangeTargets | TargetType$ Activated | ValidTgts$ Card\n"},
+    {"triggeronly", "Name:Test Trigger Only\nManaCost:U\nTypes:Instant\n"
+                    "A:SP$ ChangeTargets | TargetType$ Triggered | ValidTgts$ Card\n"},
     {"pinger", "Name:Test Pinger\nManaCost:1 R\nTypes:Creature Human\nPT:1/1\n"
                "A:AB$ DealDamage | Cost$ T | ValidTgts$ Any | NumDmg$ 1\n"},
     {"flametongue",
@@ -157,6 +161,8 @@ const char *kScripts[][2] = {
                   "A:SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | RandomTarget$ True\n"},
     {"narrow", "Name:Test Narrow\nManaCost:U U\nTypes:Instant\n"
                "A:SP$ ChangeTargets | TargetType$ Spell | ValidTgts$ Card | ChangeSingleTarget$ True\n"},
+    {"boltbender", "Name:Test Boltbender\nManaCost:U U\nTypes:Instant\n"
+                   "A:SP$ ChangeTargets | Defined$ ValidStack SpellAbility | TargetType$ Spell | Optional$ True\n"},
     {"mirror", "Name:Test Mirror\nManaCost:2\nTypes:Artifact\n"
                "A:AB$ ChangeTargets | Cost$ T | TargetType$ Spell.singleTarget+IsTargeting You | ValidTgts$ Card | "
                "TargetRestriction$ Player | ChangeSingleTarget$ True\n"},
@@ -169,7 +175,8 @@ std::string makeDeck()
          {"Test Bolt",       "Test Deflect", "Test Redirect",    "Test Magnet", "Test Magnetizer", "Test Bear",
           "Test Rebound",    "Test Pest",    "Test Relic",       "Test Relic",  "Test Relic",      "Test Swat",
           "Test Swat",       "Test Pinger",  "Test Flametongue", "Test Bounce", "Test Chef",       "Test Meddle",
-          "Test Wild Magic", "Test Narrow",  "Test Mirror",      "Test Mirror"}) {
+          "Test Wild Magic", "Test Narrow",  "Test Mirror",      "Test Mirror", "Test Bolt",       "Test Boltbender",
+          "Test Reroute",    "Test Trigger Only", "Test Reroute", "Test Trigger Only"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -247,6 +254,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
     }
 
@@ -946,6 +954,71 @@ TEST_F(ChangeTargetsTest, SwatRedirectsActivatedAndTriggeredAbilitiesAndUndoRest
     EXPECT_EQ(arrowsFrom(players[0], triggerToken).first()->getTargetItem(), bear);
 }
 
+TEST_F(ChangeTargetsTest, ActivatedOnlyChangeTargetsAcceptsAnActivatedAbility)
+{
+    startGame();
+    Server_Card *bear = place(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *pinger = place(players[0], "Test Pinger", ZoneNames::TABLE);
+    Server_Card *reroute = place(players[0], "Test Reroute", ZoneNames::HAND);
+    ASSERT_TRUE(bear && pinger && reroute);
+
+    ASSERT_EQ(activateCmd(players[0], pinger), Response::RespOk);
+    Server_Card *abilityToken = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (c->isOfferedAbility()) {
+            abilityToken = c;
+            break;
+        }
+    }
+    ASSERT_NE(abilityToken, nullptr);
+    ASSERT_EQ(arrowTo(players[0], abilityToken, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {reroute}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], reroute, players[0], abilityToken), Response::RespOk);
+
+    ASSERT_EQ(resolveCmd(players[0], reroute), Response::RespOk)
+        << "an activated ability is a legal target for TargetType$ Activated";
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const PromptSpec &spec = game->getPendingResolve()->spec;
+    ASSERT_EQ(spec.kind, PromptSpec::PickMode);
+    int bearIndex = -1;
+    for (int i = 0; i < spec.options.size(); ++i) {
+        if (spec.options[i].cardId == bear->getId()) {
+            bearIndex = i;
+        }
+    }
+    ASSERT_GE(bearIndex, 0);
+    Command_PromptResponse pick;
+    pick.set_prompt_id(game->getPendingResolve()->promptId);
+    pick.add_option(unsigned(bearIndex));
+    GameEventStorage done;
+    ASSERT_EQ(players[0]->cmdPromptResponse(pick, rc, done), Response::RespOk);
+    ASSERT_EQ(arrowsFrom(players[0], abilityToken).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], abilityToken).first()->getTargetItem(), bear);
+}
+
+TEST_F(ChangeTargetsTest, TriggeredOnlyChangeTargetsRefusesAnActivatedAbility)
+{
+    startGame();
+    Server_Card *pinger = place(players[0], "Test Pinger", ZoneNames::TABLE);
+    Server_Card *triggerOnly = place(players[0], "Test Trigger Only", ZoneNames::HAND);
+    ASSERT_TRUE(pinger && triggerOnly);
+
+    ASSERT_EQ(activateCmd(players[0], pinger), Response::RespOk);
+    Server_Card *abilityToken = nullptr;
+    for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (c->isOfferedAbility()) {
+            abilityToken = c;
+            break;
+        }
+    }
+    ASSERT_NE(abilityToken, nullptr);
+    ASSERT_EQ(arrowTo(players[0], abilityToken, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {triggerOnly}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], triggerOnly, players[0], abilityToken), Response::RespOk);
+    EXPECT_NE(resolveCmd(players[0], triggerOnly), Response::RespOk)
+        << "an activated ability is not a legal target for TargetType$ Triggered";
+}
+
 TEST_F(ChangeTargetsTest, SeveralArrowsAreEachChangedAndUndoRestoresEveryArrow)
 {
     startGame();
@@ -1197,6 +1270,53 @@ TEST_F(ChangeTargetsTest, DefinedRememberedChangesTheRememberedSpell)
     ASSERT_EQ(players[0]->cmdPromptResponse(pick, rc, done), Response::RespOk);
     ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
     EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), players[2]);
+}
+
+// Boltbender: `Defined$ ValidStack SpellAbility | Optional$ True` asks one optional pick per arrow of every other
+// object on the stack (no separate yes / no), so one spell can be redirected while another keeps its target.
+TEST_F(ChangeTargetsTest, ValidStackRedirectsSomeOtherSpellsAndLeavesOthersAlone)
+{
+    startGame();
+    Server_Card *boltA = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *boltB = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *bender = place(players[0], "Test Boltbender", ZoneNames::HAND);
+    ASSERT_TRUE(boltA && boltB && bender);
+    ASSERT_EQ(moveCmd(players[0], {boltA}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], boltA, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {boltB}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], boltB, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {bender}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+
+    ASSERT_EQ(resolveCmd(players[0], bender), Response::RespOk);
+    int picks = 0;
+    while (game->getPendingResolve() != nullptr && picks < 4) {
+        const PromptSpec &spec = game->getPendingResolve()->spec;
+        ASSERT_EQ(spec.kind, PromptSpec::PickPlayer) << "the pick itself is the only question, not a yes / no first";
+        EXPECT_EQ(spec.min, 0) << "any number of the other spells may be left alone";
+        Command_PromptResponse answer;
+        answer.set_prompt_id(game->getPendingResolve()->promptId);
+        if (picks == 0) { // the newest spell on the stack is asked first
+            int index = -1;
+            for (int i = 0; i < spec.options.size(); ++i) {
+                if (spec.options[i].playerId == players[2]->getPlayerId()) {
+                    index = i;
+                }
+            }
+            ASSERT_GE(index, 0);
+            answer.add_option(unsigned(index));
+        }
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, ges), Response::RespOk);
+        ++picks;
+    }
+    EXPECT_EQ(picks, 2) << "one pick per other spell";
+    ASSERT_EQ(arrowsFrom(players[0], boltA).size(), 1);
+    ASSERT_EQ(arrowsFrom(players[0], boltB).size(), 1);
+    EXPECT_EQ(arrowsFrom(players[0], boltA).first()->getTargetItem(), players[1]) << "kept";
+    EXPECT_EQ(arrowsFrom(players[0], boltB).first()->getTargetItem(), players[2]) << "redirected";
+
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(arrowsFrom(players[0], boltB).first()->getTargetItem(), players[1]);
 }
 
 TEST_F(ChangeTargetsTest, TargetRestrictionCardSelectorNarrowsTheNewTarget)

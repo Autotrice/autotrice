@@ -4,7 +4,9 @@
  *  @ingroup Tests
  */
 
+#include <cstdint>
 #include "game/effect_handler.h"
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -92,6 +94,13 @@ const char *kScripts[][2] = {
     {"chainduel", "Name:Test Chain Duel\nManaCost:1 G\nTypes:Instant\n"
                   "A:SP$ TargetOnly | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | SubAbility$ DBFight\n"
                   "SVar:DBFight:DB$ Fight | Defined$ Targeted\n"},
+    {"stomp",
+     "Name:Test Stomp\nManaCost:2 G\nTypes:Sorcery\n"
+     "A:SP$ PutCounter | ValidTgts$ Creature.YouCtrl | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ DBFight\n"
+     "SVar:DBFight:DB$ Fight | Defined$ ParentTarget | ValidTgts$ Creature.YouDontCtrl\n"},
+    {"epic", "Name:Test Epic\nManaCost:1 G\nTypes:Sorcery\n"
+             "A:SP$ Pump | ValidTgts$ Creature.YouCtrl | NumAtt$ +1 | NumDef$ +2 | SubAbility$ DBFight\n"
+             "SVar:DBFight:DB$ Fight | Defined$ ParentTarget | ValidTgts$ Creature.YouDontCtrl\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
@@ -102,6 +111,8 @@ std::string makeDeck()
     DeckList deck;
     deck.addCard("Test Duel", "main");
     deck.addCard("Test Chain Duel", "main");
+    deck.addCard("Test Stomp", "main");
+    deck.addCard("Test Epic", "main");
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Golem", "main");
@@ -179,6 +190,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -404,6 +416,87 @@ TEST_F(FightTest, DefinedTargetedFightsTheEarlierLinksTwoTargets)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(golem->getDamage(), 0);
+}
+
+TEST_F(FightTest, CounterPlacedEarlierInTheResolveCountsForTheFight)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Stomp", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, mine), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, theirs), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1); // 3/3 takes 2 and survives
+    EXPECT_EQ(mine->getDamage(), 2);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1); // takes 3
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(mine->getDamage(), 0);
+    EXPECT_EQ(mine->getCounters().value(0, 0), 0);
+}
+
+TEST_F(FightTest, PumpBeforeTheFightCountsForTheFight)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Epic", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, mine), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, theirs), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1); // 3/4 takes 2 and survives
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1); // takes 3
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(mine->getDamage(), 0);
+}
+
+TEST_F(FightTest, PlannedCounterAndPumpAreCountedOnceInTheDamage)
+{
+    for (const char *name : {"Test Stomp", "Test Epic"}) {
+        startGame();
+        Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+        Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        ASSERT_EQ(arrow(players[0], spell, mine), Response::RespOk);
+        ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        EXPECT_EQ(golem->getDamage(), 3) << name; // the bear is 3/3 (counter) or 3/4 (pump), not more
+        EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1) << name; // takes 4, toughness 3 or 4
+        delete game;
+        game = nullptr;
+    }
+}
+
+TEST(FightPlanContext, LeavingIsFalseWhenTheContextHasNoIsLeaving)
+{
+    // A4: a context built without isLeaving (a replacement body's) must answer false, not throw bad_function_call.
+    EffectPlanContext bare;
+    EXPECT_FALSE(bare.leaving(nullptr));
+    EffectPlanContext marked;
+    marked.isLeaving = [](const Server_Card *c) { return c == nullptr; };
+    EXPECT_TRUE(marked.leaving(nullptr));
+}
+
+TEST(FightPlanContext, LiveSubjectsKeepsEveryCardWhenTheContextHasNoIsLeaving)
+{
+    // A card is never dereferenced under Skip, so a stand-in address is enough to prove the empty callback isn't called.
+    auto *fake = reinterpret_cast<Server_Card *>(static_cast<std::uintptr_t>(0x10));
+    EffectTarget target;
+    target.card = fake;
+    EffectPlanContext bare;
+    QList<EffectTarget> kept;
+    EXPECT_TRUE(effectsupport::liveSubjects(bare, {target}, effectsupport::LeavingPolicy::Skip, "x", kept).isEmpty());
+    EXPECT_EQ(kept.size(), 1);
+    EffectPlanContext marked;
+    marked.isLeaving = [fake](const Server_Card *c) { return c == fake; };
+    EXPECT_TRUE(effectsupport::liveSubjects(marked, {target}, effectsupport::LeavingPolicy::Skip, "x", kept).isEmpty());
+    EXPECT_EQ(kept.size(), 0);
 }
 
 } // namespace

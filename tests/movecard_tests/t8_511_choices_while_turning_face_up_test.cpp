@@ -215,6 +215,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         game->setActivePhase(3); // first main phase, so the special action is allowed
     }
 
@@ -501,6 +502,12 @@ TEST_F(TurnUpChoicesTest, TurnUpCopyEndsWhenTurnedFaceDown)
     answer(p, 0);
     EXPECT_EQ(card->getCopyOf(), QStringLiteral("Test Giant"));
     EXPECT_EQ(card->getPT(), QStringLiteral("3/3"));
+    serverrules::DurationMoment endOfTurn;
+    endOfTurn.kind = serverrules::DurationMoment::TurnEnd;
+    endOfTurn.activePlayer = game->getActivePlayer();
+    GameEventStorage turnGes;
+    game->sweepDurations(endOfTurn, turnGes);
+    EXPECT_EQ(card->getCopyOf(), QStringLiteral("Test Giant")) << "the copy lasts past the end of the turn";
     ASSERT_EQ(turnFaceDown(p, card), Response::RespOk);
     EXPECT_TRUE(card->getCopyOf().isEmpty()) << "the copy ends when it is turned face down";
 }

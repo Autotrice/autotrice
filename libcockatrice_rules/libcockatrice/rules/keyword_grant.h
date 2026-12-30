@@ -10,6 +10,7 @@
 
 #include <QMap>
 #include <QStringList>
+#include <optional>
 
 namespace rules
 {
@@ -59,6 +60,10 @@ struct KeywordGrant
     QStringList sharedZones;          ///< the zones named by SharedKeywordsZone$
     ValidSelector sharedRestrictions; ///< SharedRestrictions$: which cards in those zones share their keywords
     QStringList unsupported;          ///< stable reasons (`keyword:...`, `valid:...`, `param:...`, `affected:...`)
+    /// GRANTED-KW-MANUAL: support-only reasons (`granted-kw-manual:<family>`) for keywords that are granted and shown
+    /// on the permanent, but whose trigger, permission or cost the server does not run from the granted copy. They do
+    /// not block the grant: the other keywords of the line (and any combat keyword it grants) still apply.
+    QStringList manualReasons;
 
     [[nodiscard]] bool supported() const
     {
@@ -70,10 +75,12 @@ struct KeywordGrant
     /// Animate's `Keywords$` applies), so the parameterised keywords the server reads live from the board
     /// (isGrantableParamKeyword) are accepted. An Effect's statics keep the plain-keyword rule.
     /// @p anyZone: read the line even when its `AffectedZone$` names no battlefield (the server's cross-zone reader).
+    /// @p buffGrant: the grant is an Animate/Pump buff's `Keywords$`, whose granted Equip the server runs.
     static KeywordGrant parse(const ScriptAbility &ability,
                               const QMap<QString, QString> &svars = {},
                               bool battlefieldStatic = false,
-                              bool anyZone = false);
+                              bool anyZone = false,
+                              bool buffGrant = false);
 };
 
 /**
@@ -109,39 +116,32 @@ struct KeywordRemoval
 bool keywordRemovalMatches(const QString &lost, const QString &keyword);
 
 /**
- * ZONE-KEYWORDS: what one `S:Mode$ Continuous | AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` line grants to
- * the cards in a player's hand. Only plain `Cycling:<cost>` and `Miracle:<cost>` are read: the server asks for them
- * when the card is cycled, or drawn as the first card of the turn (granted keywords of the card in that zone, computed
- * on every call, never stored). Every other keyword (TypeCycling, Flashback, Unearth, Foretell, ...), other zone,
- * gate, or extra parameter leaves the line unsupported with a
- * `zone-keyword:<keyword>` or `param:<key>` reason. `EffectZone$` may only be Battlefield (the default).
+ * ZONE-KEYWORDS: what one `S:Mode$ Continuous | AffectedZone$ Hand|Stack|Graveyard | AddKeyword$ ...` line grants.
+ * Every zone reader is strict: a keyword is supported only when the server actually reads the granted copy in that
+ * zone; anything else is refused with `zone-keyword:<family>` (a `param:<key>` / `valid:` reason for a bad shape) so
+ * the support badge tells the player to apply it by hand instead of silently doing nothing.
  *
- * STACK-CONVOKE: `AffectedZone$ Stack | AddKeyword$ Convoke` gives the keyword to the spells it names while they are
- * on the stack, so the cast payment can tap creatures (`stack` is true; read by CostPayer). Every other keyword stays
- * unsupported with a `zone-keyword:<keyword>` reason, except the GRANTED-INFO set below.
+ * Hand: `Cycling:<cost>`, `TypeCycling:<type>:<cost>`, `Miracle:<cost>` (the hand reader carries an unreadable
+ * Miracle cost and tells the drawer to pay it by hand) and `Foretell` are read, computed from the board on every call.
+ * `EffectZone$` may only be Battlefield (the default).
  *
- * GRANTED-INFO: Replicate, Demonstrate, Conspire, Casualty, Split second, Scavenge, Encore, Retrace, Ripple, Prowl and
- * Mayhem pass in all three zones like their printed `K:` lines (which have no reader): the line is supported, the
- * keyword is informational and the player applies it by hand. Storm, Rebound, Dredge, Delve and Improvise have a
- * printed reader the granted copy does not run, so they stay unsupported with a `zone-keyword:<keyword>` reason.
+ * Stack: `Convoke`, `Improvise` and `Delve` are read by the cast payment; `Affinity:<Valid>` and `Undaunted` by the
+ * cast cost (each grantor counts, CR 702.41b); `Lifelink` and `Deathtouch` by the damage planner (which leaves a
+ * damaging spell to the players); a plain `Cascade` or `Storm` is offered as the spell's cast trigger; the damage
+ * prevention sentences (#3058) by the damage planner; `Blitz` is left to the player with a notice at cast.
  *
- * STACK-AFFINITY: `AffectedZone$ Stack | AddKeyword$ Affinity:<Valid>` gives the spell the keyword, which the server
- * adds to the spell's own when it prices the cast (each grantor counts, CR 702.41b). Lifelink on the stack is read by
- * the spell's damage step, which refuses to resolve a damaging spell that has it (by hand).
+ * Graveyard: `Flashback` (bare or plain mana, PlayPermissionStatic), `Unearth:<cost>`,
+ * `Escape:<cost|CardManaCost> ExileFromGrave<N/valid/..>`, `Harmonize`, bare `Jump-start`, `Retrace` and
+ * `Beam me up` are read through grantedGraveyardKeywordsOf while the grantor is on the battlefield. A hidden keyword
+ * adds text to the card facts only (GRAVE-HIDDEN-KW).
  *
- * GRAVEYARD-KEYWORDS: `AffectedZone$ Graveyard | AddKeyword$ Unearth:<cost>` and
- * `AddKeyword$ Escape:<cost|CardManaCost> ExileFromGrave<N/valid/..>` give the cards in a graveyard the keyword
- * (`graveyard` is true). The server reads it through grantedGraveyardKeywordsOf when the card is unearthed or cast from
- * the graveyard, and only while the grantor is on the battlefield. A bare `AddKeyword$ Flashback` is the
- * play-permission reader's (PlayPermissionStatic); every other keyword (Embalm, a costed Flashback, bar the
- * GRANTED-INFO set), gate or `EffectZone$` stays unsupported with a `zone-keyword:<keyword>` or `param:<key>` reason.
+ * STACK-GATE: a stack or graveyard grant may carry the `CheckSVar$` / `SVarCompare$` / `Condition$` gate
+ * StaticCondition reads; the server measures it on every call (ContinuousWalk::gate), and a gate that fails grants
+ * nothing.
  *
- * STACK-GATE: a stack grant may carry the `CheckSVar$` / `SVarCompare$` / `Condition$` gate StaticCondition reads; the
- * server measures it on every call (ContinuousWalk::gate), and a gate that fails grants nothing.
- *
- * STACK-CASCADE: a plain `Cascade` grant gives the spell the cast trigger (CR 702.85) in the grantor's name: when the
- * spell is cast, the grantor's face offers `DB$ Cascade` (CardScript::parse adds the SVars). Each grantor is one
- * trigger. Replicate on the stack is GRANTED-INFO only.
+ * STACK-CASCADE / STACK-STORM: a plain `Cascade` or `Storm` grant gives the spell the cast trigger (CR 702.85 /
+ * 702.40a) in the grantor's name: when the spell is cast, the grantor's face offers the trigger (CardScript::parse
+ * adds the SVars). Each grantor is one trigger.
  */
 struct ZoneKeywordGrant
 {
@@ -154,8 +154,8 @@ struct ZoneKeywordGrant
     /// Flame Burst.`). No keyword reader names them: the card-facts keyword list carries them so a selector's
     /// `hasKeyword<text>` can match, and nothing else runs them.
     QStringList hiddenKeywords;
-    /// STACK-GATE: the `CheckSVar$` / `Condition$` / `IsPresent$` gate of a stack grant; not conditional for a plain
-    /// one.
+    /// STACK-GATE: the `CheckSVar$` / `Condition$` / `IsPresent$` gate of a stack or graveyard grant; not conditional
+    /// for a plain one.
     StaticCondition condition;
     QStringList unsupported; ///< stable reasons (`zone-keyword:...`, `param:...`, `valid:...`, `affected:...`)
 
@@ -163,14 +163,19 @@ struct ZoneKeywordGrant
     {
         return present && unsupported.isEmpty() && (!keywords.isEmpty() || !hiddenKeywords.isEmpty());
     }
-    /// @p svars resolves a gate's `CheckSVar$ X` (the grantor's SVars); a gate on a Hand or Graveyard grant stays
-    /// refused.
+    /// @p svars resolves a gate's `CheckSVar$ X` (the grantor's SVars); a gate on a Hand grant stays refused.
     static ZoneKeywordGrant parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 };
 
 /// STACK-CASCADE: the SVars CardScript::parse adds to a face that grants Cascade to spells on the stack.
 inline constexpr const char *kStackCascadeTrigger = "StackCascadeTrig";
 inline constexpr const char *kStackCascadeRun = "StackCascadeRun";
+
+/// STACK-STORM: the SVars CardScript::parse adds to a face that grants Storm to spells on the stack
+/// (`AffectedZone$ Stack | AddKeyword$ Storm`). The server offers this trigger for the spell when it is cast.
+inline constexpr const char *kStackStormTrigger = "StackStormTrig";
+inline constexpr const char *kStackStormRun = "StackStormRun";
+inline constexpr const char *kStackStormCount = "StackStormCount";
 
 /// The selector a Continuous static's `Affected$` / `AffectedDefined$` (Self, Enchanted, Equipped) names; empty
 /// with a reason appended to @p unsupported when the form is not readable.
@@ -211,6 +216,16 @@ bool isChosenPlayerProtection(const QString &keyword);
 /// for its controller. The same keyword on a permanent has no reader.
 bool isYourChosenNameProtection(const ScriptAbility &ability, const QString &keyword);
 
+/// `Protection:Card.cmcChosenEvenOdd,...[:text]` or `Protection:Card.cmcNEChosenNumber,...[:text]` on a permanent's own
+/// static, whose script makes that choice as it enters: grantedKeywordsOf puts the stored choice into the selector.
+bool isOwnChosenValueProtection(const ScriptAbility &ability,
+                                const QString &keyword,
+                                const QMap<QString, QString> &svars);
+
+/// @p keyword (see isOwnChosenValueProtection) with the permanent's choices put in: @p parity is "Odd", "Even" or
+/// empty. Empty when the choice it needs hasn't been made.
+QString resolveChosenValueProtection(const QString &keyword, const QString &parity, std::optional<int> number);
+
 /// Protection from the player with id @p playerId, as ProtectionSpec reads it.
 QString playerProtectionKeyword(int playerId);
 
@@ -223,6 +238,10 @@ bool isChosenTypeLandwalk(const QString &keyword);
 
 /// `Landwalk:YourBasic`: resolved to `Landwalk:<basic>` for each basic land type the grantor's controller controls.
 bool isYourBasicLandwalk(const QString &keyword);
+
+/// KEYWORD-DEFINED: whether @p keyword is `Protection from EachCMCAmongDefined` on a line whose `KeywordDefined$`
+/// selector is readable (Rebbec): the server grants protection from each mana value among the permanents it names.
+bool isDefinedManaValueProtection(const ScriptAbility &ability, const QString &keyword);
 
 /// `Ward:<SVar>` where @p svars defines `<SVar>` as a measurable CountExpr.
 bool isVariableWard(const QString &keyword, const QMap<QString, QString> &svars, QString *varName = nullptr);

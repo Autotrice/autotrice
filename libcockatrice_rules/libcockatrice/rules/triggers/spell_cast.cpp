@@ -7,7 +7,6 @@
 #include "../trigger_spellcast.h"
 #include "event_params.h"
 
-#include <QHash>
 #include <memory>
 
 namespace rules
@@ -15,37 +14,6 @@ namespace rules
 
 namespace
 {
-
-/// `SnowSpentForCardsColor$ True`: snow mana of one of the spell's colours was spent on it. The provenance ledger
-/// knows snow per mana type (a colour), so each of the spell's colours is asked; an unsure one keeps the answer
-/// Unknown, which never offers the trigger.
-Match snowOfSpellColors(const SpellFacts &spell)
-{
-    if (!spell.colorsKnown) {
-        reportGap(QStringLiteral("trigger:spell-colors-unknown"), QStringLiteral("SnowSpentForCardsColor"));
-        return Match::Unknown;
-    }
-    static const QHash<QString, int> types = {{QStringLiteral("White"), 0},
-                                              {QStringLiteral("Blue"), 1},
-                                              {QStringLiteral("Black"), 2},
-                                              {QStringLiteral("Red"), 3},
-                                              {QStringLiteral("Green"), 4}};
-    Match result = Match::No;
-    for (const QString &color : spell.colors) {
-        const auto type = types.constFind(color);
-        if (type == types.constEnd()) {
-            continue;
-        }
-        const Match m = spell.spentFrom.atLeastSnowOf(*type, 1);
-        if (m == Match::Yes) {
-            return Match::Yes;
-        }
-        if (m == Match::Unknown) {
-            result = Match::Unknown;
-        }
-    }
-    return result;
-}
 
 /// `ActivatorThisTurnCastEach$`: every comma alternative of ValidCard$ is counted on its own, and one the cast spell
 /// itself matches must meet the compare. A count that may still grow keeps the trigger manual instead of guessing.
@@ -88,6 +56,7 @@ bool spellMatches(const TriggerSpec &spec, const TriggerContext &context)
     caster.isTurnPlayer = context.casterIsTurnPlayer;
     caster.isEnchantedPlayer = context.casterIsEnchantedPlayer;
     caster.isRemembered = context.casterIsRemembered;
+    caster.isChosen = context.casterIsChosen;
     if ((spec.activator != TriggerSpec::PlayerFilter::Any || spec.activatorNotRemembered) &&
         !eventparams::playerAccepts(spec.activator, 0, caster, spec.activatorNotRemembered)) {
         return false;

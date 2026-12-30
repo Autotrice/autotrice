@@ -30,6 +30,9 @@ struct MemoryUse
     /// Some remembering ability of the face is not automated, so a player resolves it by hand and the server cannot
     /// know everything the permanent remembers.
     bool writerUnsupported = false;
+    /// An `as this enters` line of the face remembers. The server records that step even when it remembered nothing, so
+    /// a memory that was never written means a player did the step by hand, not that it is empty.
+    bool writesAsItEnters = false;
 };
 
 /// The memory use of @p face, kept per face contents (the scripts are not edited after loading).

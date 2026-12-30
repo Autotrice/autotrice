@@ -188,6 +188,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -291,18 +292,17 @@ TEST_P(RealScriptParse, ReportsWhatStillBlocksIt)
 INSTANTIATE_TEST_SUITE_P(T8676,
                          RealScriptParse,
                          ::testing::Values(SliceCard{"b/break_the_spell.txt", ""},
-                                           SliceCard{"c/crimestopper_sprite.txt", "defined:CastSA>Collected"},
+                                           SliceCard{"c/crimestopper_sprite.txt", ""},
                                            SliceCard{"d/demonic_junker.txt", ""},
                                            SliceCard{"f/foundry_helix.txt", ""},
                                            SliceCard{"h/hellish_sideswipe.txt", ""},
                                            SliceCard{"l/lethal_throwdown.txt", ""},
                                            SliceCard{"s/splitting_the_powerstone.txt", ""},
                                            SliceCard{"s/spotlight_falcon.txt", "count:CastSA"},
-                                           SliceCard{"s/sword_of_the_ages.txt",
-                                                     "defined:ChangeZone.SacrificedCards-without-producer"},
+                                           SliceCard{"s/sword_of_the_ages.txt", ""},
                                            SliceCard{"t/the_gitrog_ravenous_ride.txt", ""},
                                            SliceCard{"v/vitu_ghazi_inspector.txt", "count:CastSA"},
-                                           SliceCard{"v/vraska_golgari_queen.txt", "defined:Sacrificed"}));
+                                           SliceCard{"v/vraska_golgari_queen.txt", ""}));
 
 /// Casts @p spellName aimed at a permanent called @p victim of seat @p owner and resolves it for seat 0.
 class RememberedLkiTest : public ReadersTest

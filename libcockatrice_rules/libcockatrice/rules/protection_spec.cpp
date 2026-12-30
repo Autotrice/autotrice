@@ -3,6 +3,7 @@
 #include "protection_spec.h"
 
 #include "gap_report.h"
+#include "player_spec.h"
 
 #include <algorithm>
 
@@ -31,7 +32,7 @@ QString qualitySelectorText(const QString &quality)
         // Runed Halo: the name the source stored is what the matcher reads as `NamedCard`.
         return QStringLiteral("Card.NamedCard");
     }
-    if (quality == QLatin1String("Player.Opponent") || quality == QLatin1String("Player.PlayerUID_ChosenPlayerUID")) {
+    if (PlayerSpec::parse(quality).isOpponentsOnly() || quality == QLatin1String("Player.PlayerUID_ChosenPlayerUID")) {
         QString player = quality;
         player.replace(QLatin1String("PlayerUID_ChosenPlayerUID"), QLatin1String("Player.Chosen"));
         return QStringLiteral("Card.ControlledBy ") + player;
@@ -53,8 +54,12 @@ void readExceptions(const QStringList &parts, ProtectionSpec &spec)
     for (int i = 3; i < parts.size(); ++i) {
         for (const QString &raw : parts[i].split(QLatin1Char(','), Qt::SkipEmptyParts)) {
             const QString exception = raw.trimmed();
-            if (exception.isEmpty() || exception == QLatin1String("SBA")) {
-                continue; // a marker, not a selector
+            if (exception.isEmpty()) {
+                continue;
+            }
+            if (exception == QLatin1String("SBA")) {
+                spec.exceptionsAttachedOnly = true; // a marker, not a selector
+                continue;
             }
             if (exception == QLatin1String("Card.CardUID_HostCardUID")) {
                 spec.hostException = true; // the card granting the protection; only an attach check knows it
@@ -121,6 +126,12 @@ ProtectionSpec ProtectionSpec::parse(const QString &keyword)
         if (rest == QLatin1String("cardColors") || rest == QLatin1String("colorsYouCtrl")) {
             spec.present = true;
             spec.dynamic = rest == QLatin1String("cardColors") ? Dynamic::OwnColors : Dynamic::YouCtrlColors;
+            spec.quality = quality;
+            return spec;
+        }
+        if (rest == QLatin1String("NotCommanderColorID")) {
+            spec.present = true;
+            spec.dynamic = Dynamic::NotCommanderIdentity;
             spec.quality = quality;
             return spec;
         }
@@ -198,6 +209,19 @@ Match ProtectionSpec::matches(const CardFacts &source, const ProtectionHolder *h
         return exceptionVerdict(*this, source);
     }
     if (dynamic != Dynamic::None) {
+        if (dynamic == Dynamic::NotCommanderIdentity) {
+            if (!holder || !holder->commanderColorsKnown || !source.colorsKnown) {
+                reportGap(QStringLiteral("protection:unknown"), quality);
+                return Match::Unknown;
+            }
+            if (holder->noCommander) {
+                return Match::No;
+            }
+            const bool outside =
+                std::any_of(source.colors.cbegin(), source.colors.cend(),
+                            [holder](const QString &color) { return !holder->commanderColors.contains(color); });
+            return outside ? exceptionVerdict(*this, source) : Match::No;
+        }
         const bool own = dynamic == Dynamic::OwnColors;
         const bool known = holder && (own ? holder->colorsKnown : holder->youColorsKnown) && source.colorsKnown;
         if (!known) {

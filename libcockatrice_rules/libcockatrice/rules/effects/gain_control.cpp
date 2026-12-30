@@ -5,12 +5,13 @@
 // controller is not the caster (e.g. a chosen or targeted player); it reuses every check and the handler below.
 // The parsing is rules::ControlSpec (CTRL-S1a). Only a targeted permanent that the caster gains, for good or until
 // end of turn, is resolved (`Untap$` and, for until-end-of-turn, `AddKWs$` included), as is a `Defined$` card given to
-// a targeted player. Other player-target shapes, other new controllers, other durations, ExchangeControl, ControlPlayer
-// and control statics stay manual. GAINCONTROL-DURATION adds `LoseControl$ LeavesPlay / LoseControl / Untap` (until the
-// source leaves, changes controller or untaps) and a new controller named by an earlier link (`NewController$
-// ParentTarget`). GAINCONTROL-NEXTTURN adds `LoseControl$ UntilTheEndOfYourNextTurn`. GAINCONTROL-DIRECTION adds
-// GainControlVariant's `AllValid$ | ChangeController$ NextPlayerInChosenDirection` and GAINCONTROL-OWNER its
-// `ChangeController$ CardOwner` form.
+// a targeted player. Other player-target shapes, other new controllers, other durations, ExchangeControl
+// and control statics stay manual. `ControlPlayer | ValidTgts$` (T8-724, a player controls another's next turn) also
+// reads here, but stays manual until a client can play the controlled turn. GAINCONTROL-DURATION adds `LoseControl$
+// LeavesPlay / LoseControl / Untap` (until the source leaves, changes controller or untaps) and a new controller named
+// by an earlier link (`NewController$ ParentTarget`). GAINCONTROL-NEXTTURN adds `LoseControl$
+// UntilTheEndOfYourNextTurn`. GAINCONTROL-DIRECTION adds GainControlVariant's `AllValid$ | ChangeController$
+// NextPlayerInChosenDirection` and GAINCONTROL-OWNER its `ChangeController$ CardOwner` form.
 
 #include "../control_spec.h"
 #include "../count_expr.h"
@@ -68,9 +69,17 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
     // AddKWs$ is always granted until end of turn (gain_control_handler applies it as an EOT buff), so it does not
     // depend on the control's duration. The mass form (parseGainControlMassTake) still requires EOT for it.
     // Several permanents each change control. One card can't be handed to several players.
-    const int targetMax = spec.targetMax < 0 ? 1 : spec.targetMax; // -1: not written
-    if (targetMax < 1 || spec.targetMin > targetMax || (spec.controllerIsTarget && targetMax > 1)) {
-        reasons.append(QStringLiteral("targets:many"));
+    if (spec.targetMinComputed || spec.targetMaxComputed) {
+        // A computed bound (`TargetMax$ OneEach` with its SVar) is checked by the server's target-range reader
+        // when the spell is cast; the resolve acts on every arrow that reader allowed.
+        if (spec.controllerIsTarget) {
+            reasons.append(QStringLiteral("targets:many"));
+        }
+    } else {
+        const int targetMax = spec.targetMax < 0 ? 1 : spec.targetMax; // -1: not written
+        if (targetMax < 1 || spec.targetMin > targetMax || (spec.controllerIsTarget && targetMax > 1)) {
+            reasons.append(QStringLiteral("targets:many"));
+        }
     }
     reasons.removeDuplicates();
     return reasons;
@@ -88,6 +97,45 @@ QStringList checkExchangeControl(const ScriptAbility &ability, bool)
     if (!spec.defined.isEmpty()) {
         reasons.append(DefinedSpec::parse(spec.defined).reasons(QStringLiteral("ExchangeControl"), false));
     }
+    reasons.removeDuplicates();
+    return reasons;
+}
+
+/// CR 722 (game/effects/control_player_handler.cpp): the caster controls the targeted player's next turn. Another
+/// player named by Defined$ and another controller stay manual. `Combat$ True` (control of the target's next combat
+/// phase only) is read: the server starts it at that begin combat step and ends it with the combat phase.
+///
+/// The server side is complete, but no client can act for the controlled seat yet, so a controlled turn would stop the
+/// game: its player may not act and its controller has no way to. Every line therefore keeps `controlPlayer:no-client`.
+/// To switch it back on, once a client acts for the player whose `turn_controller_id` is its own seat
+/// (CommandContainer.acting_player_id): delete the line that adds the reason, the ControlPlayerSwitchedOn wrapper in
+/// t8_724_control_player_test.cpp and the expectations of the reason there and in t5_api_turn_structure_spec_test.cpp.
+QStringList checkControlPlayer(const ScriptAbility &ability, bool)
+{
+    const ControlSpec spec = ControlSpec::parse(ability);
+    if (spec.api != ControlSpec::Api::ControlPlayer) {
+        return {QStringLiteral("unparsed")};
+    }
+    QStringList reasons = spec.reasons;
+    // T8-724b: only `Defined$ Targeted|Player.Chosen|You` and `Controller$ Player.Chosen|ParentTarget|You` are read by
+    // the resolve side (control_player_handler.cpp). ControlSpec::parse lists the words that are no player reference
+    // at all; every other reference word is listed here. A word that needs the chain (a target, a chosen player) gets
+    // a `defined:ControlPlayer.` reason that script_support settles once the chain supplies it.
+    const auto judge = [&reasons](const QString &word, const QStringList &allowed, const char *what) {
+        if (word.isEmpty() || word == QLatin1String("You")) {
+            return;
+        }
+        if (!allowed.contains(word)) {
+            if (isSinglePlayerRef(word)) {
+                reasons.append(QStringLiteral("controlPlayer:") + QLatin1String(what) + QLatin1Char(':') + word);
+            }
+            return;
+        }
+        reasons.append(QStringLiteral("defined:ControlPlayer.") + word);
+    };
+    judge(spec.defined, {QStringLiteral("Targeted"), QStringLiteral("Player.Chosen")}, "defined");
+    judge(spec.newController, {QStringLiteral("Player.Chosen"), QStringLiteral("ParentTarget")}, "controller");
+    reasons.append(QStringLiteral("controlPlayer:no-client"));
     reasons.removeDuplicates();
     return reasons;
 }
@@ -117,6 +165,10 @@ void registerGainControlChecks(EffectRegistry &registry)
     // GainControlVariant (CTRL-S1a): the same shape, read and checked identically; ControlSpec::parse tells the two
     // apart only to keep the api they were written with.
     registry.add(QStringLiteral("GainControlVariant"), check);
+    EffectCheck controlPlayer;
+    controlPlayer.check = checkControlPlayer;
+    controlPlayer.changesBoard = true;
+    registry.add(QStringLiteral("ControlPlayer"), controlPlayer);
     EffectCheck exchange;
     exchange.check = checkExchangeControl;
     exchange.changesBoard = true;

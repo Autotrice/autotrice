@@ -32,7 +32,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// Standalone target (test-list.cmake only, not in grouped-tests.cmake), so it owns the global `rng`; the grouped
+// Standalone target (not in grouped-tests.cmake), so it owns the global `rng`; the grouped
 // pump_perpetual_test takes it from movecard_rng.cpp instead.
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 
@@ -193,6 +193,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

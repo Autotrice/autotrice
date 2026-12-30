@@ -82,6 +82,9 @@ struct TriggerSpec
         ExhaustActivated,   ///< a player activated an exhaust ability (Mode$ AbilityCast; triggers/ability_cast.cpp)
         AbilityActivated,   ///< a player put an activated ability (not a mana ability) on a stack (Mode$ AbilityCast;
                             ///< same file); the subject is the ability's source
+        AbilityTriggered,   ///< a permanent's own triggered ability was put on a stack by an attack or an entering
+                            ///< (Mode$ AbilityTriggered, general form; triggers/final_chapter.cpp); the subject is
+                            ///< the permanent the ability is on
         Clashed,            ///< a player clashed and the outcome is known (CR 701.30; triggers/clashed.cpp)
         Exploited,          ///< a creature was sacrificed to an exploit ability (CR 702.110; triggers/exploited.cpp)
         RolledDie,          ///< a player rolled a die (Mode$ RolledDie; triggers/rolled_die.cpp)
@@ -93,7 +96,7 @@ struct TriggerSpec
         TokenCreatedOnce, ///< one or more matching tokens were created together on a battlefield (same file)
         ManaExpend,       ///< a player's mana spent casting spells this turn reached N (triggers/mana_expend.cpp)
         DungeonCompleted, ///< a player completed a dungeon: the dungeon left and its name is on the player
-                          ///< (venture_handler.cpp notes it; the mode is in trigger_mode.cpp)
+                          ///< (designation_handler.cpp notes it; the mode is in trigger_mode.cpp)
         Attached,         ///< a card became attached to a permanent (Aura/Equipment/Fortification; the mode is in
                           ///< trigger_mode.cpp, noted by Server_AbstractPlayer::cmdAttachCard)
         Crewed,           ///< a creature crewed a Vehicle (the Vehicle is the subject; trigger_mode.cpp)
@@ -113,18 +116,22 @@ struct TriggerSpec
         Exerted, ///< a permanent became exerted (attack exert or an exert cost; trigger_mode.cpp)
         /// A cumulative upkeep was paid or not paid (the expanded `K:Cumulative upkeep` link; trigger_mode.cpp).
         PayCumulativeUpkeep,
-        Explores,          ///< a creature explored (trigger_mode.cpp; the revealed card is ValidExplored$)
-        Proliferate,       ///< a player proliferated (trigger_mode.cpp)
-        SpellCopy,         ///< a spell was copied (trigger_mode.cpp)
-        BecomeMonarch,     ///< a player became the monarch (trigger_mode.cpp)
-        Adapt,             ///< a permanent adapted (a PutCounter with Adapt$; trigger_mode.cpp)
-        BecomeRenowned,    ///< a creature became renowned (K:Renown; trigger_mode.cpp)
+        Explores,       ///< a creature explored (trigger_mode.cpp; the revealed card is ValidExplored$)
+        Proliferate,    ///< a player proliferated (trigger_mode.cpp)
+        SpellCopy,      ///< a spell was copied (trigger_mode.cpp)
+        BecomeMonarch,  ///< a player became the monarch (trigger_mode.cpp)
+        Adapt,          ///< a permanent adapted (a PutCounter with Adapt$; trigger_mode.cpp)
+        BecomeRenowned, ///< a creature became renowned (K:Renown; trigger_mode.cpp)
+        /// A permanent championed a card (CR 702.72): the champion is the subject, the exiled card is `explored`
+        /// (ValidCard$); the server derives it from the champion's own exile resolve (server_trigger_offers.cpp).
+        Championed,
         LosesGame,         ///< a player lost (conceded) the game (trigger_mode.cpp)
         FacesDilemma,      ///< a player faced a dilemma: chose modes for a spell or ability (trigger_mode.cpp)
         ChangesController, ///< a permanent on a battlefield changed controller (trigger_mode.cpp)
         TurnBegin,         ///< a turn began (trigger_mode.cpp)
         Shuffled,          ///< a player shuffled their library (trigger_mode.cpp)
         DayTimeChanges,    ///< day became night or night became day (trigger_mode.cpp)
+        Vote,              ///< the players finished a vote; the offer records who voted with whom (trigger_mode.cpp)
         PhaseIn,           ///< a phased-out permanent phased in (server_phasing.cpp)
         PhaseOut,          ///< a permanent phased out (server_phasing.cpp)
         PhaseOutAll,       ///< one or more permanents phased out together, once per watcher (server_phasing.cpp)
@@ -139,6 +146,8 @@ struct TriggerSpec
         Countered,         ///< a spell or ability was countered (server_card_effects.cpp Step::Counter)
         State,             ///< a state trigger's condition may hold (CR 603.8; triggers/always.cpp)
         BecomesPlotted,    ///< a card became plotted (CR 702.170; trigger_mode.cpp; the plotted card is the subject)
+        DamagePrevented,   ///< damage that would be dealt to a player was prevented (Mode$ DamagePreventedOnce;
+                           ///< trigger_mode.cpp; the amount is what was prevented)
     };
     enum class PlayerFilter
     {
@@ -152,8 +161,9 @@ struct TriggerSpec
         Remembered, ///< Phase triggers of an Effect: `Player.IsRemembered`, a player the effect remembered (F3-10)
         ControlsRememberedCard, ///< Phase triggers of an Effect: `Player.controlsCard.IsRemembered`, the turn player
                                 ///< controls a card the effect remembered
-        Chosen,                 ///< Phase triggers: `Player.Chosen`, the player the source chose as it entered
-        CardOwner               ///< `Player.CardOwner`: the owner of the card the event or the delayed trigger is about
+        ControlsRememberedCreature, ///< `Player.controlsCreature.IsRemembered_GE1`: controls a remembered creature
+        Chosen,                     ///< Phase triggers: `Player.Chosen`, the player the source chose as it entered
+        CardOwner ///< `Player.CardOwner`: the owner of the card the event or the delayed trigger is about
     };
 
     /// A player a trigger-level key names (`OptionalDecider$`, `TriggerController$`).
@@ -191,6 +201,8 @@ struct TriggerSpec
     /// Phase triggers: a `!IsRemembered` qualifier on `ValidPlayer$` (Hold the Perimeter's "each other player's
     /// first upkeep"): the event player must not be one the source remembers.
     bool playerNotRemembered = false;
+    /// FacesDilemma: `Random$ True`, only a dilemma whose modes were chosen at random.
+    bool randomOnly = false;
     /// Taps triggers: `Attacker$ True` only when the tap came from declaring the permanent an attacker, `False` only
     /// when it did not (1 / -1); 0 for either.
     int tapAttacker = 0;
@@ -327,11 +339,16 @@ struct TriggerSpec
         DefenderHasMostLife,
         /// `Player.OpponentOf TriggeredAttackingPlayer+!Defending` (AttackersDeclared): the attacking player has an
         /// opponent this declaration does not attack.
-        AttackerHasUnattackedOpponent
+        AttackerHasUnattackedOpponent,
+        /// `Player.IsRemembered+counters_<compare>_<type>` (an Effect's Always line): a player the Effect remembers
+        /// has that many `designationType` counters (designationCompare).
+        RememberedPlayerCounters
     };
     DesignationCondition designation = DesignationCondition::None;
     /// PlayerWithMostType: the type (or selector word) counted, as Forge writes it after `withMostType`.
     QString designationType;
+    /// RememberedPlayerCounters: how many counters the remembered player must have.
+    ConditionCompare designationCompare;
     /// Phase: `Revolt$ True`, an intervening "if" that a permanent you controlled left the battlefield this turn;
     /// the server judges it from the turn history when the phase begins. (`Delirium$ True` rides the central gate.)
     bool revolt = false;
@@ -379,6 +396,14 @@ struct TriggerSpec
     /// Destroyed: only a Dies event whose card was destroyed (a Destroy effect, lethal damage or deathtouch) offers it,
     /// not a sacrifice, zero toughness or the legend rule (#2269, CR 701.8).
     bool destroyedOnly = false;
+    /// Destroyed: `ValidCauser$ Player.Opponent` / `Player.You`, whose spell or ability destroyed it. 0 any.
+    enum class Causer
+    {
+        Any,
+        Opponent,
+        You
+    };
+    Causer causer = Causer::Any;
     /// ChangesZone: `NotThisAbility$ True`, the card did not change zone because of this trigger's own ability
     /// (Kodama of the East Tree: the permanent its effect put onto the battlefield does not set it off again).
     bool notThisAbility = false;
@@ -402,6 +427,9 @@ struct TriggerSpec
     QString produced; ///< TapsForMana: `Produced$` mana letters (WUBRGC) the tap must have added; empty for any
     /// TapsForMana: `Produced$ Chosen` / `ChosenColor`: the tap must have added the colour the trigger's source chose.
     bool producedChosen = false;
+    /// ManaAdded: `ValidSA$` names the ability that added the mana: 1 a mana ability, -1 `!ManaAbility` (a
+    /// stack-resolved Mana effect), 0 either. TapsForMana is always a mana ability.
+    int manaAbilityFilter = 0;
     /// SpellCast / AbilityActivated triggers: `TargetsValid$`, judged against each target as it is chosen.
     TargetsFilter targetsValid;
     bool hasTargetsValid = false;
@@ -424,6 +452,8 @@ struct TriggerSpec
     /// the activator controls that card, -1 when it does not, 0 when the trigger names none. Forge matches `You` there
     /// against the card's controller, not the watcher's.
     int activationSourceController = 0;
+    /// AbilityTriggered: the `ValidMode$` events ("Attacks", "ChangesZone") the ability's trigger may be one of.
+    QStringList abilityTriggerModes;
     SpellFilter spellFilter; ///< SpellCast triggers: `ValidCard$`, judged against the spell (colours included)
     /// SpellCast triggers: `ValidSA$ Spell` / `Spell.<props>`, the props judged against the spell like `ValidCard$`.
     SpellFilter spellAbilityFilter;
@@ -436,6 +466,9 @@ struct TriggerSpec
     /// server only knows once the cost is paid. Such a trigger is judged on that event (TriggerContext::spellPaidEvent)
     /// and never on the cast itself.
     bool needsCostFacts = false;
+    /// A spell's own cast trigger gated on `CheckSVar$ CastSA>Count$xPaid` ("if you do"): judged on the paid event
+    /// (needsCostFacts), offered only when the server recorded an X that passes, and the offer carries that X.
+    bool paidXGate = false;
     /// ChangesZone `ManaSpent$ <colour>` (CS3): the colour index (`WUBRG` = 0..4) of mana that must have been spent to
     /// cast the moved card; -1 when the trigger has none.
     int movedManaSpentColor = -1;
@@ -519,6 +552,9 @@ struct TriggerSpec
     QStringList excludedDestinations;
     /// ChangesZone: `ExcludedOrigins$` as zone names; a card that moves from one of these does not trigger it.
     QStringList excludedOrigins;
+    /// ChangesZone (ZoneChanged): `SpellResolved$ True`, only a spell that resolved (not countered or fizzled) moving
+    /// off the stack (CR 702.99a Cipher's encode trigger).
+    bool requiresResolvedSpell = false;
     /// ChangesZone (Static$ True): `TriggerController$ TriggeredCardController` on a card the watcher does not
     /// control, so the stackless run belongs to that card's controller rather than the watcher's.
     bool triggerControllerIsCard = false;
@@ -603,6 +639,11 @@ bool lifeGateCompare(const ScriptAbility &trigger, QString *compare = nullptr);
 /// stack and no question: not a no-op or Cleanup-only line, no target, choice, optional or cost-to-pay link, and every
 /// link a supported effect. The server lifts the refusal for exactly these lines.
 bool staticTriggerRuns(const CardFace &face, const ScriptAbility &trigger);
+
+/// Whether the Execute$ chain of @p trigger remembers the cards the triggering ability's cost tapped
+/// (`RememberObjects$ TriggeredSpellAbility>TappedCards`). They are chosen after the activation, so the server runs
+/// such a static line once they are known.
+bool triggerReadsTappedCards(const CardFace &face, const ScriptAbility &trigger);
 
 } // namespace rules
 

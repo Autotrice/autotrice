@@ -15,7 +15,7 @@ namespace rules
 {
 
 /**
- * What a card says about attaching (ATT-S1; plan-wave3.md section 7). Parsing only: nothing here
+ * What a card says about attaching (docs/forge-rules.md, "Attachment"). Parsing only: nothing here
  * attaches, pays or checks a target. It reads `K:Enchant:<valid>[:<description>]`,
  * `K:Equip:<cost>[:<valid>:<description>[:<extras>]]` and the `Attach` ability API (`A:AB$ / SP$ Attach`,
  * and `DB$ Attach` SVars through parseAbility).
@@ -140,6 +140,9 @@ struct AttachSpec
 
     /// ATT-S3: an Equip keyword read as the activated ability it is, `AB$ Attach | Cost$ <cost> |
     /// ValidTgts$ <valid or Creature.YouCtrl> | SorcerySpeed$ True`, so the ordinary ability machinery can run it.
+    /// The `AB$ Attach` line an Equip stands for; equipAsAbility parses it. A keyword granted by a buff has no face
+    /// to hold it, so the server stores this text in a synthesized one.
+    static QString equipAbilityLine(const Equip &equip);
     static ScriptAbility equipAsAbility(const Equip &equip);
 
     /// The activated ability numbered @p index on @p face. Numbers below face.abilities.size() are the `A:`

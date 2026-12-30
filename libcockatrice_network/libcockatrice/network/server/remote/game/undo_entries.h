@@ -20,6 +20,8 @@
 
 class Server_Game;
 class GameCommand;
+class GameEventStorage;
+struct KeptUndoHistory;
 struct ResolveRecord;
 
 namespace undoentries
@@ -81,6 +83,10 @@ struct State
     bool stepEntry = false;      ///< an entry was pushed since the last step boundary: the step's hop joins it
     /// The open command added its work to an earlier resolve record (an enter prompt's answer): no Snapshot entry.
     bool joinedRecord = false;
+    bool forgetting = false; ///< forgetHistory ran in the open command: the command makes no entry
+    bool keepsEntry = false; ///< see keepEntry, as the two below
+    int payerId = -1;
+    int payerSerial = -1;
     std::optional<PendingRewind> rewind; ///< UNDO-S4: at most one per game
     int nextRewindId = 1;
     bool rewindApproved = false; ///< true only while an approved rewind runs: it skips the caster and vote checks
@@ -129,6 +135,10 @@ void closeStep(Server_Game *game, const QString &label);
 /// A step entry's actor: the server, not a player.
 constexpr int SYSTEM_ACTOR = -1;
 
+/// True while a capture Scope is open (a command or a pacing action is running): work that pushes no record of its
+/// own is taken back by that scope's Snapshot delta.
+[[nodiscard]] bool scopeActive(Server_Game *game);
+
 /// True when undoing @p entry needs @p playerId's approval: another player's action. The server's own step entries
 /// (system actor) never do, nor do the player's own.
 [[nodiscard]] bool needsApprovalFrom(const ResolveRecord &entry, int playerId);
@@ -147,6 +157,12 @@ int newGroupId(Server_Game *game);
 /// The open command's work was added to an earlier resolve record (Server_Game::addToResolve), so undoing that record
 /// takes it back: the command records no Snapshot entry of its own. No-op outside a command.
 void noteJoinedRecord(Server_Game *game);
+
+/// A command that records a mana action makes no entry, as Undo mana takes it back. This one it can't take back (a paid
+/// cycling), so it makes an entry all the same: without one, nothing below it could be undone any more.
+/// Its undo puts the old mana back, so mana made after payment number @p serial of @p payerId has to be undone first.
+void keepEntry(Server_Game *game, int payerId, int serial);
+[[nodiscard]] bool keepsEntry(Server_Game *game);
 
 /// True when the open command pushed a resolve record of its own (not an earlier command's record).
 bool commandMadeResolve(Server_Game *game);
@@ -169,14 +185,63 @@ bool autoAdvanceHeld(Server_Game *game);
 /// A player acted: the server's step advance may run again.
 void releaseAutoAdvanceHold(Server_Game *game);
 
+/// A player's zones went away or were made anew (a concession, its withdrawal, a player who leaves): entries and
+/// keyframes from before name cards and players that are gone, so none of them can be undone any more. The open command
+/// makes no entry either.
+void forgetHistory(Server_Game *game);
+
 /// A keyframe of the game as it is now (game start, turn start).
 void captureKeyframe(Server_Game *game);
 void clearKeyframes(Server_Game *game);
 /// Puts the game back to the keyframe taken right before entry @p entryId was pushed; false when there is none.
 bool restoreKeyframeBefore(Server_Game *game, int entryId);
 
+/// #3713: a paid activation makes no entry, so the undo of an older one would take its ability off the stack and leave
+/// the payment. Why the entries from history index @p firstIndex on can't be undone by @p playerId while Undo mana can
+/// still take such a payment back; empty when nothing is in the way.
+QString paidAbilityInTheWay(Server_Game *game, int firstIndex, int playerId);
+
+/// The whole game as it is now, to put back when something that has begun is refused after all, with the undo history.
+class KeptGame
+{
+public:
+    explicit KeptGame(Server_Game *_game);
+    ~KeptGame();
+    KeptGame(const KeptGame &) = delete;
+    KeptGame &operator=(const KeptGame &) = delete;
+    /// Can be called again. False, changing nothing, when it can't be put back; the players get the table again then.
+    bool putBack();
+
+private:
+    Server_Game *game;
+    std::unique_ptr<const gamestate::GameStateSnapshot> snapshot;
+    std::shared_ptr<const KeptUndoHistory> history;
+};
+
+[[nodiscard]] bool anyManaHistory(Server_Game *game);
+/// The players who have mana to undo and can't: Undo mana refuses the newest.
+[[nodiscard]] QSet<int> playersWithStuckMana(Server_Game *game);
+
+/// How one undo command treats the payments of what it takes off the stack.
+struct PaymentUndo
+{
+    /// Goes back to a point: mana made or spent after a payment came after that point too, so it goes as well.
+    bool rewind = false;
+    /// playersWithStuckMana before the first step, which can already change the answer; filled in when missing.
+    std::optional<QSet<int>> stuckPlayers;
+    /// Set when an entry had a payment to take back.
+    bool seen = false;
+};
+
 /// Applies a Snapshot entry's reverse delta. Empty on success, else why it was refused.
-QString undoEntry(Server_Game *game, const ResolveRecord &entry);
+QString undoEntry(Server_Game *game, const ResolveRecord &entry, const PaymentUndo &payments = {});
+
+/// #3746: undoEntry, and with it takes back the payments for the spells and abilities it takes
+/// off the stack: a payment makes no entry, so it would be left behind and block Undo mana. Empty on success, else why
+/// it was refused, and then nothing has changed. A payment that can't be taken back while its player's Undo mana is
+/// stuck too is left behind, and the players are told.
+QString
+undoEntryWithPayments(Server_Game *game, const ResolveRecord &entry, PaymentUndo &payments, GameEventStorage &ges);
 
 } // namespace undoentries
 

@@ -6,6 +6,7 @@
 #include "alt_cast_spec.h"
 #include "cost.h"
 #include "cost_modifier.h"
+#include "cost_payment.h"
 #include "effect_registry.h"
 #include "keyword_grant.h"
 #include "mana_ability.h"
@@ -132,7 +133,8 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
             param.second.trimmed() == QLatin1String("True")) {
             continue;
         }
-        if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
+        if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
+            !(param.first == QLatin1String("SetName") && NameStatic::parse(ability).supported)) {
             result.unsupported.append(attributedParamReason(ability.api, QStringLiteral("param:") + param.first));
         }
     }
@@ -419,7 +421,8 @@ bool GainedAbilities::ownsKey(const QString &key)
                                         "GainsTriggerAbsOf",
                                         "GainsValidAbilities",
                                         "TopCardOfLibraryIs",
-                                        "GainsAbilitiesLimitPerTurn"};
+                                        "GainsAbilitiesLimitPerTurn",
+                                        "ManaConversion"};
     return owned.contains(key) || StaticCondition::isGateKey(key);
 }
 
@@ -451,7 +454,8 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
                                           "GainsTriggerAbsOf",
                                           "GainsValidAbilities",
                                           "TopCardOfLibraryIs",
-                                          "GainsAbilitiesLimitPerTurn"};
+                                          "GainsAbilitiesLimitPerTurn",
+                                          "ManaConversion"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first, ability)) {
@@ -526,6 +530,17 @@ GainedAbilities GainedAbilities::parse(const ScriptAbility &ability, const CardF
         } else {
             refuse(QStringLiteral("GainsAbilitiesLimitPerTurn"),
                    {attributedParamReason(ability.api, QStringLiteral("param:GainsAbilitiesLimitPerTurn"))});
+        }
+    }
+    // `ManaConversion$ AnyType->AnyColor`: "you may spend mana as though it were mana of any color to activate
+    // those abilities". The server merges it into the payment of an ability this static gave (boardSpendConversion).
+    if (ability.has(QStringLiteral("ManaConversion"))) {
+        const QString text = ability.param(QStringLiteral("ManaConversion")).trimmed();
+        if (ManaConversion::parse(text)) {
+            result.manaConversion = text;
+        } else {
+            refuse(QStringLiteral("ManaConversion"),
+                   {attributedParamReason(ability.api, QStringLiteral("param:ManaConversion"))});
         }
     }
     const bool hasFrom = ability.has(QStringLiteral("GainsAbilitiesOf"));
@@ -642,7 +657,8 @@ int grantedActivationLimit(int lineLimit, int grantLimit)
 
 bool grantedCostPayable(const QString &costText)
 {
-    Cost cost = Cost::parse(costText);
+    // GRANTED-COST: `Q` and `SubCounter<N/TYPE>` are paid on the receiver by the activation.
+    Cost cost = Cost::parse(costText).withoutGrantPaid();
     // An `X` in the cost is announced by the activator and charged through Cost::withX, so it is payable
     // whatever it stands for; the rest of the cost decides.
     const auto payable = [](const Cost &c) { return c.isSupported() || c.withX(0).isSupported(); };

@@ -75,6 +75,9 @@ struct BoardSummary
  */
 struct CardFacts
 {
+    /// The server card these facts were read from (0 when unknown): a recorded snapshot is matched to a live card
+    /// by it (`Creature.TriggeredAttackers`).
+    quintptr identity = 0;
     bool typesKnown = false;
     QStringList types; ///< every word of the type line: "Legendary", "Creature", "Elf", ...
     bool tapped = false;
@@ -88,12 +91,12 @@ struct CardFacts
     /// the selector. -1 means that player is not known there, so the property answers Unknown, never No.
     struct OwnedByIds
     {
-        int chosen = -1;            ///< the player an earlier ChoosePlayer picked
-        int targeted = -1;          ///< the effect's targeted player
-        int parentTarget = -1;      ///< the player an earlier link targeted
-        int triggered = -1;         ///< the offered trigger's event player
-        int triggeredTarget = -1;   ///< the player a DamageDone trigger's damage went to
-        int triggeredDefender = -1; ///< the player an attacker is attacking
+        int chosen = -1;             ///< the player an earlier ChoosePlayer picked
+        int targeted = -1;           ///< the effect's targeted player
+        int parentTarget = -1;       ///< the player an earlier link targeted
+        int triggered = -1;          ///< the offered trigger's event player
+        int triggeredTarget = -1;    ///< the player a DamageDone trigger's damage went to
+        int triggeredDefender = -1;  ///< the player an attacker is attacking
         int targetedController = -1; ///< the controller of the effect's targeted card (`OwnedBy TargetedController`)
         /// `OwnedBy Spawner>TriggeredTarget` / `Spawner>TriggeredDefendingPlayer` / `Spawner>TriggeredPlayer`: the
         /// players of the trigger that spawned a reflexive trigger (-1 outside one).
@@ -119,6 +122,10 @@ struct CardFacts
     /// caller read the turn history (and it is not truncated).
     bool controllerDamagersKnown = false;
     std::vector<CardFacts> controllerDamagers;
+    /// `ControlledBy Player.wasDealtCombatDamageThisTurnBySource`: whether the ability's source dealt combat damage
+    /// to the card's controller this turn. Known only where the caller had the source and the turn history.
+    bool controllerDamagedBySourceKnown = false;
+    bool controllerDamagedBySource = false;
     /// `ControllerControls<sel>[_<cmp><n>]`: how many permanents of each type word the card's controller controls,
     /// from one board pass. A selector not in the map counts as zero once the counts are known; without them the
     /// property answers Unknown, never No.
@@ -271,6 +278,9 @@ struct CardFacts
     /// remembered; `blockedRemembered`: it blocked one this combat; `blockedByRemembered`: a remembered card blocked
     /// it. Each Known flag is set only by a caller that has the remembered cards and can read the combat state.
     bool blockedThisTurnKnown = false;
+    /// `turnedFaceUpThisTurn`: the card was turned face up this turn, from the turn history's record.
+    bool turnedFaceUpKnown = false;
+    bool turnedFaceUp = false;
     bool blockedThisTurn = false;
     /// BLOCKED-SINCE-UPKEEP: `blockedOrBeenBlockedSinceYourLastUpkeep`: the card blocked or was blocked since the end
     /// of a player's last upkeep (TurnHistory::blockedSinceUpkeep). Known where the turn history is read.
@@ -331,6 +341,9 @@ struct CardFacts
         /// `attacking Player`: the attack's defender is a player itself, not a planeswalker or battle.
         bool attackingPlayerKnown = false;
         bool attackingPlayer = false;
+        /// `attackingBattle`: the attack's defender is a battle (a permanent of the defending player's, typed Battle).
+        bool attackingBattleKnown = false;
+        bool attackingBattle = false;
         int attackingDefenderId = -1; ///< the player id the attacker is attacking (a planeswalker's controller)
         bool attackingAloneKnown = false;
         bool attackingAlone = false;
@@ -414,6 +427,9 @@ struct CardFacts
     /// KW-WARP: `warped`: the permanent was cast for its warp cost (CR 702.185); known as evokedKnown is.
     bool warpedKnown = false;
     bool warped = false;
+    /// KW-WEBSLINGING: `webSlinged`: the spell was cast for its web-slinging cost; known as evokedKnown is.
+    bool webSlingedKnown = false;
+    bool webSlinged = false;
     /// `wasCastFromHand`, `wasCastFromYourHand[ByYou]`, `!wasCastFromYourHand`, `wasCastFromExile` (zone `rfg`): the
     /// zone the spell was cast from (`hand`, `command`, ...). castFromKnown is false for a card the server did not see
     /// cast (manual play, or a permanent: the info is dropped when it leaves the stack).
@@ -468,6 +484,8 @@ struct CardFacts
     /// E7: the card name the source stored (NameCard, `Server_Card::chosenName`), for `NamedCard`. Read with
     /// sourceChosenKnown; an empty name (nothing named yet) matches nothing.
     QString sourceChosenName;
+    /// Double agenda: every name the source stored; `NamedCard` matches any of them. Empty: only sourceChosenName.
+    QStringList sourceChosenNames;
     /// E3: `ChosenMode<Name>`: the mode the source recorded (GenericChoice `SetChosenMode$ True`);
     /// sourceChosenModeKnown is false when the facts were built without a source.
     bool sourceChosenModeKnown = false;
@@ -498,6 +516,10 @@ struct CardFacts
     /// which makes the property unanswerable.
     bool exiledWithSourceKnown = false;
     bool exiledWithSource = false;
+    /// KW-HAUNT `HauntedBy`: the card is haunted by the selector's source (an exiled card linked to it). Known only
+    /// where the server reads the haunt links for a trigger of the haunting card; elsewhere unanswerable.
+    bool hauntedBySourceKnown = false;
+    bool hauntedBySource = false;
     /// `ExiledByYou`: the card was put into exile by an effect the selector's source's controller controlled. Unknown
     /// unless the server filled it from its per-card exiler record.
     bool exiledByYouKnown = false;
@@ -544,6 +566,13 @@ struct CardFacts
     /// dealtCombatDamageToCreatureKnown is false while a recipient's type could not be read.
     bool dealtCombatDamageToCreatureKnown = false;
     bool dealtCombatDamageToCreatureThisTurn = false;
+    /// The same record narrowed to combat damage dealt to any player (`dealtCombatDamageThisTurn Player`) and to the
+    /// resolving player (`dealtCombatDamageThisTurn You`); Known is false where the history is truncated or no
+    /// resolving player is named.
+    bool dealtCombatDamageToPlayerKnown = false;
+    bool dealtCombatDamageToPlayerThisTurn = false;
+    bool dealtCombatDamageToYouKnown = false;
+    bool dealtCombatDamageToYouThisTurn = false;
     /// DAMAGED-BY: the cards that damaged this card this turn (`DamagedBy <selector>`), as facts of those cards so
     /// the nested selector is judged like any other card (a bare `DamagedBy` is `DamagedBy Self`). damagedByKnown is
     /// false where the turn history is not read (automation off, or truncated), which makes the property
@@ -830,6 +859,9 @@ struct CardFacts
     NameRef triggeredCardNames;
     CreatureTypeRef targetedTypeRef;
     CreatureTypeRef triggeredCardTypeRef;
+    /// `sharesCreatureTypeWith Commander` (CR 205.3m, 903.3): the creature types of the creature cards that are the
+    /// judging player's commanders, any shared subtype counting. Unknown unless a SpellCast event supplies it.
+    CreatureTypeRef commanderTypeRef;
     /// Q1b: one reference set for the shares-<Attr> properties (`sharesCardTypeWith Remembered`, ...): the names
     /// and types of the cards the reference holds. Both stay unknown when the resolve did not supply it, so the
     /// property answers Unknown rather than matching everything.
@@ -892,10 +924,17 @@ struct CardFacts
     /// MostProminentColor: the board's most common colours, from the same board read. Unknown (known false) where no
     /// board was read.
     BoardSummary boardSummary;
+    /// MostProminentCreatureTypeInLibrary: the creature subtypes tied for the most creature cards in the library being
+    /// searched, filled by the effect that searches it. Unknown (known false) anywhere else.
+    bool libraryCreatureTypesKnown = false;
+    QStringList libraryProminentCreatureTypes;
     /// The player controlling this card, and the controller of the selector's source; -1 when not read. The
     /// `greatestPowerControlledBy*` forms look their compared set up by these ids.
     int controllerId = -1;
     int sourceControllerId = -1;
+    /// The player who holds the card: its controller on the battlefield, its owner in any other zone (Forge reads a
+    /// card's controller as its owner there). -1 when not read; `sharesControllerWith Imprinted` counts compare it.
+    int holderId = -1;
     /// Compared by the undo snapshots (#3313): defaulted, so no field can be forgotten. The shared facts compare by
     /// address, which can only call equal facts different.
     bool operator==(const CardFacts &) const = default;
@@ -916,6 +955,24 @@ enum class Match
     Yes,
     Unknown, ///< the answer depends on types the server does not know
 };
+
+/// Three-valued AND.
+inline Match both(Match a, Match b)
+{
+    if (a == Match::No || b == Match::No) {
+        return Match::No;
+    }
+    return (a == Match::Unknown || b == Match::Unknown) ? Match::Unknown : Match::Yes;
+}
+
+/// Three-valued NOT.
+inline Match negateMatch(Match m)
+{
+    return m == Match::Yes ? Match::No : m == Match::No ? Match::Yes : Match::Unknown;
+}
+
+/// Whether @p term appears as a positive property of @p valid (`Card.IsRemembered`, but not `Card.!IsRemembered`).
+bool namesTerm(const QString &valid, const QString &term);
 
 /**
  * Forge's `Valid...` card expressions, the subset the server understands: comma-separated
@@ -1050,6 +1107,12 @@ public:
     {
         return source.contains(QLatin1String("DamagedBy"));
     }
+    /// KW-HAUNT: the selector reads the haunt link (`HauntedBy`), so the caller has to fill
+    /// CardFacts::hauntedBySource (the trigger offer reads the game's haunt links) before matching.
+    [[nodiscard]] bool readsHauntedBy() const
+    {
+        return source.contains(QLatin1String("HauntedBy"));
+    }
     /// SHARES-VALID-REF: the nested `Valid <selector>` references the shares-with tests name (e.g.
     /// "Valid Creature.YouCtrl"), so a caller can fill CardFacts::selectorRefs for each of them.
     [[nodiscard]] QStringList shareValidRefs() const;
@@ -1089,6 +1152,10 @@ private:
 /// The selector a keyword's quality word names (`Hexproof:Black`, `Hexproof:Instant`): a bare colour word (or its
 /// `non`/`Colorless`/`MonoColor` kin) is the card's colour property (`Card.Black`), anything else is read as written.
 ValidSelector keywordQualitySelector(const QString &quality);
+
+/// The permanent card types (CR 110.4, 205.2a): the card types a permanent can have. Kindred is a card type but not
+/// one of these; an instant or sorcery card is not a permanent.
+const QStringList &permanentTypeWords();
 
 /// CR 205.3d: true when @p word is one of the official creature subtypes (Elf, Human, ...), so a board read can
 /// count the most prominent creature type.

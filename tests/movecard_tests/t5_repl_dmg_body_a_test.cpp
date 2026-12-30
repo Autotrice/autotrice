@@ -114,6 +114,11 @@ const char *kScripts[][2] = {
                "PreventionEffect$ True\n"
                "SVar:Hit:DB$ Draw | Defined$ ReplacedSourceController | NumCards$ X\n"
                "SVar:X:ReplaceCount$DamageAmount\n"},
+    // Laboratory Maniac's shape: a draw from an empty library wins instead.
+    {"maniac", "Name:Test Maniac\nManaCost:2 U\nTypes:Creature Human Wizard\nPT:2/2\n"
+               "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | IsPresent$ Card.YouOwn | "
+               "PresentZone$ Library | PresentCompare$ EQ0 | ReplaceWith$ Win\n"
+               "SVar:Win:DB$ WinsGame | Defined$ You\n"},
     // Damage to you puts that many counters on the holder instead.
     {"bubble", "Name:Test Bubble\nManaCost:1 G\nTypes:Enchantment\n"
                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Hit | "
@@ -171,6 +176,7 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
+    deck.addCard("Test Maniac", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -244,6 +250,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -472,6 +479,37 @@ TEST_F(DamageRunChainTest, DrawBodyDrawsForTheSourceControllerAndUndoes)
     ResponseContainer rc(0);
     GameEventStorage after;
     EXPECT_EQ(players[0]->cmdUndoDraw(cmd, rc, after), Response::RespContextError);
+}
+
+// #4432: the draws of one combat damage step share the library: with two cards both attackers' draws are made, with one
+// the second would be from an empty library, which Laboratory Maniac changes, so the damage is left to the players.
+TEST_F(DamageRunChainTest, DrawBodiesOfOneCombatStepShareTheLibrary)
+{
+    for (const int left : {2, 1}) {
+        SCOPED_TRACE(left);
+        delete game;
+        game = nullptr;
+        startGame();
+        put(players[1], "Test Drawer");
+        put(players[0], "Test Maniac");
+        Server_Card *first = put(players[0], "Test Bear");
+        Server_Card *second = put(players[0], "Test Bear");
+        typePt(first, "1/1");
+        typePt(second, "1/1");
+        GameEventStorage setup;
+        ASSERT_EQ(players[0]->drawCards(setup, size(players[0], ZoneNames::DECK) - left), Response::RespOk);
+        const int hand = size(players[0], ZoneNames::HAND);
+        GameEventStorage ges;
+        const Response::ResponseCode code = fight(game, players[0], players[1], {first, second}, ges);
+        if (left == 2) {
+            EXPECT_EQ(code, Response::RespOk) << noticeText(ges).toStdString();
+            EXPECT_EQ(size(players[0], ZoneNames::HAND), hand + 2);
+        } else {
+            EXPECT_NE(noticeText(ges).indexOf(QLatin1String("Test Maniac")), -1) << noticeText(ges).toStdString();
+            EXPECT_EQ(size(players[0], ZoneNames::HAND), hand);
+            EXPECT_EQ(size(players[0], ZoneNames::DECK), 1);
+        }
+    }
 }
 
 TEST_F(DamageRunChainTest, PutCounterBodyPutsThatManyOnTheHolderAndUndoes)

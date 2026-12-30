@@ -71,14 +71,14 @@ TEST(T8253SpellAndAbilityPropertySelectorSelectorP3Test, AForetellCostStaticIsPr
     EXPECT_TRUE(charger.isSupported()) << charger.reasons.join(',').toStdString();
     EXPECT_EQ(charger.applies, CostModifier::Applies::SpecialAction);
     EXPECT_TRUE(reasons("Mode$ ReduceCost | ValidSpell$ Static.Foretelling | Activator$ You | Amount$ 1").isEmpty());
-    // Plotting is a special action the server does not price (no plot payment exists), so it stays a reason.
+    // Plotting is priced where a card is plotted (t8_carry_cost_mod_special_spells_test).
     EXPECT_TRUE(reasons("Mode$ ReduceCost | ValidSpell$ Static.Plotting | AffectedZone$ Hand | Activator$ You | "
                         "Amount$ 2")
-                    .contains(QStringLiteral("validSpell:Static.Plotting")));
-    // A face-down spell is priced as a flat {3} without cost changes, so the filter is not applied either.
+                    .isEmpty());
+    // A face-down cast is read as a cast mode: the payment applies it to the flat {3} (reducecost_amount_test).
     EXPECT_TRUE(reasons("Mode$ ReduceCost | ValidCard$ Creature | ValidSpell$ Spell.isCastFaceDown | Activator$ You | "
                         "Amount$ 1")
-                    .contains(QStringLiteral("validSpell:Spell.isCastFaceDown")));
+                    .isEmpty());
 }
 
 TEST(T8253SpellAndAbilityPropertySelectorSelectorP3Test, TapPowerValueReadsTheStationForms)

@@ -148,7 +148,7 @@ TEST(ChooseCardRandomSpecTest, DefinedCardsFromTargetsAreSupported)
     EXPECT_TRUE(supported("ChooseCard | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | DefinedCards$ Targeted | "
                           "Mandatory$ True"));
     // a pool this slice doesn't read, and one that also names Choices$, stay manual
-    EXPECT_FALSE(supported("ChooseCard | DefinedCards$ TriggeredSources | Mandatory$ True"));
+    EXPECT_FALSE(supported("ChooseCard | DefinedCards$ TriggeredCard | Mandatory$ True"));
     EXPECT_FALSE(supported("ChooseCard | DefinedCards$ RememberedLKI.ControlledBy ChosenPlayer"));
     EXPECT_FALSE(supported("ChooseCard | DefinedCards$ Targeted | Choices$ Creature"));
     const ChooseCardSpec spec = ChooseCardSpec::parse(ScriptAbility::parse("DB$ ChooseCard | DefinedCards$ Targeted"));

@@ -6,6 +6,7 @@
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
+#include "../script_support.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -14,20 +15,6 @@ namespace rules
 
 namespace
 {
-
-/// True when @p key is not a plain number but an amount the server works out when it resolves (`X`, `Count$...`)
-/// that reads nothing the effect context lacks (a target or a trigger's amounts).
-bool isComputedAmount(const ScriptAbility &ability, const QString &key, const QMap<QString, QString> *svars)
-{
-    bool isInteger = false;
-    ability.param(key).trimmed().toInt(&isInteger);
-    if (isInteger || !svars) {
-        return false;
-    }
-    const CountExpr num = CountExpr::parseAmount(ability.param(key), *svars);
-    return num.isSupported() && !num.usesTarget() && !num.usesTriggerLifeAmount() && !num.usesTriggerDamageAmount() &&
-           !num.usesTriggerAmount() && !num.usesTriggeredCard();
-}
 
 /// The caster's own effect with an `Amount$` that is a number or an amount worked out at resolve time (or none).
 /// `Defined$ Remembered` manifests the cards an earlier link remembered; other `Defined$` forms, `Choices$` and
@@ -92,6 +79,18 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
         (choiceZone == QLatin1String("Hand") || (cloak && !ability.has(QStringLiteral("ChoiceZone")))) &&
         !ability.has(QStringLiteral("DefinedPlayer")) && !ability.has(QStringLiteral("ValidTgts")) &&
         !ability.has(QStringLiteral("Defined"));
+    // TARGETED-HAND: `Choices$ Card.TargetedPlayerOwn | ChoiceZone$ Hand` with `ValidTgts$ Player` and
+    // `DefinedPlayer$ Targeted` (Kozilek, the Broken Reality): each target player picks Amount cards of their own
+    // hand. Only plain Manifest and exactly that term (no further filter) are read; the pool is the whole hand.
+    const bool targetedHandChoices =
+        ability.api == QLatin1String("Manifest") && choices == QLatin1String("Card.TargetedPlayerOwn") &&
+        choiceZone == QLatin1String("Hand") && ability.has(QStringLiteral("ValidTgts")) &&
+        ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("Targeted") &&
+        !ability.has(QStringLiteral("Defined"));
+    if (targetedHandChoices) {
+        allowed.insert(QStringLiteral("Choices"));
+        allowed.insert(QStringLiteral("ChoiceZone"));
+    }
     if (handChoices) {
         allowed.insert(QStringLiteral("Choices"));
         if (ability.has(QStringLiteral("ChoiceZone"))) {
@@ -110,9 +109,9 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
         tapped != QLatin1String("False")) {
         reasons.append(QStringLiteral("param:Cloak.Tapped"));
     }
-    // PILE-SHUFFLE: `Shuffle$ True` on a remembered pile (Manifest or Cloak) shuffles cards that all enter face
-    // down: their order changes nothing the game reads, so it is a no-op. Shuffling a library after taking its top
-    // card would break the effect's undo, so that form stays manual.
+    // PILE-SHUFFLE: `Shuffle$ True` on a remembered pile (Manifest or Cloak): the server shuffles the pile, so nobody
+    // else can tell which face-down card is which. Shuffling a library after taking its top card would break the
+    // effect's undo, so that form stays manual.
     const QString shuffle = ability.param(QStringLiteral("Shuffle")).trimmed();
     if (ability.has(QStringLiteral("Shuffle")) && shuffle != QLatin1String("False") &&
         !(shuffle == QLatin1String("True") && defined == QLatin1String("Remembered"))) {
@@ -127,16 +126,19 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
     // check in script_support.cpp insists that target exists). Others stay manual.
     if (ability.has(QStringLiteral("DefinedPlayer"))) {
         const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
-        static const QSet<QString> players = {"You", "Opponent", "Player", "Player.Opponent"};
+        const PlayerSpec spec = PlayerSpec::parse(who);
         // t8-084: the owner or controller of the cards an earlier link remembered (Unexplained Absence: each exiled
         // permanent's controller cloaks); the chain check in script_support.cpp insists something was remembered.
-        const PlayerSpec::Kind kind = PlayerSpec::parse(who).kind;
         const bool ofRemembered =
             !ability.has(QStringLiteral("ValidTgts")) &&
-            (kind == PlayerSpec::Kind::RememberedController || kind == PlayerSpec::Kind::RememberedOwner) &&
-            !PlayerSpec::parse(who).negated;
-        if (ability.api == QLatin1String("Incubate") ||
-            !(players.contains(who) || who == QLatin1String("Targeted") || ofRemembered)) {
+            (spec.kind == PlayerSpec::Kind::RememberedController || spec.kind == PlayerSpec::Kind::RememberedOwner) &&
+            !spec.negated;
+        // T8-815: "the exiled card's owner": the players with a card in exile that the source exiled.
+        const bool ofExiledWithSource = who == QLatin1String("Player.HasCardsInExile_Card.ExiledWithSource_GE1") &&
+                                        !ability.has(QStringLiteral("ValidTgts"));
+        const bool namedPlayers = who == QLatin1String("You") || who == QLatin1String("Player") ||
+                                  spec.isOpponentsOnly() || who == QLatin1String("Targeted");
+        if (ability.api == QLatin1String("Incubate") || !(namedPlayers || ofRemembered || ofExiledWithSource)) {
             reasons.append(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
         }
     }

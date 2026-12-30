@@ -32,6 +32,8 @@ std::shared_ptr<const EffectHandler> makePermanentCreatureHandler();
 } // namespace effecthandlers
 
 using effecthandlers::nameOf;
+using effectsupport::cardRefs;
+using effectsupport::cardsFromRefs;
 
 namespace
 {
@@ -67,45 +69,6 @@ bool aimAtCard(EndOfTurnBuff &one, Server_Card *card, Server_AbstractPlayer *hol
     return true;
 }
 
-/// "playerId/zone/cardId" for each card, where it is now: how an undo step finds the cards again.
-QStringList imprintRefsOf(const QList<Server_Card *> &cards)
-{
-    QStringList refs;
-    for (const Server_Card *card : cards) {
-        Server_CardZone *zone = card->getZone();
-        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-        if (holder) {
-            refs.append(QStringLiteral("%1/%2/%3").arg(holder->getPlayerId()).arg(zone->getName()).arg(card->getId()));
-        }
-    }
-    return refs;
-}
-
-QList<Server_Card *> imprintCardsOf(Server_Game *game, const QStringList &refs)
-{
-    QList<Server_Card *> cards;
-    for (const QString &ref : refs) {
-        const QStringList parts = ref.split(QLatin1Char('/'));
-        Server_Player *p = effecthandlers::findLivePlayer(game, parts.value(0).toInt());
-        Server_CardZone *zone = p ? p->getZones().value(parts.value(1)) : nullptr;
-        Server_Card *card = nullptr;
-        if (zone && zone->getType() == ServerInfo_Zone::HiddenZone) {
-            for (Server_Card *candidate : zone->getCards()) {
-                if (candidate->getId() == parts.value(2).toInt()) {
-                    card = candidate;
-                    break;
-                }
-            }
-        } else if (zone) {
-            card = zone->getCard(parts.value(2).toInt());
-        }
-        if (card) {
-            cards.append(card);
-        }
-    }
-    return cards;
-}
-
 /// `ImprintCards$ Remembered` on an Animate: each animated permanent adds the cards this resolve remembered to its
 /// imprinted set. Undone as one unit with the animation: each permanent gets its previous set back.
 class AnimateImprintEffect : public PlannedEffect
@@ -128,7 +91,7 @@ public:
             QList<Server_Card *> after = permanent->getImprintedCards();
             undo.append(QVariantMap{{QStringLiteral("player"), holder->getPlayerId()},
                                     {QStringLiteral("card"), permanent->getId()},
-                                    {QStringLiteral("before"), imprintRefsOf(after)}});
+                                    {QStringLiteral("before"), cardRefs(after)}});
             for (Server_Card *card : cards) {
                 if (!after.contains(card)) {
                     after.append(card);
@@ -290,15 +253,45 @@ public:
                             bool _note = false,
                             rules::TokenEffect::EndStep _atEot = rules::TokenEffect::EndStep::None,
                             bool _chosenColor = false,
-                            bool _keptInExile = false)
+                            bool _keptInExile = false,
+                            bool _perpetual = false,
+                            PlannedEffect *_made = nullptr)
         : game(_game), players(std::move(_players)), cards(std::move(_cards)), buff(std::move(_buff)),
-          chooser(_chooser), note(_note), atEot(_atEot), chosenColor(_chosenColor), keptInExile(_keptInExile)
+          chooser(_chooser), note(_note), atEot(_atEot), chosenColor(_chosenColor), keptInExile(_keptInExile),
+          perpetual(_perpetual), made(_made)
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         QList<EndOfTurnBuff> buffs;
+        if (perpetual) {
+            // PERPETUAL-KEYWORD-LOSS: each remembered card (and the cards a conjure just made) holds the buff
+            // through every zone, so none needs to be on a battlefield.
+            QList<Server_Card *> every = cards;
+            for (Server_Card *card : made ? made->madeTokens() : QList<Server_Card *>()) {
+                if (!every.contains(card)) {
+                    every.append(card);
+                }
+            }
+            for (Server_Card *card : every) {
+                Server_CardZone *zone = card ? card->getZone() : nullptr;
+                auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                if (!holder) {
+                    continue;
+                }
+                EndOfTurnBuff one = buff;
+                one.duration = serverrules::Duration::perpetualOn(card);
+                one.targetPlayerId = holder->getPlayerId();
+                one.targetCardId =
+                    zone->getName() == QLatin1String(ZoneNames::TABLE) ? card->getId() : EndOfTurnBuff::kOffBattlefield;
+                buffs.append(one);
+            }
+            if (!buffs.isEmpty()) {
+                AnimateEffect(game, buffs, chooser, atEot, chosenColor).execute(ges, undoSteps);
+            }
+            return;
+        }
         QStringList noted; // NOTED-CARD: {name, providerId, ...}
         for (Server_Card *card : cards) {
             if (note && card && !noted.contains(card->getName())) {
@@ -316,9 +309,11 @@ public:
                 }
             }
             // KEPT-IN-EXILE (t8-507): a remembered card that stays in exile keeps the buff until it next changes
-            // zones. A card arriving on the battlefield is handled above; any other zone is not animated.
+            // zones. A card arriving on the battlefield is handled above; a copied spell still on the stack takes
+            // the buff too (aimAtCard keeps it by object identity when the spell becomes a permanent).
             const Server_CardZone *zone = card ? card->getZone() : nullptr;
-            if (!holder && keptInExile && zone && zone->getName() == QLatin1String(ZoneNames::EXILE)) {
+            if (!holder && zone && zone->getPlayer() &&
+                (zone->getName() == ZoneNames::STACK || (keptInExile && zone->getName() == ZoneNames::EXILE))) {
                 holder = qobject_cast<Server_Player *>(zone->getPlayer());
             }
             if (!holder) {
@@ -327,6 +322,11 @@ public:
             EndOfTurnBuff one = buff;
             if (!aimAtCard(one, card, holder)) {
                 continue; // a face-down exiled card has no abilities to grant
+            }
+            // UntilAnimatedFaceup: read as the effect runs (a cloaked card is only face down by now); one that is
+            // face up has nothing left to last.
+            if (one.whileFaceDown && !card->getFaceDown()) {
+                continue;
             }
             buffs.append(one);
             if (note) {
@@ -355,6 +355,8 @@ private:
     rules::TokenEffect::EndStep atEot;
     bool chosenColor;
     bool keptInExile;
+    bool perpetual;
+    PlannedEffect *made; ///< a conjure earlier in the plan whose cards join the remembered ones
 };
 
 constexpr int kMaxAnimated = 200;
@@ -402,6 +404,9 @@ public:
         if (!spec.isSupported() || spec.targetPtUnavailable(ctx.targetCard != nullptr)) {
             return QStringLiteral("this Animate is applied by hand");
         }
+        if (spec.perpetual && !spec.all && !spec.defineRemembered) {
+            return QStringLiteral("this perpetual Animate is applied by hand"); // only remembered cards are read
+        }
         // The permanents to animate: (controller, card).
         QList<QPair<Server_AbstractPlayer *, Server_Card *>> chosen;
         // "Put target creature card onto the battlefield. It gains haste": the target is still in a graveyard or exile
@@ -433,6 +438,8 @@ public:
                 targetPlayer = ctx.targetPlayer;
             } else if (ctx.targeted) {
                 return QStringLiteral("this AnimateAll is applied by hand");
+            } else if (ctx.targetPlayer && !ctx.targetCard && ctx.targets.size() <= 1) {
+                targetPlayer = ctx.targetPlayer; // the parent link's player target (Ego Erasure)
             }
             for (Server_Player *p : ctx.players) {
                 if (targetPlayer && p != targetPlayer) {
@@ -441,7 +448,8 @@ public:
                 // ANIMATE-HAND-PERPETUAL: `Zone$ Hand` looks through each hand instead of the battlefield.
                 Server_CardZone *table = p->getZones().value(spec.zoneHand ? ZoneNames::HAND : ZoneNames::TABLE);
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                    if (permanent->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(permanent))) {
+                    if (permanent->getFaceDown() || !serverrules::exists(permanent) ||
+                        (ctx.isLeaving && ctx.isLeaving(permanent))) {
                         continue;
                     }
                     rules::CardFacts facts =
@@ -452,6 +460,7 @@ public:
                         facts.ownerKnown = true; // a hand belongs to its owner
                         facts.youOwn = p == ctx.caster;
                     }
+                    effectsupport::applyEffectTargetFacts(facts, ctx, permanent);
                     if (targetPlayer) {
                         facts.targetPlayerKnown = true;
                         facts.controlledByTarget = p == targetPlayer;
@@ -471,12 +480,10 @@ public:
                     }
                 }
             }
-            if (chosen.isEmpty() && spec.zoneHand) {
-                out.counts = true;
-                return {}; // no card in hand matches: a normal no-op, not a refusal
-            }
             if (chosen.isEmpty()) {
-                return QStringLiteral("no permanent matches; nothing to animate");
+                // No card in hand or permanent on the battlefield matches: a normal no-op, not a refusal (CR 608.2c).
+                out.counts = true;
+                return {};
             }
             if (chosen.size() > kMaxAnimated) {
                 return QStringLiteral("more than %1 permanents match; animate them by hand").arg(kMaxAnimated);
@@ -518,10 +525,16 @@ public:
                 // DR2d: the permanent whose entering or tap for mana set the trigger off, from the offer's record.
                 const QString form =
                     spec.defineTriggeredForm.isEmpty() ? QStringLiteral("TriggeredCard") : spec.defineTriggeredForm;
-                if (const QString reason =
-                        definedresolver::resolveCards(rules::DefinedSpec::parse(form), ctx, ZoneNames::TABLE, subjects);
-                    !reason.isEmpty()) {
-                    return reason;
+                // A spell-cast trigger's card is the spell on the stack: the buff is kept on it and follows it onto
+                // the battlefield (aimAtCard), so it is looked for there when the battlefield has no such card.
+                const rules::DefinedSpec named = rules::DefinedSpec::parse(form);
+                const QString reason = definedresolver::resolveCards(named, ctx, ZoneNames::TABLE, subjects);
+                if (!reason.isEmpty()) {
+                    subjects.clear();
+                    if (!definedresolver::resolveCards(named, ctx, ZoneNames::STACK, subjects).isEmpty()) {
+                        subjects.clear();
+                        return reason;
+                    }
                 }
                 if (subjects.isEmpty()) {
                     return QStringLiteral("this Animate needs a permanent; animate it by hand");
@@ -580,7 +593,9 @@ public:
         EndOfTurnBuff buff;
         buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
         buff.addKeywords = spec.keywords;
+        buff.controllerTurnKeywords = spec.controllerTurnKeywords;
         buff.enchantKeywords = spec.enchantKeywords;
+        buff.removeEnchantKeywords = spec.removeEnchantKeywords;
         buff.removeKeywords = spec.removeKeywords;
         buff.cantHaveKeywords = spec.cantHaveKeywords;
         buff.removeAllAbilities = spec.removeAllAbilities;
@@ -590,9 +605,11 @@ public:
         buff.exileIfLeaves = spec.exileIfLeaves;
         buff.exileIfDies = spec.exileIfDies;
         buff.untapHeldCounter = spec.untapHeldCounter;
+        buff.cantLoseShield = spec.grantsCantLoseShield;
         buff.addTypes = spec.types + spec.subTypes;
         buff.newName = spec.newName;
-        if (spec.duration == rules::AnimateSpec::Permanent) {
+        if (spec.duration == rules::AnimateSpec::Permanent ||
+            spec.duration == rules::AnimateSpec::UntilAnimatedFaceup) {
             buff.duration = serverrules::Duration::permanent();
         }
         buff.removeCardTypes = spec.removeCardTypes;
@@ -649,7 +666,8 @@ public:
             buff.duration = serverrules::Duration::untilTurnOf(ctx.caster->getPlayerId());
         }
         if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextTurn ||
-            spec.duration == rules::AnimateSpec::UntilYourNextUpkeep) {
+            spec.duration == rules::AnimateSpec::UntilYourNextUpkeep ||
+            spec.duration == rules::AnimateSpec::UntilEndOfYourNextUpkeep) {
             if (!ctx.caster) {
                 return QStringLiteral("nobody controls this animation; apply it by hand");
             }
@@ -657,7 +675,11 @@ public:
             Server_Card *host = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
             Server_Player *own = effectsupport::cardOwner(ctx.game, host, ctx.caster);
             const int yourId = own ? own->getPlayerId() : ctx.caster->getPlayerId();
-            if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextTurn) {
+            if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextUpkeep) {
+                // "Your" is whoever controls the ability that makes this (t8-836), not the card's owner.
+                buff.duration =
+                    serverrules::Duration::untilUpkeepEndOf(ctx.caster->getPlayerId(), ctx.game->getTurnNumber());
+            } else if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextTurn) {
                 buff.duration = serverrules::Duration::untilEndOfTurnOf(yourId, ctx.game->getTurnNumber());
             } else {
                 buff.duration = serverrules::Duration::untilUpkeepOf(yourId, ctx.game->getTurnNumber());
@@ -670,8 +692,8 @@ public:
             // Like Pump: kept past the turn's end while the source stays (tapped / under this controller). CR 611.2b:
             // already over when the source isn't holding as the effect resolves, so nothing is animated.
             if (!ctx.sourcePermanent || !ctx.caster) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                  QStringLiteral("source-tied-duration:no-source"), QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       QStringLiteral("source-tied-duration:no-source"), QStringLiteral("resolve"));
                 return QStringLiteral("this animation lasts only while its source does; apply it by hand");
             }
             buff.duration = serverrules::Duration::permanent();
@@ -690,13 +712,14 @@ public:
             // activated ability has an index to hide; a trigger has none.
             const int index = ctx.spell ? ctx.spell->getOfferedAbility() : -1;
             if (!ctx.sourcePermanent || !ctx.spell || index < 0) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                  QStringLiteral("remove-this-ability:no-index"), QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       QStringLiteral("remove-this-ability:no-index"), QStringLiteral("resolve"));
                 return QStringLiteral("the ability that made this animation can't be named; apply it by hand");
             }
             buff.removedAbilityIndex = index;
         }
-        if (!spec.triggers.isEmpty() || !spec.abilities.isEmpty() || !spec.statics.isEmpty()) {
+        if (!spec.triggers.isEmpty() || !spec.abilities.isEmpty() || !spec.statics.isEmpty() ||
+            !spec.damageDrawReplacements.isEmpty()) {
             // The triggers and abilities are SVars of the face that granted them; the offer is a token of that card.
             if (!ctx.spell || ctx.spell->getFaceDown() || !ctx.spell->getActiveFace().isEmpty()) {
                 return QStringLiteral(
@@ -705,6 +728,7 @@ public:
             buff.addTriggers = spec.triggers;
             buff.addAbilities = spec.abilities; // CONT-GRANTS-5: grantedAbilitiesOf derives them from the buff
             buff.addStatics = spec.statics;     // AG2: StaticGrants::of reads the combat lines from the buff
+            buff.addDamageLines = spec.damageDrawReplacements; // t8-960: effectsupport::damageBody reads them
             buff.grantProviderId = ctx.spell->getProviderId();
         }
         if (spec.hasPower || spec.hasToughness) {
@@ -768,6 +792,15 @@ public:
             }
         }
         if (spec.defineRemembered || !arriving.isEmpty()) {
+            buff.whileFaceDown = spec.duration == rules::AnimateSpec::UntilAnimatedFaceup;
+            if (spec.perpetual && spec.defineRemembered) {
+                PlannedEffect *made = ctx.remembered->pendingConjure;
+                ctx.remembered->pendingConjure = nullptr;
+                out.effects.append(
+                    std::make_shared<AnimateRememberedEffect>(ctx.game, ctx.players, ctx.remembered->cards, buff,
+                                                              nullptr, false, spec.atEot, false, false, true, made));
+                return {};
+            }
             out.effects.append(std::make_shared<AnimateRememberedEffect>(
                 ctx.game, ctx.players, spec.defineRemembered ? ctx.remembered->cards : arriving, buff,
                 readsPermanent ? ctx.sourcePermanent : nullptr, spec.noteRemembered, spec.atEot,
@@ -782,8 +815,13 @@ public:
                 rules::applyTypeChange(types, buff.removeCardTypes, buff.removeSubTypes, buff.removeCreatureTypes,
                                        buff.addTypes, buff.removeLandTypes, buff.removeTypes);
                 ctx.remembered->plannedTypes.insert(entry.second, types);
-                if (!buff.enchantKeywords.isEmpty()) {
-                    ctx.remembered->plannedEnchant.insert(entry.second, buff.enchantKeywords);
+                if (!buff.enchantKeywords.isEmpty() || !buff.removeEnchantKeywords.isEmpty()) {
+                    // A removal rides along with a "-" prefix (see serverrules::effectiveEnchantKeywords).
+                    QStringList planned = buff.enchantKeywords;
+                    for (const QString &removed : buff.removeEnchantKeywords) {
+                        planned.append(QLatin1Char('-') + removed);
+                    }
+                    ctx.remembered->plannedEnchant.insert(entry.second, planned);
                 }
             }
         }
@@ -812,6 +850,15 @@ public:
             }
             if (!aimAtCard(one, entry.second, entry.first)) {
                 continue; // a card that isn't a permanent, a spell or kept in exile is not animated
+            }
+            if (spec.duration == rules::AnimateSpec::UntilAnimatedFaceup) {
+                // t8-836: it lasts only while the permanent stays face down (turning it up ends it, as for
+                // `FaceDownSetType$`); one that is already face up has nothing left to last.
+                if (!entry.second || !entry.second->getFaceDown() || !entry.second->getZone() ||
+                    entry.second->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+                    continue;
+                }
+                one.whileFaceDown = true;
             }
             buffs.append(one);
             const bool permanent = entry.second->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
@@ -866,7 +913,7 @@ public:
             Server_Player *p = effecthandlers::findLivePlayer(game, one.value(QStringLiteral("player")).toInt());
             Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
             if (Server_Card *card = table ? table->getCard(one.value(QStringLiteral("card")).toInt()) : nullptr) {
-                card->setImprintedCards(imprintCardsOf(game, one.value(QStringLiteral("before")).toStringList()));
+                card->setImprintedCards(cardsFromRefs(game, one.value(QStringLiteral("before")).toStringList()));
             }
         }
         for (const QVariant &entry : step.data.value(QStringLiteral("notes")).toList()) {

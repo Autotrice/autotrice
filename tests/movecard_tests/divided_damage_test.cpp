@@ -101,8 +101,27 @@ const char *kRealScripts[][2] = {
 };
 
 const char *kScripts[][2] = {
-    {"split", "Name:Test Split\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | TargetMin$ 1 | TargetMax$ 3 | NumDmg$ 5 | DividedAsYouChoose$ 5\n"},
-    {"badsplit", "Name:Test Bad Split\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | TargetMax$ 2 | NumDmg$ 2 | DividedAsYouChoose$ Z\n"},
+    {"split", "Name:Test Split\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | TargetMin$ 1 | "
+              "TargetMax$ 3 | NumDmg$ 5 | DividedAsYouChoose$ 5\n"},
+    {"act", "Name:Test Act\nManaCost:8 R\nTypes:Sorcery\nA:SP$ DamageAll | NumDmg$ 3 | ValidCards$ Creature\n"},
+    // Rock Hydra's line, which the server can't apply.
+    {"rock", "Name:Test Rock\nManaCost:2\nTypes:Creature Hydra\nPT:5/5\nR:Event$ DamageDone | ValidTarget$ Card.Self "
+             "| ActiveZones$ Battlefield | ReplaceWith$ ReplaceDamage | PreventionEffect$ True | AlwaysReplace$ True "
+             "| Description$ x\nSVar:ReplaceDamage:DB$ ReplaceDamage | Amount$ Z | SubAbility$ RemoveCtrsRepl\n"
+             "SVar:RemoveCtrsRepl:DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ NumDmg\n"
+             "SVar:NumDmg:ReplaceCount$DamageAmount\nSVar:Y:Count$CardCounters.P1P1\nSVar:Z:SVar$NumDmg/LimitMax.Y\n"},
+    // Two that it can: one counter for the whole damage, and one for each damage.
+    {"phantom", "Name:Test Phantom\nManaCost:1 W\nTypes:Creature Spirit\nPT:1/1\nR:Event$ DamageDone "
+                "| ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ DBRemoveCounters "
+                "| PreventionEffect$ True | AlwaysReplace$ True | Description$ x\n"
+                "SVar:DBRemoveCounters:DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"unchained", "Name:Test Unchained\nManaCost:2 B G\nTypes:Creature Zombie Hydra\nPT:1/1\nR:Event$ DamageDone "
+                  "| ActiveZones$ Battlefield | ValidTarget$ Card.Self+counters_GE1_P1P1 | ReplaceWith$ Counters "
+                  "| PreventionEffect$ True | AlwaysReplace$ True | Description$ x\n"
+                  "SVar:Counters:DB$ RemoveCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ Y\n"
+                  "SVar:Y:ReplaceCount$DamageAmount\n"},
+    {"badsplit", "Name:Test Bad Split\nManaCost:2 R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | TargetMax$ 2 | "
+                 "NumDmg$ 2 | DividedAsYouChoose$ Z\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
 };
@@ -110,7 +129,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Split", "Test Bad Split", "Arc Lightning", "Hungry Flames"}) {
+    for (const char *name : {"Test Split", "Test Bad Split", "Arc Lightning", "Hungry Flames", "Test Act", "Test Rock",
+                             "Test Phantom", "Test Unchained"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -195,6 +215,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -256,7 +277,7 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode divide(Server_Player *player, unsigned promptId, std::initializer_list<int> amounts)
+    static Response::ResponseCode divide(Server_Player *player, unsigned promptId, const QList<int> &amounts)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -323,6 +344,59 @@ TEST_F(DividedDamageTest, SplitAmongCardsAndPlayerThenUndo)
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(golem->getDamage(), 0);
     EXPECT_EQ(life(players[1]), 40);
+}
+
+/// #4372: each hit is asked about on its own while the damage is planned. One creature the server can't damage leaves
+/// all of it to the players, and the same creature where it isn't hit leaves none.
+TEST_F(DividedDamageTest, DamageToEachCreatureIsAllOrNothing)
+{
+    for (const bool onBoard : {false, true}) {
+        SCOPED_TRACE(onBoard);
+        delete game;
+        startGame();
+        Server_Card *golem = put(players[2], "Test Golem", ZoneNames::TABLE);
+        Server_Card *phantom = put(players[1], "Test Phantom", ZoneNames::TABLE);
+        Server_Card *unchained = put(players[2], "Test Unchained", ZoneNames::TABLE);
+        Server_Card *rock = put(players[1], "Test Rock", onBoard ? ZoneNames::TABLE : ZoneNames::GRAVE);
+        const auto counters = [](const Server_Card *card) {
+            return card->getCounter(card->counterIdForType(QStringLiteral("P1P1")));
+        };
+        ASSERT_TRUE(phantom->setCounterByType(QStringLiteral("P1P1"), 5));
+        ASSERT_TRUE(unchained->setCounterByType(QStringLiteral("P1P1"), 5));
+        Server_Card *spell = put(players[0], "Test Act", ZoneNames::STACK);
+        GameEventStorage ges;
+        resolve(players[0], spell, ges);
+        EXPECT_EQ(refusalOf(ges).contains(QStringLiteral("Test Rock")), onBoard) << refusalOf(ges).toStdString();
+        EXPECT_EQ(golem->getDamage(), onBoard ? 0 : 3);
+        EXPECT_EQ(counters(phantom), onBoard ? 5 : 4);
+        EXPECT_EQ(counters(unchained), onBoard ? 5 : 2);
+        EXPECT_EQ(phantom->getDamage() + unchained->getDamage() + rock->getDamage(), 0);
+    }
+}
+
+TEST_F(DividedDamageTest, DividedDamageIsAllOrNothing)
+{
+    for (const bool aimedAtRock : {false, true}) {
+        SCOPED_TRACE(aimedAtRock);
+        delete game;
+        startGame();
+        Server_Card *golem = put(players[2], "Test Golem", ZoneNames::TABLE);
+        Server_Card *rock = put(players[1], "Test Rock", ZoneNames::TABLE);
+        Server_Card *spell = put(players[0], "Test Split", ZoneNames::STACK);
+        ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+        ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+        if (aimedAtRock) {
+            ASSERT_EQ(arrow(players[0], spell, rock), Response::RespOk);
+        }
+        GameEventStorage ges;
+        resolve(players[0], spell, ges);
+        ASSERT_NE(game->getPendingResolve(), nullptr) << refusalOf(ges).toStdString();
+        divide(players[0], pendingId(), aimedAtRock ? QList<int>{3, 1, 1} : QList<int>{3, 2});
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+        EXPECT_EQ(golem->getDamage(), aimedAtRock ? 0 : 3);
+        EXPECT_EQ(life(players[1]), aimedAtRock ? 40 : 38);
+        EXPECT_EQ(rock->getDamage(), 0);
+    }
 }
 
 TEST_F(DividedDamageTest, BadSplitsChangeNothing)

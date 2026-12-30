@@ -201,6 +201,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -329,12 +330,29 @@ void castFrom(Server_Player *player, Server_Card *card, const char *zone)
     EXPECT_EQ(player->moveCard(ges, from, {&move}, player->getZones().value(ZoneNames::STACK), 0, 0), Response::RespOk);
 }
 
+/// A client's explicit cast of @p card from @p zone onto @p player's stack.
+void castCommand(Server_Player *player, Server_Card *card, const char *zone)
+{
+    Command_MoveCard cmd;
+    cmd.set_start_player_id(player->getPlayerId());
+    cmd.set_start_zone(zone);
+    cmd.set_target_player_id(player->getPlayerId());
+    cmd.set_target_zone(ZoneNames::STACK);
+    cmd.set_x(-1);
+    cmd.set_y(0);
+    cmd.set_intent(Command_MoveCard::INTENT_CAST);
+    cmd.mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_EQ(player->cmdMoveCard(cmd, rc, ges), Response::RespOk);
+}
+
 TEST_F(FixedTokensTest, CommanderCastCountReadsTheTax)
 {
     startGame();
     Server_Card *commander = put(players[0], "Test Bear", ZoneNames::COMMAND);
     ASSERT_TRUE(commander->isCommander()); // entering your own command zone designates it
-    castFrom(players[0], commander, ZoneNames::COMMAND);
+    castCommand(players[0], commander, ZoneNames::COMMAND);
     put(players[0], "Test Investigate Casts", ZoneNames::STACK);
     Server_Card *spell = nullptr; // the stack inserts at the front, so find the sorcery by name
     for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {

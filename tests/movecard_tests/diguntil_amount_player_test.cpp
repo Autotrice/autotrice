@@ -188,6 +188,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -348,7 +349,7 @@ TEST_F(DiguntilAmountPlayerTest, TargetedPlayerSpellWithoutTargetRefusesAndChang
             gaps += gap.count;
         }
     }
-    EXPECT_EQ(gaps, 1);
+    EXPECT_EQ(gaps, 0) << "the player only has to draw the target (#4173)";
     EXPECT_EQ(zoneSize(players[1], ZoneNames::DECK), libBefore);
     EXPECT_EQ(zoneSize(players[0], ZoneNames::DECK), ownLibBefore);
 }

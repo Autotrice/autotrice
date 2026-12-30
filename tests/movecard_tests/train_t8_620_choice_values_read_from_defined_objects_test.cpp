@@ -330,6 +330,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -425,8 +426,8 @@ protected:
     }
 };
 
-// The upkeep trigger of such a card is left to the players rather than offered and then refused.
-TEST_F(T8620Game, TheChosenNumberUnlessCostIsNotOffered)
+// t8-796a: a payment that only feeds a StoreSVar stays manual, so the upkeep trigger is not offered.
+TEST_F(T8620Game, TheChosenNumberUnlessCostFeedingAStoreSVarIsNotOffered)
 {
     startGame();
     Server_Card *ward = put(players[1], "Test Ward");
@@ -576,8 +577,9 @@ TEST(T8620ChoiceValues, TheSliceCardsRaiseNoSupportReason)
     }
 }
 
-// Power Leak / Errant Minion: what is owed is the number chosen in the same resolve, which the payment can't read.
-TEST(T8620ChoiceValues, AnUnlessCostOfTheChosenNumberStaysManual)
+// Power Leak / Errant Minion: the payment feeds a plan-local StoreSVar that the damage replacement can't read, so
+// it stays manual rather than charging mana and preventing nothing.
+TEST(T8620ChoiceValues, AnUnlessCostFeedingAStoreSVarStaysManual)
 {
     EXPECT_TRUE(reasonsOf(kLeak).contains(QStringLiteral("unless:cost:ChosenNumber")));
 }

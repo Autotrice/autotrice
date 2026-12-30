@@ -65,6 +65,8 @@ QString SetStateSpec::modeName(Mode mode)
             return QStringLiteral("TurnFaceUp");
         case TurnFaceDown:
             return QStringLiteral("TurnFaceDown");
+        case Specialize:
+            return QStringLiteral("Specialize");
         case Unspecialize:
             return QStringLiteral("Unspecialize");
         case Meld:
@@ -98,6 +100,8 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
         out.mode = TurnFaceUp;
     } else if (out.modeText == QLatin1String("TurnFaceDown")) {
         out.mode = TurnFaceDown;
+    } else if (out.modeText == QLatin1String("Specialize")) {
+        out.mode = Specialize;
     } else if (out.modeText == QLatin1String("Unspecialize")) {
         out.mode = Unspecialize;
     } else {
@@ -347,7 +351,8 @@ FaceLayout FaceLayout::of(const CardScript &script)
         l.nightbound = l.nightbound || k.nightbound;
     }
     const bool two = script.faces.size() == 2;
-    l.doubleFaced = two && script.alternateMode == QLatin1String("DoubleFaced");
+    l.doubleFaced =
+        two && (script.alternateMode == QLatin1String("DoubleFaced") || script.alternateMode == QLatin1String("Modal"));
     l.flip = two && script.alternateMode == QLatin1String("Flip");
     l.meld = script.alternateMode == QLatin1String("Meld");
     return l;

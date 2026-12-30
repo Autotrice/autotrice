@@ -186,6 +186,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -362,6 +363,30 @@ TEST(T8_529KeywordExpansion, JobSelectAndForMirrodinMakeTheirOwnTokenChain)
                 << ability.source.toStdString() << ": " << ability.reasons.join(",").toStdString();
         }
     }
+}
+
+TEST(T8_529KeywordExpansion, AttachTokenKeywordsUseOurOwnReminderText)
+{
+    const QString livingWeapon =
+        faceOf(QStringLiteral("Name:Test Living Weapon\nManaCost:2\nTypes:Artifact Equipment\n"
+                              "K:Living Weapon\nK:Equip:1\n"))
+            .triggers.first()
+            .param(QStringLiteral("TriggerDescription"));
+    const QString jobSelect = faceOf(QStringLiteral("Name:Test Job Select\nManaCost:2\nTypes:Artifact Equipment\n"
+                                                    "K:Job select\nK:Equip:1\n"))
+                                  .triggers.first()
+                                  .param(QStringLiteral("TriggerDescription"));
+    const QString forMirrodin = faceOf(QStringLiteral("Name:Test For Mirrodin\nManaCost:2\nTypes:Artifact Equipment\n"
+                                                      "K:For Mirrodin\nK:Equip:1\n"))
+                                     .triggers.first()
+                                     .param(QStringLiteral("TriggerDescription"));
+
+    EXPECT_EQ(livingWeapon, QStringLiteral("Living weapon: on entering, make a 0/0 black Phyrexian Germ token and "
+                                           "attach this Equipment to it."));
+    EXPECT_EQ(jobSelect, QStringLiteral("Job select: on entering, make a 1/1 colorless Hero token and attach this "
+                                        "Equipment to it."));
+    EXPECT_EQ(forMirrodin, QStringLiteral("For Mirrodin! On entering, make a 2/2 red Rebel and attach this Equipment "
+                                          "to it."));
 }
 
 TEST(T8_529KeywordExpansion, TwoAttachTokenKeywordsKeepSeparateSvars)

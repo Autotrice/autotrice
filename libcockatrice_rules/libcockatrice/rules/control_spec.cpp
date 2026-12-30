@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "control_spec.h"
 
+#include "count_expr.h"
 #include "defined_spec.h"
 #include "player_spec.h"
 #include "script_support.h"
@@ -73,11 +74,6 @@ bool isCardRef(const QString &v)
     return refs.contains(v);
 }
 
-bool isTrue(const ScriptAbility &a, const char *key)
-{
-    return a.param(QString::fromLatin1(key)).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
-}
-
 void addReason(ControlSpec &s, const QString &reason)
 {
     if (!s.reasons.contains(reason)) {
@@ -85,22 +81,38 @@ void addReason(ControlSpec &s, const QString &reason)
     }
 }
 
-void readTargetCounts(const ScriptAbility &line, ControlSpec &s)
+void readTargetCounts(const ScriptAbility &line, ControlSpec &s, const QMap<QString, QString> *svars = nullptr)
 {
     for (const char *key : {"TargetMin", "TargetMax"}) {
         const QString k = QString::fromLatin1(key);
         if (!line.has(k)) {
             continue;
         }
+        const QString value = line.param(k).trimmed();
         bool ok = false;
-        const int v = line.param(k).trimmed().toInt(&ok);
-        if (!ok || v < 0) {
-            addReason(s, attributedParamReason(line.api, QStringLiteral("param:") + k));
-        } else if (k == QLatin1String("TargetMin")) {
-            s.targetMin = v;
-        } else {
-            s.targetMax = v;
+        const int v = value.toInt(&ok);
+        if (ok && v >= 0) {
+            if (k == QLatin1String("TargetMin")) {
+                s.targetMin = v;
+            } else {
+                s.targetMax = v;
+            }
+            continue;
         }
+        // TGT-COUNT-BOUNDS: a target bound the resolve works out (`OneEach` from `PlayerCountOpponents$Amount`)
+        // is read when the face's SVars make it a count that names no target. The server's target-range reader
+        // computes the real number; the resolve only needs to know the form is readable.
+        const CountExpr expr =
+            svars && line.has(QStringLiteral("ValidTgts")) ? CountExpr::parseAmount(value, *svars) : CountExpr();
+        if (svars && line.has(QStringLiteral("ValidTgts")) && expr.isSupported() && !expr.usesTarget()) {
+            if (k == QLatin1String("TargetMin")) {
+                s.targetMinComputed = true;
+            } else {
+                s.targetMaxComputed = true;
+            }
+            continue;
+        }
+        addReason(s, attributedParamReason(line.api, QStringLiteral("param:") + k));
     }
 }
 
@@ -244,7 +256,7 @@ ControlSpec parseGainControl(const ScriptAbility &line,
         // S1a2: another player picking a target player is a different choice; the server reads card targets only.
         addReason(s, QStringLiteral("shape:playerTargetWithTargetingPlayer"));
     }
-    readTargetCounts(line, s);
+    readTargetCounts(line, s, svars);
     s.defined = line.param(QStringLiteral("Defined")).trimmed();
     readLoseControl(line, s);
     s.untap = isTrue(line, "Untap");
@@ -411,6 +423,8 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
                        QStringLiteral("TargetsWithSameCardType"), QStringLiteral("TargetsWithDifferentControllers"),
                        QStringLiteral("TargetsWithSharedCardType"), QStringLiteral("TargetsWithSharedTypes"),
                        QStringLiteral("TargetsWithRelatedProperty"), QStringLiteral("RememberExchanged"),
+                       // True only: the ability still resolves when its target is illegal (read by the resolve).
+                       QStringLiteral("CantFizzle"),
                        // The resolver's generic "may" asks the caster before the link runs (True only).
                        QStringLiteral("Optional")},
                       s);
@@ -421,6 +435,9 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
     s.sameCardType = isTrue(line, "TargetsWithSameCardType");
     s.differentControllers = isTrue(line, "TargetsWithDifferentControllers");
     s.rememberExchanged = isTrue(line, "RememberExchanged");
+    if (line.has(QStringLiteral("CantFizzle")) && !isTrue(line, "CantFizzle")) {
+        addReason(s, QStringLiteral("param:ExchangeControl.CantFizzle"));
+    }
     readValidTgts(line, s);
     readTargetCounts(line, s);
     s.defined = line.param(QStringLiteral("Defined")).trimmed();
@@ -470,8 +487,10 @@ ControlSpec parseExchangeControl(const ScriptAbility &line)
         if (s.targetMin != 2 || s.targetMax != 2) {
             addReason(s, QStringLiteral("shape:exchangeTargetCount"));
         }
-    } else if (s.targetMin >= 0 || s.targetMax >= 0) {
-        // The defined card swaps with one target; a variable target count is not modelled.
+    } else if ((s.targetMin >= 0 || s.targetMax >= 0) &&
+               !(s.targetMax == 1 && (s.targetMin == 0 || s.targetMin == 1))) {
+        // The defined card swaps with one target (up to one is read: with no target nothing is exchanged); a larger
+        // target count is not modelled.
         addReason(s, QStringLiteral("shape:exchangeTargetCount"));
     }
     return s;
@@ -483,7 +502,17 @@ ControlSpec parseControlPlayer(const ScriptAbility &line)
     s.api = ControlSpec::Api::ControlPlayer;
     s.kind = line.kind;
     s.duration = ControlSpec::Duration::NextTurn;
-    flagUnknownParams(line, {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("Controller")}, s);
+    flagUnknownParams(line,
+                      {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("Controller"),
+                       QStringLiteral("Combat")},
+                      s);
+    if (line.has(QStringLiteral("Combat"))) {
+        if (line.param(QStringLiteral("Combat")).trimmed() == QLatin1String("True")) {
+            s.combatOnly = true;
+        } else {
+            addReason(s, QStringLiteral("param:Combat"));
+        }
+    }
     readValidTgts(line, s);
     s.defined = line.param(QStringLiteral("Defined")).trimmed();
     if (line.has(QStringLiteral("Controller"))) {
@@ -658,6 +687,9 @@ bool isSinglePlayerRef(const QString &value)
         // BID-LIFE: the remembered player (the high bidder, a Clash's other clasher). script_support still asks for an
         // earlier link that remembers one; several remembered players are refused at resolve.
         case PlayerSpec::Kind::RememberedPlayers:
+        // A RepeatEach pass's own player (`RepeatEachPlayer:<id>`): the pass loop writes the one it picked (Dack
+        // Fayden's per-card opponent) in place of ChosenPlayer.
+        case PlayerSpec::Kind::RememberedPlayer:
         case PlayerSpec::Kind::HighestLife: // a tie names several: the handler refuses it at resolve
         case PlayerSpec::Kind::SourceController:
         case PlayerSpec::Kind::CardOwner:

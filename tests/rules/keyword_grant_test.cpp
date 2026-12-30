@@ -279,13 +279,15 @@ TEST(KeywordGrantRealCards, DisplayedKeywordGrantsAreNoLongerRefused)
     }
 }
 
-TEST(KeywordGrantRealCards, ProtectionFromAComputedQualityStaysRefused)
+// #3598: the server reads the commanders' colour identity, so Commander's Plate is no longer refused.
+TEST(KeywordGrantRealCards, ProtectionFromColorsOutsideTheCommanderIdentityIsRead)
 {
     CardFace face;
     if (!realFace("commanders_plate.txt", face)) {
         GTEST_SKIP() << "set FORGE_CARDSFOLDER to a Forge cardsfolder";
     }
-    EXPECT_TRUE(checkSupport(face).vetoed);
+    const FaceSupport support = checkSupport(face);
+    EXPECT_FALSE(support.vetoed) << support.vetoReasons.join(QLatin1Char(',')).toStdString();
 }
 
 // J2a: made-up faces. Plain and parameterised keywords the server only shows (or keeps manual) are now grantable.
@@ -295,7 +297,9 @@ QStringList j2aReasons(const char *line)
 {
     CardFace face;
     QStringList reasons;
-    statics::checkContinuous(face, ScriptAbility::parse(QString::fromLatin1(line)), reasons);
+    QStringList manualReasons;
+    statics::checkContinuous(face, ScriptAbility::parse(QString::fromLatin1(line)), reasons, &manualReasons);
+    reasons += manualReasons;
     return reasons;
 }
 } // namespace
@@ -320,14 +324,22 @@ TEST(KeywordGrantJ2a, HostExceptionOnProtectionIsReadAndOtherExceptionsStayRefus
     EXPECT_FALSE(KeywordGrant::parse(ScriptAbility::parse(five), {}, true).supported());
 }
 
-TEST(KeywordGrantJ2a, ShownTriggerKeywordsBandingAndPhasingAreGrantable)
+TEST(KeywordGrantJ2a, ShownKeywordsAreGrantableAndManualFamiliesReportTheirReason)
 {
-    for (const char *kw : {"Banding", "Phasing", "Flanking", "Provoke", "Unleash", "Extort", "Annihilator:2",
-                           "Afflict:3", "Renown:1", "Modular:1", "Afterlife:1", "Poisonous:3", "Absorb:1", "Exploit",
+    for (const char *kw : {"Banding", "Phasing", "Flanking", "Provoke", "Unleash", "Extort", "Renown:1", "Exploit",
                            "Living Weapon", "Umbra armor", "Bands with other:Creature.Legendary:legendary creatures"}) {
         const QByteArray line = QByteArray("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ ") + kw;
         EXPECT_TRUE(j2aReasons(line.constData()).isEmpty())
             << kw << ' ' << j2aReasons(line.constData()).join(',').toStdString();
+    }
+    // GRANTED-KW-MANUAL: these triggered families used to pass as informational and silently did nothing; the static
+    // now reports the family by name so the support badge tells the player to apply the trigger by hand.
+    for (const char *kw : {"Annihilator:2", "Afflict:3", "Modular:1", "Afterlife:1", "Poisonous:3", "Absorb:1"}) {
+        const QByteArray line = QByteArray("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ ") + kw;
+        const QStringList reasons = j2aReasons(line.constData());
+        const QString family = QString::fromLatin1(kw).section(QLatin1Char(':'), 0, 0);
+        EXPECT_TRUE(reasons.contains(QStringLiteral("granted-kw-manual:") + family))
+            << kw << ' ' << reasons.join(',').toStdString();
     }
     // A variable amount and keywords with their own machinery stay refused.
     for (const char *kw : {"Annihilator:X", "Afflict:0", "Bands with other"}) {

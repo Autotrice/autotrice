@@ -193,6 +193,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -404,7 +405,7 @@ bool cancelPrompt(Server_Player *player, const GameEventStorage &ges, GameEventS
     return player->cmdPromptResponse(response, rc, next) == Response::RespOk;
 }
 
-TEST_F(ChangetextTest, NoTargetRefusesAndRecordsAGap)
+TEST_F(ChangetextTest, NoTargetRefusesWithoutAGap)
 {
     startGame();
     Server_Card *spell = put(players[0], "Test Sleight", ZoneNames::STACK);
@@ -412,7 +413,7 @@ TEST_F(ChangetextTest, NoTargetRefusesAndRecordsAGap)
     GameEventStorage ges;
     EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(lastPrompt(ges).prompt().options_size(), 0);
-    EXPECT_FALSE(game->gapRecorder().empty());
+    EXPECT_TRUE(game->gapRecorder().empty()) << "the player only has to draw the target";
 }
 
 TEST_F(ChangetextTest, TargetLeftTheBattlefieldBeforeResolveChangesNothing)

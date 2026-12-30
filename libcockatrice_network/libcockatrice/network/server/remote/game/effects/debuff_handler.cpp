@@ -6,6 +6,7 @@
 // permanent, when the permanent leaves the battlefield, and undone by removing it.
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -118,12 +119,9 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        auto onBattlefield = [](const Server_Card *card) {
-            return card && card->getZone() && card->getZone()->getName() == ZoneNames::TABLE;
-        };
         Server_Card *a = ctx.sourcePermanent;
         Server_Card *b = ctx.targetCard;
-        if (!onBattlefield(a) || !onBattlefield(b)) {
+        if (!serverrules::onBattlefield(a) || !serverrules::onBattlefield(b)) {
             out.counts = false; // nothing to exchange
             return {};
         }
@@ -183,8 +181,8 @@ private:
     refuseExchangePower(const EffectPlanContext &ctx, const rules::ScriptAbility &link, const Server_Card *card)
     {
         const QString why = QStringLiteral("the power of %1 is not known; do it by hand").arg(nameOf(card));
-        gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
-                          QStringLiteral("resolve"));
+        gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
+                               QStringLiteral("resolve"));
         return why;
     }
 };
@@ -218,7 +216,7 @@ public:
             }
         } else {
             Server_Card *card = ctx.sourcePermanent;
-            if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
+            if (!serverrules::onBattlefield(card)) {
                 return QStringLiteral("the permanent is not on the battlefield; do it by hand");
             }
             subjects.append({nullptr, card, qobject_cast<Server_Player *>(card->getZone()->getPlayer())});
@@ -227,10 +225,14 @@ public:
             if (!each.card || !each.controller || !ctx.caster) {
                 return QStringLiteral("the permanent is not on the battlefield; do it by hand");
             }
-            if (ctx.isLeaving && ctx.isLeaving(each.card)) {
-                return QStringLiteral("%1 is leaving the battlefield; do it by hand").arg(nameOf(each.card));
-            }
         }
+        QList<EffectTarget> live;
+        if (const QString reason = effectsupport::liveSubjects(ctx, subjects, effectsupport::LeavingPolicy::Refuse,
+                                                               QStringLiteral("do it"), live);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        subjects = live;
         QStringList keywords;
         for (const QString &part :
              link.param(QStringLiteral("Keywords")).split(QStringLiteral(" & "), Qt::SkipEmptyParts)) {

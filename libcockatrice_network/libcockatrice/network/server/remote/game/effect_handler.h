@@ -1,6 +1,7 @@
 #ifndef SERVER_EFFECT_HANDLER_H
 #define SERVER_EFFECT_HANDLER_H
 
+#include "effects/resolve_step.h"
 #include "server_card_effects.h"
 #include "server_prompt.h"
 
@@ -11,11 +12,24 @@
 #include <QString>
 #include <QStringList>
 #include <functional>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <limits>
 #include <memory>
+#include <optional>
 
 class GameEventStorage;
 class Response_ValidTargets;
+class LibraryLedger;
+namespace effectsupport
+{
+struct DrawCheckContext;
+} // namespace effectsupport
+namespace effecthandlers
+{
+struct ChainLibraryUse;
+} // namespace effecthandlers
 class Server_Arrow;
 class Server_Card;
 class Server_Game;
@@ -60,6 +74,9 @@ class PlannedEffect;
 struct RememberedCards
 {
     QList<Server_Card *> cards;
+    /// t8-763: what the permanent picked to pay a trigger's sacrifice cost was as it left, for a later link's
+    /// `Sacrificed` reference. Planning-time only: a resumed segment has none, and the reference is then Unknown.
+    QList<rules::CardFacts> paymentSacrificed;
     /// LKI: what each card a `Destroy | RememberLKI$` remembered was as it left (CR 608.2h), for
     /// `ConditionDefined$ RememberedLKI`. Planning-time only: a resumed segment has none, and the gate then refuses.
     QHash<const Server_Card *, rules::CardFacts> lkiFacts;
@@ -87,6 +104,8 @@ struct RememberedCards
     bool producedExplicitly = false;
     /// The most cards one player discarded in this resolve's RememberDiscarded Discard (Windfall); -1 when none ran.
     int highestDiscarded = -1;
+    /// `Count$AFLifeLost`: the life the last LoseLife link of this resolve took (unset: none planned yet).
+    std::optional<int> lifeLost;
     bool cleared = false; // F3-4: a `ClearRemembered$ True` Cleanup ran earlier in this chain
     /// W23-6: the players who really discarded at least one card in a `RememberDiscardingPlayers$ True` Discard of
     /// this resolve (`Draw | Defined$ Remembered`). playersProduced says such a Discard ran, even if nobody discarded.
@@ -104,6 +123,10 @@ struct RememberedCards
     /// RAMP-SEARCH: cards an earlier link of this plan already takes out of the library. The library still holds them
     /// while the later links are planned, so each library pick leaves these out.
     QSet<const Server_Card *> movedFromLibrary;
+    /// Cards an earlier link of this plan exiles face down, and cards in exile it then turns face up. The card itself
+    /// does not show either yet while the later links are planned. Planning-time only; after a pause the card does.
+    QSet<const Server_Card *> exiledFaceDown;
+    QSet<const Server_Card *> turnedFaceUp;
     /// RAMP-SEARCH: the search that remembered these cards revealed them (`Reveal$ True`), so moving them to the hand
     /// later is announced by name.
     bool revealed = false;
@@ -115,10 +138,30 @@ struct RememberedCards
     /// `ImprintChosen$`); they join the source's imprinted cards once the plan runs, and `Defined$ Imprinted` reads
     /// both.
     QList<Server_Card *> imprinted;
+    /// T8-778: a look of this resolve imprinted its unchosen rest (`ImprintRest$`), possibly no card at all. A spell's
+    /// `Defined$ Imprinted` then reads a known-empty set rather than refusing.
+    bool imprintedProduced = false;
     /// TOKEN-ATEOT: `RememberTokens$`. Groups of tokens an earlier Token link of this resolve makes (Step::tokenGroup).
     /// They do not exist while the chain is planned, so only a link that names the group (PutCounter) reads them;
     /// every other `Defined$ Remembered` refuses while any are pending.
     QList<int> pendingTokenGroups;
+    /// IMPRINT-TOKENS: token groups an earlier Token or CopyPermanent link of this resolve `ImprintTokens$ True`
+    /// imprints on the source permanent. Before they exist a later `Defined$ Imprinted` reader pauses; on resume they
+    /// become this resolve's imprinted cards, so a following link acts only on the tokens this resolve made.
+    QList<int> pendingImprintGroups;
+    /// How many tokens each pending group makes once the token replacements (Doubling Season) ran, and whether they
+    /// enter with counters. Missing for a group a handler other than Token filed.
+    QMap<int, int> tokenGroupCounts;
+    QSet<int> tokenGroupsWithCounters;
+    /// t8-927: for a pending group made by a targeted CopyPermanent, the permanents it copies. The tokens copy their
+    /// types, so a `ConditionDefined$ Remembered | ConditionPresent$ Card.<Type>` gate reads these while planning.
+    QHash<int, QList<Server_Card *>> predictedTokenSources;
+    /// A token group certain to hold at least one token (amass with no Army to put counters on), or -1.
+    int certainTokenGroup = -1;
+    bool hasCertainTokens() const
+    {
+        return pendingTokenGroups.contains(certainTokenGroup);
+    }
     /// CHOOSE-DIRECTION: what a ChooseDirection link of this resolve picked (true: right); empty when none ran.
     std::optional<bool> chosenRight;
     /// CHOOSE-EVEN-ODD: what a ChooseEvenOdd link of this resolve picked (true: even); empty when none ran.
@@ -140,6 +183,10 @@ struct RememberedCards
     /// Planning-time only: cards an earlier link of this resolve plans to put onto a player's battlefield (e.g., Dig
     /// DestinationZone$ Battlefield) so later links (Pump Defined$ Remembered) find them on the battlefield.
     QHash<const Server_Card *, Server_Player *> enteringBattlefield;
+    /// The mana cost each card an earlier link plans to put onto the battlefield will have there (a Clone has the
+    /// copied creature's, a daybound card at night none: `no cost`), in Forge form. Unset when it can't be told. A cost
+    /// priced from the card reads this, not the card still in its old zone. Planning-time only.
+    QHash<const Server_Card *, std::optional<QString>> enteringManaCosts;
     /// #2555: every card an earlier ChangeZone link of this resolve returns from a graveyard to a player's battlefield,
     /// remembered or not, so an AlterAttribute that names the same card (Presumed Dead's "and suspect it") finds it.
     QHash<const Server_Card *, Server_Player *> returningToBattlefield;
@@ -191,6 +238,9 @@ struct EffectPlanContext
     /// The link's one target, read from the caster's arrow; set only when the link has ValidTgts$.
     bool targeted = false;
     Server_Player *targetPlayer = nullptr;
+    /// `.TargetedPlayerCtrl` counts over every target player in `targets`, not only the first (set only for a link
+    /// rules::tokenCountsTargetedPlayers accepts).
+    bool targetedPlayersUnion = false;
     Server_Card *targetCard = nullptr;
     /// What targetCard was on the battlefield, for an amount read after it has left (CR 608.2h: pumps and counters
     /// included). A guarded step sets it from the facts taken while the link was planned; unset otherwise.
@@ -203,6 +253,9 @@ struct EffectPlanContext
     /// The link's targets as a list: still at most one, the same one as targetPlayer / targetCard. Empty when
     /// the link isn't targeted.
     QList<EffectTarget> targets;
+    /// True when the target choices are fully known (the resolver sets it after reading the arrows), so a card
+    /// outside the chosen set is known not to be targeted rather than unknown.
+    bool targetsKnown = false;
     /// Every target the chain chose before (and, for a targeted link, including) this one, in link order and
     /// without repeats. Forge `Defined$ Targeted` names all of a spell's target choices, not only the nearest
     /// link's ("Destroy target artifact, target creature, target enchantment, and target land"): a later link
@@ -220,6 +273,10 @@ struct EffectPlanContext
     /// Power a card gains or loses from counters earlier links of this resolve plan to put on it (their steps have
     /// not run yet, so the card's power on the board is still the old one). Null: no change.
     std::function<int(const Server_Card *)> plannedPowerDelta;
+    /// What earlier links of this resolve plan to add to a card's power and toughness (+1/+1 and -1/-1 counters put
+    /// on it, and Pump buffs on it), added to the P/T the board shows. A fight reads both before its steps run.
+    /// @p gainsOnly skips the counters a link takes off (the lethal pass counts those apart). Null: no change.
+    std::function<void(const Server_Card *, int &power, int &toughness, bool gainsOnly)> plannedPtDelta;
     /// Every arrow the caster drew from the spell, as drawn (not only the one the link's target came from).
     /// Valid only during plan(); arrows are deleted when their cards move.
     QList<Server_Arrow *> arrows;
@@ -242,7 +299,15 @@ struct EffectPlanContext
     /// permanent, so a later `Count$CardCounters.TYPE` amount sees them (an ability that adds a counter and then
     /// adds that many mana). Null when the resolve plans none.
     std::function<QMap<QString, int>()> plannedSourceCounters;
+    /// t8-796b: counters of a player kind (lower-case name) that earlier links of this resolve plan to put on (or, as a
+    /// payment, take from) a player, so a later `Count$YourCountersEnergy` bound or a Subtract payment sees them.
+    std::function<int(const Server_Player *, const QString &kind)> plannedPlayerCounters;
     std::function<bool(const Server_Card *)> isLeaving; ///< a card an earlier link sends off the battlefield
+    /// A4: isLeaving, false when the context was built without one (a replacement body's), so a bare call can't throw.
+    bool leaving(const Server_Card *c) const
+    {
+        return isLeaving && isLeaving(c);
+    }
     /// Where a leaving card goes (ZoneNames), or empty when no link planned a zone move for it. A card matched by
     /// several modes of one spell leaves once: a later link with the same destination plans nothing.
     std::function<QString(const Server_Card *)> leavingDestination;
@@ -254,6 +319,7 @@ struct EffectPlanContext
     std::function<void(const Server_Card *)> markExiledFromGrave; ///< records that this link does so
     std::function<bool(const Server_Card *)> isDamaged;           ///< a card an earlier link damages
     std::function<void(Server_Card *, int amount)> markDamaged;   ///< records damage this link deals
+    std::function<void(Server_Card *)> markDeathtouchDamage;      ///< records damage this link deals with Deathtouch
     /// `ReplaceDyingDefined$` on a handler link (Fight): notes at plan time that the creature is exiled instead of
     /// dying this turn, so the lethal-damage pass planned after the links exiles it. Planning state only (Branch arms
     /// snapshot it); the buff that makes it so for later deaths is the handler's own effect.
@@ -261,17 +327,35 @@ struct EffectPlanContext
     /// EXCESS-DAMAGE: records an SVar this link computes (`ExcessSVar$`) so the links after it can read it.
     std::function<void(const QString &name, const QString &value)> setSVar;
     /// Asks the caster (or a named responder) a question, with the same stateless re-plan as the resolver's own
-    /// choices (plan-prompt-protocol.md): returns true with the chosen option keys when the question was
-    /// answered earlier. When it returns false plan() must stop and return an empty string; the resolver then
-    /// reports the question, or the refusal for a stale answer, and nothing has changed. Questions are asked in
-    /// plan order, so a handler must ask the same ones in the same order every time.
+    /// choices (docs/forge-rules.md, "Prompt protocol"): returns true with the chosen option keys when the
+    /// question was answered earlier. When it returns false plan() must stop and return an empty string; the
+    /// resolver then reports the question, or the refusal for a stale answer, and nothing has changed. Questions
+    /// are asked in plan order, so a handler must ask the same ones in the same order every time.
     std::function<bool(const PromptSpec &spec, QStringList &keys)> ask;
     /// PROMPT-AFTER: the cards earlier Draw links of this plan will put into each hand (still in the library now).
     const QHash<const Server_Player *, QList<Server_Card *>> *plannedDrawn = nullptr;
+    /// How many cards earlier Mill and Draw links of this plan take off the top of each library.
+    const QHash<const Server_Player *, int> *libraryTaken = nullptr;
+    /// Players whose draw a replacement body of an earlier link replaced: their libraries can't be read ahead.
+    QSet<const Server_Player *> *libraryBodyRan = nullptr;
+    /// Libraries a replacement body of an earlier link may have used, so their tops can't be remembered: the ones its
+    /// links use, or every player's when the server can't tell (ChainLibraryUse::used).
+    QSet<const Server_Player *> *libraryTouched = nullptr;
+    /// B4: the ledger that owns the four pointers above (they point into it); null where no plan keeps one.
+    LibraryLedger *libraryPlan = nullptr;
+    /// #2054: what the Draw and Mill links of replacement bodies already planned in this resolve take, per player. A
+    /// draw adds to it and its draw check reads it; null where no plan keeps one.
+    effecthandlers::ChainLibraryUse *chainUse = nullptr;
+    /// A Draw planned inside a replacement body: fills the draw check for one drawer with what the body's chain already
+    /// used (the lines it came from, how deep it is, the cards earlier links took). Empty outside a body.
+    std::function<void(const Server_Player *, effectsupport::DrawCheckContext &)> bodyDrawCheck;
     /// #3109: the cards earlier Discard links of this plan take from a hand (still there now, or drawn by the plan).
     const QSet<const Server_Card *> *plannedDiscarded = nullptr;
     /// ask() for a question whose options include one of those cards, so its draw can no longer be taken back.
     std::function<bool(const PromptSpec &spec, QStringList &keys)> askRevealingDraw;
+    /// One-shot Effect enter-as-a-copy lines an earlier enter batch of this resolve already used up (the Effect
+    /// itself retires only when that batch commits, so later batches in the same plan must leave it out).
+    QSet<int> *plannedEffectCopyIds = nullptr;
     /// The face's SVars plus the results this resolve's rolls stored; null until one does. Planning-time only.
     mutable std::shared_ptr<const QMap<QString, QString>> rolledSvars;
     /// CR 702.131c: an instant/sorcery with Ascend whose caster controls 10+ permanents projects city's blessing
@@ -298,6 +382,19 @@ struct EffectPlanContext
     /// the same link once per iteration, so a draw kept for a replan is keyed by this and every planned invocation
     /// draws its own value. Stable across replans of one resolve (the expansion is deterministic); -1 outside one.
     int plannedLinkIndex = -1;
+    /// True while planning a token-fight RepeatEach pass body the resolver defers as a group (all tokens first, then
+    /// the fights, then their lethal-token aftermath): only there can a token that dies in its fight be destroyed.
+    bool tokenFightDeathModeled = false;
+    /// When set, a Choose link without its own chooser asks this player instead of the one resolving (t8-411: an
+    /// Equipment's controller makes its `Event$ Attached` choice even when another player's effect attaches it).
+    int promptResponderId = -1;
+    /// A LosesGame link planned with this set concedes the losers without offering the choice (a replacement that
+    /// says "if you can't, you lose the game": declining isn't allowed).
+    bool mandatoryGameLoss = false;
+
+    /// The name a buff, effect or notice shows as its source: the resolving spell's name, or empty when there is
+    /// no spell or it is face down (its real name must not reach other players).
+    QString sourceLabel() const;
 };
 
 /// One board change a handler planned. Runs after every link of the chain has been planned.
@@ -313,9 +410,22 @@ public:
     virtual void finish()
     {
     }
+    /// t8-796b: how many counters of @p kind (lower-case: energy, poison, ...) this effect will put on (or, negative,
+    /// take from) @p player, so a later link of the same resolve reads them as already there.
+    virtual int plannedPlayerCounter(const Server_Player *player, const QString &kind) const
+    {
+        Q_UNUSED(player)
+        Q_UNUSED(kind)
+        return 0;
+    }
     /// Q5b: the group this effect files the tokens it makes under (RememberTokens$): a later link of the resolve that
     /// reads `Defined$ Remembered` finds them there, as it finds a Token link's. -1: none.
     int tokenGroup = -1;
+    /// Hands an effect the tokens made so far, by group, just before it runs (they exist only once the plan runs).
+    virtual void bindTokens(const QHash<int, QList<Server_Card *>> &made)
+    {
+        Q_UNUSED(made)
+    }
     /// DRAFT-REMEMBER: a following `ChangeZone | Origin$ Hand | Defined$ Remembered` link folds into the effect that
     /// conjures the card: it is made in @p zoneName (a ZoneNames name) instead of the hand, tapped when @p tapped.
     /// False when the effect makes nothing a move can fold into.
@@ -334,6 +444,10 @@ public:
 struct EffectPlan
 {
     QList<std::shared_ptr<PlannedEffect>> effects;
+    /// Shared step kinds (Draw, Life, Mill, NamedCounter, ...) the handler plans instead of an effect. The resolver
+    /// appends them after `effects` and gives them the link's guard and, where the link's amount counts what an earlier
+    /// link changes, its late amount, as it does for a built-in step. Planned like a built-in step: as if it runs.
+    QList<resolvearms::Step> steps;
     /// Whether the link counts as a supported effect (a resolve with none is refused as "not automated").
     bool counts = true;
     /// The handler moves the resolving spell itself (an Aura goes to the battlefield), so the resolver neither
@@ -346,6 +460,9 @@ struct EffectPlan
     /// Why the resolve is refused when it cannot pause before the continuation (a chain that is not a plain list, a
     /// warning, a branch). Used only when `continuation` is set.
     QString continuationRefusal;
+    /// Nothing after this link runs in this game (RestartGame: the rest of the chain is the new game's start). The
+    /// resolver drops the links that follow.
+    bool endsChain = false;
 };
 
 class EffectHandler
@@ -378,6 +495,12 @@ public:
     /// Whether plan() acts on every entry of EffectPlanContext::targets. A family that doesn't is refused when its
     /// link has several arrows, because it would act on the first one only.
     [[nodiscard]] virtual bool multipleTargets() const
+    {
+        return false;
+    }
+    /// Whether @p link, run in the body of a replaced draw, leaves every library as it is. A family that doesn't say so
+    /// counts as using all of them, unless replacement_body.cpp reads the link's API itself.
+    [[nodiscard]] virtual bool leavesLibrariesAlone(const rules::ScriptAbility &) const
     {
         return false;
     }
@@ -423,6 +546,34 @@ namespace effecthandlers
 Server_Player *findLivePlayer(Server_Game *game, int playerId);
 /// A card's name for a notice everyone sees; a face-down card's name is hidden.
 QString nameOf(const Server_Card *card);
+/// Leaves a notice's card_id unwritten (the protobuf default), as opposed to writing -1.
+constexpr int kNoticeCardIdUnset = std::numeric_limits<int>::min();
+/// Builds an Event_GameLogNotice: type, card name and reason are always written; card_id only when @p cardId is not
+/// kNoticeCardIdUnset, value only when @p value is set, zone_name only when @p zone is not empty. Written this way
+/// so a converted hand-built notice stays byte-identical.
+Event_GameLogNotice makeNotice(Event_GameLogNotice::NoticeType type,
+                               const QString &cardName,
+                               const QString &reason = {},
+                               std::optional<int> value = std::nullopt,
+                               int cardId = kNoticeCardIdUnset,
+                               const char *zone = nullptr);
+/// makeNotice() queued for everyone through @p ges, tagged with @p playerId.
+void notice(GameEventStorage &ges,
+            int playerId,
+            Event_GameLogNotice::NoticeType type,
+            const QString &cardName,
+            const QString &reason = {},
+            std::optional<int> value = std::nullopt,
+            int cardId = kNoticeCardIdUnset,
+            const char *zone = nullptr);
+/// A Handler undo step for @p family on one card (the shared header every handler step starts with).
+ResolveUndoStep handlerStep(const QString &family, int playerId, int cardId);
+/// Adds end-of-turn buffs and appends the Handler undo step that removes exactly them again (addedBuffs). The step
+/// names the first buff's player and card; @p buffs must not be empty.
+ResolveUndoStep &addBuffsWithUndo(Server_Game *game,
+                                  const QList<EndOfTurnBuff> &buffs,
+                                  const QString &family,
+                                  QList<ResolveUndoStep> &undoSteps);
 /// ENTER-COUNTERS: how many counters of @p type a permanent that just entered under @p enterer gets when the effect
 /// puts @p amount on it, after the board's counter lines.
 int enterCounterCount(Server_Game *game,
@@ -456,7 +607,8 @@ QString planStaticEffectBuff(const rules::ZoneMoveSpec &spec,
                              const QList<Server_Card *> &cards,
                              EffectPlan &out,
                              std::shared_ptr<QSet<const Server_Card *>> moved = nullptr);
-/// `DB$ Shuffle` (library_search_handler.cpp): the caster shuffles their library.
+/// `DB$ Shuffle` (library_search_handler.cpp): the player `Defined$` names shuffles their library (the caster by
+/// default, or the player a `ValidTgts$ Player` target names).
 std::shared_ptr<const EffectHandler> makeShuffleHandler();
 /// Why a card can't be put onto the battlefield automatically (an Aura, counters, a veto), or an empty string
 /// (effects/zone_handler.cpp). Handlers that put such a card onto the battlefield emit emitManualEnterNotice so players
@@ -497,6 +649,14 @@ void emitManualEnterNotice(GameEventStorage &ges, int casterPlayerId, const Serv
 /// Why the server can't copy @p card (not on the battlefield, face down, a token or a copy, no script), or an empty
 /// string (effects/copy_permanent_handler.cpp).
 QString copyBlockReason(const rules::CardScriptLibrary &library, const Server_Card *card);
+/// t8-438b: a planned effect that creates @p amount token copies of the battlefield permanent @p copied under
+/// @p controller's control (Mirrormind Crown, Moonlit Meditation: "create that many tokens that are copies of equipped
+/// creature"). Null with @p reason set when the permanent can't be copied by the server.
+std::shared_ptr<PlannedEffect> makeCopyTokensOfPermanent(const rules::CardScriptLibrary &library,
+                                                         Server_Player *controller,
+                                                         Server_Card *copied,
+                                                         int amount,
+                                                         QString *reason);
 /// Makes @p card, on @p controller's battlefield, a copy of the card named @p copiedName and appends the undo step
 /// (the Clone effect, and a card entering as a copy). @p exceptions (ETB-CLONE-MODS) makes its AddTypes, AddKeywords
 /// and SetPower/SetToughness part of the copiable values (CR 707.9); the undo step restores the previous ones.
@@ -506,6 +666,9 @@ void applyCloneCopy(Server_Card *card,
                     GameEventStorage &ges,
                     QList<ResolveUndoStep> &undoSteps,
                     const rules::CopySpec *exceptions = nullptr);
+/// Undo step for a temporary copy that @p card ended (its duration or its source's presence lapsed); undo puts the
+/// copy back when the resolve that ended it is taken back.
+ResolveUndoStep makeTempCopyEndedStep(const Server_Card *card, int playerId);
 
 /// Stores a ChooseType / ChooseColor answer on @p card (a permanent on @p controller's battlefield) and appends the
 /// undo step (the Choose effect, and a card entering with a choice).
@@ -522,6 +685,40 @@ void applyCardName(Server_Card *card,
                    const QString &value,
                    GameEventStorage &ges,
                    QList<ResolveUndoStep> &undoSteps);
+
+/// t8-765: stores "Odd" or "Even" as chosen as @p card entered and appends the undo step.
+void applyChosenParity(Server_Card *card,
+                       Server_Player *controller,
+                       const QString &parity,
+                       GameEventStorage &ges,
+                       QList<ResolveUndoStep> &undoSteps);
+/// Stores the named mode chosen as @p card entered (`ChosenMode<Name>`), shows it in the annotation like the other
+/// choices and appends the undo step.
+void applyChosenMode(Server_Card *card,
+                     Server_Player *controller,
+                     const QString &mode,
+                     GameEventStorage &ges,
+                     QList<ResolveUndoStep> &undoSteps);
+/// "As it enters, choose <one of these names>": the answer's key is the name (EtbChooseSpec::modeSvars).
+PromptSpec enterModePrompt(const rules::EtbChooseSpec &spec,
+                           const rules::CardFace &face,
+                           int responderId,
+                           const QString &cardName);
+/// t8-765: the odd-or-even question asked as a permanent enters; the answer's key is "Odd" or "Even".
+PromptSpec enterEvenOddPrompt(int responderId, const QString &cardName);
+/// "As it enters, choose left or right": keys "Left" / "Right"; the permanent keeps it (applyChosenParity's slot).
+PromptSpec enterDirectionPrompt(int responderId, const QString &cardName);
+/// t8-742: stores the number named as @p card entered and appends the undo step. A @p secret one is not published.
+void applyChosenNumber(Server_Card *card,
+                       Server_Player *controller,
+                       int value,
+                       bool secret,
+                       GameEventStorage &ges,
+                       QList<ResolveUndoStep> &undoSteps);
+
+/// t8-742: the question for an enters-with-a-number line: one option per number in range, or a typed amount when the
+/// line sets no upper bound. Either way the answer's one key is the number.
+PromptSpec enterNumberPrompt(const rules::EtbChooseSpec &spec, int responderId, const QString &cardName);
 
 /// Resolve on a permanent spell: moves @p spell from @p caster's stack to their battlefield and appends the undo
 /// step. Returns false, having changed nothing, when the spell is no longer on the stack
@@ -559,6 +756,10 @@ bool auraSpellLink(const rules::CardFace &face, rules::ScriptAbility &link);
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();
 std::shared_ptr<const EffectHandler> makeTapUntapAllHandler();
 std::shared_ptr<const EffectHandler> makeDayTimeHandler();
+/// The markers a vote plans (voteexpand): `VoteDone | VoteReveal$ ...` before its branches tells the table the votes,
+/// and `VoteDone | VoteResults$ ...` after them notes the finished vote for Mode$ Vote.
+std::shared_ptr<const EffectHandler> makeVoteDoneHandler();
+std::shared_ptr<const EffectHandler> makeRestartGameHandler();
 std::shared_ptr<const EffectHandler> makeChangeSpeedHandler();
 /// Bookkeeping notes (`NoteCardsFor$` / `ClearNotedCardsFor$`): the undo-only family of the effect below.
 std::shared_ptr<const EffectHandler> makeNotedPlayersHandler();
@@ -609,9 +810,15 @@ std::shared_ptr<PlannedEffect> makeRememberEffect(Server_Card *source,
                                                   const QList<Server_Card *> &cards,
                                                   const QList<int> &players,
                                                   RememberMode mode);
+/// Moves @p card from @p owner's graveyard to exile when the plan runs and it is still there (undone by the zone
+/// family). Defined in effects/zone_handler.cpp.
+std::shared_ptr<PlannedEffect> makeGraveyardExileEffect(Server_Game *game, Server_Card *card, Server_Player *owner);
 /// Keeps @p playerId on @p source as the player it chose (ChoosePlayer; read as `Player.Chosen`) when the plan runs
 /// and the source is still on the battlefield. Undone by the ChooseCard family.
 std::shared_ptr<PlannedEffect> makeChosenPlayerEffect(Server_Card *source, int playerId);
+/// Announces a coin @p roller flipped with no call (@p face 1 heads, 2 tails) and notes it for Mode$ FlippedCoin.
+/// Defined in effects/dice_handler.cpp.
+std::shared_ptr<PlannedEffect> makeUncalledCoinFlipEffect(Server_Player *roller, int face);
 /// CHOSEN-STATE: adds @p cards to the cards imprinted on @p source when the plan runs (undone by the ChooseCard
 /// family). Remove drops them instead.
 std::shared_ptr<PlannedEffect> makeImprintEffect(Server_Card *source,
@@ -631,6 +838,7 @@ std::shared_ptr<const EffectHandler> makeLibraryLookHandler();
 std::shared_ptr<const EffectHandler> makeDigUntilHandler();
 std::shared_ptr<const EffectHandler> makeDiscoverHandler();
 std::shared_ptr<const EffectHandler> makeCascadeHandler();
+std::shared_ptr<const EffectHandler> makeRippleHandler();
 std::shared_ptr<const EffectHandler> makeSetStateHandler();
 std::shared_ptr<const EffectHandler> makeCounterPickHandler();
 std::shared_ptr<const EffectHandler> makeCounterDefinedHandler();
@@ -643,6 +851,8 @@ std::shared_ptr<const EffectHandler> makeFixedTokensHandler();
 /// Explore (CR 701.44, effects/explore_handler.cpp).
 std::shared_ptr<const EffectHandler> makeExploreHandler();
 std::shared_ptr<const EffectHandler> makeGainControlHandler();
+/// ControlPlayer (CR 722): the caster controls the targeted player's next turn (effects/control_player_handler.cpp).
+std::shared_ptr<const EffectHandler> makeControlPlayerHandler();
 /// Called by Server_Game::sweepDurations when the turn has changed: gives back every permanent taken until end of turn
 /// (see gain_control_handler.cpp).
 void returnGainedControl(Server_Game &game);
@@ -693,6 +903,8 @@ std::shared_ptr<const EffectHandler> makeChangeTargetsHandler();
 /// CHANGE-TEXT (effects/change_text_handler.cpp): ChangeText colour word / basic land type swap, noted in the
 /// annotation.
 std::shared_ptr<const EffectHandler> makeChangeTextHandler();
+/// EXCHANGE-TEXT-BOX (effects/exchange_text_box_handler.cpp): two creatures swap text boxes (Exchange of Words).
+std::shared_ptr<const EffectHandler> makeExchangeTextBoxHandler();
 std::shared_ptr<const EffectHandler> makeManaHandler();
 /// ChangeX (effects/change_x_handler.cpp): rewrites the X of the spell a trigger is about.
 std::shared_ptr<const EffectHandler> makeChangeXHandler();
@@ -707,10 +919,23 @@ std::shared_ptr<const EffectHandler> makeAttackEnlistHandler();
 QList<Server_Card *>
 enlistCandidates(const rules::CardScriptLibrary &library, Server_Player *controller, const Server_Card *attacker);
 std::shared_ptr<const EffectHandler> makePlayHandler();
-/// LIFE-END (effects/life_end_handler.cpp): LosesGame, WinsGame, SetLife and Poison.
-std::shared_ptr<const EffectHandler> makeLifeEndHandler();
+/// DRAW (effects/draw_handler.cpp): Draw.
+std::shared_ptr<const EffectHandler> makeDrawHandler();
+/// A body's Draw link only the Draw handler can plan (it remembers the drawn cards, or skips the players who must not
+/// draw); every other body Draw is planned by the resolver's chain draw.
+bool drawNeedsHandlerInBody(const rules::ScriptAbility &link);
+/// GAME-END (effects/game_end_handler.cpp): LosesGame, WinsGame, GameDrawn and Poison.
+std::shared_ptr<const EffectHandler> makeGameEndHandler();
+/// LIFE (effects/life_handler.cpp): SetLife, ExchangeLife and ExchangeLifeVariant (GainLife and LoseLife are chain
+/// arms).
+std::shared_ptr<const EffectHandler> makeLifeHandler();
+/// The one player a single-target player effect (SetLife, Poison, LosesGame...) acts on: the target, or the Defined$
+/// players. Returns the refusal when it has several arrows or a card target; @p affected is empty for nobody.
+QString
+singleTargetPlayers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, QList<Server_Player *> &affected);
 
-/// Synthetic immediate-trigger SVars for The Initiative and The Monarch (CR 725, CR 724, effects/venture_handler.cpp).
+/// Synthetic immediate-trigger SVars for The Initiative and The Monarch (CR 725, CR 724,
+/// effects/designation_handler.cpp).
 inline const QString kInitiativeUpkeepSvar = QStringLiteral("__venture_undercity__");
 inline const QString kInitiativeStealSvar = QStringLiteral("__take_initiative__");
 inline const QString kMonarchStealSvar = QStringLiteral("__become_monarch__");
@@ -734,6 +959,43 @@ void completeDungeonIfDone(Server_Game *game,
                            const QString &tokenScript,
                            GameEventStorage &ges,
                            QList<ResolveUndoStep> &undoSteps);
+
+/// B7: puts @p delta counters of @p counterType on @p card on @p table (@p controller's battlefield) and drops the
+/// active evaluation cache. @p delta is the amount after counter replacements (effectsupport::replacedCounterCount);
+/// this does not check them, but puts nothing, records a gap and tells the players what to put by hand when
+/// effectsupport::counterBlocker finds a line about these counters it can't apply. @p source is the player who puts
+/// them (null: @p controller). @p asItEnters: the lines of permanents entering together with it don't apply yet (CR
+/// 614.12); false for a permanent that is already there. @p byGameRule: a rule of the game puts them, not an effect
+/// (CounterPlacement::byGameRule). Nothing happens for @p delta <= 0. A change is recorded as one CardCounter step in
+/// @p undoSteps when given.
+void addCounters(GameEventStorage &ges,
+                 Server_Player *controller,
+                 Server_CardZone *table,
+                 Server_Card *card,
+                 const QString &counterType,
+                 int delta,
+                 QList<ResolveUndoStep> *undoSteps = nullptr,
+                 const Server_Player *source = nullptr,
+                 bool asItEnters = true,
+                 bool byGameRule = false);
+
+/// Why the late-bound token fight of a RepeatEach pass (`Defined$ Imprinted & Remembered`) cannot be resolved, or an
+/// empty string. Reads the board, checking only the statics that can reach the fighter or @p tokenFacts, and never
+/// asks a question, so the RepeatEach splice can run it before its ChooseOrder prompt.
+QString tokenFightRefusal(const EffectPlanContext &ctx,
+                          const rules::ScriptAbility &link,
+                          Server_Card *fighter,
+                          Server_Player *fighterController,
+                          const rules::CardFacts &tokenFacts,
+                          int tokenCount,
+                          bool tokenHasCounters);
+
+/// Aftermath of the token-fight loop whose passes made @p tokenGroups: once every token exists and every fight has run,
+/// tokens lethally damaged in the fights are destroyed (they are not state-based actions until the whole spell is
+/// done).
+std::shared_ptr<PlannedEffect> makeTokenFightAftermathEffect(Server_Game *game,
+                                                             const rules::CardScriptLibrary &library,
+                                                             const QList<int> &tokenGroups);
 } // namespace effecthandlers
 
 #endif

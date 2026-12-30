@@ -391,7 +391,7 @@ TEST(ReplacementCounterAmount, PlusOneDoubleAndOneFewer)
     EXPECT_TRUE(s.isApplied());
     EXPECT_EQ(s.events, int(ReplacementSpec::AddCounterEvent));
     EXPECT_EQ(s.counterAmount.apply(2), 3);
-    EXPECT_EQ(s.counterAmount.counterType, "P1P1");
+    EXPECT_EQ(s.filters.counterType, "P1P1");
     s = counterLine(kCounters, "ReplaceCount$CounterNum/Twice");
     EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
     EXPECT_EQ(s.counterAmount.apply(3), 6);
@@ -434,9 +434,9 @@ TEST(ReplacementCounterAmount, YourTeamIsYouAndNoTypeMeansEveryKind)
     f.svars.insert("X", "ReplaceCount$CounterNum/Plus.1");
     const ReplacementSpec s = ReplacementSpec::parse(f, f.replacements[0]);
     EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
-    EXPECT_TRUE(s.counterAmount.counterType.isEmpty());
+    EXPECT_TRUE(s.filters.counterType.isEmpty());
     EXPECT_EQ(s.counterAmount.apply(1), 2);
-    EXPECT_TRUE(s.counterAmount.validCard.isSupported());
+    EXPECT_TRUE(s.filters.validCard.isSupported());
 }
 
 namespace
@@ -458,35 +458,36 @@ TEST(ReplacementCounterAmount, SourceYouAndPlayerYouLines)
         oneMoreLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ You | "
                     "ValidObject$ Permanent.YouCtrl+inZoneBattlefield | ReplaceWith$ AddOneMoreCounters");
     EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
-    EXPECT_TRUE(s.counterAmount.sourceYou);
-    EXPECT_TRUE(s.counterAmount.cards);
-    EXPECT_FALSE(s.counterAmount.playerYou);
+    EXPECT_EQ(s.filters.sources, QStringList{"You"});
+    EXPECT_TRUE(s.filters.cards);
+    EXPECT_TRUE(s.filters.players.isEmpty());
     // Lae'zel, Vlaakith's Champion: your creatures and planeswalkers, and you.
     s = oneMoreLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ You | ValidObject$ "
                     "Creature.YouCtrl+inZoneBattlefield,Planeswalker.YouCtrl+inZoneBattlefield,You | "
                     "ReplaceWith$ AddOneMoreCounters");
     EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
-    EXPECT_TRUE(s.counterAmount.sourceYou && s.counterAmount.cards && s.counterAmount.playerYou);
-    EXPECT_TRUE(s.counterAmount.validCard.isSupported());
+    EXPECT_EQ(s.filters.sources, QStringList{"You"});
+    EXPECT_TRUE(s.filters.cards);
+    EXPECT_EQ(s.filters.players, QStringList{"You"});
+    EXPECT_TRUE(s.filters.validCard.isSupported());
     // Winding Constrictor: any player's counters on your artifacts and creatures; and counters on you.
     s = oneMoreLine(
         "Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ "
         "Artifact.YouCtrl+inZoneBattlefield,Creature.YouCtrl+inZoneBattlefield | ReplaceWith$ AddOneMoreCounters");
     EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
-    EXPECT_FALSE(s.counterAmount.sourceYou);
+    EXPECT_TRUE(s.filters.sources.isEmpty());
     s = oneMoreLine(
         "Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ AddOneMoreCounters");
     EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
-    EXPECT_TRUE(s.counterAmount.playerYou);
-    EXPECT_FALSE(s.counterAmount.cards);
+    EXPECT_EQ(s.filters.players, QStringList{"You"});
+    EXPECT_FALSE(s.filters.cards);
     EXPECT_EQ(s.counterAmount.apply(1), 2);
 
     // #1811 reads ValidSource$ Opponent too (Vorinclex, Halving Season): the server passes who puts the counters.
     s = oneMoreLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Opponent | "
                     "ValidCard$ Permanent.YouCtrl+inZoneBattlefield | ReplaceWith$ AddOneMoreCounters");
     EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
-    EXPECT_TRUE(s.counterAmount.sourceOpponent);
-    EXPECT_FALSE(s.counterAmount.sourceYou);
+    EXPECT_EQ(s.filters.sources, QStringList{"Opponent"});
 
     // Sources and players the layer doesn't read stay manual.
     EXPECT_EQ(oneMoreLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Card.Creature | "
@@ -679,14 +680,17 @@ TEST(ReplacementDamageDoublers, HellbentDoublerIsAPermanentLine)
     EXPECT_NE(bad.kind, ReplacementSpec::DamageAmountLine);
 }
 
-TEST(ReplacementDamageDoublers, EnchantedPlayerLineIsReadAndChosenPlayerLineStaysManual)
+TEST(ReplacementDamageDoublers, EnchantedPlayerAndChosenPlayerLinesAreRead)
 {
     // The player an Aura enchants is read since #3119 (Curse of Bloodletting).
     EXPECT_EQ(doubler("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player.EnchantedBy").kind,
               ReplacementSpec::DamageAmountLine);
-    EXPECT_NE(
-        doubler("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Permanent.ChosenCtrl,Player.Chosen").kind,
-        ReplacementSpec::DamageAmountLine);
+    // The player the permanent's controller chose is read since #4040 (Sawhorn Nemesis).
+    const ReplacementSpec chosen =
+        doubler("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Permanent.ChosenCtrl,Player.Chosen");
+    EXPECT_EQ(chosen.kind, ReplacementSpec::DamageAmountLine);
+    EXPECT_TRUE(chosen.damageAmount.filter.targetChosenPlayer);
+    EXPECT_TRUE(chosen.damageAmount.filter.targetChosenCtrl);
 }
 
 // C1-2: RunChain side field on Draw lines with a `ReplaceWith$ <DB$>` body.
@@ -850,14 +854,18 @@ TEST(ReplacementRunChain, WinsGameBodyIsSupportedAndNotVetoed)
 
 TEST(ReplacementRunChain, OtherBodiesAndUnreadableWinsGameStayRefusedAndVeto)
 {
-    for (const char *body : {"DB$ MadeUpApi", "DB$ LosesGame | Defined$ You", "DB$ WinsGame | Defined$ MadeUpWord",
-                             "DB$ WinsGame | ValidTgts$ Player", "DB$ WinsGame | Defined$ You | SubAbility$ Next"}) {
+    for (const char *body : {"DB$ MadeUpApi", "DB$ WinsGame | Defined$ MadeUpWord", "DB$ WinsGame | ValidTgts$ Player",
+                             "DB$ WinsGame | Defined$ You | SubAbility$ Next"}) {
         CardFace f = drawFace("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body", body);
         f.svars.insert("Next", "DB$ MadeUpApi");
         const ReplacementSpec s = parse(f);
         EXPECT_FALSE(s.bodySupported(f)) << body;
         EXPECT_TRUE(checkSupport(f).vetoed) << body;
     }
+    // LosesGame is one of the links a draw body may run (Out of the Tombs).
+    const CardFace loses =
+        drawFace("Event$ Draw | ValidPlayer$ You | ReplaceWith$ Body", "DB$ LosesGame | Defined$ You");
+    EXPECT_TRUE(parse(loses).bodySupported(loses));
 }
 
 TEST(ReplacementRunChain, ReplacedPlayerIsOnlyReadableInsideABody)
@@ -1322,12 +1330,26 @@ TEST(ReplacementEnterCounters, EffectHeldSubjectsAndComputedAmounts)
     EXPECT_FALSE(controls.rememberedCounters.needsRemembered);
     EXPECT_TRUE(controls.rememberedCounters.validCard.isSupported());
 
-    // An amount only a spell's cost can give stays manual.
+    // An amount only a spell's cost can give: the card's own line reads the creature its cast returned, which the
+    // server records (t8_913d_web_slinging_returned_mv_test; with no record it refuses the whole enter by hand).
     const ReplacementSpec castAmount = counterFace(line.arg("Card.Self+wasCast"),
                                                    "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | ETB$ True | "
                                                    "CounterNum$ X",
                                                    {{"X", "CastSA>Returned$CardManaCost"}});
-    EXPECT_EQ(castAmount.kind, ReplacementSpec::Unsupported);
+    EXPECT_EQ(castAmount.kind, ReplacementSpec::SelfEntersWithCounters);
+    EXPECT_TRUE(castAmount.rememberedCounters.counterReturnedMv);
+    // On an Effect's line about another entering card, `CastSA` is the Effect host's cast: it stays manual.
+    const ReplacementSpec heldCastAmount =
+        counterFace(line.arg("Creature.YouCtrl"),
+                    "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | CounterNum$ X",
+                    {{"X", "CastSA>Returned$CardManaCost"}});
+    EXPECT_EQ(heldCastAmount.kind, ReplacementSpec::Unsupported);
+    // Other cost reads still stay manual.
+    const ReplacementSpec otherCast = counterFace(line.arg("Card.Self+wasCast"),
+                                                  "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | ETB$ True | "
+                                                  "CounterNum$ X",
+                                                  {{"X", "CastSA>Collected$Amount"}});
+    EXPECT_EQ(otherCast.kind, ReplacementSpec::Unsupported);
 
     // An Effect link holding the counter line (a literal amount) is automated whole.
     CardFace effect;

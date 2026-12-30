@@ -89,6 +89,25 @@ TEST(ManaEffectRiderSpecTest, OtherShapesStayManualWithGap)
             .contains(QStringLiteral("trigger-param:SpellAbilityCast.Bogus")));
 }
 
+TEST(ManaEffectRiderSpecTest, CasterWordsAnActivationCannotJudgeNeedASpellsOnlyTrigger)
+{
+    const auto parse = [](const char *who, const char *validSa) {
+        return specOf(QStringLiteral("Mode$ SpellAbilityCast | ValidActivatingPlayer$ %1 | ValidSA$ %2 | Execute$ C")
+                          .arg(QString::fromLatin1(who), QString::fromLatin1(validSa)));
+    };
+    const QString reason = QStringLiteral("trigger-param:SpellAbilityCast.ValidActivatingPlayer");
+    for (const char *who :
+         {"Player.!Active", "Player.Active", "Opponent.Active", "Player.EnchantedBy", "Player.Active+!IsRemembered"}) {
+        EXPECT_TRUE(parse(who, "Spell").unsupported.isEmpty()) << who;
+        for (const char *validSa : {"Activated,Spell", "SpellAbility", "Activated"}) {
+            EXPECT_TRUE(parse(who, validSa).unsupported.contains(reason)) << who << ' ' << validSa;
+        }
+    }
+    for (const char *who : {"You", "Opponent", "Player"}) {
+        EXPECT_TRUE(parse(who, "Activated,Spell").unsupported.isEmpty()) << who;
+    }
+}
+
 TEST(ManaEffectRiderSpecTest, MissingExecuteStaysManual)
 {
     const CardFace noExec = faceWith(

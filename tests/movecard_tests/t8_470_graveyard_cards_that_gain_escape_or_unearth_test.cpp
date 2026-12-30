@@ -198,6 +198,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -486,9 +487,10 @@ TEST(T8470GraveyardCardsThatGainEscapeOrUnearthSupport, OnlyTheConnectedGraveyar
     const QString base = "SP$ Pump | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | PumpZone$ Graveyard | KW$ ";
     EXPECT_TRUE(pump(base + "Escape:CardManaCost ExileFromGrave<2/Card.Other/other>").isEmpty());
     EXPECT_TRUE(pump(base + "Unearth:R").isEmpty());
-    // The keywords the server cannot grant (no graveyard reader) keep the refusal.
-    EXPECT_TRUE(pump(base + "Encore:2 R").contains(QStringLiteral("param:Pump.PumpZone")));
-    EXPECT_TRUE(pump(base + "Embalm:2 W").contains(QStringLiteral("param:Pump.PumpZone")));
+    // Encore and Embalm are offered as the graveyard abilities they stand for (t8-553b).
+    EXPECT_TRUE(pump(base + "Encore:2 R").isEmpty());
+    EXPECT_TRUE(pump(base + "Embalm:2 W").isEmpty());
+    EXPECT_FALSE(pump(base + "Eternalize:2 W").isEmpty());
     // A card the pump does not target in the graveyard is not the connected form either.
     EXPECT_TRUE(pump("SP$ Pump | ValidTgts$ Creature.YouOwn | PumpZone$ Graveyard | KW$ Unearth:R")
                     .contains(QStringLiteral("param:Pump.PumpZone")));

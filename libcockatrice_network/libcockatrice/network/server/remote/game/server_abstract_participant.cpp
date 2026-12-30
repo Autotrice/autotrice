@@ -15,6 +15,7 @@
 #include "rewind_vote.h"
 #include "server_abilities.h"
 #include "server_card.h"
+#include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_enter_copy.h"
 #include "server_eval_cache.h"
@@ -58,6 +59,7 @@
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_keep_hand.pb.h>
 #include <libcockatrice/protocol/pb/command_keep_hand_size.pb.h>
 #include <libcockatrice/protocol/pb/command_kick_from_game.pb.h>
 #include <libcockatrice/protocol/pb/command_leave_game.pb.h>
@@ -154,6 +156,12 @@ void Server_AbstractParticipant::getProperties(ServerInfo_PlayerProperties &resu
     if (isTestPlayer()) {
         result.set_test_player(true);
         result.set_test_player_controller_id(testPlayerControllerId);
+    }
+    if (const int controller = game->turnControllerOf(playerId); controller >= 0) {
+        result.set_turn_controller_id(controller);
+        if (game->turnControlIsCombatOnly(playerId)) {
+            result.set_turn_control_combat_only(true);
+        }
     }
     getPlayerProperties(result);
 }
@@ -375,6 +383,28 @@ Response::ResponseCode Server_AbstractParticipant::cmdQueryCardSupport(const Com
         appendGrantedCycling(game, this, cmd, library, *re);
         if (ownCard) {
             serverrules::appendGrantedAbilities(game, getPlayerId(), ownCard, *re);
+        }
+        if (asker) {
+            Server_Card *castCard = nullptr;
+            QString castZone;
+            const QString wanted = QString::fromStdString(cmd.card_name());
+            const int id = static_cast<int>(cmd.card_id());
+            for (const char *zoneName : {ZoneNames::HAND, ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::TABLE,
+                                         ZoneNames::COMMAND, ZoneNames::STACK}) {
+                Server_CardZone *zone = asker->getZones().value(zoneName, nullptr);
+                Server_Card *card = zone ? zone->getCard(id) : nullptr;
+                if (card && !card->getFaceDown() && card->getName() == wanted) {
+                    castCard = card;
+                    castZone = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK) &&
+                                       !card->getCastFromZone().isEmpty()
+                                   ? card->getCastFromZone()
+                                   : QString::fromLatin1(zoneName);
+                    break;
+                }
+            }
+            if (castCard) {
+                serverrules::appendCastOptions(game, getPlayerId(), castCard, castZone, *re);
+            }
         }
     }
     rc.setResponseExtension(re);
@@ -618,6 +648,13 @@ Server_AbstractParticipant::cmdGameSay(const Command_GameSay &cmd, ResponseConta
 Response::ResponseCode Server_AbstractParticipant::cmdShuffle(const Command_Shuffle & /*cmd*/,
                                                               ResponseContainer & /*rc*/,
                                                               GameEventStorage & /*ges*/)
+{
+    return Response::RespFunctionNotAllowed;
+}
+
+Response::ResponseCode Server_AbstractParticipant::cmdKeepHand(const Command_KeepHand & /*cmd*/,
+                                                               ResponseContainer & /*rc*/,
+                                                               GameEventStorage & /*ges*/)
 {
     return Response::RespFunctionNotAllowed;
 }
@@ -886,6 +923,55 @@ bool isReadOnlyOrUiPrefCommand(GameCommand::GameCommandType type, const GameComm
            type == GameCommand::SET_SIDEBOARD_LOCK || type == GameCommand::SET_CARD_PRINTING;
 }
 
+/// The released web client draws its opening hand with Command_DrawCards 7 from an empty hand. That is part of the
+/// pregame and does not count as keeping.
+bool isOpeningHandDraw(Server_Game *game, int playerId, const Command_DrawCards &draw)
+{
+    if (draw.number() != 7 || game->hasKeptOpeningHand(playerId)) {
+        return false;
+    }
+    const auto players = game->getPlayers();
+    const Server_AbstractPlayer *player = players.value(playerId, nullptr);
+    const Server_CardZone *hand = player ? player->getZones().value(ZoneNames::HAND, nullptr) : nullptr;
+    return player && !player->getConceded() && hand && hand->getCards().isEmpty();
+}
+
+/// The London mulligan puts cards on the bottom with Command_MoveCard from hand to library (confirmDiscard). That is
+/// still part of mulliganing and does not count as keeping.
+bool isOpeningHandBottomMove(Server_Game *game, int playerId, const Command_MoveCard &move)
+{
+    if (game->hasKeptOpeningHand(playerId)) {
+        return false;
+    }
+    const int from = move.has_start_player_id() ? move.start_player_id() : playerId;
+    const int to = move.has_target_player_id() ? move.target_player_id() : playerId;
+    return from == playerId && to == playerId && move.start_zone() == ZoneNames::HAND &&
+           move.target_zone() == ZoneNames::DECK && move.cards_to_move().card_size() > 0;
+}
+
+/// Before every player has kept: mulligan, keep, concede, opening-hand draw, mulligan bottom move and non-game
+/// commands are allowed without recording a keep.
+bool isAllowedBeforePregameEnds(Server_Game *game,
+                                int playerId,
+                                GameCommand::GameCommandType type,
+                                const GameCommand &command)
+{
+    switch (type) {
+        case GameCommand::MULLIGAN:
+        case GameCommand::KEEP_HAND:
+        case GameCommand::CONCEDE:
+        case GameCommand::UNCONCEDE:
+        case GameCommand::GAME_SAY:
+            return true;
+        case GameCommand::DRAW_CARDS:
+            return isOpeningHandDraw(game, playerId, command.GetExtension(Command_DrawCards::ext));
+        case GameCommand::MOVE_CARD:
+            return isOpeningHandBottomMove(game, playerId, command.GetExtension(Command_MoveCard::ext));
+        default:
+            return false;
+    }
+}
+
 qint64 slowCommandThresholdMs()
 {
     static const qint64 threshold = []() -> qint64 {
@@ -948,8 +1034,9 @@ MovedPermanentSpell movedPermanentSpell(Server_Game *game, int playerId, const G
     moved.stackIndex = qMax(0, int(stack->getCards().indexOf(card)));
     moved.globalIndex = game->globalStackIndexOf(playerId, card->getId());
     // #2017: the history is published to every player; a face-down spell stays nameless (CR 708.5).
-    moved.name = card->getFaceDown() || move.cards_to_move().card(0).face_down() ? QStringLiteral("a face-down spell")
-                                                                                 : card->getName();
+    const serverrules::CardPublicIdentity identity =
+        serverrules::publicIdentityOf(card, move.cards_to_move().card(0).face_down());
+    moved.name = identity.faceDown ? QStringLiteral("a face-down spell") : identity.name;
     moved.snapshot = effectsupport::snapshotCard(card, playerId, playerId, ZoneNames::TABLE, 0);
     return moved;
 }
@@ -1001,6 +1088,42 @@ int abilityPlayedToTable(Server_Game *game, int playerId, const GameCommand &com
 }
 } // namespace
 
+Response::ResponseCode Server_AbstractParticipant::resolveForOpponent(const Command_ResolveCard &cmd,
+                                                                      ResponseContainer &rc,
+                                                                      GameEventStorage &ges)
+{
+    if (!game->getAutomateCardEffects()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    auto *controller = qobject_cast<Server_Player *>(game->getPlayer(cmd.player_id()));
+    Server_CardZone *stack = controller ? controller->getZones().value(ZoneNames::STACK, nullptr) : nullptr;
+    Server_Card *card = stack ? stack->getCard(cmd.card_id()) : nullptr;
+    if (!library || !card) {
+        return Response::RespNameNotFound; // also a click that came after the controller's own
+    }
+    if (cmd.merge() || serverrules::opponentWhoMayResolve(game, *library, controller, card) != playerId) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (game->getPendingResolve() || (card->getOfferCount() > 1 && !cmd.has_expected_offer_count())) {
+        return Response::RespContextError; // an open question is its players' to answer, never ours to replace
+    }
+    // From here it is the controller's resolve: who is asked, what is undone and who may undo it.
+    GameCommand theirs;
+    Command_ResolveCard *resolve = theirs.MutableExtension(Command_ResolveCard::ext);
+    resolve->CopyFrom(cmd);
+    resolve->clear_player_id();
+    resolve->clear_face_name();
+    controller->setResolvePressedBy(playerId); // what the log and the undo history say (resolved_by_player_id)
+    const Response::ResponseCode result = controller->processGameCommand(theirs, rc, ges);
+    controller->setResolvePressedBy(-1); // when it was refused before it got there
+    return result;
+}
+
 Response::ResponseCode Server_AbstractParticipant::processGameCommand(const GameCommand &original,
                                                                       ResponseContainer &rc,
                                                                       GameEventStorage &ges)
@@ -1013,6 +1136,12 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     }
     const GameCommand &command = *effective;
     const auto type = (GameCommand::GameCommandType)getPbExtension(command);
+    if (type == GameCommand::RESOLVE_CARD) {
+        const Command_ResolveCard &resolve = command.GetExtension(Command_ResolveCard::ext);
+        if (resolve.player_id() != -1 && resolve.player_id() != playerId) {
+            return resolveForOpponent(resolve, rc, ges);
+        }
+    }
     if (type == GameCommand::LEAVE_GAME || type == GameCommand::KICK_FROM_GAME ||
         type == GameCommand::PROPOSE_SHORTCUT || type == GameCommand::STOP_SHORTCUT ||
         type == GameCommand::ADD_TEST_PLAYER || type == GameCommand::REMOVE_TEST_PLAYER) {
@@ -1032,6 +1161,15 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     QElapsedTimer totalTimer;
     totalTimer.start();
     if (isReadOnlyOrUiPrefCommand(type, command)) {
+        // Read-only commands share one board view for the whole command. State-changing commands cannot take one
+        // root scope here because not every mutation calls invalidateActiveEvalCache; their read-only passes open
+        // their own scopes and end them before the first change.
+        const rules::CardScriptLibrary *library =
+            game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+        std::optional<serverrules::BoardEvalScope> evalScope;
+        if (library) {
+            evalScope.emplace(game, *library);
+        }
         const Response::ResponseCode response = dispatchGameCommand(command, rc, ges);
         const double totalMs = static_cast<double>(totalTimer.nsecsElapsed()) / 1e6;
         if (totalMs >= static_cast<double>(slowCommandThresholdMs())) {
@@ -1040,6 +1178,27 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
                                  << " readOnly=1 totalMs=" << QString::number(totalMs, 'f', 2);
         }
         return response;
+    }
+    // KW-OPENING-HAND: opening-hand draws and mulligan bottom moves run without recording a keep. A player's first
+    // other game action records their keep (for clients without an explicit keep command) and is carried out. A kept
+    // player may keep acting. The first step change or turn pass fixes the hands and asks opening-hand effects, while
+    // unkept players may still mulligan until their own keep or first action.
+    if (game->getGameStarted() && !isSpectator()) {
+        if (!isAllowedBeforePregameEnds(game, playerId, type, command) && !game->hasKeptOpeningHand(playerId)) {
+            game->keepOpeningHand(playerId, ges);
+            if (game->isPregameComplete()) {
+                game->offerOpeningHandEffects(ges); // opening hands are fixed before the action changes them
+            }
+        }
+        // Legacy clients never send Command_KeepHand. The first step change or turn pass fixes the hands (empty hands
+        // included) and asks opening-hand effects then, as on develop; unkept players may still mulligan until their
+        // own keep or first action.
+        if (!game->isPregameComplete() && (type == GameCommand::SET_ACTIVE_PHASE || type == GameCommand::NEXT_TURN)) {
+            game->fixOpeningHandsAtStepOrTurn();
+            if (game->isPregameComplete()) {
+                game->offerOpeningHandEffects(ges);
+            }
+        }
     }
     // UNDO-S4: any other state-changing command cancels a pending rewind request.
     const bool isUndo = type == GameCommand::UNDO_RESOLVE || type == GameCommand::REWIND_VOTE;
@@ -1073,7 +1232,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     // #2445: chat changes nothing on the board; an entry for its post-command recompute would make Undo take back the
     // chat instead of the last action.
     if (!isUndo && type != GameCommand::UNDO_MANA && type != GameCommand::TAP_FOR_MANA &&
-        type != GameCommand::GAME_SAY) {
+        type != GameCommand::GAME_SAY && type != GameCommand::KEEP_HAND) {
         bool labelHidden = false;
         undoentries::CardIdentity card;
         const QString label = undoentries::labelForCommand(g, getPlayerId(), command, &labelHidden, &card);
@@ -1164,35 +1323,50 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     const rules::CardScriptLibrary *perfLib =
         g->getRoom() ? g->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
     std::optional<serverrules::BoardEvalScope> postCmdScope;
-    if (perfLib && g->getAutomateCardEffects() && g->getGameStarted()) {
-        postCmdScope.emplace(g, *perfLib);
-    }
+    const auto openPostCmdScope = [&]() {
+        if (perfLib && g->getAutomateCardEffects() && g->getGameStarted()) {
+            postCmdScope.emplace(g, *perfLib);
+        }
+    };
+    openPostCmdScope();
     g->recomputeStatics(ges);
+    if (response == Response::RespOk && !isUndo && !justPaused &&
+        (commandOffersTriggers(type) || commandOffersZoneBatches(type))) {
+        // What the recompute itself did (a held permanent phasing in tapped as its holder left) raised events after the
+        // offers above; they are offered with this command, not left to the next one's clear.
+        g->offerTriggers(ges);
+    }
     const qint64 recomputeNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
     serverrules::applyTopCardStatics(g, ges, type == GameCommand::CHANGE_ZONE_PROPERTIES);
     const qint64 topCardNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
     if (response == Response::RespOk && !justPaused &&
-        ((type == GameCommand::SET_CARD_ATTR &&
-          command.GetExtension(Command_SetCardAttr::ext).attribute() == AttrPT) ||
-         type == GameCommand::SET_CARD_COUNTER || type == GameCommand::INC_CARD_COUNTER)) {
+        ((type == GameCommand::SET_CARD_ATTR && command.GetExtension(Command_SetCardAttr::ext).attribute() == AttrPT) ||
+         type == GameCommand::SET_CARD_COUNTER || type == GameCommand::INC_CARD_COUNTER ||
+         undoentries::keepsEntry(g))) {
         // #3230: a creature this kills below is a record of its own, so the change gets its entry before that.
         undoentries::closeSegment(g);
     }
     if (!justPaused) { // no state-based action in the middle of a resolve (CR 704.4); a later hand move runs its own
         g->applyAdvisorySbas(ges, isUndo);
     }
+    g->settleEffectsOfDeal(); // before the step advance below, which makes its own changes
     // HAND-SIZE-HOLD: a discard (or any change) that brings the held hand within its limit lets the turn go on.
     // CLEANUP-WAIT: the same once an offered cleanup trigger is dealt with.
     bool cleanupHoldReleased = false;
-    if (response == Response::RespOk && type != GameCommand::NEXT_TURN && type != GameCommand::KEEP_HAND_SIZE) {
+    if (response == Response::RespOk && type != GameCommand::NEXT_TURN && type != GameCommand::KEEP_HAND_SIZE &&
+        (g->handSizeHeldPlayer() != -1 || g->cleanupTriggerHeldPlayer() != -1)) {
+        // #3903: a release changes the turn, and the view of the board read above belongs to the turn that ends. The
+        // steps of the new turn open their own, as they do for a passed turn.
+        postCmdScope.reset();
         if (g->handSizeHeldPlayer() != -1) {
             cleanupHoldReleased = g->releaseHandSizeHoldIfMet(ges);
         }
         if (g->cleanupTriggerHeldPlayer() != -1) {
             cleanupHoldReleased = g->releaseCleanupTriggerHoldIfMet(ges) || cleanupHoldReleased;
         }
+        openPostCmdScope();
     }
     const qint64 sbaNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
@@ -1205,6 +1379,11 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     g->flushRulesState(ges);
     const qint64 flushNs = stageTimer.nsecsElapsed();
     if (response == Response::RespOk) {
+        // KW-OPENING-HAND: once every player has kept, the opening hands and the starting player are fixed and the
+        // opening-hand effects are asked in turn order from the starting player (once per game).
+        if (g->isPregameComplete()) {
+            g->offerOpeningHandEffects(ges);
+        }
         // Step auto-advance, once this command's offers and prompts are in place so "nothing waits" is accurate.
         const bool handDraw = type == GameCommand::DRAW_CARDS && g->getActivePlayer() == getPlayerId();
         const bool combatConfirmed = type == GameCommand::CONFIRM_COMBAT;
@@ -1243,7 +1422,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         // A refused command is kept when it changed something anyway (finish pushes nothing for an empty delta): a
         // half-done command's changes must stay undoable.
         undoScope->finish(!justPaused && !undoentries::promptMakesRecord(g) &&
-                          getManaActionsRecorded() == manaBefore);
+                          (getManaActionsRecorded() == manaBefore || undoentries::keepsEntry(g)));
         // finish() may have pushed this command's entry after the flush above: publish it now, not with the next
         // command.
         g->flushRulesState(ges);
@@ -1252,6 +1431,10 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         g->getJournal().record(g, getPlayerId(), command, journaled); // L1: after this command's own offers and prompts
     }
     g->flushRewindResync(ges); // UNDO-S5: after every event this command queued
+    if (!isUndo) {
+        undoScope.reset(); // finished above: the restart starts a new game's history, no scope may diff across it
+        g->runPendingRestart(ges);
+    }
     const qint64 totalNs = totalTimer.nsecsElapsed();
     const double totalMs = static_cast<double>(totalNs) / 1e6;
     if (totalMs >= static_cast<double>(slowCommandThresholdMs())) {
@@ -1317,6 +1500,9 @@ Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const Gam
             break;
         case GameCommand::MULLIGAN:
             return cmdMulligan(command.GetExtension(Command_Mulligan::ext), rc, ges);
+            break;
+        case GameCommand::KEEP_HAND:
+            return cmdKeepHand(command.GetExtension(Command_KeepHand::ext), rc, ges);
             break;
         case GameCommand::ROLL_DIE:
             return cmdRollDie(command.GetExtension(Command_RollDie::ext), rc, ges);

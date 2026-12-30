@@ -53,14 +53,6 @@ bool isTypeOnly(const QString &prop, bool negated, const QString &word)
     return probe(prop, {word}) == Match::Yes && probe(prop, {}) == Match::No;
 }
 
-Match both(Match a, Match b)
-{
-    if (a == Match::No || b == Match::No) {
-        return Match::No;
-    }
-    return (a == Match::Unknown || b == Match::Unknown) ? Match::Unknown : Match::Yes;
-}
-
 Match extraTypeMatch(const CardFacts &facts, const QString &word)
 {
     if (facts.typesMutable || facts.changeling) {
@@ -89,11 +81,6 @@ Match castFrom(const CardFacts &facts, const char *zone)
         return Match::Unknown;
     }
     return facts.castFromZone == QLatin1String(zone) ? Match::Yes : Match::No;
-}
-
-Match flipped(Match m)
-{
-    return m == Match::Yes ? Match::No : m == Match::No ? Match::Yes : Match::Unknown;
 }
 
 /// MANA-FACTS: a spell fact. No only when sure: a keyword the card was granted, a cost nobody parsed, an origin the
@@ -140,7 +127,7 @@ Match factMatch(const ManaRestriction::Prop &prop, const SpendPurpose &purpose)
                                                                        : Match::No;
             break;
     }
-    return prop.negated ? flipped(m) : m;
+    return prop.negated ? negateMatch(m) : m;
 }
 
 Match propMatch(const ManaRestriction::Prop &prop, const SpendPurpose &purpose)
@@ -195,7 +182,7 @@ Match bareMatch(ManaRestriction::Bare bare, const SpendPurpose &purpose)
         case ManaRestriction::CostContainsC:
             return !purpose.costColorlessKnown ? Match::Unknown : purpose.costHasColorless ? Match::Yes : Match::No;
         case ManaRestriction::CantCastSpellFromHand:
-            return isSpell ? flipped(castFrom(facts, "hand")) : Match::Yes;
+            return isSpell ? negateMatch(castFrom(facts, "hand")) : Match::Yes;
         case ManaRestriction::CantCastNonArtifactSpells:
             // Everything but a nonartifact spell: an artifact spell and any ability are fine.
             return isSpell ? ValidSelector::parse(QStringLiteral("Card.Artifact")).matches(facts) : Match::Yes;
@@ -742,12 +729,13 @@ void widen(SpentProvenance &out, const QList<ProvenanceLot> &lots, int used, int
     for (const ProvenanceLot &lot : lots) {
         SpentProvenance::Source *entry = nullptr;
         for (SpentProvenance::Source &have : out.sources) {
-            if (have.id == lot.sourceId && have.zoneChanges == lot.sourceZoneChanges) {
+            if (have.id == lot.sourceId && have.zoneChanges == lot.sourceZoneChanges &&
+                have.spentSvar == lot.spentSvar) {
                 entry = &have;
             }
         }
         if (!entry) {
-            out.sources.append({lot.sourceId, lot.sourceZoneChanges, 0, 0});
+            out.sources.append({lot.sourceId, lot.sourceZoneChanges, 0, 0, lot.spentSvar});
             entry = &out.sources.last();
         }
         entry->low += qMax(0, used - (pool - lot.count));
@@ -803,12 +791,12 @@ QList<ProvenanceLot> RestrictedMana::takeProvenance(const ManaPool &spend,
             }
             SpentProvenance::Source *entry = nullptr;
             for (SpentProvenance::Source &have : out.sources) {
-                if (have.id == t.sourceId && have.zoneChanges == t.sourceZoneChanges) {
+                if (have.id == t.sourceId && have.zoneChanges == t.sourceZoneChanges && have.spentSvar == t.spentSvar) {
                     entry = &have;
                 }
             }
             if (!entry) {
-                out.sources.append({t.sourceId, t.sourceZoneChanges, 0, 0});
+                out.sources.append({t.sourceId, t.sourceZoneChanges, 0, 0, t.spentSvar});
                 entry = &out.sources.last();
             }
             entry->low += cut;
@@ -890,8 +878,9 @@ Match SpentProvenance::atLeastFromSource(int id, int zoneChanges, int atLeast) c
     int lo = 0, hi = 0;
     for (const Source &s : sources) {
         if (s.id == id && s.zoneChanges == zoneChanges) {
-            lo = s.low;
-            hi = s.high;
+            // One host can have an entry per spent-trigger SVar: add them up instead of keeping only the last.
+            lo += s.low;
+            hi += s.high;
         }
     }
     // Unknown-origin mana (not tapped through the server) could still be this permanent's.

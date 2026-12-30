@@ -93,6 +93,10 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"leech", "Name:Test Leech\nManaCost:1 B\nTypes:Creature Leech\nPT:1/1\nK:Lifelink\n"},
+    {"watcher", "Name:Test Life Watcher\nManaCost:1 W\nTypes:Enchantment\n"
+                "T:Mode$ LifeGained | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigCounter | "
+                "TriggerDescription$ Whenever you gain life, put a +1/+1 counter on CARDNAME.\n"
+                "SVar:TrigCounter:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"walker", "Name:Test Walker\nManaCost:3 U\nTypes:Legendary Planeswalker Tester\nLoyalty:3\n"},
     {"siege", "Name:Test Siege\nManaCost:2 R\nTypes:Battle Siege\nDefense:5\n"},
     {"doubler", "Name:Test Doubler\nManaCost:2 R\nTypes:Artifact\n"
@@ -105,6 +109,9 @@ const char *kScripts[][2] = {
     {"zapwalker", "Name:Test Zap Walker\nManaCost:1 R\nTypes:Sorcery\n"
                   "A:SP$ EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ Count$CardPower | "
                   "ValidTgts$ Planeswalker\n"},
+    {"zapmixed", "Name:Test Zap Mixed\nManaCost:1 R\nTypes:Sorcery\n"
+                 "A:SP$ EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ Count$CardPower | "
+                 "ValidTgts$ Player,Planeswalker\n"},
     {"zapbattle", "Name:Test Zap Battle\nManaCost:1 R\nTypes:Sorcery\n"
                   "A:SP$ EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ Count$CardPower | ValidTgts$ Battle\n"},
     {"burnall", "Name:Test Burn All\nManaCost:1 R\nTypes:Sorcery\n"
@@ -124,13 +131,14 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Zap", "Test Zap Walker", "Test Zap Battle", "Test Burn All", "Test Self Hit",
-                             "Test Duel", "Test Doubler", "Test Zap Target"}) {
+                             "Test Duel", "Test Doubler", "Test Zap Target", "Test Zap Mixed"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Golem", "main");
         deck.addCard("Test Leech", "main");
+        deck.addCard("Test Life Watcher", "main");
         deck.addCard("Test Walker", "main");
         deck.addCard("Test Siege", "main");
     }
@@ -206,6 +214,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -343,16 +352,41 @@ TEST_F(EachDamagePlayersTest, DefinedYouTakesTheDamage)
     EXPECT_EQ(life(players[0]), 38);
 }
 
-TEST_F(EachDamagePlayersTest, LifelinkDamagerStaysManual)
+TEST_F(EachDamagePlayersTest, LifelinkDamagerGainsTheDamageItDeals)
 {
     startGame();
     put(players[0], "Test Leech");
     Server_Card *spell = put(players[0], "Test Zap", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
-    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 39);
+    EXPECT_EQ(life(players[0]), 41) << "the 1/1 Lifelink Leech gained 1 life";
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(life(players[0]), 40);
+}
+
+TEST_F(EachDamagePlayersTest, EachDamageLifelinkGainsLifeOnceForTheDamageEvent)
+{
+    startGame();
+    put(players[0], "Test Life Watcher");
+    put(players[0], "Test Leech");
+    Server_Card *spell = put(players[0], "Test Burn All", ZoneNames::STACK);
+    GameEventStorage ges;
+    GameCommand command;
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), 42) << "the Leech dealt 1 to each of two opponents";
+    int offered = 0;
+    for (const Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            offered += card->getOfferCount();
+        }
+    }
+    EXPECT_EQ(offered, 1) << "one lifelink event offers one LifeGained trigger";
 }
 
 TEST_F(EachDamagePlayersTest, TwoTargetedCreaturesDamageEachOtherByToughness)
@@ -412,6 +446,41 @@ TEST_F(EachDamagePlayersTest, PlaneswalkerRecipientLosesLoyaltyAndUndoes)
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(counterOf(walker, "loyalty"), 6);
+}
+
+// t8-844 (Sarkhan the Mad): "target player or planeswalker" takes the damage whichever of the two was chosen.
+TEST_F(EachDamagePlayersTest, PlayerOrPlaneswalkerTargetTakesDamageAndUndoes)
+{
+    startGame();
+    put(players[0], "Test Golem"); // 4 power
+    Server_Card *walker = put(players[1], "Test Walker");
+    ASSERT_TRUE(walker->setCounterByType(QStringLiteral("loyalty"), 6));
+    Server_Card *spell = put(players[0], "Test Zap Mixed", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, walker), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(counterOf(walker, "loyalty"), 2);
+    EXPECT_EQ(life(players[1]), 40);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(counterOf(walker, "loyalty"), 6);
+}
+
+TEST_F(EachDamagePlayersTest, PlayerOrPlaneswalkerTargetPlayerLosesLifeAndUndoes)
+{
+    startGame();
+    put(players[0], "Test Golem");
+    Server_Card *walker = put(players[1], "Test Walker");
+    ASSERT_TRUE(walker->setCounterByType(QStringLiteral("loyalty"), 6));
+    Server_Card *spell = put(players[0], "Test Zap Mixed", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 36);
+    EXPECT_EQ(counterOf(walker, "loyalty"), 6);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
 }
 
 TEST_F(EachDamagePlayersTest, BattleRecipientLosesDefenseAndUndoes)

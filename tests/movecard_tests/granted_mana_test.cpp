@@ -110,6 +110,24 @@ public:
 
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"plains", "Name:Plains\nTypes:Basic Land Plains\n"},
+    // Chromatic Lantern, Bootleggers' Stash and an unreadable AddAbility static.
+    {"lantern", "Name:Test Lantern\nManaCost:3\nTypes:Artifact\n"
+                "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ AnyMana | Description$ Lands you control "
+                "have \"{T}: Add one mana of any color.\"\n"
+                "SVar:AnyMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1 | SpellDescription$ Add one mana of any "
+                "color.\n"},
+    {"stash", "Name:Test Stash\nManaCost:5 G\nTypes:Artifact\n"
+              "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ CreateToken | Description$ Lands you control "
+              "have \"{T}: Create a Treasure token.\"\n"
+              "SVar:CreateToken:AB$ Token | Cost$ T | TokenScript$ c_a_treasure_sac | SpellDescription$ Create a "
+              "Treasure token.\n"},
+    {"badgrant", "Name:Test Bad Grant\nManaCost:3\nTypes:Artifact\n"
+                 "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ Bad\n"
+                 "SVar:Bad:AB$ Wibble | Cost$ T\n"},
+    {"badcreaturegrant", "Name:Test Bad Creature Grant\nManaCost:3\nTypes:Artifact\n"
+                         "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Bad\n"
+                         "SVar:Bad:AB$ Wibble | Cost$ T\n"},
     {"spark", "Name:Test Spark Lord\nManaCost:2 G\nTypes:Enchantment\n"
               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Spark | Description$ Creatures you "
               "control have T: Add G. Target player gains 1 life.\n"
@@ -188,15 +206,18 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Lord", "Test Patron", "Test Rider", "Test Reflect Lord", "Test Bear", "Test Mule", "Test Glory",
-          "Test Bandit", "Test Sprawl", "Test Gauntlet", "Test War Room", "Test Imp", "Test Rune", "Test Dawn",
-          "Test Costly", "Test Bandit", "Test Scorch", "Test Survivor", "Test Prodder", "Test Spark Lord",
-          "Test Surge Lord", "Test Walker", "Test Cast Watcher", "Test Gift Lord"}) {
+    for (const char *name : {"Test Lord",       "Test Patron",   "Test Rider",        "Test Reflect Lord",
+                             "Test Bear",       "Test Mule",     "Test Glory",        "Test Bandit",
+                             "Test Sprawl",     "Test Gauntlet", "Test War Room",     "Test Imp",
+                             "Test Rune",       "Test Dawn",     "Test Costly",       "Test Bandit",
+                             "Test Scorch",     "Test Survivor", "Test Prodder",      "Test Spark Lord",
+                             "Test Surge Lord", "Test Walker",   "Test Cast Watcher", "Test Gift Lord",
+                             "Test Lantern",    "Test Stash",    "Test Bad Grant",    "Test Bad Creature Grant"}) {
         deck.addCard(name, "main");
     }
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < 5; ++i) {
         deck.addCard("Forest", "main");
+        deck.addCard("Plains", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -283,6 +304,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -735,15 +757,17 @@ TEST_F(GrantedManaTest, AnyColourGrantAsksForTheChoiceAndKeepsTheKey)
     EXPECT_TRUE(bear->getTapped());
 }
 
-TEST_F(GrantedManaTest, AGrantWithARiderStaysManual)
+TEST_F(GrantedManaTest, AGrantedRiderRunsForTheGrantee)
 {
     startGame();
     Server_Card *rider = put(players[0], "Test Rider");
     Server_Card *bear = put(players[0], "Test Bear");
+    const int before = zone(players[0], ZoneNames::HAND)->getCards().size();
     GameEventStorage ges;
-    EXPECT_NE(tap(players[0], bear, ges, 0, {}, keyOf(rider, "Pain")).code, Response::RespOk);
-    EXPECT_EQ(totalPool(players[0]), 0);
-    EXPECT_FALSE(bear->getTapped());
+    EXPECT_EQ(tap(players[0], bear, ges, 0, {}, keyOf(rider, "Pain")).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 1);
+    EXPECT_TRUE(bear->getTapped());
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), before + 1);
 }
 
 TEST_F(GrantedManaTest, PayCostListsAGrantedSourceByKeyAndTapsItForTheSpell)
@@ -1034,4 +1058,110 @@ TEST_F(GrantedManaTest, ManaConvertOnlyAsColorlessBoundsThePayment)
     ASSERT_NE(paid, nullptr);
     EXPECT_TRUE(paid->paid()) << "white mana may be spent as any colour";
     EXPECT_EQ(pool(players[0], "w"), 0);
+}
+
+// #4497 Chromatic Lantern: the static grants every land you control an any-colour ability; the land's own mana
+// ability still works, and the granted one is offered too. A land the static does not affect is untouched.
+TEST_F(GrantedManaTest, AChromaticLanternDoesNotStopALandsOwnManaAbility)
+{
+    startGame();
+    Server_Card *lantern = put(players[0], "Test Lantern");
+    Server_Card *plains = put(players[0], "Plains");
+    Server_Card *theirForest = put(players[1], "Forest");
+    ASSERT_TRUE(lantern && plains && theirForest);
+
+    GameEventStorage ges;
+    const Tapped printed = tap(players[0], plains, ges, 0);
+    EXPECT_EQ(printed.code, Response::RespOk) << reasonOf(ges, Event_GameLogNotice::MANA_REFUSED).toStdString();
+    EXPECT_EQ(pool(players[0], "w"), 1);
+    EXPECT_TRUE(plains->getTapped());
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_FALSE(plains->getTapped());
+    EXPECT_EQ(totalPool(players[0]), 0);
+
+    const QString key = keyOf(lantern, "AnyMana");
+    GameEventStorage grantedGes;
+    const Tapped granted = tap(players[0], plains, grantedGes, 0, {"W"}, key);
+    EXPECT_EQ(granted.code, Response::RespOk) << reasonOf(grantedGes, Event_GameLogNotice::MANA_REFUSED).toStdString();
+    EXPECT_EQ(pool(players[0], "w"), 1);
+    EXPECT_TRUE(plains->getTapped());
+
+    GameEventStorage theirGes;
+    const Tapped theirs = tap(players[1], theirForest, theirGes, 0);
+    EXPECT_EQ(theirs.code, Response::RespOk) << reasonOf(theirGes, Event_GameLogNotice::MANA_REFUSED).toStdString();
+    EXPECT_EQ(pool(players[1], "g"), 1);
+}
+
+// #4497 Bootleggers' Stash grants lands a non-mana {T} ability: the land's printed mana ability still works.
+TEST_F(GrantedManaTest, ANonManaGrantDoesNotStopALandsManaAbility)
+{
+    startGame();
+    Server_Card *stash = put(players[0], "Test Stash");
+    Server_Card *plains = put(players[0], "Plains");
+    ASSERT_TRUE(stash && plains);
+    GameEventStorage ges;
+    const Tapped printed = tap(players[0], plains, ges, 0);
+    EXPECT_EQ(printed.code, Response::RespOk) << reasonOf(ges, Event_GameLogNotice::MANA_REFUSED).toStdString();
+    EXPECT_EQ(pool(players[0], "w"), 1);
+    EXPECT_TRUE(plains->getTapped());
+}
+
+// #4497 an AddAbility static the server can't read still refuses the affected land with its reason.
+TEST_F(GrantedManaTest, AnUnreadableAddAbilityStaticStillRefusesTheAffectedLand)
+{
+    startGame();
+    Server_Card *bad = put(players[0], "Test Bad Grant");
+    Server_Card *plains = put(players[0], "Plains");
+    Server_Card *theirForest = put(players[1], "Forest");
+    ASSERT_TRUE(bad && plains && theirForest);
+    GameEventStorage ges;
+    const Tapped refused = tap(players[0], plains, ges, 0);
+    EXPECT_NE(refused.code, Response::RespOk);
+    EXPECT_TRUE(
+        reasonOf(ges, Event_GameLogNotice::MANA_REFUSED).contains(QStringLiteral("may change what this taps for")))
+        << reasonOf(ges, Event_GameLogNotice::MANA_REFUSED).toStdString();
+    EXPECT_FALSE(plains->getTapped());
+    EXPECT_EQ(totalPool(players[0]), 0);
+
+    GameEventStorage theirGes;
+    EXPECT_EQ(tap(players[1], theirForest, theirGes, 0).code, Response::RespOk) << "only lands it affects";
+    EXPECT_EQ(pool(players[1], "g"), 1);
+}
+
+// #4497 an unreadable AddAbility$ affecting creatures never takes away a creature's own printed mana ability.
+TEST_F(GrantedManaTest, AnUnreadableCreatureAbilityGrantDoesNotStopAManaCreaturesOwnAbility)
+{
+    startGame();
+    put(players[0], "Test Bad Creature Grant");
+    Server_Card *mule = put(players[0], "Test Mule");
+    ASSERT_NE(mule, nullptr);
+    GameEventStorage ges;
+    const Tapped tapped = tap(players[0], mule, ges, 0);
+    EXPECT_EQ(tapped.code, Response::RespOk) << reasonOf(ges, Event_GameLogNotice::MANA_REFUSED).toStdString();
+    EXPECT_EQ(totalPool(players[0]), 1);
+    EXPECT_TRUE(mule->getTapped());
+}
+
+// #4497 payment planning lists a land whose only changing static is a readable grant.
+TEST_F(GrantedManaTest, PaymentPlanningListsLandsWithAReadableGrantOut)
+{
+    startGame();
+    put(players[0], "Test Lantern");
+    Server_Card *plains = put(players[0], "Plains");
+    Server_Card *spell = toStack(players[0], "Test Costly"); // costs {U}
+    ASSERT_TRUE(plains && spell);
+    Command_PayCost preview;
+    preview.set_card_id(spell->getId());
+    preview.set_preview(true);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdPayCost(preview, rc, ges), Response::RespOk);
+    auto *listed = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
+    ASSERT_NE(listed, nullptr);
+    bool sawPlains = false;
+    for (const auto &source : listed->sources()) {
+        sawPlains = sawPlains || source.card_id() == plains->getId();
+    }
+    EXPECT_TRUE(sawPlains) << "ManaTapper::sources lists the land under Chromatic Lantern";
 }

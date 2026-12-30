@@ -136,8 +136,9 @@ TEST(T8300TriggerParameters, SpellCastValidActivatingPlayerUsesTheSharedPlayerFi
 
     const TriggerSpec chosen =
         parseTrigger("Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Chosen | Execute$ X");
-    // The server records no chosen player without RememberChosen$ (Sewer Nemesis has none), so it stays manual.
-    EXPECT_FALSE(chosen.supported());
+    // #3870: the caster is compared with the player the watcher chose.
+    EXPECT_TRUE(chosen.supported()) << joined(chosen.unsupported).toStdString();
+    EXPECT_EQ(chosen.activator, TriggerSpec::PlayerFilter::Chosen);
 
     const TriggerSpec arboria = parseTrigger(
         "Mode$ SpellCast | ValidCard$ Card | ValidActivatingPlayer$ Player.Active+!IsRemembered | Execute$ X");

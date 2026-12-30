@@ -203,6 +203,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -435,7 +436,7 @@ TEST_F(LifeTotalsTest, PoisonIsRefusedWhileAnUnreadableCounterReplacementIsInPla
 {
     commanderRules = true;
     startGame();
-    put(players[2], "Test Poisoner", ZoneNames::TABLE); // a line the server can't apply
+    put(players[1], "Test Poisoner", ZoneNames::TABLE); // a line the server can't apply
     GameEventStorage ges;
     Server_Card *spell = cast(players[0], "Test Poison", {players[1]});
     EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
@@ -448,6 +449,7 @@ TEST_F(LifeTotalsTest, PoisonOnAPlayerTheReplacementIsNotAboutIsUnchanged)
     commanderRules = true; // the poison counter comes with Commander rules
     startGame();
     put(players[2], "Test PlusOne", ZoneNames::TABLE);
+    put(players[2], "Test Poisoner", ZoneNames::TABLE); // not applied by the server, but about players[2] only
     GameEventStorage ges;
     Server_Card *spell = cast(players[0], "Test Poison", {players[1]});
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();

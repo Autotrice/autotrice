@@ -6,6 +6,7 @@
 #include "../effect_registry.h"
 #include "../player_spec.h"
 #include "../repeat_each.h"
+#include "../script_support.h"
 #include "../target_spec.h"
 
 namespace rules
@@ -13,20 +14,6 @@ namespace rules
 
 namespace
 {
-
-/// True when @p key is not a plain number but an amount the server works out when it resolves (`X`, `Count$...`)
-/// that reads nothing the effect context lacks (a target or a trigger's amounts).
-bool isComputedAmount(const ScriptAbility &ability, const QString &key, const QMap<QString, QString> *svars)
-{
-    bool isInteger = false;
-    ability.param(key).trimmed().toInt(&isInteger);
-    if (isInteger || !svars) {
-        return false;
-    }
-    const CountExpr num = CountExpr::parseAmount(ability.param(key), *svars);
-    return num.isSupported() && !num.usesTarget() && !num.usesTriggerLifeAmount() && !num.usesTriggerDamageAmount() &&
-           !num.usesTriggerAmount() && !num.usesTriggeredCard();
-}
 
 /// `Amass` with a creature type (`Type$`) and a count (`Num$`, a number or an amount worked out at resolve time), for
 /// the caster. `RememberAmass$ True` remembers the Army it amassed on, for a later link of the same resolve. Anything

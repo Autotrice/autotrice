@@ -48,6 +48,7 @@ set(PROTO_FILES
     command_get_server_stats.proto
     command_inc_card_counter.proto
     command_inc_counter.proto
+    command_keep_hand.proto
     command_kick_from_game.proto
     command_leave_game.proto
     command_move_card.proto
@@ -138,6 +139,7 @@ set(PROTO_FILES
     event_game_say.proto
     event_game_state_changed.proto
     event_combat_changed.proto
+    event_card_effects_changed.proto
     event_effects_changed.proto
     event_join.proto
     event_join_room.proto

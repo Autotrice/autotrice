@@ -216,6 +216,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
     }
 
@@ -496,7 +497,8 @@ TEST_F(CombatManaFirebendingTest, FirebendingXAddsThePowerAsTheTriggerResolves)
     EXPECT_EQ(pool(players[0], QLatin1Char('R')), 0);
 }
 
-TEST_F(CombatManaFirebendingTest, FirebendingXOfAPowerIsLeftToThePlayerOnceTheAttackerIsGone)
+// CR 608.2h: a trigger whose attacker has left the battlefield still reads its last known power (counters included).
+TEST_F(CombatManaFirebendingTest, FirebendingXOfAPowerUsesTheLastKnownPowerOnceTheAttackerIsGone)
 {
     startGame();
     game->setActivePhase(kDeclareAttackers);
@@ -510,8 +512,8 @@ TEST_F(CombatManaFirebendingTest, FirebendingXOfAPowerIsLeftToThePlayerOnceTheAt
                                    0, 0),
               Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
-    EXPECT_NE(resolve(players[0], offers(players[0]).first()), Response::RespOk);
-    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 0) << "not the printed power";
+    ASSERT_EQ(resolve(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(pool(players[0], QLatin1Char('R')), 5) << "the power it last had on the battlefield";
 }
 
 TEST_F(CombatManaFirebendingTest, FirebendingXCountsTheCreaturesYouControl)

@@ -97,9 +97,9 @@ TEST(T8_274CardValuedReferencesPart1, AlterAttributeKeepsAnUnknownFormManual)
     EXPECT_TRUE(s.reasons.contains(QStringLiteral("defined:AlterAttribute"))) << joined(s).toStdString();
 }
 
-// Grenzo, Dungeon Warden: "{2}: Put the bottom card of your library into your graveyard." The word is read; the
-// ChangeZone library-origin gate that still refuses the move lives in zone.cpp, which another slice owns.
-TEST(T8_274CardValuedReferencesPart1, ChangeZoneBottomOfLibraryStopsAtTheZoneGate)
+// Grenzo, Dungeon Warden: "{2}: Put the bottom card of your library into your graveyard." The word and the
+// move are read (#3789); remembering the card for a later link still refuses the line.
+TEST(T8_274CardValuedReferencesPart1, ChangeZoneBottomOfLibraryStopsAtRememberChanged)
 {
     const FaceSupport support = checkFace(
         QStringLiteral("ChangeZone | Defined$ BottomOfLibrary | Origin$ Library | Destination$ Graveyard | "
@@ -108,7 +108,7 @@ TEST(T8_274CardValuedReferencesPart1, ChangeZoneBottomOfLibraryStopsAtTheZoneGat
     EXPECT_FALSE(support.abilities[0].supported);
     EXPECT_FALSE(support.abilities[0].reasons.join(QLatin1Char(',')).contains(QLatin1String("BottomOfLibrary")))
         << reasonsOf(support).toStdString();
-    EXPECT_TRUE(support.abilities[0].reasons.contains(QStringLiteral("zone:ChangeZone.Origin.Library")))
+    EXPECT_TRUE(support.abilities[0].reasons.contains(QStringLiteral("param:ChangeZone.RememberChanged")))
         << reasonsOf(support).toStdString();
 }
 

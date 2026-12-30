@@ -218,6 +218,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -778,3 +779,58 @@ TEST_F(UmbraSweepTest, ACardThatAlreadyLeftDoesNotKeepTheOthersAndIsReported)
 }
 
 } // namespace
+
+// CR 122.1c: a shield counter replaces destruction and prevents damage; each use takes one counter off.
+namespace
+{
+int shields(Server_Card *card)
+{
+    return card->getCounter(card->counterIdForType(QStringLiteral("shield")));
+}
+} // namespace
+
+TEST_F(UmbraArmorTest, AShieldCounterReplacesDestructionAndComesOff)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_TRUE(bear->setCounterByType(QStringLiteral("shield"), 1));
+    GameEventStorage ges;
+    ASSERT_EQ(castAt(players[0], "Test Doom", bear, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(shields(bear), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(shields(bear), 1);
+}
+
+TEST_F(UmbraArmorTest, AShieldCounterPreventsDamageAndComesOff)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_TRUE(bear->setCounterByType(QStringLiteral("shield"), 1));
+    GameEventStorage ges;
+    ASSERT_EQ(castAt(players[0], "Test Small Bolt", bear, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(bear->getDamage(), 0);
+    EXPECT_EQ(shields(bear), 0);
+    GameEventStorage ges2;
+    ASSERT_EQ(castAt(players[0], "Test Small Bolt", bear, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(bear->getDamage(), 2) << "the counter is gone, so the next damage lands";
+}
+
+TEST_F(UmbraArmorTest, AShieldCounterSavesFromADestroyAllToo)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_TRUE(bear->setCounterByType(QStringLiteral("shield"), 1));
+    Server_Card *other = put(players[2], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(other, nullptr);
+    Server_Card *spell = put(players[0], "Test Judgment", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_EQ(shields(bear), 0);
+}

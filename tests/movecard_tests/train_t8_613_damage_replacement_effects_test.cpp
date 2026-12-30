@@ -202,6 +202,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -360,27 +361,6 @@ const char *kBoneMask =
     "SVar:X:ReplaceCount$DamageAmount\n"
     "SVar:DBCleanup:DB$ Cleanup | ClearChosenCard$ True\n";
 
-const char *kComeuppance =
-    "Name:Comeuppance\n"
-    "ManaCost:3 W\n"
-    "Types:Instant\n"
-    "A:SP$ Effect | ReplacementEffects$ RPrevent | SpellDescription$ Prevent all damage that would be dealt to you and "
-    "planeswalkers you control this turn by sources you don't control. If damage from a creature source is prevented "
-    "this way, CARDNAME deals that much damage to that creature. If damage from a noncreature source is prevented this "
-    "way, CARDNAME deals that much damage to the source's controller.\n"
-    "SVar:RPrevent:Event$ DamageDone | ValidSource$ Card.YouDontCtrl,Emblem.YouDontCtrl | ValidTarget$ "
-    "You,Planeswalker.YouCtrl | ReplaceWith$ DamageCreature | PreventionEffect$ True | ExecuteMode$ PerSource | "
-    "Description$ Prevent all damage that would be dealt to you and planeswalkers you control this turn by sources you "
-    "don't control. If damage from a creature source is prevented this way, CARDNAME deals that much damage to that "
-    "creature. If damage from a noncreature source is prevented this way, CARDNAME deals that much damage to the "
-    "source's controller.\n"
-    "SVar:DamageCreature:DB$ DealDamage | Defined$ ReplacedSource | DamageSource$ EffectSource | NumDmg$ X | "
-    "ConditionDefined$ ReplacedSource | ConditionPresent$ Card.Creature | ConditionCompare$ GE1 | SubAbility$ "
-    "DamageNonCreature\n"
-    "SVar:DamageNonCreature:DB$ DealDamage | Defined$ ReplacedSourceController | DamageSource$ EffectSource | NumDmg$ "
-    "X | ConditionDefined$ ReplacedSource | ConditionPresent$ Card.nonCreature | ConditionCompare$ GE1\n"
-    "SVar:X:ReplaceCount$DamageAmount\n";
-
 const char *kPalm =
     "Name:Deflecting Palm\n"
     "ManaCost:R W\n"
@@ -461,10 +441,14 @@ std::string unsupportedReasons(const char *text)
     }
 
 STILL_MANUAL(BoneMask)
-STILL_MANUAL(Palm)
 STILL_MANUAL(Samite)
-STILL_MANUAL(Comeuppance)
 STILL_MANUAL(Judgment)
+
+// Deflecting Palm's shield is read since #3661 (choosesource_prevention_test deals the reflected damage).
+TEST(T8613, PalmIsSupported)
+{
+    EXPECT_EQ(unsupportedReasons(kPalm), std::string());
+}
 
 // The generic shapes the cards are made of, without the chosen source, are supported.
 TEST(T8613, DigThenSelfExileTailIsASupportedBody)

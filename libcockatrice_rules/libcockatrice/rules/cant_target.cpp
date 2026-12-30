@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "cant_target.h"
 
+#include "player_spec.h"
 #include "script_support.h"
 
 #include <QSet>
@@ -13,14 +14,19 @@ namespace
 {
 ValidSelector::PlayerWord playerWord(const QString &text)
 {
-    const QString t = text.trimmed();
-    if (t == QLatin1String("Player.Opponent")) {
-        return ValidSelector::PlayerWord::Opponent;
-    }
-    if (t == QLatin1String("Player.You")) {
+    // review-G1 (#4426): the player-word reader shares PlayerSpec, so every every-opponent spelling (including
+    // Player.Other) reads alike and a property on the base stays None.
+    const PlayerSpec spec = PlayerSpec::parse(text);
+    if (spec.kind == PlayerSpec::Kind::You) {
         return ValidSelector::PlayerWord::You;
     }
-    return ValidSelector::parsePlayerWord(t);
+    if (spec.kind == PlayerSpec::Kind::Each) {
+        return ValidSelector::PlayerWord::Player;
+    }
+    if (spec.isOpponentsOnly()) {
+        return ValidSelector::PlayerWord::Opponent;
+    }
+    return ValidSelector::PlayerWord::None;
 }
 } // namespace
 
@@ -308,10 +314,13 @@ PlayerKeywordStatic PlayerKeywordStatic::parse(const ScriptAbility &ability)
             out.hexproof = true;
         } else if (keyword == QLatin1String("Shroud")) {
             out.shroud = true;
+        } else if (keyword == QLatin1String("Protection from everything")) {
+            // CR 702.16j: every source, so no selector: an emblem or an unknown source is covered too.
+            out.everything = true;
         } else if (keyword.startsWith(QLatin1String("Protection:"))) {
             // `Protection:<selector>:<text>`. A quality the server can't judge gives no protection (no objection).
             QString quality = keyword.section(QLatin1Char(':'), 1, 1).trimmed();
-            if (quality == QLatin1String("Player.Opponent")) {
+            if (PlayerSpec::parse(quality).isOpponentsOnly()) {
                 // The protected player's opponent controls the source: facts are relative to that player.
                 quality = QStringLiteral("Card.OppCtrl");
             } else if (quality == QLatin1String("Player.You")) {
@@ -320,6 +329,10 @@ PlayerKeywordStatic PlayerKeywordStatic::parse(const ScriptAbility &ability)
             if (quality == QLatin1String("ChosenName")) {
                 // Runed Halo: the name the static's host stored, read as `NamedCard` against the host's facts.
                 quality = QStringLiteral("Card.NamedCard");
+            }
+            if (quality == QLatin1String("ChosenType")) {
+                out.chosenTypeProtection = true;
+                continue;
             }
             if (quality.isEmpty() || quality.contains(QLatin1String("Chosen")) ||
                 quality.startsWith(QLatin1String("Player")) || quality.contains(QLatin1String("Remembered"))) {
@@ -344,6 +357,50 @@ QString PlayerKeywordStatic::permanentPartsOf(const QString &affected)
         }
     }
     return kept.join(QLatin1Char(','));
+}
+
+LibrarySearchStatic LibrarySearchStatic::parse(const ScriptAbility &ability)
+{
+    LibrarySearchStatic out;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous")) {
+        return out;
+    }
+    const QString keyword = ability.param(QStringLiteral("AddKeyword")).trimmed();
+    if (keyword == QLatin1String("CantSearchLibrary")) {
+        out.kind = Kind::CantSearch;
+    } else if (keyword == QLatin1String("LimitSearchLibrary")) {
+        out.kind = Kind::TopFourOnly;
+    } else if (keyword == QLatin1String("Spells and abilities you control can't cause you to search your library.")) {
+        out.kind = Kind::OwnCauseCantSearch;
+    } else {
+        return out;
+    }
+    out.present = true;
+    static const QSet<QString> plain = {"Mode", "Description", "Secondary", "Affected", "AddKeyword", "EffectZone"};
+    for (const auto &[key, value] : ability.params) {
+        if (key == QLatin1String("IgnoreEffectCost")) {
+            // Only a generic mana amount can be paid by the server; sacrifice and exile costs stay manual.
+            bool number = false;
+            out.ignoreCost = value.trimmed().toInt(&number);
+            if (number && out.ignoreCost > 0) {
+                continue;
+            }
+            out.ignoreCost = 0;
+        }
+        if (!plain.contains(key) && !isIgnoredParam(key)) {
+            out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:") + key));
+        }
+    }
+    const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
+    if (zone != QLatin1String("Battlefield")) {
+        out.reasons.append(QStringLiteral("zone:") + zone);
+    }
+    out.who = playerWord(ability.param(QStringLiteral("Affected")));
+    if (out.who == ValidSelector::PlayerWord::None) {
+        out.reasons.append(QStringLiteral("affected:") + ability.param(QStringLiteral("Affected")).trimmed());
+    }
+    out.reasons.removeDuplicates();
+    return out;
 }
 
 PlayerUntapAdjust PlayerUntapAdjust::parse(const ScriptAbility &ability)

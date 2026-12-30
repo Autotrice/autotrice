@@ -7,6 +7,7 @@
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"
@@ -59,15 +60,7 @@ public:
         shield.regenFollowUpFace = face;
         shield.regenFollowUpCasterId = casterId;
         shield.regenFollowUpSource = sourceCard;
-        game->addEotBuffs({shield});
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = shield.targetPlayerId;
-        undoStep.cardId = shield.targetCardId;
-        undoStep.addedBuffs = {shield};
-        undoStep.data.insert(kMode, kGrant);
-        undoSteps.append(undoStep);
+        effecthandlers::addBuffsWithUndo(game, {shield}, kFamily, undoSteps).data.insert(kMode, kGrant);
     }
 
 private:
@@ -102,8 +95,8 @@ public:
         if (!followUp.isEmpty() && (!ctx.svars || !ctx.svars->contains(followUp))) {
             const QString reason =
                 QStringLiteral("the regeneration follow-up (%1) is missing from the card").arg(followUp);
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         // RememberObjects$ that feeds the follow-up needs the shield to carry remembered objects; the support check
@@ -111,8 +104,8 @@ public:
         if (link.has(QStringLiteral("RememberObjects"))) {
             const QString reason =
                 QStringLiteral("Regenerate RememberObjects is not resolved by the server yet; do it by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         QList<EffectTarget> subjects;
@@ -148,9 +141,14 @@ public:
             if (!each.card || !each.controller) {
                 return QStringLiteral("the permanent to regenerate is not on the battlefield; do it by hand");
             }
-            if (ctx.isLeaving && ctx.isLeaving(each.card)) {
-                return QStringLiteral("%1 is leaving the battlefield; regenerate it by hand").arg(nameOf(each.card));
-            }
+        }
+        QList<EffectTarget> live;
+        if (const QString reason = effectsupport::liveSubjects(ctx, subjects, effectsupport::LeavingPolicy::Refuse,
+                                                               QStringLiteral("regenerate it"), live);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        for (const EffectTarget &each : live) {
             out.effects.append(std::make_shared<GrantShieldEffect>(ctx.game, each.card, each.controller, source,
                                                                    followUp, followUpFace, casterId, followUpSource));
         }

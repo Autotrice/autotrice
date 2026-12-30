@@ -114,6 +114,9 @@ const char *kScripts[][2] = {
               "Targeted | StaticAbilities$ Lure,Stand | Duration$ UntilEndOfCombat\n"
               "SVar:Lure:Mode$ MustAttack | ValidCreature$ Creature.IsRemembered\n"
               "SVar:Stand:Mode$ CanAttackDefender | ValidCard$ Creature.IsRemembered\n"},
+    {"mark", "Name:Test Mark\nManaCost:G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | TargetMin$ 0 | "
+             "TargetMax$ 1 | RememberObjects$ Targeted | ForgetOnMoved$ Battlefield | StaticAbilities$ DodgeTarget\n"
+             "SVar:DodgeTarget:Mode$ CantBlockBy | ValidAttacker$ Card.IsRemembered\n"},
     {"wall", "Name:Test Wall\nManaCost:1\nTypes:Creature Wall\nPT:0/4\nK:Defender\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"fogger", "Name:Test Fogger\nManaCost:2\nTypes:Artifact Creature Construct\nPT:2/2\nA:AB$ Effect | Cost$ 1 | "
@@ -147,7 +150,8 @@ std::string makeDeck()
          {"Test Taunt",  "Test Brace", "Test Rally",    "Test Sled",     "Test Wall",    "Test Wall",
           "Test Bear",   "Test Bear",  "Test Bear",     "Test Bear",     "Test Bear",    "Test Bear",
           "Test Fogger", "Forest",     "Test Cascader", "Test Affinity", "Test Stormer", "Test Tapper",
-          "Test Gizmo",  "Test Gizmo", "Test Cantrip",  "Test Cantrip",  "Test Cantrip"}) {
+          "Test Gizmo",  "Test Gizmo", "Test Cantrip",  "Test Cantrip",  "Test Cantrip", "Test Mark",
+          "Test Mark"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -222,6 +226,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -239,6 +244,9 @@ protected:
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
                 for (Server_Card *card : to->getCards()) {
                     if (!before.contains(card)) {
+                        if (qstrcmp(zone, ZoneNames::TABLE) == 0) {
+                            card->setSummoningSick(false);
+                        }
                         return card;
                     }
                 }
@@ -411,6 +419,30 @@ TEST_F(EffectStaticCombatTest, EffectSourceIsTheCardThatMadeTheEffect)
     EXPECT_TRUE(combatRestrictionIssues(game, server.library, {attack}, true).isEmpty());
 }
 
+TEST_F(EffectStaticCombatTest, RememberedAttackerCantBeBlockedByAnEffectHostedStatic)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *blocker = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Mark", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    CombatAttack attack;
+    attack.attackerPlayerId = 0;
+    attack.attackerCardId = bear->getId();
+    attack.defenderPlayerId = 1;
+    attack.blockers.append({1, blocker->getId()});
+    const QList<CombatIssue> blocked = combatRestrictionIssues(game, server.library, {attack}, true);
+    ASSERT_FALSE(blocked.isEmpty());
+    EXPECT_TRUE(blocked.first().reason.contains(QStringLiteral("can't block Test Bear")));
+    attack.attackerCardId = other->getId();
+    EXPECT_TRUE(combatRestrictionIssues(game, server.library, {attack}, true).isEmpty())
+        << "a creature the effect does not remember can still be blocked";
+}
+
 TEST_F(EffectStaticCombatTest, ConditionAndUnlessClauseAreReadForAnEffectHostedRestriction)
 {
     const QMap<QString, QString> svars{
@@ -568,13 +600,36 @@ TEST_F(EffectStaticCombatTest, EffectHostedStackAffinityReducesTheCastCost)
     EXPECT_TRUE(payFree(players[0], priced)) << "affinity for two artifacts pays the {2}";
 }
 
-TEST_F(EffectStaticCombatTest, EffectHostedStackStormIsCarriedForThePlayerToApply)
+TEST_F(EffectStaticCombatTest, EffectHostedStackStormIsCarriedAndOffersTheCastTrigger)
 {
     startGame();
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], put(players[0], "Test Stormer", ZoneNames::STACK), ges), Response::RespOk);
-    Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    put(players[0], "Test Stormer", ZoneNames::HAND);
+    put(players[0], "Test Cantrip", ZoneNames::HAND);
+    Server_Card *stormer = castSpell(players[0], "Test Stormer");
+    ASSERT_NE(stormer, nullptr);
+    ASSERT_EQ(resolve(players[0], stormer, ges), Response::RespOk);
+    Server_Card *spell = castSpell(players[0], "Test Cantrip");
+    ASSERT_NE(spell, nullptr);
     EXPECT_TRUE(grantedStackKeywordsOf(game, server.library, spell).keywords.contains("Storm"));
+    // The cast Test Stormer is the one spell cast before this one, so its granted Storm is offered once and makes
+    // one copy of the cantrip.
+    const QList<Server_Card *> stack = players[0]->getZones().value(ZoneNames::STACK)->getCards();
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : stack) {
+        if (card->isOfferedTrigger() && card->getName() == QLatin1String("Test Stormer")) {
+            offer = card;
+        }
+    }
+    ASSERT_NE(offer, nullptr) << "the granted Storm trigger is offered";
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+    int copies = 0;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (card != spell && !card->isOfferedTrigger() && card->getName() == QLatin1String("Test Cantrip")) {
+            ++copies;
+        }
+    }
+    EXPECT_EQ(copies, 1) << "Storm copied the spell once";
 }
 
 TEST_F(EffectStaticCombatTest, EffectHostedStackCascadeOffersTheCastTrigger)

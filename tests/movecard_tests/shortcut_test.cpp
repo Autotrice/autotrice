@@ -1,5 +1,5 @@
 /** @file shortcut_test.cpp
- *  @brief L1: command journal and single-command repeat (plan-shortcuts.md section 4)
+ *  @brief L1: command journal and single-command repeat (docs/forge-rules.md, "Shortcuts")
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -187,6 +187,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -401,6 +402,27 @@ TEST_F(ShortcutTest, ResolvingOneMemberOfAGroupRepeatsAndUndoesAsOneUnit)
     GameEventStorage u2;
     ASSERT_EQ(undoResolve(players[0], u2), Response::RespOk);
     EXPECT_EQ(stackTokens(players[0], false).first()->getOfferCount(), 6) << "the first resolve was its own unit";
+}
+
+// The count the client saw belongs to its own click; a repeat meets a smaller group each time.
+TEST_F(ShortcutTest, AGroupResolveThatSentTheCountItSawStillRepeats)
+{
+    startGame();
+    put(players[0], "Test Watcher");
+    enterBears(players[0], 6);
+    ASSERT_EQ(stackTokens(players[0], false).size(), 1);
+    Server_Card *token = stackTokens(players[0], false).first();
+    ASSERT_EQ(token->getOfferCount(), 6);
+    GameCommand command;
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(token->getId());
+    command.MutableExtension(Command_ResolveCard::ext)->set_expected_offer_count(6);
+    GameEventStorage first;
+    ASSERT_EQ(send(players[0], command, first), Response::RespOk);
+
+    GameEventStorage ges;
+    ASSERT_EQ(propose(players[0], 3, ges), Response::RespOk);
+    EXPECT_EQ(notices(ges, Event_GameLogNotice::SHORTCUT_DONE).first().value(), 3);
+    EXPECT_EQ(stackTokens(players[0], false).first()->getOfferCount(), 2);
 }
 
 TEST_F(ShortcutTest, StopsWhenTheCardItNamesIsGone)

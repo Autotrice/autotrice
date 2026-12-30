@@ -228,6 +228,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -695,6 +696,30 @@ TEST_F(EmptyManaPoolsStepTest, LoseManaReplacementConvertsUnspentManaToBlack)
     game->setActivePhase(4);
     EXPECT_EQ(pool(players[0], "b"), 2);
     EXPECT_EQ(pool(players[0], "g"), 0);
+}
+
+TEST_F(EmptyManaPoolsStepTest, SeveralLoseManaReplacementsRecordAGapWithoutThePlayersName)
+{
+    startGame();
+    game->setActivePhase(3);
+    ASSERT_NE(put(players[0], "Test Lose Colorless"), nullptr);
+    ASSERT_NE(put(players[0], "Test Lose Black"), nullptr);
+    ASSERT_EQ(incCounter(players[0], "g", 2), Response::RespOk);
+
+    game->setActivePhase(4);
+    EXPECT_EQ(pool(players[0], "g"), 2) << "the player chooses, so the mana stays";
+    int found = 0;
+    const auto gaps = game->gapRecorder().snapshot().gaps;
+    for (const gaplog::GapRecord &gap : gaps) {
+        if (gap.code == QLatin1String("manual:lose-mana")) {
+            ++found;
+            // A record always names a card: the conflicting replacement, never the player.
+            EXPECT_TRUE(gap.card == QLatin1String("Test Lose Colorless") ||
+                        gap.card == QLatin1String("Test Lose Black"))
+                << gap.card.toStdString();
+        }
+    }
+    EXPECT_EQ(found, 1);
 }
 
 TEST_F(EmptyManaPoolsStepTest, LoseManaReplacementReadsReplacementResult)

@@ -29,6 +29,7 @@ struct PlayerFacts
     bool controlsEnchanted = false;      ///< `Player.EnchantedController`
     bool isRemembered = false;           ///< `Player.IsRemembered`
     bool controlsRememberedCard = false; ///< `Player.controlsCard.IsRemembered`
+    bool controlsRememberedCreature = false; ///< `Player.controlsCreature.IsRemembered_GE1`
     bool isChosen = false;               ///< `Player.Chosen`: the player the watcher chose
     bool isCardOwner = false;            ///< `Player.CardOwner`: owns the card the event (or delayed trigger) is about
 };
@@ -43,6 +44,7 @@ enum class PlayerWords
 {
     Base,
     Event,
+    Cast, ///< Event, plus `Player.Chosen` (a SpellCast's caster is read against the watcher's chosen player)
     Phase
 };
 
@@ -116,12 +118,12 @@ inline bool playerFilter(const QString &text,
         // Only the phase's matcher fills the card-owner fact (a delayed trigger's carried card).
         out = TriggerSpec::PlayerFilter::CardOwner;
     } else if ((base == QLatin1String("Player.Chosen") || base == QLatin1String("ChosenPlayer")) &&
-               words != PlayerWords::Base && words != PlayerWords::Phase) {
+               words == PlayerWords::Event) {
         // The player the watcher chose (ChoosePlayer). The server keeps no chosen player on a permanent (only
         // RememberChosen$ remembers one), so it cannot judge this: the trigger stays manual instead of never firing.
         return false;
-    } else if (words == PlayerWords::Base ||
-               (words == PlayerWords::Event && base == QLatin1String("Player.EnchantedController"))) {
+    } else if (words == PlayerWords::Base || ((words == PlayerWords::Event || words == PlayerWords::Cast) &&
+                                              base == QLatin1String("Player.EnchantedController"))) {
         return false; // a property word this caller's matcher never judges
     } else if (base == QLatin1String("Player.isMonarch")) {
         out = TriggerSpec::PlayerFilter::Monarch;
@@ -131,13 +133,15 @@ inline bool playerFilter(const QString &text,
         out = TriggerSpec::PlayerFilter::EnchantedOpponent;
     } else if (base == QLatin1String("Player.EnchantedController")) {
         out = TriggerSpec::PlayerFilter::EnchantedController;
-    } else if (base == QLatin1String("Player.Chosen") && words == PlayerWords::Phase) {
+    } else if (base == QLatin1String("Player.Chosen") && (words == PlayerWords::Phase || words == PlayerWords::Cast)) {
         out = TriggerSpec::PlayerFilter::Chosen;
     } else if (base == QLatin1String("Player.IsRemembered") || base == QLatin1String("Player.IsTriggerRemembered")) {
         out = TriggerSpec::PlayerFilter::Remembered;
     } else if (base == QLatin1String("Player.controlsCard.IsRemembered") ||
                base == QLatin1String("Player.controlsCard.IsTriggerRemembered")) {
         out = TriggerSpec::PlayerFilter::ControlsRememberedCard;
+    } else if (base == QLatin1String("Player.controlsCreature.IsRemembered_GE1")) {
+        out = TriggerSpec::PlayerFilter::ControlsRememberedCreature;
     } else {
         return false;
     }
@@ -175,6 +179,8 @@ playerAccepts(TriggerSpec::PlayerFilter filter, int active, const PlayerFacts &f
             return facts.isRemembered;
         case TriggerSpec::PlayerFilter::ControlsRememberedCard:
             return facts.controlsRememberedCard;
+        case TriggerSpec::PlayerFilter::ControlsRememberedCreature:
+            return facts.controlsRememberedCreature;
         case TriggerSpec::PlayerFilter::Chosen:
             return facts.isChosen;
         case TriggerSpec::PlayerFilter::CardOwner:
@@ -520,6 +526,20 @@ inline ValidSelector cardSelector(const QString &text, TriggerSpec &spec, const 
     return selector;
 }
 
+/// The shared shape of an event about a card that only takes ValidCard$: sets the event, checks the common parameters,
+/// records `Card.Self` and reads the selector. OptionalDecider$ is checked but left for the event's caller.
+inline void simpleCardEvent(const ScriptAbility &trigger,
+                            TriggerSpec &spec,
+                            TriggerSpec::Event event,
+                            const QString &mode)
+{
+    spec.event = event;
+    checkParams(trigger, spec, mode, {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
+    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    spec.selfOnly = valid == QLatin1String("Card.Self");
+    spec.validCard = cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+}
+
 /// Forge zone name to the server's zone name; empty for a zone the server has no representation for.
 inline QString serverZone(const QString &forge)
 {
@@ -529,14 +549,26 @@ inline QString serverZone(const QString &forge)
     return zones.value(forge);
 }
 
-/// Fills @p out from a Forge zone list; an empty list or "Any" leaves it empty (every zone).
+/// Fills @p out from a Forge zone list; an empty list or "Any" leaves it empty (every zone). An `Ante` entry is
+/// skipped when the list names another zone: the ante zone holds no cards (CR 407, an optional variant). A list of
+/// only Ante stays unsupported, since an empty @p out would mean every zone.
 inline void parseZones(const QString &text, const QString &key, QStringList &out, TriggerSpec &spec)
 {
-    for (const QString &raw : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+    const QStringList entries = text.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    bool hasOtherZone = false;
+    for (const QString &raw : entries) {
+        if (raw.trimmed() != QLatin1String("Ante")) {
+            hasOtherZone = true;
+        }
+    }
+    for (const QString &raw : entries) {
         const QString forge = raw.trimmed();
         if (forge == QLatin1String("Any")) {
             out.clear();
             return;
+        }
+        if (forge == QLatin1String("Ante") && hasOtherZone) {
+            continue;
         }
         const QString zone = serverZone(forge);
         if (zone.isEmpty()) {

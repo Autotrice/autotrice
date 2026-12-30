@@ -35,6 +35,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
@@ -123,6 +124,22 @@ const char *kScripts[][2] = {
              "SVar:Lose:DB$ RemoveCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X\n"
              "SVar:X:ReplaceCount$DamageAmount\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // The printed damage lines of two real cards.
+    {"polukranos", "Name:Polukranos, Unchained\nManaCost:2 B G\nTypes:Legendary Creature Zombie Hydra\nPT:0/0\n"
+                   "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self+counters_GE1_P1P1 | "
+                   "ReplaceWith$ Counters | PreventionEffect$ True | AlwaysReplace$ True | Description$ Many.\n"
+                   "SVar:Counters:DB$ RemoveCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ Y\n"
+                   "SVar:Y:ReplaceCount$DamageAmount\n"},
+    {"phytohydra", "Name:Phytohydra\nManaCost:2 G W W\nTypes:Creature Plant Hydra\nPT:1/1\n"
+                   "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | "
+                   "Description$ Counters instead.\n"
+                   "SVar:Counters:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X\n"
+                   "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"swarm", "Name:Test Swarm\nManaCost:R\nTypes:Sorcery\n"
+              "A:SP$ EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ Count$CardPower | ValidTgts$ Player\n"},
+    {"coast", "Name:Yavimaya Coast\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C\n"
+              "A:AB$ Mana | Cost$ T | Produced$ Combo G U | SubAbility$ DBPain\n"
+              "SVar:DBPain:DB$ DealDamage | NumDmg$ 1 | Defined$ You\n"},
 };
 
 std::string makeDeck()
@@ -206,6 +223,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -837,6 +855,44 @@ TEST_F(DamageToCounterRemovalTest, TheCounterGoingMakesTheDamageLethal)
     ASSERT_NE(ghost, nullptr);
     EXPECT_EQ(plus(ghost), 1);
     EXPECT_EQ(ghost->getDamage(), 0);
+}
+
+// A line about damage to its own card says nothing about damage to anything else (#4372).
+TEST_F(DamageToCounterRemovalTest, ALineAboutItsOwnCardLeavesOtherDamageAlone)
+{
+    startGame();
+    creature(1, "Polukranos, Unchained", 6);
+    creature(1, "Phytohydra");
+    creature(1, "Test Ghost", 2);
+    creature(0, "Test Bear");
+    GameEventStorage each;
+    ASSERT_EQ(cast("Test Swarm", {players[2]}, &each), Response::RespOk) << refusalOf(each).toStdString();
+    EXPECT_EQ(life(players[2]), 38);
+
+    Command_TapForMana tap;
+    tap.set_card_id(put(players[0], "Yavimaya Coast", ZoneNames::TABLE)->getId());
+    tap.set_ability_index(1);
+    tap.add_choice("G");
+    ResponseContainer rc(0);
+    GameEventStorage tapped;
+    ASSERT_EQ(players[0]->cmdTapForMana(tap, rc, tapped), Response::RespOk) << refusalOf(tapped).toStdString();
+    EXPECT_EQ(life(players[0]), 39);
+
+    GameEventStorage fight;
+    ASSERT_EQ(cast("Test Duel", {creature(0, "Test Bear"), creature(2, "Test Bear")}, &fight), Response::RespOk)
+        << refusalOf(fight).toStdString();
+    EXPECT_EQ(onTable(2, "Test Bear"), nullptr);
+}
+
+TEST_F(DamageToCounterRemovalTest, PolukranosFightsAndLosesCounters)
+{
+    startGame();
+    Server_Card *hydra = creature(0, "Polukranos, Unchained", 6);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Duel", {hydra, creature(1, "Test Bear")}, &ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    EXPECT_EQ(plus(hydra), 4);
+    EXPECT_EQ(onTable(1, "Test Bear"), nullptr);
 }
 
 TEST_F(DamageToCounterRemovalTest, AFightRemovesACounterInsteadOfDamage)

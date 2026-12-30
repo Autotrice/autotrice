@@ -260,6 +260,7 @@ Oracle:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -868,6 +869,20 @@ TEST_F(ManifestTest, CloakedNonCreatureCannotBeTurnedFaceUp)
     EXPECT_NE(players[0]->cmdFlipCard(cmd, rc, flipGes), Response::RespOk);
     EXPECT_TRUE(card->getFaceDown()) << "a sorcery can only be turned up by hand";
     EXPECT_EQ(poolOf(players[0], QStringLiteral("u")), 1) << "nothing is paid";
+}
+
+// #4124: everyone is sent the row, so it must not tell what kind of card lies there.
+TEST_F(ManifestTest, AFaceDownNonCreatureGoesToTheCreatureRow)
+{
+    startGame();
+    toTopOfLibrary(players[0], put(players[0], "Test Cloak Top", ZoneNames::HAND));
+    Server_Card *spell = put(players[0], "Test Cloaker", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const QList<Server_Card *> down = faceDownOf(players[0]);
+    ASSERT_EQ(down.size(), 1);
+    ASSERT_EQ(down[0]->getName(), QStringLiteral("Test Cloak Top"));
+    EXPECT_EQ(down[0]->getY(), 0);
 }
 
 // CHOICE-ZONE: Scroll of Fate's `Choices$ Card.YouCtrl | ChoiceZone$ Hand` asks only the caster, manifests the

@@ -119,14 +119,21 @@ const char *kScripts[][2] = {
      "BranchConditionSVarCompare$ "
      "GE1 | TrueSubAbility$ DBHit | FalseSubAbility$ DBGain\nSVar:N:Count$Valid Creature.YouCtrl+counters_GE1_P1P1\n"
      "SVar:DBHit:DB$ DealDamage | Defined$ You | NumDmg$ 3\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 5\n"},
+    {"stepper",
+     "Name:Test Stepper\nManaCost:B\nTypes:Sorcery\nA:SP$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | "
+     "TokenOwner$ You | SubAbility$ DBStep\nSVar:DBStep:DB$ TestStep | LifeAmount$ 4 | ConditionCheckSVar$ Y | "
+     "ConditionSVarCompare$ GE1\nSVar:Y:Count$Valid Creature.YouCtrl\n"},
+    {"stepper2", "Name:Test Stepper Two\nManaCost:B\nTypes:Sorcery\nA:SP$ Token | TokenAmount$ 1 | TokenScript$ "
+                 "g_1_1_snake_test | TokenOwner$ You | SubAbility$ DBStep\nSVar:DBStep:DB$ TestStep | LifeAmount$ 4 | "
+                 "ConditionCheckSVar$ Y | ConditionSVarCompare$ GE2\nSVar:Y:Count$Valid Creature.YouCtrl\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Measure", "Test Fall", "Test Asks", "Test Rebound", "Test Gainer", "Test Gainer Two", "Test Tick"}) {
+    for (const char *name : {"Test Measure", "Test Fall", "Test Asks", "Test Rebound", "Test Gainer", "Test Gainer Two",
+                             "Test Tick", "Test Stepper", "Test Stepper Two"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -177,6 +184,33 @@ private:
     int *runs;
 };
 
+/// B2: a handler that plans a shared Life step instead of an effect; the resolver gives it the link's guard.
+class StepHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return QStringLiteral("TestStepFamily");
+    }
+    QStringList apis() const override
+    {
+        return {QStringLiteral("TestStep")};
+    }
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        resolvearms::Step step{resolvearms::Step::Life, {ctx.caster}, link.param(QStringLiteral("LifeAmount")).toInt()};
+        out.steps.append(step);
+        return {};
+    }
+    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
+    {
+        return {};
+    }
+    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    {
+    }
+};
+
 class GuardedBranchTest : public ::testing::Test
 {
 protected:
@@ -191,6 +225,11 @@ protected:
     void SetUp() override
     {
         rng = &testRng;
+        rules::EffectCheck check;
+        check.check = [](const rules::ScriptAbility &, bool) { return QStringList{}; };
+        check.changesBoard = true;
+        rules::EffectRegistry::instance().add(QStringLiteral("TestStep"), check);
+        EffectHandlerRegistry::instance().add(std::make_shared<StepHandler>());
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
@@ -206,6 +245,8 @@ protected:
 
     void TearDown() override
     {
+        rules::EffectRegistry::instance().remove(QStringLiteral("TestStep"));
+        EffectHandlerRegistry::instance().remove(QStringLiteral("TestStepFamily"));
         delete game;
         for (auto *ui : uis) {
             delete ui;
@@ -249,6 +290,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -478,6 +520,25 @@ TEST_F(GuardedBranchTest, BuiltInGainLifeAndTokenGuarded)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 43);
     EXPECT_EQ(snakesOn(players[0]), 2);
+}
+
+TEST_F(GuardedBranchTest, HandlerStepRunsWhenItsGuardHolds)
+{
+    startGame();
+    CAST_AND_RESOLVE("Test Stepper", code)
+    ASSERT_EQ(code, Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 44) << "the snake just made counts for the guard of the handler's step";
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+TEST_F(GuardedBranchTest, HandlerStepIsSkippedWhenItsGuardFails)
+{
+    startGame();
+    CAST_AND_RESOLVE("Test Stepper Two", code)
+    ASSERT_EQ(code, Response::RespOk);
+    EXPECT_EQ(snakesOn(players[0]), 1);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40) << "only one creature: the guard fails, so the step does nothing";
 }
 
 } // namespace

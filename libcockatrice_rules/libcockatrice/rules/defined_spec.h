@@ -141,6 +141,12 @@ struct DefinedSpec
         /// PAID-TAPPED: `Tapped`: the permanents a `tapXType` cost tapped to pay for the spell or ability, as the
         /// objects they are (PutCounter on the creature tapped to cast Swallow Whole).
         PaidTapped,
+        /// `TriggeredSpellAbility>TappedCards`: the permanents the triggering ability's `tapXType` cost tapped (an
+        /// AbilityCast trigger's `RememberObjects$`, Vodalian War Machine). Only Bookkeeping reads it.
+        TriggeredSpellTapped,
+        /// `Convoked`: the creatures tapped to convoke the spell (Venerated Loxodon), as the objects they are. Only
+        /// PutCounter reads it.
+        Convoked,
         /// COPY-BATCH: `TriggeredCards`: the matching cards of a `ChangesZoneAll` trigger's batch.
         TriggeredCards,
         /// STACK-OBJECTS: a spell or ability on a stack, not a card in a zone: `TriggeredSpellAbility`,
@@ -200,6 +206,11 @@ struct DefinedSpec
     }
 
     static DefinedSpec parse(const QString &value);
+
+    /// The attacked-defender union `TriggeredDefender.Opponent & Valid Planeswalker.TriggeredDefender` (Hellrider):
+    /// the player an attacker attacks, or the planeswalker it attacks instead. Only DealDamage reads it, from an
+    /// attack trigger's record; it is not a DefinedSpec kind.
+    [[nodiscard]] static bool isAttackedDefenderForm(const QString &value);
 
     /// Whether the server can read the form (a ValidCards selector must be fully understood). A StackObject form is
     /// read only by the two stack APIs, each of which judges it in its own check, so it is not "supported" here.
@@ -370,6 +381,15 @@ inline QString playerCounterName(const QString &forgeType)
         return QStringLiteral("radiation"); // `CounterType$ RAD` is Forge's name for a rad counter
     }
     return {};
+}
+
+/// The one key a player counter called @p name is counted under, whether a script or the counter list names it:
+/// playerCounterName for the kinds the server knows (`RAD` and "Radiation" are both "radiation"), the lower-case name
+/// for any other counter. The boards the server fills and the counts that read them both use it.
+inline QString playerCounterKey(const QString &name)
+{
+    const QString known = playerCounterName(name);
+    return known.isEmpty() ? name.trimmed().toLower() : known;
 }
 
 /// `DefinedCards$ Top_N_OfLibrary`: the N (>= 1) top cards of the acting player's library, 0 for any other word.

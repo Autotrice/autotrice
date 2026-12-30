@@ -211,6 +211,7 @@ Oracle:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -359,10 +360,25 @@ TEST_F(CounterWritersTest, IncubateCountersAreDoubledByDoublingSeasonAndOneUndoR
     EXPECT_TRUE(tokensOf(players[0]).isEmpty());
 }
 
+TEST_F(CounterWritersTest, AnotherPlayersUnreadReplacementIsNotAboutTheseCounters)
+{
+    startGame();
+    put(players[1], "Test Oddity", ZoneNames::TABLE); // `Permanent.YouCtrl`: only players[1]'s permanents
+    for (const char *name : {"Test Incubate", "Test Amass"}) {
+        SCOPED_TRACE(name);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], put(players[0], name, ZoneNames::STACK), ges), Response::RespOk)
+            << refusalOf(ges).toStdString();
+        ASSERT_EQ(tokensOf(players[0]).size(), 1);
+        EXPECT_EQ(plusOnes(tokensOf(players[0]).first()), 2);
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    }
+}
+
 TEST_F(CounterWritersTest, IncubateWithAnUnreadReplacementRefusesAndChangesNothing)
 {
     startGame();
-    put(players[1], "Test Oddity", ZoneNames::TABLE);
+    put(players[0], "Test Oddity", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Incubate", ZoneNames::STACK);
     const int table = tableSize(players[0]);
     GameEventStorage ges;
@@ -441,7 +457,7 @@ TEST_F(CounterWritersTest, AmassCountersOnAnExistingArmyAreDoubledAndUndoRestore
 TEST_F(CounterWritersTest, AmassWithAnUnreadReplacementRefusesAndChangesNothing)
 {
     startGame();
-    put(players[2], "Test Oddity", ZoneNames::TABLE);
+    put(players[0], "Test Oddity", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Amass", ZoneNames::STACK);
     GameEventStorage ges;
     EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);

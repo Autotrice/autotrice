@@ -15,6 +15,7 @@
 
 #include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../player_spec.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -25,15 +26,38 @@ namespace rules
 /// targeted player. The support check and the resolve handler both read this.
 bool removesPlayerCounters(const ScriptAbility &ability)
 {
-    if (ability.api != QLatin1String("RemoveCounter") || !ability.has(QStringLiteral("ValidTgts"))) {
+    if (ability.api != QLatin1String("RemoveCounter")) {
         return false;
     }
     const QString type = ability.param(QStringLiteral("CounterType")).trimmed();
     if (type != QLatin1String("All") && playerCounterName(type).isEmpty()) {
         return false;
     }
+    if (ability.has(QStringLiteral("Defined")) && !ability.has(QStringLiteral("ValidTgts"))) {
+        // Final Act: "each opponent loses all counters" names the players, no target.
+        return PlayerSpec::parse(ability.param(QStringLiteral("Defined"))).isOpponentsOnly();
+    }
+    if (!ability.has(QStringLiteral("ValidTgts"))) {
+        return false;
+    }
     const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
     return spec.players != TargetSpec::None && !spec.hasCards && spec.isSupported();
+}
+
+bool removesAllFromPermanentOrOpponent(const ScriptAbility &ability)
+{
+    const auto is = [&](const char *key, const char *value) {
+        return ability.param(QLatin1String(key)).trimmed() == QLatin1String(value);
+    };
+    if (ability.api != QLatin1String("RemoveCounter") || !ability.has(QStringLiteral("ValidTgts")) ||
+        !is("Defined", "Targeted") || !is("CounterType", "All") || !is("CounterNum", "All") ||
+        !is("RememberAmount", "True") || !is("TargetMin", "0") || !is("TargetMax", "1") ||
+        ability.has(QStringLiteral("RememberRemoved")) || ability.has(QStringLiteral("UpTo")) ||
+        ability.has(QStringLiteral("Choices")) || ability.has(QStringLiteral("Optional"))) {
+        return false;
+    }
+    const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+    return spec.players == TargetSpec::OpponentsOnly && spec.hasCards && spec.isSupported();
 }
 
 namespace
@@ -92,7 +116,8 @@ bool removesFromPermanentOrPlayer(const ScriptAbility &ability)
 QStringList
 checkRemoveCounterFromPlayer(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"CounterType", "CounterNum", "ValidTgts", "TargetMin", "TargetMax"};
+    static const QSet<QString> allowed = {"CounterType", "CounterNum", "ValidTgts",
+                                          "TargetMin",   "TargetMax",  "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const QString type = ability.param(QStringLiteral("CounterType")).trimmed();
     const bool allKinds = type == QLatin1String("All");
@@ -198,8 +223,14 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
             counterType.contains(QLatin1Char(','))) {
             reasons.append(QStringLiteral("param:RemoveCounter.Choices"));
         }
+        bool fixedNumber = false;
+        num.toInt(&fixedNumber);
+        const bool exileCountIsFixed = num.isEmpty() || fixedNumber;
         if (ability.has(QStringLiteral("ChoiceZone")) &&
-            ability.param(QStringLiteral("ChoiceZone")).trimmed() != QLatin1String("Battlefield")) {
+            ability.param(QStringLiteral("ChoiceZone")).trimmed() != QLatin1String("Battlefield") &&
+            // CHOICE-ZONE-EXILE: the server reads exiled cards too (a fixed kind and number, see planChoicesRemoval).
+            !(ability.param(QStringLiteral("ChoiceZone")).trimmed() == QLatin1String("Exile") &&
+              counterType != QLatin1String("Any") && exileCountIsFixed)) {
             reasons.append(QStringLiteral("param:RemoveCounter.ChoiceZone"));
         }
         if (ability.has(QStringLiteral("ChoiceOptional")) &&
@@ -289,7 +320,7 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
     }
     const bool targeted = ability.has(QStringLiteral("ValidTgts"));
     if (targeted && TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None &&
-        !removesFromPermanentOrPlayer(ability)) {
+        !removesFromPermanentOrPlayer(ability) && !removesAllFromPermanentOrOpponent(ability)) {
         reasons.append(QStringLiteral("valid:Player"));
     }
     if (!move) {

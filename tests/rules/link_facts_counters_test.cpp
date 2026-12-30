@@ -85,3 +85,19 @@ TEST(LinkFactsCounters, RememberedTailNeedsTheGuardedLinkAloneToRemember)
                                             "ChangeType$ Card | RememberChanged$ True")),
         back));
 }
+
+// DungeonsCompleted$ is read as the Game fact: a Venture, a TakeInitiative or an unknown effect (all write everything)
+// still conflict with it, while an ordinary earlier link does not.
+TEST(LinkFactsCounters, DungeonsCompletedConflictsWithVentureButNotOrdinaryLinks)
+{
+    linkfacts::Reads reads;
+    ASSERT_TRUE(linkfacts::svarReads(QStringLiteral("DungeonsCompleted$Amount"), reads));
+    for (const char *line : {"DB$ Venture | Dungeon$ Undercity", "DB$ TakeInitiative", "DB$ SomethingUnknownToTheTable"}) {
+        linkfacts::Writes writes;
+        writes.add(ScriptAbility::parse(QString::fromLatin1(line)));
+        EXPECT_TRUE(linkfacts::conflicts(reads, writes)) << line;
+    }
+    linkfacts::Writes draw;
+    draw.add(ScriptAbility::parse(QStringLiteral("DB$ Draw | NumCards$ 1")));
+    EXPECT_FALSE(linkfacts::conflicts(reads, draw));
+}

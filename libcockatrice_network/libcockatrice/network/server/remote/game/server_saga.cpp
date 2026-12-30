@@ -2,6 +2,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "effect_handler.h"
 #include "effect_support.h"
 #include "server_card.h"
 #include "server_cardzone.h"
@@ -9,7 +10,6 @@
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_keyword_statics.h"
-#include "server_mutators.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 #include "server_trigger_offers.h"
@@ -80,10 +80,9 @@ struct Batch
             firstCapped = firstCapped ? firstCapped : controller;
             return false;
         }
-        Server_Card *token =
-            controller->createTokenCard(stack, {saga->getName(), saga->getProviderId()}, stack->getCards().size(), 0,
-                                        annotation.left(MAX_TEXT_LENGTH), true, *ges, false, QString(), QString(),
-                                        AbilityTokenMark{saga, -1, index});
+        Server_Card *token = effectsupport::createAbilityOffer(
+            controller, stack, {saga->getName(), saga->getProviderId()}, annotation.left(MAX_TEXT_LENGTH),
+            AbilityTokenMark{saga, -1, index}, *ges);
         ++created;
         if (made) {
             made->append({controller->getPlayerId(), token->getId()});
@@ -91,7 +90,7 @@ struct Batch
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
         notice.set_card_id(token->getId());
-        notice.set_card_name(saga->getName().toStdString());
+        notice.set_card_name(effecthandlers::nameOf(saga).toStdString());
         ges->enqueueGameEvent(notice, controller->getPlayerId());
         return true;
     }
@@ -138,13 +137,22 @@ QString readAheadAnnotation(const QString &name)
         .arg(name);
 }
 
-/// Puts @p amount lore counters on @p saga and sends the counter event. Lore counters are added, never offered: as a
-/// Saga enters (714.3a) and as its controller's precombat main phase begins (714.3b) neither uses the stack. The
-/// chapter abilities the new count reaches are what trigger.
-void addLoreCounters(Server_Player *controller, Server_Card *saga, int amount, GameEventStorage &ges)
+/// Puts the lore counter on @p saga that its controller's precombat main phase brings (714.3c), or what the board's
+/// counter lines make of it. Lore counters are added, never offered: neither this one nor the one a Saga enters with
+/// (714.3a) uses the stack. The chapter abilities the new count reaches are what trigger.
+void addTurnLore(const rules::CardScriptLibrary &library,
+                 Server_Player *controller,
+                 Server_Card *saga,
+                 GameEventStorage &ges)
 {
-    mutators::setCardCounter(ges, controller->getPlayerId(), saga->getZone(), saga, loreCounterId(),
-                             QStringLiteral("lore"), saga->getCounter(loreCounterId()) + amount);
+    const QString lore = QStringLiteral("lore");
+    effectsupport::CounterPlacement placement =
+        effectsupport::CounterPlacement::onCard(saga, controller, lore, controller);
+    placement.byGameRule = true;
+    const int amount =
+        effectsupport::replacedCounterCount(library, serverrules::livePlayers(controller->getGame()), placement, 1);
+    effecthandlers::addCounters(ges, controller, saga->getZone(), saga, lore, amount, nullptr, controller, false,
+                                placement.byGameRule);
 }
 
 /// What a Saga's controller does as it enters: pick a chapter (Read ahead, an offer) or put a lore counter on it.
@@ -164,7 +172,7 @@ void enterSaga(Batch &batch,
             effectsupport::replacedCounterCount(*libraryOf(game), serverrules::livePlayers(game), saga, controller,
                                                 QStringLiteral("lore"), 1, controller, enteringWith(game, saga));
         if (amount > 0) {
-            addLoreCounters(controller, saga, amount, *batch.ges);
+            effecthandlers::addCounters(*batch.ges, controller, saga->getZone(), saga, QStringLiteral("lore"), amount);
         }
     }
 }
@@ -192,8 +200,8 @@ void offerRaised(Server_Game *game,
         if (!zone || !zone->getCards().contains(card)) {
             // A token that ceased to exist while its chapters were held: an offer from it could never be resolved. The
             // object itself may linger until the command is over.
-            gaplog::recordGap(game, QStringLiteral("trigger:chapter-source-gone"), saga.name, {}, {}, {},
-                              QStringLiteral("trigger"));
+            gaplog::noteResolveGap(game, QStringLiteral("trigger:chapter-source-gone"), saga.name, {}, {}, {},
+                                   QStringLiteral("trigger"));
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
             notice.set_card_name(saga.name.toStdString());
@@ -225,9 +233,7 @@ void offerRaised(Server_Game *game,
         TriggerEvent event;
         event.kind = rules::TriggerSpec::Event::ChapterTriggered;
         event.subject = entry.first;
-        event.name = entry.first->getName();
-        event.activeFace = entry.first->getActiveFace();
-        event.providerId = entry.first->getProviderId();
+        serverrules::applyPublicIdentity(event, entry.first);
         event.controllerId = entry.second;
         event.facts = serverrules::factsOf(*library, entry.first, true); // TriggeredSpellAbility$CardManaCost
         events.append(event);
@@ -367,7 +373,7 @@ void offerSagaDrawLore(Server_Game *game, int turnPlayerId, GameEventStorage &ge
         }
         rules::SagaSpec spec;
         if (isSaga(*library, card, &spec) && card->getCounter(loreCounterId()) < spec.chapterCount) {
-            addLoreCounters(controller, card, 1, ges);
+            addTurnLore(*library, controller, card, ges);
         }
     }
     if (own) {

@@ -280,6 +280,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         ASSERT_EQ(game->getActivePlayer(), 0);
     }
 
@@ -690,6 +691,9 @@ TEST_F(ProtectionTest, TrailingExceptions)
     EXPECT_EQ(host.matches(black), Match::Yes);
     black.isSource = true;
     EXPECT_EQ(host.matches(black), Match::No);
+    // Benevolent Blessing: the `SBA` marker keeps the exceptions to what is attached already.
+    EXPECT_FALSE(host.exceptionsAttachedOnly);
+    EXPECT_TRUE(ProtectionSpec::parse("Protection:Card.Red:red:Aura:SBA").exceptionsAttachedOnly);
     // An exception the server can't read is not "no exception": a protected source is Unknown.
     const ProtectionSpec unread = ProtectionSpec::parse("Protection:Card.Red:red:Odd.Thing");
     EXPECT_TRUE(unread.exceptionUnreadable);

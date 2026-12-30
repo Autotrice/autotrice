@@ -70,3 +70,28 @@ TEST(T8_640LoopMemoryAndDefinedCards, ASubAbilityLoopAfterEarlierLinksKeepsTheRe
                     .reasons.join(QLatin1Char(' '))
                     .contains(QStringLiteral("param:RepeatEach.ClearRememberedBeforeLoop")));
 }
+
+// t8-977: a loop over `Player.NotedFor<name>` with ClearRememberedBeforeLoop$ no longer reports either tag.
+TEST(T8_640LoopMemoryAndDefinedCards, NotedForLoopReportsNeitherNotedForTag)
+{
+    const QString text = QStringLiteral(
+        "Name:Test Fortune Loop\nManaCost:1 B\nTypes:Sorcery\n"
+        "A:SP$ GenericChoice | Defined$ Opponent | TempRemember$ Chooser | Choices$ DBFame,DBFortune | "
+        "SubAbility$ DBLoop\n"
+        "SVar:DBFame:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Fame | "
+        "SpellDescription$ Fame\n"
+        "SVar:DBFortune:DB$ Bookkeeping | Defined$ Remembered | NoteCards$ Self | NoteCardsFor$ Fortune | "
+        "SpellDescription$ Fortune\n"
+        "SVar:DBLoop:DB$ RepeatEach | RepeatPlayers$ Player.NotedForFortune | RepeatSubAbility$ DBLose | "
+        "ClearRememberedBeforeLoop$ True | SubAbility$ DBGain\n"
+        "SVar:DBLose:DB$ LoseLife | Defined$ Player.IsRemembered | LifeAmount$ 2\n"
+        "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n");
+    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+    QStringList reasons;
+    for (const auto &ability : s.abilities) {
+        reasons += ability.reasons;
+    }
+    const QString all = reasons.join(QLatin1Char(' '));
+    EXPECT_FALSE(all.contains(QStringLiteral("param:RepeatEach.RepeatPlayers:Player.NotedFor"))) << all.toStdString();
+    EXPECT_FALSE(all.contains(QStringLiteral("param:RepeatEach.ClearRememberedBeforeLoop"))) << all.toStdString();
+}

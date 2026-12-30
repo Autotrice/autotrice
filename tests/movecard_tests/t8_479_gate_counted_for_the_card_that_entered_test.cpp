@@ -191,6 +191,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -307,11 +308,11 @@ TEST(T8479TriggerSpec, EnteringTriggerReadsTheGateForTheEventCard)
     EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(QStringLiteral(", ")).toStdString();
 }
 
-// A card that leaves the battlefield cannot be the source any more (its history is from before it left): manual.
-TEST(T8479TriggerSpec, LeavingCardKeepsTheGateManual)
+// A move that neither enters nor leaves the battlefield has no card to judge the gate on: manual.
+TEST(T8479TriggerSpec, OtherMovesKeepTheGateManual)
 {
     const rules::TriggerSpec spec = rules::TriggerSpec::parse(rules::ScriptAbility::parse(
-        QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+        QStringLiteral("Mode$ ChangesZone | Origin$ Graveyard | Destination$ Exile | ValidCard$ Card.Self | "
                        "CheckOnTriggeredCard$ X GE4 | Execute$ Y")));
     EXPECT_FALSE(spec.gate.hasSVarCheck);
     EXPECT_TRUE(spec.unsupported.contains(QStringLiteral("trigger-param:ChangesZone.CheckOnTriggeredCard")))

@@ -131,6 +131,12 @@ const char *kScripts[][2] = {
      "TriggerDescription$ Whenever a creature enters, gain 1 life.\nSVar:TrigGain:DB$ GainLife | Defined$ You | "
      "LifeAmount$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
+    {"piercing", "Name:Test Piercing\nManaCost:B\nTypes:Sorcery\n"
+                 "A:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl | SubAbility$ DBDmg\n"
+                 "SVar:DBDmg:DB$ DealDamage | ValidTgts$ Creature.OppCtrl | NumDmg$ 1 | "
+                 "DamageSource$ ParentTarget | SubAbility$ DBPick\n"
+                 "SVar:DBPick:DB$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n"},
     {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n"},
     {"husk", "Name:Test Husk\nManaCost:1\nTypes:Creature Husk\nPT:0/0\n"},
     {"herald",
@@ -165,9 +171,9 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Archive", "Test Recoil", "Test Levy", "Test Study", "Test Barrow", "Test Kiln", "Test Witness",
-          "Test Rock", "Test Leaf", "Test Bear", "Test Husk", "Test Herald", "Test Raise", "Test Chronicle",
-          "Test Saga", "Test Ahead", "Test Twofold", "Test Manifold"}) {
+         {"Test Archive", "Test Recoil",    "Test Levy", "Test Study", "Test Barrow",   "Test Kiln",    "Test Witness",
+          "Test Rock",    "Test Leaf",      "Test Bear", "Test Snake", "Test Piercing", "Test Husk",    "Test Herald",
+          "Test Raise",   "Test Chronicle", "Test Saga", "Test Ahead", "Test Twofold",  "Test Manifold"}) {
         for (int i = 0; i < 8; ++i) {
             deck.addCard(name, "main");
         }
@@ -290,6 +296,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -567,6 +574,30 @@ TEST_F(ResolvePauseTest, BounceThenOwnerDiscardsTheBouncedCard)
 
 /// With one card in hand there is nothing to choose: the whole spell resolves at once.
 /// F3-4: the Cleanup ran before the question, so the old memory is gone when the chain remembers after the answer.
+TEST_F(ResolvePauseTest, DeathtouchDamageStillKillsACreatureAfterAPause)
+{
+    startGame();
+    Server_Card *snake = put(players[0], "Test Snake", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Rock", ZoneNames::HAND);
+    put(players[0], "Test Leaf", ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Piercing", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, snake), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(bear->getDamage(), 1) << "the damage is marked before the pause";
+    EXPECT_NE(named(players[1], ZoneNames::TABLE, "Test Bear"), nullptr) << "the lethal check waits for the last part";
+    Server_Card *rock = named(players[0], ZoneNames::HAND, "Test Rock");
+    ASSERT_NE(rock, nullptr);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], rock->getId(), done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(named(players[1], ZoneNames::TABLE, "Test Bear"), nullptr) << "Deathtouch remains lethal after the pause";
+    EXPECT_NE(named(players[1], ZoneNames::GRAVE, "Test Bear"), nullptr);
+}
+
 TEST_F(ResolvePauseTest, ClearRememberedBeforeTheQuestionStillClearsAfterIt)
 {
     startGame();
@@ -932,7 +963,8 @@ TEST_F(ResolvePauseTest, ResponderLeaves)
     ASSERT_EQ(leave(players[1]), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(names(players[0], ZoneNames::STACK), QStringList{"Test Recoil"}) << "left to the caster";
-    EXPECT_TRUE(game->hasResolveHistory());
+    // #3687: undo entries name cards of the player who left, and those are deleted, so the history goes too.
+    EXPECT_FALSE(game->hasResolveHistory());
     EXPECT_TRUE(partialReason(uis[0]).contains("stays on the stack")) << partialReason(uis[0]).toStdString();
 }
 
@@ -960,7 +992,7 @@ TEST_F(ResolvePauseTest, ResponderIsKicked)
     command.MutableExtension(Command_KickFromGame::ext)->set_player_id(players[1]->getPlayerId());
     ASSERT_EQ(run(players[0], command, ges), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_TRUE(game->hasResolveHistory()) << "the first part ended as an undoable unit";
+    EXPECT_FALSE(game->hasResolveHistory()) << "#3687: a kicked player's cards are deleted, so the history goes too";
     EXPECT_FALSE(partialReason(uis[0]).isEmpty());
 }
 

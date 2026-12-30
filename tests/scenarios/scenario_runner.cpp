@@ -5,6 +5,7 @@
  *  Usage: scenario_runner [--dir <scenarios>] [--cards <cardsfolder>] [--transcripts <dir>] [--gtest_filter=...]
  *  Without a cards folder (FORGE_CARDSFOLDER or --cards) every scenario is skipped; with VERIFY_STRICT=1 in the
  *  environment a missing cards folder is a failure instead, so verify.sh can never report a skip as a pass.
+ *  ScenarioFiles.AllRegistered always runs and fails when no scenario was found or one could not be registered.
  *  @ingroup Tests
  */
 
@@ -57,6 +58,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_player.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_keep_hand.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -66,6 +68,7 @@
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -79,7 +82,11 @@ RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 namespace
 {
 
+#ifdef COCKATRICE_SOURCE_DIR
+QString g_dir = QString::fromUtf8(COCKATRICE_SOURCE_DIR) + QStringLiteral("/tests/scenarios"); // --dir overrides
+#else
 QString g_dir = QFileInfo(__FILE__).absolutePath(); // the source directory; --dir overrides
+#endif
 QString g_cards;
 QString g_transcripts;
 
@@ -253,6 +260,8 @@ private:
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
     static constexpr int MAX_PLAYERS = 4; ///< seats A-D; a scenario with no "players" key seats two
     int nPlayers = 2;
+    QStringList
+        exileCounterTypes; ///< counter types the scenario's card scripts name (kept on exiled cards by their own rules)
     ServerInfo_User users[MAX_PLAYERS];
     QuietUserInterface *uis[MAX_PLAYERS] = {};
     Server_Game *game = nullptr;
@@ -296,6 +305,11 @@ private:
                 return "no Forge script " + file;
             }
             server.library.addScript(file, text);
+            for (const QString &type : gameinv::scriptCounterTypes(text)) {
+                if (!exileCounterTypes.contains(type)) {
+                    exileCounterTypes << type;
+                }
+            }
         }
         for (const QJsonValue &v : scenario["tokens"].toArray()) {
             const QString text = readFile(g_cards + "/../tokenscripts/" + v.toString() + ".txt");
@@ -373,7 +387,20 @@ private:
             players[i]->setReadyStart(true);
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        return game->getGameStarted() ? QString() : QString("the game did not start");
+        if (!game->getGameStarted()) {
+            return "the game did not start";
+        }
+        for (int i = 0; i < nPlayers; ++i) {
+            GameCommand keep;
+            keep.MutableExtension(Command_KeepHand::ext);
+            ResponseContainer keepRc(0);
+            GameEventStorage keepGes;
+            if (players[i]->processGameCommand(keep, keepRc, keepGes) != Response::RespOk) {
+                return "Command_KeepHand refused";
+            }
+            keepGes.sendToGame(game);
+        }
+        return {};
     }
 
     // ----- board access --------------------------------------------------------------------------------------------
@@ -643,6 +670,15 @@ private:
         lastActivateReason.clear();
         lastNotices = g_noticeTypes;
         lastPrompt = {};
+        if (lastCode != Response::RespOk) { // a refused pay_cost gives its reason in the response's issues
+            if (const auto *pay = dynamic_cast<Response_PayCost *>(reply.getResponseExtension())) {
+                QStringList issues;
+                for (const std::string &issue : pay->issues()) {
+                    issues << QString::fromStdString(issue);
+                }
+                lastRefusal = issues.join(QLatin1String("; "));
+            }
+        }
         for (const auto *item : ges.getGameEventList()) {
             const GameEvent &event = item->getGameEvent();
             if (event.HasExtension(Event_GameLogNotice::ext)) {
@@ -652,7 +688,8 @@ private:
                     lastActivateReason = QString::fromStdString(notice.reason());
                 }
                 if ((notice.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED ||
-                     notice.notice_type() == Event_GameLogNotice::COMBAT_REFUSED) &&
+                     notice.notice_type() == Event_GameLogNotice::COMBAT_REFUSED ||
+                     notice.notice_type() == Event_GameLogNotice::MANA_REFUSED) &&
                     lastRefusal.isEmpty()) {
                     lastRefusal = QString::fromStdString(notice.reason());
                 }
@@ -844,6 +881,12 @@ private:
             auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
             cmd->set_prompt_id(lastPrompt.prompt().prompt_id());
             cmd->set_cancel(s["cancel"].toBool(false));
+            if (s.contains("text")) {
+                cmd->set_text(s["text"].toString().toStdString());
+            }
+            for (const QJsonValue &v : s["amounts"].toArray()) {
+                cmd->add_amount(v.toInt());
+            }
             QSet<int> used;
             for (const QJsonValue &v : s["pick"].toArray()) {
                 bool found = false;
@@ -884,6 +927,12 @@ private:
             cmd->set_preview(s["preview"].toBool(false));
             if (s.contains("x")) {
                 cmd->set_x(s["x"].toInt());
+            }
+            if (s.contains("kicks")) {
+                cmd->set_kicks(s["kicks"].toInt());
+            }
+            if (s.contains("buyback")) {
+                cmd->set_buyback(s["buyback"].toBool());
             }
             if (s.contains("payment")) {
                 const QJsonObject pay = s["payment"].toObject();
@@ -1019,7 +1068,7 @@ private:
                     .arg(initialCards[i]);
             }
         }
-        return gameinv::lifecycleViolation(players, nPlayers);
+        return gameinv::lifecycleViolation(players, nPlayers, exileCounterTypes);
     }
 
     /// What a (re)joining seat is sent: every seat's view must be reproducible, and no seat may see another seat's
@@ -1371,7 +1420,7 @@ public:
             if (qEnvironmentVariable("VERIFY_STRICT") == "1") {
                 FAIL() << "no cards folder (FORGE_CARDSFOLDER or --cards); a skip is not a pass under verify.sh";
             }
-            GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+            GTEST_SKIP() << "FORGE_CARDSFOLDER not set: this scenario was not played";
         }
         ScenarioRun run(scenario);
         const QString error = run.play();
@@ -1413,23 +1462,64 @@ QString testName(const QString &name)
     return out;
 }
 
+/// Fails when a scenario is missing from the run, which would otherwise pass without it.
+class ScenarioFilesTest : public ::testing::Test
+{
+public:
+    explicit ScenarioFilesTest(QStringList _problems) : problems(std::move(_problems))
+    {
+    }
+
+    void TestBody() override
+    {
+        for (const QString &problem : problems) {
+            ADD_FAILURE() << problem.toStdString();
+        }
+        if (!g_cards.isEmpty() && !QDir(g_cards).exists()) {
+            ADD_FAILURE() << "the cards folder (FORGE_CARDSFOLDER or --cards) does not exist: "
+                          << g_cards.toStdString();
+        }
+    }
+
+private:
+    QStringList problems;
+};
+
 void registerScenarios()
 {
+    QStringList problems; // reported by ScenarioFiles.AllRegistered
+    QSet<QString> registered;
     QStringList files;
     QDirIterator it(g_dir, {"*.json"}, QDir::Files, QDirIterator::Subdirectories);
     while (it.hasNext()) {
         files << it.next();
     }
     files.sort();
+    if (files.isEmpty()) {
+        problems << QString("no scenario files (*.json) found under %1: nothing was played").arg(g_dir);
+    }
     for (const QString &path : files) {
-        const QJsonDocument doc = QJsonDocument::fromJson(readFile(path).toUtf8());
+        QJsonParseError parseError;
+        const QJsonDocument doc = QJsonDocument::fromJson(readFile(path).toUtf8(), &parseError);
+        if (parseError.error != QJsonParseError::NoError) {
+            problems << QString("%1 can't be read: %2").arg(path, parseError.errorString());
+            continue;
+        }
         QJsonArray list = doc.isArray() ? doc.array() : QJsonArray{doc.object()};
         const QString suite = QDir(g_dir).relativeFilePath(path).replace('/', '_').chopped(5);
         for (const QJsonValue &v : list) {
             const QJsonObject scenario = v.toObject();
             if (scenario["name"].toString().isEmpty()) {
+                problems << QString("%1 has a scenario without a name").arg(path);
                 continue;
             }
+            // CTest keeps only one of two tests with the same name.
+            const QString fullName = testName(suite) + "." + testName(scenario["name"].toString());
+            if (registered.contains(fullName)) {
+                problems << QString("%1 has a second scenario called %2").arg(path, fullName);
+                continue;
+            }
+            registered.insert(fullName);
             const QString file = path;
             ::testing::RegisterTest(testName(suite).toUtf8().constData(),
                                     testName(scenario["name"].toString()).toUtf8().constData(), nullptr, nullptr,
@@ -1437,6 +1527,8 @@ void registerScenarios()
                                     [scenario, file]() -> ::testing::Test * { return new ScenarioTest(scenario, file); });
         }
     }
+    ::testing::RegisterTest("ScenarioFiles", "AllRegistered", nullptr, nullptr, __FILE__, __LINE__,
+                            [problems]() -> ::testing::Test * { return new ScenarioFilesTest(problems); });
 }
 
 } // namespace

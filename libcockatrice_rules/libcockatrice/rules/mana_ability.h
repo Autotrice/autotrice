@@ -16,9 +16,11 @@
 #include <QString>
 #include <QStringList>
 #include <memory>
+#include <optional>
 
 /**
- * Mana abilities read from a Forge face (plan-mana-costs.md, decision 5): `AB$ Mana` lines whose `Cost$` is `T`
+ * Mana abilities read from a Forge face (docs/forge-rules.md, "Mana and costs"): `AB$ Mana` lines whose `Cost$`
+ * is `T`
  * with optional `PayLife<N>`, `Sac<1/CARDNAME>`, `tapXType<1/Valid>` and a plain mana part (MANA-S9: `1 T`, `T
  * Sac<1/CARDNAME>`, `Sac<1/CARDNAME>` alone), plus the intrinsic ability of each basic land subtype in `Types:`.
  * Parsing only; the server decides whether the board allows it (Blood Moon and friends) and does the tapping and
@@ -38,6 +40,8 @@ struct ManaAbility
     /// `Produced$ Chosen` / `Combo W Chosen`: the colour the permanent chose (ChooseColor) joins `options`, read at tap
     /// time.
     bool chosenColor = false;
+    /// `Produced$ Special LastNotedType`: one mana of the type the permanent noted (RememberCostMana), read at tap time.
+    bool notedType = false;
     bool singleColor = false;  ///< `Combo G W | Each$ X`: all `amount` mana are of the one colour picked
     bool anyDifferent = false; ///< `Produced$ Combo AnyDifferent`: each of `amount` mana must be a distinct colour
     bool doublePool = false;   ///< `Produced$ Special DoubleManaInPool`: doubles each type of unspent mana in pool
@@ -51,12 +55,22 @@ struct ManaAbility
     QStringList addsKeywords;
     QString addsKeywordsValidText;
     bool addsKeywordsPermanent = false;
+    /// MANA-SPENT-TRIGGER: `TriggersWhenSpent$` as written (an SVar of the card holding a `Mode$ SpellCast` line armed
+    /// on this ability's mana); empty for ordinary mana. Set only when the line is runnable (spentTriggerRunnable).
+    QString spentTriggerSvar;
     int lifeCost = 0;   ///< `PayLife<N>` in the cost: life lost when it is tapped for mana
     int selfDamage = 0; ///< `SubAbility$` `DB$ DealDamage | NumDmg$ N | Defined$ You` (painlands, talismans)
     /// MANA-SUB: the SVar a `SubAbility$` rider (GainLife, Draw, LoseLife, DealDamage, PutCounter, Effect...) names,
     /// when the generic resolver can run its chain. A mana ability uses no stack, so the server resolves it with the
     /// mana.
     QString riderSvar;
+    /// The face whose SVars hold `riderSvar` for a granted line (empty: the permanent's own face).
+    QString riderFace;
+    /// The rider asks its controller something (`DB$ Scry`), so it waits on the stack instead of resolving at once.
+    bool riderAsks = false;
+    /// The rider reads this turn's activations of its ability (`ConditionActivationLimit$`), so the server counts them
+    /// under the `A:` index of `source` even without an `ActivationLimit$`, and hands that index to the rider.
+    bool riderCountsActivations = false;
     StaticCondition condition; ///< `IsPresent$` / `CheckSVar$` activation condition (verges, conditional dorks)
     /// Two exclusive `AB$ Mana` / `DB$ Mana` halves (Gemstone Caverns shape): while @c upgradeWhen holds, the ability
     /// produces what @c upgraded says instead. Null for every other ability.
@@ -65,6 +79,9 @@ struct ManaAbility
     /// `SubAbility$` `DB$ Sacrifice | SacValid$ Self` gated on the cost's counter running out (depletion lands):
     /// the permanent is sacrificed when this activation removes its last counter of counterCostType.
     bool sacrificesWhenEmpty = false;
+    /// `ActivationZone$ Hand` / `Graveyard` with a cost that exiles the card itself from that zone (Spirit Guides):
+    /// `Hand` or `Graveyard`. Empty: a battlefield ability.
+    QString activationZone;
     bool taps = true;            ///< the cost has `T` (false for `Sac<1/CARDNAME>` alone and the like)
     bool untaps = false;         ///< the cost has `Q` (the untap symbol): the permanent untaps instead of tapping
     bool sacrificesSelf = false; ///< `Sac<1/CARDNAME>` in the cost: the permanent goes to its owner's graveyard
@@ -120,6 +137,10 @@ struct ManaAbility
     /// `DB$ Effect | ReplacementEffects$ DontUntap | RememberObjects$ Self | Duration$ UntilTheEndOfYourNextUntap`:
     /// the permanent skips its controller's next untap step, like Exert without being a cost.
     bool doesntUntap = false;
+    /// `DB$ Pump | Defined$ Self | KW$ HIDDEN During your next untap step, as you untap your permanents, return <name>
+    /// to its owner's hand.` (Undiscovered Paradise): the tap marks the permanent, and its controller's next untap step
+    /// returns it to its owner's hand instead of untapping it.
+    bool returnsAtUntap = false;
     bool exhaust = false; ///< EXHAUST-MANA: `Exhaust$ True`, each object may activate it once
     /// MANA-ACTIVATION-LIMIT: `ActivationLimit$ N` (an integer >= 1): the permanent may activate it N times a turn. 0:
     /// no limit. The server counts on the permanent (Server_Card::addActivation) under the `A:` index of `source`.
@@ -283,6 +304,12 @@ struct TypeGrant
     /// no chosen type, and its `Affected$` reads no type another grant could change. Then a type test on the board
     /// is answerable while the line is out (typeGrantsOf applies it in layer order).
     [[nodiscard]] bool decidedInLayerOrder(const ScriptAbility &ability) const;
+
+    /// True for a line that only takes the Creature type from its own permanent and whose only gate compares a devotion
+    /// with a number (the Theros Gods' "as long as your devotion to white is less than five"). Devotion reads mana
+    /// costs, never a type, so no other type change can alter it (CR 613.8): the line is decided once those mana costs
+    /// are known.
+    [[nodiscard]] bool decidedByDevotion(const ScriptAbility &ability, const QMap<QString, QString> &svars) const;
 };
 
 /// A `T:Mode$ TapsForMana` trigger whose effect adds fixed mana (MANA-S7), e.g. "whenever you tap a Swamp for mana,
@@ -291,6 +318,8 @@ struct ManaBonus
 {
     ValidSelector valid;       ///< `ValidCard$`: the permanent tapped
     bool activatorYou = false; ///< `Activator$ You`: only when the trigger's controller taps
+    /// `Mode$ ManaAdded`: fires for any mana ability of the permanent, not only one with {T} in its cost.
+    bool manaAdded = false;
     QString fixed;             ///< letters added, already multiplied by Amount$
     /// `Produced$ Chosen` / `ChosenColor` on the trigger: it applies only when the tap added the colour the
     /// trigger's source chose. `producedMatch` is `Produced$ R` (only when R was added).
@@ -324,11 +353,23 @@ struct ManaBonus
     /// `Produced$ <letter> | Amount$ <count>`: `fixed` is repeated by the count, read from the board at tap time.
     bool counted = false;
     CountExpr count;
+    /// MANA-SUB: the SVar of the `SubAbility$` rider chain the mana bonus runs with the mana (Barbflare Gremlin's
+    /// damage), judged by the same checks as an activated mana ability's rider (riderRunnable). Empty when the bonus
+    /// has none. The server runs it through the generic resolver with the trigger source as its source and the tapped
+    /// permanent as `TriggeredCard`.
+    QString riderSvar;
     QStringList unsupported; ///< why the server cannot add it
     int triggerIndex = -1;   ///< index of the T: line in CardFace::triggers
 };
 
 QList<ManaBonus> manaBonuses(const CardFace &face);
+
+/// The bonus one `Mode$ TapsForMana` line adds, its Execute$ read from @p face; empty when it adds no mana.
+std::optional<ManaBonus> manaBonusOf(const CardFace &face, const ScriptAbility &trigger);
+
+/// manaBonusOf for a line an end-of-turn Effect holds (`Triggers$`): forms the mana path can't run there are
+/// listed in ManaBonus::unsupported.
+std::optional<ManaBonus> effectManaBonusOf(const CardFace &face, const ScriptAbility &trigger);
 
 /// Colour letters (`WUBRG` order) of a card's colour identity: the mana cost, `Colors:` indicator and mana
 /// symbols in the oracle text of every face. Empty for a colourless identity.

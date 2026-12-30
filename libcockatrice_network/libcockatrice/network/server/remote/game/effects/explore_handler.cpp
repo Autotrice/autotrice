@@ -8,18 +8,17 @@
 // with a notice when it isn't. Generic over every card: it never reads a card name.
 
 #include "../defined_resolver.h"
-#include <libcockatrice/rules/gap_report.h>
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
-
 #include "server_response_containers.h"
-#include "../server_mutators.h"
 
 #include <QHash>
 #include <QVariant>
@@ -30,6 +29,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -94,15 +94,16 @@ public:
         if ((topCardId < 0) != (top == nullptr) || (top && top->getId() != topCardId)) {
             rules::reportGap(QStringLiteral("manual:library-changed"), QStringLiteral("Explore")); // GAP-LOG-2
             notice.set_value(0);
-            notice.set_reason(QStringLiteral("explore was skipped because the top of %1's library changed; do it by hand")
-                                  .arg(controller->getPlayerName())
-                                  .toStdString());
+            notice.set_reason(
+                QStringLiteral("explore was skipped because the top of %1's library changed; do it by hand")
+                    .arg(controller->getPlayerName())
+                    .toStdString());
             ges.enqueueGameEvent(notice, controller->getPlayerId());
             return;
         }
         if (top) {
             notice.set_card_id(top->getId());
-            notice.set_card_name(top->getName().toStdString());
+            notice.set_card_name(nameOf(top).toStdString());
             // CR 701.44a: the revealed card is public, so send the actual reveal too (the notice alone is not
             // enough for a client to show the card). card_id 0 addresses the top of the library by position, the
             // same shape a "reveal the top card" uses elsewhere; the default recipients reach everyone.
@@ -184,10 +185,8 @@ public:
             event.kind = rules::TriggerSpec::Event::Explores;
             event.subject = subject;
             event.subjectZoneChanges = subject->getZoneChanges();
+            serverrules::applyPublicIdentity(event, subject);
             event.controllerId = controller->getPlayerId();
-            event.name = subject->getName();
-            event.activeFace = subject->getActiveFace();
-            event.providerId = subject->getProviderId();
             event.exploredCard = top;
             event.exploredFacts = exploredFacts;
             event.exploredKnown = exploredKnown;
@@ -222,8 +221,8 @@ public:
         if (!ctx.library) {
             return QStringLiteral("Explore needs the card scripts; resolve it by hand");
         }
-        const QString defined = link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined"))
-                                                                      : QStringLiteral("Self");
+        const QString defined =
+            link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined")) : QStringLiteral("Self");
         QList<EffectTarget> named;
         if (link.has(QStringLiteral("ValidTgts"))) {
             // W23: "target creature you control explores". A target that has gone leaves nothing to explore.
@@ -262,11 +261,32 @@ public:
             (!effectsupport::amountOf(link, QStringLiteral("Num"), ctx, &times) || times < 0 || times > 50)) {
             return QStringLiteral("Explore needs a number of times it can read; resolve it by hand");
         }
-        if (times != 1) {
+        // "If a creature you control would explore, instead it explores, then it explores again" (Topography
+        // Tracker): each explorer's count is multiplied by its controller's lines.
+        QList<int> perEntry;
+        bool repeated = false;
+        for (const EffectTarget &entry : named) {
+            const Server_Card *unknown = nullptr;
+            const int repeat = ctx.library && entry.controller
+                                   ? effectsupport::replacedEventTimes(*ctx.library, ctx.players, entry.controller,
+                                                                       rules::ReplacementSpec::ExploreEvent, &unknown)
+                                   : 1;
+            if (unknown) {
+                const QString reason =
+                    QStringLiteral("%1 changes how a creature explores; resolve it by hand").arg(nameOf(unknown));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
+                return reason;
+            }
+            perEntry.append(times * repeat);
+            repeated = repeated || repeat != 1;
+        }
+        if (times != 1 || repeated) {
             const QList<EffectTarget> once = named;
             named.clear();
-            for (const EffectTarget &entry : once) {
-                for (int i = 0; i < times; ++i) {
+            for (int e = 0; e < once.size(); ++e) {
+                const EffectTarget &entry = once.at(e);
+                for (int i = 0; i < perEntry.at(e); ++i) {
                     named.append(entry);
                 }
             }
@@ -305,8 +325,10 @@ public:
             }
             int counters = 0;
             if (!isLand) {
-                if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                        *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                if (const Server_Card *replacer =
+                        effectsupport::counterBlocker(*ctx.library, ctx.players,
+                                                      effectsupport::CounterPlacement::onCard(
+                                                          subject, controller, kPlusCounter, controller, ctx.spell))) {
                     return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
                 }
                 counters = effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject, controller,
@@ -337,11 +359,11 @@ public:
             }
             if (top && destination != ExploreEffect::Top) {
                 // The revealed card moves out of the library: a replacement that changes that move stays manual.
-                const QString to = destination == ExploreEffect::Hand ? QString(ZoneNames::HAND)
-                                                                       : QString(ZoneNames::GRAVE);
-                if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                        *ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, top,
-                        QStringLiteral("Library"), effectsupport::forgeZone(to))) {
+                const QString to =
+                    destination == ExploreEffect::Hand ? QString(ZoneNames::HAND) : QString(ZoneNames::GRAVE);
+                if (const Server_Card *replacer =
+                        effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent,
+                                                        top, QStringLiteral("Library"), effectsupport::forgeZone(to))) {
                     return QStringLiteral("%1 changes where the revealed card goes; resolve it by hand")
                         .arg(nameOf(replacer));
                 }
@@ -374,9 +396,9 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
-        Server_CardZone *from =
-            p->getZones().value(step.data.value(QStringLiteral("to")).toString() == QLatin1String("hand") ? ZoneNames::HAND
-                                                                                                        : ZoneNames::GRAVE);
+        Server_CardZone *from = p->getZones().value(
+            step.data.value(QStringLiteral("to")).toString() == QLatin1String("hand") ? ZoneNames::HAND
+                                                                                      : ZoneNames::GRAVE);
         Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
         CardToMove move;
         move.set_card_id(step.data.value(QStringLiteral("card")).toInt());

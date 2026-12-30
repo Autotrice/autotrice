@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
@@ -246,6 +247,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -797,4 +799,25 @@ TEST_F(CyclingDrawOfferTest, UnsupportedBodyStaysRefused)
     EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore - 1);
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), deckBefore);
+}
+
+// blk-30b: the shared notice builder writes exactly the fields a hand-built notice wrote.
+TEST(NoticeHelper, WritesOnlyTheFieldsItIsGiven)
+{
+    const Event_GameLogNotice bare =
+        effecthandlers::makeNotice(Event_GameLogNotice::RESOLVE_REFUSED, QStringLiteral("Card"), QStringLiteral("why"));
+    EXPECT_EQ(bare.notice_type(), Event_GameLogNotice::RESOLVE_REFUSED);
+    EXPECT_EQ(bare.card_name(), "Card");
+    EXPECT_EQ(bare.reason(), "why");
+    EXPECT_FALSE(bare.has_card_id());
+    EXPECT_FALSE(bare.has_value());
+    EXPECT_FALSE(bare.has_zone_name());
+
+    const Event_GameLogNotice full = effecthandlers::makeNotice(
+        Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, QStringLiteral("Card"), QStringLiteral("r"), 0, -1, "table");
+    EXPECT_TRUE(full.has_card_id());
+    EXPECT_EQ(full.card_id(), -1);
+    EXPECT_TRUE(full.has_value());
+    EXPECT_EQ(full.value(), 0);
+    EXPECT_EQ(full.zone_name(), "table");
 }

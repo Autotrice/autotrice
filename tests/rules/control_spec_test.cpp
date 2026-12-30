@@ -109,6 +109,20 @@ TEST(ControlSpecGain, TargetCounts)
     EXPECT_TRUE(x.reasons.contains("param:GainControl.TargetMax"));
 }
 
+TEST(ControlSpecGain, ComputedTargetCountWithSVar)
+{
+    const QMap<QString, QString> svars{{QStringLiteral("OneEach"), QStringLiteral("PlayerCountOpponents$Amount")}};
+    const ScriptAbility line = ScriptAbility::parse(
+        QStringLiteral("SP$ GainControl | ValidTgts$ Artifact.OppCtrl | TargetMin$ 0 | TargetMax$ OneEach | "
+                       "TargetsForEachPlayer$ True"));
+    const ControlSpec withSvars = ControlSpec::parse(line, false, &svars);
+    EXPECT_TRUE(withSvars.isSupported()) << withSvars.reasons.join(", ").toStdString();
+    EXPECT_TRUE(withSvars.targetMaxComputed);
+    const ControlSpec withoutSvars = ControlSpec::parse(line);
+    EXPECT_FALSE(withoutSvars.isSupported());
+    EXPECT_TRUE(withoutSvars.reasons.contains("param:GainControl.TargetMax"));
+}
+
 TEST(ControlSpecGain, UnsupportedParamsGetReasons)
 {
     // W21-8: the plain mass take is read now; a target beside AllValid$ is not.
@@ -220,8 +234,14 @@ TEST(ControlSpecPlayer, ControllerAndDefined)
     EXPECT_EQ(a.defined, "Player.Chosen");
     EXPECT_EQ(a.newController, "ParentTarget");
     const ControlSpec combat = ability(QStringLiteral("SP$ ControlPlayer | ValidTgts$ Opponent | Combat$ True"));
-    EXPECT_FALSE(combat.isSupported());
-    EXPECT_TRUE(combat.reasons.contains("param:ControlPlayer.Combat"));
+    // `Combat$ True` is read since #3961: only the target's next combat phase. Any other value stays manual.
+    EXPECT_TRUE(combat.isSupported());
+    EXPECT_TRUE(combat.combatOnly);
+    EXPECT_FALSE(a.combatOnly);
+    const ControlSpec otherCombat = ability(QStringLiteral("SP$ ControlPlayer | ValidTgts$ Opponent | Combat$ False"));
+    EXPECT_FALSE(otherCombat.isSupported());
+    EXPECT_FALSE(otherCombat.combatOnly);
+    EXPECT_TRUE(otherCombat.reasons.contains("param:Combat"));
     EXPECT_TRUE(ability(QStringLiteral("DB$ ControlPlayer | ValidTgts$ Opponent | Condition$ OptionalCost"))
                     .reasons.contains("param:ControlPlayer.Condition"));
 }

@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effects/damage_planner.h"
 #include "game/game_config.h"
 #include "game/rewind_vote.h"
 #include "game/server_card.h"
@@ -251,6 +252,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         ASSERT_EQ(game->getActivePlayer(), 0);
     }
 
@@ -712,8 +714,7 @@ TEST_F(CombatDamageTest, CreaturesWithLethalDamageDieInsideTheUnitAndComeBackOnU
     ASSERT_NE(game->getPendingResolve(), nullptr);
     int defaultOption = -1;
     for (int i = 0; i < game->getPendingResolve()->spec.options.size(); ++i) {
-        if (game->getPendingResolve()->spec.options[i].label ==
-            QStringLiteral("2 to Test Bear, 1 to Test Spider")) {
+        if (game->getPendingResolve()->spec.options[i].label == QStringLiteral("2 to Test Bear, 1 to Test Spider")) {
             defaultOption = i;
         }
     }
@@ -827,6 +828,42 @@ TEST_F(CombatDamageTest, TheAttackingPlayerDividesAMultiBlockerAttack)
     EXPECT_EQ(spiderNow->getDamage(), 0) << "the chosen division gave it nothing";
     // The blockers' damage is simultaneous: the dying bear still dealt its 2, so the Ogre took 3 and died.
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(ogreId), nullptr);
+}
+
+TEST_F(CombatDamageTest, OneShieldCounterPreventsAllTheDamageOfAStep)
+{
+    startGame();
+    Server_Card *ogre = put(players[0], "Test Ogre");
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *trampler = put(players[1], "Test Trampler");
+    const int ogreId = ogre->getId();
+    const auto shields = [&] { return ogre->getCounter(ogre->counterIdForType(QStringLiteral("shield"))); };
+    ASSERT_TRUE(ogre->setCounterByType(QStringLiteral("shield"), 2));
+    attackAndAdvance({ogre});
+    GameEventStorage b;
+    ASSERT_EQ(block(players[1], bear, 0, ogreId, b), Response::RespOk);
+    ASSERT_EQ(block(players[1], trampler, 0, ogreId, b), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+    GameEventStorage asked;
+    ResponseContainer rc(0);
+    EXPECT_EQ(dealRaw(players[0], asked, rc), Response::RespContextError);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the attacker divides its damage";
+    Command_PromptResponse answer;
+    answer.set_prompt_id(game->getPendingResolve()->promptId);
+    answer.add_option(0);
+    GameEventStorage done;
+    ResponseContainer arc(0);
+    ASSERT_EQ(players[0]->cmdPromptResponse(answer, arc, done), Response::RespOk);
+
+    ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(ogreId), ogre) << "2 and 4 damage at once, all prevented";
+    EXPECT_EQ(ogre->getDamage(), 0);
+    EXPECT_EQ(shields(), 1) << "one event takes one counter (CR 122.1c)";
+
+    Command_UndoResolve undo;
+    ResponseContainer urc(0);
+    GameEventStorage uges;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, urc, uges), Response::RespOk);
+    EXPECT_EQ(shields(), 2);
 }
 
 TEST_F(CombatDamageTest, TrampleAssignsLethalToBlockersAndTheRestToThePlayer)
@@ -1387,6 +1424,134 @@ TEST_F(CombatDamageTest, UndoIsRefusedOncePlayersChangeTheBoardOrAnotherUnitIsOn
     EXPECT_EQ(players[0]->cmdUndoResolve(undo, urc, late), Response::RespContextError);
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
     EXPECT_EQ(noticesOf(late, Event_GameLogNotice::UNDO_RESOLVE_FAILED).size(), 1);
+}
+
+/// blk-13b: DamagePlanner::applyCombatAssignment, the per-assignment entry point for the combat loop.
+class CombatApplyTest : public CombatDamageTest
+{
+protected:
+    rules::CardFace face;
+    QList<damageplanner::Step> steps;
+    QSet<const Server_Card *> leaving;
+    QList<Server_Player *> live;
+    GameEventStorage ges;
+    QList<ResolveUndoStep> undo;
+
+    damageplanner::CombatAssignment assign(Server_Card *source, Server_Player *victim, Server_Card *victimCard, int n)
+    {
+        damageplanner::CombatAssignment a;
+        a.source = source;
+        a.controller = players[0];
+        a.victim = victim;
+        a.victimCard = victimCard;
+        a.amount = n;
+        return a;
+    }
+
+    void begin()
+    {
+        for (auto *p : players) {
+            live.append(p);
+        }
+    }
+};
+
+TEST_F(CombatApplyTest, PlayerLosesLifeAndLifelinkGainsTheController)
+{
+    startGame();
+    begin();
+    Server_Card *vamp = put(players[0], "Test Vampire");
+    damageplanner::DamagePlanner planner(game, server.library, live, players[0], vamp, nullptr, face, false, steps,
+                                         leaving, nullptr);
+    auto a = assign(vamp, players[1], nullptr, 2);
+    a.lifelink = true;
+    const auto r = planner.applyCombatAssignment(a, ges, undo);
+    EXPECT_EQ(r.dealt, 2);
+    EXPECT_EQ(r.lifeGained, 2);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38);
+    EXPECT_EQ(players[0]->getLifeTotal(), 42);
+    EXPECT_EQ(undo.size(), 2);
+}
+
+TEST_F(CombatApplyTest, WithoutLifelinkNobodyGains)
+{
+    startGame();
+    begin();
+    Server_Card *bear = put(players[0], "Test Bear");
+    damageplanner::DamagePlanner planner(game, server.library, live, players[0], bear, nullptr, face, false, steps,
+                                         leaving, nullptr);
+    const auto r = planner.applyCombatAssignment(assign(bear, players[1], nullptr, 2), ges, undo);
+    EXPECT_EQ(r.lifeGained, 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38);
+}
+
+TEST_F(CombatApplyTest, DeathtouchMarksDamageAsLethalForACreature)
+{
+    startGame();
+    begin();
+    Server_Card *assassin = put(players[0], "Test Assassin");
+    Server_Card *ogre = put(players[1], "Test Ogre");
+    damageplanner::DamagePlanner planner(game, server.library, live, players[0], assassin, nullptr, face, false, steps,
+                                         leaving, nullptr);
+    auto a = assign(assassin, players[1], ogre, 1);
+    a.deathtouch = true;
+    const auto r = planner.applyCombatAssignment(a, ges, undo);
+    EXPECT_EQ(ogre->getDamage(), 1);
+    EXPECT_EQ(r.marked, 1);
+    EXPECT_TRUE(r.lethal);
+    ASSERT_EQ(planner.combatDamaged.size(), 1);
+    EXPECT_TRUE(planner.combatDamaged[0].lethal);
+    EXPECT_EQ(planner.combatDamaged[0].card, ogre);
+}
+
+TEST_F(CombatApplyTest, NonDeathtouchDamageIsNotLethalAndLifelinkWorksOnCreatures)
+{
+    startGame();
+    begin();
+    Server_Card *vamp = put(players[0], "Test Vampire");
+    Server_Card *ogre = put(players[1], "Test Ogre");
+    damageplanner::DamagePlanner planner(game, server.library, live, players[0], vamp, nullptr, face, false, steps,
+                                         leaving, nullptr);
+    auto a = assign(vamp, players[1], ogre, 2);
+    a.lifelink = true;
+    const auto r = planner.applyCombatAssignment(a, ges, undo);
+    EXPECT_FALSE(r.lethal);
+    EXPECT_EQ(ogre->getDamage(), 2);
+    EXPECT_EQ(players[0]->getLifeTotal(), 42);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(CombatApplyTest, InfectDamageToACreatureIsCountersButDeathtouchStillLethal)
+{
+    startGame();
+    begin();
+    Server_Card *rat = put(players[0], "Test Plague Rat");
+    Server_Card *ogre = put(players[1], "Test Ogre");
+    damageplanner::DamagePlanner planner(game, server.library, live, players[0], rat, nullptr, face, false, steps,
+                                         leaving, nullptr);
+    auto a = assign(rat, players[1], ogre, 2);
+    a.asCounters = true;
+    a.deathtouch = true;
+    const auto r = planner.applyCombatAssignment(a, ges, undo);
+    EXPECT_EQ(ogre->getDamage(), 0);
+    EXPECT_EQ(ogre->getCounter(ogre->counterIdForType(QStringLiteral("M1M1"))), 2);
+    EXPECT_TRUE(r.lethal);
+}
+
+TEST_F(CombatApplyTest, ZeroDamageDoesNothing)
+{
+    startGame();
+    begin();
+    Server_Card *vamp = put(players[0], "Test Vampire");
+    damageplanner::DamagePlanner planner(game, server.library, live, players[0], vamp, nullptr, face, false, steps,
+                                         leaving, nullptr);
+    auto a = assign(vamp, players[1], nullptr, 0);
+    a.lifelink = true;
+    const auto r = planner.applyCombatAssignment(a, ges, undo);
+    EXPECT_EQ(r.dealt, 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_TRUE(undo.isEmpty());
 }
 
 } // namespace

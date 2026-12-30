@@ -39,11 +39,18 @@ TEST(T5GrantsAnimateSpec, GrantedManaAbilityIsReadByTheManaPath)
     EXPECT_EQ(spec.abilities, QStringList{"M"});
 }
 
-TEST(T5GrantsAnimateSpec, GrantedManaAbilityWithARiderStaysManual)
+TEST(T5GrantsAnimateSpec, GrantedManaAbilityWithARiderIsRead)
 {
-    EXPECT_TRUE(reasons("Animate | Defined$ Self | Types$ Creature | Abilities$ M",
-                        "SVar:M:AB$ Mana | Cost$ T | Produced$ G | SubAbility$ D\nSVar:D:DB$ Draw | NumCards$ 1")
-                    .contains("grants:Abilities.mana"));
+    // The server resolves the rider from the granting card's text (#3592).
+    const AnimateSpec spec =
+        parseAnimate("Animate | Defined$ Self | Types$ Creature | Abilities$ M",
+                     "SVar:M:AB$ Mana | Cost$ T | Produced$ G | SubAbility$ D\nSVar:D:DB$ Draw | NumCards$ 1");
+    EXPECT_TRUE(spec.unsupported.isEmpty()) << spec.unsupported.join(",").toStdString();
+    EXPECT_EQ(spec.abilities, QStringList{"M"});
+}
+
+TEST(T5GrantsAnimateSpec, GrantedManaAbilityWithAnActivationLimitStaysManual)
+{
     EXPECT_TRUE(reasons("Animate | Defined$ Self | Types$ Creature | Abilities$ M",
                         "SVar:M:AB$ Mana | Cost$ T | Produced$ G | ActivationLimit$ 1")
                     .contains("grants:Abilities.mana"));
@@ -90,7 +97,7 @@ TEST(T5GrantsAnimateSpec, GrantedAbilityRestrictionsTheActivatePathDoesNotEnforc
     }
     // Cost parts the payer can't pay keep the cost reason (an Unattach<OriginalHost> cost is paid since #2539).
     EXPECT_TRUE(reasons("Animate | Defined$ Self | Types$ Creature | Abilities$ A",
-                        "SVar:A:AB$ Draw | Cost$ SubCounter<1/MATRIX> | NumCards$ 1")
+                        "SVar:A:AB$ Draw | Cost$ AddCounter<1/MATRIX> | NumCards$ 1")
                     .contains("grants:Abilities.cost"));
 }
 

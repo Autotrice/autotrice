@@ -3,6 +3,7 @@
 #include "../attack_restrict.h"
 #include "../block_restrict.h"
 #include "../cast_restriction.h"
+#include "../choose_spec.h"
 #include "../combat_restriction.h"
 #include "../pt_static.h"
 #include "static_checks.h"
@@ -95,6 +96,87 @@ bool readTapPowerValue(const ScriptAbility &ability,
     return size_t(reasons.size()) == before;
 }
 
+/// ACTIVATIONS: `Mode$ Activations | ValidSA$ Activated.Boast|Exhaust|PowerUp | MinLimit$ N [| ValidCard$ <sel>]
+/// [| ValidPlayer$ You] [| PlayerTurn$ You] [| CheckSVar$ X | SVarCompare$ LT1]`. How often each boast / exhaust /
+/// power-up ability may be activated: N a turn (boast) or in all (exhaust, power-up), or, with MinLimit -1, again as
+/// though never activated (Elvish Refueler: while no exhaust ability was activated this turn, `noneYet`). The one
+/// reader the support check (here) and the server's activation limit use. @p kind gets 1 Boast, 2 Exhaust, 3 PowerUp.
+bool readActivations(const ScriptAbility &ability,
+                     int &kind,
+                     int &minLimit,
+                     QString &validCard,
+                     bool &yourTurn,
+                     bool &noneYet,
+                     QStringList &reasons,
+                     const QMap<QString, QString> *svars)
+{
+    kind = 0;
+    minLimit = 0;
+    validCard.clear();
+    yourTurn = false;
+    noneYet = false;
+    const size_t before = size_t(reasons.size());
+    const auto bad = [&reasons](const QString &what) { reasons.append(QStringLiteral("static:Activations:") + what); };
+    for (const auto &[key, value] : ability.params) {
+        if (key == QLatin1String("Mode") || key == QLatin1String("Secondary") || isIgnoredParam(key) ||
+            key == QLatin1String("ValidSA") || key == QLatin1String("ValidCard") || key == QLatin1String("MinLimit") ||
+            key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare")) {
+            continue;
+        }
+        if (key == QLatin1String("ValidPlayer") || key == QLatin1String("PlayerTurn")) {
+            if (value.trimmed() != QLatin1String("You")) {
+                bad(key + QStringLiteral("$ ") + value.trimmed());
+            }
+            yourTurn = yourTurn || key == QLatin1String("PlayerTurn");
+        } else if (key == QLatin1String("EffectZone")) {
+            if (value.trimmed() != QLatin1String("Battlefield")) {
+                bad(QStringLiteral("zone:") + value.trimmed());
+            }
+        } else {
+            bad(QStringLiteral("param:") + key);
+        }
+    }
+    const QString sa = ability.param(QStringLiteral("ValidSA")).trimmed();
+    if (sa == QLatin1String("Activated.Boast")) {
+        kind = 1;
+    } else if (sa == QLatin1String("Activated.Exhaust")) {
+        kind = 2;
+    } else if (sa == QLatin1String("Activated.PowerUp")) {
+        kind = 3;
+    } else {
+        bad(QStringLiteral("ValidSA$ ") + sa);
+    }
+    bool ok = false;
+    minLimit = ability.param(QStringLiteral("MinLimit")).trimmed().toInt(&ok);
+    if (!ok || minLimit == 0 || minLimit < -1 || minLimit > 100) {
+        bad(QStringLiteral("MinLimit$ ") + ability.param(QStringLiteral("MinLimit")));
+    }
+    validCard = ability.param(QStringLiteral("ValidCard")).trimmed();
+    if (ability.has(QStringLiteral("CheckSVar")) || ability.has(QStringLiteral("SVarCompare"))) {
+        const QString name = ability.param(QStringLiteral("CheckSVar")).trimmed();
+        if (kind == 2 && ability.param(QStringLiteral("SVarCompare")).trimmed() == QLatin1String("LT1") && svars &&
+            svars->value(name).trimmed() == QLatin1String("Count$ThisTurnActivated_Activated.Exhaust+YouCtrl")) {
+            noneYet = true;
+        } else {
+            bad(QStringLiteral("CheckSVar$ ") + name);
+        }
+    }
+    return size_t(reasons.size()) == before;
+}
+
+/// Whether a trigger of @p face is an enters or battlefield Phase trigger that ends in a lone `DB$ ChooseDirection`
+/// (Mystic Barrier's "when it enters or at the beginning of your upkeep, choose left or right"): the permanent keeps
+/// the latest choice for its own statics. Dies and other Modes do not qualify (the permanent is gone).
+static bool chosenByTrigger(const CardFace &face)
+{
+    for (const ScriptAbility &trigger : face.triggers) {
+        if (triggerKeepsDirection(face, trigger)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// CombatRestriction (CR-S2, COMBAT-RESTRICT-2).
 bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)
 {
@@ -110,6 +192,15 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
         for (const QString &reason : BlockRestrict::parse(ability).reasons) {
             reasons.append(QStringLiteral("static:BlockRestrict:") + reason);
         }
+        return true;
+    }
+    if (ability.api == QLatin1String("Activations")) {
+        int kind = 0;
+        int minLimit = 0;
+        bool yourTurn = false;
+        bool noneYet = false;
+        QString validCard;
+        readActivations(ability, kind, minLimit, validCard, yourTurn, noneYet, reasons, &face.svars);
         return true;
     }
     if (ability.api == QLatin1String("TapPowerValue")) {
@@ -218,6 +309,14 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
     // A combat restriction the server reports as advisory issues (CR-S2): supported ones don't veto the card.
     // Conditional and unknown Target$ ones are unsupported and fall through to the veto below.
     const CombatRestriction combat = CombatRestriction::parse(ability, face.svars);
+    const EtbChooseSpec directionChoice = EtbChooseSpec::parse(face);
+    if (combat.isSupported() && combat.defenderNotNearestChosen &&
+        !(directionChoice.directionChoice && directionChoice.isReadable()) && !chosenByTrigger(face)) {
+        // The direction is only kept by a permanent that chose it as it entered (`ETBReplacement ChooseDirection`), or
+        // by a trigger of its own that ends in a lone `DB$ ChooseDirection` (Mystic Barrier).
+        reasons.append(QStringLiteral("static:CantAttack.chosenDirection"));
+        return true;
+    }
     if (combat.isSupported() && combat.condition.unmeasurable(face.svars).isEmpty() &&
         combat.unreadableX(face.svars).isEmpty()) {
         // COMBAT-RESTRICT-2: the combat part is applied; the other modes of a combined Mode$ stay manual.

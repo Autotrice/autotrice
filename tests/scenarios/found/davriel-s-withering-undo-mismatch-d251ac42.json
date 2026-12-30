@@ -146,6 +146,5 @@
             }
         }
     ],
-    "xfail": "d251ac42 undo_mismatch (Davriel's Withering): undo probe: undo-resolve of Davriel's Withering did not restore the state: + (extra) A.grave id: name: \"Davriel\\'s Withering\" x: y: tapped: false ...",
     "note": "#2863: the resolve and the state-based actions after it are two undo entries. The SBA entry is credited to B (whose creature died), so A's first undo only asks B to approve and the second is refused. Expected to pass once the SBA entry belongs to the player whose command caused it."
 }

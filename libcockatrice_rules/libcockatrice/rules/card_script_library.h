@@ -76,9 +76,20 @@ public:
                                                     const QString &pt,
                                                     const QStringList &explicitTypes = {}) const;
 
+    /// Reads the alternate card names out of every `*.txt` under @a folder of Forge edition files: a line such as
+    /// `343 M Olivia, Crimson Bride @Artist ${"flavorName": "Sisters of the Undead"}` says that printing's title is
+    /// another name of the card. Call it after index(): a line whose card isn't indexed is skipped. Returns how
+    /// many files were read.
+    int indexEditions(const QString &folder);
+    /// Reads the alternate names of one edition file's text, for tests.
+    void addEdition(const QString &text);
+    /// The card's own name when @p name is only an alternate name of it, else @p name unchanged.
+    [[nodiscard]] QString realName(const QString &name) const;
+
     /// The script for a card name: exact (any case) first, then with accents, typographic quotes and the spacing
-    /// around " // " folded away. A split card's joined name has face -1; the joined "Front // Back" name of an
-    /// adventure, omen, prepare, modal or double-faced card is its front face.
+    /// around " // " folded away, then as an alternate name (a printing's flavor name). A split card's joined name has
+    /// face -1; the joined "Front // Back" name of an adventure, omen, prepare, modal or double-faced card is its front
+    /// face. Joined alternate names work the same way.
     [[nodiscard]] Lookup find(const QString &cardName) const;
     /// The key find() falls back to: lower case, no accents, plain quotes, " // " spaced. For tests.
     [[nodiscard]] static QString foldName(const QString &name);
@@ -118,11 +129,17 @@ private:
     };
     void indexText(const QString &path, const QString &text);
     void indexTokenText(const QString &key, const QString &text);
+    /// Makes @p alternate another name of @p entry. Two cards sharing one leave it unknown,
+    /// except that a card wins over its rebalanced "A-" version. The mutex must be held.
+    void addAlternateName(const QString &alternate, const Entry &entry);
     static const QSet<QString> &twoFacedModes();
 
     mutable QMutex mutex;
-    QHash<QString, Entry> byName;                              ///< Keyed by lower-case name.
-    QHash<QString, Entry> byFoldedName;                        ///< Keyed by foldName().
+    QHash<QString, Entry> byName;       ///< Keyed by lower-case name.
+    QHash<QString, Entry> byFoldedName; ///< Keyed by foldName().
+    /// Alternate names, keyed by foldName(). Read only when no card has the name itself; an entry without a path is a
+    /// name two cards share.
+    QHash<QString, Entry> byAlternateName;
     QHash<QString, QString> tokenPaths;                        ///< Token scripts, keyed by lower-case file base name.
     QHash<QString, QList<TokenIndexEntry>> tokensByFoldedName; ///< Token index entries keyed by normalized token name.
     QHash<QString, QString> inlineText;                        ///< Scripts added with addScript().

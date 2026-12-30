@@ -83,6 +83,8 @@ struct DamageDoneSpec
     };
 
     bool once = false;      ///< Mode$ DamageDoneOnce: one trigger for all the damage one thing was dealt at once
+    /// Mode$ ExcessDamage: the trigger watches the excess part of a hit (CR 120.4a); its offer's amount is the excess.
+    bool excess = false;
     bool dealtOnce = false; ///< Mode$ DamageDealtOnce: one trigger for all the damage one source dealt at once
     /// Mode$ DamageAll: one trigger per simultaneous damage batch when one or more sources matching ValidSource$ dealt
     /// damage to one or more things matching ValidTarget$. The offer's amount is the total matching damage; its event
@@ -98,6 +100,8 @@ struct DamageDoneSpec
     int amountOperand = 0; ///< `DamageAmount$` / `AtLeastOneInstance$` number
     /// `DamageAmount$` compares with the damaged card's toughness instead of a number (`EQTargetToughness`).
     bool amountTargetToughness = false;
+    /// `TargetRelativeToSource$ Player.CardOwner`: the damaged thing must be the player who owns the damage source.
+    bool targetIsSourceOwner = false;
     QString execute; ///< the `Execute$` SVar name
 
     /// Stable reasons (`trigger-valid:...`, `trigger-param:<Mode>.<Key>`, `trigger-zone:...`); empty when every

@@ -189,6 +189,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -206,6 +207,9 @@ protected:
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
                 for (Server_Card *card : to->getCards()) {
                     if (!before.contains(card)) {
+                        if (qstrcmp(zone, ZoneNames::TABLE) == 0) {
+                            card->setSummoningSick(false);
+                        }
                         return card;
                     }
                 }

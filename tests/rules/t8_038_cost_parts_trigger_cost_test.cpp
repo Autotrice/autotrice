@@ -103,10 +103,12 @@ TEST(T8CostPartsTriggerCost, AnnouncedXThroughAManaPart)
     expectManual(kEnters, "Mana<X R>", "SVar:X:Count$CardPower\n");
 }
 
-TEST(T8CostPartsTriggerCost, ChoiceOfTwoPaymentsStaysManual)
+TEST(T8CostPartsTriggerCost, ChoiceOfTwoPaymentsIsReadOnlyForTheTriggerCost)
 {
-    // Forage is a choice between two payments: the reader names the missing choice.
-    expectManual(kAttacks, "Forage");
+    // t8-838: Forage is a choice between two payments; the server asks which when it pays a trigger's own cost.
+    const UnlessSpec forage = specOf("Forage");
+    EXPECT_TRUE(forage.isSupported()) << forage.unsupported.join(',').toStdString();
+    EXPECT_EQ(forage.paymentLinks().size(), 1);
     // Beholding one card is one ChooseCard over the hand and the battlefield since #2543; beholding more stays manual.
     const UnlessSpec behold = specOf("Behold<1/Dragon>");
     EXPECT_TRUE(behold.isSupported()) << behold.unsupported.join(',').toStdString();
@@ -114,15 +116,25 @@ TEST(T8CostPartsTriggerCost, ChoiceOfTwoPaymentsStaysManual)
     expectManual(kEnters, "Behold<2/Dragon>");
 }
 
-TEST(T8CostPartsTriggerCost, GraveyardTotalAndRememberedPicksStayManual)
+TEST(T8CostPartsTriggerCost, CollectEvidenceTakesACountedAmount)
 {
-    // CollectEvidence<N> with a literal N is paid since t8-712 (a MinTotalCMC$ graveyard pick); an X is not.
-    expectManual(kEnters, "CollectEvidence<X>", "SVar:X:Count$Valid Artifact.YouCtrl\n");
+    // The amount is worked out when the cost is paid, like PayLife<X> (#4219), also after another supported part.
+    const char *counted = "SVar:X:Count$Valid Artifact.YouCtrl\n";
+    for (const char *cost : {"CollectEvidence<X>", "ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<X>"}) {
+        const UnlessSpec spec = specOf(cost, counted);
+        EXPECT_TRUE(spec.isSupported()) << cost << ": " << spec.unsupported.join(',').toStdString();
+    }
+    EXPECT_TRUE(triggerSupported(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ CollectEvidence<X>", counted));
+    // An X nothing defines stays manual.
+    EXPECT_FALSE(triggerSupported(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ CollectEvidence<X>"));
+}
+
+TEST(T8CostPartsTriggerCost, RememberedPicksStayManual)
+{
     expectManual(kEnters, "Exile<X/Creature.IsRemembered/Tetravite>", "SVar:X:Count$Valid Artifact.YouCtrl\n");
     expectManual(kEnters, "ExiledMoveToGrave<1/Card.YouOwn/card>");
     // One supported part followed by an unread one is refused as a whole, naming the whole cost.
-    expectManual(kEnters, "ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<X>",
-                 "SVar:X:Count$Valid Artifact.YouCtrl\n");
+    expectManual(kEnters, "ExileAnyGrave<1/Card.TriggeredNewCard> ExiledMoveToGrave<1/Card.YouOwn/card>");
 }
 
 TEST(T8CostPartsTriggerCost, ACounterSelectorStaysManualAndTheTriggeredAttackerIsRead)

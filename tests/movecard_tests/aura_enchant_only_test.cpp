@@ -97,6 +97,10 @@ public:
 const char *kAura = "Name:Test Aura\nManaCost:1 W\nTypes:Enchantment Aura\nK:Enchant:Creature\n";
 const char *kOppAura = "Name:Test Opp Aura\nManaCost:1 W\nTypes:Enchantment Aura\nK:Enchant:Creature.OppCtrl\n";
 const char *kPlayerAura = "Name:Test Player Aura\nManaCost:1 B\nTypes:Enchantment Aura Curse\nK:Enchant:Player\n";
+const char *kGraveAura =
+    "Name:Test Grave Aura\nManaCost:1 B\nTypes:Enchantment Aura\nK:Enchant:Creature.inZoneGraveyard:creature card in a "
+    "graveyard\n";
+const char *kRock = "Name:Test Rock\nManaCost:1\nTypes:Artifact\n";
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
 const char *kWardedBear =
     "Name:Test Warded Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
@@ -108,7 +112,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Aura", "Test Opp Aura", "Test Player Aura", "Test Bear", "Test Warded Bear",
-                             "Test Bear", "Test Pro White Bear"}) {
+                             "Test Bear", "Test Pro White Bear", "Test Grave Aura", "Test Grave Aura", "Test Rock"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -136,6 +140,8 @@ protected:
         server.library.addScript("playeraura", kPlayerAura);
         server.library.addScript("warded", kWardedBear);
         server.library.addScript("prowhite", kProWhiteBear);
+        server.library.addScript("graveaura", kGraveAura);
+        server.library.addScript("rock", kRock);
         server.library.addScript("bear", kBear);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 3; ++i) {
@@ -190,6 +196,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to @p to and returns it.
@@ -432,6 +439,127 @@ TEST_F(AuraEnchantOnlyTest, TheValidTargetQueryListsWhatTheAuraCanEnchant)
     EXPECT_EQ(re->status(), Response_ValidTargets::OK) << re->reason();
     ASSERT_EQ(re->legal_cards_size(), 1);
     EXPECT_EQ(re->legal_cards(0).card_id(), bear->getId());
+}
+
+TEST_F(AuraEnchantOnlyTest, AGraveyardEnchantAuraListsCreatureCardsInGraveyardsOnly)
+{
+    startGame();
+    Server_Card *live = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *dead = put(players[2], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *rock = put(players[1], "Test Rock", ZoneNames::GRAVE);
+    Server_Card *aura = put(players[0], "Test Grave Aura", ZoneNames::STACK);
+    ASSERT_NE(dead, nullptr);
+    Command_QueryValidTargets cmd;
+    cmd.set_card_id(aura->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdQueryValidTargets(cmd, rc, ges), Response::RespOk);
+    const auto *re = dynamic_cast<const Response_ValidTargets *>(rc.getResponseExtension());
+    ASSERT_NE(re, nullptr);
+    EXPECT_EQ(re->status(), Response_ValidTargets::OK) << re->reason();
+    ASSERT_EQ(re->legal_cards_size(), 1);
+    EXPECT_EQ(re->legal_cards(0).card_id(), dead->getId());
+    EXPECT_EQ(re->legal_cards(0).zone(), std::string(ZoneNames::GRAVE));
+    EXPECT_EQ(re->legal_cards(0).player_id(), players[2]->getPlayerId());
+    Q_UNUSED(live);
+    Q_UNUSED(rock);
+}
+
+TEST_F(AuraEnchantOnlyTest, AnArrowAtACreatureCardInAGraveyardIsAcceptedOnCast)
+{
+    startGame();
+    Server_Card *dead = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *rock = put(players[1], "Test Rock", ZoneNames::GRAVE);
+    Server_Card *aura = put(players[0], "Test Grave Aura", ZoneNames::STACK);
+    EXPECT_EQ(arrow(players[0], aura, dead), Response::RespOk);
+    // A drawn arrow is judged at resolve: the non-creature graveyard card is no legal target.
+    Server_Card *aura2 = put(players[0], "Test Grave Aura", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], aura2, rock), Response::RespOk);
+    EXPECT_EQ(resolve(players[0], aura2), Response::RespContextError);
+}
+
+TEST_F(AuraEnchantOnlyTest, AnAuraResolvesOntoTheBattlefieldAttachedToAGraveyardCard)
+{
+    // GRAVE-HOST: Animate Dead / Dance of the Dead enter attached to a card in a graveyard.
+    startGame();
+    Server_Card *dead = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *aura = put(players[0], "Test Grave Aura", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], aura, dead), Response::RespOk);
+    const int auraId = aura->getId();
+    ASSERT_EQ(resolve(players[0], aura), Response::RespOk);
+
+    Server_Card *onTable = zone(players[0], ZoneNames::TABLE)->getCard(auraId);
+    ASSERT_NE(onTable, nullptr);
+    EXPECT_EQ(onTable->getEnchantedGraveCardId(), dead->getId());
+    EXPECT_EQ(onTable->getEnchantedGraveOwnerId(), players[1]->getPlayerId());
+    EXPECT_TRUE(sbasOfKind(SbaFinding::UnattachedAura).isEmpty());
+
+    // undo puts the Aura back on the stack with no host
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(auraId), nullptr);
+    ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().first()->getEnchantedGraveCardId(), -1);
+}
+
+TEST_F(AuraEnchantOnlyTest, TheStateBasedActionBinsAGraveyardHostedAuraWhenItsCardLeavesTheGraveyard)
+{
+    startGame();
+    Server_Card *dead = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *aura = put(players[0], "Test Grave Aura", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], aura, dead), Response::RespOk);
+    const int auraId = aura->getId();
+    ASSERT_EQ(resolve(players[0], aura), Response::RespOk);
+    ASSERT_TRUE(sbasOfKind(SbaFinding::UnattachedAura).isEmpty());
+
+    Server_CardZone *grave = zone(players[1], ZoneNames::GRAVE);
+    CardToMove move;
+    move.set_card_id(dead->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->moveCard(ges, grave, {&move}, zone(players[1], ZoneNames::EXILE), 0, 0), Response::RespOk);
+
+    const QList<SbaFinding> found = sbasOfKind(SbaFinding::UnattachedAura);
+    ASSERT_EQ(found.size(), 1);
+    EXPECT_EQ(found.first().cardIds, QList<int>{auraId});
+}
+
+TEST_F(AuraEnchantOnlyTest, AnAuraOnAHostThatHasProtectionFromItIsBinnedByTheStateBasedAction)
+{
+    // CR 704.5m / 303.4d: Pacifism on a creature, then the creature gains protection from white.
+    startGame();
+    Server_Card *pro = put(players[1], "Test Pro White Bear", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Test Aura", ZoneNames::TABLE);
+    ASSERT_NE(pro, nullptr);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(aura, nullptr);
+    ASSERT_EQ(attachCard(players[0], aura, bear), Response::RespOk);
+    EXPECT_TRUE(sbasOfKind(SbaFinding::UnattachedAura).isEmpty());
+
+    ASSERT_EQ(attachCard(players[0], aura, pro), Response::RespOk); // the host now has protection from white
+    const QList<SbaFinding> found = sbasOfKind(SbaFinding::UnattachedAura);
+    ASSERT_EQ(found.size(), 1);
+    EXPECT_TRUE(found.first().reason.contains(QStringLiteral("protection")));
+
+    GameEventStorage ges;
+    runAdvisorySbas(game, server.library, ges, false);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(aura->getId()), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_TRUE(pro->getAttachedCards().isEmpty());
+}
+
+TEST_F(AuraEnchantOnlyTest, AnAuraAttachedByHandToAHostItCantEnchantStays)
+{
+    // #4185: the players may treat the land as a creature, so the Aura is only reported.
+    startGame();
+    Server_Card *forest = put(players[1], "Forest", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Test Aura", ZoneNames::TABLE);
+    ASSERT_EQ(attachCard(players[0], aura, forest), Response::RespOk);
+    GameEventStorage ges;
+    runAdvisorySbas(game, server.library, ges, false);
+    EXPECT_EQ(aura->getParentCard(), forest);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(aura->getId()), aura);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
+    EXPECT_EQ(sbasOfKind(SbaFinding::UnattachedAura).size(), 1);
 }
 
 TEST_F(AuraEnchantOnlyTest, ResolvingACurseAttachesToTheTargetedPlayerAndUndoPutsItBack)

@@ -7,6 +7,7 @@
 #include <QList>
 #include <QMap>
 #include <QPair>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -55,6 +56,14 @@ struct CombatAttack
     bool blocked = false;
     /// Put onto the battlefield attacking (rule 508.4): never declared as an attacker, so no attack triggers.
     bool enteredAttacking = false;
+    /// BANDING (CR 702.22): attackers sharing a non-zero band id attack as one band, formed when attackers are
+    /// declared. 0 = not in a band. Blocking one member blocks the whole band.
+    int bandId = 0;
+    /// BANDING (CR 702.22c): the controller chose not to band this attacker with any other.
+    bool declineBanding = false;
+    /// Blockers whose declaration named this attacker, rather than being copied to it from a bandmate. Menace is
+    /// judged against the member the blocker was declared on (CR 702.22h).
+    QList<QPair<int, int>> declaredBlockers;
 };
 
 /// Something combat can't check, named after the card it concerns (shown to the players, never enforced).
@@ -64,6 +73,23 @@ struct CombatIssue
     int cardId = -1;
     QString reason;
 };
+
+/// One block an effect made: @p attacker became blocked (@p blockerCardId is -1 when no creature blocked it)
+/// and/or @p blocker blocks it.
+struct BlockChange
+{
+    int attackerPlayerId = -1;
+    int attackerCardId = -1;
+    int blockerPlayerId = -1;
+    int blockerCardId = -1;
+    /// Offer AttackerBlocked too: the attacker was not blocked before this change.
+    bool becomesBlocked = true;
+};
+
+namespace combat
+{
+using BlockChange = ::BlockChange;
+}
 
 /// The combat of the current turn. Pure bookkeeping: it never touches cards and never refuses
 /// anything. The commands in the combat namespace do the checking and keep the board in step.
@@ -83,6 +109,9 @@ private:
     int damageStep_ = 0;
     QSet<QPair<int, int>> dealtFirstStrike_;
     QSet<QPair<int, int>> tappedByDeclare_;
+    /// ATTACK-REQ (#4306): the (player id, card id) requirements that were already unmet when the attackers were
+    /// confirmed. A creature that became able or required to attack later is not reported, but these stay unmet.
+    QSet<QPair<int, int>> attackRequirementsAtConfirm_;
     QList<CombatIssue> issues_;
     QList<QPair<int, int>> attackOffers_;
     QList<QPair<int, int>> blockOffers_;
@@ -155,6 +184,10 @@ public:
             effectBlockedOffered_.remove(attacker);
         }
     }
+    /// BANDING: sets each attack's band id (0 = none) in attack order.
+    void setBands(const QList<int> &bandOf);
+    /// BANDING: clears the band id of an attack left alone in its band.
+    void dropLoneBands();
     bool isActive() const
     {
         return !attacks.isEmpty() || attackersConfirmed_ || blockersConfirmed_;
@@ -212,6 +245,14 @@ public:
     {
         attackersConfirmed_ = confirmed;
     }
+    const QSet<QPair<int, int>> &getAttackRequirementsAtConfirm() const
+    {
+        return attackRequirementsAtConfirm_;
+    }
+    void setAttackRequirementsAtConfirm(const QSet<QPair<int, int>> &unmet)
+    {
+        attackRequirementsAtConfirm_ = unmet;
+    }
     void setBlockersConfirmed(bool confirmed)
     {
         blockersConfirmed_ = confirmed;
@@ -247,16 +288,20 @@ public:
     }
     /// The attack the blocker blocks, or nullptr.
     const CombatAttack *findBlockedAttack(int blockerPlayerId, int blockerCardId) const;
-    /// How many attacks the creature is blocking.
+    /// How many blocks the creature uses: a band it blocks counts once (CR 702.22h).
     int blockedAttackCount(int blockerPlayerId, int blockerCardId) const;
+    /// How many attacking creatures the creature blocks: every member of a band counts separately (combat damage).
+    int blockedCreatureCount(int blockerPlayerId, int blockerCardId) const;
     /// Makes the creature a blocker of the attack, moving it from the attack it blocked before unless
-    /// @p keepOthers (a creature that can block additional creatures).
+    /// @p keepOthers (a creature that can block additional creatures). When a band is blocked the whole band
+    /// gains the blocker; @p changes receives one entry for every attacker whose block changed.
     /// Returns false when the attack doesn't exist.
     bool setBlocker(int attackerPlayerId,
                     int attackerCardId,
                     int blockerPlayerId,
                     int blockerCardId,
-                    bool keepOthers = false);
+                    bool keepOthers = false,
+                    QList<BlockChange> *changes = nullptr);
     /// Takes back the block of one attacker only. Returns whether it was blocking it.
     bool removeBlock(int attackerPlayerId, int attackerCardId, int blockerPlayerId, int blockerCardId);
     /// Returns whether the creature was blocking.
@@ -279,6 +324,21 @@ public:
     void fillInfo(ServerInfo_Combat *info) const;
 };
 
+/// #3617: the combat as it was when a permanent that took part in it left the battlefield, so an undo can give that
+/// permanent its place back.
+struct CombatPlace
+{
+    /// Another creature of the combat: the card and its zone-change count, to find the same object again.
+    struct Member
+    {
+        QPointer<QObject> card;
+        int zoneChanges = 0;
+    };
+    CombatState combat;
+    QMap<QPair<int, int>, Member> members; ///< by (player id, card id) in @ref combat
+    int serial = 0;                        ///< which combat it was (Server_Game::getCombatSerial)
+};
+
 /// SKIP-PHASE: one pending step/phase skip, as COMBAT-UNDO snapshots it (Server_Game::phaseSkipsSnapshot). Kept
 /// plain so a combat snapshot can hold it without the game's private rules state.
 struct PhaseSkipState
@@ -289,6 +349,16 @@ struct PhaseSkipState
     int span = 0;
     bool live = true;
     bool used = false;
+};
+
+/// The lasting effects as they are before creatures die, to tell whether an undo that brings those back brings the
+/// effects back too (Server_Game::effectsBeforeDeaths).
+struct EffectsBeforeDeaths
+{
+    QList<EndOfTurnBuff> buffs;
+    QList<EffectStatic> effects;
+    int effectsNextMoment = 0; ///< Server_Game::effectsNextMoment then
+    int recordId = -1;         ///< the combat damage they belong to (Server_Game::settleEffectsOfDeal)
 };
 
 /// COMBAT-UNDO: what the server's own step changes after a combat damage deal (damage -> end of combat -> second main
@@ -312,13 +382,10 @@ struct CombatAdvance
         int index = 0; ///< place in the list when it was removed (removals in order, so put back in reverse)
         EffectStatic entry;
     };
-    struct ExpiredBuff
-    {
-        int index = 0;
-        EndOfTurnBuff buff;
-    };
     int phaseBefore = -1;
     int phaseAfter = -1;
+    int momentBefore = 0; ///< Server_Game::nextMomentId before and after the hops
+    int momentAfter = 0;
     int activePlayer = -1;
     int turnEpoch = -1;
     int offeredPhases = 0;                  ///< Server_Game::offeredPhasesThisTurn before the hops
@@ -328,9 +395,9 @@ struct CombatAdvance
     QList<Flag> attacking;                  ///< permanents that carried the attacking flag before the hops
     CombatState combatWithDied; ///< `combat` with the creatures that died as the combat ended (set by noteDeaths)
     QList<Flag> attackingDied;  ///< those of them that died as the combat ended: their flag comes back with the card
-    QList<KeptPt> keptPt;                   ///< P/T shown on cards the server could not work out before the hops
+    QList<KeptPt> keptPt;       ///< P/T shown on cards the server could not work out before the hops
     QList<ExpiredStatic> statics;
-    QList<ExpiredBuff> buffs;
+    QList<EndOfTurnBuff> buffs;
     QString blockedBy; ///< non-empty: undo is refused with this reason
     bool finished = false;
     QString coreBefore, coreAfter;   ///< board, zones, stack and bookkeeping, without what a step change may change
@@ -403,17 +470,6 @@ QString confirmCombat(Server_Game *game,
 void sendChanged(Server_Game *game, GameEventStorage &ges);
 /// How many creatures @p card can block: one, plus what `CanBlockAmount$` statics add; `CanBlockAny$` is unlimited.
 int blockCapacity(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
-/// One block an effect made: @p attacker became blocked (@p blockerCardId is -1 when no creature blocked it)
-/// and/or @p blocker blocks it.
-struct BlockChange
-{
-    int attackerPlayerId = -1;
-    int attackerCardId = -1;
-    int blockerPlayerId = -1;
-    int blockerCardId = -1;
-    /// Offer AttackerBlocked too: the attacker was not blocked before this change.
-    bool becomesBlocked = true;
-};
 /// Offers the Mode$ AttackerBlocked / AttackerBlockedByCreature / AttackerUnblocked / Blocks triggers: of the
 /// whole combat when @p changes is empty (the blockers were confirmed), or of the @p changes an effect made.
 void offerBlockTriggers(Server_Game *game,
@@ -432,6 +488,17 @@ QString enterAttacking(Server_Game *game,
                        int defenderCardId);
 /// A card left the battlefield, or a hand edit took it out of combat as an attacker (@p asAttackerOnly).
 void cardLeft(Server_Game *game, GameEventStorage &ges, int playerId, int cardId, bool asAttackerOnly = false);
+/// The combat @p card (on the battlefield of @p playerId) takes part in, as an attacker, a blocker or what is attacked;
+/// null when it doesn't.
+std::shared_ptr<const CombatPlace> placeOf(Server_Game *game, int playerId, const Server_Card *card);
+/// An undo put @p card back on the battlefield of @p playerId, where it had the id @p oldCardId: it attacks, blocks or
+/// is attacked again as in @p place. When that combat is over, it is no longer attacking.
+void putBack(Server_Game *game,
+             GameEventStorage &ges,
+             const CombatPlace &place,
+             int playerId,
+             int oldCardId,
+             const Server_Card *card);
 void playerLeft(Server_Game *game, GameEventStorage &ges, int playerId);
 /// An effect removes one creature from combat (rule 506.4): it stops attacking and stops blocking, and what it
 /// was blocking stays blocked unless @p unblockSoleBlocked and it was the only blocker. Unlike cardLeft(), attacks
@@ -441,6 +508,15 @@ bool removeFromCombat(Server_Game *game, GameEventStorage &ges, int playerId, in
 void reset(Server_Game *game, GameEventStorage &ges);
 /// The declare attackers step began: what stands before anything is declared (a must-attack static) is reported.
 void attackStepBegan(Server_Game *game, GameEventStorage &ges);
+/// ATTACK-REQ (#4306): why a step change from @p fromPhase to @p toPhase (or a pass of the turn when @p leavingTurn)
+/// would pass the declare attackers step with an able creature still required to attack (CR 508.1d), or empty when
+/// it may go ahead. The requirements are read from the live board and the current combat state; the caller refuses
+/// the change unless it is forced.
+QString attackRequirementWarning(Server_Game *game,
+                                 const rules::CardScriptLibrary &library,
+                                 int fromPhase,
+                                 int toPhase,
+                                 bool leavingTurn);
 /// Ends the combat after the game ended or restarted; nobody is told.
 void discard(Server_Game *game);
 } // namespace combat
@@ -484,14 +560,39 @@ public:
     /// first.
     QString askUnblocked(const Command_DealCombatDamage &cmd, PromptCursor &cursor);
 
+    /// KW-COMBAT-DIVISION: asks the controller of an attacker with "You may assign CARDNAME's combat damage divided as
+    /// you choose among defending player and/or any number of creatures they control." (any split) or "If CARDNAME is
+    /// unblocked, you may have it assign its combat damage to a creature defending player controls." how its damage
+    /// goes, recording the answer in `keywordDivision` for the plan.
+    QString askKeywordDivision(const Command_DealCombatDamage &cmd, PromptCursor &cursor);
+
     /// Asks the attacking player how each multi-blocker attacker divides its combat damage (rule 510.1c),
     /// recording the answers in `divisionChosen` for the plan.
     QString askDivision(const Command_DealCombatDamage &cmd, PromptCursor &cursor);
+
+    /// BANDING (CR 702.22j): asks the defending player how a banded attacker divides its damage among its blockers.
+    QString askBandedDivision(const CombatAttack &attack, Server_Card *card, PromptCursor &cursor);
+    /// Asks @p responderId to divide @p power damage among @p recipients (any split) with a Divide prompt; the
+    /// answer lands in @p chosen.
+    QString askFreeDivision(int responderId,
+                            const Server_Card *source,
+                            int power,
+                            const QList<const Server_Card *> &recipients,
+                            const QString &what,
+                            QList<int> &chosen,
+                            PromptCursor &cursor);
 
     /// Attackers (player id, card id) whose controller chose to assign as though unblocked (see askUnblocked).
     QSet<QPair<int, int>> unblockedChosen;
     /// Attackers (player id, card id) whose controller chose a division: the damage for each blocker, in order.
     QMap<QPair<int, int>, QList<int>> divisionChosen;
+    /// KW-COMBAT-DIVISION: attackers (player id, card id) whose controller divided the damage among the defending
+    /// player (first amount) and `keywordDivisionTargets` (the rest, same order), as (player id, card id).
+    QMap<QPair<int, int>, QList<int>> keywordDivision;
+    QMap<QPair<int, int>, QList<QPair<int, int>>> keywordDivisionTargets;
+    /// Banding blockers (player id, card id) whose attacking player chose how its damage splits among the attackers
+    /// it blocks, in attack order.
+    QMap<QPair<int, int>, QList<int>> blockerDivisionChosen;
 
     /// Reverses a CombatDamage record; checks everything first, so a refusal changes nothing.
     static QString undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges);

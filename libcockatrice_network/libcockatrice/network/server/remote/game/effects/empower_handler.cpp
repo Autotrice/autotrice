@@ -9,6 +9,7 @@
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_etb_counters.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -53,15 +54,8 @@ public:
                 return; // it left since the plan was made: skip, never refuse
             }
         } else {
-            const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
-            walker = caster->createTokenCard(table, {look.name, QString(), script, look.types}, x, look.row,
-                                             look.annotation, true, ges, false, look.color, look.pt);
+            walker = effecthandlers::createTokens(ges, caster, table, look, script, 1, &undoSteps).value(0);
             created = true;
-            ResolveUndoStep tokenStep;
-            tokenStep.kind = ResolveUndoStep::CreateTokens;
-            tokenStep.playerId = caster->getPlayerId();
-            tokenStep.createdTokenIds.append(walker->getId());
-            undoSteps.append(tokenStep);
         }
         const QString type = QStringLiteral("loyalty");
         const int counterId = walker->counterIdForType(type);
@@ -133,15 +127,16 @@ public:
             return QStringLiteral("Empower with a computed amount is not resolved by the server yet");
         }
         if (amount > 0) {
-            if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+            if (const Server_Card *replacer =
+                    effectsupport::counterBlocker(*ctx.library, ctx.players,
+                                                  effectsupport::CounterPlacement::onNewPermanent(
+                                                      ctx.caster, QStringLiteral("loyalty"), ctx.caster, ctx.spell))) {
                 return QStringLiteral("%1 changes how counters are put on permanents; empower by hand")
                     .arg(nameOf(replacer));
             }
         }
-        Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE);
         QList<Server_Card *> walkers;
-        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        for (Server_Card *card : serverrules::permanentsOf(ctx.caster)) {
             if (card->getTokenScript() == script && !(ctx.isLeaving && ctx.isLeaving(card))) {
                 walkers.append(card);
             }

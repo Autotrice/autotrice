@@ -47,7 +47,7 @@ bool anyStatic(Server_Game *game,
             if (card->getFaceDown() || card->isOfferedTrigger() || !exists(card)) {
                 continue;
             }
-            const rules::CardFace *printed = printedFaceOf(library, card);
+            const rules::CardFace *printed = textBoxFaceOf(library, card);
             if (!printed || printed->statics.isEmpty()) {
                 continue;
             }
@@ -174,7 +174,29 @@ bool drawsFromBottom(const Server_Player *player)
     return fromBottom;
 }
 
-bool canSacrifice(const Server_Card *card, bool forCost, Server_Player *causePlayer)
+namespace
+{
+/// True when a `ValidCause$ Triggered.YouCtrl` static controlled by @p controller covers the cause: a triggered ability
+/// (named by @p causeTriggered, or the one resolving now) that @p controller controls. The causing player is
+/// @p causePlayer, or the controller of the effect resolving now.
+bool triggeredByController(const Server_Game *game,
+                           bool causeTriggered,
+                           const Server_Player *causePlayer,
+                           const Server_Player *controller)
+{
+    if (!causeTriggered && !game->isResolvingTriggered()) {
+        return false;
+    }
+    const int causeId = causePlayer ? causePlayer->getPlayerId() : game->getResolvingControllerId();
+    return controller && causeId == controller->getPlayerId();
+}
+} // namespace
+
+bool canLeave(const Server_Card *card,
+              CantLeaveAction action,
+              bool forCost,
+              Server_Player *causePlayer,
+              bool causeTriggered)
 {
     if (!card || !card->getZone() || !card->getZone()->getPlayer()) {
         return true;
@@ -187,13 +209,20 @@ bool canSacrifice(const Server_Card *card, bool forCost, Server_Player *causePla
     if (!library) {
         return true;
     }
+    const bool exile = action == CantLeaveAction::Exile;
     const QList<Server_Player *> players = livePlayers(game);
     bool stopped = false;
     anyStatic(game, *library,
               [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *controller,
                   const Server_Card *source, const EffectStaticSource *effect) {
                   const rules::CantSacrificeStatic spec = rules::CantSacrificeStatic::parse(ability);
-                  if (!spec.isSupported()) {
+                  // `Mode$ CantSacrifice` stops a sacrifice, `Mode$ CantExile` an exile.
+                  if (!spec.isSupported() || spec.exile != exile) {
+                      return false;
+                  }
+                  // `ValidCause$ Triggered.YouCtrl`: only a triggered ability its controller controls, never a cost.
+                  if (spec.causeTriggered &&
+                      (forCost || !triggeredByController(game, causeTriggered, causePlayer, controller))) {
                       return false;
                   }
                   const bool causeMatches = spec.cause == rules::CantSacrificeStatic::Cause::Any ||
@@ -221,6 +250,11 @@ bool canSacrifice(const Server_Card *card, bool forCost, Server_Player *causePla
     if (stopped) {
         return false;
     }
+    // A supported CantExile is always the `ValidCause$ Triggered.YouCtrl` form, which a granted line never applies
+    // (below), so an exile is not checked against them.
+    if (exile) {
+        return true;
+    }
     // An Animate's `staticAbilities$ Mode$ CantSacrifice` line lives on the receiver's buff for the animation's
     // duration ("Self" is the receiver), so it ends with the buff or when the resolve is undone.
     const StaticGrants granted(game, *library, false, true);
@@ -234,7 +268,7 @@ bool canSacrifice(const Server_Card *card, bool forCost, Server_Player *causePla
             const bool causeMatches = spec.cause == rules::CantSacrificeStatic::Cause::Any ||
                                       (forCost && spec.cause == rules::CantSacrificeStatic::Cause::ForCost) ||
                                       (!forCost && spec.cause == rules::CantSacrificeStatic::Cause::NotCost);
-            if (!spec.isSupported() || !causeMatches ||
+            if (!spec.isSupported() || spec.exile || spec.causeTriggered || !causeMatches ||
                 (spec.hasCard && !selectorMatches(spec.card, *library, card, controller, card)) ||
                 !conditionHolds(game, *library, players, spec.condition, *line.face, controller, card)) {
                 continue;
@@ -246,6 +280,16 @@ bool canSacrifice(const Server_Card *card, bool forCost, Server_Player *causePla
         }
     }
     return true;
+}
+
+bool canSacrifice(const Server_Card *card, bool forCost, Server_Player *causePlayer, bool causeTriggered)
+{
+    return canLeave(card, CantLeaveAction::Sacrifice, forCost, causePlayer, causeTriggered);
+}
+
+bool canExile(const Server_Card *card, Server_Player *causePlayer, bool causeTriggered)
+{
+    return canLeave(card, CantLeaveAction::Exile, /*forCost=*/false, causePlayer, causeTriggered);
 }
 
 bool canCrew(const Server_Card *card)

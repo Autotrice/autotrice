@@ -61,7 +61,7 @@ TEST(T8_239SharesP6, DoesNotShareNameWithAuraYouCtrl)
     EXPECT_TRUE(selectorOk("Aura.CanEnchantSource+doesNotShareNameWith Aura.YouCtrl"));
 }
 
-// Still manual: the facts carry no convoked set / card-type set of the reference / controller of a reference.
+// Still manual: the facts carry no card-type set of the reference.
 TEST(T8_239SharesP6, SharesAllCardTypesWithOtherRememberedStaysRefused)
 {
     EXPECT_FALSE(selectorOk("Card.sharesAllCardTypesWithOther Remembered"));
@@ -74,10 +74,10 @@ TEST(T8_239SharesP6, SharesCardTypeWithRememberedLKIStaysRefused)
     EXPECT_FALSE(selectorOk("Card.sharesCardTypeWith RememberedLKI"));
 }
 
-// Still manual: the facts carry no convoked set / card-type set of the reference / controller of a reference.
-TEST(T8_239SharesP6, SharesControllerWithTriggeredCardPlusLandStaysRefused)
+// Tectonic Instability: the lands of the trigger card's controller.
+TEST(T8_239SharesP6, SharesControllerWithTriggeredCardPlusLandIsRead)
 {
-    EXPECT_FALSE(selectorOk("TriggeredCard.sharesControllerWith+Land"));
+    EXPECT_TRUE(selectorOk("TriggeredCard.sharesControllerWith+Land"));
 }
 
 TEST(T8_239SharesP6, CircleOfConfinementCardIsClean)

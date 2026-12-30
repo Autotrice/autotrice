@@ -136,20 +136,18 @@ TEST(T6RememberZoneMoveProducersB, VoteChoiceDrawReadsTheDrawnCards)
                          "param:Draw.RememberDrawn"));
 }
 
-// --- Draw: what stays manual ------------------------------------------------------------------------
-
-TEST(T6RememberZoneMoveProducersB, UpToDrawWithRememberedStaysManual)
+TEST(T6RememberZoneMoveProducersB, UpToDrawWithRememberedIsRead)
 {
-    // Truce: the up-to handler asks each drawer how many to draw, so the remembered cards aren't planned.
-    EXPECT_TRUE(hasReason("Name:Test Truce\nManaCost:2 W\nTypes:Instant\n"
-                          "A:SP$ Draw | Defined$ Player | Upto$ True | NumCards$ 2 | RememberDrawn$ AllReplaced | "
-                          "SubAbility$ DBRepeat\n"
-                          "SVar:DBRepeat:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBGainLife | "
-                          "SubAbility$ DBCleanup\n"
-                          "SVar:DBGainLife:DB$ GainLife | LifeAmount$ X | Defined$ Player.IsRemembered\n"
-                          "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
-                          "SVar:X:Remembered$Amount\n",
-                          "param:Draw.RememberDrawn"));
+    // Truce: the planner asks each drawer how many to draw and remembers those cards for the pass over the players.
+    EXPECT_TRUE(noReason("Name:Test Truce\nManaCost:2 W\nTypes:Instant\n"
+                         "A:SP$ Draw | Defined$ Player | Upto$ True | NumCards$ 2 | RememberDrawn$ AllReplaced | "
+                         "SubAbility$ DBRepeat\n"
+                         "SVar:DBRepeat:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBGainLife | "
+                         "SubAbility$ DBCleanup\n"
+                         "SVar:DBGainLife:DB$ GainLife | LifeAmount$ X | Defined$ Player.IsRemembered\n"
+                         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                         "SVar:X:Remembered$Amount\n",
+                         "param:Draw.RememberDrawn"));
 }
 
 TEST(T6RememberZoneMoveProducersB, DiscardOfATargetedPlayerAfterADrawIsRead)

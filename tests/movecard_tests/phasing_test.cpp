@@ -100,6 +100,8 @@ const char *kScripts[][2] = {
              "A:SP$ Phases | Defined$ Valid Permanent.YouCtrl\n"},
     {"zap", "Name:Test Zap\nManaCost:1 R\nTypes:Instant\n"
             "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1\n"},
+    {"mirror", "Name:Test Mirror\nManaCost:0\nTypes:Artifact Creature Golem\nPT:1/1\n"
+               "A:AB$ ExchangePower | Cost$ 0 | ValidTgts$ Creature | Defined$ Self | Duration$ UntilEndOfCombat\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"cloak", "Name:Test Cloak\nManaCost:1\nTypes:Artifact Equipment\n"},
     {"lord", "Name:Test Lord\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
@@ -122,7 +124,8 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Mist", "Test Veil", "Test Zap", "Test Cloak", "Test Lord", "Slip Out the Back", "Teferi's Protection"}) {
+    for (const char *name : {"Test Mist", "Test Veil", "Test Zap", "Test Cloak", "Test Lord", "Test Mirror",
+                             "Slip Out the Back", "Teferi's Protection"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -206,6 +209,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -353,7 +357,10 @@ TEST_F(PhasingTest, SupportCheckNamesTheRefusedParameters)
     // #2190: RememberAffected$ is read (the phased permanents become the resolve's remembered cards).
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Phases | Defined$ Self | RememberAffected$ True")),
               QStringList{});
-    for (const char *param : {"AllValid$ Creature", "PhaseInOrOut$ True", "WontPhaseInNormal$ True"}) {
+    // t8-691 v2: "phases out until ..." is run now.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Phases | Defined$ Self | WontPhaseInNormal$ True")),
+              QStringList{});
+    for (const char *param : {"AllValid$ Creature", "PhaseInOrOut$ True"}) {
         EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(QString("DB$ Phases | Defined$ Self | ") + param)).isEmpty()) << param;
     }
 }
@@ -611,6 +618,30 @@ TEST_F(PhasingTest, RealTeferisProtectionPhasesOutYourPermanentsAndExilesItself)
     EXPECT_EQ(count(players[0], ZoneNames::EXILE, QStringLiteral("Teferi's Protection")), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_FALSE(mine->getPhasedOut());
+}
+
+// An ability still on the stack whose source phased out does nothing that needs the source (CR 702.26: it doesn't
+// exist).
+TEST_F(PhasingTest, ExchangePowerDoesNothingWhenItsSourcePhasedOut)
+{
+    startGame();
+    Server_Card *golem = put(players[0], "Test Mirror", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(golem, nullptr);
+    ASSERT_NE(bear, nullptr);
+    GameEventStorage ges;
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(golem->getId());
+    cmd.set_ability_index(0);
+    ResponseContainer rc(0);
+    ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    Server_Card *spell = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(setAttr(players[0], golem->getId(), AttrPhasedOut, "1"), Response::RespOk);
+    resolve(players[0], spell, ges); // with no effect left to apply the resolve is refused as not automated
+    game->recomputeStatics(ges);
+    EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
 } // namespace

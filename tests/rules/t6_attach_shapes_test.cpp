@@ -51,8 +51,11 @@ TEST(T6AttachShapesTest, AttachChoicesReadTheHostsController)
 
 TEST(T6AttachShapesTest, OtherAttachChoicesRelationsStayManual)
 {
-    // Glamer Spinners: the relation to the target itself, not to the host of a targeted Aura, is still not read.
-    EXPECT_TRUE(reasons("DB$ Attach | ValidTgts$ Permanent | Object$ Valid Aura.AttachedTo Targeted | "
+    // The relation to the target itself is read only for Glamer Spinners' "every Aura on the target" form.
+    EXPECT_EQ(reasons("DB$ Attach | ValidTgts$ Permanent | Object$ Valid Aura.AttachedTo Targeted | "
+                      "Choices$ Permanent.sharesControllerWith Targeted | Move$ True"),
+              QStringList{});
+    EXPECT_TRUE(reasons("DB$ Attach | ValidTgts$ Permanent | Object$ Targeted | "
                         "Choices$ Permanent.sharesControllerWith Targeted | Move$ True")
                     .contains("attach:choices"));
 }

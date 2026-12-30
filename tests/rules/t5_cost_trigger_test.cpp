@@ -209,14 +209,12 @@ TEST(T5CostTrigger, TriggeredSourcesAreReturnedOrSacrificed)
 
 TEST(T5CostTrigger, ShapesThatNeedAnotherSeamStayManual)
 {
-    // Mana with a repeat count, an unannounced X, CollectEvidence, Forage and a loyalty counter amount need a
+    // Mana with a repeat count, an unannounced X and a loyalty counter amount need a
     // payment the Unless path does not plan yet: each keeps its own reason instead of running free.
     const QList<QPair<QString, QString>> refused = {
         {QStringLiteral("Mana<1 G\\NumTimes>"), QStringLiteral("SVar:NumTimes:Count$Valid Artifact.YouCtrl\n")},
         {QStringLiteral("X R"), QStringLiteral("SVar:X:Count$Valid Artifact.YouCtrl\n")},
         {QStringLiteral("X X"), QStringLiteral("SVar:X:Count$Valid Artifact.YouCtrl\n")},
-        {QStringLiteral("CollectEvidence<X>"), QStringLiteral("SVar:X:Count$Valid Artifact.YouCtrl\n")},
-        {QStringLiteral("Forage"), QString()},
         {QStringLiteral("SubCounter<X/LOYALTY>"), QStringLiteral("SVar:X:Count$Valid Artifact.YouCtrl\n")},
     };
     for (const auto &each : refused) {
@@ -228,9 +226,10 @@ TEST(T5CostTrigger, ShapesThatNeedAnotherSeamStayManual)
     }
     // A supported exile followed by an unread part is refused as a whole, naming the whole cost.
     const QStringList mixed =
-        costReasons(kDies, QStringLiteral("ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<X>"),
+        costReasons(kDies, QStringLiteral("ExileAnyGrave<1/Card.TriggeredNewCard> SubCounter<X/LOYALTY>"),
                     "SVar:X:Count$Valid Artifact.YouCtrl\n");
-    EXPECT_TRUE(mixed.join(QLatin1Char(' '))
-                    .contains(QStringLiteral("trigger-cost:ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<X>")))
+    EXPECT_TRUE(
+        mixed.join(QLatin1Char(' '))
+            .contains(QStringLiteral("trigger-cost:ExileAnyGrave<1/Card.TriggeredNewCard> SubCounter<X/LOYALTY>")))
         << mixed.join(QLatin1Char(',')).toStdString();
 }

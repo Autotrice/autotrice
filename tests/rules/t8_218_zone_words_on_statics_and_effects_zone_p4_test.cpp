@@ -98,12 +98,13 @@ TEST(T8_218ZoneWordsP4, TargetedTwoZoneOriginStaysManual)
     EXPECT_TRUE(has(reasons, "zone:ChangeZone.Origin.Graveyard")) << joined(reasons);
 }
 
-TEST(T8_218ZoneWordsP4, ChosenCardWithoutOriginStaysManualBesideItsCounters)
+TEST(T8_218ZoneWordsP4, ChosenCardWithoutOriginIsReadWhereItsAmountCannotBeWorkedOut)
 {
-    // Chief Montgomery Scott: the chosen card enters with two counter types. Missing: the counter path reads a
-    // chosen card only when it leaves a graveyard, not from the hand the card was chosen from.
+    // Chief Montgomery Scott: the chosen card enters with counters. t8-930 reads the chosen card from wherever it sits
+    // (hand or library), so the missing origin is no longer a reason; an amount `X` with no SVar to read it from
+    // still is.
     const QStringList reasons = reasonsOf("DB$ ChangeZone | Destination$ Battlefield | Defined$ ChosenCard | "
                                           "WithCountersType$ P1P1,CHARGE | WithCountersAmount$ X");
-    EXPECT_TRUE(has(reasons, "zone:ChangeZone.Origin.(none)")) << joined(reasons);
+    EXPECT_FALSE(has(reasons, "zone:ChangeZone.Origin.(none)")) << joined(reasons);
     EXPECT_TRUE(has(reasons, "param:ChangeZone.WithCounters")) << joined(reasons);
 }

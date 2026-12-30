@@ -45,7 +45,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -109,12 +108,14 @@ const char *kScripts[][2] = {
                "Attributes$ Saddled | Activate$ False\n"},
     {"unsuspect", "Name:Test Unsuspect\nManaCost:B\nTypes:Sorcery\nA:SP$ AlterAttribute | Defined$ Valid "
                   "Creature.YouCtrl | Attributes$ Suspected | Activate$ False\n"},
+    {"absolve", "Name:Test Absolve\nManaCost:4 W\nTypes:Sorcery\nA:SP$ AlterAttribute | Defined$ Valid "
+                "Creature.IsSuspected | Attributes$ Suspected | Activate$ False\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Suspect All", "Test Saddle", "Test Unsuspect"}) {
+    for (const char *name : {"Test Suspect All", "Test Saddle", "Test Unsuspect", "Test Absolve"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -195,6 +196,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -363,19 +365,64 @@ TEST_F(AlterAttributeTest, LeavingTheBattlefieldEndsIt)
     EXPECT_FALSE(again->isSuspected()) << "a new object is not suspected";
 }
 
-TEST_F(AlterAttributeTest, OtherAttributesAndUnsuspectingStayManual)
+TEST_F(AlterAttributeTest, OtherAttributesStayManual)
 {
     startGame();
     Server_Player *p = players[0];
     Server_Card *bear = put(p, "Test Bear");
     ASSERT_NE(bear, nullptr);
-    for (const char *name : {"Test Saddle", "Test Unsuspect"}) {
-        Server_Card *spell = put(p, name, ZoneNames::STACK);
-        ASSERT_NE(spell, nullptr);
+    Server_Card *spell = put(p, "Test Saddle", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(p, spell, ges), Response::RespOk) << "Test Saddle";
+    EXPECT_FALSE(bear->isSuspected());
+}
+
+TEST_F(AlterAttributeTest, UnsuspectClearsTheFlagAndUndoRestoresIt)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    CAST(suspend, "Test Suspect All", p);
+    {
         GameEventStorage ges;
-        EXPECT_NE(resolve(p, spell, ges), Response::RespOk) << name;
-        EXPECT_FALSE(bear->isSuspected()) << name;
+        ASSERT_EQ(resolve(p, suspend, ges), Response::RespOk);
     }
+    ASSERT_TRUE(bear->isSuspected());
+    CAST(spell, "Test Unsuspect", p);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_FALSE(bear->isSuspected());
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(p, undoEvents), Response::RespOk);
+    EXPECT_TRUE(bear->isSuspected());
+}
+
+TEST_F(AlterAttributeTest, AbsolveUnsuspectsEverySuspectedCreatureAndUndoRestoresThem)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *first = put(p, "Test Bear");
+    Server_Card *second = put(p, "Test Bear");
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
+    CAST(suspend, "Test Suspect All", p);
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(p, suspend, ges), Response::RespOk);
+    }
+    ASSERT_TRUE(first->isSuspected());
+    ASSERT_TRUE(second->isSuspected());
+    CAST(spell, "Test Absolve", p);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    EXPECT_FALSE(first->isSuspected());
+    EXPECT_FALSE(second->isSuspected());
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(p, undoEvents), Response::RespOk);
+    EXPECT_TRUE(first->isSuspected());
+    EXPECT_TRUE(second->isSuspected());
 }
 
 TEST_F(AlterAttributeTest, AutomationOffAutomatesNothing)

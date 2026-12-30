@@ -86,7 +86,7 @@ TEST(T8_495CastingWithBlitzOrSurgeFromOther, MayPlayValidSAReadsARunningCastMode
 
 TEST(T8_495CastingWithBlitzOrSurgeFromOther, MayPlayValidSAKeepsAnUnrunModeManual)
 {
-    for (const char *mode : {"Spell.Bestow", "Spell.Mutate", "Spell.Teamwork"}) {
+    for (const char *mode : {"Spell.Bestow", "Spell.Teamwork"}) {
         const QByteArray text = (QStringLiteral("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | "
                                                 "MayPlay$ True | ValidSA$ ") +
                                  QLatin1String(mode))

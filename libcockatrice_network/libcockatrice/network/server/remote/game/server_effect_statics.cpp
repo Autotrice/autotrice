@@ -15,6 +15,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -169,7 +170,8 @@ void markTriggerRemembered(rules::CardFacts &facts,
                            int effectId,
                            const Server_Card *subject,
                            const QString &originZone,
-                           const QString &destinationZone)
+                           const QString &destinationZone,
+                           int eventZoneChanges)
 {
     for (const EffectStatic &entry : game->getEffectStatics()) {
         if (entry.id != effectId || (!entry.remembers && !entry.imprints)) {
@@ -190,7 +192,13 @@ void markTriggerRemembered(rules::CardFacts &facts,
             return std::any_of(list.cbegin(), list.cend(), [&](const RememberedObject &object) {
                 return subject && object.card == subject && !(object.recorded && object.object.isNull()) &&
                        inZone(object) &&
-                       (object.zoneChanges < 0 || subject->getZoneChanges() - object.zoneChanges <= 1);
+                       (object.zoneChanges < 0 ||
+                        // The leaving event names the count the card had as it left: that is the object it
+                        // remembered (or the one after, when it was recorded where it arrived). A source that left
+                        // and came back within one resolve is two changes on by the time the trigger is offered.
+                        (eventZoneChanges >= 0
+                             ? (object.zoneChanges == eventZoneChanges || object.zoneChanges == eventZoneChanges + 1)
+                             : subject->getZoneChanges() - object.zoneChanges <= 1));
             });
         };
         if (entry.remembers) {
@@ -369,6 +377,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
         const rules::CardFace *face = entryFaceOf(library, card, entry);
         EffectReplacementSource source{controller, card, face, {}, {}, {}, {}, {}};
         source.effectId = entry.id;
+        source.rememberedCount = int(entry.remembered.size());
         source.chosenNumber = entry.chosenNumber;
         source.chosenColor = entry.chosenColor;
         source.chosenName = entry.chosenName;
@@ -384,6 +393,8 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
                 source.retiresEffect.append(read.retiresEffect);
                 source.gainsLife.append(read.gainsLife);
                 source.needsRememberedPlayer.append(read.playerRemembered);
+                source.needsSourceForm.append({read.sourceNotRemembered, read.sourceControllerRemembered});
+                source.needsTargetController.append(read.targetOrControllerRemembered);
             }
         }
         for (const RememberedObject &object : entry.remembered) {
@@ -415,8 +426,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
             return cache->anyReplacementGrantor;
         }
         for (const Server_Player *player : livePlayers(game)) {
-            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-            for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            for (const Server_Card *card : serverrules::permanentsOf(player)) {
                 const rules::CardFace *face = card->getFaceDown() ? nullptr : printedFaceOf(library, card);
                 for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
                     if (line.has(QStringLiteral("AddReplacementEffect")) ||
@@ -432,9 +442,8 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
         const StaticGrants grants(game, library, false, false, false, false, true);
         if (!grants.empty()) {
             for (Server_Player *player : livePlayers(game)) {
-                const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                for (const Server_Card *receiver : table ? table->getCards() : QList<Server_Card *>()) {
-                    if (receiver->getFaceDown() || receiver->isOfferedTrigger() || !exists(receiver)) {
+                for (const Server_Card *receiver : serverrules::permanentsOf(player)) {
+                    if (receiver->getFaceDown() || receiver->isOfferedTrigger()) {
                         continue;
                     }
                     QList<rules::ScriptAbility> lines;
@@ -456,6 +465,8 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
                         source.needsImprinted.append({false, false});
                         source.retiresEffect.append(false);
                         source.gainsLife.append(false);
+                        source.needsSourceForm.append({false, false});
+                        source.needsTargetController.append(false);
                     }
                     sources.append(source);
                 }
@@ -532,11 +543,12 @@ std::shared_ptr<Server_Card> snapshotSpellCopy(const Server_Card *copy)
     card->setChosenType(copy->getChosenType());
     card->setChosenColor(copy->getChosenColor());
     card->setChosenName(copy->getChosenName());
+    card->setChosenNumber(copy->getChosenNumber(), copy->getChosenNumberSecret());
     return card;
 }
 
-const rules::CardFace *entryFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card,
-                                   const EffectStatic &entry)
+const rules::CardFace *
+entryFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card, const EffectStatic &entry)
 {
     if (!entry.faceName.isEmpty() && !entry.faceScript.isEmpty()) {
         const auto lookup = library.find(entry.faceScript);
@@ -544,6 +556,12 @@ const rules::CardFace *entryFaceOf(const rules::CardScriptLibrary &library, cons
             for (const rules::CardFace &face : lookup.script->faces) {
                 if (face.name == entry.faceName) {
                     return &face;
+                }
+            }
+            // KW-FUSE: an effect a fused spell made names the whole card ("A // B"), the face that holds both halves.
+            if (lookup.script->isSplit() && entry.faceName == lookup.script->cockatriceName()) {
+                if (const auto fused = fusedScriptOf(lookup.script)) {
+                    return &fused->faces[0];
                 }
             }
         }
@@ -574,8 +592,13 @@ const rules::CardFace *detachedFaceOf(const rules::CardScriptLibrary &library, c
                 return &face;
             }
         }
+        if (lookup.script->isSplit() && entry.sourceActiveFace == lookup.script->cockatriceName()) {
+            if (const auto fused = fusedScriptOf(lookup.script)) {
+                return &fused->faces[0];
+            }
+        }
     }
-    return &lookup.script->faces[lookup.face];
+    return lookup.face >= 0 ? &lookup.script->faces[lookup.face] : nullptr;
 }
 
 QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::CardScriptLibrary &library)
@@ -606,12 +629,25 @@ QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::
             // planeswalker's -7) names that face from the entry's own face; the offer token must carry it.
             QString activeFace = card ? card->getActiveFace() : entry.sourceActiveFace;
             const QString sourceName = card ? card->getName() : entry.sourceName;
-            if (activeFace.isEmpty() && !face->name.isEmpty() && face->name != sourceName) {
-                activeFace = face->name;
+            if (activeFace.isEmpty() && !face->name.isEmpty()) {
+                // KW-FUSE: the fused face carries the whole card's name ("A // B"), equal to the source's own, yet
+                // it is still a face the offer must name once the card has left the stack and lost its active face.
+                bool fusedFace = false;
+                if (face->name == sourceName) {
+                    const auto lookup = library.find(sourceName);
+                    if (lookup) {
+                        const auto fused = fusedScriptOf(lookup.script);
+                        fusedFace = fused && face == &fused->faces[0];
+                    }
+                }
+                if (face->name != sourceName || fusedFace) {
+                    activeFace = face->name;
+                }
             }
             sources.append({entry.id, controller, card, face, entry.triggers, entry.spentTriggers, entry.isPermanent(),
-                            entry.delayed, entry.extraTurnDelayed, entry.delayedExecute,
-                            sourceName, card ? card->getProviderId() : entry.sourceProviderId, activeFace});
+                            entry.delayed, entry.extraTurnDelayed, entry.delayedExecute, sourceName,
+                            card ? card->getProviderId() : entry.sourceProviderId, activeFace, entry.chosenName,
+                            entry.chosenColor});
         }
     }
     return sources;
@@ -674,13 +710,16 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
     for (const EndStepDuty &duty : game->getEndStepDuties()) {
         const Server_Card *token = game->endStepDutyCard(duty);
         if (token) {
-            const char *what = duty.what() == EndStepDuty::What::Exile       ? "exiled"
-                               : duty.what() == EndStepDuty::What::Sacrifice ? "sacrificed"
-                                                                             : "destroyed";
+            const char *what = duty.what() == EndStepDuty::What::Exile            ? "exiled"
+                               : duty.what() == EndStepDuty::What::Sacrifice      ? "sacrificed"
+                               : duty.what() == EndStepDuty::What::RemoveCounters ? "stripped of its counters"
+                               : duty.what() == EndStepDuty::What::ReturnToHand   ? "returned to its owner's hand"
+                                                                                  : "destroyed";
             const char *when = duty.when() == EndStepDuty::When::EndOfCombat   ? "at end of combat"
                                : duty.when() == EndStepDuty::When::YourEndStep ? "at your next end step"
                                : duty.when() == EndStepDuty::When::YourUpkeep  ? "at your next upkeep"
-                                                                              : "at the beginning of the next end step";
+                               : duty.when() == EndStepDuty::When::Cleanup     ? "in the cleanup step"
+                                                                           : "at the beginning of the next end step";
             lines.append(
                 QStringLiteral("%1: %2 (from %3) is %4 %5")
                     .arg(token->getName(), token->getName(), duty.source, QLatin1String(what), QLatin1String(when)));
@@ -779,6 +818,7 @@ void endSpentForgetOnCast(Server_Game *game)
             step.cardId = entry.sourceCardId;
             step.data.insert(QStringLiteral("ended"), true);
             step.data.insert(QStringLiteral("endedIndex"), i);
+            step.data.insert(QStringLiteral("endedMoment"), game->effectsNextMoment());
             step.data.insert(QStringLiteral("endedEntry"), QVariant::fromValue(entry));
             game->addToResolve(game->getResolveDepth(), {}, {step});
         }
@@ -826,6 +866,42 @@ bool isEffectEmblemCard(Server_Game *game, const Server_Card *card)
     for (const EffectStatic &entry : game->getEffectStatics()) {
         if (entry.emblemCardId == card->getId() && entry.controllerId == controllerId) {
             return true;
+        }
+    }
+    return false;
+}
+
+ResolveUndoStep effectEndedStep(Server_Game *game, const EffectStatic &entry, int index)
+{
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.handler = QStringLiteral("EffectStatic");
+    step.playerId = entry.controllerId;
+    step.cardId = entry.sourceCardId;
+    step.data.insert(QStringLiteral("ended"), true);
+    step.data.insert(QStringLiteral("endedIndex"), index);
+    step.data.insert(QStringLiteral("endedMoment"), game->effectsNextMoment());
+    step.data.insert(QStringLiteral("endedEntry"), QVariant::fromValue(entry));
+    return step;
+}
+
+bool witherDamageActive(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(each);
+        if (!player || player->getConceded()) {
+            continue;
+        }
+        for (const Server_Card *holder : permanentsOf(player)) {
+            if (holder->getFaceDown()) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, holder);
+            for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
+                if (rules::isWitherDamageStatic(line)) {
+                    return true;
+                }
+            }
         }
     }
     return false;

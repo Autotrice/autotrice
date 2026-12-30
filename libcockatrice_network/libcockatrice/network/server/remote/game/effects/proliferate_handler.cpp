@@ -9,8 +9,8 @@
 // effectsupport::replacedCounterCount and each added to a player through replacedPlayerCounterCount (the proliferating
 // player puts them), counted on the board as each round finds it. A replacement line the server can't read that could
 // apply refuses the resolve before the question. `RememberPut$ True` remembers the picked permanents that really get a
-// counter, for the later links of the resolve (`Valid Permanent.IsRemembered`). The undo step lists every counter actually raised with the value it
-// reached, and refuses when one has changed since.
+// counter, for the later links of the resolve (`Valid Permanent.IsRemembered`). The undo step lists every counter
+// actually raised with the value it reached, and refuses when one has changed since.
 
 #include "../../server_response_containers.h"
 #include "../effect_handler.h"
@@ -19,12 +19,15 @@
 #include "../server_cardzone.h"
 #include "../server_counter.h"
 #include "../server_game.h"
+#include "../server_gap_recorder.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
+#include "../server_rules_support.h"
 
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <tuple>
@@ -50,9 +53,7 @@ bool proliferates(const Server_Player *p, const Server_Counter *counter)
     if (counter->getId() == p->getPoisonCounterId()) {
         return true;
     }
-    static const QStringList kinds = {QStringLiteral("poison"), QStringLiteral("energy"), QStringLiteral("experience"),
-                                      QStringLiteral("rad"), QStringLiteral("radiation")};
-    return kinds.contains(counter->getName().trimmed().toLower());
+    return !rules::playerCounterName(counter->getName()).isEmpty();
 }
 
 bool cardHasCounters(const Server_Card *card)
@@ -86,11 +87,8 @@ int addedCounters(const rules::CardScriptLibrary *library,
     if (!library) {
         return 1;
     }
-    QString kind = card->getCounterType(counterId);
-    if (kind.isEmpty()) {
-        kind = Server_Card::canonicalCounterType(counterId);
-    }
-    return effectsupport::replacedCounterCount(*library, players, card, controller, kind, 1, caster);
+    return effectsupport::replacedCounterCount(*library, players, card, controller,
+                                               effectsupport::counterKindOf(card, counterId), 1, caster);
 }
 
 class ProliferateEffect : public PlannedEffect
@@ -182,7 +180,7 @@ public:
                         total = {total.first + now->getCount() - before, now->getCount()};
                         if (Server_Game *game = p->getGame()) {
                             const int placer = game->setCounterActor(caster->getPlayerId());
-                            game->notePlayerCounterEvent(p->getPlayerId(), counter->getName().trimmed().toLower(),
+                            game->notePlayerCounterEvent(p->getPlayerId(), rules::playerCounterKey(counter->getName()),
                                                          now->getCount() - before);
                             game->setCounterActor(placer);
                         }
@@ -250,6 +248,20 @@ public:
             }
             return {};
         }
+        if (ctx.library) {
+            // "If you would proliferate, proliferate twice instead" (Tekuthal): each proliferate runs again.
+            const Server_Card *unknown = nullptr;
+            const int repeat = effectsupport::replacedEventTimes(*ctx.library, ctx.players, ctx.caster,
+                                                                 rules::ReplacementSpec::ProliferateEvent, &unknown);
+            if (unknown) {
+                const QString reason =
+                    QStringLiteral("%1 changes how you proliferate; proliferate by hand").arg(nameOf(unknown));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
+                return reason;
+            }
+            times *= repeat;
+        }
         if (times > kMaxRounds) {
             return QStringLiteral("too many times to ask about; proliferate by hand");
         }
@@ -259,14 +271,18 @@ public:
         prompt.min = 0;
         prompt.text = QStringLiteral("Proliferate: choose any number of permanents and players with counters");
         for (Server_Player *p : ctx.players) {
-            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-            for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            for (const Server_Card *card : serverrules::permanentsOf(p)) {
                 if (!cardHasCounters(card)) {
                     continue;
                 }
-                if (ctx.library) {
-                    if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                            *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, card)) {
+                const QMap<int, int> counters = ctx.library ? card->getCounters() : QMap<int, int>();
+                for (auto it = counters.cbegin(); it != counters.cend(); ++it) {
+                    const Server_Card *replacer =
+                        it.value() > 0 ? effectsupport::counterBlocker(*ctx.library, ctx.players,
+                                                                       effectsupport::CounterPlacement::moreOf(
+                                                                           card, p, it.key(), ctx.caster, ctx.spell))
+                                       : nullptr;
+                    if (replacer) {
                         return QStringLiteral("%1 changes how counters are put on %2; proliferate by hand")
                             .arg(nameOf(replacer), nameOf(card));
                     }
@@ -282,10 +298,17 @@ public:
         }
         for (Server_Player *p : ctx.players) {
             if (playerHasCounters(p)) {
-                if (ctx.library) {
-                    // A line about players can't be told from one about permanents when it can't be read.
-                    if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                            *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                const QList<Server_Counter *> counters =
+                    ctx.library ? p->getCounters().values() : QList<Server_Counter *>();
+                for (const Server_Counter *counter : counters) {
+                    const Server_Card *replacer =
+                        proliferates(p, counter)
+                            ? effectsupport::counterBlocker(
+                                  *ctx.library, ctx.players,
+                                  effectsupport::CounterPlacement::onPlayer(
+                                      p, rules::playerCounterName(counter->getName()), ctx.caster, ctx.spell))
+                            : nullptr;
+                    if (replacer) {
                         return QStringLiteral("%1 changes how counters are put on players; proliferate by hand")
                             .arg(nameOf(replacer));
                     }
@@ -301,7 +324,10 @@ public:
             if (remembers) {
                 ctx.remembered->produced = true;
             }
-            return {}; // nothing has a counter
+            // Nothing has a counter: still a proliferate action per time (CR 701.34), so its triggers fire.
+            out.effects.append(std::make_shared<ProliferateEffect>(QList<ProliferateEffect::Round>(), ctx.caster,
+                                                                   ctx.library, ctx.players, times));
+            return {};
         }
         if (prompt.options.size() > kMaxOptions) {
             return QStringLiteral("too many permanents have counters to list; proliferate by hand");
@@ -363,8 +389,7 @@ public:
     {
         const QMap<int, int> counters = card->getCounters();
         for (auto it = counters.cbegin(); it != counters.cend(); ++it) {
-            if (it.value() > 0 &&
-                addedCounters(ctx.library, ctx.players, card, controller, it.key(), ctx.caster) > 0) {
+            if (it.value() > 0 && addedCounters(ctx.library, ctx.players, card, controller, it.key(), ctx.caster) > 0) {
                 return true;
             }
         }

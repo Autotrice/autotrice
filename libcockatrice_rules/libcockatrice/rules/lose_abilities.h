@@ -4,6 +4,7 @@
 #define COCKATRICE_RULES_LOSE_ABILITIES_H
 
 #include "card_script.h"
+#include "pt_static.h"
 #include "static_condition.h"
 #include "valid_selector.h"
 
@@ -30,6 +31,8 @@ struct LoseAbilitiesStatic
     bool present = false;
     ValidSelector affected;
     StaticCondition condition;
+    /// `AffectedZone$` words this line works in: Battlefield by default; Graveyard only when parsed with `anyZone`.
+    AffectedZones zones;
     QStringList unsupported;
 
     [[nodiscard]] bool supported() const
@@ -37,7 +40,10 @@ struct LoseAbilitiesStatic
         return present && unsupported.isEmpty();
     }
 
-    static LoseAbilitiesStatic parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
+    /// @param anyZone also read a line whose `AffectedZone$` is Graveyard (Yixlid Jailer). Without it such a line is
+    ///        "not present", as it changes nothing on the battlefield; only the ability-loss walk passes true.
+    static LoseAbilitiesStatic
+    parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {}, bool anyZone = false);
 };
 
 /// CR 208.5: parses a printed `PT:` string when a layer 7a `*/*` CDA was stripped by a removal in layer 6:

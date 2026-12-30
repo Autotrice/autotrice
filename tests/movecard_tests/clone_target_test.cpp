@@ -172,6 +172,7 @@ public:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -301,7 +302,8 @@ TEST_F(CloneTargetTest, UntilYourNextTurnEndsAsTheControllersTurnBeginsNotAtClea
     ASSERT_TRUE(bear->isTempCopy());
     const int mine = players[0]->getPlayerId();
     const int theirs = players[1]->getPlayerId();
-    EXPECT_EQ(bear->getTempCopyUntilPlayer(), mine);
+    EXPECT_EQ(bear->getTempCopyDuration().kind, serverrules::Duration::Kind::UntilPlayerTurn);
+    EXPECT_EQ(bear->getTempCopyDuration().playerId, mine);
     game->setActivePlayer(theirs); // my turn ends and an opponent's begins: the copy stays
     EXPECT_EQ(bear->getCopyOf(), QString("Test Giant"));
     game->setActivePlayer(mine); // my next turn begins: it ends

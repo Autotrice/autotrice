@@ -6,7 +6,9 @@
 #include "../server_room.h"
 #include "effect_handler.h"
 #include "effect_support.h"
+#include "effects/replacement_body.h"
 #include "effects/replacement_order.h"
+#include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -16,6 +18,7 @@
 #include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
+#include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
 #include "server_life_statics.h"
 #include "server_lost_abilities.h"
@@ -23,11 +26,15 @@
 #include "server_player.h"
 #include "server_prepared.h"
 #include "server_rules_support.h"
+#include "server_text_box_swap.h"
 
 #include <QHash>
+#include <QRegularExpression>
 #include <algorithm>
+#include <functional>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/cant_attach.h>
@@ -47,6 +54,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/set_state_spec.h>
 #include <libcockatrice/rules/static_condition.h>
+#include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <limits>
@@ -60,22 +68,22 @@ void recordUntappedGap(Server_Game *game, const Server_Card *card, EnterPlan &pl
         return;
     }
     plan.untappedGapRecorded = true;
-    gaplog::recordGap(game, QStringLiteral("refused:enters-untapped"), card->getName(), {}, QStringLiteral("Moved"),
-                      QStringLiteral("EntersUntapped"), QStringLiteral("enter"));
+    gaplog::noteResolveGap(game, QStringLiteral("refused:enters-untapped"), card->getName(), {},
+                           QStringLiteral("Moved"), QStringLiteral("EntersUntapped"), QStringLiteral("enter"));
 }
 
 void emitPreMoveRefusal(Server_Game *game,
-                        Server_Player *controller,
+                        Server_AbstractPlayer *controller,
                         const Server_Card *card,
                         const EnterPlan::DeferredNotice &notice,
                         GameEventStorage &ges)
 {
-    gaplog::recordGap(game, QStringLiteral("pick:enter-choice-manual"), card->getName(), {}, {},
-                      QStringLiteral("%1: %2").arg(notice.what, notice.reason), notice.gapBucket);
+    gaplog::noteResolveGap(game, QStringLiteral("pick:enter-choice-manual"), card->getName(), {}, {},
+                           QStringLiteral("%1: %2").arg(notice.what, notice.reason), notice.gapBucket);
     Event_GameLogNotice eventNotice;
     eventNotice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
     eventNotice.set_card_id(card->getId());
-    eventNotice.set_card_name(card->getName().toStdString());
+    eventNotice.set_card_name(effecthandlers::nameOf(card).toStdString());
     eventNotice.set_zone_name(ZoneNames::TABLE);
     eventNotice.set_reason(QStringLiteral("%1 by hand: %2").arg(notice.what, notice.reason).toStdString());
     game->enqueueRefusal(eventNotice, controller->getPlayerId(), card, ges);
@@ -90,14 +98,8 @@ struct ExistingLossResult
 
 bool hasBattlefieldEffectZone(const rules::ScriptAbility &ability)
 {
-    if (!rules::AffectedZones::parse(ability).names(QStringLiteral("Battlefield"))) {
-        return false;
-    }
-    if (ability.has(QStringLiteral("EffectZone")) &&
-        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
-        return false;
-    }
-    return true;
+    return rules::AffectedZones::parse(ability).names(QStringLiteral("Battlefield")) &&
+           rules::effectZoneNames(ability, QStringLiteral("Battlefield"));
 }
 
 rules::Match matchQuietly(const rules::ValidSelector &selector, const rules::CardFacts &facts)
@@ -187,11 +189,16 @@ bool anyKeywordModifiersLookahead(Server_Game *game,
     return false;
 }
 
+/// Whether a type-changing line of a permanent is settled for the board being asked about.
+using SettledTypeLine = std::function<
+    bool(const Server_Player *, const Server_Card *, const rules::CardFace &, const rules::ScriptAbility &)>;
+
 bool anyExistingUncertainTypeChanger(const QList<Server_Player *> &players,
                                      const rules::CardScriptLibrary &library,
-                                     const QSet<const Server_Card *> &excluded)
+                                     const QSet<const Server_Card *> &excluded,
+                                     const SettledTypeLine &settled = {})
 {
-    auto cardHasUncertain = [&](const Server_Card *card, const rules::CardFace *face) {
+    auto cardHasUncertain = [&](const Server_Player *player, const Server_Card *card, const rules::CardFace *face) {
         if (excluded.contains(card) || card->getFaceDown() || !face) {
             return false;
         }
@@ -206,7 +213,7 @@ bool anyExistingUncertainTypeChanger(const QList<Server_Player *> &players,
             for (const QString &type : grant.types) {
                 subtypesOnly = subtypesOnly && !cardTypes.contains(type);
             }
-            if (!subtypesOnly) {
+            if (!subtypesOnly && !(settled && settled(player, card, *face, ability))) {
                 return true;
             }
         }
@@ -216,7 +223,7 @@ bool anyExistingUncertainTypeChanger(const QList<Server_Player *> &players,
         if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(players.first()->getGame(), library)) {
             serverrules::ensureStaticIndex(*cache);
             for (const serverrules::BoardEvalCache::StaticCardRef &ref : cache->cardsWithStatics) {
-                if (cardHasUncertain(ref.card, ref.printedFace)) {
+                if (cardHasUncertain(ref.player, ref.card, ref.printedFace)) {
                     return true;
                 }
             }
@@ -228,7 +235,7 @@ bool anyExistingUncertainTypeChanger(const QList<Server_Player *> &players,
             if (excluded.contains(card) || card->getFaceDown()) {
                 continue;
             }
-            if (cardHasUncertain(card, serverrules::printedFaceOf(library, card))) {
+            if (cardHasUncertain(player, card, serverrules::printedFaceOf(library, card))) {
                 return true;
             }
         }
@@ -514,7 +521,9 @@ ExistingLossResult existingCardLoss(Server_Game *game,
             }
         }
     }
-    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
+    // Kept until the end of this function: the removers point into it.
+    const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
+    for (const serverrules::EffectStaticSource &effect : effectSources) {
         if (!effect.ability.has(QStringLiteral("RemoveAllAbilities"))) {
             continue;
         }
@@ -728,6 +737,13 @@ enum class EnterLineGate
     No,
     Unknown,
 };
+
+/// False when an enter choice is certainly not for this entry ("escapes with your choice of ..." on a card cast from
+/// a hand).
+bool choiceMayApply(const rules::EtbChooseSpec &spec, const rules::CardFacts &facts)
+{
+    return spec.gate.isEmpty() || rules::ValidSelector::parse(spec.gate).matches(facts) != rules::Match::No;
+}
 
 EnterLineGate selfEnterLineGate(const rules::ReplacementSpec &spec,
                                 const Server_Card *card,
@@ -1176,37 +1192,6 @@ effectsupport::OrderResult<TapOrderState> runTapOrder(const TapOrderState &start
         [](const TapOrderLine &line) { return line.key; });
 }
 
-void addCounterDelta(GameEventStorage &ges,
-                     Server_Player *controller,
-                     Server_CardZone *table,
-                     Server_Card *card,
-                     const QString &counterType,
-                     int delta,
-                     QList<ResolveUndoStep> *undoSteps = nullptr)
-{
-    if (delta <= 0) {
-        return;
-    }
-    const int before = card->getCounter(card->counterIdForType(counterType));
-    if (undoSteps) {
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::CardCounter;
-        step.playerId = controller->getPlayerId();
-        if (mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, counterType, before + delta,
-                                           &step)) {
-            undoSteps->append(step);
-            if (controller->getGame()) {
-                serverrules::invalidateActiveEvalCache(controller->getGame());
-            }
-        }
-    } else if (mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, counterType,
-                                              before + delta)) {
-        if (controller->getGame()) {
-            serverrules::invalidateActiveEvalCache(controller->getGame());
-        }
-    }
-}
-
 /// S2a2: the amount a `PutCounter | ETB$ True` enter line puts, read from the count expressions against what the
 /// Effect knows: the cards it remembers and the number it was given (`SetChosenNumber$`).
 std::optional<int> enterCounterAmount(const serverrules::EffectReplacementSource &source,
@@ -1490,10 +1475,9 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
         }
         if (item.token && (!item.tokenChosenType.isEmpty() || !item.tokenChosenColor.isEmpty())) {
             // The chosen creature type joins the script's type line, the chosen colour replaces its colours.
-            serverrules::applyTokenChosenFacts(item.tokenChosenType.isEmpty()
-                                                   ? QString()
-                                                   : face->types + QLatin1Char(' ') + item.tokenChosenType,
-                                               item.tokenChosenColor, facts);
+            serverrules::applyTokenChosenFacts(
+                item.tokenChosenType.isEmpty() ? QString() : face->types + QLatin1Char(' ') + item.tokenChosenType,
+                item.tokenChosenColor, facts);
         }
         if (!plan.copySourceFace.isEmpty()) {
             if (const rules::CardFace *copySrc = findStoredCopySourceFace(library, plan)) {
@@ -1537,9 +1521,10 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
         for (const QString &keyword : facts.keywords) {
             facts.changeling = facts.changeling || (creature && keyword.trimmed() == QLatin1String("Changeling"));
         }
-        if (plan.chosenCopyName.isEmpty() && item.card && !item.card->getName().isEmpty()) {
+        const serverrules::CardPublicIdentity enteringIdentity = serverrules::publicIdentityOf(item.card);
+        if (plan.chosenCopyName.isEmpty() && !enteringIdentity.faceDown && !enteringIdentity.name.isEmpty()) {
             facts.nameKnown = true;
-            facts.name = item.card->getName();
+            facts.name = library.realName(enteringIdentity.name);
         }
     } else if (plan.token) {
         facts.cmcKnown = true;
@@ -1578,6 +1563,8 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
         facts.impended = item.card->isImpended();
         facts.warpedKnown = true;
         facts.warped = item.card->isWarped();
+        facts.webSlingedKnown = true;
+        facts.webSlinged = item.card->isWebSlinged();
         facts.surgedKnown = true;
         facts.surged = item.card->isSurged();
         facts.castFromKnown = !item.card->getCastFromZone().isEmpty();
@@ -1653,10 +1640,11 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
             facts.colorsKnown = true;
             facts.colors.clear();
         }
+        const bool noManaCost = card->getCopyMods().noManaCost; // an Embalm token (CR 702.128a): mana value 0
         facts.cmcKnown = true;
-        facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
+        facts.cmc = noManaCost ? 0 : rules::ManaCost::parse(face->manaCost).manaValue();
         facts.manaCostKnown = true;
-        facts.manaCost = face->manaCost;
+        facts.manaCost = noManaCost ? QString() : face->manaCost;
         if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
             serverrules::applyTokenChosenFacts(card->getTokenTypes(), card->getColor(), facts);
         }
@@ -1681,13 +1669,14 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
         for (const QString &keyword : facts.keywords) {
             facts.changeling = facts.changeling || (creature && keyword.trimmed() == QLatin1String("Changeling"));
         }
-        const QString effectName = serverrules::nameInEffect(card);
+        const QString effectName = serverrules::nameInEffect(library, card);
+        const serverrules::CardPublicIdentity enteringIdentity = serverrules::publicIdentityOf(card);
         if (!effectName.isEmpty()) {
             facts.nameKnown = true;
             facts.name = effectName;
-        } else if (card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
+        } else if (card->getCopyOf().isEmpty() && !enteringIdentity.faceDown && !enteringIdentity.name.isEmpty()) {
             facts.nameKnown = true;
-            facts.name = card->getName();
+            facts.name = library.realName(enteringIdentity.name);
         }
     }
     facts.kickedKnown = card->getTimesKicked() >= 0;
@@ -1707,6 +1696,8 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
     facts.impended = card->isImpended();
     facts.warpedKnown = true;
     facts.warped = card->isWarped();
+    facts.webSlingedKnown = true;
+    facts.webSlinged = card->isWebSlinged();
     facts.surgedKnown = true;
     facts.surged = card->isSurged();
     const QString castZone =
@@ -1769,11 +1760,8 @@ rules::CardFacts holderFactsForLookahead(const EnterLookahead &lookahead,
         f.sourceChosenType = holder->getChosenType();
         f.sourceChosenColor = holder->getChosenColor();
         const rules::CardFacts src = serverrules::factsOf(library, holder, false, true);
-        f.sourceNameRef.known = src.nameless || src.nameKnown;
-        f.sourceNameRef.names.clear();
-        if (src.nameKnown) {
-            f.sourceNameRef.names.append(src.name);
-        }
+        f.sourceNameRef = {};
+        serverrules::fillNameRefFromFacts(src, f.sourceNameRef);
         f.sourceTypeRef.known = src.typesKnown;
         f.sourceTypeRef.typesMutable = src.typesMutable;
         f.sourceTypeRef.changeling = src.changeling;
@@ -1965,11 +1953,68 @@ bool resolveLookaheadColors(bool all,
     return true;
 }
 
-QStringList canonicalLookaheadColors(QStringList colors)
+/// Whether an entering permanent with @p face could change what a God's devotion line says about it other than by its
+/// own mana cost: a line that raises devotion or could take such a line away, or one that changes the types of
+/// anything but itself.
+bool mayDisturbDevotionTypes(const rules::CardFace *face)
 {
-    colors.removeDuplicates();
-    std::sort(colors.begin(), colors.end());
-    return colors;
+    return face && std::any_of(face->statics.cbegin(), face->statics.cend(), [](const rules::ScriptAbility &ability) {
+               if ((ability.kind == QLatin1String("Mode") && ability.api == QLatin1String("Devotion")) ||
+                   !ability.param(QStringLiteral("RemoveAllAbilities")).isEmpty()) {
+                   return true;
+               }
+               return rules::changesTypes(ability) &&
+                      ability.param(QStringLiteral("AffectedDefined")).trimmed() != QLatin1String("Self") &&
+                      ability.param(QStringLiteral("Affected")).trimmed() != QLatin1String("Card.Self");
+           });
+}
+
+/// The permanents of one player that count for a devotion, as boards that hold nothing else: as they are now, and with
+/// the entering permanent on the battlefield.
+struct DevotionLookahead
+{
+    rules::BoardView now;
+    rules::BoardView after;
+    bool changes = false; ///< the two boards differ, so a devotion may
+};
+
+/// @p entering is null when the entering permanent goes to another player.
+DevotionLookahead devotionLookaheadOf(const rules::CardScriptLibrary &library,
+                                      const Server_Player *player,
+                                      const QSet<const Server_Card *> &excluded,
+                                      const rules::CardFacts *entering)
+{
+    static const QRegularExpression coloured(QStringLiteral("[WUBRG]"));
+    const auto counts = [](const rules::CardFacts &facts) {
+        return !facts.manaCostKnown || facts.devotionBonus != 0 || facts.manaCost.contains(coloured);
+    };
+    const auto add = [player](rules::BoardView &board, const rules::CardFacts &facts) {
+        board.battlefield.append(facts);
+        board.battlefieldControllers.append(player->getPlayerId());
+    };
+    DevotionLookahead result;
+    for (const Server_Card *card : serverrules::permanentsOf(player)) {
+        if (card->getFaceDown()) {
+            continue; // no mana cost (CR 708.2a)
+        }
+        const rules::CardFacts facts = serverrules::factsOf(library, card, true, false, false, nullptr, false);
+        if (!counts(facts)) {
+            continue;
+        }
+        add(result.now, facts);
+        if (excluded.contains(card)) {
+            result.changes = true;
+        } else {
+            add(result.after, facts);
+        }
+    }
+    if (entering && counts(*entering)) {
+        rules::CardFacts facts = *entering;
+        facts.youControl = true;
+        add(result.after, facts);
+        result.changes = true;
+    }
+    return result;
 }
 
 /// CR 702.176a / 614.12: an impended permanent enters with its time counters, so the lookahead must already see them
@@ -2086,12 +2131,49 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                      [](const TypeSource &a, const TypeSource &b) { return a.timestamp < b.timestamp; });
 
     QList<serverrules::TypeGrantStep> grantSteps;
+    // The grants but this card's own `AddType$ ChosenType` line (see below): what decides whether it keeps its
+    // abilities.
+    QList<serverrules::TypeGrantStep> otherSteps;
     const QStringList baseTypes = result.facts.types;
     const bool baseChangeling = result.facts.changeling;
     if (!result.facts.typesKnown) {
         result.typesUncertain = true;
     }
-    const bool existingUncertain = anyExistingUncertainTypeChanger(players, library, boardExcluded);
+    // #3958: buildLookaheadBoard takes a God's types from the board as it is. They hold on the lookahead board too when
+    // the God is settled now and its devotion, counted with the entering permanent and without what is left out, gives
+    // the same answer. Devotion reads mana costs only, so just the permanents with a coloured symbol are looked at,
+    // once per player.
+    QHash<const Server_Player *, DevotionLookahead> devotions;
+    const SettledTypeLine settledByDevotion = [&](const Server_Player *owner, const Server_Card *god,
+                                                  const rules::CardFace &godFace, const rules::ScriptAbility &ability) {
+        if ((!faceDown && mayDisturbDevotionTypes(face)) ||
+            !serverrules::typeSettledByDevotion(ability, godFace.svars, god, owner, players, library)) {
+            return false;
+        }
+        auto devotion = devotions.constFind(owner);
+        if (devotion == devotions.cend()) {
+            devotion = devotions.insert(owner, devotionLookaheadOf(library, owner, boardExcluded,
+                                                                   owner == controller ? &result.facts : nullptr));
+        }
+        if (!devotion->changes) {
+            return true; // a token, a land, another player's card
+        }
+        const rules::StaticCondition condition = serverrules::typeGrantOf(godFace, ability).condition;
+        const auto gateOn = [&](const rules::BoardView &board) {
+            return condition.evaluate(condition.measure(board, godFace.svars));
+        };
+        const rules::Match gate = gateOn(devotion->after);
+        return gate != rules::Match::Unknown && gate == gateOn(devotion->now);
+    };
+    // Asked only once a line's condition has to be judged on the lookahead board; most entries have none.
+    std::optional<bool> existingUncertainKnown;
+    const auto existingUncertain = [&]() {
+        if (!existingUncertainKnown) {
+            existingUncertainKnown =
+                anyExistingUncertainTypeChanger(players, library, boardExcluded, settledByDevotion);
+        }
+        return *existingUncertainKnown;
+    };
     QList<SkippedTypeLine> skippedLines;
 
     for (const TypeSource &ts : typeSources) {
@@ -2158,7 +2240,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             if (grant.condition.conditional) {
                 const rules::BoardView board =
                     buildLookaheadBoard(game, library, players, ts.player, ts.card, ts.isSelf, controller, selfCard,
-                                        result.facts, boardExcluded, existingUncertain || result.typesUncertain);
+                                        result.facts, boardExcluded, result.typesUncertain || existingUncertain());
                 const rules::Match gate = grant.condition.evaluate(grant.condition.measure(board, ts.face->svars));
                 if (gate == rules::Match::No) {
                     continue;
@@ -2194,11 +2276,24 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                 continue;
             }
             grantSteps.append({types, removesLand, grant.removal, grant.allCreatureTypes});
+            // "As this land enters, choose a basic land type ... this land is the chosen type" (Multiversal Passage):
+            // the land is the chosen type because of the choice its as-enters replacement makes, so any self-affecting
+            // chosen-type grant (AffectedDefined$ Self) is kept out of the later steps that gate the replacement
+            // itself, so it does not take the replacement away (its mana abilities are read by the mana code, CR
+            // 305.7). A grant on another card (an Aura's AffectedDefined$ Enchanted) is not the card's own and is kept.
+            const bool grantsItself =
+                ability.param(QStringLiteral("AffectedDefined")).trimmed() == QLatin1String("Self");
+            if (!(ts.isSelf && grant.chosenType && grantsItself)) {
+                otherSteps.append(grantSteps.last());
+            }
             result.facts.types = baseTypes;
             bool loses = false;
             serverrules::applyTypeGrants(result.facts.types, grantSteps, &loses);
             result.facts.changeling = serverrules::changelingAfter(result.facts.types, baseChangeling, grantSteps);
-            result.losesIntrinsic = loses;
+            QStringList othersOnly = baseTypes;
+            bool othersLose = false;
+            serverrules::applyTypeGrants(othersOnly, otherSteps, &othersLose);
+            result.losesIntrinsic = othersLose;
             if (recheckSkippedTypeLines(skippedLines, result.facts.types, result.facts.changeling,
                                         result.typesUncertain, result.intrinsicLossUncertain) &&
                 result.uncertaintyReason.isEmpty()) {
@@ -2241,7 +2336,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             if (color.condition.conditional) {
                 const rules::BoardView board =
                     buildLookaheadBoard(game, library, players, controller, selfCard, true, controller, selfCard,
-                                        result.facts, boardExcluded, existingUncertain || result.typesUncertain);
+                                        result.facts, boardExcluded, result.typesUncertain || existingUncertain());
                 const rules::Match gate = color.condition.evaluate(color.condition.measure(board, face->svars));
                 if (gate == rules::Match::No) {
                     continue;
@@ -2256,7 +2351,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                 if (!hasCda) {
                     hasCda = true;
                     firstCda = std::move(cdaColors);
-                } else if (canonicalLookaheadColors(firstCda) != canonicalLookaheadColors(cdaColors)) {
+                } else if (serverrules::canonicalColors(firstCda) != serverrules::canonicalColors(cdaColors)) {
                     cdaConflict = true;
                 }
             }
@@ -2291,11 +2386,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
     auto evalColorLine = [&](const Server_Player *owner, const Server_Card *sourceCard, const rules::CardFace *sFace,
                              const rules::ScriptAbility &ability, const serverrules::EffectStaticSource *effect,
                              quint64 timestamp, bool sourceIsSelf) {
-        // CR 113.6b: a SetColor line on its own card with `EffectZone$ All` also hosts from the battlefield.
-        const bool allZoneSetColor = ability.has(QStringLiteral("SetColor")) &&
-                                     ability.param(QStringLiteral("EffectZone")).trimmed() == QLatin1String("All") &&
-                                     rules::AffectedZones::parse(ability).names(QStringLiteral("Battlefield"));
-        if (ability.api != QLatin1String("Continuous") || (!hasBattlefieldEffectZone(ability) && !allZoneSetColor)) {
+        if (ability.api != QLatin1String("Continuous") || !hasBattlefieldEffectZone(ability)) {
             return;
         }
         bool isSet = false;
@@ -2367,7 +2458,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
         if (cond.conditional) {
             const rules::BoardView board =
                 buildLookaheadBoard(game, library, players, owner, sourceCard, sourceIsSelf, controller, selfCard,
-                                    result.facts, boardExcluded, existingUncertain || result.typesUncertain);
+                                    result.facts, boardExcluded, result.typesUncertain || existingUncertain());
             const rules::Match gate = cond.evaluate(cond.measure(board, sFace->svars));
             if (gate == rules::Match::No) {
                 return;
@@ -2439,7 +2530,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             }
             if (e.overwrite) {
                 anyOverwrite = true;
-                const QStringList canon = canonicalLookaheadColors(e.colors);
+                const QStringList canon = serverrules::canonicalColors(e.colors);
                 if (!sawOverwrite) {
                     sawOverwrite = true;
                     firstCanon = canon;
@@ -2512,7 +2603,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                     if (!colorEffects[k].overwrite) {
                         continue;
                     }
-                    const QStringList canon = canonicalLookaheadColors(colorEffects[k].colors);
+                    const QStringList canon = serverrules::canonicalColors(colorEffects[k].colors);
                     if (!hasGroupOverwrite) {
                         hasGroupOverwrite = true;
                         groupCanon = canon;
@@ -2622,7 +2713,9 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             }
         }
     }
-    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
+    // Kept until the end of this function: the removers point into it.
+    const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
+    for (const serverrules::EffectStaticSource &effect : effectSources) {
         if (!effect.ability.has(QStringLiteral("RemoveAllAbilities"))) {
             continue;
         }
@@ -2692,7 +2785,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             if (r.spec.condition.conditional) {
                 const rules::BoardView board = buildLookaheadBoard(
                     game, library, players, r.player, r.source, r.isSelfEntering, controller, selfCard, result.facts,
-                    boardExcluded, existingUncertain || result.typesUncertain);
+                    boardExcluded, result.typesUncertain || existingUncertain());
                 gate = r.spec.condition.evaluate(r.spec.condition.measure(board, r.face->svars));
                 if (gate == rules::Match::No) {
                     return rules::Match::No;
@@ -2769,7 +2862,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             if (r.spec.condition.conditional) {
                 const rules::BoardView board = buildLookaheadBoard(
                     game, library, players, r.player, r.source, r.isSelfEntering, controller, selfCard, result.facts,
-                    boardExcluded, existingUncertain || result.typesUncertain);
+                    boardExcluded, result.typesUncertain || existingUncertain());
                 gate = r.spec.condition.evaluate(r.spec.condition.measure(board, r.face->svars));
                 if (gate == rules::Match::No) {
                     return rules::Match::No;
@@ -2830,6 +2923,13 @@ const rules::ReplacementSpec::EnterTapped *selfTapCondition(const rules::Replace
 {
     if (spec.kind == rules::ReplacementSpec::SelfEntersTapped) {
         return &spec.enterTapped;
+    }
+    // "As it enters, choose a type. Then you may pay N life; if you don't, it enters tapped" (Multiversal Passage).
+    if (spec.kind == rules::ReplacementSpec::EnterPromptLine && spec.enterPrompt.tapUnlessPayLife > 0 &&
+        spec.enterPrompt.reasons.isEmpty()) {
+        scratch.mode = rules::ReplacementSpec::EnterTapped::UnlessPayLife;
+        scratch.payLife = spec.enterPrompt.tapUnlessPayLife;
+        return &scratch;
     }
     if (spec.kind == rules::ReplacementSpec::SelfEntersWithCounters && spec.rememberedCounters.tapAfter) {
         scratch.mode = spec.rememberedCounters.tapCheckSvar.isEmpty()
@@ -2918,6 +3018,13 @@ rules::CardFace strippedFaceCopy(const rules::CardFace &face)
     return stripped;
 }
 
+/// The plan's key for "this profile's enters-under-chosen-control line (index @p rIdx) was settled"; the pre-move plan
+/// and the after-the-move report must agree on it.
+QString enterControlKey(const QString &profile, int rIdx)
+{
+    return QStringLiteral("enterControl:%1:%2").arg(profile).arg(rIdx);
+}
+
 QList<Server_Card *> preMoveCopyCandidates(Server_Game *game,
                                            const rules::CardScriptLibrary &library,
                                            const rules::EtbCopySpec &spec,
@@ -2932,7 +3039,7 @@ QList<Server_Card *> preMoveCopyCandidates(Server_Game *game,
     for (Server_Player *player : serverrules::livePlayers(game)) {
         const Server_CardZone *zone = player->getZones().value(grave ? ZoneNames::GRAVE : ZoneNames::TABLE);
         for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-            if (grave ? (card == entering) : excludedFromBoard.contains(card)) {
+            if (grave ? (card == entering) : (excludedFromBoard.contains(card) || !serverrules::exists(card))) {
                 continue;
             }
             rules::CardFacts facts = serverrules::factsOf(library, card, player == controller, false);
@@ -2942,6 +3049,10 @@ QList<Server_Card *> preMoveCopyCandidates(Server_Game *game,
                 facts.offBattlefield = true;
             }
             if (spec.clone.choicesSelector.matches(facts) != rules::Match::Yes) {
+                continue;
+            }
+            if (EnterBatch::entersUnderChosenControl(library, card)) {
+                blocked = true;
                 continue;
             }
             const rules::CardFace *graveFace = grave ? serverrules::faceOf(library, card) : nullptr;
@@ -2968,6 +3079,9 @@ QList<Server_Card *> preMoveDevourCandidates(const rules::CardScriptLibrary &lib
     const Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
     for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
         if (excludedFromBoard.contains(card) || card->isOfferedTrigger() || !serverrules::exists(card)) {
+            continue;
+        }
+        if (!serverrules::canSacrifice(card, false, controller)) {
             continue;
         }
         const rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
@@ -3030,7 +3144,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
                                                   extUntappedUnreadable, factsFn);
     const auto settleSelfExile = [&]() {
         if (extTapped && !extUntapped && plan.finalTapped) {
-            plan.retireEffectIds = selfExileIds;
+            plan.retireEffectIds.append(selfExileIds);
         }
     };
 
@@ -3040,7 +3154,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
 
     bool selfTapped = false;
     int tapUnlessLife = 0;
-    const rules::ReplacementSpec::EnterTapped *tapUnlessReveal = nullptr;
+    std::optional<rules::ReplacementSpec::EnterTapped> tapUnlessReveal; // a copy: the parsed line ends with its pass
     bool selfTapUncertain = false;
     if (!etbVetoed && !ownAbilitiesLost) {
         if (ownAbilitiesUncertain) {
@@ -3069,7 +3183,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
                 } else if (et->mode == rules::ReplacementSpec::EnterTapped::UnlessReveal ||
                            et->mode == rules::ReplacementSpec::EnterTapped::UnlessRevealOrControl) {
                     if (!plan.usedLines.contains(selfUnlessRevealKey) && !tapUnlessReveal) {
-                        tapUnlessReveal = et;
+                        tapUnlessReveal = *et;
                     }
                 } else {
                     bool unknown = false;
@@ -3088,7 +3202,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
     }
 
     if (!extUntapped && extUntappedUnreadable) {
-        if (plan.effectTapped || extTapped || selfTapped || tapUnlessLife > 0 || tapUnlessReveal != nullptr) {
+        if (plan.effectTapped || extTapped || selfTapped || tapUnlessLife > 0 || tapUnlessReveal.has_value()) {
             TapOrderLine unknownLine{1, TapOrderLine::Kind::ExtUntappedUnreadable, QStringLiteral("extUntapUnknown"), 0,
                                      false};
             const auto unknownRes = runTapOrder({plan.effectTapped, 0, false}, {unknownLine});
@@ -3145,15 +3259,14 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
         if (declineRes.kind != effectsupport::OrderResult<TapOrderState>::Kind::Unique ||
             payRes.kind != effectsupport::OrderResult<TapOrderState>::Kind::Unique ||
             !betterTapState(declineRes.state, payRes.state)) {
-            PromptSpec pspec;
-            pspec.kind = PromptSpec::UnlessPay;
-            pspec.responderId = playerId;
+            PromptSpec pspec =
+                twoOptionPrompt(PromptSpec::UnlessPay, playerId,
+                                QStringLiteral("Pay %1 life so %2 enters untapped?").arg(tapUnlessLife).arg(cardLabel),
+                                QStringLiteral("pay"), QStringLiteral("decline"),
+                                QStringLiteral("Pay %1 life").arg(tapUnlessLife), QStringLiteral("Enter tapped"));
             pspec.min = 1;
             pspec.max = 1;
             pspec.noPromptIfUnanswered = !canPay;
-            pspec.text = QStringLiteral("Pay %1 life so %2 enters untapped?").arg(tapUnlessLife).arg(cardLabel);
-            pspec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1 life").arg(tapUnlessLife)},
-                             {QStringLiteral("decline"), QStringLiteral("Enter tapped")}};
             QStringList keys;
             if (!ask(pspec, keys)) {
                 return false;
@@ -3431,6 +3544,169 @@ auraHostPrompt(Server_Game *game, const rules::CardScriptLibrary &library, Serve
     return pending;
 }
 
+struct EffectEnterCopyOutcome
+{
+    enum class Kind
+    {
+        None,
+        Refused,
+        Copy
+    };
+    Kind kind = Kind::None;
+    QString key; ///< `effcopy:<effectId>` usedLines key
+    int effectId = -1;
+    QString copiedName;
+    QString reason;
+};
+
+/// Resolves one live Effect's enter-as-a-copy line for @p face against @p facts, without changing any card or plan.
+static EffectEnterCopyOutcome effectEnterCopyForSource(Server_Game *game,
+                                                       const rules::CardScriptLibrary &library,
+                                                       const rules::CardFace *face,
+                                                       const serverrules::EffectReplacementSource &source,
+                                                       const rules::CardFacts &facts)
+{
+    EffectEnterCopyOutcome out;
+    for (const rules::ScriptAbility &line : source.lines) {
+        const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*source.face, line);
+        if (spec.kind != rules::ReplacementSpec::EffectEnterCopyLine) {
+            continue;
+        }
+        const rules::Match matched = matchQuietly(spec.effectEnterCopy.validCard, facts);
+        if (matched == rules::Match::No) {
+            continue;
+        }
+        out.key = QStringLiteral("effcopy:%1").arg(source.effectId);
+        out.effectId = source.effectId;
+        const auto refuse = [&](const QString &reason) {
+            out.kind = EffectEnterCopyOutcome::Kind::Refused;
+            out.reason = reason;
+            return out;
+        };
+        if (matched != rules::Match::Yes) {
+            return refuse(QStringLiteral("whether it is a creature or planeswalker is not known"));
+        }
+        if (rules::EtbCopySpec::parse(*face).present) {
+            return refuse(QStringLiteral("it has its own enters-as-a-copy line too (order not chosen)"));
+        }
+        const Server_Card *copied = source.remembered.isEmpty() ? nullptr : source.remembered.first();
+        QString copiedName; // the name to copy: the live card's, or its last-known one when it has left
+        if (!copied && source.rememberedCount == 1) {
+            // The chosen creature left the battlefield: copy its last-known copiable values, which are the ones
+            // the turn history noted when it left (a token that ceased to exist has none and stays refused).
+            const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
+            for (const EffectStatic &entry : game->getEffectStatics()) {
+                if (entry.id != source.effectId || entry.remembered.size() != 1) {
+                    continue;
+                }
+                const RememberedObject &object = entry.remembered.first();
+                const Server_Card *left = object.recorded && object.object.isNull()
+                                              ? nullptr
+                                              : serverrules::findCardByObject(game, object.card);
+                // sameObject() can't be used: it needs the card to still be in the recorded zone, and this one
+                // has left it. Exactly one zone change since it was chosen means it is that same object,
+                // and the move out of the battlefield is the one the history noted.
+                if (!left || !history || object.zone != QLatin1String(ZoneNames::TABLE) || object.zoneChanges < 0 ||
+                    left->getZoneChanges() - object.zoneChanges != 1) {
+                    break;
+                }
+                for (auto move = history->moves.crbegin(); move != history->moves.crend(); ++move) {
+                    if (move->card != reinterpret_cast<quintptr>(left) ||
+                        move->from != QLatin1String(ZoneNames::TABLE)) {
+                        continue;
+                    }
+                    if (move->facts.nameKnown && !move->facts.name.isEmpty() &&
+                        !(move->facts.tokenKnown && move->facts.isToken)) {
+                        copied = left;
+                        copiedName = move->facts.name;
+                    }
+                    break;
+                }
+                break; // an Effect's id is unique
+            }
+        }
+        if (!copied) {
+            return refuse(QStringLiteral("the chosen creature is no longer on the battlefield"));
+        }
+        if (copiedName.isEmpty()) {
+            copiedName = copied->getName();
+        }
+        QString blocked;
+        if (copied->getZone() && copied->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+            blocked = effecthandlers::copyBlockReason(library, copied);
+        } else {
+            // Left the battlefield: judge the same limits on its last-known values (a plain printed card only).
+            const rules::CardFace *leftFace = serverrules::printedFaceOf(library, copied);
+            if (copied->getFaceDown() || !copied->getTokenScript().isEmpty() || !copied->getCopyOf().isEmpty() ||
+                !copied->getActiveFace().isEmpty() || copied->isPrototyped() || !leftFace ||
+                !leftFace->copyFaceFrom.isEmpty()) {
+                blocked = QStringLiteral("it is a token, a copy or in another face; copy it by hand");
+            }
+        }
+        if (!blocked.isEmpty()) {
+            return refuse(QStringLiteral("the chosen creature can't be copied: %1").arg(blocked));
+        }
+        out.kind = EffectEnterCopyOutcome::Kind::Copy;
+        out.copiedName = copiedName;
+        return out;
+    }
+    return out;
+}
+
+/// t8-958b: applies the live Effects' enter-as-a-copy lines (`EffectEnterCopyLine`) to @p card as it enters. Each
+/// Effect applies once per card (`effcopy:<effectId>` in the plan) and is retired when the entry commits, so every
+/// card of the one event copies and a later entry does not; a refused event uses the Effect up too. False when the card
+/// must stay manual (a refusal is shown).
+static bool applyEffectEnterCopy(Server_Game *game,
+                                 const rules::CardScriptLibrary &library,
+                                 Server_Player *controller,
+                                 Server_Card *card,
+                                 const rules::CardFace *face,
+                                 EnterPlan &plan,
+                                 GameEventStorage &ges)
+{
+    for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(game, library)) {
+        const QString key = QStringLiteral("effcopy:%1").arg(source.effectId);
+        if (plan.usedLines.contains(key)) {
+            continue;
+        }
+        const rules::CardFacts facts =
+            serverrules::factsOf(library, card, controller == source.controller, card == source.card);
+        const EffectEnterCopyOutcome outcome = effectEnterCopyForSource(game, library, face, source, facts);
+        if (outcome.kind == EffectEnterCopyOutcome::Kind::None) {
+            continue;
+        }
+        // The event uses the Effect up whether the copy is applied here or left to the players (CR 614.5).
+        const auto useUp = [&]() {
+            plan.usedLines.insert(outcome.key);
+            if (!plan.retireEffectIds.contains(outcome.effectId)) {
+                plan.retireEffectIds.append(outcome.effectId);
+            }
+        };
+        if (outcome.kind == EffectEnterCopyOutcome::Kind::Refused) {
+            emitPreMoveRefusal(game, controller, card,
+                               {outcome.reason, QStringLiteral("enters as a copy"), QStringLiteral("enter-copy")}, ges);
+            useUp();
+            plan.manualFallback = true;
+            plan.copyManualFallback = true;
+            return false;
+        }
+        ResolveRecord record;
+        record.noSpell = true;
+        record.spellName = QStringLiteral("Enters as a copy");
+        record.casterPlayerId = controller->getPlayerId();
+        effecthandlers::applyCloneCopy(card, controller, outcome.copiedName, ges, record.steps);
+        if (game->enterWorkCollector() || game->getActiveResolveRecord()) {
+            game->recordEnterWork(record);
+        } else {
+            game->pushResolveRecord(record);
+        }
+        useUp();
+        ++plan.copyCount;
+    }
+    return true;
+}
+
 std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Game *game,
                                                                        const rules::CardScriptLibrary &library,
                                                                        Server_Player *controller,
@@ -3442,7 +3718,7 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
         card->resetOnEnterBattlefield();
         plan.etbResetDone = true;
     }
-    if (plan.manualFallback || card->getFaceDown()) {
+    if ((plan.manualFallback && !plan.onlyHostLeft) || card->getFaceDown()) {
         return std::nullopt;
     }
     const rules::CardFace *face = serverrules::printedFaceOf(library, card);
@@ -3459,6 +3735,34 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
     const bool etbVetoed = rules::checkSupport(*face).etbVetoed;
     const EnterLookahead lookahead =
         evaluateEnterLookahead(game, library, controller, card, face, nullptr, &plan, enteringWith(game, card));
+
+    // CR 303.4f: an Aura entering the battlefield without being cast chooses what it enchants. Asked last.
+    const auto askAuraHost = [&]() -> std::optional<PendingResolve> {
+        const QString hostKey = QStringLiteral("attachHost:%1").arg(prof);
+        if (!plan.usedLines.contains(hostKey)) {
+            if (std::optional<PendingResolve> q = auraHostPrompt(game, library, controller, card)) {
+                plan.pendingLineKey = hostKey;
+                return q;
+            }
+            plan.usedLines.insert(hostKey); // nothing to ask, now or after a re-evaluation
+        }
+        return std::nullopt;
+    };
+
+    if (plan.onlyHostLeft) {
+        return askAuraHost();
+    }
+
+    // CR 616.1c: an Effect's "the next time a creature or planeswalker enters, it enters as a copy of <the chosen
+    // creature>" (Mystic Reflection) applies to every matching card of this event before the card's own lines.
+    const int copiesBefore = plan.copyCount;
+    if (!applyEffectEnterCopy(game, library, controller, card, face, plan, ges)) {
+        return std::nullopt;
+    }
+    if (plan.copyCount != copiesBefore) {
+        // CR 614.12 / 616.1f: the copy is what enters, so re-read its face before any other enter replacement.
+        return evaluateCopyOrChoiceOrDevour(game, library, controller, card, plan, ges);
+    }
 
     // CR 616.1c: enters-as-a-copy precedes other enter replacements so CR 616.1f re-evaluates the copied profile.
     const QString copyKey = QStringLiteral("copy:%1").arg(prof);
@@ -3501,17 +3805,18 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
     const QString chooseKey = QStringLiteral("choose:%1").arg(prof);
     if (!plan.usedLines.contains(chooseKey)) {
         const rules::EtbChooseSpec chooseSpec = rules::EtbChooseSpec::parse(*face);
-        if (chooseSpec.present && !etbVetoed) {
-            if (lookahead.losesOwnEtbAbilities()) {
+        if (chooseSpec.present) {
+            if (lookahead.losesOwnEtbAbilities() || !choiceMayApply(chooseSpec, lookahead.facts)) {
                 plan.usedLines.insert(chooseKey);
             } else if (lookahead.abilityLossUncertain()) {
-                emitPreMoveRefusal(
-                    game, controller, card,
-                    {lookahead.uncertaintyReason, QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")},
-                    ges);
+                emitPreMoveRefusal(game, controller, card,
+                                   {chooseSpec.refusalReason(card->getName(), lookahead.uncertaintyReason),
+                                    QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")},
+                                   ges);
                 plan.usedLines.insert(chooseKey);
                 plan.manualFallback = true;
-                return std::nullopt;
+                plan.onlyHostLeft = true;
+                return askAuraHost();
             }
         }
         if (!plan.usedLines.contains(chooseKey)) {
@@ -3527,7 +3832,8 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
             }
             if (refused) {
                 plan.manualFallback = true;
-                return std::nullopt;
+                plan.onlyHostLeft = true;
+                return askAuraHost();
             }
         }
     }
@@ -3630,17 +3936,7 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
         }
     }
 
-    // CR 303.4f: an Aura entering the battlefield without being cast chooses what it enchants.
-    const QString hostKey = QStringLiteral("attachHost:%1").arg(prof);
-    if (!plan.usedLines.contains(hostKey)) {
-        if (std::optional<PendingResolve> q = auraHostPrompt(game, library, controller, card)) {
-            plan.pendingLineKey = hostKey;
-            return q;
-        }
-        plan.usedLines.insert(hostKey); // nothing to ask, now or after a re-evaluation
-    }
-
-    return std::nullopt;
+    return askAuraHost();
 }
 
 std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
@@ -3698,7 +3994,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
         entersUntappedByLine(game, library, live, card, controller, enteringSet, extUntappedUnreadable, factsFn);
     const auto settleSelfExile = [&]() {
         if (extTapped && !extUntapped && plan.finalTapped) {
-            plan.retireEffectIds = selfExileIds;
+            plan.retireEffectIds.append(selfExileIds);
         }
     };
 
@@ -3708,7 +4004,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
 
     bool selfTapped = false;
     int tapUnlessLife = 0;
-    const rules::ReplacementSpec::EnterTapped *tapUnlessReveal = nullptr;
+    std::optional<rules::ReplacementSpec::EnterTapped> tapUnlessReveal; // a copy: the parsed line ends with its pass
     bool selfTapUncertain = false;
     if (!etbVetoed && !ownAbilitiesLost) {
         if (ownAbilitiesUncertain) {
@@ -3737,7 +4033,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
                 } else if (et->mode == rules::ReplacementSpec::EnterTapped::UnlessReveal ||
                            et->mode == rules::ReplacementSpec::EnterTapped::UnlessRevealOrControl) {
                     if (!plan.usedLines.contains(selfUnlessRevealKey) && !tapUnlessReveal) {
-                        tapUnlessReveal = et;
+                        tapUnlessReveal = *et;
                     }
                 } else {
                     bool unknown = false;
@@ -3756,7 +4052,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
 
     // F2-6: unreadable EntersUntappedLine keeps tapping manual (never taps or asks Shock/Snarl).
     if (!extUntapped && extUntappedUnreadable) {
-        if (plan.effectTapped || extTapped || selfTapped || tapUnlessLife > 0 || tapUnlessReveal != nullptr) {
+        if (plan.effectTapped || extTapped || selfTapped || tapUnlessLife > 0 || tapUnlessReveal.has_value()) {
             TapOrderLine unknownLine{1, TapOrderLine::Kind::ExtUntappedUnreadable, QStringLiteral("extUntapUnknown"), 0,
                                      false};
             const auto unknownRes = runTapOrder({plan.effectTapped, 0, false}, {unknownLine});
@@ -3820,14 +4116,13 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
                 pending.cardId = card->getId();
                 pending.cardName = card->getName();
                 pending.enterTapUnlessLife = tapUnlessLife;
-                pending.spec.kind = PromptSpec::UnlessPay;
-                pending.spec.responderId = playerId;
+                pending.spec = twoOptionPrompt(
+                    PromptSpec::UnlessPay, playerId,
+                    QStringLiteral("Pay %1 life so %2 enters untapped?").arg(tapUnlessLife).arg(card->getName()),
+                    QStringLiteral("pay"), QStringLiteral("decline"), QStringLiteral("Pay %1 life").arg(tapUnlessLife),
+                    QStringLiteral("Enter tapped"));
                 pending.spec.min = 1;
                 pending.spec.max = 1;
-                pending.spec.text =
-                    QStringLiteral("Pay %1 life so %2 enters untapped?").arg(tapUnlessLife).arg(card->getName());
-                pending.spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1 life").arg(tapUnlessLife)},
-                                        {QStringLiteral("decline"), QStringLiteral("Enter tapped")}};
                 return pending;
             }
         }
@@ -3987,8 +4282,9 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
             const int landing = effectsupport::replacedCounterCount(
                 library, live, card, controller, enteringBattle ? QStringLiteral("defense") : QStringLiteral("loyalty"),
                 startLoyalty, controller, enteringSet);
-            addCounterDelta(ges, controller, table, card,
-                            enteringBattle ? QStringLiteral("defense") : QStringLiteral("loyalty"), landing, undoSteps);
+            effecthandlers::addCounters(ges, controller, table, card,
+                                        enteringBattle ? QStringLiteral("defense") : QStringLiteral("loyalty"), landing,
+                                        undoSteps);
         }
     }
 
@@ -4008,12 +4304,124 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         }
 
         // EFFECT-REMEMBERED: RememberedEntersWithCounters adds per replacement source (CR 614.5 usedLines).
-        for (const serverrules::EffectReplacementSource &source :
-             serverrules::effectReplacementSources(game, library)) {
+        // A permanent's own `ActiveZones$ Battlefield` line about the other cards entering is one more source here.
+        QList<serverrules::EffectReplacementSource> enterSources = serverrules::effectReplacementSources(game, library);
+        const int effectSourceCount = enterSources.size();
+        // t8-996: the grantor and svar behind a granted line held by a permanent (enterSources index -> origin).
+        QHash<int, QPair<const Server_Card *, QString>> grantedOrigin;
+        // StaticGrants judges every permanent's ability loss, which is slow when many cards enter. Build it only when a
+        // permanent's text can grant a replacement line; a swapped text box is not in the printed face read below.
+        bool mayGrantLines = !game->textBoxSwaps().isEmpty();
+        for (Server_Player *holderPlayer : live) {
+            Server_CardZone *holderZone = holderPlayer->getZones().value(ZoneNames::TABLE);
+            for (const Server_Card *holder : holderZone ? holderZone->getCards() : QList<Server_Card *>()) {
+                if (holder == card || enteringSet.contains(holder) || !serverrules::exists(holder) ||
+                    holder->getFaceDown() || holder->isOfferedTrigger()) {
+                    continue;
+                }
+                const rules::CardFace *holderFace = serverrules::printedFaceOf(library, holder);
+                if (!holderFace) {
+                    continue;
+                }
+                for (const rules::ScriptAbility &line : holderFace->statics) {
+                    mayGrantLines = mayGrantLines || line.has(QStringLiteral("AddReplacementEffect")) ||
+                                    line.has(QStringLiteral("AddReplacementEffects"));
+                }
+                bool holdsLine = false;
+                for (const rules::ScriptAbility &r : holderFace->replacements) {
+                    const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*holderFace, r);
+                    holdsLine = holdsLine || (spec.kind == rules::ReplacementSpec::RememberedEntersWithCounters &&
+                                              spec.rememberedCounters.battlefieldHeld);
+                }
+                if (!holdsLine) {
+                    continue;
+                }
+                const ExistingLossResult holderLoss = existingCardLoss(game, library, holder, enteringSet);
+                if (holderLoss.kind == AbilityLossKind::Lost || holderLoss.losesIntrinsic) {
+                    continue;
+                }
+                if (holderLoss.kind == AbilityLossKind::Unknown || holderLoss.intrinsicUncertain) {
+                    plan.manualFallback = true;
+                    emitPreMoveRefusal(game, controller, card,
+                                       {QStringLiteral("whether a permanent still has its enters-with-counters line "
+                                                       "is not known"),
+                                        QStringLiteral("enters with counters"), QStringLiteral("enter")},
+                                       ges);
+                    continue;
+                }
+                serverrules::EffectReplacementSource held;
+                held.controller = holderPlayer;
+                held.card = holder;
+                held.face = holderFace;
+                held.lines = holderFace->replacements;
+                enterSources.append(held);
+            }
+        }
+        // t8-996: a `Continuous | AddReplacementEffect$` line granted to a battlefield permanent is that permanent's
+        // own line ("Other creatures you control enter with an additional counter"): same checks, held by the receiver.
+        // A grantor entering together with this card grants nothing yet (CR 614.12), so mayGrantLines need not see it.
+        std::optional<StaticGrants> grants;
+        if (mayGrantLines) {
+            grants.emplace(game, library, false, false, false, false, true);
+            if (!grants->empty()) {
+                for (Server_Player *holderPlayer : live) {
+                    Server_CardZone *holderZone = holderPlayer->getZones().value(ZoneNames::TABLE);
+                    for (const Server_Card *holder : holderZone ? holderZone->getCards() : QList<Server_Card *>()) {
+                        if (holder == card || enteringSet.contains(holder) || !serverrules::exists(holder) ||
+                            holder->getFaceDown() || holder->isOfferedTrigger()) {
+                            continue;
+                        }
+                        for (const GrantedStatic &granted : grants->of(holder)) {
+                            if (!granted.face || !granted.ability.isValid() ||
+                                (granted.grantor && enteringSet.contains(granted.grantor))) {
+                                continue; // a grantor entering together with this card is not there yet (CR 614.12)
+                            }
+                            const rules::ReplacementSpec &grantedSpec =
+                                rules::cachedReplacementSpec(*granted.face, granted.ability);
+                            if (grantedSpec.kind != rules::ReplacementSpec::RememberedEntersWithCounters ||
+                                !grantedSpec.rememberedCounters.battlefieldHeld) {
+                                continue;
+                            }
+                            if (!grantedSpec.rememberedCounters.needsRemembered) {
+                                // A line that cannot apply to this card needs no ability-loss answer.
+                                const rules::CardFacts judged =
+                                    holderFactsForLookahead(lookahead, library, controller, holderPlayer, card, holder);
+                                if (grantedSpec.rememberedCounters.validCard.matches(judged) == rules::Match::No) {
+                                    continue;
+                                }
+                            }
+                            const ExistingLossResult holderLoss = existingCardLoss(game, library, holder, enteringSet);
+                            if (granted.uncertain || holderLoss.kind != AbilityLossKind::None ||
+                                holderLoss.losesIntrinsic || holderLoss.intrinsicUncertain) {
+                                // Whether the grant outlives a loss of abilities (CR 613.7) is not worked out here.
+                                plan.manualFallback = true;
+                                emitPreMoveRefusal(game, controller, card,
+                                                   {QStringLiteral("whether a granted enters-with-counters line "
+                                                                   "still applies is not known"),
+                                                    QStringLiteral("enters with counters"), QStringLiteral("enter")},
+                                                   ges);
+                                continue;
+                            }
+                            serverrules::EffectReplacementSource held;
+                            held.controller = holderPlayer;
+                            held.card = holder;
+                            held.face = granted.face;
+                            held.lines = {granted.ability};
+                            grantedOrigin.insert(enterSources.size(), {granted.grantor, granted.svar});
+                            enterSources.append(held);
+                        }
+                    }
+                }
+            }
+        }
+        for (int sourceIdx = 0; sourceIdx < enterSources.size(); ++sourceIdx) {
+            const serverrules::EffectReplacementSource &source = enterSources.at(sourceIdx);
+            const bool heldByPermanent = sourceIdx >= effectSourceCount;
             for (int rIdx = 0; rIdx < source.lines.size(); ++rIdx) {
                 const rules::ScriptAbility &r = source.lines.at(rIdx);
                 const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*source.face, r);
-                if (spec.kind != rules::ReplacementSpec::RememberedEntersWithCounters) {
+                if (spec.kind != rules::ReplacementSpec::RememberedEntersWithCounters ||
+                    spec.rememberedCounters.battlefieldHeld != heldByPermanent) {
                     continue;
                 }
                 const rules::ReplacementSpec::RememberedCounters &read = spec.rememberedCounters;
@@ -4050,8 +4458,20 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 }
                 int baseAmount = read.counterNum;
                 if (!read.counterExpr.isEmpty()) {
-                    const std::optional<int> computed =
-                        enterCounterAmount(source, read.counterExpr, library, controller);
+                    std::optional<int> computed;
+                    if (heldByPermanent) {
+                        // Read against the board with the entering card as the cast spell (its own mana record).
+                        EffectPlanContext ctx = effectsupport::makePlanContext(game, library, source.controller, card,
+                                                                               const_cast<Server_Card *>(source.card),
+                                                                               &source.face->svars, live);
+                        ctx.excludeFromBoard = enteringSet;
+                        int value = 0;
+                        if (effectsupport::evalAmount(read.counterExpr, ctx, &value)) {
+                            computed = value;
+                        }
+                    } else {
+                        computed = enterCounterAmount(source, read.counterExpr, library, controller);
+                    }
                     if (!computed) {
                         plan.manualFallback = true;
                         emitPreMoveRefusal(game, controller, card,
@@ -4064,17 +4484,25 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 }
                 bool applied = false;
                 for (const QString &counterType : read.counterTypes) {
-                    const QString key = QStringLiteral("rememberedCounters:%1:%2:%3")
-                                            .arg(reinterpret_cast<quintptr>(source.face))
-                                            .arg(rIdx)
-                                            .arg(counterType);
+                    QString key =
+                        QStringLiteral("rememberedCounters:%1:%2:%3")
+                            .arg(reinterpret_cast<quintptr>(heldByPermanent ? static_cast<const void *>(source.card)
+                                                                            : static_cast<const void *>(source.face)))
+                            .arg(rIdx)
+                            .arg(counterType);
+                    if (grantedOrigin.contains(sourceIdx)) {
+                        const auto &origin = grantedOrigin.value(sourceIdx);
+                        key += QStringLiteral(":granted:%1:%2")
+                                   .arg(reinterpret_cast<quintptr>(origin.first))
+                                   .arg(origin.second);
+                    }
                     if (plan.usedLines.contains(key)) {
                         continue;
                     }
                     plan.usedLines.insert(key);
                     const int amount = effectsupport::replacedCounterCount(library, live, card, controller, counterType,
                                                                            baseAmount, controller, enteringSet);
-                    addCounterDelta(ges, controller, table, card, counterType, amount, undoSteps);
+                    effecthandlers::addCounters(ges, controller, table, card, counterType, amount, undoSteps);
                     applied = true;
                 }
                 if (applied) {
@@ -4133,12 +4561,110 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 const int amount =
                     effectsupport::replacedCounterCount(library, live, card, controller, spec.enterTapped.counterType,
                                                         spec.enterTapped.counterCount, controller, enteringSet);
-                addCounterDelta(ges, controller, table, card, spec.enterTapped.counterType, amount, undoSteps);
+                effecthandlers::addCounters(ges, controller, table, card, spec.enterTapped.counterType, amount,
+                                            undoSteps);
             }
         }
 
         // A card's own enter-with-counters body (and the modifiers it chains: a conditional tap, decided above with
         // the other tap lines, and a permanent Animate).
+        // One SelfEntersWithCounters line, read from @p lineFace's SVars: the entering card's own, or one a battlefield
+        // static granted to it (CR 614.12: judged before the card is on the battlefield).
+        const auto applySelfCounters = [&](const rules::ReplacementSpec &spec, const rules::CardFace &lineFace) {
+            const rules::ReplacementSpec::RememberedCounters &read = spec.rememberedCounters;
+            if (read.selfProps) {
+                // `Card.Self+kicked` and the like: the line only applies when the entering card has the property.
+                rules::CardFacts selfFacts = lookahead.facts;
+                selfFacts.isSource = true;
+                const rules::Match own = read.validCard.matches(selfFacts);
+                if (own == rules::Match::No) {
+                    return;
+                }
+                if (own == rules::Match::Unknown) {
+                    plan.manualFallback = true;
+                    emitPreMoveRefusal(game, controller, card,
+                                       {QStringLiteral("a condition on the entering card is not known"),
+                                        QStringLiteral("enters with counters"), QStringLiteral("enter")},
+                                       ges);
+                    return;
+                }
+            }
+            int baseAmount = read.counterNum;
+            if (read.counterReturnedMv) {
+                // WEB-SLINGING: the mana value of the creature returned as the cast's cost, as it was (CR 608.2h).
+                const auto &returned = card->getPaidReturned();
+                bool known = returned.has_value() && !returned->isEmpty();
+                baseAmount = 0;
+                for (const rules::CardFacts &facts : returned.value_or(QList<rules::CardFacts>())) {
+                    known = known && facts.cmcKnown;
+                    baseAmount += facts.cmc;
+                }
+                if (!known) {
+                    // No web-slinging record: manualFallback refuses the card's whole enter plan (every line, not
+                    // just these counters), so the entry is played by hand rather than with a guessed amount.
+                    plan.manualFallback = true;
+                    emitPreMoveRefusal(game, controller, card,
+                                       {QStringLiteral("the returned creature's mana value is not known"),
+                                        QStringLiteral("enters with counters"), QStringLiteral("enter")},
+                                       ges);
+                    return;
+                }
+                // A mana value of 0 puts no counters (addCounters skips a zero amount), but the rest of the line, its
+                // permanent Animate and follow-ups, still applies.
+            }
+            if (!read.counterExpr.isEmpty()) {
+                EffectPlanContext ctx =
+                    effectsupport::makePlanContext(game, library, controller, card, card, &lineFace.svars, live);
+                ctx.excludeFromBoard = enteringSet;
+                if (!effectsupport::evalAmount(read.counterExpr, ctx, &baseAmount)) {
+                    plan.manualFallback = true;
+                    emitPreMoveRefusal(game, controller, card,
+                                       {QStringLiteral("a counter amount is not readable"),
+                                        QStringLiteral("enters with counters"), QStringLiteral("enter")},
+                                       ges);
+                    return;
+                }
+            }
+            // The rest of the body's chain (`followUpSvar`; Pharika's Spawn's reflexive trigger) is planned now, so a
+            // chain the planner cannot read refuses before anything changes, and runs once the card is on the
+            // battlefield with its counters (CR 603.12). Like a Moved body's follow-ups, it reads the face's SVars
+            // with the replaced card named `Remembered`, which is the entering card.
+            QList<std::shared_ptr<PlannedEffect>> followUps;
+            if (!read.followUpSvar.isEmpty()) {
+                rules::CardFace bodyFace = lineFace;
+                bodyFace.svars = rules::replacementBodySvars(lineFace.svars);
+                EffectPlanContext outer =
+                    effectsupport::makePlanContext(game, library, controller, card, card, &bodyFace.svars, live);
+                outer.ask = [](const PromptSpec &, QStringList &) { return false; };
+                rules::ReplacementSpec tailSpec;
+                tailSpec.runChain = rules::ReplacementSpec::RunChain{
+                    QStringLiteral("SubAbility"), rules::ScriptAbility::parse(bodyFace.svars.value(read.followUpSvar)),
+                    false};
+                effecthandlers::ReplacementBodyRequest request{outer, card, controller, controller, bodyFace, tailSpec};
+                request.enforceAllowList = false;
+                request.seededRemembered = {card};
+                const QString reason = effecthandlers::planReplacementBody(request, followUps);
+                if (!reason.isEmpty() || followUps.isEmpty()) {
+                    plan.manualFallback = true;
+                    emitPreMoveRefusal(
+                        game, controller, card,
+                        {reason.isEmpty() ? QStringLiteral("its reflexive trigger is not readable") : reason,
+                         QStringLiteral("enters with counters"), QStringLiteral("enter")},
+                        ges);
+                    return;
+                }
+            }
+            for (const QString &counterType : read.counterTypes) {
+                const int amount = effectsupport::replacedCounterCount(library, live, card, controller, counterType,
+                                                                       baseAmount, controller, enteringSet);
+                effecthandlers::addCounters(ges, controller, table, card, counterType, amount, undoSteps);
+            }
+            applyEnterAnimate(game, controller, card, read.animateKeywords, read.animateStatics, undoSteps);
+            QList<ResolveUndoStep> discarded;
+            for (const std::shared_ptr<PlannedEffect> &effect : followUps) {
+                effect->execute(ges, undoSteps ? *undoSteps : discarded);
+            }
+        };
         for (int rIdx = 0; rIdx < face->replacements.size(); ++rIdx) {
             const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, face->replacements.at(rIdx));
             if (spec.kind != rules::ReplacementSpec::SelfEntersWithCounters) {
@@ -4160,50 +4686,40 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                     ges);
                 continue;
             }
-            const rules::ReplacementSpec::RememberedCounters &read = spec.rememberedCounters;
-            if (read.selfProps) {
-                // `Card.Self+kicked` and the like: the line only applies when the entering card has the property.
-                rules::CardFacts selfFacts = lookahead.facts;
-                selfFacts.isSource = true;
-                const rules::Match own = read.validCard.matches(selfFacts);
-                if (own == rules::Match::No) {
+            applySelfCounters(spec, *face);
+        }
+        // t8-996 (CR 614.12): a battlefield static that grants this card a `Card.Self` enters-with-counters line
+        // ("Commander creatures you own have 'This creature enters with an additional +1/+1 counter'").
+        if (grants) {
+            for (const GrantedStatic &granted :
+                 grants->ofEntering(card, lookahead.facts, controller, card->getOwnerPlayerId(), enteringSet)) {
+                if (!granted.face || !granted.ability.isValid()) {
                     continue;
                 }
-                if (own == rules::Match::Unknown) {
+                const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*granted.face, granted.ability);
+                if (spec.kind != rules::ReplacementSpec::SelfEntersWithCounters) {
+                    continue;
+                }
+                const QString key = QStringLiteral("grantedSelfCounters:%1:%2:%3")
+                                        .arg(prof)
+                                        .arg(reinterpret_cast<quintptr>(granted.grantor))
+                                        .arg(granted.svar);
+                if (plan.usedLines.contains(key)) {
+                    continue;
+                }
+                plan.usedLines.insert(key);
+                if (granted.uncertain || ownAbilitiesLost || ownAbilitiesUncertain) {
+                    // Whether the grant outlives a loss of abilities (CR 613.7) is not worked out here.
                     plan.manualFallback = true;
                     emitPreMoveRefusal(game, controller, card,
-                                       {QStringLiteral("a condition on the entering card is not known"),
+                                       {QStringLiteral("whether a granted enters-with-counters line applies is not "
+                                                       "known"),
                                         QStringLiteral("enters with counters"), QStringLiteral("enter")},
                                        ges);
                     continue;
                 }
+                applySelfCounters(spec, *granted.face);
             }
-            int baseAmount = read.counterNum;
-            if (!read.counterExpr.isEmpty()) {
-                EffectPlanContext ctx;
-                ctx.game = game;
-                ctx.caster = controller;
-                ctx.library = &library;
-                ctx.spell = card;
-                ctx.sourcePermanent = card;
-                ctx.svars = &face->svars;
-                ctx.players = live;
-                ctx.excludeFromBoard = enteringSet;
-                if (!effectsupport::evalAmount(read.counterExpr, ctx, &baseAmount)) {
-                    plan.manualFallback = true;
-                    emitPreMoveRefusal(game, controller, card,
-                                       {QStringLiteral("a counter amount is not readable"),
-                                        QStringLiteral("enters with counters"), QStringLiteral("enter")},
-                                       ges);
-                    continue;
-                }
-            }
-            for (const QString &counterType : read.counterTypes) {
-                const int amount = effectsupport::replacedCounterCount(library, live, card, controller, counterType,
-                                                                       baseAmount, controller, enteringSet);
-                addCounterDelta(ges, controller, table, card, counterType, amount, undoSteps);
-            }
-            applyEnterAnimate(game, controller, card, read.animateKeywords, read.animateStatics, undoSteps);
         }
 
         // S2a2: a `DayTime$ Neither` enter line makes it day (or night) as the card enters (CR 730). `K:Daybound` is
@@ -4252,6 +4768,60 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 undoSteps->append(step);
             }
         }
+
+        // An enter line that makes the controller lose life as the card enters (Lich: its whole life total).
+        for (int rIdx = 0; rIdx < face->replacements.size(); ++rIdx) {
+            const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, face->replacements.at(rIdx));
+            if (spec.kind != rules::ReplacementSpec::EnterLoseLifeLine || !spec.enterLoseLife.present) {
+                continue;
+            }
+            const QString loseKey = QStringLiteral("enterLoseLife:%1:%2").arg(prof).arg(rIdx);
+            if (plan.usedLines.contains(loseKey)) {
+                continue;
+            }
+            plan.usedLines.insert(loseKey);
+            if (ownAbilitiesLost) {
+                continue;
+            }
+            if (ownAbilitiesUncertain) {
+                plan.manualFallback = true;
+                emitPreMoveRefusal(
+                    game, controller, card,
+                    {lookahead.uncertaintyReason, QStringLiteral("loses life as it enters"), QStringLiteral("enter")},
+                    ges);
+                continue;
+            }
+            const int loss =
+                spec.enterLoseLife.allLife ? qMax(0, controller->getLifeTotal()) : spec.enterLoseLife.amount;
+            if (loss > 0 && controller->hasLifeCounter()) {
+                mutators::changeLife(controller, ges, -loss, undoSteps);
+            }
+        }
+
+        // "Enters under the control of an opponent of your choice" is only honoured where the enter was planned before
+        // the move (a resolving permanent spell). Server_AbstractPlayer::moveCard refuses every other card move onto a
+        // battlefield and planPreMove refuses every other planned enter (tokens included), so no card reaches this
+        // line unplanned. It is kept for a token made by hand (a manual create-token command), which is not moved or
+        // planned and stays manual: it enters under its creator and the server only says so.
+        for (int rIdx = 0; rIdx < face->replacements.size(); ++rIdx) {
+            const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, face->replacements.at(rIdx));
+            if (spec.kind != rules::ReplacementSpec::EnterUnderChosenControl) {
+                continue;
+            }
+            const QString controlKey = enterControlKey(prof, rIdx);
+            if (plan.usedLines.contains(controlKey)) {
+                continue;
+            }
+            plan.usedLines.insert(controlKey);
+            if (ownAbilitiesLost) {
+                continue;
+            }
+            plan.manualFallback = true;
+            emitPreMoveRefusal(game, controller, card,
+                               {QStringLiteral("this way of entering can't put it under the chosen opponent's control"),
+                                QStringLiteral("enters under an opponent's control"), QStringLiteral("enter")},
+                               ges);
+        }
     }
 
     if (plan.manualFallback) {
@@ -4276,16 +4846,158 @@ static bool riotBranchesOnly(const rules::CardFace &face, const rules::EtbChoose
     return !spec.branchSvars.isEmpty();
 }
 
+bool EnterBatch::faceEntersUnderChosenControl(const rules::CardFace &face)
+{
+    for (const rules::ScriptAbility &line : face.replacements) {
+        if (rules::cachedReplacementSpec(face, line).kind == rules::ReplacementSpec::EnterUnderChosenControl) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool EnterBatch::entersUnderChosenControl(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const rules::CardFace *face = card ? serverrules::printedFaceOf(library, card) : nullptr;
+    return face && faceEntersUnderChosenControl(*face);
+}
+
+bool EnterBatch::refuseUnhonourableHandEntry(Server_Game *game,
+                                             Server_AbstractPlayer *mover,
+                                             const Server_Card *card,
+                                             GameEventStorage &ges)
+{
+    // A face-down card has no abilities (CR 708.2), so it has no such line to honour; an offered trigger is no card.
+    if (!game || !card || card->getFaceDown() || card->isOfferedTrigger()) {
+        return false;
+    }
+    // With automation off the players move cards by hand and nothing here applies.
+    if (!game->getAutomateCardEffects() || !game->getRoom() || !game->getRoom()->getServer()) {
+        return false;
+    }
+    const rules::CardScriptLibrary *libraryPtr = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!libraryPtr) {
+        return false;
+    }
+    const rules::CardScriptLibrary &library = *libraryPtr;
+    const rules::CardFace *face = serverrules::printedFaceOf(library, card);
+    if (face && faceEntersUnderChosenControl(*face)) {
+        // No mover is never a way past the check: the card's owner is told, and if there is none it just stays.
+        if (Server_AbstractPlayer *actor = mover ? mover : game->getPlayer(card->getOwnerPlayerId())) {
+            emitPreMoveRefusal(game, actor, card,
+                               {QStringLiteral("it stays where it is: this move can't put it under the chosen "
+                                               "opponent's control, so resolve it as a spell"),
+                                QStringLiteral("enters under an opponent's control"), QStringLiteral("enter")},
+                               ges);
+        }
+        return true;
+    }
+    return false;
+}
+
+bool EnterBatch::refuseUnhonourableTokenEntry(Server_Game *game,
+                                              Server_AbstractPlayer *creator,
+                                              const Server_Card *source,
+                                              const QString &name,
+                                              const QString &tokenScript,
+                                              GameEventStorage &ges)
+{
+    // With automation off the players make tokens by hand and nothing here applies.
+    if (!game || !creator || !game->getAutomateCardEffects() || !game->getRoom() || !game->getRoom()->getServer()) {
+        return false;
+    }
+    const rules::CardScriptLibrary *libraryPtr = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!libraryPtr) {
+        return false;
+    }
+    const rules::CardScriptLibrary &library = *libraryPtr;
+    const rules::CardFace *face = nullptr;
+    if (!tokenScript.isEmpty()) {
+        if (const auto token = library.findToken(tokenScript)) {
+            face = token->faces.isEmpty() ? nullptr : &token->faces[0];
+        }
+    } else if (const auto found = library.find(name)) {
+        if (found.face >= 0 && found.face < found.script->faces.size()) {
+            face = &found.script->faces[found.face];
+        }
+    }
+    if (!face || !faceEntersUnderChosenControl(*face)) {
+        return false;
+    }
+    gaplog::noteResolveGap(game, QStringLiteral("pick:enter-choice-manual"), name, {}, {},
+                           QStringLiteral("enters under an opponent's control: a token can't be put under the "
+                                          "chosen opponent's control"),
+                           QStringLiteral("enter"));
+    Event_GameLogNotice eventNotice;
+    eventNotice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+    if (source) {
+        eventNotice.set_card_id(source->getId());
+    }
+    eventNotice.set_card_name(name.toStdString());
+    eventNotice.set_zone_name(ZoneNames::TABLE);
+    eventNotice.set_reason(
+        QStringLiteral("create it by hand with the token's types filled in: this token can't enter under the chosen "
+                       "opponent's control")
+            .toStdString());
+    game->enqueueRefusal(eventNotice, creator->getPlayerId(), source, ges);
+    return true;
+}
+
+std::optional<QString> EnterBatch::plannedManaCost(Server_Game *game,
+                                                   const rules::CardScriptLibrary &library,
+                                                   const PreMoveEnterItem &item,
+                                                   const EnterPlan &plan)
+{
+    const QString none = QStringLiteral("no cost");
+    if (plan.faceDown) {
+        return none; // CR 708.2a
+    }
+    if (plan.copyManualFallback) {
+        return std::nullopt;
+    }
+    // A live Effect's enter-as-a-copy line is applied only when the card has moved.
+    for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(game, library)) {
+        if (plan.usedLines.contains(QStringLiteral("effcopy:%1").arg(source.effectId))) {
+            continue; // planned already: the copied profile below is what enters
+        }
+        for (const rules::ScriptAbility &line : source.lines) {
+            const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*source.face, line);
+            if (spec.kind == rules::ReplacementSpec::EffectEnterCopyLine &&
+                matchQuietly(spec.effectEnterCopy.validCard,
+                             serverrules::factsOf(library, item.card, item.controller == source.controller,
+                                                  item.card == source.card)) != rules::Match::No) {
+                return std::nullopt;
+            }
+        }
+    }
+    if (!plan.chosenCopyName.isEmpty()) {
+        const rules::CardFace *copySource = findStoredCopySourceFace(library, plan);
+        if (copySource && rules::EtbCopySpec::parse(*copySource).clone.setsNoManaCost) {
+            return none; // "except it has no mana cost"
+        }
+    } else if (item.card && item.card->getCopyMods().noManaCost) {
+        return none;
+    }
+    const rules::CardFace *face = projectedFaceOf(library, item, plan);
+    if (!face) {
+        return std::nullopt;
+    }
+    return face->manaCost.trimmed().isEmpty() ? none : face->manaCost;
+}
+
 bool EnterBatch::planPreMove(Server_Game *game,
                              const rules::CardScriptLibrary &library,
                              const QList<PreMoveEnterItem> &items,
                              const AskFn &ask,
                              QList<EnterPlan> &outPlans,
                              const QSet<const Server_Card *> &excludedFromBoard,
-                             QString *errorOut)
+                             QString *errorOut,
+                             const QSet<int> *alreadyUsedEffectCopies,
+                             QSet<int> *usedEffectCopiesOut)
 {
     outPlans.clear();
     outPlans.resize(items.size());
+    QSet<int> usedEffectCopies;
     for (int i = 0; i < items.size(); ++i) {
         const PreMoveEnterItem &item = items.at(i);
         EnterPlan &plan = outPlans[i];
@@ -4312,16 +5024,10 @@ bool EnterBatch::planPreMove(Server_Game *game,
     serverrules::BoardEvalScope evalScope(game, library);
 
     // CR 616.1: Ask starting with the active player and proceeding in turn order, and within one player in item order.
-    const QList<int> seats =
-        game->getSeatOrder().contains(game->getActivePlayer()) ? game->getSeatOrder() : game->getSeatHistory();
-    const int active = int(seats.indexOf(game->getActivePlayer()));
-    const auto rankOf = [&](const Server_Player *controller) {
-        const int seat = controller ? int(seats.indexOf(controller->getPlayerId())) : -1;
-        if (seat < 0 || active < 0 || seats.isEmpty()) {
-            return 0;
-        }
-        const int count = int(seats.size());
-        return ((game->isTurnOrderReversed() ? active - seat : seat - active) + count) % count;
+    const QList<int> seats = game->seatsFrom(game->getActivePlayer(), game->turnOrderStep());
+    const auto rankOf = [&seats](const Server_Player *controller) {
+        const qsizetype at = controller ? seats.indexOf(controller->getPlayerId()) : -1;
+        return at < 0 ? 0 : int(at);
     };
     QList<int> order;
     order.reserve(items.size());
@@ -4360,6 +5066,156 @@ bool EnterBatch::planPreMove(Server_Game *game,
             const QString cardLabel = plan.displayName.isEmpty() ? face->name : plan.displayName;
             const EnterLookahead lookahead =
                 evaluateEnterLookahead(game, library, controller, item.card, face, &item, &plan, boardExcluded);
+
+            // CR 614.12 / 616.1b: "enters under the control of an opponent of your choice" is decided first; the
+            // permanent spell path puts the card on that player's battlefield (plan.enterControllerId).
+            {
+                bool askedControl = false;
+                for (int rIdx = 0; rIdx < face->replacements.size() && !askedControl; ++rIdx) {
+                    const rules::ReplacementSpec &spec =
+                        rules::cachedReplacementSpec(*face, face->replacements.at(rIdx));
+                    if (spec.kind != rules::ReplacementSpec::EnterUnderChosenControl) {
+                        continue;
+                    }
+                    const QString controlKey = enterControlKey(prof, rIdx);
+                    if (plan.usedLines.contains(controlKey)) {
+                        continue;
+                    }
+                    plan.usedLines.insert(controlKey);
+                    if (lookahead.losesOwnEtbAbilities()) {
+                        // The line is certainly lost (Humility-style): the card enters under its caster as any
+                        // other permanent would, which is the rules-correct result, so nothing is asked or refused.
+                        continue;
+                    }
+                    if (!item.honoursEnterControl) {
+                        // Refused before anything moves: this route would put the card on the wrong battlefield.
+                        gaplog::noteResolveGap(game, QStringLiteral("refused:enter-under-chosen-control"), cardLabel,
+                                               {}, QStringLiteral("Moved"), QStringLiteral("EnterUnderChosenControl"),
+                                               QStringLiteral("enter"));
+                        if (errorOut) {
+                            *errorOut = QStringLiteral("%1 enters under an opponent's control of its caster's choice; "
+                                                       "resolve it as a spell, or enter it by hand")
+                                            .arg(cardLabel);
+                        }
+                        return false;
+                    }
+                    if (lookahead.abilityLossUncertain()) {
+                        // The server can't tell whether the line still applies: never enter under the wrong player.
+                        gaplog::noteResolveGap(game, QStringLiteral("refused:enter-under-chosen-control"), cardLabel,
+                                               {}, QStringLiteral("Moved"), QStringLiteral("EnterUnderChosenControl"),
+                                               QStringLiteral("enter"));
+                        if (errorOut) {
+                            *errorOut = QStringLiteral("%1 enters under an opponent's control of its caster's choice, "
+                                                       "and the server can't tell whether that still applies (%2)")
+                                            .arg(cardLabel, lookahead.uncertaintyReason);
+                        }
+                        return false;
+                    }
+                    QList<int> options;
+                    for (Server_Player *p : serverrules::livePlayers(game)) {
+                        if (p != controller) {
+                            options.append(p->getPlayerId());
+                        }
+                    }
+                    if (options.isEmpty()) {
+                        gaplog::noteResolveGap(game, QStringLiteral("refused:enter-under-chosen-control"), cardLabel,
+                                               {}, QStringLiteral("Moved"), QStringLiteral("EnterUnderChosenControl"),
+                                               QStringLiteral("enter"));
+                        if (errorOut) {
+                            *errorOut = QStringLiteral("%1 enters under an opponent's control of its caster's choice, "
+                                                       "and there is no opponent to choose")
+                                            .arg(cardLabel);
+                        }
+                        return false;
+                    }
+                    if (options.size() == 1) {
+                        plan.enterControllerId = options.first();
+                    } else {
+                        PromptSpec pspec;
+                        pspec.kind = PromptSpec::PickPlayer;
+                        pspec.responderId = controller->getPlayerId();
+                        pspec.min = 1;
+                        pspec.max = 1;
+                        pspec.text = QStringLiteral("Choose an opponent to give control of %1 to").arg(cardLabel);
+                        for (int id : options) {
+                            if (auto *p = qobject_cast<Server_Player *>(game->getPlayers().value(id))) {
+                                pspec.options.append({QStringLiteral("p%1").arg(id),
+                                                      QString::fromStdString(p->getUserInfo()->name()), id});
+                            }
+                        }
+                        QStringList keys;
+                        if (!ask(pspec, keys)) {
+                            plan.usedLines.remove(controlKey);
+                            return false;
+                        }
+                        const int chosenId =
+                            keys.value(0).startsWith(QLatin1Char('p')) ? keys.value(0).mid(1).toInt() : -1;
+                        if (!options.contains(chosenId)) {
+                            plan.usedLines.remove(controlKey);
+                            if (errorOut) {
+                                *errorOut = QStringLiteral("the choice is no longer on offer");
+                            }
+                            return false;
+                        }
+                        plan.enterControllerId = chosenId;
+                    }
+                    askedControl = true;
+                }
+                if (plan.manualFallback) {
+                    break;
+                }
+                if (askedControl) {
+                    continue; // re-evaluate the profile with the choice made
+                }
+            }
+
+            // CR 614.12 / 616.1c: an Effect's "it enters as a copy of <the chosen creature>" (Mystic Reflection) is
+            // that copy's enter event, so choose it here and plan the rest against the copied profile.
+            {
+                const EffectEnterCopyOutcome outcome = [&]() {
+                    for (const serverrules::EffectReplacementSource &source :
+                         serverrules::effectReplacementSources(game, library)) {
+                        const QString key = QStringLiteral("effcopy:%1").arg(source.effectId);
+                        if (plan.usedLines.contains(key)) {
+                            continue;
+                        }
+                        if (alreadyUsedEffectCopies && alreadyUsedEffectCopies->contains(source.effectId)) {
+                            // An earlier enter batch of this resolve already used the one-shot Effect up. Note the
+                            // line as used here too, so plannedManaCost reads the uncopied card.
+                            plan.usedLines.insert(key);
+                            continue;
+                        }
+                        const rules::CardFacts facts = projectedFactsOf(
+                            library, item, plan, face, controller == source.controller, item.card == source.card);
+                        EffectEnterCopyOutcome found = effectEnterCopyForSource(game, library, face, source, facts);
+                        if (found.kind != EffectEnterCopyOutcome::Kind::None) {
+                            return found;
+                        }
+                    }
+                    return EffectEnterCopyOutcome{};
+                }();
+                if (outcome.kind != EffectEnterCopyOutcome::Kind::None) {
+                    // The event uses the Effect up whether the copy is applied or left to the players (CR 614.5).
+                    plan.usedLines.insert(outcome.key);
+                    if (!plan.effectCopyRetireIds.contains(outcome.effectId)) {
+                        plan.effectCopyRetireIds.append(outcome.effectId);
+                    }
+                    usedEffectCopies.insert(outcome.effectId);
+                    if (outcome.kind == EffectEnterCopyOutcome::Kind::Refused) {
+                        plan.manualFallback = true;
+                        plan.copyManualFallback = true;
+                        plan.deferredNotices.append(
+                            {outcome.reason, QStringLiteral("enters as a copy"), QStringLiteral("enter-copy")});
+                        break;
+                    }
+                    plan.chosenCopyName = outcome.copiedName;
+                    plan.copySourceCard.clear();
+                    plan.copySourceFace.clear();
+                    ++plan.copyCount;
+                    plan.tapDecided = false;
+                    continue;
+                }
+            }
 
             // CR 616.1c: Copy precedes other ETB replacements and restarts the profile loop (CR 616.1f).
             const QString copyKey = QStringLiteral("copy:%1").arg(prof);
@@ -4477,47 +5333,108 @@ bool EnterBatch::planPreMove(Server_Game *game,
             const QString chooseKey = QStringLiteral("choose:%1").arg(prof);
             if (!plan.usedLines.contains(chooseKey)) {
                 const rules::EtbChooseSpec spec = rules::EtbChooseSpec::parse(*face);
-                if (spec.present && !etbVetoed) {
-                    if (lookahead.losesOwnEtbAbilities()) {
+                if (spec.present) {
+                    if (lookahead.losesOwnEtbAbilities() || !choiceMayApply(spec, lookahead.facts)) {
                         plan.usedLines.insert(chooseKey);
                     } else if (lookahead.abilityLossUncertain()) {
                         plan.usedLines.insert(chooseKey);
                         plan.manualFallback = true;
-                        plan.deferredNotices.append({lookahead.uncertaintyReason,
+                        plan.deferredNotices.append({spec.refusalReason(cardLabel, lookahead.uncertaintyReason),
                                                      QStringLiteral("enters with a choice"),
                                                      QStringLiteral("enter-copy")});
                         break;
-                    } else if (!spec.isReadable()) {
+                    } else if (etbVetoed || (!spec.coinFlip && spec.sacrificeAll.isEmpty() && !spec.isReadable())) {
                         plan.usedLines.insert(chooseKey);
                         plan.manualFallback = true;
-                        plan.deferredNotices.append({spec.unsupported.join(QStringLiteral(", ")),
-                                                     QStringLiteral("enters with a choice"),
-                                                     QStringLiteral("enter-copy")});
+                        plan.deferredNotices.append(
+                            {spec.refusalReason(cardLabel, etbVetoed ? kVetoedChoice : QString()),
+                             QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")});
                         break;
+                    } else if (spec.coinFlip) {
+                        // Asks nothing: the coin is flipped once the card is there.
+                        plan.coinFlipPending = true;
+                    } else if (!spec.sacrificeAll.isEmpty()) {
+                        plan.sacrificeAllPending = true;
                     } else if (!spec.branchSvars.isEmpty() && riotBranchesOnly(*face, spec)) {
                         // KW-RIOT: a counter or haste, asked like the Command_MoveCard enter prompt.
                         PromptSpec pspec;
                         pspec.kind = PromptSpec::PickMode;
                         pspec.responderId = controller->getPlayerId();
+                        QStringList paidKeys;
+                        bool paidKeysRead = false;
                         if (spec.opponentChooses()) {
-                            // KW-TRIBUTE: the one opponent answers; with several opponents the card stays manual.
-                            int opponentId = -1;
-                            int opponents = 0;
+                            // KW-TRIBUTE: the one opponent answers; with several, the controller picks which.
+                            QList<Server_Player *> opponents;
                             for (Server_Player *p : serverrules::livePlayers(game)) {
                                 if (p != controller) {
-                                    ++opponents;
-                                    opponentId = p->getPlayerId();
+                                    opponents.append(p);
                                 }
                             }
-                            if (opponents != 1) {
+                            if (opponents.isEmpty()) {
                                 plan.usedLines.insert(chooseKey);
                                 plan.manualFallback = true;
-                                plan.deferredNotices.append(
-                                    {QStringLiteral("the opponent to choose is not a single player"),
-                                     QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")});
+                                plan.deferredNotices.append({QStringLiteral("there is no opponent to choose"),
+                                                             QStringLiteral("enters with a choice"),
+                                                             QStringLiteral("enter-copy")});
                                 break;
                             }
+                            int opponentId = opponents.first()->getPlayerId();
+                            if (opponents.size() > 1) {
+                                PromptSpec who;
+                                who.kind = PromptSpec::PickPlayer;
+                                who.responderId = controller->getPlayerId();
+                                who.min = 1;
+                                who.max = 1;
+                                who.text =
+                                    QStringLiteral("Choose which opponent decides tribute for %1").arg(cardLabel);
+                                for (Server_Player *p : opponents) {
+                                    who.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
+                                                        QString::fromStdString(p->getUserInfo()->name()),
+                                                        p->getPlayerId()});
+                                }
+                                QStringList whoKeys;
+                                if (!ask(who, whoKeys)) {
+                                    return false;
+                                }
+                                opponentId = -1;
+                                for (Server_Player *p : opponents) {
+                                    if (whoKeys.value(0) == QStringLiteral("p%1").arg(p->getPlayerId())) {
+                                        opponentId = p->getPlayerId();
+                                    }
+                                }
+                                if (opponentId < 0) {
+                                    if (errorOut) {
+                                        *errorOut = QStringLiteral("the choice is no longer on offer");
+                                    }
+                                    return false;
+                                }
+                            }
                             pspec.responderId = opponentId;
+                            // Re-planning after an unchosen opponent left: the recorded "which opponent" answer is
+                            // still the next stored answer, so take it before the pay-or-not question (or the cursor
+                            // desyncs).
+                            if (opponents.size() == 1) {
+                                PromptSpec lone;
+                                lone.kind = PromptSpec::PickPlayer;
+                                lone.responderId = controller->getPlayerId();
+                                lone.min = 1;
+                                lone.max = 1;
+                                lone.noPromptIfUnanswered = true;
+                                lone.options.append({QStringLiteral("p%1").arg(opponentId),
+                                                     QString::fromStdString(opponents.first()->getUserInfo()->name()),
+                                                     opponentId});
+                                for (const QString &name : spec.branchSvars) {
+                                    lone.options.append({name, name});
+                                }
+                                QStringList loneKeys;
+                                if (!ask(lone, loneKeys)) {
+                                    return false;
+                                }
+                                if (loneKeys.size() == 1 && spec.branchSvars.contains(loneKeys.first())) {
+                                    paidKeys = loneKeys; // it was the pay-or-not answer itself
+                                    paidKeysRead = true;
+                                }
+                            }
                         }
                         pspec.min = 1;
                         pspec.max = 1;
@@ -4527,8 +5444,8 @@ bool EnterBatch::planPreMove(Server_Game *game,
                             const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(name));
                             pspec.options.append({name, branch.param(QStringLiteral("SpellDescription"), name)});
                         }
-                        QStringList keys;
-                        if (!ask(pspec, keys)) {
+                        QStringList keys = paidKeys;
+                        if (!paidKeysRead && !ask(pspec, keys)) {
                             return false;
                         }
                         if (keys.size() != 1 || !spec.branchSvars.contains(keys.first())) {
@@ -4582,6 +5499,161 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                 }
                                 plan.chosenPlayerId = chosenId;
                             }
+                            plan.usedLines.insert(chooseKey);
+                            continue;
+                        }
+                        if (spec.evenOddChoice) {
+                            QStringList keys;
+                            if (!ask(effecthandlers::enterEvenOddPrompt(controller->getPlayerId(), cardLabel), keys)) {
+                                return false;
+                            }
+                            if (keys.value(0) != QLatin1String("Odd") && keys.value(0) != QLatin1String("Even")) {
+                                if (errorOut) {
+                                    *errorOut = QStringLiteral("the choice is no longer on offer");
+                                }
+                                return false;
+                            }
+                            plan.chosenParity = keys.value(0);
+                            plan.usedLines.insert(chooseKey);
+                            continue;
+                        }
+                        if (spec.directionChoice) {
+                            QStringList keys;
+                            if (!ask(effecthandlers::enterDirectionPrompt(controller->getPlayerId(), cardLabel),
+                                     keys)) {
+                                return false;
+                            }
+                            if (keys.value(0) != QLatin1String("Left") && keys.value(0) != QLatin1String("Right")) {
+                                if (errorOut) {
+                                    *errorOut = QStringLiteral("the choice is no longer on offer");
+                                }
+                                return false;
+                            }
+                            plan.chosenParity = keys.value(0);
+                            plan.usedLines.insert(chooseKey);
+                            continue;
+                        }
+                        if (!spec.modeSvars.isEmpty()) {
+                            QStringList keys;
+                            if (!ask(effecthandlers::enterModePrompt(spec, *face, controller->getPlayerId(), cardLabel),
+                                     keys)) {
+                                return false;
+                            }
+                            if (keys.size() != 1 || !spec.modeSvars.contains(keys.first())) {
+                                if (errorOut) {
+                                    *errorOut = QStringLiteral("the choice is no longer on offer");
+                                }
+                                return false;
+                            }
+                            plan.chosenMode = keys.first();
+                            plan.usedLines.insert(chooseKey);
+                            continue;
+                        }
+                        if (spec.numberChoice) {
+                            rules::EtbChooseSpec asked = spec;
+                            if (spec.payLife) {
+                                const std::optional<int> ceiling =
+                                    asEntersLifeCeiling(game, library, controller, item.card, *face, spec);
+                                if (!ceiling) {
+                                    plan.usedLines.insert(chooseKey);
+                                    plan.manualFallback = true;
+                                    plan.deferredNotices.append(
+                                        {QStringLiteral("the life that may be paid can't be read"),
+                                         QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")});
+                                    break;
+                                }
+                                // Life another entry of this batch already pays is gone.
+                                asked.number.max =
+                                    qBound(0,
+                                           serverrules::payableLife(controller, rules::LifePayment::NotACost) -
+                                               lifeSpentByPlayer.value(controller->getPlayerId()),
+                                           *ceiling);
+                                asked.number.unbounded = asked.number.max > 0;
+                            }
+                            int value = asked.number.min;
+                            if (asked.number.random) {
+                                // Drawn once: the plan is rebuilt after each later answer and keeps the first draw.
+                                // The plan is rebuilt after each later answer, so the draw is kept on the card.
+                                if (item.card && item.card->getPendingEnterDraw()) {
+                                    value = *item.card->getPendingEnterDraw();
+                                } else {
+                                    value = static_cast<int>(rng->rand(asked.number.min, asked.number.max));
+                                    if (item.card) {
+                                        item.card->setPendingEnterDraw(value);
+                                    }
+                                }
+                            } else if (asked.number.unbounded || asked.number.min != asked.number.max) {
+                                const PromptSpec pspec =
+                                    effecthandlers::enterNumberPrompt(asked, controller->getPlayerId(), cardLabel);
+                                QStringList keys;
+                                if (!ask(pspec, keys)) {
+                                    return false;
+                                }
+                                bool numeric = false;
+                                value = keys.value(0).toInt(&numeric);
+                                if (!numeric || value < asked.number.min || value > asked.number.max) {
+                                    if (errorOut) {
+                                        *errorOut = QStringLiteral("the choice is no longer on offer");
+                                    }
+                                    return false;
+                                }
+                            }
+                            if (spec.payLife) {
+                                plan.payLifeTotal += value;
+                                lifeSpentByPlayer[controller->getPlayerId()] += value;
+                            }
+                            plan.chosenNumber = value;
+                            plan.chosenNumberSecret = spec.secretNumber;
+                            plan.usedLines.insert(chooseKey);
+                            continue;
+                        }
+                        if (spec.exileChoice) {
+                            std::optional<QList<Server_Card *>> candidates =
+                                enterExileCandidates(library, spec, controller);
+                            if (!candidates) {
+                                plan.usedLines.insert(chooseKey);
+                                plan.manualFallback = true;
+                                plan.deferredNotices.append(
+                                    {QStringLiteral("the server can't tell which cards can be exiled"),
+                                     QStringLiteral("enters with a choice"), QStringLiteral("enter-copy")});
+                                break;
+                            }
+                            // A card another entry of this batch already takes is no longer on offer.
+                            for (const EnterPlan &other : outPlans) {
+                                candidates->removeAll(qobject_cast<Server_Card *>(other.exileChosen.data()));
+                            }
+                            Server_Card *chosen = candidates->value(0, nullptr);
+                            if (candidates->size() > 1) {
+                                PromptSpec pspec;
+                                pspec.kind = PromptSpec::PickCards;
+                                pspec.responderId = controller->getPlayerId();
+                                pspec.min = 1;
+                                pspec.max = 1;
+                                pspec.text = QStringLiteral("Choose a card to exile as %1 enters").arg(cardLabel);
+                                for (Server_Card *each : *candidates) {
+                                    pspec.options.append({effectsupport::cardOptionKey(each),
+                                                          effecthandlers::nameOf(each), each->getId()});
+                                }
+                                QStringList keys;
+                                if (!ask(pspec, keys)) {
+                                    return false;
+                                }
+                                chosen = nullptr;
+                                for (Server_Card *each : *candidates) {
+                                    if (effectsupport::cardOptionKey(each) == keys.value(0)) {
+                                        chosen = each;
+                                    }
+                                }
+                                if (!chosen) {
+                                    if (errorOut) {
+                                        *errorOut = QStringLiteral("the choice is no longer on offer");
+                                    }
+                                    return false;
+                                }
+                            }
+                            plan.exileAsItEnters = true;
+                            plan.exileChosen = chosen;
+                            plan.exileChosenZoneChanges = chosen ? chosen->getZoneChanges() : -1;
                             plan.usedLines.insert(chooseKey);
                             continue;
                         }
@@ -4786,6 +5858,9 @@ bool EnterBatch::planPreMove(Server_Game *game,
         }
     }
 
+    if (usedEffectCopiesOut) {
+        usedEffectCopiesOut->unite(usedEffectCopies);
+    }
     return true;
 }
 
@@ -4826,6 +5901,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
     }
 
     QList<const Server_Card *> tokensToRefresh;
+    QList<int> effectsToRetire;
     for (int i = 0; i < count; ++i) {
         Server_Card *card = committedCards.at(i);
         Server_Player *controller = controllers.at(i);
@@ -4859,9 +5935,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
         }
 
         if (plan.payLifeTotal > 0 && controller->hasLifeCounter()) {
-            ResolveUndoStep lifeStep;
-            mutators::changeLife(controller, ges, -plan.payLifeTotal, &lifeStep);
-            undoSteps.append(lifeStep);
+            mutators::changeLife(controller, ges, -plan.payLifeTotal, &undoSteps);
         }
 
         // Shows everyone those of @p cards that are still in the controller's hand; returns how many.
@@ -4882,6 +5956,15 @@ void EnterBatch::commitPreMove(Server_Game *game,
         };
         revealFromHand(plan.revealCards);
 
+        // One-shot Effect enter-as-a-copy lines chosen while planning retire once after the whole batch: every
+        // matching card of one event is copied.
+        for (int effectId : plan.effectCopyRetireIds) {
+            if (!effectsToRetire.contains(effectId)) {
+                effectsToRetire.append(effectId);
+            }
+        }
+        plan.effectCopyRetireIds.clear();
+
         if (!plan.chosenCopyName.isEmpty()) {
             rules::EtbCopySpec copySpec;
             const rules::CopySpec *exceptions = nullptr;
@@ -4901,6 +5984,17 @@ void EnterBatch::commitPreMove(Server_Game *game,
         }
         if (!plan.chosenName.isEmpty()) {
             effecthandlers::applyCardName(card, controller, plan.chosenName, ges, undoSteps);
+        }
+        if (!plan.chosenParity.isEmpty()) {
+            effecthandlers::applyChosenParity(card, controller, plan.chosenParity, ges, undoSteps);
+        }
+        if (!plan.chosenMode.isEmpty()) {
+            effecthandlers::applyChosenMode(card, controller, plan.chosenMode, ges, undoSteps);
+        }
+        card->setPendingEnterDraw(std::nullopt);
+        if (plan.chosenNumber) {
+            effecthandlers::applyChosenNumber(card, controller, *plan.chosenNumber, plan.chosenNumberSecret, ges,
+                                              undoSteps);
         }
         if (plan.chosenPlayerId >= 0) {
             effecthandlers::makeChosenPlayerEffect(card, plan.chosenPlayerId)->execute(ges, undoSteps);
@@ -4938,9 +6032,17 @@ void EnterBatch::commitPreMove(Server_Game *game,
                     const int amount = effectsupport::replacedCounterCount(
                         library, serverrules::livePlayers(game), card, controller, type,
                         branch.param(QStringLiteral("CounterNum")).trimmed().toInt(), controller, enteringSet);
-                    addCounterDelta(ges, controller, table, card, type, amount, &undoSteps);
+                    effecthandlers::addCounters(ges, controller, table, card, type, amount, &undoSteps);
                 }
             }
+        }
+
+        if (plan.exileAsItEnters) {
+            auto *chosen = qobject_cast<Server_Card *>(plan.exileChosen.data());
+            if (chosen && chosen->getZoneChanges() != plan.exileChosenZoneChanges) {
+                chosen = nullptr; // it left the graveyard meanwhile: a new object
+            }
+            exileAsEntered(game, controller, card, chosen, ges, undoSteps);
         }
 
         for (const EnterPlan::DevourChoice &dev : plan.devourChoices) {
@@ -4949,14 +6051,14 @@ void EnterBatch::commitPreMove(Server_Game *game,
                 const int amount = effectsupport::replacedCounterCount(
                     library, serverrules::livePlayers(game), card, controller, type,
                     revealFromHand(dev.targets) * dev.perCreature, controller, enteringSet);
-                addCounterDelta(ges, controller, table, card, type, amount, &undoSteps);
+                effecthandlers::addCounters(ges, controller, table, card, type, amount, &undoSteps);
                 continue;
             }
             QList<QPair<Server_Player *, Server_Card *>> leaving;
             QList<QPair<QPointer<Server_Card>, rules::CardFacts>> devouredCards;
             for (const QPointer<QObject> &ptr : dev.targets) {
                 if (auto *c = qobject_cast<Server_Card *>(ptr.data()); c && table->getCards().contains(c)) {
-                    game->noteSacrificed(c, controller->getPlayerId());
+                    serverrules::noteSacrifice(game, controller, c);
                     devouredCards.append({c, serverrules::factsOf(library, c, true, false)});
                     leaving.append({controller, c});
                 }
@@ -4992,11 +6094,15 @@ void EnterBatch::commitPreMove(Server_Game *game,
                     event.subject = moved;
                     event.subjectZoneChanges = moved ? moved->getZoneChanges() : -1;
                     event.controllerId = controller->getPlayerId();
-                    event.name = move.name;
-                    event.activeFace = moved ? moved->getActiveFace() : QString();
-                    event.providerId = moved ? moved->getProviderId() : QString();
-                    event.turnPlayerId = game->getActivePlayer();
                     event.facts = devouredCards[i].second;
+                    if (event.facts.nameless) {
+                        event.faceDown = true;
+                    } else if (moved) {
+                        serverrules::applyPublicIdentity(event, moved);
+                    } else {
+                        event.name = move.name; // the public name captured before a token ceased to exist
+                    }
+                    event.turnPlayerId = game->getActivePlayer();
                     game->noteTriggerEvent(event);
                 } else {
                     emitPreMoveRefusal(game, controller, card,
@@ -5010,17 +6116,40 @@ void EnterBatch::commitPreMove(Server_Game *game,
             const int amount =
                 effectsupport::replacedCounterCount(library, serverrules::livePlayers(game), card, controller, type,
                                                     devoured * dev.perCreature, controller, enteringSet);
-            addCounterDelta(ges, controller, table, card, type, amount, &undoSteps);
+            effecthandlers::addCounters(ges, controller, table, card, type, amount, &undoSteps);
         }
 
         applyNonInteractive(game, library, controller, card, plan, enteringSet, ges, &undoSteps);
         if (const rules::CardFace *finalFace = serverrules::printedFaceOf(library, card)) {
             if (!rules::checkSupport(*finalFace).etbVetoed && !plan.manualFallback) {
+                const rules::EtbChooseSpec flip = rules::EtbChooseSpec::parse(*finalFace);
+                if (plan.sacrificeAllPending && !flip.sacrificeAll.isEmpty()) {
+                    ResolveRecord sacrifices;
+                    sacrificeAllAsEntering(game, library, flip, controller, card, sacrifices, ges);
+                    undoSteps.append(sacrifices.steps);
+                    if (recordOut) {
+                        for (int pid : sacrifices.citysBlessingGrantedTo) {
+                            if (!recordOut->citysBlessingGrantedTo.contains(pid)) {
+                                recordOut->citysBlessingGrantedTo.append(pid);
+                            }
+                        }
+                    }
+                }
+                if (plan.coinFlipPending && flip.coinFlip) {
+                    enterAsFlippedForm(game, *finalFace, flip, controller, card, undoSteps, ges);
+                }
                 card->setEtbReplacementApplied(true);
             }
         }
         if (plan.token) {
             tokensToRefresh.append(card);
+        }
+    }
+
+    for (int effectId : effectsToRetire) {
+        ResolveUndoStep step;
+        if (effectsupport::retireEffectStatic(game, effectId, step)) {
+            undoSteps.append(step);
         }
     }
 
@@ -5051,6 +6180,28 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
     if (!library) {
         return;
     }
+
+    // One enter event, one undo entry: the per-card copies, choices and the used-up Effect retire into one batch,
+    // which recordEnterWork joins into the event's own record (or the command's Snapshot).
+    ResolveRecord batchWork;
+    batchWork.noSpell = true;
+    batchWork.spellName = QStringLiteral("Enter battlefield");
+    struct BatchCollector
+    {
+        Server_Game *game;
+        ResolveRecord *previous;
+        ResolveRecord *work;
+        BatchCollector(Server_Game *_game, ResolveRecord *_work)
+            : game(_game), previous(_game->enterWorkCollector()), work(_work)
+        {
+            game->setEnterWorkCollector(work);
+        }
+        ~BatchCollector()
+        {
+            game->setEnterWorkCollector(previous);
+            game->recordEnterWork(*work);
+        }
+    } batchCollector(game, &batchWork);
 
     struct PendingItem
     {
@@ -5117,6 +6268,31 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
                            face && !rules::checkSupport(*face).etbVetoed) {
                     item.card->setEtbReplacementApplied(true);
                 }
+            }
+        }
+        // t8-958b: an Effect's enter-as-a-copy line copied every matching card above; it is used up once, here.
+        QList<int> usedEffects;
+        for (PendingItem &item : batch) {
+            for (int effectId : item.plan.retireEffectIds) {
+                if (!usedEffects.contains(effectId)) {
+                    usedEffects.append(effectId);
+                }
+            }
+            item.plan.retireEffectIds.clear();
+        }
+        if (!usedEffects.isEmpty()) {
+            ResolveRecord record;
+            record.noSpell = true;
+            record.spellName = QStringLiteral("Enter-as-a-copy effect used up");
+            record.casterPlayerId = batch.first().controller->getPlayerId();
+            for (int effectId : usedEffects) {
+                ResolveUndoStep step;
+                if (effectsupport::retireEffectStatic(game, effectId, step)) {
+                    record.steps.append(step);
+                }
+            }
+            if (!record.steps.isEmpty()) {
+                game->recordEnterWork(record);
             }
         }
         for (const PendingItem &item : batch) {

@@ -68,6 +68,5 @@
         }
       }
     }
-  ],
-  "xfail": "#2913: the server halves rounding up, so 3 damage becomes 2 and B is at 38"
+  ]
 }

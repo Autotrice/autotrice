@@ -190,11 +190,10 @@ TEST(T8_220ConditionGates, PheliaCountsTheImprintedCard)
         << reasonsFor(card("Phelia, Exuberant Shepherd")).join(' ').toStdString();
 }
 
-// Still manual: the gate follows two ChangeZones and the link after it (a same-zone ChangeZoneAll) can't be
-// guarded, so skipping the gated move could leave it working from a result that never happened.
-TEST(T8_220ConditionGates, PlanarGenesisStaysManualForItsLaterChangeZoneAll)
+// The gate follows an optional move of the same chosen card; it is read once that move has run (#3841).
+TEST(T8_220ConditionGates, PlanarGenesisReadsTheChosenCardAfterItsOptionalMove)
 {
-    EXPECT_TRUE(has(reasonsFor(card("Planar Genesis")), QStringLiteral("condition:after-changezone")))
+    EXPECT_FALSE(afterReason(reasonsFor(card("Planar Genesis"))))
         << reasonsFor(card("Planar Genesis")).join(' ').toStdString();
 }
 

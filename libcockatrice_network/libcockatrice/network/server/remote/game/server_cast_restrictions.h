@@ -41,6 +41,10 @@ bool activationHasFlash(Server_Game *game,
                         const Server_Card *source,
                         bool equipAbility = false);
 
+/// CR 302.6: whether an `ActivateAbilityAsIfHaste` static lets @p source's abilities be activated as though it had
+/// haste (a summoning-sick creature may pay its own {T}/{Q}).
+bool activatesAsIfHaste(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *source);
+
 /// Why the spell @p spell, just cast by @p casterId from @p originZone (a ZoneNames value), breaks a `CantBeCast`
 /// static; empty when none does. @p alreadyCounted: the spell is already in the turn's cast history (the pay-cost
 /// step). @p priorCasts is how many spells the caster cast earlier this turn (-1 when unknown).
@@ -78,6 +82,15 @@ bool mayFlashKeywordIsUsed(Server_Game *game,
                            const Server_Card *spell,
                            int xValue = -1,
                            bool payingAltCost = false);
+
+/// KW-MAYFLASHSAC: as mayFlashKeywordIsUsed, for `K:MayFlashSac`: the cast used the keyword's flash, so the permanent
+/// it becomes is sacrificed at the end of the turn.
+bool mayFlashSacIsUsed(Server_Game *game,
+                       const rules::CardScriptLibrary &library,
+                       int casterId,
+                       const Server_Card *spell,
+                       int xValue = -1,
+                       bool payingAltCost = false);
 
 } // namespace serverrules
 

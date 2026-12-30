@@ -26,7 +26,8 @@ if [ "$(git rev-list --count origin/main..HEAD)" -eq 0 ]; then
 fi
 
 commit=
-for candidate in $(git rev-list --first-parent --max-count=200 origin/main..HEAD); do
+# Only one commit a night is tested, and develop gets some 300 a day.
+for candidate in $(git rev-list --first-parent --max-count=1000 origin/main..HEAD); do
   result="$(gh api --method GET "repos/$GH_REPO/commits/$candidate/check-runs" \
     -f check_name="$CHECK_NAME" --jq '[.check_runs[] | select(.app.slug == "github-actions")] | max_by(.id).conclusion // empty')"
   if [ "$result" = success ]; then

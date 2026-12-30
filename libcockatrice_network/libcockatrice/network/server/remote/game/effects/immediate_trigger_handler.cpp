@@ -2,6 +2,7 @@
 // Evaluates an optional condition against this resolve's remembered cards and, when it holds, puts a reflexive
 // trigger token (rules::kImmediateTriggerOffer) on the controller's stack that runs Execute$ on its own.
 
+#include "../defined_resolver.h"
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -12,11 +13,11 @@
 
 #include <QPointer>
 #include <QRegularExpression>
-#include <algorithm>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -30,6 +31,23 @@ namespace
 
 const QString kFamily = QStringLiteral("ImmediateTrigger");
 constexpr int kMaxAnnotationLength = 500;
+
+/// The zone-change count of the object whose ability is making a reflexive trigger: the chain may already have moved
+/// that card, and then it is another object. -1: unknown.
+int sourceCountOf(const EffectPlanContext &ctx)
+{
+    const Server_Card *source = ctx.sourcePermanent;
+    if (!source) {
+        return -1;
+    }
+    if (ctx.spell && ctx.spell->isOfferedTrigger() && ctx.spell->getOfferedTriggerSource() == source) {
+        const int count = ctx.spell->getOfferedSourceZoneChanges();
+        if (count >= 0 || source->getFaceDown()) {
+            return count;
+        }
+    }
+    return source->getZoneChanges();
+}
 
 bool compareCount(const QString &cmp, int count, bool &out)
 {
@@ -78,6 +96,7 @@ public:
                            QString _providerId,
                            QString _activeFace,
                            Server_Card *_sourcePermanent,
+                           int _sourceZoneChanges,
                            QString _executeSvar,
                            TriggerEventRecord _eventPlayers,
                            int _eventCmc,
@@ -87,13 +106,15 @@ public:
                            QList<QPointer<Server_ArrowTarget>> _carried,
                            QList<int> _carriedPlayers,
                            QList<QPointer<Server_ArrowTarget>> _carriedChosen,
-                           TriggerEventRecord _spawnerEvent)
+                           TriggerEventRecord _spawnerEvent,
+                           std::optional<rules::CardFacts> _sourceFacts)
         : caster(_caster), name(std::move(_name)), providerId(std::move(_providerId)),
-          activeFace(std::move(_activeFace)), sourcePermanent(_sourcePermanent), executeSvar(std::move(_executeSvar)),
-          eventPlayers(std::move(_eventPlayers)), eventCmc(_eventCmc), eventAmount(_eventAmount),
-          rememberedAmount(_rememberedAmount), annotation(std::move(_annotation)), carried(std::move(_carried)),
-          carriedPlayers(std::move(_carriedPlayers)), carriedChosen(std::move(_carriedChosen)),
-          spawnerEvent(std::move(_spawnerEvent))
+          activeFace(std::move(_activeFace)), sourcePermanent(_sourcePermanent), sourceZoneChanges(_sourceZoneChanges),
+          executeSvar(std::move(_executeSvar)), eventPlayers(std::move(_eventPlayers)), eventCmc(_eventCmc),
+          eventAmount(_eventAmount), rememberedAmount(_rememberedAmount), annotation(std::move(_annotation)),
+          carried(std::move(_carried)), carriedPlayers(std::move(_carriedPlayers)),
+          carriedChosen(std::move(_carriedChosen)), spawnerEvent(std::move(_spawnerEvent)),
+          sourceFacts(std::move(_sourceFacts))
     {
     }
 
@@ -103,9 +124,20 @@ public:
         if (!stack) {
             return;
         }
+        if (requireController) {
+            // `ConditionPresent$ Card.ControlledBy ParentTarget` over Self: read now, after the GainControl link
+            // before this one ran (CR 603.12). The source must sit on the targeted player's battlefield.
+            const auto *source = qobject_cast<Server_Card *>(sourcePermanent.data());
+            Server_CardZone *where = source ? source->getZone() : nullptr;
+            if (!where || where->getName() != QLatin1String(ZoneNames::TABLE) ||
+                where->getPlayer() != requireController.data()) {
+                return; // the control change did not happen: no reflexive trigger
+            }
+        }
         Server_Card *offer = caster->createTokenCard(
             stack, {name, providerId}, stack->getCards().size(), 0, annotation, true, ges, false, QString(), QString(),
-            AbilityTokenMark{static_cast<Server_Card *>(sourcePermanent.data()), -1, rules::kImmediateTriggerOffer});
+            AbilityTokenMark{static_cast<Server_Card *>(sourcePermanent.data()), -1, rules::kImmediateTriggerOffer,
+                             nullptr, sourceZoneChanges});
         if (!activeFace.isEmpty()) {
             offer->setActiveFace(activeFace);
         }
@@ -119,13 +151,18 @@ public:
         // separate field, so it never answers TriggerCount$Amount.
         record.rememberedAmount = rememberedAmount;
         offer->setOfferedEvent(record);
+        if (sourceFacts) {
+            // CR 608.2h: a reflexive trigger whose source was sacrificed in the same resolve reads the source's
+            // last-known facts as it was when the trigger was made.
+            offer->setOfferedSourceFacts(*sourceFacts);
+        }
         // SPAWNER-REF: the reflexive trigger also keeps the record of the trigger that spawned it, for the
         // `Spawner>` subjects of its Execute chain (the card that set it off, the spell it was about...).
         offer->setSpawnerEvent(spawnerEvent);
         // RememberObjects$: the offer keeps the cards and players, as they are now, so its chain reads them as
         // `Remembered` after the setting-up chain has cleared its own memory.
         if (carriedKnown) {
-            QList<Server_Card *> cards;
+            QList<Server_Card *> cards = made;
             for (const QPointer<Server_ArrowTarget> &target : carried) {
                 if (auto *card = qobject_cast<Server_Card *>(target.data())) {
                     cards.append(card);
@@ -162,6 +199,7 @@ private:
     QString providerId;
     QString activeFace;
     QPointer<Server_ArrowTarget> sourcePermanent;
+    int sourceZoneChanges; ///< see sourceCountOf
     QString executeSvar;
     TriggerEventRecord eventPlayers; ///< only the player fields are kept (see playersOf)
     int eventCmc;
@@ -172,8 +210,21 @@ private:
     QList<int> carriedPlayers;                         ///< the player ids the offer carries
     QList<QPointer<Server_ArrowTarget>> carriedChosen; ///< `RememberObjects$ ChosenCard` cards
     TriggerEventRecord spawnerEvent;                   ///< the spawning trigger's record (see Server_Card)
+    std::optional<rules::CardFacts> sourceFacts;       ///< the source permanent as it was when the trigger was made
 public:
-    bool carriedKnown = false; ///< the offer carries @ref carried and @ref carriedPlayers
+    QPointer<Server_Player> requireController; ///< offer only if the source is then controlled by this player
+    bool carriedKnown = false;                 ///< the offer carries @ref carried and @ref carriedPlayers
+    QList<int> tokenGroups;                    ///< remembered tokens an earlier link makes as the plan runs
+
+    void bindTokens(const QHash<int, QList<Server_Card *>> &groups) override
+    {
+        for (const int group : tokenGroups) {
+            made.append(groups.value(group));
+        }
+    }
+
+private:
+    QList<Server_Card *> made; ///< the tokens of @ref tokenGroups
 };
 
 class ImmediateTriggerHandler : public EffectHandler
@@ -231,8 +282,8 @@ public:
                         namedCards = ctx.sourcePermanent->getChosenCards();
                     }
                 } else if (defined.kind == rules::DefinedSpec::Kind::Imprinted) {
-                    if (ctx.sourcePermanent) {
-                        namedCards = ctx.sourcePermanent->getImprintedCards();
+                    if (const auto imprinted = definedresolver::imprintedSet(ctx)) {
+                        namedCards = *imprinted;
                     }
                 } else {
                     known = ctx.spell && !ctx.spell->getPaidSacrificedObjects().isEmpty();
@@ -253,6 +304,13 @@ public:
                 *reason = QStringLiteral("this reflexive trigger's condition (%1) isn't automated; resolve it by hand")
                               .arg(definedForm);
                 return -1;
+            }
+            // The tokens are certain to be made (an Army amass had to create), so "any card" is met; nothing else
+            // can be read off them yet.
+            if (overRemembered && ctx.remembered && ctx.remembered->hasCertainTokens() &&
+                definedForm == QLatin1String("Remembered") && present == QLatin1String("Card") && zoneList.isEmpty() &&
+                compareText.isEmpty()) {
+                return 1;
             }
             QList<Server_Card *> remembered;
             if (overRemembered) {
@@ -384,7 +442,8 @@ public:
                                                  "resolve it by hand");
                         return -1;
                     }
-                    // Count the self card regardless of its zone - a resolving spell is on the stack, not the battlefield.
+                    // Count the self card regardless of its zone - a resolving spell is on the stack, not the
+                    // battlefield.
                     if (const QString why = tally(self, false); !why.isEmpty()) {
                         *reason = why;
                         return -1;
@@ -394,6 +453,9 @@ public:
                         for (Server_Player *player : ctx.players) {
                             Server_CardZone *zone = player->getZones().value(zoneKey(zoneName));
                             for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                                if (!serverrules::exists(card)) {
+                                    continue;
+                                }
                                 if (const QString why = tally(card, false); !why.isEmpty()) {
                                     *reason = why;
                                     return -1;
@@ -413,8 +475,30 @@ public:
             return holds ? 1 : 0;
         };
         QString reason;
-        if (link.has(QStringLiteral("ConditionPresent")) || link.has(QStringLiteral("ConditionDefined")) ||
-            link.has(QStringLiteral("ConditionCompare")) || link.has(QStringLiteral("ConditionZone"))) {
+        // `Self` + `Card.ControlledBy ParentTarget` (nothing else on the gate): judged when the offer is made, after
+        // the GainControl link ran, against the player that link targeted.
+        Server_Player *deferredController = nullptr;
+        const bool deferControl = link.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Self") &&
+                                  link.param(QStringLiteral("ConditionPresent")).trimmed() ==
+                                      QLatin1String("Card.ControlledBy ParentTarget") &&
+                                  !link.has(QStringLiteral("ConditionCompare")) &&
+                                  !link.has(QStringLiteral("ConditionZone"));
+        if (deferControl) {
+            // Only a single targeted player counts: a card target's `controller` is its pre-link zone owner.
+            if (ctx.parentTargets.size() == 1 && !ctx.parentTargets.first().card) {
+                deferredController = ctx.parentTargets.first().player;
+            }
+            if (!deferredController || !ctx.sourcePermanent) {
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       QStringLiteral("param:ImmediateTrigger.ConditionPresent"),
+                                       QStringLiteral("resolve"));
+                return QStringLiteral("this reflexive trigger reads who controls the source, and the player an earlier "
+                                      "link targeted isn't known; resolve it by hand");
+            }
+        }
+        if (!deferControl &&
+            (link.has(QStringLiteral("ConditionPresent")) || link.has(QStringLiteral("ConditionDefined")) ||
+             link.has(QStringLiteral("ConditionCompare")) || link.has(QStringLiteral("ConditionZone")))) {
             QStringList zones;
             for (const QString &raw : link.param(QStringLiteral("ConditionZone")).split(QLatin1Char(','))) {
                 const QString zone = raw.trimmed();
@@ -470,8 +554,8 @@ public:
         const QString triggerAmount = link.param(QStringLiteral("TriggerAmount")).trimmed();
         if (!triggerAmount.isEmpty() &&
             !effectsupport::amountOf(link, QStringLiteral("TriggerAmount"), ctx, &eventAmount)) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                              QStringLiteral("param:ImmediateTrigger.TriggerAmount"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                   QStringLiteral("param:ImmediateTrigger.TriggerAmount"), QStringLiteral("resolve"));
             return QStringLiteral("this reflexive trigger's amount (%1) can't be read; resolve it by hand")
                 .arg(triggerAmount);
         }
@@ -482,8 +566,9 @@ public:
         const QString rememberSVar = link.param(QStringLiteral("RememberSVarAmount")).trimmed();
         if (!rememberSVar.isEmpty() &&
             !effectsupport::amountOf(link, QStringLiteral("RememberSVarAmount"), ctx, &rememberedAmount)) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                              QStringLiteral("param:ImmediateTrigger.RememberSVarAmount"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                   QStringLiteral("param:ImmediateTrigger.RememberSVarAmount"),
+                                   QStringLiteral("resolve"));
             return QStringLiteral("this reflexive trigger's remembered amount (%1) can't be read; resolve it by hand")
                 .arg(rememberSVar);
         }
@@ -498,17 +583,17 @@ public:
         // count when it is read (CR 400.7). The support check (rules/effects/immediate_trigger.cpp) vets the same
         // forms; keep the two in step.
         const auto refuse = [&](const QString &why) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                              QStringLiteral("param:ImmediateTrigger.RememberObjects"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                   QStringLiteral("param:ImmediateTrigger.RememberObjects"), QStringLiteral("resolve"));
             return why;
         };
-        const auto readsRemembered = [&]() {
-            return std::any_of(ctx.svars->cbegin(), ctx.svars->cend(), [](const QString &text) {
-                return text.contains(QLatin1String("Remembered")) || text.contains(QLatin1String("DelayTrigger"));
-            });
-        };
+        // The Execute$ chain's reads, through the same predicate the rules support check and enter gate use: an
+        // unrelated SVar on the face that mentions Remembered does not make this resolve read the carried objects.
+        const rules::ImmediateExecuteReads executeReads = rules::immediateExecuteReads(execute, *ctx.svars);
+        const auto readsRemembered = [&executeReads]() { return executeReads.carried; };
         // A form with nothing to carry: fine while the chain never reads it, refused when it does.
         bool missing = false;
+        QList<int> carriedGroups;
         QString missingWhy;
         for (const QString &raw : rememberObjects.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
             // `Remembered.nonLand` and kin: the filter narrows the carried objects, the base form carries them.
@@ -521,7 +606,13 @@ public:
                 if (form == QLatin1String("Remembered")) {
                     carriesPlayers = true;
                 }
-                if (ctx.remembered && ctx.remembered->produced) {
+                if (ctx.remembered && ctx.remembered->hasCertainTokens()) {
+                    if (raw.trimmed() != QLatin1String("Remembered") || ctx.remembered->produced) {
+                        return refuse(QStringLiteral("this reflexive trigger carries tokens made earlier in this "
+                                                     "resolve; resolve it by hand"));
+                    }
+                    carriedGroups = ctx.remembered->pendingTokenGroups; // filled in when the plan runs
+                } else if (ctx.remembered && ctx.remembered->produced) {
                     // The cards this resolve remembered, else the source permanent's stored memory (F3-5).
                     cards = ctx.remembered->cards;
                     if (ctx.remembered->playersProduced) {
@@ -706,11 +797,8 @@ public:
             }
         }
         if (carriesCards || carriesPlayers) {
-            // TriggerRemembered$CardManaCost: the cards' total mana value, only when a chain SVar reads it.
-            bool readsCmc = false;
-            for (auto it = ctx.svars->cbegin(); it != ctx.svars->cend() && !readsCmc; ++it) {
-                readsCmc = it.value().contains(QLatin1String("TriggerRemembered$CardManaCost"));
-            }
+            // TriggerRemembered$CardManaCost: the cards' total mana value, only when the Execute$ chain reads it.
+            const bool readsCmc = executeReads.cmc;
             int total = 0;
             for (const QPointer<Server_ArrowTarget> &target : carried) {
                 auto *card = qobject_cast<Server_Card *>(target.data());
@@ -744,14 +832,23 @@ public:
                             : QStringLiteral("Trigger: %1 — %2").arg(sourceName, desc))
                 .left(kMaxAnnotationLength);
 
+        std::optional<rules::CardFacts> sourceFacts;
+        if (ctx.sourcePermanent && ctx.library && ctx.sourcePermanent->getZone() &&
+            ctx.sourcePermanent->getZone()->getName() == ZoneNames::TABLE) {
+            sourceFacts = serverrules::factsOf(*ctx.library, ctx.sourcePermanent,
+                                               ctx.sourcePermanent->getZone()->getPlayer() == ctx.caster, false);
+        }
         const auto makeEffect = [&](const QList<QPointer<Server_ArrowTarget>> &cards, const QList<int> &playerIds,
                                     const QList<QPointer<Server_ArrowTarget>> &chosen, bool known) {
             auto effect = std::make_shared<ImmediateTriggerEffect>(
                 ctx.caster, sourceName, ctx.spell->getProviderId(), ctx.spell->getActiveFace(), ctx.sourcePermanent,
-                execute, playersOf(ctx.spell->getOfferedEvent()), eventCmc, eventAmount, rememberedAmount, annotation,
-                cards, playerIds, chosen,
-                ctx.spell->hasSpawnerEvent() ? ctx.spell->getSpawnerEvent() : ctx.spell->getOfferedEvent());
+                sourceCountOf(ctx), execute, playersOf(ctx.spell->getOfferedEvent()), eventCmc, eventAmount,
+                rememberedAmount, annotation, cards, playerIds, chosen,
+                ctx.spell->hasSpawnerEvent() ? ctx.spell->getSpawnerEvent() : ctx.spell->getOfferedEvent(),
+                sourceFacts);
             effect->carriedKnown = known;
+            effect->requireController = deferredController;
+            effect->tokenGroups = carriedGroups;
             out.effects.append(effect);
         };
 
@@ -775,7 +872,12 @@ public:
             return {};
         }
 
-        makeEffect(carried, carriedPlayers, carriedChosen, carriesCards || carriesPlayers);
+        // CR 603.12a: the reflexive trigger triggers once for each time its event happened, which TriggerAmount$
+        // counts. A chain that reads that number (`TriggerCount$Amount`) gets the one trigger carrying it.
+        const int offers = triggerAmount.isEmpty() ? 1 : executeReads.triggerCount ? qMin(1, eventAmount) : eventAmount;
+        for (int i = 0; i < offers; ++i) {
+            makeEffect(carried, carriedPlayers, carriedChosen, carriesCards || carriesPlayers);
+        }
         return {};
     }
 

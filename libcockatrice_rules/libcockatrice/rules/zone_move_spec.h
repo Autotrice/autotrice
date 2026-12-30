@@ -77,8 +77,8 @@ struct ZoneMoveSpec
     int faceDownPower = 0;
     bool hasFaceDownToughness = false; ///< `FaceDownToughness$` given; always with `FaceDownPower$` (both or neither).
     int faceDownToughness = 0;
-    /// `FaceDownSetType$ Artifact & Creature & Cyberman`: the types of the face-down permanent. Always includes
-    /// `Creature` (a non-creature face-down permanent is not represented).
+    /// `FaceDownSetType$ Artifact & Creature & Cyberman`: the types of the face-down permanent. Includes
+    /// `Creature`, or `Land` for a face-down land that is no creature (Yedora's `Land & Forest`).
     QStringList faceDownSetType;
     /// ZONE-MOVE-OPTIONS `ExileFaceDown$ True`: the cards are exiled face down, known to their owner alone. Shared by
     /// every variant that can exile (ChangeZone, ChangeZoneAll, Dig); only a move into exile reads it.
@@ -90,6 +90,12 @@ struct ZoneMoveSpec
     bool foretoldCost = false;
     /// `DifferentNames$ True` (ChangeZone out of a library only): the cards taken must all have different names.
     bool differentNames = false;
+    bool exactly = false; ///< `Exactly$ True`: the pick takes exactly ChangeNum$ cards, or none (a sideboard reveal)
+    /// `SameNameAsEach$ ChosenCard | Valid <selector>` (library search): one card per referenced permanent, each with
+    /// that permanent's name. Holds the value as written.
+    QString sameNameAsEach;
+    bool shareLandType = false;   ///< `ShareLandType$ True` (library search): the lands taken share a land type
+    bool differentPowers = false; ///< `DifferentPower$ True` (library search): the cards taken differ in power
     /// `NoShuffle$ True` (ChangeZone out of a library only): the search doesn't shuffle (a later link does).
     bool noShuffle = false;
     bool rememberChanged = false; ///< `RememberChanged$ True`: later links of the resolve read the moved cards.
@@ -116,6 +122,13 @@ struct ZoneMoveSpec
     bool unimprint = false;
     bool untilHostLeaves = false; ///< `Duration$ UntilHostLeavesPlay` (ChangeZone, ChangeZoneAll): exiled until the
                                   ///< source leaves the battlefield.
+    /// t8-777 `ReturnAbility$` / `ReturnValid$` (ChangeZone, with untilHostLeaves): the SVar run as a trigger for each
+    /// returning card the selector names (empty: every returning card).
+    QString returnAbility;
+    QString returnValid;
+    /// KW-HAUNT `Haunting$ True` (ChangeZone only): the card `Defined$` names is exiled and linked to the creatures
+    /// this link targets, which it haunts. See ZoneHandler's haunting plan.
+    bool haunting = false;
     /// `LeaveBattlefield$ Exile` (ChangeZone): "if it would leave the battlefield, exile it instead" on the cards
     /// this move puts onto the battlefield.
     bool leaveExile = false;

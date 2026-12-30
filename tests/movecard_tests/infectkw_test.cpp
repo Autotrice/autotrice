@@ -97,6 +97,10 @@ const char *kScripts[][2] = {
                "AddKeyword$ Infect\n"},
     {"snake", "Name:Test Snake\nManaCost:1 B\nTypes:Creature Snake\nPT:2/2\nK:Toxic:1\n"},
     // #2992: Melira, the Living Cure's line, which the server can't apply.
+    {"oddity", "Name:Test Oddity\nManaCost:G\nTypes:Enchantment\n"
+               "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl | "
+               "ReplaceWith$ Mystery | Description$ something odd\n"
+               "SVar:Mystery:DB$ Draw | NumCards$ 1\n"},
     {"cure", "Name:Test Cure\nManaCost:G W\nTypes:Creature Human\nPT:3/3\n"
              "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ You | ValidCounterType$ POISON | "
              "ReplaceWith$ OnlyOnePoison | Description$ only one\n"
@@ -135,8 +139,8 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Plague Rat", "main");
         deck.addCard("Test Banner", "main");
-        for (const char *name :
-             {"Test Snake", "Test Cure", "Test Outcast", "Test Winder", "Test Ram", "Test Guard", "Test Backfire"}) {
+        for (const char *name : {"Test Snake", "Test Cure", "Test Oddity", "Test Outcast", "Test Winder", "Test Ram",
+                                 "Test Guard", "Test Backfire"}) {
             deck.addCard(name, "main");
         }
     }
@@ -212,6 +216,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -480,12 +485,14 @@ TEST_F(InfectkwTest, RedirectedWitherCombatDamageChecksCounterLinesWhereItLands)
         Server_Card *guard = put(players[1], "Test Guard");
         guard->setPT("2/6");
         if (unread) {
-            table(players[1], "Test Cure");
+            table(players[1], "Test Oddity");
+        } else {
+            table(players[1], "Test Cure"); // about poison only
         }
         attack(table(players[0], "Test Ram"));
         GameEventStorage ges;
         EXPECT_EQ(deal(ges), unread ? Response::RespContextError : Response::RespOk);
-        EXPECT_EQ(noticeOf(ges).contains("Test Cure changes how counters are put"), unread)
+        EXPECT_EQ(noticeOf(ges).contains("Test Oddity changes how counters are put"), unread)
             << noticeOf(ges).toStdString();
         EXPECT_EQ(guard->getCounter(guard->counterIdForType("M1M1")), unread ? 0 : 2);
         EXPECT_EQ(players[1]->getLifeTotal(), 40);

@@ -209,6 +209,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -237,6 +238,9 @@ protected:
                                                                        {"Test Bear", "2/2"}};
                             if (pts.contains(name)) {
                                 moved->setPT(pts.value(name));
+                            }
+                            if (qstrcmp(to, ZoneNames::TABLE) == 0) {
+                                moved->setSummoningSick(false); // counts as having been there since the turn began
                             }
                             return moved;
                         }

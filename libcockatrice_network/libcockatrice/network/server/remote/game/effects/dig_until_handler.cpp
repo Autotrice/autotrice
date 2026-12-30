@@ -23,6 +23,7 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "defined_choosers.h"
+#include "library_moves.h"
 #include "server_response_containers.h"
 
 #include <QSet>
@@ -44,6 +45,15 @@ using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 using effectsupport::forgeZone;
 
+using librarymoves::arrangeTop;
+using librarymoves::chooseAttackDefender;
+using librarymoves::fromVariants;
+using librarymoves::libraryIds;
+using librarymoves::moveLibraryCard;
+using librarymoves::moveToLibrary;
+using librarymoves::positionOf;
+using librarymoves::toVariants;
+
 namespace
 {
 
@@ -54,80 +64,6 @@ constexpr int kMaxRevealed = 60;
 /// The most revealed cards the server can't check that one dig asks its player about, one prompt each; past that the
 /// dig is mostly by hand anyway.
 constexpr int kMaxUncheckedAsks = 5;
-
-QVariantList toVariants(const QList<int> &ids)
-{
-    QVariantList list;
-    for (int id : ids) {
-        list.append(id);
-    }
-    return list;
-}
-
-QList<int> fromVariants(const QVariant &value)
-{
-    QList<int> ids;
-    for (const QVariant &v : value.toList()) {
-        ids.append(v.toInt());
-    }
-    return ids;
-}
-
-QList<int> libraryIds(const Server_CardZone *deck)
-{
-    QList<int> ids;
-    for (const Server_Card *card : deck->getCards()) {
-        ids.append(card->getId());
-    }
-    return ids;
-}
-
-int positionOf(const Server_CardZone *deck, int cardId)
-{
-    const QList<Server_Card *> &cards = deck->getCards();
-    for (int i = 0; i < cards.size(); ++i) {
-        if (cards[i]->getId() == cardId) {
-            return i;
-        }
-    }
-    return -1;
-}
-
-/// Moves the card with @p cardId from @p player's library to @p target at @p x (the library's own bottom is size - 1).
-/// The target's player makes the move: only a card a player moves onto their own battlefield is noted as entered, which
-/// its enter triggers and replacements need.
-bool moveFromLibrary(Server_Player *player, GameEventStorage &ges, int cardId, Server_CardZone *target, int x)
-{
-    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-    const int pos = positionOf(deck, cardId);
-    if (pos < 0) {
-        return false;
-    }
-    CardToMove move;
-    move.set_card_id(pos); // the library addresses cards by position
-    return mutators::moveCard(target->getPlayer(), ges, deck, {&move}, target, x,
-                              target->getName() == QLatin1String(ZoneNames::TABLE) ? kAutoTableRow : 0) ==
-           Response::RespOk;
-}
-
-bool moveToLibrary(Server_Player *player, GameEventStorage &ges, Server_CardZone *from, int cardId, int x)
-{
-    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-    CardToMove move;
-    move.set_card_id(cardId);
-    return mutators::moveCard(player, ges, from, {&move}, deck, x, 0, false) == Response::RespOk;
-}
-
-void arrangeTop(Server_Player *player, GameEventStorage &ges, const QList<int> &ids)
-{
-    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-    if (libraryIds(deck).mid(0, ids.size()) == ids) {
-        return;
-    }
-    for (int i = ids.size() - 1; i >= 0; --i) {
-        moveFromLibrary(player, ges, ids[i], deck, 0);
-    }
-}
 
 /// Who holds the found cards of @p step: the caster after a `GainControl$ True`, else the library's player.
 Server_Player *foundHolder(Server_Game *game, const ResolveUndoStep &step)
@@ -200,7 +136,7 @@ public:
             }
             const int pos = positionOf(deck, foundId);
             const Server_Card *card = pos >= 0 ? deck->getCards().at(pos) : nullptr;
-            if (!moveFromLibrary(player, ges, foundId, foundTo, 0)) {
+            if (!moveLibraryCard(foundTo->getPlayer(), player, ges, foundId, foundTo, 0)) {
                 continue;
             }
             // Card ids are per player: a card that changed hands has a new one on the taker's battlefield.
@@ -236,7 +172,7 @@ public:
         for (int id : order) {
             const bool toLibrary = result.restZone == QLatin1String(ZoneNames::DECK);
             const int x = !toLibrary ? 0 : (result.restTop ? topIndex : int(deck->getCards().size()) - 1);
-            if (moveFromLibrary(player, ges, id, restTo, x)) {
+            if (moveLibraryCard(restTo->getPlayer(), player, ges, id, restTo, x)) {
                 placed.append(id);
                 if (result.restTop) {
                     ++topIndex;
@@ -307,49 +243,6 @@ QString zoneOf(const QString &forge)
     return ZoneNames::DECK;
 }
 
-/// Mirrors zone_handler.cpp chooseAttackDefender: picks who a creature entering via Attacking$ attacks (CR 508.4).
-/// Stays -1 with no reason when owner is not the active player (CR 506.3b). Sets pending when unanswered.
-QString chooseAttackDefender(const EffectPlanContext &ctx, Server_Player *owner, int &defenderPlayerId, bool &pending)
-{
-    defenderPlayerId = -1;
-    pending = false;
-    if (!ctx.game || !ctx.game->getCombat().isActive()) {
-        return QStringLiteral("this creature doesn't enter the battlefield during combat; resolve its attack by hand");
-    }
-    if (!owner || owner->getPlayerId() != ctx.game->getActivePlayer()) {
-        return {};
-    }
-    QList<Server_Player *> opponents;
-    for (Server_Player *p : ctx.players) {
-        if (p != owner) {
-            opponents.append(p);
-        }
-    }
-    if (opponents.size() == 1) {
-        defenderPlayerId = opponents.first()->getPlayerId();
-    } else if (opponents.size() > 1) {
-        PromptSpec spec;
-        spec.kind = PromptSpec::PickPlayer;
-        spec.text = QStringLiteral("Choose the player this creature attacks");
-        if (owner != ctx.caster) {
-            spec.responderId = owner->getPlayerId();
-        }
-        for (Server_Player *p : opponents) {
-            spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),
-                                 QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
-        }
-        QStringList keys;
-        if (!ctx.ask(spec, keys)) {
-            pending = true;
-            return {};
-        }
-        if (!keys.isEmpty()) {
-            defenderPlayerId = keys.first().mid(1).toInt();
-        }
-    }
-    return {};
-}
-
 class DigUntilHandler : public EffectHandler
 {
 public:
@@ -369,16 +262,16 @@ public:
         // back to the caster's.
         if (link.has(QStringLiteral("ValidTgts")) && effecthandlers::targetedPlayers(ctx).isEmpty()) {
             const QString reason = QStringLiteral("there is no targeted player; resolve it by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         if (link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TargetedController") &&
             !ctx.targetedController) {
             const QString reason =
                 QStringLiteral("there is no single targeted permanent's controller; resolve it by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         // The revealing players are read like a DefinedPlayer$ (defined_choosers.h): live players, in seat order.
@@ -413,8 +306,8 @@ public:
                 const QString reason =
                     QStringLiteral("Defined$ %1 needs the cards an earlier link remembered; resolve it by hand")
                         .arg(defined);
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
         } else if (const QString playerReason = effecthandlers::definedChoosers(who, ctx, choosers);
@@ -423,8 +316,8 @@ public:
                 !playerReason.isEmpty()
                     ? playerReason
                     : QStringLiteral("%1 names no player the server can find; resolve it by hand").arg(link.api);
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         // ForgetOtherRemembered$: what earlier links remembered is forgotten once, before any player's dig adds to it.
@@ -496,8 +389,8 @@ public:
             const QString reason = QStringLiteral("the revealed cards go to library position %1, which the server "
                                                   "doesn't place; resolve it by hand")
                                        .arg(restPosition);
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         result.random = link.param(QStringLiteral("RevealRandomOrder")).trimmed() == QLatin1String("True");
@@ -513,9 +406,7 @@ public:
         result.shuffle = link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
         const bool shuffleOnlyWhenNoneFound =
             link.param(QStringLiteral("ShuffleCondition")).trimmed() == QLatin1String("NoneFound");
-        const auto isTrue = [&link](const char *key) {
-            return link.param(QString::fromLatin1(key)).trimmed() == QLatin1String("True");
-        };
+        const auto isTrue = [&link](const char *key) { return link.flag(QString::fromLatin1(key)); };
         result.keepRest = isTrue("NoMoveRevealed");
         // Without a FoundDestination$ a NoMoveRevealed$ dig moves nothing at all: the found card stays in the library.
         // NoMoveFound$ keeps the found card in the library while the rest still moves.
@@ -529,8 +420,8 @@ public:
         if ((imprintFound || imprintRevealed) && !ctx.remembered) {
             const QString reason =
                 QStringLiteral("this imprints cards and has nowhere to keep them; resolve it by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         const bool hasAttacking = link.has(QStringLiteral("Attacking"));
@@ -538,15 +429,15 @@ public:
         if (hasAttacking && (!attacking || result.foundZone != QLatin1String(ZoneNames::TABLE))) {
             const QString reason =
                 QStringLiteral("DigUntil Attacking$ is only supported for Battlefield; resolve it by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         if (attacking && (!ctx.game || !ctx.game->getCombat().isActive())) {
             const QString reason =
                 QStringLiteral("this creature doesn't enter the battlefield during combat; resolve its attack by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
         const bool mine = player == ctx.caster; // "you" in Valid$ is the caster, whoever's library this is
@@ -748,8 +639,8 @@ public:
             bool pending = false;
             if (const QString reason = chooseAttackDefender(ctx, result.taker, result.defenderPlayerId, pending);
                 !reason.isEmpty()) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             if (pending) {
@@ -793,6 +684,14 @@ public:
         }
         if (!toImprint.isEmpty()) {
             ctx.remembered->imprinted.append(toImprint);
+            // Found cards the dig puts onto a battlefield are still in the library while the chain is planned: say
+            // where they will be so a later link naming them (Goad Defined$ Imprinted) finds them there.
+            if (imprintFound && result.foundZone == QLatin1String(ZoneNames::TABLE) && !result.foundStays) {
+                Server_Player *enterer = result.taker ? result.taker : result.player;
+                for (Server_Card *found : movedCards) {
+                    ctx.remembered->enteringBattlefield.insert(found, enterer);
+                }
+            }
             // A spell has no permanent to keep the cards on: this resolve's memory is enough.
             if (ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
                 ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
@@ -817,8 +716,14 @@ public:
         if (!holder) {
             return QStringLiteral("the player who got the found card is no longer in the game");
         }
+        const QString foundZoneName = step.data.value(QStringLiteral("foundZone")).toString();
         for (int found : fromVariants(step.data.value(QStringLiteral("foundIds")))) {
-            Server_CardZone *zone = holder->getZones().value(step.data.value(QStringLiteral("foundZone")).toString());
+            Server_CardZone *zone = holder->getZones().value(foundZoneName);
+            // A library is addressed by position, not by card id, and a later link of the chain (a Branch arm's
+            // ChangeZone) may have taken the card out; that link's own undo returns it, after every check has run.
+            if (foundZoneName == QLatin1String(ZoneNames::DECK)) {
+                continue;
+            }
             if (!zone || !zone->getCard(found)) {
                 return QStringLiteral("the card that was found has left %1").arg(holder->getPlayerName());
             }
@@ -863,6 +768,9 @@ public:
         const QList<int> libraryIdsBefore = fromVariants(step.data.value(QStringLiteral("foundLibraryIds")));
         for (int i = 0; i < foundIds.size(); ++i) {
             Server_CardZone *zone = holder->getZones().value(step.data.value(QStringLiteral("foundZone")).toString());
+            if (zone && zone->getName() == QLatin1String(ZoneNames::DECK)) {
+                continue; // already in the library; arrangeTop puts it back in order
+            }
             if (holder == p) {
                 moveToLibrary(p, ges, zone, foundIds[i], 0);
                 continue;

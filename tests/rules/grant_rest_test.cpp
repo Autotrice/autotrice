@@ -58,7 +58,7 @@ TEST(GainedAbilitiesParse, EveryOtherFormStaysManual)
          "valid:Creature.IsImprinted+ExiledWithSource"},
         {"GainsAbilitiesOf$ Creature.YouCtrl | GainsAbilitiesOfZones$ Library", "zone:Library"}, // the whole library
         {"GainsAbilitiesOf$ Creature | GainsAbilitiesOfZones$ Graveyard,Hand", "zone:Hand"},
-        {"GainsAbilitiesOf$ Creature | ManaConversion$ AnyType->AnyColor", "static-param:Continuous.ManaConversion"},
+        {"GainsAbilitiesOf$ Creature | ManaConversion$ Nonsense", "param:Continuous.ManaConversion"},
         {"GainsAbilitiesOfDefined$ RememberedLKI", "param:Continuous.GainsAbilitiesOfDefined"},
     };
     for (const auto &[rest, expected] : cases) {

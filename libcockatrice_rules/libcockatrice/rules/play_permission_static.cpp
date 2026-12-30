@@ -90,16 +90,21 @@ PlayPermissionStatic parseFlashbackStatic(const ScriptAbility &ability)
     return result;
 }
 
-} // namespace
-
-bool PlayPermissionStatic::coversZone(const QString &zoneWord) const
+bool coversZoneWord(const QString &zones, const QString &zoneWord)
 {
-    for (const QString &word : zone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+    for (const QString &word : zones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         if (word.trimmed() == zoneWord) {
             return true;
         }
     }
     return false;
+}
+
+} // namespace
+
+bool PlayPermissionStatic::coversZone(const QString &zoneWord) const
+{
+    return coversZoneWord(zone, zoneWord);
 }
 
 PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
@@ -434,12 +439,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
 
 bool LookTopStatic::coversZone(const QString &zoneWord) const
 {
-    for (const QString &word : zone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        if (word.trimmed() == zoneWord) {
-            return true;
-        }
-    }
-    return false;
+    return coversZoneWord(zone, zoneWord);
 }
 
 LookTopStatic LookTopStatic::parse(const ScriptAbility &ability)
@@ -629,5 +629,68 @@ LookTopStatic LookTopStatic::parse(const ScriptAbility &ability)
     }
     return result;
 }
+
+PlotZoneStatic PlotZoneStatic::parse(const ScriptAbility &ability)
+{
+    PlotZoneStatic result;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("PlotZone")) {
+        return result;
+    }
+    result.present = true;
+    for (const auto &param : ability.params) {
+        const QString &key = param.first;
+        if (key == QLatin1String("Mode") || key == QLatin1String("ValidCard") || key == QLatin1String("Secondary") ||
+            key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description"))) {
+            continue;
+        }
+        if (key == QLatin1String("EffectZone") && param.second.trimmed() == QLatin1String("Battlefield")) {
+            continue;
+        }
+        result.reasons.append(QStringLiteral("plotzone:param.") + key);
+    }
+    QStringList words = ability.param(QStringLiteral("ValidCard")).trimmed().split(QLatin1Char('+'));
+    if (words.value(0) != QLatin1String("Card.TopLibrary")) {
+        result.reasons.append(QStringLiteral("plotzone:ValidCard.") + ability.param(QStringLiteral("ValidCard")));
+        return result;
+    }
+    words.removeFirst();
+    if (!words.removeOne(QStringLiteral("YouCtrl"))) {
+        result.reasons.append(QStringLiteral("plotzone:ValidCard.owner"));
+    }
+    result.nonLand = words.removeOne(QStringLiteral("nonLand"));
+    for (const QString &word : words) {
+        result.reasons.append(QStringLiteral("plotzone:ValidCard.") + word);
+    }
+    return result;
+}
+
+LibraryPlotGrant LibraryPlotGrant::parse(const ScriptAbility &ability)
+{
+    LibraryPlotGrant result;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
+        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Library") ||
+        !ability.has(QStringLiteral("AddKeyword"))) {
+        return result;
+    }
+    result.present = true;
+    if (ability.param(QStringLiteral("AddKeyword")).trimmed() != QLatin1String("Plot:CardManaCost")) {
+        result.reasons.append(QStringLiteral("zone-keyword:") +
+                              ability.param(QStringLiteral("AddKeyword")).section(QLatin1Char(':'), 0, 0));
+    }
+    if (ability.param(QStringLiteral("Affected")).trimmed() != QLatin1String("Card.TopLibrary+YouCtrl")) {
+        result.reasons.append(QStringLiteral("affected:") + ability.param(QStringLiteral("Affected")));
+    }
+    for (const auto &param : ability.params) {
+        const QString &key = param.first;
+        if (key == QLatin1String("Mode") || key == QLatin1String("Affected") || key == QLatin1String("AffectedZone") ||
+            key == QLatin1String("AddKeyword") || key == QLatin1String("Secondary") || key.startsWith(QLatin1String("AI")) ||
+            key.endsWith(QLatin1String("Description"))) {
+            continue;
+        }
+        result.reasons.append(QStringLiteral("param:") + key);
+    }
+    return result;
+}
+
 
 } // namespace rules

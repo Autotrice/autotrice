@@ -48,12 +48,11 @@ TEST(T6ContGainsAbilitiesOfTest, EveryKeyTheGainReadsIsQuiet)
 
 TEST(T6ContGainsAbilitiesOfTest, AnUnreadSiblingKeyNamesOnlyItself)
 {
-    // ManaConversion is not the gain's: the keys it reads stay quiet.
+    // The gain reads ManaConversion$ (#3750), but not this value: the keys it did read stay quiet.
     const QStringList reasons =
         reasonsOf(kGains + QStringLiteral("GainsAbilitiesOf$ Creature | GainsValidAbilities$ Activated | "
-                                          "ManaConversion$ AnyType->AnyColor"));
-    EXPECT_TRUE(reasons.contains(QStringLiteral("static-param:Continuous.ManaConversion")))
-        << reasons.join(',').toStdString();
+                                          "ManaConversion$ Nonsense"));
+    EXPECT_TRUE(reasons.contains(QStringLiteral("param:Continuous.ManaConversion"))) << reasons.join(',').toStdString();
     EXPECT_FALSE(hasGainsKeyReason(reasons)) << reasons.join(',').toStdString();
 }
 

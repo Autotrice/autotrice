@@ -120,8 +120,9 @@ int grantedActivationLimit(int lineLimit, int grantLimit);
 
 /// CONT-GRANTS-2: whether the activate path pays @p costText for a granted ability: a cost v1 pays, or one with a
 /// single `Sac<N/...>` / `Discard<N/...>` / `Return<N/...>` part the ability-cost picker reads (`Sac<1/CARDNAME>` is
-/// the affected permanent) and the rest v1 pays. A part naming `OriginalHost` (the grantor) is not read. #3026: neither
-/// is a counter cost (`AddCounter<1/M1M1>`, `SubCounter<2/SPORE>`): nothing on that path moves the counters.
+/// the affected permanent) and the rest v1 pays. A part naming `OriginalHost` (the grantor) is not read. `Q` and
+/// `SubCounter<N/TYPE>` are paid on the receiver (GRANTED-COST); #3026: a counter put on it (`AddCounter<1/M1M1>`)
+/// is not.
 bool grantedCostPayable(const QString &costText);
 
 /// GRANTED-ABILITIES-REST: the line the grantor face's SVar @p svar holds, without a `Secondary$ True` marker (it only
@@ -183,6 +184,8 @@ struct GainedAbilities
     /// `GainsAbilitiesLimitPerTurn$ N`: each gained ability may be activated N times per turn (0: no limit given).
     /// The activate path counts it per receiving permanent and grant, like `ActivationLimit$` on the gained line.
     int limitPerTurn = 0;
+    /// `ManaConversion$ <words>` on the line: how mana may be spent to pay the gained abilities (empty: none).
+    QString manaConversion;
     QStringList zones; ///< Battlefield, Graveyard, Exile, Library (the top card only)
     /// `TopCardOfLibraryIs$ <selector>`: the gate on the top card of the source controller's library, read from
     /// the live top card like KeywordGrant's. hasTopCard is false when the line has no such gate.

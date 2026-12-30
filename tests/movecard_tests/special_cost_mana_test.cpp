@@ -227,6 +227,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -367,16 +368,23 @@ protected:
         return players[0]->cmdFlipCard(cmd, rc, ges);
     }
 
-    /// Foretells the Foreteller: a face-down move from hand to exile on the owner's turn.
+    /// Foretells the Foreteller: hand -> exile face down with the explicit Foretell intent.
     Server_Card *foretell(GameEventStorage &ges)
     {
         Server_Card *card = put(players[0], QStringLiteral("Test Foreteller"), ZoneNames::HAND);
-        CardToMove move;
-        move.set_card_id(card->getId());
-        move.set_face_down(true);
-        EXPECT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::HAND), {&move}, zone(players[0], ZoneNames::EXILE),
-                                       0, 0),
-                  Response::RespOk);
+        Command_MoveCard cmd;
+        cmd.set_start_player_id(players[0]->getPlayerId());
+        cmd.set_start_zone(ZoneNames::HAND);
+        cmd.set_target_player_id(players[0]->getPlayerId());
+        cmd.set_target_zone(ZoneNames::EXILE);
+        cmd.set_x(0);
+        cmd.set_y(0);
+        cmd.set_intent(Command_MoveCard::INTENT_FORETELL);
+        auto *move = cmd.mutable_cards_to_move()->add_card();
+        move->set_card_id(card->getId());
+        move->set_face_down(true);
+        ResponseContainer rc(0);
+        EXPECT_EQ(players[0]->cmdMoveCard(cmd, rc, ges), Response::RespOk);
         return card;
     }
 

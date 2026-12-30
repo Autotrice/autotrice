@@ -13,6 +13,7 @@
 #include <QString>
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace rules
 {
@@ -40,6 +41,13 @@ struct ChainLibraryUse
 {
     QHash<const Server_Player *, int> drawn;
     QHash<const Server_Player *, int> milled;
+    /// #4441: the libraries the links of bodies planned so far use (draw from, mill, look at or change). A body the
+    /// server can't read uses every player's.
+    QSet<const Server_Player *> used;
+    /// #4433: the libraries whose top cards a Dig or DigUntil body read at plan time. Nothing else may use them after.
+    QSet<const Server_Player *> dug;
+    /// #4433: the libraries the other draws of a Draw link used. A Dig body can't trust the top of one of these.
+    QSet<const Server_Player *> usedByOtherDraws;
     /// t8-597: the last RemoveCounter link that remembers what it removed (`RememberRemoved$ True`): the card, the
     /// counters it held before the removal and the number asked for. A later `Sacrifice` gated on "fewer removed
     /// than asked" reads these at plan time (the counters come off when the plan runs, not before).
@@ -65,7 +73,8 @@ struct ReplacementBodyRequest
     const QSet<effectsupport::ReplacementUse> *usedReplacements = nullptr;
     /// #2054: what earlier bodies of the same resolve drew and milled; the body adds its own. Null: this body alone.
     ChainLibraryUse *chainUse = nullptr;
-    /// #2054: the cards the resolver's own earlier Draw and Mill links take off each library (not counting bodies).
+    /// #2054: the cards the resolver's own earlier Draw and Mill links take off each library (not counting bodies,
+    /// whose cards are in @ref chainUse: a card is in one of the two, never in both).
     /// Null: EffectPlanContext::plannedDrawn stands in for it.
     const QHash<const Server_Player *, int> *libraryTakenBefore = nullptr;
     /// Production code leaves this true: only APIs ReplacementSpec::bodySupported allows run. Tests that exercise the
@@ -82,6 +91,12 @@ struct ReplacementBodyRequest
     /// t8-484: the number an earlier part of the replacement remembered (the counters a damage-removal line took
     /// off), read by the body's `Count$RememberedNumber` / `Count$RememberedSize` / `Remembered$Amount`. -1: none.
     int seededRememberedAmount = -1;
+    /// t8-438d: the number an Effect holding the replacement line stamped with `SetChosenNumber$`, read by the body
+    /// as `Count$ChosenNumber`.
+    std::optional<int> seededChosenNumber;
+    /// t8-438d: the caller retires the Effect holding the line after the body, so the body's own self-exile tail
+    /// link is not planned.
+    bool effectRetiredByCaller = false;
     /// S2b: the damage a DamageBodyLine replaces, and the controller of its source (a redirect body sends it
     /// elsewhere).
     int replacedAmount = 0;
@@ -89,9 +104,16 @@ struct ReplacementBodyRequest
     /// S2b: the replaced damage is combat damage, so the redirected damage stays combat for `IsCombat$` lines and
     /// `Mode$ DamageDone | IsCombat$ True` watchers.
     bool combat = false;
+    /// S6: the replaced damage can't be prevented (CR 615.12), so its redirect stays unpreventable.
+    bool unpreventable = false;
     /// S2b: the damage's source card, so the redirected damage can be prevented, note DamageDone triggers and be
     /// judged for infect or commander damage.
     Server_Card *replacedSourceCard = nullptr;
+    /// Combat's redirect routing: name the destination instead of planning a RedirectDamageEffect.
+    bool captureRedirect = false;
+    Server_Player **redirectPlayerOut = nullptr;
+    Server_Card **redirectCardOut = nullptr;
+    int *redirectAmountOut = nullptr;
     /// S5b: what a replacing Effect remembers, when the line is held by an Effect (@ref hasRemembered). A permanent's
     /// own line leaves it false and its memory is read from the card.
     QList<Server_Card *> rememberedCards;
@@ -99,6 +121,8 @@ struct ReplacementBodyRequest
     bool hasRemembered = false;
     /// t8-597: the Effect that holds the line (-1: a permanent's own). A body ending in the self-exile tail retires it.
     int retireEffectId = -1;
+    /// t8-832: the Effect that holds a Draw line, so a body reading `Imprinted` finds what that Effect imprinted.
+    int heldEffectId = -1;
 };
 
 /// Plans every link of the body (`spec.runChain`, followed through `SubAbility$`) with a context built fresh from
@@ -114,12 +138,16 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
 /// (the gap is recorded), or an empty string with @p out filled; when a question is not answered yet it returns an
 /// empty string with what was planned so far, and the resolver reports the question.
 /// A Dig body is allowed only when EffectPlanContext::libraryChangedBefore / libraryTouchedLater are clear (the
-/// resolver fills them from the other links of the chain) and it is the only outcome that uses a library.
+/// resolver fills them from the other links of the chain), it is the only outcome that uses a library, and no other
+/// draw of the link used the library it reads (ChainLibraryUse::usedByOtherDraws).
+/// @p noteDraw counts each plain draw where the caller keeps its draws (the ledger); without it they count in
+/// EffectPlanContext::chainUse. Never both, or a later draw sees the card gone twice (#4432).
 QString planDrawOutcomes(const EffectPlanContext &ctx,
                          Server_Player *drawer,
                          const effectsupport::DrawReplacementPlan &plan,
                          const std::function<std::shared_ptr<PlannedEffect>(Server_Player *who, int amount)> &makeDraw,
-                         QList<std::shared_ptr<PlannedEffect>> &out);
+                         QList<std::shared_ptr<PlannedEffect>> &out,
+                         const std::function<void(Server_Player *who, int amount)> &noteDraw = {});
 
 /// S2b: what the DamageBodyLine of one damage event did when planned by planDamageRedirectBody.
 struct DamageRedirectBodyPlan
@@ -133,6 +161,9 @@ struct DamageRedirectBodyPlan
     int retireEffectId = -1;
     QString refusal; ///< why the damage stays manual (already in the gap log)
     QList<std::shared_ptr<PlannedEffect>> effects;
+    /// S2b: where a Redirect body sends the damage, when planDamageRedirectBody was asked to capture it.
+    Server_Player *redirectPlayer = nullptr;
+    Server_Card *redirectCard = nullptr;
 };
 
 /// S2b: plans the `ReplaceEffect | VarName$ Affected` or `ReplaceSplitDamage` body of the permanent-hosted
@@ -154,7 +185,9 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
                                               int amount,
                                               bool combat,
                                               const Server_Card *damageSource,
-                                              const QList<int> &spent = {});
+                                              const QList<int> &spent = {},
+                                              bool unpreventable = false,
+                                              bool captureRedirect = false);
 
 /// S2b: true when a permanent holds a redirect DamageBodyLine (and no Effect holds one, which stays manual). Callers
 /// use it to decide whether the damage gate may let the event through to planDamageRedirectBody.

@@ -99,14 +99,6 @@
             }
         },
         {
-            "card": "Galadriel's Dismissal",
-            "do": "create_arrow",
-            "from": "stack",
-            "target": {
-                "player": "A"
-            }
-        },
-        {
             "card": "Plains",
             "do": "tap_for_mana",
             "index": 0
@@ -124,6 +116,7 @@
             "card": "Galadriel's Dismissal",
             "do": "pay_cost",
             "from": "stack",
+            "kicks": 0,
             "payment": {
                 "w": 1
             }
@@ -135,6 +128,5 @@
                 "accepted": true
             }
         }
-    ],
-    "xfail": "707ef9d3 support_mismatch (Galadriel's Dismissal): RESOLVE_REFUSED: Galadriel's Dismissal code : whether this spell was kicked isn't known (kicked:unknown); resolve it by hand"
+    ]
 }

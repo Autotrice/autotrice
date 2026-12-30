@@ -6,6 +6,7 @@
 #include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
+#include "server_lost_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -25,6 +26,9 @@ namespace
 {
 thread_local BoardEvalCache *t_evalCache = nullptr;
 thread_local std::optional<bool> t_evalCacheOverride;
+thread_local int t_explicitEvalScopes = 0;
+thread_local quint64 t_boardIndexBuilds = 0;
+thread_local quint64 t_unscopedBoardIndexBuilds = 0;
 
 bool defaultEvalCacheEnabled()
 {
@@ -47,10 +51,14 @@ bool isEvalCacheEnabled()
     return t_evalCacheOverride.value_or(defaultEvalCacheEnabled());
 }
 
-BoardEvalScope::BoardEvalScope(Server_Game *game, const rules::CardScriptLibrary &library)
+BoardEvalScope::BoardEvalScope(Server_Game *game, const rules::CardScriptLibrary &library, Origin origin)
 {
     if (!game || !isEvalCacheEnabled()) {
         return;
+    }
+    if (origin == Origin::Explicit) {
+        explicitScope = true;
+        ++t_explicitEvalScopes;
     }
     if (t_evalCache && t_evalCache->game == game && t_evalCache->library == &library) {
         return; // nested read-only scope reuses the active outer cache
@@ -67,6 +75,19 @@ BoardEvalScope::~BoardEvalScope()
     if (storage) {
         t_evalCache = prev;
     }
+    if (explicitScope) {
+        --t_explicitEvalScopes;
+    }
+}
+
+quint64 boardIndexBuiltCount()
+{
+    return t_boardIndexBuilds;
+}
+
+quint64 unscopedBoardIndexBuiltCount()
+{
+    return t_unscopedBoardIndexBuilds;
 }
 
 BoardEvalCache *activeEvalCache(Server_Game *game)
@@ -112,6 +133,10 @@ void ensureStaticIndex(BoardEvalCache &cache)
         return;
     }
     cache.staticIndexBuilt = true;
+    ++t_boardIndexBuilds;
+    if (t_explicitEvalScopes == 0) {
+        ++t_unscopedBoardIndexBuilds;
+    }
 
     const QList<Server_Player *> players = livePlayers(cache.game);
     const QList<EffectStaticSource> effects = effectStaticSources(cache.game, *cache.library);
@@ -119,7 +144,8 @@ void ensureStaticIndex(BoardEvalCache &cache)
         if (effect.ability.has(QStringLiteral("RemoveAllAbilities"))) {
             cache.anyRemoveAllAbilities = true;
         }
-        if (effect.ability.has(QStringLiteral("RemoveKeyword"))) {
+        if (effect.ability.has(QStringLiteral("RemoveKeyword")) ||
+            (effect.face && rules::staticMayCarry(*effect.face, effect.ability, QStringLiteral("RemoveKeyword")))) {
             cache.anyRemoveKeyword = true;
         }
         if (effect.ability.has(QStringLiteral("AddTrigger"))) {
@@ -138,6 +164,15 @@ void ensureStaticIndex(BoardEvalCache &cache)
             cache.anyAbilityChange = true;
         }
     }
+    // CS6: the effects bound to one spell on the stack are not in effectStaticSources, but a walk of that spell has
+    // them.
+    for (const EffectStaticSource &effect : scopedEffectStaticSources(cache.game, *cache.library)) {
+        if (effect.face && rules::staticMayCarry(*effect.face, effect.ability, QStringLiteral("RemoveKeyword"))) {
+            cache.anyRemoveKeyword = true;
+        }
+    }
+    const bool anyGrantedAbilityLines = hasAnyGrantedLines(cache.game, GrantedLineKind::Abilities) ||
+                                        hasAnyGrantedLines(cache.game, GrantedLineKind::Statics);
     for (const EndOfTurnBuff &buff : cache.game->getEotBuffs()) {
         if (buff.changesColors) {
             cache.anyColorEffectOrBuff = true;
@@ -148,8 +183,9 @@ void ensureStaticIndex(BoardEvalCache &cache)
         const auto isAbility = [](const QString &keyword) {
             return rules::keywordAbility(keyword) != rules::KeywordAbility::None;
         };
-        if (!buff.addAbilities.isEmpty() || !buff.addStatics.isEmpty() || buff.removedAbilityIndex >= 0 ||
-            buff.removeLandTypes || std::any_of(buff.addKeywords.cbegin(), buff.addKeywords.cend(), isAbility) ||
+        if (anyGrantedAbilityLines || buff.removedAbilityIndex >= 0 || buff.removeLandTypes ||
+            std::any_of(buff.addKeywords.cbegin(), buff.addKeywords.cend(), isAbility) ||
+            !buff.controllerTurnKeywords.isEmpty() ||
             std::any_of(buff.removeKeywords.cbegin(), buff.removeKeywords.cend(), isAbility)) {
             cache.anyAbilityChange = true;
         }
@@ -164,7 +200,7 @@ void ensureStaticIndex(BoardEvalCache &cache)
             if (card->getFaceDown() || !exists(card)) {
                 continue;
             }
-            const rules::CardFace *printed = printedFaceOf(*cache.library, card);
+            const rules::CardFace *printed = textBoxFaceOf(*cache.library, card);
             if (!printed) {
                 continue;
             }
@@ -182,12 +218,15 @@ void ensureStaticIndex(BoardEvalCache &cache)
                 continue;
             }
             BoardEvalCache::StaticCardRef ref{player, card, printed};
+            bool hasNameStatic = false;
             for (const rules::ScriptAbility &ability : statics) {
+                hasNameStatic = hasNameStatic || ability.has(QStringLiteral("SetName"));
                 if (ability.has(QStringLiteral("RemoveAllAbilities"))) {
                     ref.hasRemoveAllAbilities = true;
                     cache.anyRemoveAllAbilities = true;
                 }
-                if (ability.has(QStringLiteral("RemoveKeyword"))) {
+                if (!cache.anyRemoveKeyword &&
+                    rules::staticMayCarry(*printed, ability, QStringLiteral("RemoveKeyword"))) {
                     cache.anyRemoveKeyword = true;
                 }
                 if (ability.api == QLatin1String("Continuous") && rules::TypeGrant::isOn(ability)) {
@@ -221,6 +260,9 @@ void ensureStaticIndex(BoardEvalCache &cache)
                 }
             }
             cache.cardsWithStatics.append(ref);
+            if (hasNameStatic) {
+                cache.nameStaticCards.append(ref);
+            }
             if (ref.hasTypeGrant) {
                 cache.typeGrantCards.append(ref);
             }
@@ -264,7 +306,8 @@ void ensureStaticIndex(BoardEvalCache &cache)
                         if (!cache.anyAbilityChange && rules::cachedAbilityChange(*printed, ability)) {
                             cache.anyAbilityChange = true;
                         }
-                        if (ability.has(QStringLiteral("RemoveKeyword"))) {
+                        if (!cache.anyRemoveKeyword &&
+                            rules::staticMayCarry(*printed, ability, QStringLiteral("RemoveKeyword"))) {
                             cache.anyRemoveKeyword = true;
                         }
                         if (ability.has(QStringLiteral("AddStaticAbility")) &&
@@ -327,7 +370,7 @@ void ensureReplacementIndex(BoardEvalCache &cache)
         for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
             const Server_CardZone *zone = player->getZones().value(zoneName, nullptr);
             for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-                const rules::CardFace *printed = printedFaceOf(*cache.library, card);
+                const rules::CardFace *printed = textBoxFaceOf(*cache.library, card);
                 if (!printed || printed->replacements.isEmpty()) {
                     continue;
                 }

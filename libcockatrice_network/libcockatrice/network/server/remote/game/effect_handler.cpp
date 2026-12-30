@@ -4,6 +4,7 @@
 #include "server_card.h"
 #include "server_game.h"
 #include "server_player.h"
+#include "server_rules_support.h"
 
 #include <libcockatrice/utility/zone_names.h>
 
@@ -13,14 +14,21 @@ namespace effecthandlers
 std::shared_ptr<const EffectHandler> makeSeekHandler();
 std::shared_ptr<const EffectHandler> makeMakeCardHandler();
 // RING-VENTURE
-std::shared_ptr<const EffectHandler> makeVentureHandler();
+std::shared_ptr<const EffectHandler> makeDesignationHandler();
 // RING-TEMPTS
 std::shared_ptr<const EffectHandler> makeRingTemptsHandler();
 // W11: defined in effects/animate_handler.cpp
 std::shared_ptr<const EffectHandler> makePermanentCreatureHandler();
 // API-ADD-PHASE: defined in effects/add_phase_handler.cpp
 std::shared_ptr<const EffectHandler> makeAddPhaseHandler();
+// STICKERSHEET: defined in effects/put_sticker_handler.cpp
+std::shared_ptr<const EffectHandler> makePutStickerHandler();
 } // namespace effecthandlers
+
+QString EffectPlanContext::sourceLabel() const
+{
+    return spell && !spell->getFaceDown() ? spell->getName() : QString();
+}
 
 QStringList EffectHandler::targetZones() const
 {
@@ -55,6 +63,8 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeShuffleHandler());
     add(effecthandlers::makeTapUntapAllHandler());
     add(effecthandlers::makeDayTimeHandler());
+    add(effecthandlers::makeVoteDoneHandler());
+    add(effecthandlers::makeRestartGameHandler());
     add(effecthandlers::makeChangeSpeedHandler());
     add(effecthandlers::makeNotedPlayersHandler());
     add(effecthandlers::makePhasesHandler());
@@ -87,15 +97,17 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeDigUntilHandler());
     add(effecthandlers::makeDiscoverHandler());
     add(effecthandlers::makeSeekHandler());
-    add(effecthandlers::makeVentureHandler());
+    add(effecthandlers::makeDesignationHandler());
     add(effecthandlers::makeRingTemptsHandler());
     add(effecthandlers::makeMakeCardHandler());
     add(effecthandlers::makeCascadeHandler());
+    add(effecthandlers::makeRippleHandler());
     add(effecthandlers::makeZoneAllHandler());
     add(effecthandlers::makeBalanceHandler());
     add(effecthandlers::makeFixedTokensHandler());
     add(effecthandlers::makeTokenAttachedHandler());
     add(effecthandlers::makeGainControlHandler());
+    add(effecthandlers::makeControlPlayerHandler());
     add(effecthandlers::makeFightHandler());
     add(effecthandlers::makeTargetOnlyHandler());
     add(effecthandlers::makeEffectStaticHandler());
@@ -110,13 +122,16 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeCopySpellHandler());
     add(effecthandlers::makeChangeTargetsHandler());
     add(effecthandlers::makeChangeTextHandler());
+    add(effecthandlers::makeExchangeTextBoxHandler());
     add(effecthandlers::makeImmediateTriggerHandler());
     add(effecthandlers::makeAttackExertHandler());
     add(effecthandlers::makeAttackEnlistHandler());
     add(effecthandlers::makePlayHandler());
     add(effecthandlers::makePeekRevealHandler());
     add(effecthandlers::makeRevealLookHandler());
-    add(effecthandlers::makeLifeEndHandler());
+    add(effecthandlers::makeDrawHandler());
+    add(effecthandlers::makeGameEndHandler());
+    add(effecthandlers::makeLifeHandler());
     add(effecthandlers::makeDebuffHandler());
     add(effecthandlers::makeExchangePowerHandler());
     add(effecthandlers::makeFogHandler());
@@ -133,7 +148,8 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeProtectionAllHandler()); // API-SMALL-3
     add(effecthandlers::makeEachDamageHandler());
     add(effecthandlers::makeRemoveFromCombatHandler());
-    add(effecthandlers::makeAddPhaseHandler()); // API-ADD-PHASE
+    add(effecthandlers::makeAddPhaseHandler());   // API-ADD-PHASE
+    add(effecthandlers::makePutStickerHandler()); // STICKERSHEET
 }
 
 EffectHandlerRegistry &EffectHandlerRegistry::instance()
@@ -186,7 +202,33 @@ Server_Player *findLivePlayer(Server_Game *game, int playerId)
 
 QString nameOf(const Server_Card *card)
 {
-    return card->getFaceDown() ? QStringLiteral("a face-down card") : card->getName();
+    if (!card) {
+        return {};
+    }
+    const serverrules::CardPublicIdentity identity = serverrules::publicIdentityOf(card);
+    return identity.faceDown ? QStringLiteral("a face-down card") : identity.name;
+}
+
+ResolveUndoStep handlerStep(const QString &family, int playerId, int cardId)
+{
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Handler;
+    step.handler = family;
+    step.playerId = playerId;
+    step.cardId = cardId;
+    return step;
+}
+
+ResolveUndoStep &addBuffsWithUndo(Server_Game *game,
+                                  const QList<EndOfTurnBuff> &buffs,
+                                  const QString &family,
+                                  QList<ResolveUndoStep> &undoSteps)
+{
+    game->addEotBuffs(buffs);
+    ResolveUndoStep step = handlerStep(family, buffs.first().targetPlayerId, buffs.first().targetCardId);
+    step.addedBuffs = buffs;
+    undoSteps.append(step);
+    return undoSteps.last();
 }
 
 } // namespace effecthandlers

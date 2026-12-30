@@ -46,7 +46,8 @@ void noteAbilityActivated(Server_Player *player,
                           const rules::CardScriptLibrary &library,
                           Server_Card *source,
                           Server_Card *token,
-                          const QStringList &kinds);
+                          const QStringList &kinds,
+                          bool tappedCostPaid = false);
 
 /// An untapped creature that can crew a Vehicle and the power it adds.
 struct CrewCandidate
@@ -71,7 +72,7 @@ QString crewCandidates(Server_Player *player,
                        int needed,
                        QList<CrewCandidate> &out);
 
-/// What Command_ActivateAbility did (plan-stack-effects-and-abilities.md B).
+/// What Command_ActivateAbility did (docs/forge-rules.md, "Activated abilities").
 struct AbilityActivation
 {
     /// The ability token now on the activator's stack; null when refused.

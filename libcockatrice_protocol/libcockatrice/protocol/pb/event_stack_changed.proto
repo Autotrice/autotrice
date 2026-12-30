@@ -6,10 +6,14 @@ import "game_event.proto";
 message StackEntry {
     optional sint32 player_id = 1 [default = -1];
     optional sint32 card_id = 2 [default = -1];
+    // The opponent this trigger offer is about, who may resolve it too (Command_ResolveCard.player_id); the
+    // controller always may. Absent when there is no such player, and while anything is above the offer on the stack;
+    // the event is sent again when that changes.
+    optional sint32 resolver_player_id = 3 [default = -1];
 }
 
-// The game-wide stack order changed. Carries the complete list, so applying it is idempotent.
-// Entries run from the bottom of the stack to the top. Tracked only: manual play is never blocked.
+// The game-wide stack order, or who may resolve an entry, changed. Carries the complete list, so applying it is
+// idempotent. Entries run from the bottom of the stack to the top. Tracked only: manual play is never blocked.
 message Event_StackChanged {
     extend GameEvent {
         optional Event_StackChanged ext = 2040;

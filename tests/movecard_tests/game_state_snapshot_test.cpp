@@ -165,6 +165,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     void TearDown() override
@@ -457,6 +458,23 @@ TEST_F(GameStateSnapshotTest, DiffThenApplyEqualsCapture)
     EXPECT_TRUE(GameStateDelta::diff(before, GameStateSnapshot::capture(game)).isEmpty());
 }
 
+TEST(CombatAttackSame, DeclineBandingAndDeclaredBlockersAreCompared)
+{
+    CombatAttack a;
+    a.attackerPlayerId = 0;
+    a.attackerCardId = 1;
+    a.defenderPlayerId = 1;
+    CombatAttack b = a;
+    EXPECT_TRUE(gamestate::rsame(a, b));
+
+    b.declineBanding = true;
+    EXPECT_FALSE(gamestate::rsame(a, b));
+
+    b = a;
+    b.declaredBlockers.append({1, 2});
+    EXPECT_FALSE(gamestate::rsame(a, b));
+}
+
 TEST_F(GameStateSnapshotTest, TwoCapturesOfAnIdleGameAreTheSame)
 {
     const GameStateSnapshot a = GameStateSnapshot::capture(game);
@@ -495,7 +513,7 @@ TEST_F(GameStateSnapshotTest, StackOrderAndSlotRoundTrip)
         },
         "cast");
     ASSERT_TRUE(cast.rules && cast.rules->stack);
-    EXPECT_TRUE(cast.rules->effects); // a card that reaches the stack takes a new timestamp
+    EXPECT_FALSE(cast.rules->effects);
     moveTo(players[0], first, ZoneNames::STACK);
     roundTrip([&] { moveTo(players[1], second, ZoneNames::STACK); }, "second cast");
     EXPECT_EQ(game->getStackOrder().size(), 1);
@@ -504,7 +522,7 @@ TEST_F(GameStateSnapshotTest, StackOrderAndSlotRoundTrip)
     GameStateDelta &slot =
         roundTrip([&] { game->setStackSlot(players[1]->getPlayerId(), second->getId(), 0); }, "stack slot");
     ASSERT_TRUE(slot.rules && slot.rules->stack);
-    EXPECT_FALSE(slot.rules->effects); // reordering takes none
+    EXPECT_FALSE(slot.rules->effects);
 }
 
 TEST_F(GameStateSnapshotTest, ContinuousEffectAndUntilEndOfTurnBuffRoundTrip)

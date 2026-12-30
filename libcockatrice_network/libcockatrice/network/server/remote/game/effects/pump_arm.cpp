@@ -92,6 +92,9 @@ QString planPumpArm(PlanArmContext &arm,
         return failOrSkipPump(
             QStringLiteral("this spell has no power or toughness amount the server can work out; resolve it by hand"));
     }
+    // CR 608.2c: a pump whose amount works out to 0 is a legal no-op, still a resolved effect. Only an amount
+    // the server cannot read refuses above.
+    const bool knownZeroAmount = !doubleAtt && !doubleDef && proto.addPower == 0 && proto.addToughness == 0;
     proto.addKeywords = rules::pumpKeywords(link.param(QStringLiteral("KW")));
     // PLAYER-PROTECTION-FROM-PLAYER: `Protection:Player.PlayerUID_ChosenPlayerUID` names its player in `DefinedKW$`
     // (ChosenPlayer, TargetedPlayer); store the resolved player's id so protection reads that player's permanents.
@@ -122,8 +125,9 @@ QString planPumpArm(PlanArmContext &arm,
         QStringList kept;
         for (const QString &part : link.param(QStringLiteral("KW")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
             const QString name = part.trimmed();
-            const rules::Match has = sharedKeywordAmong(handlerContext.game, library, shared.zones, shared.restrictions,
-                                                        caster, sourcePermanent, name);
+            const rules::Match has = sharedKeywordAmong(
+                handlerContext.game, library, shared.zones, shared.restrictions, caster, sourcePermanent, name,
+                handlerContext.remembered ? &handlerContext.remembered->cards : nullptr);
             if (has == rules::Match::Unknown) {
                 return QStringLiteral("can't tell which keywords are shared; resolve it by hand");
             }
@@ -240,6 +244,10 @@ QString planPumpArm(PlanArmContext &arm,
         endStepAction = int(rules::TokenEffect::endStepFromName(atEot));
         if (endStepAction == 0) {
             return QStringLiteral("this pump ends with an effect the server does not run; resolve it by hand");
+        }
+        if (knownZeroAmount && !hasBuff) {
+            // A +0/+0 pump would plan no buff, and the duty needs the pumped permanents: leave this edge to the player.
+            return QStringLiteral("this pump changes nothing but still has an end-step action; resolve it by hand");
         }
     }
     // PUMP-PERPETUAL: the buff is tied to the card object, so PumpZone$ may name cards off the battlefield.
@@ -596,6 +604,9 @@ QString planPumpArm(PlanArmContext &arm,
             for (const QString &zoneName : pumpZones) {
                 Server_CardZone *zone = p->getZones().value(zoneName);
                 for (Server_Card *each : zone ? zone->getCards() : QList<Server_Card *>()) {
+                    if (!serverrules::exists(each)) {
+                        continue;
+                    }
                     rules::CardFacts facts =
                         factsOf(library, each, p == caster, sourcePermanent && each == sourcePermanent,
                                 sourcePermanent && sourcePermanent->getParentCard() == each);
@@ -693,7 +704,7 @@ QString planPumpArm(PlanArmContext &arm,
                                "zone; nothing is recorded"));
         }
         if (hasBuff || noUntap || sharedFiltered || !step.buffs.isEmpty() || !tokenPumpSteps.isEmpty() || doubleAtt ||
-            doubleDef) {
+            doubleDef || knownZeroAmount) {
             steps.append(step);
             for (Step &grant : tokenPumpSteps) {
                 steps.append(std::move(grant));
@@ -721,8 +732,10 @@ QString planPumpArm(PlanArmContext &arm,
         }
         marksDying = steps.size() > before;
     }
-    // A pump with something to give counts as done even when nothing matches (PumpAll over no creatures).
-    if (hasBuff || noUntap || sharedFiltered || !step.buffs.isEmpty() || doubleAtt || doubleDef || marksDying) {
+    // A pump with something to give counts as done even when nothing matches (PumpAll over no creatures); a known
+    // amount of 0 has nothing to give and is still resolved.
+    if (hasBuff || noUntap || sharedFiltered || !step.buffs.isEmpty() || doubleAtt || doubleDef || marksDying ||
+        knownZeroAmount) {
         steps.append(step);
         ++supportedEffects;
     }

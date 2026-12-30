@@ -17,7 +17,7 @@ class CardScriptLibrary;
 }
 
 /**
- * One advisory state-based action the board calls for (docs/rules-design-approach.md, principle 2).
+ * One advisory state-based action the board calls for (docs/rules-design-approach.md, "2. Advise, don't block").
  * The server only reports these; the players carry them out by hand.
  */
 struct SbaFinding
@@ -34,7 +34,9 @@ struct SbaFinding
     Kind kind = LegendRule;
     int playerId = -1;  ///< the controller of the cards; -1 for More
     QList<int> cardIds; ///< the cards involved, in table order (empty for More)
-    int amount = 0;     ///< CounterCancel: min(+1/+1, -1/-1); More: how many findings were left out
+    /// CounterCancel: min(+1/+1, -1/-1); More: how many findings were left out; UnattachedAura: 1 when what it is
+    /// attached to has protection from it (the server moves that Aura), 0 otherwise.
+    int amount = 0;
     QString reason;     ///< short human-readable description
 
     bool operator==(const SbaFinding &other) const
@@ -48,7 +50,7 @@ struct SbaFinding
 constexpr int SBA_FINDING_CAP = 25;
 
 /**
- * Checks the live board for advisory state-based actions (plan-named-counters-and-eot-buffs.md, section D)
+ * Checks the live board for advisory state-based actions (docs/forge-rules.md, "State-based actions")
  * and returns what it finds, deduplicated and capped at SBA_FINDING_CAP plus one More entry. It reads the
  * board fresh on every call, keeps no state and changes nothing.
  *
@@ -76,7 +78,9 @@ struct SbaState
 {
     /// Findings already announced, so a standing one is announced once. Dropped when the board no longer has it.
     QSet<QString> notified;
-    /// Zero-toughness creatures a player undid the move of, as "player:card:P/T"; not moved again until their P/T changes.
+    /// Zero-toughness creatures a player undid the move of, as "player:card:P/T"; not moved again until their P/T
+    /// changes. Also Auras whose move for protection was undone (protectedAuraKey), until they are no longer illegal
+    /// there.
     QSet<QString> declined;
     /// +1/+1 / -1/-1 cancellations a player undid, as "player:card:plus:minus"; not redone until the counts change.
     QSet<QString> declinedCancels;

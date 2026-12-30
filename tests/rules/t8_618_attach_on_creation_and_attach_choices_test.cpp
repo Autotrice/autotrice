@@ -57,9 +57,9 @@ TEST(T8618AttachChoices, ParserReadsEachAlternative)
     EXPECT_TRUE(parseSharesTypeWithHostChoices(QStringLiteral("Permanent")).isEmpty());
 }
 
-TEST(T8618AttachChoices, AuraGraftStillRefusesAMoveOfAnAuraAnEarlierLinkTakes)
+TEST(T8618AttachChoices, AuraGraftMovesAnAuraAnEarlierLinkTakes)
 {
-    EXPECT_TRUE(reasonsOf("A:SP$ GainControl | ValidTgts$ Aura.AttachedTo Permanent | SubAbility$ ReEnchant\n"
-                          "SVar:ReEnchant:DB$ Attach | Object$ ParentTarget | Move$ True | Choices$ Permanent\n")
-                    .contains(QStringLiteral("attach:choices-parent-target")));
+    EXPECT_EQ(reasonsOf("A:SP$ GainControl | ValidTgts$ Aura.AttachedTo Permanent | SubAbility$ ReEnchant\n"
+                        "SVar:ReEnchant:DB$ Attach | Object$ ParentTarget | Move$ True | Choices$ Permanent\n"),
+              QStringList{});
 }

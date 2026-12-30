@@ -1,18 +1,16 @@
 # Protocol number registry
 
-Numbers in use on `develop`, plus a pointer for numbers reserved by branches still in flight.
-`tests/protocol/check_proto_numbers.cmake` (CTest `proto_numbers_test`) scans every `.proto` file under
-`libcockatrice_protocol` and fails on a repeated `extend` number within one extendee, or a repeated value
-inside one enum. Keep this file in step when you add a number.
+Numbers in use on `develop`. `proto_numbers_test` (`tests/protocol/check_proto_numbers.cmake`) scans every `.proto`
+under `libcockatrice_protocol` and fails on a repeated `extend` number within one extendee, or a repeated value
+inside one enum. It does not read this file, so update the file yourself when you add a number.
 
-Reservations for unmerged work live in the shared file `cockatrice-plans/proto-numbers.md`
-(`C:\Users\Dan\projects\cockatrice-plans\proto-numbers.md`). Check it before choosing a number, and add your
-line there when you reserve one.
+Numbers reserved by unmerged branches are not listed here; check open PRs before picking one.
 
 ## In use
 
 | Extendee / enum | Numbers | Messages |
 |---|---|---|
+| `Response.ResponseCode` | 40 | `RespAccountHasNoEmail` |
 | `extend GameCommand` | 1206 | `Command_SetPlayerOrder` |
 | | 1300 | `Command_SetDesignation` |
 | | 1301 | `Command_ResolveCard` |
@@ -36,6 +34,7 @@ line there when you reserve one.
 | | 1368 | `Command_CommanderParty` |
 | | 1370, 1371 | `Command_AddTestPlayer`, `Command_RemoveTestPlayer` (TEST-PLAYERS) |
 | | 1372 | `Command_KeepHandSize` |
+| | 1373 | `Command_KeepHand` |
 | `extend Response` | 1300 | `Response_ValidTargets` |
 | | 1305 | `Response_CardSupport` |
 | | 1310 | `Response_TapForMana` (`TAP_FOR_MANA`) |
@@ -85,9 +84,11 @@ line there when you reserve one.
 | | 64 | `ALT_COST_PAID` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 | | 10 | `AttrActiveFace` |
+| `Command_MoveCard` field | 9 | `intent` (explicit move intent: cast, plot, foretell, companion) |
 | `CardToMove` field | 5 | `active_face` |
 | | 10, 11 | `free_x`, `free_y` (FREEFORM) |
 | `ServerInfo_Card` fields | 18 | `damage` |
+| | 51, 52 | `goaded_by`, `must_attack` (ATTACK-REQ) |
 | | 21 | `active_face` |
 | | 22 | `eot_buffs` |
 | | 23 | `granted_keywords` |
@@ -108,6 +109,7 @@ line there when you reserve one.
 | | 19, 20 | `test_player`, `test_player_controller_id` (TEST-PLAYERS) |
 | | 40 | `commander_party` |
 | | 41 | `resolve_history` (QOL-UNDO-TO-POINT) |
+| | 23 | `kept_opening_hand` |
 | `Command_ResolveCard` field | 2 | `face_name` |
 | `Command_UndoResolve` field | 1 | `to_record_id` (QOL-UNDO-TO-POINT) |
 | `Command_FlipCard` field | 5 | `pay_cost` (KW-MORPH) |
@@ -124,9 +126,9 @@ extendee, so the same number may appear under different extendees.
 
 ## Adding a number
 
-1. Read `cockatrice-plans/proto-numbers.md` and pick a number nobody has reserved.
-2. Reserve it there, then add it to the table above in the same change that introduces the `.proto` line.
-3. Run `ctest -R proto_numbers_test`.
+1. Pick a number nobody has reserved in an open PR.
+2. Add it to the table above in the same change that adds the `.proto` line.
+3. Run `ctest --test-dir build -R proto_numbers_test`.
 
 - PROMPT-S5 (divided-damage): no global numbers. Reuses ServerInfo_Prompt.Kind DIVIDE = 5; message-local ServerInfo_Prompt.Option field 7 `suggested`.
 - CAP-CYCLE (cycle-capability): no global numbers. Message-local Response_CardSupport.Ability field 7 `is_cycling` (hand keyword ability; activate with zone hand, cycle, ability_index).
@@ -139,6 +141,7 @@ extendee, so the same number may appear under different extendees.
 - MANA-OPTIONS (painland / multi-ability secondary effects): message-local only: Response_TapForMana field 7 `detailed_options` (`Option` message with `ability_index`, `mana`, `amount`, `self_damage`, `life_cost`, `sacrifices_self`, `trigger_damage`), and `Command_TapForMana.ability_index = -1` for auto-selecting across activatable mana abilities. No global numbers.
 - ABILITY-MARK (ability-mark): ServerInfo_Card fields 28 `ability_token`, 29 `ability_source_id`, 30 `ability_index`. Message-local: Event_CreateToken fields 12-14 (same names), Event_GameLogNotice field 7 `source_card_id`. No others.
 - ALT-COST (alt-cost): message-local only: Command_PayCost field 9 alt_cost; Response_PayCost field 18 alt_cost_paid. No global numbers.
+- CAST-OPTION (cast-option): message-local only: Command_PayCost field 14 `cast_option`, Response_PayCost field 21 `cast_option`, Response_CardSupport.AltCost fields 6-8 `option`, `kind`, `zone`. No global numbers.
 - PICK-AMOUNTS (per-option bounded amount prompt, e.g. MoveCounter CounterNum$ Any): message-local only: ServerInfo_Prompt.Kind PICK_AMOUNTS = 8, ServerInfo_Prompt.Option field 8 `max` (reuses `Command_PromptResponse.amount` and `ServerInfo_Prompt.Option.suggested`). No global numbers.
 - ALT-COST-PICK (alt-cost-pick): no new numbers. Reuses ServerInfo_Prompt.Kind PICK_CARDS = 2 / PICK_MODE = 3 and Command_PayCost.alt_cost = 9 (the pick is asked with a prompt, not a new field).
 - ALT-COST-ADVERTISE (alt-cost-advertise): NoticeType 64 `ALT_COST_PAID`. Message-local Response_CardSupport field 6 `alt_costs`, nested Response_CardSupport.AltCost fields 1-5 (index, text, cost, automated, reason).
@@ -148,6 +151,7 @@ extendee, so the same number may appear under different extendees.
 - PHASING (phasing, 2026-12-06): CardAttribute AttrPhasedOut = 12; ServerInfo_Card field 42 `phased_out`; NoticeType 70 `PHASED_OUT`, 71 `PHASED_IN`. No others.
 - FREEFORM-PROP (freeform-prop, 2026-12-06): GameCommand ext 1362 `Command_SetFreeformBattlefield` (SET_FREEFORM_BATTLEFIELD); ServerInfo_PlayerProperties field 14 `freeform_battlefield`. No others.
 - GRANTED-ABILITIES-S2 (branch granted-abilities-s2, 2026-12-06): message-local only: Command_TapForMana field 4 `ability_key`; Response_TapForMana field 8 `ability_key`, Response_TapForMana.Option field 8 `ability_key`. No global numbers.
+- MULTI-LAND-TAP (fix-4300-tap-several-per-land-colour, 2026-12-27): message-local only: Response_TapForMana field 11 `card_id` echoes the permanent the answer is about, so a client tapping several lands at once can match each per-land prompt or result. No global numbers.
 - I009-STACK (i009-stack, 2026-12-06): NoticeType 68 `SPELL_LEFT_STACK`. No others.
 - DECK-SUBMIT (branch deck-submit, 2026-12-06): SessionCommand ext 1039 Command_SubmitPriorityDeck (SUBMIT_PRIORITY_DECK = 1039 in session_commands.proto); Response ext 1110 Response_SubmitPriorityDeck (SUBMIT_PRIORITY_DECK = 1110 in response.proto). Message-local: both messages' fields, Response_SubmitPriorityDeck.Status. No others.
 - SUBMIT-QUEUE (branch deck-submit, 2026-12-06): SessionCommand ext 1040 Command_SubmitIssueReport (SUBMIT_ISSUE_REPORT = 1040); AdminCommand ext 1017 Command_ListSubmissions (LIST_SUBMISSIONS = 1017), ext 1018 Command_AckSubmissions (ACK_SUBMISSIONS = 1018); Response ext 1111 Response_SubmitIssueReport (SUBMIT_ISSUE_REPORT), 1112 Response_ListSubmissions (LIST_SUBMISSIONS), 1113 Response_AckSubmissions (ACK_SUBMISSIONS). Message-local: Command_SubmitPriorityDeck field 6 banner_card (commander now optional), Response_SubmitPriorityDeck field 5 item_id.
@@ -187,3 +191,9 @@ extendee, so the same number may appear under different extendees.
 - TARGET-META (target-meta, 2026-12-21): message-local only: Response_ValidTargets.CardRef field 4 `ward_costs`; Response_ValidTargets fields 8 `prompt_text`, 9 `target_zones`, 10 `allow_duplicate_targets`. No global numbers.
 - HAND-SIZE-HOLD (feat/hand-size-hold, 2026-12-21): GameCommand ext 1372 `Command_KeepHandSize` (KEEP_HAND_SIZE); NoticeType 77 `HAND_SIZE_KEPT`; Event_GameLogNotice field 10 `limit`; Event_GameStateChanged field 42 `hand_size_hold` (new message `HandSizeHold`, message-local). No others.
 - MULTI-TARGET-SLOTS (multi-target-slots, 2026-12-21): message-local only: Response_ValidTargets.TargetSlot (fields 1-9) and Response_ValidTargets field 11 `target_slots`. No global numbers.
+- EXILED-BY (feat/exiled-by-link, 2026-12-24): CardAttribute AttrExiledBy = 14; ServerInfo_Card fields 53 `exiled_by_player_id`, 54 `exiled_by_card_id`, 55 `exiled_until_leaves`. No others.
+- CASTABLE-REASON (feat/castable-zone-reason, 2026-12-24): message-local only: ServerInfo_PlayPermission field 7 `reason` (enum Reason 1-15); Duration values 5 `UNTIL_YOUR_NEXT_END_STEP` and 6 `UNTIL_END_OF_COMBAT_OF_YOUR_NEXT_TURN` (already used by the server). No global numbers.
+- T8-616 (train-t8-616-other-static-restrictions, 2026-12-25): message-local only: Command_ActivateAbility field 11 `ignore_effect`. No global numbers.
+- OPPONENT-RESOLVES (opp-resolve, 2026-12-27): message-local only: Command_ResolveCard fields 5 `player_id`, 6 `expected_offer_count`; StackEntry field 3 `resolver_player_id`; Event_GameLogNotice field 11 `resolved_by_player_id`; ServerInfo_ResolveHistoryEntry field 13 `resolved_by_player_id`. No global numbers.
+- ATTACK-REQ (attack-requirements-4306, 2026-12-27): ServerInfo_Card fields 51 `goaded_by` (repeated string), 52 `must_attack`; Event_CardEffectsChanged.CardEffects fields 5 `goaded_by`, 6 `must_attack`; Command_NextTurn field 1 `force`; Command_SetActivePhase field 2 `force`. No global numbers.
+- PLAY-DURATION (play-duration, 2026-12-27): message-local only: ServerInfo_PlayPermission.Duration values 5 `UNTIL_YOUR_NEXT_END_STEP`, 6 `UNTIL_END_OF_COMBAT_OF_YOUR_NEXT_TURN`. No global numbers.

@@ -66,6 +66,10 @@ struct SpendPurpose
     bool costHasColorless = false; ///< a {C} symbol in the cost
     /// A Spell's own `ManaRestriction` statics (SpendSourceRule): auto-payment taps only sources every rule allows.
     QList<SpendSourceRule> sourceRules;
+    /// An activated ability's own `ManaRestriction$ ChosenColor` ("spend only mana of the chosen color"): when
+    /// `limitMana` is set, only mana whose letter is in `onlyMana` may pay (empty = no colour is readable: none may).
+    bool limitMana = false;
+    QString onlyMana;
 };
 
 /// One parsed `RestrictValid$`: comma-separated terms, `Spell[.props]` or `Activated[.props]`.

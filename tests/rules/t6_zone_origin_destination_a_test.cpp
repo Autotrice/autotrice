@@ -101,20 +101,22 @@ TEST(T6ZoneOriginDestinationA, NoDefinedCardAndNoOriginStaysManual)
         reasonsOf("DB$ ChangeZone | Destination$ Hand").contains(QStringLiteral("zone:ChangeZone.Origin.(none)")));
 }
 
-TEST(T6ZoneOriginDestinationA, MultiZoneOriginsStayManual)
+TEST(T6ZoneOriginDestinationA, MultiZoneOriginsAreReadOnlyInTheListedForms)
 {
-    // `Origin$ Graveyard,Exile` picks: the server only reads a type that is entirely IsRemembered, and moves to a
-    // destination other than exile.
+    // `Origin$ Graveyard,Exile` picks: the server only reads a type that is entirely IsRemembered or IsImprinted, and
+    // moves to a destination other than exile.
     EXPECT_TRUE(
         supported("DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Hand | ChangeType$ Card.IsRemembered"));
-    EXPECT_FALSE(supported(
+    EXPECT_TRUE(supported(
         "DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Hand | ChangeType$ Land.YouOwn+IsImprinted"));
     EXPECT_FALSE(
         supported("DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Exile | ChangeType$ Card.IsRemembered"));
-    // A Defined$ card across two zones is only moved when the first zone holds it (the resolver looks in one zone).
-    EXPECT_FALSE(
-        supported("DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Battlefield | Defined$ Remembered | "
-                  "WithCountersType$ P1P1 | WithCountersAmount$ 3"));
+    // A remembered card is returned from whichever of the two zones holds it, with its counters, since #4170.
+    EXPECT_TRUE(supported("DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Battlefield | Defined$ Remembered | "
+                          "WithCountersType$ P1P1 | WithCountersAmount$ 3"));
+    // Another pair of zones is not looked through.
+    EXPECT_FALSE(supported("DB$ ChangeZone | Origin$ Graveyard,Hand | Destination$ Battlefield | Defined$ Remembered | "
+                           "WithCountersType$ P1P1 | WithCountersAmount$ 3"));
     // Named cards out of two zones and the hand choice across two zones are not resolved either.
     EXPECT_FALSE(
         supported("DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Hand | Defined$ TriggeredNewCardLKICopy"));
@@ -124,8 +126,9 @@ TEST(T6ZoneOriginDestinationA, MultiZoneOriginsStayManual)
 TEST(T6ZoneOriginDestinationA, ChangeZoneAllMultiOriginNeedsUseAllOriginZones)
 {
     // Archival Whorl / Midnight Clock: shuffle your hand and graveyard into your library. The server moves every
-    // listed origin only when the script says so explicitly.
-    EXPECT_FALSE(
+    // listed origin: a plain distinct hand/graveyard list shuffled into the library is the same move as the explicit
+    // form.
+    EXPECT_TRUE(
         supported("SP$ ChangeZoneAll | Origin$ Graveyard,Hand | Destination$ Library | ChangeType$ Card.YouOwn | "
                   "Shuffle$ True"));
     EXPECT_TRUE(

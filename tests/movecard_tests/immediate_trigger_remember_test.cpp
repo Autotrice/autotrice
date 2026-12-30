@@ -185,6 +185,14 @@ const char *kScripts[][2] = {
                     "Execute$ TrigGain\n"
                     "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\n"
                     "SVar:X:TriggerRemembered$CardManaCost\n"},
+    // The Execute$ chain names its mana-value SVar only through a selector (`cmcLEX`), not a whole word.
+    {"selector_discard", "Name:Test Selector Discard\n"
+                         "ManaCost:1\n"
+                         "Types:Artifact\n"
+                         "A:AB$ ImmediateTrigger | Cost$ Discard<1/Card> | RememberObjects$ Discarded | "
+                         "Execute$ TrigDestroy\n"
+                         "SVar:TrigDestroy:DB$ DestroyAll | ValidCards$ Permanent.nonLand+cmcLEX+OppCtrl\n"
+                         "SVar:X:TriggerRemembered$CardManaCost\n"},
     // TriggerAmount$: the number the setting-up chain remembered travels to the reflexive trigger, whose Execute$
     // chain reads it as `TriggerCount$Amount`.
     {"amount_mover", "Name:Test Amount Mover\n"
@@ -212,6 +220,29 @@ const char *kScripts[][2] = {
                       "A:SP$ ImmediateTrigger | TriggerAmount$ Count$RememberedNumber | Execute$ TrigDmg\n"
                       "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
                       "SVar:X:TriggerCount$Amount\n"},
+    // The Execute$ chain does not read the carried objects; an unrelated SVar on the face mentions Remembered.
+    {"unrelated_remembered", "Name:Test Unrelated Remembered\n"
+                             "ManaCost:U\n"
+                             "Types:Sorcery\n"
+                             "A:SP$ ImmediateTrigger | Execute$ TrigLife | RememberObjects$ Targeted\n"
+                             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 2\n"
+                             "SVar:Unrelated:DB$ GainLife | LifeAmount$ X\n"
+                             "SVar:X:Remembered$CardPower\n"},
+    // The Execute$ chain reads the carried objects through plain Remembered.
+    {"carried_remembered",
+     "Name:Test Carried Remembered\n"
+     "ManaCost:U\n"
+     "Types:Sorcery\n"
+     "A:SP$ ImmediateTrigger | Execute$ TrigReturn | RememberObjects$ Targeted\n"
+     "SVar:TrigReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Hand\n"},
+    // The Execute$ chain reaches a DelayedTrigger whose Execute$ chain reads DelayTriggerRememberedLKI.
+    {"delay_remembered", "Name:Test Delay Remembered\n"
+                         "ManaCost:U\n"
+                         "Types:Sorcery\n"
+                         "A:SP$ ImmediateTrigger | Execute$ TrigDelay | RememberObjects$ Targeted\n"
+                         "SVar:TrigDelay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ TrigReturn\n"
+                         "SVar:TrigReturn:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard | "
+                         "Destination$ Hand\n"},
 };
 
 std::string makeDeck()
@@ -220,7 +251,8 @@ std::string makeDeck()
     for (const char *name :
          {"Test Recycler", "Test Returner", "Test Powerer", "Test Cheap Bolt", "Test Target Returner", "Test Lki Biter",
           "Test Player Returner", "Test Chosen Player", "Test Chosen Carder", "Test Sac Imm", "Test Discard Imm",
-          "Test Amount Mover", "Test Half Mover", "Test Amount Gapper"}) {
+          "Test Selector Discard", "Test Amount Mover", "Test Half Mover", "Test Amount Gapper",
+          "Test Unrelated Remembered", "Test Carried Remembered", "Test Delay Remembered"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -299,6 +331,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_Card *moveFromDeck(Server_Player *player, const QString &name, const QString &destZoneName)
@@ -848,6 +881,27 @@ QString refusalReason(const GameEventStorage &ges)
 }
 } // namespace
 
+TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerCarriesTheDiscardedManaValueForASelectorNamedSVar)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *artifact = moveFromDeck(p0, QStringLiteral("Test Selector Discard"), ZoneNames::TABLE);
+    Server_Card *bolt = moveFromDeck(p0, QStringLiteral("Test Cheap Bolt"), ZoneNames::HAND);
+    ASSERT_NE(artifact, nullptr);
+    ASSERT_NE(bolt, nullptr);
+    GameEventStorage act;
+    Server_Card *token = activate(p0, artifact, act);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage pay;
+    ASSERT_EQ(payCost(p0, token, pay), Response::RespOk);
+    ASSERT_EQ(answerAltPay(game, p0, bolt->getId()), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, token, ges), Response::RespOk) << refusalReason(ges).toStdString();
+    Server_Card *reflex = reflexiveOnStack(p0);
+    ASSERT_NE(reflex, nullptr);
+    EXPECT_TRUE(reflex->getRememberedCards().contains(bolt));
+    EXPECT_EQ(reflex->getOfferedEventCmc(), 2); // the discarded spell's mana value, read through `cmcLEX` -> X
+}
+
 // TriggerAmount$: the setting-up chain's remembered number rides on the reflexive offer's event, where the
 // Execute$ chain reads it as `TriggerCount$Amount`.
 TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerCarriesTheRememberedTriggerAmount)
@@ -917,6 +971,57 @@ TEST_F(ImmediateTriggerRememberTest, UnreadableTriggerAmountStaysRefusedWithItsR
     ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespContextError);
     const QString reason = refusalReason(ges);
     EXPECT_TRUE(reason.contains(QStringLiteral("can't be read"))) << reason.toStdString();
+    EXPECT_EQ(reflexiveOnStack(p0), nullptr);
+}
+
+// The resolve handler reads the Execute$ chain through the shared predicate: an unrelated SVar on the face that
+// mentions Remembered does not refuse this resolve even though its RememberObjects$ Targeted has no parent target
+// to carry.
+TEST_F(ImmediateTriggerRememberTest, UnrelatedRememberedSVarDoesNotRefuseResolve)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *card = moveFromDeck(p0, QStringLiteral("Test Unrelated Remembered"), ZoneNames::HAND);
+    ASSERT_NE(card, nullptr);
+    Server_Card *spell = castFromHand(p0, card);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk) << refusalReason(ges).toStdString();
+    EXPECT_EQ(refusalReason(ges), QString());
+    Server_Card *reflex = reflexiveOnStack(p0);
+    ASSERT_NE(reflex, nullptr);
+    const int before = lifeOf(p0);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolveCard(p0, reflex, ges2), Response::RespOk) << refusalReason(ges2).toStdString();
+    EXPECT_EQ(lifeOf(p0), before + 2);
+}
+
+// A chain that reads the carried objects through Remembered still refuses the missing target record.
+TEST_F(ImmediateTriggerRememberTest, CarriedRememberedReadRefusesMissingTarget)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *card = moveFromDeck(p0, QStringLiteral("Test Carried Remembered"), ZoneNames::HAND);
+    ASSERT_NE(card, nullptr);
+    Server_Card *spell = castFromHand(p0, card);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalReason(ges).contains(QStringLiteral("target of an earlier link")))
+        << refusalReason(ges).toStdString();
+    EXPECT_EQ(reflexiveOnStack(p0), nullptr);
+}
+
+// A chain that reaches DelayTriggerRememberedLKI reads the carried objects too, so the missing target record refuses.
+TEST_F(ImmediateTriggerRememberTest, DelayTriggerRememberedReadRefusesMissingTarget)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *card = moveFromDeck(p0, QStringLiteral("Test Delay Remembered"), ZoneNames::HAND);
+    ASSERT_NE(card, nullptr);
+    Server_Card *spell = castFromHand(p0, card);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalReason(ges).contains(QStringLiteral("target of an earlier link")))
+        << refusalReason(ges).toStdString();
     EXPECT_EQ(reflexiveOnStack(p0), nullptr);
 }
 

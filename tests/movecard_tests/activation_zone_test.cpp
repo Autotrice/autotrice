@@ -1,5 +1,5 @@
 /** @file activation_zone_test.cpp
- *  @brief Tests for Command_ActivateAbility (plan-stack-effects-and-abilities.md B, ACT-S2): an activated
+ *  @brief Tests for Command_ActivateAbility (docs/forge-rules.md, "Activated abilities"): an activated
  *         ability goes on the stack as an ability token that resolves through the ordinary resolver. Costs
  *         are advisory. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
@@ -213,6 +213,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

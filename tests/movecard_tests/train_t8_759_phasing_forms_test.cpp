@@ -1,5 +1,5 @@
 // T8-759: Phases with a mass AllValid$ selector that leaves out the source (`Other`) and the cards an earlier link
-// remembered (`!IsRemembered`) - Disciple of Caelus Nin. WontPhaseInNormal$ stays manual.
+// remembered (`!IsRemembered`) - Disciple of Caelus Nin. WontPhaseInNormal$ on the swap form stays manual.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -49,7 +49,10 @@ TEST(T8_759PhasingForms, NearbyFormsStayManual)
     EXPECT_TRUE(reasons("DB$ Phases | AllValid$ Creature.Self").contains("param:Phases.AllValid"));
     EXPECT_TRUE(
         reasons("DB$ Phases | AllValid$ Creature.Other | PhaseInOrOut$ True").contains("param:Phases.AllValid"));
-    EXPECT_TRUE(reasons("DB$ Phases | AllValid$ Creature | WontPhaseInNormal$ True")
+    // t8-691 v2: "phases out until ..." is run now; on the swap form it still isn't.
+    EXPECT_FALSE(reasons("DB$ Phases | AllValid$ Creature | WontPhaseInNormal$ True")
+                     .contains("param:Phases.WontPhaseInNormal"));
+    EXPECT_TRUE(reasons("DB$ Phases | Defined$ Self | PhaseInOrOut$ True | WontPhaseInNormal$ True")
                     .contains("param:Phases.WontPhaseInNormal"));
 }
 

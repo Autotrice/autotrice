@@ -111,6 +111,12 @@ const char *kScripts[][2] = {
     {"pass",
      "Name:Yard Pass\nManaCost:2\nTypes:Enchantment\n"
      "S:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Graveyard | MayPlay$ True\n"},
+    {"jodah",
+     "Name:Test Jodah\nManaCost:1 U R W\nTypes:Legendary Creature Human Wizard\nPT:4/3\n"
+     "S:Mode$ AlternativeCost | ValidSA$ Spell | ValidPlayer$ You | Cost$ W U B R G | Description$ x\n"},
+    {"lead",
+     "Name:Test Destined\nManaCost:1 B\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\nAlternateMode:Split\n\n"
+     "ALTERNATE\n\nName:Test Lead\nManaCost:1 B\nTypes:Sorcery\nK:Aftermath\nA:SP$ Draw | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
@@ -121,6 +127,8 @@ std::string makeDeck()
     }
     deck.addCard("Yard Echo", "main");
     deck.addCard("Yard Pass", "main");
+    deck.addCard("Test Jodah", "main");
+    deck.addCard("Test Destined // Test Lead", "main");
     deck.addCard("Forest", "main");
     return deck.writeToString_Native().toStdString();
 }
@@ -207,6 +215,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         game->setActivePhase(3); // first main phase: a sorcery may be cast
     }
 
@@ -426,6 +435,24 @@ TEST_F(T8555AftermathTest, RibbonsFromTheGraveyardPaysXIsExiledAndUndoes)
     GameEventStorage undoManaGes;
     ASSERT_EQ(undoMana(players[0], undoManaGes), Response::RespOk);
     EXPECT_EQ(totalPool(players[0]), 4);
+}
+
+TEST_F(T8555AftermathTest, AftermathIsStillExiledWithJodahOut)
+{
+    startGame();
+    ASSERT_NE(moveTo(players[0], QStringLiteral("Test Jodah"), ZoneNames::TABLE), nullptr);
+    Server_Card *card = moveTo(players[0], QStringLiteral("Test Destined // Test Lead"), ZoneNames::GRAVE);
+    ASSERT_NE(card, nullptr);
+    Server_Card *spell = castAs(players[0], card, "Test Lead");
+    ASSERT_NE(spell, nullptr);
+    addPool("b", 2);
+    ASSERT_EQ(pay(players[0], spell, 2, 0), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const auto notices = noticesOf(ges, Event_GameLogNotice::ALT_CAST_EXILED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].reason(), "aftermath");
+    EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::EXILE));
 }
 
 TEST_F(T8555AftermathTest, CutFromHandResolvesAndGoesToTheGraveyard)

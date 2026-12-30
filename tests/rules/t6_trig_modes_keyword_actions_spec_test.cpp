@@ -78,8 +78,6 @@ TEST(TrainT6TrigModesKeywordActions, ModesNeedingUnheldKeywordStateStayRefused)
         {"Mode$ CaseSolved | ValidPlayer$ You | ValidCard$ Case | Execute$ X | Secondary$ True | "
          "TriggerZones$ Battlefield",
          "CaseSolved", "Case File Auditor"},
-        {"Mode$ Championed | ValidCard$ Faerie | ValidSource$ Card.Self | TriggerZones$ Battlefield | Execute$ X",
-         "Championed", "Mistbind Clique"},
         {"Mode$ ElementalBend | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ X", "ElementalBend",
          "Avatar Aang"},
         {"Mode$ Enlisted | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ X", "Enlisted",

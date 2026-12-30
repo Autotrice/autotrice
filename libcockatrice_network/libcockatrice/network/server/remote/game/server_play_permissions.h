@@ -43,6 +43,7 @@ struct StaticCondition;
 namespace serverrules
 {
 
+/// How long a permission lasts. Clients are told with ServerInfo_PlayPermission.Duration: a new value needs one there.
 enum class PlayDuration
 {
     ThisTurn = 1,               ///< ends when the turn it was granted in ends
@@ -53,6 +54,26 @@ enum class PlayDuration
     /// ends at the end of combat in the permitted player's next turn (Brazen Cannonade); the turn is
     /// PlayPermission::lapseEpoch, corrected by pruneExpired like UntilYourNextEndStep.
     UntilEndOfCombatOfYourNextTurn = 6,
+};
+
+/// Why a card may be cast or played from where it is; the values match ServerInfo_PlayPermission::Reason.
+enum class PlayReason
+{
+    MayPlayEffect = 1, ///< a MayPlay static of a permanent or of an effect in force
+    Impulse = 2,       ///< a stored grant ("you may play that card this turn")
+    Flashback = 3,
+    Escape = 4,
+    Retrace = 5,
+    JumpStart = 6,
+    Disturb = 7, ///< reserved: not cast from the graveyard by the server yet
+    Foretell = 8,
+    Warp = 9, ///< reserved: the server does not track warp
+    Adventure = 10,
+    Plot = 11,
+    Suspend = 12, ///< reserved: a suspended card is cast by a trigger
+    Harmonize = 13,
+    Mayhem = 14,
+    Other = 15,
 };
 
 /// What a stored grant's static asks of the table each time the permissions are listed ("if you control a Wizard"). The
@@ -74,6 +95,7 @@ struct PlayPermission
     int sourceCardId = -1; ///< -1: no source card
     QString sourceZone;    ///< zone the source must stay in for WhileSource (ZoneNames::TABLE for a static)
     PlayDuration duration = PlayDuration::WhileSource;
+    PlayReason reason = PlayReason::MayPlayEffect; ///< sent to clients; stored grants set their own
     int epoch = 0;                ///< Server_Game::getTurnHistoryEpoch() when granted (stored grants)
     bool started = false;         ///< UntilEndOfYourNextTurn: the permitted player's next turn has begun
     int limitGroup = 0;           ///< MayPlayLimit$ N: grants sharing a group allow N plays between them; 0: unlimited
@@ -101,7 +123,24 @@ struct PlayPermission
     /// A resolved Effect's grant: the card whose ability made it. It never ends the grant (see sourceCardId); it
     /// tells that Effect's own cost statics the spell was cast through their permission.
     QPointer<QObject> effectHost = {};
+    /// An Effect's grant made for a card lying face down in exile: the only kind that lets another player's face-down
+    /// card be cast.
+    bool faceDownCard = false;
+    /// `ImprintOnHost$ True`: the permanent whose ability made this grant, and its zone-change count then. The grant
+    /// is that host's imprint: its next `Defined$ Imprinted | Origin$ Command | Destination$ Exile` ends it, and a host
+    /// that left (and so cleared its imprint) no longer reaches it. Null: not imprinted.
+    QPointer<QObject> imprintHost = {};
+    int imprintHostChanges = -1;
 };
+
+/// The fields that identify a grant: who may play which card from which zone, and its source.
+bool samePlayPermission(const PlayPermission &a, const PlayPermission &b);
+
+/// Serializes a grant's identity for an undo step ("player,cardPlayer,zone,card,srcPlayer,srcCard").
+QString playPermissionKey(const PlayPermission &g);
+
+/// Reads back the identity serialized by playPermissionKey; fields stay at their defaults when malformed.
+PlayPermission playPermissionFromKey(const QString &key);
 
 /// CAST-AFFINITY: a keyword @ref card has while it is the spell @ref playerId cast through a permission from @ref zone
 /// this turn. Kept apart from the grants: those end as soon as the card leaves the zone, which is when this starts.
@@ -191,10 +230,10 @@ public:
     /// LIVE-LIMIT: gives the slot of @p card back (a cast that was actually taken back), so it may be played again
     /// this turn.
     void giveBackLimit(const Server_Card *card);
-    /// Replaces the grants of live limit @p group with @p fresh: the board as it is right now. A permanent
-    /// static's permissions are never stored past the moment they are computed, so every call that still offers
-    /// them replaces what the previous call put there.
-    void setLiveLimitGrants(int group, const QList<PlayPermission> &fresh);
+    /// LIVE-LIMIT: records the live static's current @p fresh offers as the members of @p group (so a play, or its
+    /// undo, is seen) and returns the ones not already spent. The offers are not stored in grants: they are derived
+    /// from the board on every read, so a source that left, or a resolve that was undone, leaves nothing behind.
+    [[nodiscard]] QList<PlayPermission> liveLimitOffers(int group, const QList<PlayPermission> &fresh);
     /// MANA-CONVERT: what the permission @p spell was cast with lets @p playerId do with mana for it. Call after
     /// pruneExpired().
     [[nodiscard]] rules::ManaConversion castSpendOf(int playerId, const Server_Card *spell) const;

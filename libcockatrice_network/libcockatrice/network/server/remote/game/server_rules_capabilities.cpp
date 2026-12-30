@@ -5,9 +5,11 @@
 #include "server_abilities.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_cast_options.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
+#include "server_player.h"
 
 #include <QSet>
 #include <QStringList>
@@ -16,6 +18,7 @@
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/keyword_automation.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/string_limits.h>
@@ -53,15 +56,24 @@ struct FaceVerdict
     int total = 0;
     bool vetoed = false;
     bool etbAutomated = false;
+    bool manual = false;
 };
 
-FaceVerdict judge(const rules::CardFace &face)
+FaceVerdict judge(const rules::CardFace &face, bool withManual = true)
 {
     const rules::FaceSupport support = rules::checkSupport(face);
     FaceVerdict v;
     v.reasons = support.vetoReasons;
     v.vetoed = support.vetoed;
     v.etbAutomated = support.hasAutomatedEtb(face);
+    if (withManual) {
+        for (const QString &reason : support.manualReasons) {
+            if (!v.reasons.contains(reason)) {
+                v.reasons.append(reason);
+            }
+            v.manual = true;
+        }
+    }
     for (const rules::AbilitySupport &a : support.abilities) {
         ++v.total;
         if (a.supported) {
@@ -69,13 +81,22 @@ FaceVerdict judge(const rules::CardFace &face)
         } else {
             v.reasons += a.reasons;
         }
+        if (withManual) {
+            for (const QString &reason : a.manualReasons) {
+                if (!v.reasons.contains(reason)) {
+                    v.reasons.append(reason);
+                }
+                v.manual = true;
+            }
+        }
     }
     if (support.vetoed) {
         v.status = (v.automated > 0 || v.etbAutomated) ? Response_CardSupport::PARTIAL : Response_CardSupport::MANUAL;
     } else if (v.total == 0) {
-        v.status = Response_CardSupport::AUTOMATED; // nothing on the face for the server to run
+        // A static-only face with a manual keyword is partial (the keyword is shown, its trigger stays with players).
+        v.status = v.manual ? Response_CardSupport::PARTIAL : Response_CardSupport::AUTOMATED;
     } else if (v.automated == v.total) {
-        v.status = Response_CardSupport::AUTOMATED;
+        v.status = v.manual ? Response_CardSupport::PARTIAL : Response_CardSupport::AUTOMATED;
     } else if (support.anythingAutomated(face) || v.etbAutomated) {
         v.status = Response_CardSupport::PARTIAL;
     } else {
@@ -128,7 +149,11 @@ void listAbilities(const rules::CardFace &face, Response_CardSupport &out)
         const QString cost = ability.param(QStringLiteral("Cost")).trimmed();
         Response_CardSupport::Ability *entry = out.add_abilities();
         entry->set_ability_index(static_cast<quint32>(i));
-        entry->set_zone(ZoneNames::TABLE);
+        // A mana ability paid by exiling the card from hand or graveyard is used from that zone.
+        const QString from = refusal.mana ? ability.param(QStringLiteral("ActivationZone")).trimmed() : QString();
+        entry->set_zone(from == QLatin1String("Hand")        ? ZoneNames::HAND
+                        : from == QLatin1String("Graveyard") ? ZoneNames::GRAVE
+                                                             : ZoneNames::TABLE);
         entry->set_text(abilityText(ability, face.name).left(MAX_TEXT_LENGTH).toStdString());
         entry->set_cost(cost.left(MAX_TEXT_LENGTH).toStdString());
         entry->set_is_mana_ability(refusal.mana);
@@ -235,15 +260,35 @@ void listAltCosts(const rules::CardFace &face, Response_CardSupport &out)
         text.replace(QLatin1String("CARDNAME"), face.name);
         text.replace(QLatin1String("NICKNAME"), face.name);
         Response_CardSupport::AltCost *entry = out.add_alt_costs();
-        entry->set_index(index++);
+        const quint32 at = index++;
+        entry->set_index(at);
         entry->set_text(text.left(MAX_TEXT_LENGTH).toStdString());
         entry->set_cost(cost.left(MAX_TEXT_LENGTH).toStdString());
         entry->set_automated(alt.isSupported());
+        entry->set_option(QStringLiteral("alt:%1").arg(at).toStdString());
+        entry->set_kind("alternative");
         if (!alt.isSupported()) {
             const QString reason = QStringLiteral("an alternative cost the server cannot read (%1)")
                                        .arg(alt.reasons.join(QStringLiteral(", ")));
             entry->set_reason(reason.left(MAX_TEXT_LENGTH).toStdString());
         }
+    }
+    const int cleaveIndex = rules::spellAbilityIndexForCast(face, true);
+    if (cleaveIndex >= 0) {
+        const rules::ScriptAbility &cleaveLine = face.abilities[cleaveIndex];
+        const QString cost = cleaveLine.param(QStringLiteral("Cost")).trimmed();
+        const QString shown = cleaveLine.param(QStringLiteral("CostDesc")).trimmed();
+        Response_CardSupport::AltCost *entry = out.add_alt_costs();
+        const quint32 at = index++;
+        entry->set_index(at);
+        entry->set_text(QStringLiteral("Cleave %1")
+                            .arg(shown.isEmpty() ? costLabel(cost) : shown)
+                            .left(MAX_TEXT_LENGTH)
+                            .toStdString());
+        entry->set_cost(cost.left(MAX_TEXT_LENGTH).toStdString());
+        entry->set_automated(true);
+        entry->set_option("cleave");
+        entry->set_kind("alternative");
     }
 }
 
@@ -251,7 +296,8 @@ void listAltCosts(const rules::CardFace &face, Response_CardSupport &out)
 
 bool faceFullyAutomated(const rules::CardFace &face)
 {
-    return judge(face).status == Response_CardSupport::AUTOMATED;
+    // Manual keyword reasons only lower the support badge to PARTIAL; they never make the face untrusted for SBA.
+    return judge(face, false).status == Response_CardSupport::AUTOMATED;
 }
 
 bool describeCardSupport(const rules::CardScriptLibrary *library,
@@ -297,9 +343,26 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
     FaceVerdict combined;
     combined.status = Response_CardSupport::AUTOMATED;
     QSet<QString> seen;
+    // Keyword and note gaps lower an AUTOMATED face to PARTIAL here and only here: judge() and faceFullyAutomated
+    // feed SBA trust (ptUntrustedReason) and must stay as they are.
+    QList<rules::KeywordGap> allGaps;
+    bool judgeNotAutomated = false;
     for (int index : faces) {
         const rules::CardFace &face = script.faces[index];
-        const FaceVerdict v = judge(face);
+        FaceVerdict v = judge(face);
+        const rules::FaceSupport faceSupport = rules::checkSupport(face);
+        QList<rules::KeywordGap> gaps = rules::keywordGaps(face, faceSupport);
+        gaps += rules::knownProblemGaps(face, faceSupport);
+        judgeNotAutomated = judgeNotAutomated || v.status != Response_CardSupport::AUTOMATED;
+        if (!gaps.isEmpty()) {
+            if (v.status == Response_CardSupport::AUTOMATED) {
+                v.status = Response_CardSupport::PARTIAL;
+            }
+            for (const rules::KeywordGap &gap : gaps) {
+                v.reasons.append(gap.sentence);
+            }
+            allGaps += gaps;
+        }
         if (rank(v.status) > rank(combined.status)) {
             combined.status = v.status;
         }
@@ -307,6 +370,7 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
         combined.total += v.total;
         combined.vetoed = combined.vetoed || v.vetoed;
         combined.etbAutomated = combined.etbAutomated || v.etbAutomated;
+        combined.manual = combined.manual || v.manual;
         for (const QString &reason : v.reasons) {
             if (!seen.contains(reason)) {
                 seen.insert(reason);
@@ -371,11 +435,47 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
                                           : QStringLiteral("all %1 abilities are automated").arg(combined.total);
             break;
         case Response_CardSupport::PARTIAL:
-            if (combined.vetoed && combined.total > 0 && combined.automated > 0) {
+            if (!judgeNotAutomated && !allGaps.isEmpty()) {
+                // Every ability is automated; only keyword gaps and notes lowered the face.
+                QStringList byHand;
+                QStringList sentences;
+                QSet<QString> sentenceSeen;
+                for (const rules::KeywordGap &gap : allGaps) {
+                    if (gap.code == QLatin1String("manual:partly") || gap.code == QLatin1String("manual:note") ||
+                        gap.code == QLatin1String("manual:known") || gap.code == QLatin1String("manual:keyword")) {
+                        if (gap.code == QLatin1String("manual:keyword")) {
+                            if (!byHand.contains(gap.family)) {
+                                byHand.append(gap.family);
+                            }
+                        } else if (!sentenceSeen.contains(gap.sentence)) {
+                            sentenceSeen.insert(gap.sentence);
+                            sentences.append(gap.sentence);
+                        }
+                    } else if (!byHand.contains(gap.family)) {
+                        byHand.append(gap.family);
+                    }
+                }
+                QStringList parts;
+                parts.append(combined.total == 0
+                                 ? QStringLiteral("nothing else needs automating")
+                                 : QStringLiteral("all %1 abilities are automated").arg(combined.total));
+                if (!byHand.isEmpty()) {
+                    parts.append(QStringLiteral("play %1 by hand").arg(byHand.join(QStringLiteral(", "))));
+                }
+                parts += sentences;
+                summary = parts.join(QStringLiteral("; "));
+            } else if (combined.vetoed && combined.total > 0 && combined.automated > 0) {
                 summary =
                     QStringLiteral("%1 of %2 abilities are automated; unsupported static/replacement stays manual")
                         .arg(combined.automated)
                         .arg(combined.total);
+            } else if (combined.manual && combined.automated == combined.total) {
+                summary =
+                    combined.total == 0
+                        ? QStringLiteral("the granted keyword effects are left to the players")
+                        : QStringLiteral("all %1 abilities are automated; some granted keyword effects are left to the "
+                                         "players")
+                              .arg(combined.total);
             } else if (combined.etbAutomated && combined.automated == 0) {
                 summary = QStringLiteral("enters-the-battlefield effects are automated; other effects stay manual");
             } else {
@@ -389,6 +489,61 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
     }
     out.set_summary(summary.toStdString());
     return true;
+}
+
+/// CAST-OPTION: appends the card's runtime cast options in the zone it is in (normal cost, printed and granted
+/// alternative costs, graveyard keyword costs and permission statics), each with the key Command_PayCost accepts.
+void appendCastOptions(Server_Game *game,
+                       int askerId,
+                       const Server_Card *card,
+                       const QString &zone,
+                       Response_CardSupport &out)
+{
+    if (!game || !card || card->getFaceDown()) {
+        return;
+    }
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    if (!library) {
+        return;
+    }
+    QSet<QString> listed;
+    for (const auto &entry : out.alt_costs()) {
+        if (entry.has_option() && !entry.option().empty()) {
+            listed.insert(QString::fromStdString(entry.option()));
+        }
+    }
+    const Server_Player *caster = nullptr;
+    for (Server_Player *p : livePlayers(game)) {
+        if (p->getPlayerId() == askerId) {
+            caster = p;
+        }
+    }
+    if (!caster) {
+        return;
+    }
+    const QList<CastOption> options = castOptionsFor(game, *library, caster, card, zone);
+    if (options.size() == 1 && options.first().kind == CastOptionKind::Normal) {
+        return; // a plain card has no runtime option to add to the script's list
+    }
+    for (const CastOption &opt : options) {
+        if (opt.key.isEmpty() || listed.contains(opt.key)) {
+            continue;
+        }
+        listed.insert(opt.key);
+        Response_CardSupport::AltCost *entry = out.add_alt_costs();
+        entry->set_index(static_cast<quint32>(out.alt_costs_size() - 1));
+        entry->set_text(opt.text.left(MAX_TEXT_LENGTH).toStdString());
+        entry->set_cost(opt.costText.left(MAX_TEXT_LENGTH).toStdString());
+        entry->set_automated(opt.automated);
+        if (!opt.reason.isEmpty()) {
+            entry->set_reason(opt.reason.left(MAX_TEXT_LENGTH).toStdString());
+        }
+        entry->set_option(opt.key.toStdString());
+        entry->set_kind(castOptionKindName(opt.kind).toStdString());
+        if (!opt.zone.isEmpty()) {
+            entry->set_zone(opt.zone.toStdString());
+        }
+    }
 }
 
 void appendGrantedAbilities(Server_Game *game, int activatorId, const Server_Card *card, Response_CardSupport &out)

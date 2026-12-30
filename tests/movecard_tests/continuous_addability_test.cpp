@@ -221,6 +221,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -485,7 +486,7 @@ TEST_F(ContinuousAddabilityTest, GrantedLoyaltyAbilityWithTooFewCountersIsRefuse
     EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
 }
 
-/// #3026: with or without the counters, the ability must not reach the stack unpaid.
+/// #3026: the ability must not reach the stack unpaid. A removal is paid on activation, putting counters is refused.
 TEST_F(ContinuousAddabilityTest, GrantedAbilityWithACounterCostIsNotActivatedUnpaid)
 {
     startGame();
@@ -498,6 +499,9 @@ TEST_F(ContinuousAddabilityTest, GrantedAbilityWithACounterCostIsNotActivatedUnp
             for (const bool pay : {false, true}) {
                 SCOPED_TRACE(QStringLiteral("%1, %2 counters, pay %3").arg(name).arg(held).arg(pay).toStdString());
                 bear->setCounter(charge, held);
+                if (held == 3 && QLatin1String(name) == QLatin1String("Test RemoveGrant")) {
+                    continue; // payable: t8_688_continuous_effect_parameters_test
+                }
                 Command_ActivateAbility cmd;
                 cmd.set_card_id(bear->getId());
                 cmd.set_ability_key(keyOf(grantor));

@@ -13,6 +13,8 @@
 #include "keyword_grant.h"
 #include "land_play_static.h"
 #include "mana_ability.h"
+#include "play_permission_static.h"
+#include "replacement_spec.h"
 #include "script_support.h"
 #include "trigger_mode.h"
 
@@ -34,7 +36,7 @@ void refuse(AnimateSpec &spec, const QString &reason)
 
 bool isTrue(const QString &value)
 {
-    return value.trimmed() == QLatin1String("True");
+    return value.trimmed() == QLatin1String("True"); // takes a bare value (not a key), so no ScriptAbility::flag
 }
 
 /// A power or toughness: an integer, or the name of an SVar CountExpr can read.
@@ -90,7 +92,10 @@ bool playsNotedCard(const ScriptAbility &link)
            link.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
 }
 
-void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, QString> &svars)
+void parseTriggers(AnimateSpec &spec,
+                   const QString &value,
+                   const QMap<QString, QString> &svars,
+                   bool imprintedHost = false)
 {
     const QStringList names = value.split(QLatin1Char(','), Qt::SkipEmptyParts);
     if (names.isEmpty() || names.size() > 8) {
@@ -161,12 +166,24 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
         }
         // The Execute chain: nothing remembered. A target is chosen when the offer resolves, like a printed trigger's.
         QString execute = trigger.param(QStringLiteral("Execute")).trimmed();
+        // A memory the chain itself fills (`RememberChanged$ True` on a Dig, then an Effect reading
+        // `RememberObjects$ Remembered`, then the Cleanup) is the resolve's own set, so it may be read after the link
+        // that made it; a read with nothing earlier in the chain remembering stays refused.
+        bool chainRemembers = false;
         for (int step = 0; !execute.isEmpty() && step < 12; ++step) {
             const QString link = svars.value(execute);
-            if (link.contains(QLatin1String("Remembered")) && !playsNotedCard(ScriptAbility::parse(link))) {
+            const ScriptAbility parsedLink = ScriptAbility::parse(link);
+            // An imprinted token remembers the card its maker's cost exiled, so a trigger granted to it reads that
+            // list (the chain check asks for the Token link that wrote it, grantsRememberedReader).
+            if (link.contains(QLatin1String("Remembered")) && !playsNotedCard(parsedLink) && !chainRemembers &&
+                !imprintedHost) {
                 refuse(spec, QStringLiteral("trigger:remembered"));
             }
-            execute = ScriptAbility::parse(link).param(QStringLiteral("SubAbility")).trimmed();
+            for (const QString &key : {QStringLiteral("RememberChanged"), QStringLiteral("RememberTargets"),
+                                       QStringLiteral("RememberMilled"), QStringLiteral("RememberDrawn")}) {
+                chainRemembers = chainRemembers || parsedLink.param(key).trimmed() == QLatin1String("True");
+            }
+            execute = parsedLink.param(QStringLiteral("SubAbility")).trimmed();
         }
         spec.triggers.append(name);
     }
@@ -255,7 +272,10 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
             refuse(spec, QStringLiteral("grants:Abilities.restricted"));
             continue;
         }
-        if (!grantedCostPayable(line.param(QStringLiteral("Cost")))) {
+        // GRANTED-COST: `Q` and own counters are paid on the battlefield only.
+        if (!grantedCostPayable(line.param(QStringLiteral("Cost"))) ||
+            (line.has(QStringLiteral("ActivationZone")) &&
+             Cost::parse(line.param(QStringLiteral("Cost"))).hasGrantPaidPart())) {
             refuse(spec, QStringLiteral("grants:Abilities.cost"));
             continue;
         }
@@ -357,6 +377,49 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             }
             continue;
         }
+        // MAYPLAY-GRANT: `Mode$ Continuous | Affected$ <selector> | MayPlay$ True | AffectedZone$ <zone>` is the
+        // animated permanent's own play permission for the animation's duration. The server lists it from the buff
+        // (playPermissionsOf reads StaticGrants::of with the receiver as host), so it ends with the buff, the
+        // receiver leaving or the resolve being undone. Only the plain permission for the host's controller is read:
+        // a limit, another player, a price word or any other key stays manual. A `CheckSVar$` gate is read only for a
+        // card kept in exile (`EffectZone$ Exile`, Monk Class): the server judges it each time the card is offered
+        // (CR 611.3), and the gate must be a count the rules can read.
+        if (line.isValid() && line.kind == QLatin1String("Mode") && line.api == QLatin1String("Continuous") &&
+            line.has(QStringLiteral("MayPlay"))) {
+            static const QSet<QString> plainKeys = {"Mode", "Affected", "MayPlay", "AffectedZone", "EffectZone"};
+            static const QSet<QString> exileGateKeys = {"CheckSVar", "SVarCompare"};
+            const PlayPermissionStatic permission = PlayPermissionStatic::parse(line);
+            const QString effectZone = permission.effectZone.trimmed();
+            const bool inExile = effectZone == QLatin1String("Exile");
+            bool plain = true;
+            for (const auto &param : line.params) {
+                plain = plain && (isIgnoredParam(param.first) || plainKeys.contains(param.first) ||
+                                  (inExile && exileGateKeys.contains(param.first)));
+            }
+            // A kept-in-exile grant must carry a readable gate; an ungated one stays manual.
+            bool gateOk = inExile ? false : !permission.condition.conditional;
+            if (inExile && permission.condition.conditional) {
+                const StaticCondition &gate = permission.condition;
+                gateOk = gate.hasSVarCheck && !gate.hasSecondSVarCheck && !gate.hasThirdSVarCheck &&
+                         !gate.hasPresence && gate.named.isEmpty() && gate.phases.isEmpty() && gate.isSupported() &&
+                         CountExpr::parseAmount(gate.svarName, svars).isSupported();
+            }
+            plain = plain && permission.isSupported() && permission.who == PlayPermissionStatic::Who::You && gateOk &&
+                    permission.limit == 0 && !permission.laterTurn && !permission.topOnly &&
+                    !permission.zone.isEmpty() &&
+                    (effectZone.isEmpty() || effectZone == QLatin1String("Battlefield") || inExile);
+            if (!plain) {
+                refuse(spec, QStringLiteral("grants:staticAbilities.MayPlay"));
+                for (const QString &reason : permission.reasons) {
+                    refuse(spec, QStringLiteral("granted:") + reason);
+                }
+                continue;
+            }
+            if (!spec.statics.contains(name)) {
+                spec.statics.append(name);
+            }
+            continue;
+        }
         // AG3: `Mode$ Continuous | Affected$ You | AdjustLandPlays$ N` is a land-play static of the animated
         // permanent's controller for the animation's duration. The server reads it from the buff (maxLandPlays), so
         // it ends with the buff; a gated, off-battlefield or otherwise unreadable line stays manual.
@@ -395,18 +458,80 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             }
             continue;
         }
+        // 687b: `Mode$ Continuous | AffectedDefined$ Enchanted | RemoveKeyword$ K` (Earthbind) is the holder's own
+        // static aimed at the permanent it is attached to. The server reads it from the buff like any granted line
+        // (ContinuousWalk::forEach), with the holder as the line's source, so it ends with the buff. Only the plain
+        // removal of the attached permanent is read: another selector, a gate or any other key stays manual.
+        if (line.isValid() && line.kind == QLatin1String("Mode") && line.api == QLatin1String("Continuous") &&
+            line.has(QStringLiteral("RemoveKeyword"))) {
+            const QString defined = line.param(QStringLiteral("AffectedDefined")).trimmed();
+            bool plain = defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped");
+            for (const auto &param : line.params) {
+                const QString &key = param.first;
+                if (!isIgnoredParam(key) && key != QLatin1String("AffectedDefined") &&
+                    key != QLatin1String("RemoveKeyword")) {
+                    plain = false;
+                }
+            }
+            if (plain) {
+                const KeywordRemoval removal = KeywordRemoval::parse(line);
+                if (!removal.supported()) {
+                    refuse(spec, QStringLiteral("grants:staticAbilities"));
+                    for (const QString &reason : removal.unsupported) {
+                        refuse(spec, QStringLiteral("granted:") + reason);
+                    }
+                    continue;
+                }
+                if (!spec.statics.contains(name)) {
+                    spec.statics.append(name);
+                }
+                continue;
+            }
+        }
+        // `Mode$ Continuous | AffectedDefined$ Equipped | AddPower$ N | AddToughness$ M` ("Equipped creature gets
+        // +N/+M"): the granted Equipment's own pump, read from the buff by the P/T pass with the holder as the line's
+        // source. Only plain integers on the permanent it is attached to are read; a gate, a count, another key or
+        // another selector stays manual.
+        if (line.isValid() && line.kind == QLatin1String("Mode") && line.api == QLatin1String("Continuous") &&
+            line.param(QStringLiteral("AffectedDefined")).trimmed() == QLatin1String("Equipped") &&
+            (line.has(QStringLiteral("AddPower")) || line.has(QStringLiteral("AddToughness")))) {
+            bool plain = true;
+            for (const auto &param : line.params) {
+                const QString &key = param.first;
+                if (key == QLatin1String("AddPower") || key == QLatin1String("AddToughness")) {
+                    bool ok = false;
+                    param.second.trimmed().toInt(&ok);
+                    plain = plain && ok;
+                } else if (key == QLatin1String("Affected")) {
+                    plain = plain && param.second.trimmed() == QLatin1String("Creature");
+                } else if (!isIgnoredParam(key) && key != QLatin1String("AffectedDefined")) {
+                    plain = false;
+                }
+            }
+            if (plain) {
+                if (!spec.statics.contains(name)) {
+                    spec.statics.append(name);
+                }
+                continue;
+            }
+        }
         const bool setsPt = line.has(QStringLiteral("SetPower")) || line.has(QStringLiteral("SetToughness"));
         const bool addsPt = line.has(QStringLiteral("AddPower")) || line.has(QStringLiteral("AddToughness"));
         bool selfKeywordsOnly = line.isValid() && line.kind == QLatin1String("Mode") &&
                                 line.api == QLatin1String("Continuous") &&
                                 (line.has(QStringLiteral("AddKeyword")) || setsPt || addsPt);
         bool namesSelf = false;
+        bool playerTurnOnly = false; // `Condition$ PlayerTurn`: the keyword holds on the controller's turn only
         bool cda = false;
         bool anyAffected = false;
         for (const auto &param : line.params) {
             const QString &key = param.first;
             const QString val = param.second.trimmed();
             if (isIgnoredParam(key) || key == QLatin1String("AddKeyword")) {
+                continue;
+            }
+            if (key == QLatin1String("Condition") && val == QLatin1String("PlayerTurn") && !setsPt && !addsPt) {
+                playerTurnOnly = true;
                 continue;
             }
             if (key == QLatin1String("CharacteristicDefining") && val == QLatin1String("True")) {
@@ -517,9 +642,15 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             for (const QString &reason : parsed.unsupported) {
                 refuse(spec, reason);
             }
+            for (const QString &reason : parsed.manualReasons) {
+                if (!spec.manualReasons.contains(reason)) {
+                    spec.manualReasons.append(reason);
+                }
+            }
             for (const QString &keyword : parsed.keywords) {
-                if (!spec.keywords.contains(keyword)) {
-                    spec.keywords.append(keyword);
+                QStringList &into = playerTurnOnly ? spec.controllerTurnKeywords : spec.keywords;
+                if (!into.contains(keyword)) {
+                    into.append(keyword);
                 }
             }
         }
@@ -639,6 +770,37 @@ lineParams(const QMap<QString, QString> &svars, const QString &name, const char 
 void parseReplacements(AnimateSpec &spec, const QString &value, const QMap<QString, QString> &svars)
 {
     const QStringList names = value.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (names.size() == 2) {
+        // The can't-lose / can't-win pair: GameLoss for You and GameWin for Opponent, both CantHappen.
+        bool loss = false;
+        bool win = false;
+        for (const QString &raw : names) {
+            const QString part = raw.trimmed();
+            QMap<QString, QString> lossLine = lineParams(svars, part, "Event", "GameLoss");
+            QMap<QString, QString> winLine = lineParams(svars, part, "Event", "GameWin");
+            for (QMap<QString, QString> *line : {&lossLine, &winLine}) {
+                line->remove(QStringLiteral("Secondary"));
+                if (line->value(QStringLiteral("ActiveZones")) == QLatin1String("Battlefield")) {
+                    line->remove(QStringLiteral("ActiveZones"));
+                }
+            }
+            const QMap<QString, QString> wantedLoss = {{QStringLiteral("ValidPlayer"), QStringLiteral("You")},
+                                                       {QStringLiteral("Layer"), QStringLiteral("CantHappen")}};
+            const QMap<QString, QString> wantedWin = {{QStringLiteral("ValidPlayer"), QStringLiteral("Opponent")},
+                                                      {QStringLiteral("Layer"), QStringLiteral("CantHappen")}};
+            if (lossLine == wantedLoss && !loss) {
+                loss = true;
+            } else if (winLine == wantedWin && !win) {
+                win = true;
+            }
+        }
+        if (!loss || !win) {
+            refuse(spec, QStringLiteral("grants:Replacements"));
+            return;
+        }
+        spec.grantsCantLoseShield = true;
+        return;
+    }
     if (names.size() != 1) {
         refuse(spec, QStringLiteral("grants:Replacements"));
         return;
@@ -657,6 +819,30 @@ void parseReplacements(AnimateSpec &spec, const QString &value, const QMap<QStri
             untap.value(QStringLiteral("ValidStepTurnToController")) == QLatin1String("You") &&
             untap.value(QStringLiteral("Layer")) == QLatin1String("CantHappen")) {
             spec.untapHeldCounter = m.captured(1);
+            return;
+        }
+    }
+    // "If this creature would deal combat damage to a player, prevent that damage" and run a body in its place
+    // (Sokrates: its controller and that player each draw half that many cards). The line is the creature's own
+    // (`ValidSource$ Card.Self`), read by the same DamageDone body reader a printed line goes through; the server holds
+    // it on the buff and offers it as the creature's line until the buff ends.
+    {
+        const QMap<QString, QString> damage = lineParams(svars, name, "Event", "DamageDone");
+        if (!damage.isEmpty()) {
+            CardFace face;
+            face.svars = svars;
+            const ScriptAbility line = ScriptAbility::parse(svars.value(name));
+            const ReplacementSpec read = ReplacementSpec::parse(face, line);
+            if (damage.value(QStringLiteral("ValidSource")) == QLatin1String("Card.Self") &&
+                damage.value(QStringLiteral("ValidTarget")) == QLatin1String("Player") &&
+                damage.value(QStringLiteral("IsCombat")) == QLatin1String("True") &&
+                damage.value(QStringLiteral("Prevent")) == QLatin1String("True") &&
+                read.kind == ReplacementSpec::DamageBodyLine &&
+                read.damageBody.api == ReplacementSpec::DamageBody::Chain && read.bodySupported(face)) {
+                spec.damageDrawReplacements.append(name);
+            } else {
+                refuse(spec, QStringLiteral("grants:Replacements"));
+            }
             return;
         }
     }
@@ -684,6 +870,26 @@ void parseReplacements(AnimateSpec &spec, const QString &value, const QMap<QStri
     } else {
         spec.exileIfLeaves = true;
     }
+}
+
+bool grantsRememberedReader(const ScriptAbility &animate, const QMap<QString, QString> &svars)
+{
+    if (animate.api != QLatin1String("Animate") ||
+        animate.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Imprinted")) {
+        return false;
+    }
+    for (const QString &raw : animate.param(QStringLiteral("Triggers")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const ScriptAbility trigger = effectTriggerLine(svars.value(raw.trimmed()));
+        QString execute = trigger.param(QStringLiteral("Execute")).trimmed();
+        for (int step = 0; !execute.isEmpty() && step < 12; ++step) {
+            const ScriptAbility link = ScriptAbility::parse(svars.value(execute));
+            if (svars.value(execute).contains(QLatin1String("Remembered")) && !playsNotedCard(link)) {
+                return true;
+            }
+            execute = link.param(QStringLiteral("SubAbility")).trimmed();
+        }
+    }
+    return false;
 }
 
 AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
@@ -727,7 +933,8 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                    key == QLatin1String("OrOtherConditionSVarCompare")) {
             continue; // the resolver's generic gate, judged by script_support for every registered family
         } else if (key == QLatin1String("Triggers")) {
-            parseTriggers(spec, value, svars);
+            parseTriggers(spec, value, svars,
+                          ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Imprinted"));
         } else if (key == QLatin1String("Abilities")) {
             parseAbilities(spec, value, svars);
         } else if (key == QLatin1String("staticAbilities")) {
@@ -784,9 +991,11 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             } else if (const DefinedSpec shared = DefinedSpec::parse(value);
                        shared.isSupported() && !shared.hasPlayerPart() &&
                        (shared.kind == DefinedSpec::Targeted || shared.kind == DefinedSpec::Self ||
-                        shared.kind == DefinedSpec::Remembered)) {
+                        shared.kind == DefinedSpec::Remembered ||
+                        (shared.kind == DefinedSpec::ValidCards &&
+                         shared.reasons(QStringLiteral("Animate"), true).isEmpty()))) {
                 // MEMORY-DEFINED: every other card form the shared reader resolves names the card the same way
-                // (`Targeted.<selector>`, `Self.<selector>`, `RememberedLKI`).
+                // (`Targeted.<selector>`, `Self.<selector>`, `RememberedLKI`, `Valid <selector>` battlefield cards).
                 spec.defineMemory = true;
                 spec.defineMemoryForm = value;
             } else {
@@ -915,7 +1124,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 // T6-KW-COMBAT-TEXT: the animation puts the keywords on a battlefield permanent, so the
                 // parameterised keywords the keyword walk reads from the board (Bushido:1, Toxic:9, ...) are as
                 // readable as on a permanent's own static line.
-                const KeywordGrant parsed = KeywordGrant::parse(grant, {}, true);
+                const KeywordGrant parsed = KeywordGrant::parse(grant, {}, true, false, true);
                 for (const QString &keyword : parsed.keywords) {
                     if (!spec.keywords.contains(keyword)) {
                         spec.keywords.append(keyword);
@@ -923,6 +1132,23 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 }
                 for (const QString &reason : parsed.unsupported) {
                     refuse(spec, reason);
+                }
+                for (const QString &reason : parsed.manualReasons) {
+                    if (!spec.manualReasons.contains(reason)) {
+                        spec.manualReasons.append(reason);
+                    }
+                }
+                // Keywords that put counters on a card as it enters (CR 702.44a Sunburst and kin) are read from the
+                // printed keywords only; a granted one would do nothing, so it stays manual.
+                static const QStringList etbCounterKeywords{
+                    QStringLiteral("sunburst"), QStringLiteral("bloodthirst"), QStringLiteral("ravenous"),
+                    QStringLiteral("modular"),  QStringLiteral("graft"),       QStringLiteral("fabricate"),
+                    QStringLiteral("riot"),     QStringLiteral("unleash"),     QStringLiteral("amplify"),
+                    QStringLiteral("devour"),   QStringLiteral("mutate"),      QStringLiteral("reconfigure")};
+                for (const QString &keyword : plain) {
+                    if (etbCounterKeywords.contains(keyword.section(QLatin1Char(':'), 0, 0).trimmed().toLower())) {
+                        refuse(spec, QStringLiteral("keyword:") + keyword);
+                    }
                 }
             }
         } else if (key == QLatin1String("RemoveThisAbility")) {
@@ -972,6 +1198,10 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 spec.duration = UntilEndOfYourNextTurn;
             } else if (value == QLatin1String("UntilYourNextUpkeep")) {
                 spec.duration = UntilYourNextUpkeep;
+            } else if (value == QLatin1String("UntilTheEndOfYourNextUpkeep")) {
+                spec.duration = UntilEndOfYourNextUpkeep;
+            } else if (value == QLatin1String("UntilAnimatedFaceup")) {
+                spec.duration = UntilAnimatedFaceup;
             } else if (value == QLatin1String("UntilEndOfCombat")) {
                 spec.duration = UntilEndOfCombat;
             } else {
@@ -1010,11 +1240,15 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 if (name.isEmpty()) {
                     continue;
                 }
-                // ANIM-SPEC-KEYS: the Aura's enchant restriction is not one of the walk's keywords; the server has no
-                // way to take one away yet, so name the keyword that stays manual.
+                // The Aura's enchant restriction is not one of the walk's keywords: it is taken off the Aura's
+                // effective enchant list (effectiveEnchantKeywords), so only an unreadable selector stays manual.
                 AttachSpec::Enchant enchant;
                 if (AttachSpec::parseEnchant(name, enchant)) {
-                    refuse(spec, QStringLiteral("keyword:") + name);
+                    if (!enchant.isSupported() || enchant.playerTarget) {
+                        refuse(spec, QStringLiteral("keyword:") + name);
+                    } else if (!spec.removeEnchantKeywords.contains(name)) {
+                        spec.removeEnchantKeywords.append(name);
+                    }
                     continue;
                 }
                 // Any keyword the walk carries can be taken away: the removal lists match it by name, and a bare
@@ -1082,12 +1316,11 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         }
     }
 
-    // A keyword or activated-ability grant on the same line is one effect with the removal: the removal applies
-    // first and the grant after it (grantedSurvives reads the buff as the same line), so both ride the buff. Triggers
-    // and static abilities granted by the same line would have to outlast the removal through another reader, and a
-    // leaving replacement would contradict it: those stay manual.
-    if (spec.removeAllAbilities &&
-        (!spec.triggers.isEmpty() || !spec.statics.isEmpty() || spec.exileIfLeaves || spec.exileIfDies)) {
+    // A keyword, activated-ability or static grant on the same line is one effect with the removal: the removal applies
+    // first and the grant after it (grantedSurvives reads the buff as the same line), so all ride the buff; each
+    // buff reader passes the buff's removeAllAbilities. Triggers granted by the same line would have to outlast the
+    // removal through another reader, and a leaving replacement would contradict it: those stay manual.
+    if (spec.removeAllAbilities && (!spec.triggers.isEmpty() || spec.exileIfLeaves || spec.exileIfDies)) {
         refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:RemoveAllAbilities+grants")));
     }
 
@@ -1110,7 +1343,17 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             plain = plain && line.isValid() && CostModifier::isCostModifier(line) &&
                     CostModifier::parse(line, svars).applies == CostModifier::Applies::Spell;
         }
-        if (!plain) {
+        // PERPETUAL-KEYWORD-LOSS (Double team): one card perpetually loses named keywords, and the line grants nothing.
+        const bool keywordLoss =
+            !isAnimateAll && spec.defineRemembered && !spec.zoneHand && spec.perpetual &&
+            !spec.removeKeywords.isEmpty() && spec.triggers.isEmpty() && spec.abilities.isEmpty() &&
+            spec.statics.isEmpty() && spec.keywords.isEmpty() && spec.types.isEmpty() && spec.subTypes.isEmpty() &&
+            spec.colors.isEmpty() && !spec.hasPower && !spec.hasToughness && !spec.removeAllAbilities &&
+            !spec.exileIfLeaves && !spec.exileIfDies && spec.newName.isEmpty() &&
+            spec.atEot == TokenEffect::EndStep::None && !spec.addsPtStatic && !spec.remembersAffected &&
+            !spec.optional && !spec.hasTargets && spec.cantHaveKeywords.isEmpty() && spec.enchantKeywords.isEmpty() &&
+            spec.removeEnchantKeywords.isEmpty();
+        if (!plain && !keywordLoss) {
             refuse(spec, spec.zoneHand ? attributedParamReason(ability.api, QStringLiteral("param:Zone"))
                                        : QStringLiteral("duration:Perpetual"));
         }

@@ -110,6 +110,31 @@ Outcome decide(Server_Game *game,
     if (!active) {
         return out;
     }
+    // CR 616.1: when another line turns this damage into counters, this removal line and that one are both
+    // replacements of the same event; leave the order to the players instead of applying both arbitrarily.
+    for (const Hit &hit : hits) {
+        int toCounters = 0;
+        QString counterBy;
+        QString counterRefusal;
+        effectsupport::replacedDamageAmount(game, library, hit.source, hit.sourceControllerId, victim, card, hit.amount,
+                                            combat, nullptr, &counterBy, &toCounters, nullptr, 0, nullptr,
+                                            hit.unpreventable, &counterRefusal);
+        if (!counterRefusal.isEmpty()) {
+            out.refusal = counterRefusal;
+            return out;
+        }
+        if (toCounters > 0) {
+            out.refusal =
+                counterBy.isEmpty()
+                    ? QStringLiteral("%1 has a counter-removal line and another effect turns this damage into "
+                                     "counters; resolve it by hand")
+                          .arg(effecthandlers::nameOf(card))
+                    : QStringLiteral("%1 has a counter-removal line and %2 turns this damage into counters; "
+                                     "resolve it by hand")
+                          .arg(effecthandlers::nameOf(card), counterBy);
+            return out;
+        }
+    }
     const Removal &line = active->spec.damageRemoval;
     int preventable = 0;   // what the other lines leave for this one to prevent
     int unpreventable = 0; // what is dealt whatever it says
@@ -128,7 +153,7 @@ Outcome decide(Server_Game *game,
                                                              nullptr, 0, nullptr, hit.unpreventable);
         amountDependsOnOrder = amountDependsOnOrder || rest != hit.amount - stopped;
         if (hit.unpreventable ||
-            effectsupport::damageCantBePrevented(game, library, hit.source, hit.sourceControllerId, combat)) {
+            effectsupport::damageCantBePrevented(game, library, hit.source, hit.sourceControllerId, combat, card)) {
             unpreventable += rest;
             continue;
         }

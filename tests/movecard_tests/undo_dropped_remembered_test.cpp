@@ -187,6 +187,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -376,7 +377,7 @@ TEST_F(UndoDroppedRememberedTest, AnEffectThatEndedSinceStaysEnded)
     ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
                                    0, 0),
               Response::RespOk);
-    game->pruneEffectStatics();
+    game->pruneEffectStatics(ges);
     ASSERT_TRUE(game->getEffectStatics().isEmpty());
 
     ASSERT_EQ(undo(), Response::RespOk);

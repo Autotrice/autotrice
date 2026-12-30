@@ -4,6 +4,8 @@
 fixed RNG, real Forge scripts from `FORGE_CARDSFOLDER`, commands through `Server_Player::processGameCommand`. A file holds
 one scenario object or an array of them. Run `verify.sh server <worktree>` (build and run) or `verify.sh scenarios
 <worktree>` (run only). Under bare ctest the cases skip without `FORGE_CARDSFOLDER`; `VERIFY_STRICT=1` makes that a failure.
+`ScenarioFiles.AllRegistered` always runs, and fails when no scenario file is found, a file can't be read, a scenario has no
+name or a name twice, or `FORGE_CARDSFOLDER` names a folder that isn't there.
 
 CI has no card scripts, so it skips every scenario, the `xfail` ones included: a fix for one of them gets no signal
 there. Running them is manual. Whoever changes rules code for a card or issue that has a scenario runs
@@ -30,7 +32,7 @@ steps[]        by ("A"), do, ui (documentation of the client gesture), expect
                life {"A":39}, refused "substring" (the command must be refused with that reason)
 ```
 
-4-player Commander (design-4p-simulator Suite 1) lives in `commander4p/`. Extra keys: `players` (2 default; 4 seats A-D),
+4-player Commander scenarios live in `commander4p/` (see [docs/sim-runner.md](../../docs/sim-runner.md)). Extra keys: `players` (2 default; 4 seats A-D),
 `commander` (true turns on commander rules: command zone, tax and commander-damage counters; life is 40 either way), setup
 `command` (cards put in the command zone, which designates them commanders). Extra verbs: `next_turn`, `set_phase {phase}`,
 `next_phase`, `concede`, `pay_cost {card, from?, preview?, sources:[{card,index,choice[]}]}`, `declare_blocker {card, attacker,

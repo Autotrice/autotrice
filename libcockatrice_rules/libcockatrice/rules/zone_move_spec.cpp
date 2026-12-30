@@ -213,9 +213,14 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         QStringLiteral("Mandatory"),
         QStringLiteral("AnyNumber"),   // judged by the support check; the pick handler reads it
         QStringLiteral("MinTotalCMC"), // CollectEvidence: the graveyard pick handler reads the least total
+        // Set constraints on the graveyard pick, read by that handler (checkChangeZoneFromGraveyard admits them).
+        QStringLiteral("DifferentCMC"),
+        QStringLiteral("WithTotalPower"),
+        QStringLiteral("WithTotalCardTypes"),
         QStringLiteral("ChangeTypeDesc"),
         QStringLiteral(
             "AbilityCount"), // t8-757: names the ChangeType$ test's SVar; the ChangeZoneAll support check judges it
+        QStringLiteral("Announce"), // the announced cost count is read from the paid X (dropCostAnnounceReasons)
         QStringLiteral("IsCurse"),
         QStringLiteral("ActivationZone"),           // checked where the ability is activated
         QStringLiteral("AdditionalActivationZone"), // t8-779: read beside ActivationZone by the activation command
@@ -308,6 +313,14 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.shuffleNonMandatory);
         } else if (key == QLatin1String("DifferentNames") && !spec.all) {
             isTrue(key, value, spec.differentNames);
+        } else if (key == QLatin1String("Exactly") && !spec.all) {
+            isTrue(key, value, spec.exactly);
+        } else if (key == QLatin1String("SameNameAsEach") && !spec.all) {
+            spec.sameNameAsEach = value;
+        } else if (key == QLatin1String("ShareLandType") && !spec.all) {
+            isTrue(key, value, spec.shareLandType);
+        } else if (key == QLatin1String("DifferentPower") && !spec.all) {
+            isTrue(key, value, spec.differentPowers);
         } else if (key == QLatin1String("NoShuffle")) {
             // Only a library search has anything to not shuffle (checked below, with its origin).
             isTrue(key, value, spec.noShuffle);
@@ -364,7 +377,9 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             for (const QString &part : value.split(QLatin1Char('&'))) {
                 spec.faceDownSetType.append(part.trimmed());
             }
-            if (!spec.faceDownSetType.contains(QStringLiteral("Creature"))) {
+            // A face-down permanent is a creature unless the list makes it a land instead (Yedora: `Land & Forest`).
+            if (!spec.faceDownSetType.contains(QStringLiteral("Creature")) &&
+                !spec.faceDownSetType.contains(QStringLiteral("Land"))) {
                 refuse(QStringLiteral("param:ChangeZone.FaceDownSetType"));
             }
         } else if (key == QLatin1String("ExileFaceDown")) {
@@ -397,6 +412,12 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         } else if (key == QLatin1String("Duration") && value == QLatin1String("UntilHostLeavesPlay")) {
             spec.untilHostLeaves =
                 true; // CHANGEZONE-DURATION: the exiled card returns when the source leaves the battlefield
+        } else if (key == QLatin1String("ReturnAbility") && !spec.all) {
+            spec.returnAbility = value.trimmed(); // t8-777: the support check reads the shape and the chain
+        } else if (key == QLatin1String("ReturnValid") && !spec.all) {
+            spec.returnValid = value.trimmed();
+        } else if (key == QLatin1String("Haunting") && !spec.all) {
+            isTrue(key, value, spec.haunting); // KW-HAUNT: exile the defined card haunting the targets
         } else if (key == QLatin1String("LeaveBattlefield")) {
             // CHANGEZONE-LEAVE: "if it would leave the battlefield, exile it instead" on an entering card.
             if (value == QLatin1String("Exile") && !spec.all) {
@@ -520,7 +541,14 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             refuse(QStringLiteral("zone-param:") + key);
         }
     }
-    if (!spec.hasDestination) {
+    // T8-308-S3: a pick out of the caster's sideboard that only reveals and remembers the cards (`Exactly$ True`, no
+    // Destination$): a later link moves one of them. Only that shape may leave the destination out.
+    const bool sideboardRevealPick = spec.exactly && !spec.all && spec.origins.size() == 1 &&
+                                     spec.origins.first() == Zone::Sideboard && spec.rememberChanged;
+    if (spec.exactly && !sideboardRevealPick) {
+        refuse(QStringLiteral("zone-param:Exactly"));
+    }
+    if (!spec.hasDestination && !sideboardRevealPick) {
         refuse(QStringLiteral("zone-zone:"));
     }
     // Only a library search reads NoShuffle; any other origin leaves it as an unsupported parameter. DifferentNames
@@ -528,6 +556,13 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
     const bool fromLibrary = spec.origins.size() == 1 && spec.origins.first() == Zone::Library;
     if (spec.noShuffle && !fromLibrary) {
         refuse(QStringLiteral("zone-param:NoShuffle"));
+    }
+    for (const auto &[key, set] : {std::pair{QStringLiteral("SameNameAsEach"), !spec.sameNameAsEach.isEmpty()},
+                                   std::pair{QStringLiteral("ShareLandType"), spec.shareLandType},
+                                   std::pair{QStringLiteral("DifferentPower"), spec.differentPowers}}) {
+        if (set && !fromLibrary) {
+            refuse(QStringLiteral("zone-param:") + key);
+        }
     }
     if (spec.sourceMovesToo) {
         // Read only for a plain targeted move of an ability's source. `TargetMin$ 0` is allowed: the resolver runs
@@ -608,6 +643,8 @@ static bool namesOnePlayer(const PlayerSpec &spec)
         case K::NonTriggeredCardController:
         case K::NonTriggeredCardOwner:
         case K::TriggeredTargets:
+        case K::TriggeredOpponentVotedSame:
+        case K::TriggeredOpponentVotedDiff:
         case K::OppNonTriggeredTarget:
         case K::IsRemembered:
         case K::IsCorrupted:
@@ -619,6 +656,7 @@ static bool namesOnePlayer(const PlayerSpec &spec)
         case K::MostCardsInHand:
         case K::HandCount:
         case K::LostLifeThisTurn:
+        case K::CardsInHandAtTurnStart:
         case K::LifeEquals:
         case K::HighestLife:
         case K::OpponentOf:

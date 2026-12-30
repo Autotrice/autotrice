@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
@@ -40,8 +41,11 @@
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cast_restriction.h>
 #include <libcockatrice/rules/cost_modifier.h>
+#include <libcockatrice/rules/spell_ability_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -138,6 +142,10 @@ const char *kScripts[][2] = {
     {"counterfont", "Name:Test Counter Font\nManaCost:3\nTypes:Artifact\n"
                     "A:AB$ Draw | Cost$ 5 T | NumCards$ 1 | ReduceCost$ X\n"
                     "SVar:X:Count$YourCountersPoison\n"},
+    // #3594: the same with rad counters (Mariposa Military Base's shape).
+    {"radfont", "Name:Test Rad Font\nManaCost:3\nTypes:Artifact\n"
+                "A:AB$ Draw | Cost$ 5 T | NumCards$ 1 | ReduceCost$ X\n"
+                "SVar:X:Count$YourCountersRAD\n"},
     // #2296: "costs {2} less if you were the starting player" and "{1} less for each turn you've taken".
     {"opener", "Name:Test Opener\nManaCost:4 R\nTypes:Sorcery\n"
                "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All\n"
@@ -163,23 +171,41 @@ const char *kScripts[][2] = {
     // Only creature spells are floored; only the caster's spells (Activator$ You).
     {"selfsphere", "Name:Test Self Sphere\nManaCost:3\nTypes:Artifact\n"
                    "S:Mode$ SetCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 3 | RaiseTo$ True\n"},
+    // Dream Chisel's shape: only a creature spell cast face down is cheaper.
+    {"chisel", "Name:Test Chisel\nManaCost:2\nTypes:Artifact\n"
+               "S:Mode$ ReduceCost | ValidCard$ Creature | ValidSpell$ Spell.isCastFaceDown | Activator$ You | "
+               "Amount$ 1\n"},
+    {"morphling", "Name:Test Morphling\nManaCost:4 U\nTypes:Creature Illusion\nPT:3/3\nK:Morph:2 U\n"},
     {"bearsphere", "Name:Test Bear Sphere\nManaCost:3\nTypes:Artifact\n"
                    "S:Mode$ SetCost | ValidCard$ Creature | Type$ Spell | Amount$ 3 | RaiseTo$ True\n"},
+    // Liesa, Shroud of Dusk's two lines: the RaiseCost's PayLife<X> uses a card-defined X, not the payer's X.
+    {"liesa", "Name:Test Liesa\nManaCost:2 W W B\nTypes:Legendary Creature Angel\nPT:5/5\n"
+              "S:Mode$ ReduceCost | ValidCard$ Card.Self+wasCastFromCommand | Type$ Spell | Amount$ X | "
+              "EffectZone$ Stack\n"
+              "S:Mode$ RaiseCost | ValidCard$ Card.Self+wasCastFromCommand | Type$ Spell | Cost$ PayLife<X> | "
+              "EffectZone$ Stack | Secondary$ True\n"
+              "SVar:X:Count$CommanderCastFromCommandZone/Times.2\n"},
+    // Tectonic Split's shape: Sac<X/Land> with X worked out from the lands you control.
+    {"tectonic", "Name:Test Tectonic Split\nManaCost:4 G G\nTypes:Enchantment\n"
+                 "S:Mode$ RaiseCost | ValidCard$ Card.Self | Activator$ You | Type$ Spell | "
+                 "Cost$ Sac<X/Land/land(s)> | EffectZone$ All | Description$ x\n"
+                 "SVar:X:Count$Valid Land.YouCtrl/HalfUp\n"},
 };
 
-std::string makeDeck(bool withBanner)
+std::string makeDeck(bool withBanner, const QString &commander = QStringLiteral("Test Leader"))
 {
     DeckList deck;
     if (withBanner) {
-        deck.setBannerCard(CardRef{"Test Leader"});
-        deck.addCard("Test Leader", "main");
+        deck.setBannerCard(CardRef{commander});
+        deck.addCard(commander, "main");
     }
     for (const char *name :
-         {"Test Charm",      "Test Bear",     "Test Font",         "Test Unbound",      "Test Husk",
-          "Test Dismissal",  "Test Rock",     "Test Oiled",        "Test Fast Forward", "Test Boon",
-          "Test Tax",        "Test Sloth",    "Test Counter Font", "Test Dispute",      "Test Opener",
-          "Test Veteran",    "Test Nocturne", "Test Zenith",       "Test Sphere",       "Test Self Sphere",
-          "Test Bear Sphere"}) {
+         {"Test Charm",       "Test Bear",        "Test Font",         "Test Unbound",      "Test Husk",
+          "Test Dismissal",   "Test Rock",        "Test Oiled",        "Test Fast Forward", "Test Boon",
+          "Test Tax",         "Test Sloth",       "Test Counter Font", "Test Rad Font",     "Test Dispute",
+          "Test Opener",      "Test Veteran",     "Test Nocturne",     "Test Zenith",       "Test Sphere",
+          "Test Self Sphere", "Test Bear Sphere", "Test Chisel",       "Test Morphling",    "Test Liesa",
+          "Test Tectonic Split"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -211,6 +237,7 @@ struct Pay
 {
     bool preview = false;
     bool hasPayment = false;
+    int x = -1;
     int w = 0, u = 0, b = 0, r = 0, g = 0, c = 0;
     QList<int> sources;          ///< card ids to tap (ability 0)
     QList<QString> sourceChoice; ///< one choice per source, empty for none
@@ -249,7 +276,9 @@ protected:
         rng = nullptr;
     }
 
-    void startGame(bool commander = false, bool automate = true)
+    void startGame(bool commander = false,
+                   bool automate = true,
+                   const QString &commanderCard = QStringLiteral("Test Leader"))
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
@@ -278,13 +307,14 @@ protected:
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck(commander));
+            cmd.set_deck(makeDeck(commander, commanderCard));
             GameEventStorage ges;
             ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
             players[i]->setReadyStart(true);
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -317,12 +347,32 @@ protected:
         return nullptr;
     }
 
-    static void move(Server_Player *player, Server_Card *card, const char *from, const char *to)
+    static void move(Server_Player *player, Server_Card *card, const char *from, const char *to, bool cast = false)
     {
+        if (cast) {
+            Command_MoveCard cmd;
+            cmd.set_start_player_id(player->getPlayerId());
+            cmd.set_start_zone(from);
+            cmd.set_target_player_id(player->getPlayerId());
+            cmd.set_target_zone(to);
+            cmd.set_x(-1);
+            cmd.set_y(0);
+            cmd.set_intent(Command_MoveCard::INTENT_CAST);
+            cmd.mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+            ResponseContainer rc(0);
+            GameEventStorage ges;
+            ASSERT_EQ(player->cmdMoveCard(cmd, rc, ges), Response::RespOk);
+            return;
+        }
         CardToMove cardToMove;
         cardToMove.set_card_id(card->getId());
         GameEventStorage ges;
         ASSERT_EQ(player->moveCard(ges, zone(player, from), {&cardToMove}, zone(player, to), 0, 0), Response::RespOk);
+    }
+
+    static int life(Server_Player *player)
+    {
+        return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
     }
 
     static Server_Counter *counter(Server_Player *player, const QString &name)
@@ -353,6 +403,9 @@ protected:
         Command_PayCost cmd;
         cmd.set_card_id(spell ? spell->getId() : 12345);
         cmd.set_preview(p.preview);
+        if (p.x >= 0) {
+            cmd.set_x(p.x);
+        }
         if (p.hasPayment) {
             auto *m = cmd.mutable_payment();
             m->set_w(p.w);
@@ -499,9 +552,51 @@ TEST_F(ReduceCostAmountTest, ACommandersOwnEarlierCastsDoNotCountTheCurrentOne)
     put(p, "Test Unbound");
     auto *leader = const_cast<Server_Card *>(p->getCommanders().first());
     p->getCounters().value(p->getCommanderTaxCounterId(leader))->setCount(4);
-    move(p, leader, ZoneNames::COMMAND, ZoneNames::STACK);
+    move(p, leader, ZoneNames::COMMAND, ZoneNames::STACK, /*cast=*/true);
     // {5}{W} less {2} for the two earlier casts, plus the {4} tax.
     EXPECT_EQ(priced(p, zone(p, ZoneNames::STACK)->getCards().first()), "3 W 4");
+}
+
+TEST_F(ReduceCostAmountTest, LiesaSelfDefinedXStaysManualAndIsNotThePayerX)
+{
+    startGame(true, true, QStringLiteral("Test Liesa"));
+    game->setActivePhase(3);
+    Server_Player *p = players[0];
+    ASSERT_EQ(p->getCommanders().size(), 1);
+    auto *liesa = const_cast<Server_Card *>(p->getCommanders().first());
+    move(p, liesa, ZoneNames::COMMAND, ZoneNames::STACK);
+    const int beforeLife = life(p);
+    GameEventStorage ges;
+    Paid paid = pay(p, liesa, ges, Pay{.x = 1});
+    EXPECT_EQ(paid.code, Response::RespOk);
+    EXPECT_EQ(paid.response.status(), Response_PayCost::UNSUPPORTED);
+    EXPECT_FALSE(paid.response.paid());
+    EXPECT_FALSE(paid.hasIssueContaining("the cost has X"));
+    EXPECT_TRUE(paid.hasIssueContaining("pay by hand"));
+    EXPECT_EQ(paid.response.life(), 0) << "Liesa's PayLife<X> is not turned into PayLife<1>";
+    EXPECT_EQ(liesa->getXPaid(), -1) << "the card's own X is not the payer's announced X";
+    EXPECT_EQ(life(p), beforeLife);
+}
+
+TEST_F(ReduceCostAmountTest, TectonicSplitLandCountXStaysManualAndIsNotThePayerX)
+{
+    startGame();
+    game->setActivePhase(3);
+    Server_Player *p = players[0];
+    put(p, "Forest");
+    put(p, "Forest");
+    Server_Card *spell = put(p, "Test Tectonic Split", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int landsBefore = zone(p, ZoneNames::TABLE)->getCards().size();
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.x = 1});
+    EXPECT_EQ(paid.code, Response::RespOk);
+    EXPECT_EQ(paid.response.status(), Response_PayCost::UNSUPPORTED);
+    EXPECT_FALSE(paid.response.paid());
+    EXPECT_FALSE(paid.hasIssueContaining("the cost has X"));
+    EXPECT_TRUE(paid.hasIssueContaining("pay by hand"));
+    EXPECT_EQ(spell->getXPaid(), -1) << "the card's own X is not the payer's announced X";
+    EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), landsBefore) << "no lands were sacrificed";
 }
 
 TEST_F(ReduceCostAmountTest, GraveyardAndExileAreCountedTogether)
@@ -664,6 +759,34 @@ TEST_F(ReduceCostAmountTest, AbilityOwnReduceCostReadsAPlayerCounter)
     EXPECT_EQ(planned.response.cost(), "3");
 }
 
+TEST_F(ReduceCostAmountTest, AbilityOwnReduceCostReadsRadCountersUnderTheServersName)
+{
+    startGame(true);
+    Server_Player *p = players[0];
+    Command_CreateCounter create;
+    create.set_counter_name("Radiation"); // as the server names the counter it puts on a player
+    create.set_value(2);
+    ResponseContainer rc(0);
+    GameEventStorage made;
+    ASSERT_EQ(p->cmdCreateCounter(create, rc, made), Response::RespOk);
+    Server_Card *font = put(p, "Test Rad Font");
+    ASSERT_NE(font, nullptr);
+    Command_ActivateAbility act;
+    act.set_card_id(font->getId());
+    act.set_ability_index(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->cmdActivateAbility(act, rc, ges), Response::RespOk);
+    const QList<Server_Card *> stack = zone(p, ZoneNames::STACK)->getCards();
+    ASSERT_FALSE(stack.isEmpty());
+    const Paid planned = pay(p, stack.last(), ges, Pay{.preview = true});
+    ASSERT_EQ(planned.code, Response::RespOk);
+    EXPECT_EQ(planned.response.base_cost(), "5");
+    EXPECT_EQ(planned.response.cost(), "3");
+
+    // It is one of the counters among players and permanents too.
+    EXPECT_EQ(priced(p, put(p, "Test Sloth", ZoneNames::STACK)), "8 G G");
+}
+
 TEST_F(ReduceCostAmountTest, SpellTargetFilterMatchesOnlySpellsOnTheStack)
 {
     startGame();
@@ -747,6 +870,82 @@ TEST(ReduceCostAmountParse, RelativeBoardCountsAndManaPlusAmountReductions)
     EXPECT_TRUE(drone.isSupported()) << drone.reasons.join(",").toStdString();
     EXPECT_TRUE(drone.counted);
     EXPECT_FALSE(drone.colors.isEmpty());
+}
+
+TEST_F(ReduceCostAmountTest, FaceDownCastReductionAppliesToTheFlatThree)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *morph = put(p, "Test Morphling", ZoneNames::STACK);
+    ASSERT_NE(morph, nullptr);
+    morph->setFaceDown(true);
+    EXPECT_EQ(priced(p, morph), "3"); // no Chisel: the flat {3}
+    put(p, "Test Chisel");
+    EXPECT_EQ(priced(p, morph), "2");
+    put(p, "Test Chisel");
+    EXPECT_EQ(priced(p, morph), "1");
+}
+
+TEST_F(ReduceCostAmountTest, FaceDownReductionNeverGoesBelowZeroAndIgnoresNormalCasts)
+{
+    startGame();
+    Server_Player *p = players[0];
+    for (int i = 0; i < 4; ++i) {
+        put(p, "Test Chisel");
+    }
+    Server_Card *morph = put(p, "Test Morphling", ZoneNames::STACK);
+    ASSERT_NE(morph, nullptr);
+    EXPECT_EQ(priced(p, morph), "4 U"); // cast face up: unaffected
+    morph->setFaceDown(true);
+    EXPECT_EQ(priced(p, morph), "0");
+}
+
+TEST_F(ReduceCostAmountTest, AnOpponentsChiselDoesNothingToAFaceDownCast)
+{
+    startGame();
+    put(players[1], "Test Chisel");
+    Server_Card *morph = put(players[0], "Test Morphling", ZoneNames::STACK);
+    ASSERT_NE(morph, nullptr);
+    morph->setFaceDown(true);
+    EXPECT_EQ(priced(players[0], morph), "3");
+}
+
+TEST(ReduceCostAmountParse, IsCastFaceDownIsReadAsASpellGate)
+{
+    const rules::CostModifier mod = rules::CostModifier::parse(
+        rules::ScriptAbility::parse(QStringLiteral("Mode$ ReduceCost | ValidCard$ Creature | ValidSpell$ "
+                                                   "Spell.isCastFaceDown | Activator$ You | Amount$ 1")),
+        {});
+    EXPECT_TRUE(mod.isSupported()) << mod.reasons.join(",").toStdString();
+    EXPECT_TRUE(rules::SpellAbilitySelector::parse(QStringLiteral("Spell.isCastFaceDown"), true).isSupported());
+}
+
+// isCastFaceDown is only read where the price is computed; the shared selector refuses it for every other consumer.
+TEST(ReduceCostAmountParse, IsCastFaceDownIsRefusedOutsidePricing)
+{
+    EXPECT_FALSE(rules::SpellAbilitySelector::parse(QStringLiteral("Spell.isCastFaceDown")).isSupported());
+    EXPECT_FALSE(rules::SpellAbilitySelector::parse(QStringLiteral("Spell.Creature+isCastFaceDown")).isSupported());
+    // An unrelated cast mode is unchanged.
+    EXPECT_TRUE(rules::SpellAbilitySelector::parse(QStringLiteral("Spell.Flashback")).isSupported());
+
+    const rules::CastRestrictionStatic flash = rules::CastRestrictionStatic::parse(rules::ScriptAbility::parse(
+        QStringLiteral("Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Spell.isCastFaceDown | Caster$ You")));
+    EXPECT_FALSE(flash.isSupported());
+    EXPECT_TRUE(flash.reasons.contains(QStringLiteral("valid_sa:Spell.isCastFaceDown")))
+        << flash.reasons.join(",").toStdString();
+    // A negated term is refused under the word as written.
+    const rules::SpellAbilitySelector negated =
+        rules::SpellAbilitySelector::parse(QStringLiteral("Spell.!isCastFaceDown"));
+    EXPECT_FALSE(negated.isSupported());
+    EXPECT_TRUE(negated.unsupported.contains(QStringLiteral("!isCastFaceDown")))
+        << negated.unsupported.join(",").toStdString();
+
+    const rules::AlternativeCostStatic alt = rules::AlternativeCostStatic::parse(
+        rules::ScriptAbility::parse(
+            QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell.isCastFaceDown | EffectZone$ All | Cost$ 1")),
+        {});
+    EXPECT_TRUE(alt.reasons.contains(QStringLiteral("validSA:Spell.isCastFaceDown")))
+        << alt.reasons.join(",").toStdString();
 }
 
 } // namespace

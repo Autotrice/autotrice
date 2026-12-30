@@ -5,13 +5,19 @@
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
+#include "server_keyword_statics.h"
 #include "server_lost_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 #include "server_top_card_statics.h"
 
+#include <QMap>
+#include <QSet>
+#include <algorithm>
 #include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/ability_grant.h>
+#include <libcockatrice/rules/attach_spec.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
@@ -19,9 +25,20 @@
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <map>
+#include <memory>
+#include <mutex>
 
 namespace
 {
+/// One static @p receiver has from another permanent (BoardEvalCache::grantedStatics keeps the board's list of them).
+struct GrantedOnBoard
+{
+    const Server_Player *player;
+    const Server_Card *receiver;
+    GrantedStatic line;
+};
+
 /// J2d: the grant sits on a `RemoveAllAbilities$` line, which removes first and grants after ("loses all abilities and
 /// has ..."), so the grant outlives that line's own removal.
 bool lineRemovesAbilities(const ContinuousStatic &line)
@@ -38,6 +55,22 @@ QString grantKey(const ContinuousStatic &line, const QString &svar)
         .arg(line.player ? line.player->getPlayerId() : -1)
         .arg(line.source->getId())
         .arg(svar, line.effect ? QStringLiteral("@%1").arg(line.effect->timestamp) : QString());
+}
+
+/// Whether @p selector tests nothing that depends on the card's keywords: only its type and the plain relations below.
+/// Any other property counts as one that may (`withFlying`, `CanEnchantSource`, "has no abilities").
+bool ignoresKeywords(const rules::ValidSelector &selector)
+{
+    static const QSet<QString> plain = {"YouCtrl", "OppCtrl", "YouDontCtrl", "YouOwn",  "OppOwn", "YouDontOwn", "Self",
+                                        "Other",   "token",   "nonToken",    "nonLand", "tapped", "untapped"};
+    const QStringList alternatives = selector.source.split(QLatin1Char(','));
+    return std::all_of(alternatives.cbegin(), alternatives.cend(), [](const QString &alternative) {
+        const qsizetype dot = alternative.indexOf(QLatin1Char('.'));
+        const QStringList props = dot < 0 ? QStringList() : alternative.mid(dot + 1).split(QLatin1Char('+'));
+        return !alternative.trimmed().isEmpty() && std::all_of(props.cbegin(), props.cend(), [](const QString &prop) {
+            return plain.contains(prop.trimmed());
+        });
+    });
 }
 
 /// Whether the activation gate of @p line (`IsPresent$`, `CheckSVar$`, `PlayerTurn$` ...) holds for the permanent that
@@ -107,8 +140,11 @@ rules::Match ContinuousWalk::affects(const ContinuousStatic &line,
                                      bool keywordsIncomplete) const
 {
     const bool youControl = card->getZone() && card->getZone()->getPlayer() == line.player;
-    rules::CardFacts facts = serverrules::factsOf(library, card, youControl, line.source == card,
-                                                  line.source->getParentCard() == card, line.source);
+    // The current keywords come from walks like this one, so they are only worked out for a selector that may read
+    // them: otherwise the goad, keyword and removal reads start each other again at every step (#4319).
+    rules::CardFacts facts =
+        serverrules::factsOf(library, card, youControl, line.source == card, line.source->getParentCard() == card,
+                             line.source, keywords || !ignoresKeywords(affected));
     // COMBAT-SELECTOR-PROPS: a keyword grant's Affected$ may name the source's combat relations
     // (blockingSource / blockedBySource); the walk's own board is the one they are read from.
     if (game) {
@@ -146,23 +182,18 @@ StaticGrants::StaticGrants(Server_Game *_game,
                            bool _combatLines,
                            bool _playLines,
                            bool _panharmoniconLines,
-                           bool _replacementLines)
+                           bool _replacementLines,
+                           const QString &onlyKey)
     : game(_game), library(_library), combatLines(_combatLines), playLines(_playLines),
       panharmoniconLines(_panharmoniconLines), replacementLines(_replacementLines)
 {
-    if (combatLines || costLines) {
-        // AG2/AG4: an Animate buff's statics are read by the combat and cost readers (grantedAbilityLine
-        // returns them for the receiver).
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (!buff.addStatics.isEmpty()) {
-                anyAnimated = true;
-                break;
-            }
-        }
+    if (combatLines || costLines || playLines) {
+        // AG2/AG4: an Animate buff's statics are read by the combat, cost and play-permission readers
+        // (grantedAbilityLine returns them for the receiver).
+        anyAnimated = hasAnyGrantedLines(game, GrantedLineKind::Statics);
     }
     auto scanSource = [&](const Server_Player *player, const Server_Card *source) {
-        const rules::CardFace *face =
-            (source->getFaceDown() || !serverrules::exists(source)) ? nullptr : serverrules::faceOf(library, source);
+        const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
         if (!face) {
             return;
         }
@@ -172,6 +203,9 @@ StaticGrants::StaticGrants(Server_Game *_game,
                                 line.has(QStringLiteral("AddReplacementEffects"));
             if (!grants || line.has(QStringLiteral("Station"))) {
                 continue; // cheap test first; a Station line is the source's own (liveStaticsOf)
+            }
+            if (!onlyKey.isEmpty() && !rules::staticMayCarry(*face, line, onlyKey)) {
+                continue;
             }
             rules::AbilityGrant grant = rules::AbilityGrant::parse(line, *face);
             const bool keep = replacementLines     ? grant.replacementStatics
@@ -199,11 +233,7 @@ StaticGrants::StaticGrants(Server_Game *_game,
         return;
     }
     for (const Server_Player *player : serverrules::livePlayers(game)) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *source : table->getCards()) {
+        for (const Server_Card *source : serverrules::permanentsOf(player)) {
             scanSource(player, source);
         }
     }
@@ -213,21 +243,24 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
 {
     QList<GrantedStatic> result;
     const Server_CardZone *zone = receiver->getZone();
-    if (empty() || !zone || zone->getName() != ZoneNames::TABLE || !serverrules::exists(receiver)) {
+    // A card kept in exile holds an Animate's grants too (KEPT-IN-EXILE, t8-507), but only the play-permission reader
+    // asks for them (Monk Class: "it has `You may cast this card from exile ...`").
+    const bool inExile = playLines && zone && zone->getName() == ZoneNames::EXILE;
+    if (empty() || !zone || (zone->getName() != ZoneNames::TABLE && !inExile) || !serverrules::exists(receiver)) {
         return result;
     }
     if (anyAnimated && zone->getPlayer()) {
         // AG2: an Animate's `staticAbilities$`. The buff is the grant (it ends with its duration, the permanent leaving
         // or the resolve being undone); the line and its SVars come from the animating card's face. "Self" is the
         // receiver, so the line is held by the receiver. A later lose-all-abilities drops the line.
-        const AbilityLoss loss = abilityLossOf(game, library, receiver);
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (buff.addStatics.isEmpty() || buff.targetCardId != receiver->getId() ||
-                buff.targetPlayerId != zone->getPlayer()->getPlayerId() || buff.sourceName.isEmpty()) {
+        for (const LiveGrantedLine &entry : liveGrantedLines(game, receiver, GrantedLineKind::Statics)) {
+            const EndOfTurnBuff &buff = *entry.buff;
+            if (buff.sourceName.isEmpty()) {
                 continue;
             }
-            const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp);
-            if (survival == GrantedSurvival::Lost) {
+            // CR 400.7: in exile the buff belongs to this object only until it next changes zones.
+            if (inExile && (buff.keptOnZoneChanges < 0 || buff.targetCard.data() != receiver ||
+                            buff.keptOnZoneChanges != receiver->getZoneChanges())) {
                 continue;
             }
             const auto lookup = library.find(buff.sourceName);
@@ -236,19 +269,20 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
             }
             const int index = lookup.script->faceIndex(buff.sourceName);
             const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
-            for (const QString &name : buff.addStatics) {
+            for (const QString &name : entry.lines) {
                 if (face.svars.contains(name)) {
-                    result.append({rules::grantedAbilityLine(face, name), &face, name,
-                                   survival != GrantedSurvival::Survives, buff.timestamp});
+                    result.append({rules::grantedAbilityLine(face, name), &face, name, !entry.certain, buff.timestamp});
                 }
             }
         }
     }
     // A face-down permanent keeps what an animation gave it (above); other grants don't reach it here.
-    if (grantors.isEmpty() || receiver->getFaceDown()) {
+    if (inExile || grantors.isEmpty() || receiver->getFaceDown()) {
         return result;
     }
     ContinuousWalk walk(game, library, receiver);
+    // CR 613.1f: a receiver that lost all its abilities keeps only the grants made after the removal (Turn to Frog).
+    const AbilityLoss receiverLoss = abilityLossOf(game, library, receiver);
     for (const Grantor &grantor : grantors) {
         // The outer line is the grantor's: its "You" is the grantor's controller, its "Self" the grantor.
         const ContinuousStatic outer{grantor.player, grantor.source, grantor.face, grantor.line, nullptr};
@@ -268,18 +302,66 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
         const quint64 stamp = (receiver->getTimestamp() && grantor.source->getTimestamp())
                                   ? qMax(receiver->getTimestamp(), grantor.source->getTimestamp())
                                   : 0;
+        const GrantedSurvival survival = grantedSurvives(receiverLoss, stamp, lineRemovesAbilities(outer));
+        if (survival == GrantedSurvival::Lost) {
+            continue;
+        }
+        uncertain = uncertain || survival == GrantedSurvival::Unknown;
         for (const QString &name : grantor.grant.statics) {
             result.append({rules::grantedAbilityLine(*grantor.face, name), grantor.face, name, uncertain, stamp});
         }
         for (const QString &name : grantor.grant.replacements) {
-            result.append(
-                {rules::ScriptAbility::parse(grantor.face->svars.value(name)), grantor.face, name, uncertain, stamp});
+            result.append({rules::ScriptAbility::parse(grantor.face->svars.value(name)), grantor.face, name, uncertain,
+                           stamp, grantor.source});
         }
     }
     return result;
 }
 
-void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)> &visitLine)
+QList<GrantedStatic> StaticGrants::ofEntering(const Server_Card *entering,
+                                              const rules::CardFacts &facts,
+                                              const Server_Player *controller,
+                                              int ownerId,
+                                              const QSet<const Server_Card *> &enteringSet) const
+{
+    QList<GrantedStatic> result;
+    if (grantors.isEmpty() || !replacementLines || entering->getFaceDown()) {
+        return result;
+    }
+    ContinuousWalk walk(game, library, entering);
+    for (const Grantor &grantor : grantors) {
+        if (grantor.source == entering || enteringSet.contains(grantor.source)) {
+            continue; // a permanent grants nothing before it is on the battlefield (CR 614.12), nor does a batchmate
+        }
+        const ContinuousStatic outer{grantor.player, grantor.source, grantor.face, grantor.line, nullptr};
+        bool uncertain = grantor.uncertain;
+        if (grantor.grant.condition.conditional) {
+            const rules::Match gate = walk.gate(outer, grantor.grant.condition);
+            if (gate == rules::Match::No) {
+                continue;
+            }
+            uncertain = uncertain || gate == rules::Match::Unknown;
+        }
+        rules::CardFacts judged = facts;
+        judged.youControl = controller == grantor.player;
+        judged.isSource = false;
+        judged.ownerKnown = ownerId >= 0;
+        judged.ownerId = ownerId;
+        judged.youOwn = ownerId >= 0 && grantor.player && ownerId == grantor.player->getPlayerId();
+        const rules::Match match = grantor.grant.affected.matches(judged);
+        if (match == rules::Match::No) {
+            continue;
+        }
+        uncertain = uncertain || match == rules::Match::Unknown;
+        for (const QString &name : grantor.grant.replacements) {
+            result.append({rules::ScriptAbility::parse(grantor.face->svars.value(name)), grantor.face, name, uncertain,
+                           0, grantor.source});
+        }
+    }
+    return result;
+}
+
+void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)> &visitLine, const QString &onlyKey)
 {
     // TOP-CARD-GATE: an AddAbility$ / AddTrigger$ line with `TopCardOfLibraryIs$` applies only while the top card of
     // its controller's library matches (Mul Daya Channelers). Every grant reader walks through here, so one gate
@@ -320,14 +402,8 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
         }
     } else {
         for (const Server_Player *player : players) {
-            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-            if (!table) {
-                continue;
-            }
-            for (const Server_Card *source : table->getCards()) {
-                const rules::CardFace *face = (source->getFaceDown() || !serverrules::exists(source))
-                                                  ? nullptr
-                                                  : serverrules::faceOf(library, source);
+            for (const Server_Card *source : serverrules::permanentsOf(player)) {
+                const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
                 if (!face) {
                     continue;
                 }
@@ -340,26 +416,85 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
             }
         }
     }
+    // 687b: an Animate's `staticAbilities$` line that takes a keyword from the permanent its holder is attached to
+    // (Earthbind). The buff is the grant, so the line is the holder's own static: source = the holder. Read from the
+    // buff list each call (nothing stored, so nothing to undo).
+    if (game && card) {
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.sourceName.isEmpty()) {
+                continue;
+            }
+            const QStringList statics = grantedLinesOf(buff, GrantedLineKind::Statics);
+            if (statics.isEmpty()) {
+                continue;
+            }
+            const auto lookup = library.find(buff.sourceName);
+            if (!lookup) {
+                continue;
+            }
+            const int index = lookup.script->faceIndex(buff.sourceName);
+            const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
+            for (const QString &name : statics) {
+                const rules::ScriptAbility ability = rules::grantedAbilityLine(face, name);
+                if (!ability.has(QStringLiteral("RemoveKeyword")) || !ability.has(QStringLiteral("AffectedDefined"))) {
+                    continue;
+                }
+                for (const Server_Player *player : players) {
+                    if (player->getPlayerId() != buff.targetPlayerId) {
+                        continue;
+                    }
+                    const Server_Card *holder = nullptr;
+                    for (const Server_Card *candidate : serverrules::permanentsOf(player)) {
+                        if (candidate->getId() == buff.targetCardId) {
+                            holder = candidate;
+                            break;
+                        }
+                    }
+                    if (!holder || holder->getFaceDown()) {
+                        continue;
+                    }
+                    const QList<LiveGrantedLine> live = liveGrantedLines(game, buff, holder, GrantedLineKind::Statics);
+                    if (live.isEmpty()) {
+                        continue;
+                    }
+                    visit({player, holder, &face, &ability, nullptr, !live.first().certain, buff.timestamp});
+                }
+            }
+        }
+    }
     // GRANT-STATIC: the statics other permanents grant. A granted line is its receiver's own: its source is the
     // receiver and its controller the receiver's, while its names and SVars come from the grantor's face. It may
     // change the walked card, whoever the receiver is. Only worked out while the walked card is on the battlefield.
     if (const Server_CardZone *own = card->getZone();
-        own && own->getName() == ZoneNames::TABLE && (!cache || cache->anyStaticGrantor)) {
-        const StaticGrants grants(game, library);
-        if (!grants.empty()) {
-            for (const Server_Player *player : players) {
-                const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                if (!table) {
-                    continue;
-                }
-                for (const Server_Card *receiver : table->getCards()) {
-                    const QList<GrantedStatic> granted = grants.of(receiver);
-                    for (const GrantedStatic &entry : granted) {
-                        visit(
-                            {player, receiver, entry.face, &entry.ability, nullptr, entry.uncertain, entry.timestamp});
+        own && own->getName() == ZoneNames::TABLE && (!cache || cache->anyStaticGrantor) &&
+        (onlyKey.isEmpty() || !StaticGrants(game, library, false, false, false, false, false, onlyKey).empty())) {
+        // The list is the same whichever card is walked, and working it out reads the facts of every receiver, so a
+        // BoardEvalScope keeps one per walk state (the state decides what those facts answer).
+        const int walkFlags = cache ? serverrules::factsWalkFlags() : -1;
+        auto granted =
+            walkFlags >= 0
+                ? std::static_pointer_cast<const QList<GrantedOnBoard>>(cache->grantedStatics.value(walkFlags))
+                : std::shared_ptr<const QList<GrantedOnBoard>>();
+        if (!granted) {
+            auto built = std::make_shared<QList<GrantedOnBoard>>();
+            const StaticGrants grants(game, library);
+            if (!grants.empty()) {
+                for (const Server_Player *player : players) {
+                    for (const Server_Card *receiver : serverrules::permanentsOf(player)) {
+                        for (const GrantedStatic &entry : grants.of(receiver)) {
+                            built->append({player, receiver, entry});
+                        }
                     }
                 }
             }
+            granted = built;
+            if (walkFlags >= 0) {
+                cache->grantedStatics.insert(walkFlags, granted);
+            }
+        }
+        for (const GrantedOnBoard &entry : *granted) {
+            visit({entry.player, entry.receiver, entry.line.face, &entry.line.ability, nullptr, entry.line.uncertain,
+                   entry.line.timestamp});
         }
     }
     // EffectZone$ Graveyard / Exile / Command / Stack: a card hosted there whose static says it works from that
@@ -386,7 +521,7 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
                 }
                 for (const Server_Card *source : zone->getCards()) {
                     const rules::CardFace *face =
-                        source->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, source);
+                        source->getFaceDown() ? nullptr : serverrules::textBoxFaceOf(library, source);
                     if (!face) {
                         continue;
                     }
@@ -481,46 +616,40 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
     });
     // CONT-GRANTS-5: an Animate's `Abilities$` mana lines. The buff is the grant (it ends with its duration, the
     // permanent leaving or the resolve being undone); the line and its SVars come from the animating card's face.
-    const Server_CardZone *own = card->getZone();
-    if (own && own->getPlayer()) {
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (buff.addAbilities.isEmpty() || buff.targetCardId != card->getId() ||
-                buff.targetPlayerId != own->getPlayer()->getPlayerId() || buff.sourceName.isEmpty()) {
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.sourceName.isEmpty()) {
+            continue;
+        }
+        const QList<LiveGrantedLine> grantedLines = liveGrantedLines(game, buff, card, GrantedLineKind::Abilities);
+        if (grantedLines.isEmpty()) {
+            continue;
+        }
+        const LiveGrantedLine &granted = grantedLines.first();
+        const auto lookup = library.find(buff.sourceName);
+        if (!lookup) {
+            result.unknown = true;
+            continue;
+        }
+        const int index = lookup.script->faceIndex(buff.sourceName);
+        const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
+        for (const QString &name : granted.lines) {
+            if (!face.svars.contains(name)) {
                 continue;
             }
-            // An ability granted by the same Animate line that removed the abilities is one effect: it survives.
-            const GrantedSurvival survival = grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities);
-            if (survival == GrantedSurvival::Lost) {
-                continue;
+            const rules::ScriptAbility line = rules::ScriptAbility::parse(face.svars.value(name));
+            if (!rules::isManaAbility(face, line)) {
+                continue; // the activate path offers the others
             }
-            const auto lookup = library.find(buff.sourceName);
-            if (!lookup) {
+            if (!granted.certain) {
                 result.unknown = true;
                 continue;
             }
-            const int index = lookup.script->faceIndex(buff.sourceName);
-            const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
-            for (const QString &name : buff.addAbilities) {
-                if (!face.svars.contains(name)) {
-                    continue;
-                }
-                const rules::ScriptAbility line = rules::ScriptAbility::parse(face.svars.value(name));
-                if (!rules::isManaAbility(face, line)) {
-                    continue; // the activate path offers the others
-                }
-                if (survival != GrantedSurvival::Survives) {
-                    result.unknown = true;
-                    continue;
-                }
-                const QString key = QStringLiteral("A:%1:%2:%3:%4")
-                                        .arg(buff.targetPlayerId)
-                                        .arg(buff.targetCardId)
-                                        .arg(face.name, name);
-                if (rules::parseGrantedMana(face, line, key).unsupported.isEmpty()) {
-                    result.lines.append({key, line, &face});
-                } else {
-                    result.unknown = true;
-                }
+            const QString key =
+                QStringLiteral("A:%1:%2:%3:%4").arg(buff.targetPlayerId).arg(buff.targetCardId).arg(face.name, name);
+            if (rules::parseGrantedMana(face, line, key).unsupported.isEmpty()) {
+                result.lines.append({key, line, &face});
+            } else {
+                result.unknown = true;
             }
         }
     }
@@ -553,13 +682,27 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
     if (!game || !card || card->getFaceDown()) {
         return result;
     }
+    // The triggers a copy has beside the copied card's own: the one that made it a copy (GainThisAbility$, "except it
+    // has this ability") and the ones the effect added (AddTriggers$, AtEOTTrig$).
+    QList<rules::ScriptAbility> keptTriggers;
+    QString keptFrom; ///< the card they come from
+    if (!card->getCopyOf().isEmpty()) {
+        for (const QString &item : card->getCopyMods().grantedAbility.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            if (item.startsWith(QLatin1String("T:"))) {
+                keptTriggers.append(rules::ScriptAbility::parse(item.mid(2)));
+            } else if (item.startsWith(QLatin1String("From:"))) {
+                keptFrom = item.mid(5);
+            }
+        }
+    }
     if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
         serverrules::ensureStaticIndex(*cache);
         // RING-TEMPTS: the Ring's level statics are not on the board, so the index doesn't know them.
         const Server_CardZone *own = card->getZone();
         const Server_Player *owner = own ? qobject_cast<const Server_Player *>(own->getPlayer()) : nullptr;
         const bool ringGrant = card->isRingBearer() && owner && serverrules::ringLevelOf(owner) >= 2;
-        if (!cache->anyTriggerGrant && !cache->anyStaticGrantor && !cache->anyGainedAbilities && !ringGrant) {
+        if (!cache->anyTriggerGrant && !cache->anyStaticGrantor && !cache->anyGainedAbilities && !ringGrant &&
+            card->getGainedTriggers().isEmpty() && keptTriggers.isEmpty()) {
             return result;
         }
     }
@@ -597,6 +740,46 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
             continue;
         }
         result.lines.append({gained.grantor, gained.face, {gained.svar}, true, gained.printedOn});
+    }
+    // AddTriggersFrom: printed triggers of another card the token was made with; lost with its abilities.
+    if (loss.kind == AbilityLossKind::None) {
+        for (const auto &[name, svar] : card->getGainedTriggers()) {
+            const auto lookup = library.find(name); // the library keeps the script alive
+            if (lookup.script && lookup.face >= 0 && lookup.face < lookup.script->faces.size()) {
+                result.lines.append({card, &lookup.script->faces.at(lookup.face), {svar}, true, nullptr});
+            }
+        }
+        // The copied card's script has neither the trigger nor its chain, so the offer is named after the card that has
+        // both: the one the effect came from, else the permanent's own. The trigger is printed there, or an SVar.
+        const auto addKept = [&](const rules::ScriptAbility &kept, const QString &name, const QString &shownFace) {
+            const rules::CardScriptLibrary::Lookup lookup = library.find(name);
+            if (!lookup) {
+                return false;
+            }
+            const int shown = shownFace.isEmpty() ? -1 : lookup.script->faceIndex(shownFace);
+            const rules::CardFace &face = lookup.script->faces.at(shown >= 0 ? shown : qMax(0, lookup.face));
+            const auto same = [&kept](const rules::ScriptAbility &line) {
+                return kept.kind == line.kind && kept.api == line.api && kept.params == line.params;
+            };
+            for (int i = 0; i < face.triggers.size(); ++i) {
+                if (same(face.triggers.at(i))) {
+                    result.lines.append({card, &face, {QStringLiteral("#T%1").arg(i)}, true, nullptr});
+                    return true;
+                }
+            }
+            for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
+                if (it.value().contains(QLatin1String("Mode$")) && same(rules::ScriptAbility::parse(it.value()))) {
+                    result.lines.append({card, &face, {it.key()}, true, nullptr});
+                    return true;
+                }
+            }
+            return false;
+        };
+        for (const rules::ScriptAbility &kept : std::as_const(keptTriggers)) {
+            if (keptFrom.isEmpty() || !addKept(kept, keptFrom, QString())) {
+                addKept(kept, card->getName(), card->getActiveFace());
+            }
+        }
     }
     return result;
 }
@@ -659,7 +842,8 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
             const QString name = face->name + svar;
             if (!seen.contains(name)) {
                 seen.insert(name);
-                result.append({line.source, face, svar, grantKey(line, name), ability, printedOn, gains.limitPerTurn});
+                result.append({line.source, face, svar, grantKey(line, name), ability, printedOn, gains.limitPerTurn,
+                               gains.manaConversion});
             }
         };
         // One card the abilities may come from: @p player's, on the battlefield when @p table (else in a graveyard or
@@ -768,6 +952,43 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
     return result;
 }
 
+namespace
+{
+const QString kGrantedKeywordFacePrefix = QStringLiteral("grantedKw:");
+const QString kGrantedKeywordSvar = QStringLiteral("Ability");
+
+/// The face a granted graveyard keyword (`Embalm:<cost>`, `Encore:<cost>`) stands for: its ability line, and for
+/// Encore the SVar its sub-ability names, written by the same helper the printed keyword uses. Named
+/// `grantedKw:<keyword>` so the token can find it again; kept for the life of the process, so the pointer is stable.
+const rules::CardFace *grantedKeywordFace(const QString &keyword)
+{
+    static std::mutex lock;
+    static std::map<QString, std::unique_ptr<rules::CardFace>> faces;
+    const std::lock_guard<std::mutex> guard(lock);
+    if (auto it = faces.find(keyword); it != faces.end()) {
+        return it->second.get();
+    }
+    const int colon = keyword.indexOf(QLatin1Char(':'));
+    QMap<QString, QString> svars;
+    QString line = colon > 0
+                       ? rules::graveyardKeywordAbility(keyword.left(colon), keyword.mid(colon + 1).trimmed(), &svars)
+                       : QString();
+    // A granted Equip: the same `AB$ Attach` line a printed Equip is activated as, when it is one the server plays.
+    rules::AttachSpec::Equip equip;
+    if (line.isEmpty() && rules::AttachSpec::parseEquip(keyword, equip) && equip.isSupported()) {
+        line = rules::AttachSpec::equipAbilityLine(equip);
+    }
+    if (line.isEmpty()) {
+        return nullptr;
+    }
+    auto face = std::make_unique<rules::CardFace>();
+    face->name = kGrantedKeywordFacePrefix + keyword;
+    face->svars = svars;
+    face->svars.insert(kGrantedKeywordSvar, line);
+    return faces.emplace(keyword, std::move(face)).first->second.get();
+}
+} // namespace
+
 QList<GrantedActivatedAbility>
 grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
@@ -820,18 +1041,21 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
     const Server_CardZone *zone = card->getZone();
     if (zone && zone->getPlayer()) {
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-            if (buff.addAbilities.isEmpty() || buff.targetCardId != card->getId() ||
-                buff.targetPlayerId != zone->getPlayer()->getPlayerId() || buff.sourceName.isEmpty() ||
-                grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities) != GrantedSurvival::Survives) {
+            if (buff.sourceName.isEmpty()) {
                 continue;
             }
+            const QList<LiveGrantedLine> grantedLines = liveGrantedLines(game, buff, card, GrantedLineKind::Abilities);
+            if (grantedLines.isEmpty() || !grantedLines.first().certain) {
+                continue; // lost, or only maybe kept: never offer an ability on a guess
+            }
+            const LiveGrantedLine &granted = grantedLines.first();
             const auto lookup = library.find(buff.sourceName);
             if (!lookup) {
                 continue;
             }
             const int index = lookup.script->faceIndex(buff.sourceName);
             const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
-            for (const QString &name : buff.addAbilities) {
+            for (const QString &name : granted.lines) {
                 if (!face.svars.contains(name)) {
                     continue;
                 }
@@ -849,6 +1073,50 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
                 }
                 if (!seen && activationGateHolds(walk, card, face, ability)) {
                     result.append({card, &face, name, key, ability});
+                }
+            }
+        }
+    }
+    // GRAVEYARD-KEYWORDS: a Pump that gave this graveyard card Embalm or Encore. The ability it stands for has no face
+    // of its own, so a synthesized one carries it; each keyword (so each cost) is its own offer.
+    if (loss.kind == AbilityLossKind::None) {
+        for (const QString &keyword : grantedGraveyardKeywordsOf(game, library, card).keywords) {
+            const rules::CardFace *face = grantedKeywordFace(keyword);
+            if (!face) {
+                continue;
+            }
+            result.append({card, face, kGrantedKeywordSvar, QStringLiteral("K:%1").arg(keyword),
+                           rules::grantedAbilityLine(*face, kGrantedKeywordSvar)});
+        }
+    }
+    // GRANTED-EQUIP: a permanent buff that gave this permanent `Equip:<cost>` (The Irencrag's Everflame). The keyword
+    // has no printed face to read it from, so a synthesized face holds the same `AB$ Attach` line a printed Equip is
+    // activated as. The buff is the grant: it is game state, ends with its duration, and is undone with the resolve. A
+    // removal of abilities that is newer than the grant takes the Equip with it (CR 613.1f).
+    if (zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.addKeywords.isEmpty() || buff.targetCardId != card->getId() ||
+                buff.targetPlayerId != zone->getPlayer()->getPlayerId() ||
+                grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities) != GrantedSurvival::Survives) {
+                continue;
+            }
+            for (const QString &keyword : buff.addKeywords) {
+                if (!keyword.startsWith(QLatin1String("Equip:"))) {
+                    continue;
+                }
+                const rules::CardFace *face = grantedKeywordFace(keyword);
+                if (!face) {
+                    continue;
+                }
+                const QString key =
+                    QStringLiteral("KB:%1:%2:%3").arg(buff.targetPlayerId).arg(buff.targetCardId).arg(keyword);
+                bool seen = false;
+                for (const GrantedActivatedAbility &have : result) {
+                    seen = seen || have.key == key;
+                }
+                const rules::ScriptAbility ability = rules::grantedAbilityLine(*face, kGrantedKeywordSvar);
+                if (!seen && activationGateHolds(walk, card, *face, ability)) {
+                    result.append({card, face, kGrantedKeywordSvar, key, ability});
                 }
             }
         }
@@ -886,6 +1154,17 @@ GrantedAbilityLine grantedAbilityLineOf(const rules::CardScriptLibrary &library,
     GrantedAbilityLine result;
     const QStringList parts = token->getOfferedTriggerSvar().split(QChar(0x1f));
     if (parts.size() != 2) {
+        return result;
+    }
+    if (parts[0].startsWith(kGrantedKeywordFacePrefix)) {
+        const rules::CardFace *keywordFace = grantedKeywordFace(parts[0].mid(kGrantedKeywordFacePrefix.size()));
+        const rules::ScriptAbility keywordLine =
+            keywordFace ? rules::grantedAbilityLine(*keywordFace, parts[1]) : rules::ScriptAbility();
+        if (keywordLine.isValid()) {
+            result.face = keywordFace;
+            result.svar = parts[1];
+            result.line = keywordLine;
+        }
         return result;
     }
     const auto lookup = library.find(parts[0]);

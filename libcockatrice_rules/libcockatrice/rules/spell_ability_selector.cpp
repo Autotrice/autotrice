@@ -13,21 +13,13 @@ namespace rules
 namespace
 {
 
-Match both(Match a, Match b)
-{
-    if (a == Match::No || b == Match::No) {
-        return Match::No;
-    }
-    return a == Match::Unknown || b == Match::Unknown ? Match::Unknown : Match::Yes;
-}
-
 /// Cast modes a `Spell.<mode>` term can name: the mode is running, not running, or (a mode the server cannot see
 /// chosen) unknown. Later parts add modes here with the fact their caller can read. `MayPlaySource` is the cast
 /// through a play permission (`MayPlay$`), which the server notes for the spell it cast.
 bool isCastModeProp(const QString &prop)
 {
-    static const QSet<QString> modes = {"Flashback", "Bargain", "Buyback", "MayPlaySource",
-                                        "Blitz",     "Surge",   "Dash",    "Warp"};
+    static const QSet<QString> modes = {"Flashback", "Bargain", "Buyback", "MayPlaySource", "Blitz",
+                                        "Surge",     "Dash",    "Warp",    "isCastFaceDown"};
     return modes.contains(prop);
 }
 
@@ -36,9 +28,9 @@ bool isCastModeProp(const QString &prop)
 /// Dash with this slice.
 bool castModeIsRunImpl(const QString &mode)
 {
-    static const QSet<QString> modes = {"Blitz",     "Surge",     "Prowl",       "Sneak",     "Miracle",
-                                        "Harmonize", "Madness",   "Mayhem",      "Flashback", "Buyback",
-                                        "Dash",      "Spectacle", "Web-slinging", "Warp"};
+    static const QSet<QString> modes = {"Blitz",        "Surge",       "Prowl",     "Sneak",   "Miracle", "Harmonize",
+                                        "Madness",      "Mayhem",      "Flashback", "Buyback", "Dash",    "Spectacle",
+                                        "Web-slinging", "Freerunning", "Warp",      "Mutate"};
     return modes.contains(mode);
 }
 
@@ -57,7 +49,7 @@ bool castModeIsRun(const QString &mode)
     return castModeIsRunImpl(mode);
 }
 
-SpellAbilitySelector SpellAbilitySelector::parse(const QString &text)
+SpellAbilitySelector SpellAbilitySelector::parse(const QString &text, bool allowFaceDownCast)
 {
     SpellAbilitySelector out;
     out.source = text.trimmed();
@@ -75,7 +67,11 @@ SpellAbilitySelector SpellAbilitySelector::parse(const QString &text)
                 const QString p = prop.trimmed();
                 const bool negated = p.startsWith(QLatin1Char('!'));
                 const QString word = negated ? p.mid(1) : p;
-                if (isCastModeProp(word)) {
+                if (word == QLatin1String("isCastFaceDown") && !allowFaceDownCast) {
+                    // Only the pricing seam (server_mana.cpp) records the face-down fact; any other consumer
+                    // would read it as unknown, so the word stays a reason there.
+                    out.unsupported.append(p);
+                } else if (isCastModeProp(word)) {
                     term.castModes.append({word, !negated});
                 } else if (p.startsWith(QLatin1String("IsTargeting "))) {
                     term.isTargeting = true;
@@ -159,6 +155,10 @@ SpellAbilitySelector SpellAbilitySelector::parse(const QString &text)
                     term.morphUp = true;
                 } else if (p == QLatin1String("Foretelling")) {
                     term.foretell = true;
+                } else if (p == QLatin1String("Plotting")) {
+                    term.plotting = true;
+                } else if (p == QLatin1String("Unlock")) {
+                    term.unlock = true;
                 } else if (p == QLatin1String("isTurnFaceUp")) {
                     term.turnFaceUp = true;
                 } else {
@@ -202,6 +202,18 @@ bool SpellAbilitySelector::namesSpecialAction() const
     for (const Term &term : terms) {
         if (term.base == QLatin1String("Static")) {
             return true;
+        }
+    }
+    return false;
+}
+
+bool SpellAbilitySelector::namesCastMode(const QString &mode) const
+{
+    for (const Term &term : terms) {
+        for (const auto &castMode : term.castModes) {
+            if (castMode.first == mode) {
+                return true;
+            }
         }
     }
     return false;
@@ -320,6 +332,16 @@ Match SpellAbilitySelector::matches(const SpellAbilityFacts &facts) const
                 // `Static.Foretelling`: only foretelling a card is that action; turning a permanent face up is not.
                 result = both(result, facts.specialAction == SpellAbilityFacts::SpecialAction::Foretell ? Match::Yes
                                                                                                         : Match::No);
+            }
+            if (term.plotting) {
+                // `Static.Plotting`: only plotting a card from hand (CR 702.170a) is that action.
+                result = both(result,
+                              facts.specialAction == SpellAbilityFacts::SpecialAction::Plot ? Match::Yes : Match::No);
+            }
+            if (term.unlock) {
+                // `Static.Unlock`: only unlocking a Room door as a special action is that action.
+                result = both(result,
+                              facts.specialAction == SpellAbilityFacts::SpecialAction::Unlock ? Match::Yes : Match::No);
             }
             if (term.turnFaceUp) {
                 result = both(result, turnFaceUp ? Match::Yes : Match::No);

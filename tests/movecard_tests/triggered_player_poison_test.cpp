@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -220,6 +221,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
     }
 
@@ -372,6 +374,22 @@ static Response::ResponseCode resolveOffer(Server_Game *game, Server_Player *pla
     const Response::ResponseCode response = player->cmdResolveCard(cmd, rc, ges);
     ges.sendToGame(game);
     return response;
+}
+
+TEST(LifeGameEndHandlerRegistryTest, SetLifeAndExchangesLiveWithLifeAndPoisonWithGameEnd)
+{
+    const auto &registry = EffectHandlerRegistry::instance();
+    const EffectHandler *setLife = registry.find(QStringLiteral("SetLife"));
+    ASSERT_NE(setLife, nullptr);
+    EXPECT_EQ(registry.find(QStringLiteral("ExchangeLife")), setLife);
+    EXPECT_EQ(registry.find(QStringLiteral("ExchangeLifeVariant")), setLife);
+    const EffectHandler *poison = registry.find(QStringLiteral("Poison"));
+    ASSERT_NE(poison, nullptr);
+    EXPECT_NE(poison, setLife);
+    EXPECT_EQ(poison->family(), QStringLiteral("GameEnd"));
+    EXPECT_EQ(registry.find(QStringLiteral("LosesGame")), poison);
+    EXPECT_EQ(registry.find(QStringLiteral("WinsGame")), poison);
+    EXPECT_EQ(registry.find(QStringLiteral("GameDrawn")), poison);
 }
 
 TEST_F(TriggeredPlayerPoisonTest, SupportCheck)

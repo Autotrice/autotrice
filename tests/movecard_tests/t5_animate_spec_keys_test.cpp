@@ -201,6 +201,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -402,11 +403,11 @@ TEST(AnimateSpecKeys, RemoveKeywordsKeepEveryReadableKeyword)
     EXPECT_FALSE(keywordRemovalMatches(QStringLiteral("Protection"), QStringLiteral("Hexproof")));
     EXPECT_FALSE(keywordRemovalMatches(QStringLiteral("Ward"), QStringLiteral("Protection from black")));
 
-    // The Aura's enchant restriction lives apart from the keyword walk; it stays named as the manual keyword.
+    // The Aura's enchant restriction lives apart from the keyword walk: a readable one is kept as an enchant removal.
     const AnimateSpec enchant = AnimateSpec::parse(
         ScriptAbility::parse(QStringLiteral("DB$ Animate | Defined$ Self | RemoveKeywords$ Enchant:Creature")), {});
-    EXPECT_TRUE(enchant.unsupported.contains(QStringLiteral("keyword:Enchant:Creature")))
-        << enchant.unsupported.join(',').toStdString();
+    EXPECT_TRUE(enchant.unsupported.isEmpty()) << enchant.unsupported.join(',').toStdString();
+    EXPECT_EQ(enchant.removeEnchantKeywords, QStringList{QStringLiteral("Enchant:Creature")});
     EXPECT_TRUE(enchant.removeKeywords.isEmpty());
 }
 

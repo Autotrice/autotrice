@@ -127,11 +127,14 @@ public:
                   Server_Card *_chooser = nullptr,
                   int _chosenAmount = 0,
                   std::function<std::optional<int>(const QString &)> _deferredAmount = {},
-                  KeywordRider _keywordRider = {})
+                  KeywordRider _keywordRider = {},
+                  Server_Game *_game = nullptr,
+                  Server_Card *_source = nullptr)
         : player(_player), letters(std::move(_letters)), restrictedBy(std::move(_restrictedBy)),
           restriction(std::move(_restriction)), chosenType(std::move(_chosenType)),
           chosenColor(std::move(_chosenColor)), chooser(_chooser), chosenAmount(_chosenAmount),
-          deferredAmount(std::move(_deferredAmount)), keywordRider(std::move(_keywordRider))
+          deferredAmount(std::move(_deferredAmount)), keywordRider(std::move(_keywordRider)), game(_game),
+          source(_source)
     {
     }
 
@@ -246,6 +249,10 @@ public:
             step.data.insert(QStringLiteral("provLots"), provLotList);
         }
         undoSteps.append(step);
+        // A permanent's non-mana ability added the mana (CR 605.1a): note ManaAdded with the ability marked non-mana.
+        if (game && source && source->getZone() && source->getZone()->getName() == ZoneNames::TABLE) {
+            game->noteTappedForMana(source, player->getPlayerId(), letters, true);
+        }
         for (const rules::ManaLot &lot : lots) {
             player->restrictedMana().add(lot);
         }
@@ -281,6 +288,8 @@ private:
     int chosenAmount = 0;
     std::function<std::optional<int>(const QString &)> deferredAmount; ///< counts for the colour read at execute
     KeywordRider keywordRider;                                         ///< MANA-ADDKEYWORDS rider carried in the pool
+    Server_Game *game = nullptr;                                       ///< where a ManaAdded event is noted
+    Server_Card *source = nullptr; ///< the permanent whose non-mana ability resolves
 };
 
 class DrainManaEffect : public PlannedEffect
@@ -450,11 +459,68 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("Mana"), QStringLiteral("DrainMana"), QStringLiteral("ActivateAbility")};
+        return {QStringLiteral("Mana"), QStringLiteral("ManaReflected"), QStringLiteral("DrainMana"),
+                QStringLiteral("ActivateAbility")};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("ManaReflected")) {
+            // t8-1060: `Valid$ Defined.Imprinted` (Omnath, Locus of All): the colours of the cards this resolve (or the
+            // source permanent) imprinted, offered as `Produced$ Combo <colours>`. No coloured card: no mana.
+            if (!ctx.library) {
+                return QStringLiteral("the imprinted colours can't be read here; add the mana by hand");
+            }
+            QList<Server_Card *> cards = ctx.remembered ? ctx.remembered->imprinted : QList<Server_Card *>();
+            if (ctx.sourcePermanent) {
+                for (Server_Card *card : ctx.sourcePermanent->getImprintedCards()) {
+                    if (!cards.contains(card)) {
+                        cards.append(card);
+                    }
+                }
+            }
+            QString colours;
+            for (const Server_Card *card : cards) {
+                if (!card || card->getFaceDown()) {
+                    continue;
+                }
+                const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
+                if (!facts.colorsKnown) {
+                    return QStringLiteral("the colours of the imprinted card can't be read; add the mana by hand");
+                }
+                for (const auto &c : {std::pair<const char *, QChar>{"White", 'W'},
+                                      {"Blue", 'U'},
+                                      {"Black", 'B'},
+                                      {"Red", 'R'},
+                                      {"Green", 'G'}}) {
+                    if (facts.colors.contains(QString::fromLatin1(c.first)) && !colours.contains(c.second)) {
+                        colours.append(c.second);
+                    }
+                }
+            }
+            if (colours.isEmpty()) {
+                return {};
+            }
+            QString ordered;
+            for (const QChar c : QStringLiteral("WUBRG")) {
+                if (colours.contains(c)) {
+                    ordered.append(c);
+                }
+            }
+            rules::ScriptAbility mana;
+            mana.kind = link.kind;
+            mana.api = QStringLiteral("Mana");
+            mana.params = {
+                {QStringLiteral("Produced"),
+                 QStringLiteral("Combo ") + ordered.split(QString(), Qt::SkipEmptyParts).join(QLatin1Char(' '))},
+                {QStringLiteral("Amount"), link.param(QStringLiteral("Amount"), QStringLiteral("1"))}};
+            for (const char *key : {"Defined", "RestrictValid"}) {
+                if (link.has(QString::fromLatin1(key))) {
+                    mana.params.append({QString::fromLatin1(key), link.param(QString::fromLatin1(key))});
+                }
+            }
+            return plan(mana, ctx, out);
+        }
         if (link.api == QLatin1String("ActivateAbility")) {
             if (link.param(QStringLiteral("Type")).trimmed() != QLatin1String("Land") ||
                 link.param(QStringLiteral("ManaAbility")).trimmed() != QLatin1String("True")) {
@@ -476,13 +542,9 @@ public:
                 who = ctx.definedPlayers(link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed());
             }
             for (Server_Player *activator : who) {
-                Server_CardZone *table = activator->getZones().value(ZoneNames::TABLE, nullptr);
-                if (!table) {
-                    continue;
-                }
                 const ManaTapper tapper(ctx.game, activator, *ctx.library);
                 QList<int> ids;
-                for (Server_Card *card : table->getCards()) {
+                for (Server_Card *card : serverrules::permanentsOf(activator)) {
                     if (card->getTapped() || card->getFaceDown()) {
                         continue;
                     }
@@ -495,8 +557,9 @@ public:
                     const ManaTapResult checked = tapper.checkAny(card, {});
                     if (checked.status == ManaTapResult::NeedsChoice ||
                         (checked.unsupported && checked.status != ManaTapResult::Done)) {
-                        gaplog::recordGap(ctx.game, QStringLiteral("refused:activate"), card->getName(), {},
-                                          QStringLiteral("ActivateAbility"), checked.reason, QStringLiteral("mana"));
+                        gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:activate"), card->getName(), {},
+                                               QStringLiteral("ActivateAbility"), checked.reason,
+                                               QStringLiteral("mana"));
                         return QStringLiteral("%1 needs a choice of mana; activate the mana abilities by hand")
                             .arg(card->getName());
                     }
@@ -526,6 +589,9 @@ public:
         if (ctx.targeted && (!ctx.targetPlayer || ctx.targets.size() > 1)) {
             return QStringLiteral("Mana needs exactly one target player; add the mana by hand");
         }
+        const bool receiverIsTarget =
+            ctx.targeted && (!link.has(QStringLiteral("Defined")) ||
+                             link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted"));
         const QString produced = link.param(QStringLiteral("Produced")).trimmed();
         const QStringList tokens = produced.split(QLatin1Char(' '), Qt::SkipEmptyParts);
         int amount = 1;
@@ -555,6 +621,9 @@ public:
                 prompt.min = 1;
                 prompt.max = 1;
                 prompt.text = QStringLiteral("Choose a color of mana to add");
+                if (receiverIsTarget && ctx.targetPlayer) {
+                    prompt.responderId = ctx.targetPlayer->getPlayerId(); // the player adding the mana chooses
+                }
                 const QList<QPair<QString, QString>> colours = {
                     {"W", "White"}, {"U", "Blue"}, {"B", "Black"}, {"R", "Red"}, {"G", "Green"}};
                 for (const auto &c : colours) {
@@ -590,6 +659,9 @@ public:
                 prompt.min = amount == 1 ? 1 : 0;
                 prompt.max = amount == 1 ? 1 : amount;
                 prompt.total = amount;
+                if (receiverIsTarget && ctx.targetPlayer) {
+                    prompt.responderId = ctx.targetPlayer->getPlayerId();
+                }
                 prompt.text = amount == 1 ? QStringLiteral("Choose a color of mana to add")
                                           : QStringLiteral("Divide %1 mana among the colors").arg(amount);
                 for (const QChar c : colours) {
@@ -624,13 +696,13 @@ public:
                 manareplace::producingReplacer(ctx.game, *ctx.library, ctx.sourcePermanent, ctx.caster,
                                                deferredAmount ? std::nullopt : std::optional<int>(amount));
             if (!replacer.isEmpty()) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:mana"), ctx.sourcePermanent->getName(), {},
-                                  QStringLiteral("Mana"), QStringLiteral("ProduceMana"), QStringLiteral("mana"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:mana"), ctx.sourcePermanent->getName(), {},
+                                       QStringLiteral("Mana"), QStringLiteral("ProduceMana"), QStringLiteral("mana"));
                 return QStringLiteral("%1 may change the mana this makes; add it by hand").arg(replacer);
             }
         }
         QList<Server_Player *> receivers;
-        if (ctx.targeted && !link.has(QStringLiteral("Defined"))) {
+        if (receiverIsTarget) {
             receivers.append(ctx.targetPlayer); // W23-3: "target player adds {mana}"
         } else if (link.has(QStringLiteral("Defined")) &&
                    link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
@@ -690,7 +762,7 @@ public:
         for (Server_Player *receiver : receivers) {
             out.effects.append(std::make_shared<AddManaEffect>(receiver, letters, restrictedBy, restriction, chosenType,
                                                                chosenColor, chooser, qMax(0, amount), deferredAmount,
-                                                               keywordRider));
+                                                               keywordRider, ctx.game, ctx.sourcePermanent));
         }
         return {};
     }
@@ -704,16 +776,25 @@ public:
         if (step.data.contains(QStringLiteral("tap"))) {
             // The same checks undo makes before it changes anything (spent mana, sacrificed sources, costs).
             ManaRecord record = step.data.value(QStringLiteral("tap")).value<ManaRecord>();
+            if (record.payers.isEmpty()) {
+                ManaRecord::Payer own;
+                own.playerId = player->getPlayerId();
+                record.payers.append(own);
+            }
             if (step.data.value(QStringLiteral("drainedLater"), false).toBool()) {
                 // A later drain's undo gives the mana back before this runs, so the pool is not checked here.
-                record.counterDeltas.clear();
+                for (ManaRecord::Payer &entry : record.payers) {
+                    entry.counterDeltas.clear();
+                }
                 record.lotsAdded.clear();
             } else {
                 // The later taps of this resolve come off the pool before this one does: it has to hold them all.
                 for (const QVariant &later : step.data.value(QStringLiteral("laterTaps")).toList()) {
                     const ManaRecord other = later.value<ManaRecord>();
-                    for (auto it = other.counterDeltas.cbegin(); it != other.counterDeltas.cend(); ++it) {
-                        record.counterDeltas[it.key()] += it.value();
+                    for (const ManaRecord::Payer &otherPayer : other.payers) {
+                        for (auto it = otherPayer.counterDeltas.cbegin(); it != otherPayer.counterDeltas.cend(); ++it) {
+                            record.payers.first().counterDeltas[it.key()] += it.value();
+                        }
                     }
                     record.lotsAdded += other.lotsAdded;
                 }

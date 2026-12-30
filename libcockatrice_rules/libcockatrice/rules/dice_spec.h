@@ -44,12 +44,29 @@ struct DiceSpec
     bool maxRolls = false;       ///< `MaxRollsResults$ True`: the roll stores `MaxRolls`, how many dice showed `Sides`
     bool noteDoubles = false;    ///< `NoteDoubles$ True`: the roll stores `Doubles` (1 when every die showed the same)
     bool subsForEach = false;    ///< `SubsForEach$ True`: each kept die runs its own branch, in roll order
+    bool storeResults = false;   ///< `StoreResults$ True`: the dice stay on the roller's source card (Centaur of Attention)
+    bool rerollResults = false;  ///< `RerollResults$ True`: may reroll any of the stored dice the source card holds
     bool useHighestRoll = false; ///< `UseHighestRoll$ True`: the highest kept die picks the branch instead of the sum
     int ignoreLower = 0;         ///< `IgnoreLower$ N`: the N lowest dice are rolled and announced but don't count
     bool untilLose = false;      ///< `FlipUntilYouLose$ True`: flip until a loss; each flip runs its own branch
     int sides = 6;               ///< a coin has two: 1 is heads (and a win), 2 is tails (and a loss)
     QList<Range> ranges;
     QString elseName;
+    /// A coin flipped `Amount$` times with `NoCall$ True` Heads/Tails branches, where a branch reads the count as an
+    /// SVar (`NumTurns$ X`): every coin is flipped first, then each branch runs once with `countSVar` bound to its
+    /// own count (heads for the Heads branch, tails for the Tails branch), only if that count is above zero.
+    bool headsCountOnce = false;
+    /// `FlipUntilYouLose$ True` with a `WinSubAbility$` that reads `Wins` (and no lose branch): the win branch runs
+    /// once after the last flip with `Wins` bound to the number of flips won (Forge's FlipCoinEffect). `countSVar` is
+    /// `Wins`.
+    bool winsOnce = false;
+    /// `ForEachPlayer$ Opponent` on a FlipCoin with Win/Lose branches: one flip per opponent (Mutalith Vortex Beast).
+    /// Like the once-mode above, the Win branch runs once with `Wins` bound to the flips won. The Lose branch runs
+    /// once with the opponents whose flip lost remembered (`Defined$ Remembered`), or with `Losses` bound.
+    bool forEachOpponent = false;
+    bool loseRemembers = false; ///< the Lose branch reads `Remembered`: the losing opponents
+    QString loseCountSVar; ///< Win/Lose once-mode: the name the Lose branch reads its count by (`Losses`)
+    QString countSVar;   ///< `SaveNumFlipsToSVar$` (default `X`): the name the branch reads the count by
     QStringList reasons; ///< why the link isn't automated (`param:RollDice.X`); empty when it is
 
     /// Reads @p ability (a `RollDice` or `FlipCoin` link). @p svars are the face's SVars: with them an `Amount$` or
@@ -95,6 +112,26 @@ inline QString rolledStoreParam()
     return QStringLiteral("RolledStore");
 }
 
+/// The `index=value,index=value` stored dice a reroll replaces on the source card (RerollResults$).
+inline QString rolledRerollParam()
+{
+    return QStringLiteral("RolledReroll");
+}
+
+/// `playerId:cardId` of the permanent a roll stores its dice on (`StoreResults$`) or rerolls stored dice of
+/// (`RerollResults$`), put on the link by the resolver.
+inline QString rolledHostParam()
+{
+    return QStringLiteral("RolledHost");
+}
+
+/// The `playerId:cardId:P|T:value` entries a roll sets as base power (P) or toughness (T), after its roller exchanged
+/// a die's result with it.
+inline QString rolledBasePtParam()
+{
+    return QStringLiteral("RolledBasePt");
+}
+
 /// ResultSVar$: the parser adds a face SVar under this key for each name some roll of the face stores into. A script
 /// SVar name can't hold a ':', so it never collides.
 inline QString rollResultKey(const QString &name)
@@ -129,6 +166,23 @@ inline QString doublesName()
 {
     return QStringLiteral("Doubles");
 }
+
+/// `K:ETBReplacement:Other:<SVar>` whose chain is `RollDice | ResultSVar$ A | SubAbility$ B`, `RollDice | ResultSVar$ C
+/// | SubAbility$ D`, `Animate | Defined$ Self | Power$ A | Toughness$ C | Duration$ Permanent` (Vedalken
+/// Squirrel-Whacker): as the permanent enters its roller rolls two six-sided dice and its base power and toughness
+/// become the results for good. @ref present is true for a RollDice-rooted line; @ref isValid when it is exactly that
+/// shape (anything else stays manual).
+struct EtbRollPt
+{
+    bool present = false;
+    QString powerSvar;
+    QString toughnessSvar;
+    [[nodiscard]] bool isValid() const
+    {
+        return present && !powerSvar.isEmpty() && !toughnessSvar.isEmpty();
+    }
+    static EtbRollPt parse(const CardFace &face);
+};
 
 /// Notes on @p face every name a `RollDice | ResultSVar$` of its abilities or SVars stores into.
 void declareRollResults(CardFace &face);

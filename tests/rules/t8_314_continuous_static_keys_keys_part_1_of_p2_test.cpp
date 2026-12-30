@@ -96,29 +96,32 @@ TEST(ContinuousGrantedCosts, LoyaltyEffectWithStaticGrant)
 }
 
 // A granted Pump paid with the untap symbol: `{3}, {Q}` (Umbral Mantle).
-// Stays manual: the activation path does not pay a `Q` cost for an ability (server_mana.cpp is
-// claimed by another slice), so the parser must keep refusing it.
-TEST(ContinuousGrantedCosts, PumpWithUntapCostStaysManual)
+// The activation untaps the receiving creature for the `Q` (#3657).
+TEST(ContinuousGrantedCosts, PumpWithUntapCost)
 {
     const CardFace f =
         relic("S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddAbility$ Pump\n"
               "SVar:Pump:AB$ Pump | Cost$ 3 Q | NumAtt$ +2 | NumDef$ +2\n");
     const QStringList reasons = reasonsOf(f);
-    EXPECT_TRUE(hasReason(reasons, QStringLiteral("static-param:Continuous.AddAbility.Pump")))
-        << reasons.join(",").toStdString();
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }
 
 // A granted Token paid by removing two counters of a named type from the receiving permanent
-// (Sporoloth Ancient). Stays manual: the activation path pays only loyalty counters on the source,
-// so a `SubCounter<2/SPORE>` cost is not paid.
-TEST(ContinuousGrantedCosts, TokenWithCounterCostStaysManual)
+// (Sporoloth Ancient). The activation takes the counters off the receiver (#3657). Two such parts in one cost
+// are not paid, so that line stays manual.
+TEST(ContinuousGrantedCosts, TokenWithCounterCost)
 {
-    const CardFace f = relic(
-        "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Sap\n"
-        "SVar:Sap:AB$ Token | Cost$ SubCounter<2/SPORE> | TokenScript$ g_1_1_saproling | TokenOwner$ You\n");
-    const QStringList reasons = reasonsOf(f);
-    EXPECT_TRUE(hasReason(reasons, QStringLiteral("static-param:Continuous.AddAbility.Token")))
-        << reasons.join(",").toStdString();
+    const auto sap = [](const char *cost) {
+        const QByteArray body = QByteArray("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Sap\n"
+                                           "SVar:Sap:AB$ Token | Cost$ ") +
+                                cost + " | TokenScript$ g_1_1_saproling | TokenOwner$ You\n";
+        return reasonsOf(relic(body.constData()));
+    };
+    const QString refusal = QStringLiteral("static-param:Continuous.AddAbility.Token");
+    const QStringList read = sap("SubCounter<2/SPORE>");
+    EXPECT_TRUE(read.isEmpty()) << read.join(",").toStdString();
+    const QStringList twoParts = sap("SubCounter<2/SPORE> SubCounter<1/CHARGE>");
+    EXPECT_TRUE(hasReason(twoParts, refusal)) << twoParts.join(",").toStdString();
 }
 
 // A granted Effect that hosts a prevention replacement for the cards it imprints and remembers

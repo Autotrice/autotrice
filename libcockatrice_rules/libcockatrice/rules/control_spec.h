@@ -61,6 +61,10 @@ struct ControlSpec
     ValidSelector tgts;        ///< for permanent targets
     int targetMin = -1;        ///< `TargetMin$`, -1 when absent
     int targetMax = -1;        ///< `TargetMax$`, -1 when absent
+    /// The bound was written as an amount the resolve works out (`TargetMax$ OneEach` with its SVar), not a
+    /// fixed integer; the server's target-range reader computes the real number for the cast/resolve.
+    bool targetMinComputed = false;
+    bool targetMaxComputed = false;
     /// `Defined$` as written (`Self`, `Targeted`, `ParentTarget`, `Enchanted`, ...), empty when absent.
     QString defined;
 
@@ -78,6 +82,7 @@ struct ControlSpec
     bool loseControlCondition = false; ///< `LoseControl`: the source's controller changes
     bool untilNextTurnEnd = false;     ///< `UntilTheEndOfYourNextTurn`
     bool endOfCombat = false;          ///< `EndOfCombat`
+    bool combatOnly = false;           ///< ControlPlayer `Combat$ True`: the target's next combat phase only (CR 722.1)
     bool untapCondition = false;       ///< `Untap`: the source untaps
     bool staticCommandCheck = false;   ///< `StaticCommandCheck`: the static's condition stops holding
     Duration duration = Duration::Indefinite;

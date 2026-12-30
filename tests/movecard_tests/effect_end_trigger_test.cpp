@@ -195,6 +195,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -325,7 +326,7 @@ TEST_F(EffectEndTriggerTest, ImprintedCardLeavingEndsTheEffect)
     EXPECT_TRUE(onlyEffect()->exileOnImprintedMoved);
     game->markCommandStart();
     ASSERT_NE(move(players[0], mine, ZoneNames::GRAVE), nullptr);
-    game->pruneEffectStatics();
+    game->pruneEffectStatics(ges);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
@@ -339,7 +340,7 @@ TEST_F(EffectEndTriggerTest, EffectStaysWhileTheImprintedCardStays)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     ASSERT_NE(move(players[0], other, ZoneNames::GRAVE), nullptr);
-    game->pruneEffectStatics();
+    game->pruneEffectStatics(ges);
     EXPECT_NE(onlyEffect(), nullptr);
 }
 
@@ -354,7 +355,7 @@ TEST_F(EffectEndTriggerTest, ReturnedCardIsANewObjectAndDoesNotRevive)
     Server_Card *gone = move(players[0], mine, ZoneNames::GRAVE);
     ASSERT_NE(gone, nullptr);
     ASSERT_NE(move(players[0], gone, ZoneNames::TABLE), nullptr);
-    game->pruneEffectStatics();
+    game->pruneEffectStatics(ges);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
@@ -369,7 +370,7 @@ TEST_F(EffectEndTriggerTest, RememberedCardLeavingEndsTheEffect)
     ASSERT_NE(onlyEffect(), nullptr) << noticeText(ges).toStdString();
     EXPECT_TRUE(onlyEffect()->exileOnMoved);
     ASSERT_NE(move(players[0], mine, ZoneNames::EXILE), nullptr);
-    game->pruneEffectStatics();
+    game->pruneEffectStatics(ges);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
@@ -383,7 +384,7 @@ TEST_F(EffectEndTriggerTest, EitherSetLeavingEndsTheEffect)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
     ASSERT_NE(onlyEffect(), nullptr) << noticeText(ges).toStdString();
     ASSERT_NE(move(players[0], mine, ZoneNames::HAND), nullptr);
-    game->pruneEffectStatics();
+    game->pruneEffectStatics(ges);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 

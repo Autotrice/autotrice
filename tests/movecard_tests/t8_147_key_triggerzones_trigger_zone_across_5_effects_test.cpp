@@ -186,6 +186,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -282,6 +283,28 @@ TEST_F(TriggerZonesTest, AWatcherOnlySeesFromItsOwnZone)
         << "a TriggerZones$ Graveyard card in hand is not a watcher";
     ASSERT_NE(move(players[0], QStringLiteral("Test Grave Watch"), ZoneNames::HAND, ZoneNames::GRAVE), nullptr);
     EXPECT_EQ(castAndOffer(game, server.library, players[0], spell), 1) << "the same card in the graveyard is";
+}
+
+TEST(AnteLeaveZone, RawAnteIsSkippedWhenAnotherZoneRemains)
+{
+    // Imperial Cosmographer / Taeko / Three Tree Scribe: no card is ever in or moves to the ante zone.
+    for (const char *valid : {"Creature.Other+YouCtrl", "Card.Self,Creature.Other+YouCtrl"}) {
+        const rules::TriggerSpec spec = rules::TriggerSpec::parse(rules::ScriptAbility::parse(
+            QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Ante,Command,Exile,Hand,Library | "
+                           "ValidCard$ %1 | Execute$ X")
+                .arg(QLatin1String(valid))));
+        EXPECT_TRUE(spec.supported()) << spec.unsupported.join(",").toStdString();
+        EXPECT_EQ(spec.destinationZones, (QStringList{"command", "rfg", "hand", "deck"}));
+    }
+}
+
+TEST(AnteLeaveZone, AnteOnlyListStaysUnsupported)
+{
+    const rules::TriggerSpec spec = rules::TriggerSpec::parse(rules::ScriptAbility::parse(
+        QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Ante | ValidCard$ Creature | "
+                       "Execute$ X")));
+    EXPECT_FALSE(spec.supported());
+    EXPECT_EQ(spec.unsupported, QStringList{"trigger-zone:Destination.Ante"});
 }
 
 } // namespace

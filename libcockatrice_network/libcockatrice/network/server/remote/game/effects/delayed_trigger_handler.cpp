@@ -9,6 +9,7 @@
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_effect_statics.h"
@@ -190,8 +191,8 @@ public:
             }
         };
         const auto refuse = [&](const QString &why) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                              QStringLiteral("param:DelayedTrigger.RememberObjects"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                   QStringLiteral("param:DelayedTrigger.RememberObjects"), QStringLiteral("resolve"));
             return why;
         };
         for (const rules::DelayedTriggerSpec::RememberPart &part : spec.rememberParts) {
@@ -231,10 +232,7 @@ public:
                        form.startsWith(QLatin1String("Targeted.")) || form.startsWith(QLatin1String("ParentTarget."))) {
                 const int dot = form.indexOf(QLatin1Char('.'));
                 const QString filter = dot < 0 ? QString() : form.mid(dot + 1).trimmed();
-                QList<EffectTarget> named = ctx.targets;
-                if (named.isEmpty() && (ctx.targetCard || ctx.targetPlayer)) {
-                    named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
-                }
+                QList<EffectTarget> named = effectsupport::linkTargets(ctx);
                 if (named.isEmpty()) {
                     if (!spec.onlyIfRemembered) {
                         return QStringLiteral("this delayed trigger needs the target of an earlier link, and there is "
@@ -271,8 +269,7 @@ public:
                                                  "remembers; do it by hand"));
                 }
                 for (Server_Player *player : ctx.players) {
-                    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                    for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
+                    for (Server_Card *permanent : serverrules::permanentsOf(player)) {
                         if (ctx.isLeaving && ctx.isLeaving(permanent)) {
                             continue;
                         }
@@ -293,14 +290,11 @@ public:
                 }
             } else if (form == QLatin1String("Imprinted") || form == QLatin1String("ImprintedLKI")) {
                 // F3-8: the cards imprinted on the link's source (by `Imprint$ True`, `ImprintTokens$` or
-                // `ImprintCards$`), carried so the trigger can return or sacrifice them later. An imprint made by an
-                // earlier link of this same resolve is not on the permanent yet: the resolve tracks it as it plans.
-                Server_Card *imprintSource = ctx.sourcePermanent ? ctx.sourcePermanent : source;
-                for (Server_Card *card : imprintSource->getImprintedCards()) {
-                    addCard(card);
-                }
-                if (ctx.remembered) {
-                    for (Server_Card *card : ctx.remembered->imprinted) {
+                // `ImprintCards$`), carried so the trigger can return or sacrifice them later. A same-resolve imprint
+                // (including tokens its ImprintTokens$ link made) is read from the resolve's own set; a later resolve
+                // gets the source permanent's full set.
+                if (const auto cards = definedresolver::imprintedSet(ctx, source)) {
+                    for (Server_Card *card : *cards) {
                         addCard(card);
                     }
                 }
@@ -357,8 +351,8 @@ public:
                 const QString reason =
                     QStringLiteral("this delayed trigger's condition reads cards remembered by another effect, which "
                                    "the server doesn't keep; do it by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             judged = ctx.remembered->cards;
@@ -372,15 +366,29 @@ public:
         if (spec.conditionOnZone) {
             judged.clear();
             for (auto *each : ctx.game->getPlayers()) {
-                if (const Server_CardZone *zone = each->getZones().value(conditionZone)) {
+                if (conditionZone == QLatin1String(ZoneNames::TABLE)) {
+                    // PHASING: the battlefield is walked through permanentsOf, leaving phased-out permanents out.
+                    if (const auto *player = qobject_cast<Server_Player *>(each)) {
+                        judged.append(serverrules::permanentsOf(player));
+                    }
+                } else if (const Server_CardZone *zone = each->getZones().value(conditionZone)) {
                     judged.append(zone->getCards());
                 }
             }
         }
         // `ConditionZone$`: a carried card is judged only where the condition looks for it ("if it's still on the
-        // battlefield"). A card in another zone fails the condition.
+        // battlefield"). A card in another zone fails the condition. A card an earlier link of this resolve plans to
+        // move is judged in the zone it is going to, since the plan runs before that link moves it.
         const auto inConditionZone = [&](const Server_Card *card) {
-            return conditionZone.isEmpty() || (card->getZone() && card->getZone()->getName() == conditionZone);
+            if (conditionZone.isEmpty()) {
+                return true;
+            }
+            QString zone = card->getZone() ? card->getZone()->getName() : QString();
+            if (ctx.leaving(card)) {
+                const QString destination = ctx.leavingDestination ? ctx.leavingDestination(card) : QString();
+                zone = destination == ZoneNames::TABLE ? QString(ZoneNames::TABLE) : destination;
+            }
+            return zone == conditionZone;
         };
         if (!spec.conditionSelector.isEmpty() || !conditionZone.isEmpty()) {
             const rules::ValidSelector condition = rules::ValidSelector::parse(spec.conditionSelector);
@@ -403,8 +411,8 @@ public:
             if (!anyMatch && anyUnknown) {
                 const QString reason =
                     QStringLiteral("can't tell whether this delayed trigger's condition holds; do it by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             if (!anyMatch) {
@@ -437,8 +445,8 @@ public:
             if (!defined) {
                 const QString reason = QStringLiteral(
                     "this delayed trigger waits for a targeted player, and there is none; do it by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                                  QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
                 return reason;
             }
             rememberedPlayerIds.append(defined->getPlayerId());
@@ -452,8 +460,8 @@ public:
             const QString reason =
                 QStringLiteral("this delayed trigger waits for a remembered player, and the link carried none; do it "
                                "by hand");
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         }
 

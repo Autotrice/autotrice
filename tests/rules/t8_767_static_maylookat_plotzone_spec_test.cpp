@@ -50,7 +50,10 @@ TEST(T8StaticMayLookAtHandOwn, UnreadableFormsStayManual)
     EXPECT_TRUE(vetoed("Mode$ Continuous | AffectedZone$ Hand | Affected$ Card.YouOwn+Creature | MayLookAt$ Player"));
 }
 
-TEST(T8StaticPlotZone, StaysManual)
+TEST(T8StaticPlotZone, OnlyTheTopCardOfTheOwnLibraryIsRead)
 {
-    EXPECT_TRUE(vetoed("Mode$ PlotZone | ValidCard$ Card.TopLibrary+YouCtrl+nonLand"));
+    // Fblthp, Lost on the Range, read since #4309.
+    EXPECT_FALSE(vetoed("Mode$ PlotZone | ValidCard$ Card.TopLibrary+YouCtrl+nonLand"));
+    EXPECT_TRUE(vetoed("Mode$ PlotZone | ValidCard$ Card.TopLibrary+nonLand"));
+    EXPECT_TRUE(vetoed("Mode$ PlotZone | ValidCard$ Card.YouCtrl+nonLand"));
 }

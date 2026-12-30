@@ -159,6 +159,11 @@ QStringList destAltSVarReasons(const ScriptAbility &ability, const QMap<QString,
 /// the targeted player. The support check (effects/counter_pick.cpp) and the resolve handler both read this.
 bool removesPlayerCounters(const ScriptAbility &ability);
 
+/// CULTIST-REMOVE-ALL: `RemoveCounter | ValidTgts$ Permanent,Opponent | TargetMin$ 0 | TargetMax$ 1 | Defined$ Targeted
+/// | CounterType$ All | CounterNum$ All | RememberAmount$ True`: every counter comes off the one chosen permanent or
+/// opponent (nothing when none is chosen) and the total taken is remembered (`Count$RememberedNumber`).
+bool removesAllFromPermanentOrOpponent(const ScriptAbility &ability);
+
 /// ASSIMILATE (effects/assimilate.cpp): the graveyard-to-battlefield `ChangeZone` an `Assimilate` link stands for, and
 /// @p svars plus the SVar that move's `StaticEffect$` names (the Borg artifact type change). Both sides use them.
 ScriptAbility assimilateAsChangeZone(const ScriptAbility &link);
@@ -172,9 +177,17 @@ QStringList checkChangeType(const ScriptAbility &ability, const QMap<QString, QS
 /// text isn't that shape; a part left blank comes back as an empty string.
 QStringList eachChangeTypes(const QString &changeType);
 
+/// The `Attacking$` value of a Dig or ChangeZone that enters the creature attacking the trigger's defending player or
+/// a planeswalker they control. Rules, support check and server read this one literal.
+QString attackingDefenderOrPlaneswalkerForm();
+
 /// GRAVE-EACH: `ChangeType$ EACH A & B` picked from the caster's graveyard (or graveyard and exile): one question per
 /// type, up to one card each. Taking none is the "you may", so `Optional$ True` asks nothing of its own.
 bool picksOneOfEachFromGraveyard(const ScriptAbility &ability);
+/// t8-1045: an untargeted `Hidden$ True` Exile-to-Battlefield ChangeZone whose every `ChangeType$` alternative names
+/// `IsRemembered` (Rona, Tolarian Obliterator): the pick is bounded by the remembered cards. The support check and the
+/// server's planChosen both read this one helper.
+bool rememberedGainControlPick(const ScriptAbility &ability);
 /// M374: an `Optional$ True` Scry/Surveil that names other players (`Defined$ Player`, `Opponent`): each of them is
 /// asked their own "may" by the handler, not the caster by the generic prompt.
 bool scryAsksEachPlayer(const ScriptAbility &ability);
@@ -196,6 +209,20 @@ QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, b
 /// Whether @p ability is a gated (`ConditionPresent$` or `ConditionCheckSVar$`) move of `Defined$ Remembered` cards out
 /// of the library. Its `Optional$ True` is asked by the handler, once the condition holds and there is a card to move.
 bool movesRememberedFromLibraryIf(const ScriptAbility &ability);
+/// T8-778: "put them on the bottom of your library in a random order": `Destination$ Library | LibraryPosition$ -1 |
+/// RandomOrder$ True`, the one library-to-library move of named cards the server reads.
+bool isRandomLibraryBottom(const ScriptAbility &ability);
+/// A "you may" move of the remembered exiled card (Primal Surge). Its handler asks once an earlier step has shown it.
+bool asksRememberedExileMove(const ScriptAbility &ability);
+/// t8-1039: a "you may" move of the card an earlier link of the resolve imprinted out of exile (`Defined$ Imprinted |
+/// Origin$ Exile | Optional$ True`, Tainted Pact's "you may put that card into your hand"). Its handler asks once the
+/// earlier steps have shown the card, and its gate is read on the board they left.
+bool asksImprintedExileMove(const ScriptAbility &ability);
+/// Either of the moves above: the resolver pauses before it, so its question names a card that is shown.
+inline bool asksExiledCardMove(const ScriptAbility &ability)
+{
+    return asksRememberedExileMove(ability) || asksImprintedExileMove(ability);
+}
 
 /// Built-in families, one file each under effects/. Called once by EffectRegistry's constructor.
 void registerTapUntapChecks(EffectRegistry &registry);
@@ -216,6 +243,7 @@ void registerLibraryLookChecks(EffectRegistry &registry);
 void registerDigUntilChecks(EffectRegistry &registry);
 void registerDiscoverChecks(EffectRegistry &registry);
 void registerCascadeChecks(EffectRegistry &registry);
+void registerRippleChecks(EffectRegistry &registry);
 void registerSetStateChecks(EffectRegistry &registry);
 void registerZoneChecks(EffectRegistry &registry);
 void registerAirbendChecks(EffectRegistry &registry);
@@ -236,9 +264,119 @@ void registerCopyPermanentChecks(EffectRegistry &registry);
 void registerCopySpellChecks(EffectRegistry &registry);
 void registerChangeTargetsChecks(EffectRegistry &registry);
 void registerChangeTextChecks(EffectRegistry &registry);
+void registerExchangeTextBoxChecks(EffectRegistry &registry);
 void registerDelayedTriggerChecks(EffectRegistry &registry);
 void registerManaChecks(EffectRegistry &registry);
 void registerImmediateTriggerChecks(EffectRegistry &registry);
+/// What a reflexive trigger's `Execute$` chain (and every SVar it names) reads beyond its own links: the objects
+/// `RememberObjects$` would carry (`Remembered`, `TriggerRemembered$...`, `DelayTriggerRemembered...` and kin; a
+/// `Cleanup` link only forgets), and the trigger's own event amount (`TriggerCount$`). One predicate for the three
+/// readers: checkImmediateTrigger judges `RememberObjects$` against the detailed flags, the enter batch's follow-up
+/// gate (replacement_spec.cpp) refuses `carried` or `triggerCount` when the trigger carries nothing, and the resolve
+/// handler (immediate_trigger_handler.cpp) refuses a missing carried record only when `carried` is set.
+struct ImmediateExecuteReads
+{
+    bool carried = false;      ///< reads the carried objects, in any form
+    bool triggerCount = false; ///< reads `TriggerCount$` (the amount the trigger's own event carries)
+    bool cards = false;       ///< reads the carried cards (plain `Remembered` on a card API, `TriggerRemembered$Card*`)
+    bool players = false;     ///< reads the carried players (`Defined$ Remembered` on a player API)
+    bool cmc = false;         ///< reads `TriggerRemembered$CardManaCost`
+    bool unsupported = false; ///< reads a carried-object form the offer does not supply (CardCounters and kin)
+    bool delayTrigger = false; ///< reads `DelayTriggerRemembered` / `DelayTriggerRememberedLKI`, the delayed name
+    bool unknown = false;      ///< a strict read named an SVar the face lacks or that does not parse
+};
+/// @p carriedPlayers says whether `RememberObjects$` puts players into the reflexive trigger, so a
+/// `DelayTriggerRemembered` read is judged as a player read; the enter gate and resolve handler pass false.
+/// @p strictUnknown also counts an SVar the chain names but @p svars lacks (or that does not parse) in `unknown`.
+ImmediateExecuteReads immediateExecuteReads(const QString &execute,
+                                            const QMap<QString, QString> &svars,
+                                            bool carriedPlayers = false,
+                                            bool strictUnknown = false);
+/// True when the Execute$ chain @p execute (or any SVar it names) reads what the resolve remembered. An unknown SVar,
+/// a missing @p svars map or an unreadable chain counts as reading it, so a guarded step never binds an opaque chain.
+bool immediateExecuteReadsRemembered(const QString &execute, const QMap<QString, QString> *svars);
+
+/// The context an ImmediateTrigger link of a replacement body (or a guarded step) is read in. The contexts differ only
+/// in what they seed as Remembered, which amounts exist and whether a number can be carried into the reflexive trigger.
+struct ImmediateTriggerContext
+{
+    enum class Remembered
+    {
+        None,        ///< no remembered card is seeded; Remembered comes from an earlier link or the source's memory
+        SeededCard,  ///< one card is seeded as Remembered: the moved, entering or damaged card
+        GuardedStep, ///< the cards a guarded step remembers, known only once that step ran
+    };
+    Remembered remembered = Remembered::None;
+    bool replacedDamage = false;             ///< `ReplaceCount$DamageAmount` names the damage this body replaces
+    bool carriesNumber = true;               ///< `TriggerAmount$` / `RememberSVarAmount$` may carry a number
+    bool remembersEach = true;               ///< `RememberEach$` may offer one trigger per remembered object
+    bool carriesDiscarded = true;            ///< `RememberDiscarded$` may carry discarded cards
+    bool announces = true;                   ///< `Announce$` / `AnnounceMax$` may name an announced cost count
+    bool onlySeededRememberObjects = false;  ///< `RememberObjects$` may only name the seeded remembered card
+    bool executeNeedsCarriedObjects = false; ///< an Execute$ read of Remembered needs RememberObjects$ to carry it
+    bool guardedGate = false;                ///< bind only the `ConditionDefined$ Remembered` card gate
+};
+
+/// The contexts of the readers: an ordinary trigger (the default context), a Moved body follow-up, an entering
+/// body's follow-up, a DamageDone chain link, and the gate after a guarded remembering step.
+inline ImmediateTriggerContext immediateTriggerDefaultContext()
+{
+    return {};
+}
+inline ImmediateTriggerContext immediateTriggerMovedContext()
+{
+    ImmediateTriggerContext context;
+    context.remembered = ImmediateTriggerContext::Remembered::SeededCard;
+    context.announces = false; // a replacement body's follow-up has no ability cost whose count is announced
+    return context;
+}
+inline ImmediateTriggerContext immediateTriggerEnterContext()
+{
+    ImmediateTriggerContext context;
+    context.remembered = ImmediateTriggerContext::Remembered::SeededCard;
+    context.carriesNumber = false;
+    context.remembersEach = false;
+    context.carriesDiscarded = false;
+    context.announces = false;
+    context.onlySeededRememberObjects = true;
+    context.executeNeedsCarriedObjects = true;
+    return context;
+}
+inline ImmediateTriggerContext immediateTriggerDamageContext()
+{
+    ImmediateTriggerContext context;
+    context.remembered = ImmediateTriggerContext::Remembered::SeededCard;
+    context.replacedDamage = true;
+    context.announces = false;
+    return context;
+}
+inline ImmediateTriggerContext immediateTriggerGuardedContext()
+{
+    ImmediateTriggerContext context;
+    context.remembered = ImmediateTriggerContext::Remembered::GuardedStep;
+    context.carriesNumber = false;
+    context.remembersEach = false;
+    context.carriesDiscarded = false;
+    context.announces = false;
+    context.guardedGate = true;
+    return context;
+}
+
+/// What the shared ImmediateTrigger check found. @ref reasons is every reason the link cannot be read;
+/// @ref contextReasons is the subset the context itself refuses (a key the context has nothing to supply for), so the
+/// enter gate can name its own refusal before the link's other reasons.
+struct ImmediateTriggerCheck
+{
+    QStringList reasons;
+    QStringList contextReasons;
+};
+
+/// The one check of whether an ImmediateTrigger link may be read in @p context. registerImmediateTriggerChecks uses
+/// the default context; replacement-body Moved, enter and DamageDone paths and the guarded-step gate pass their own.
+ImmediateTriggerCheck checkImmediateTriggerInContext(const ScriptAbility &ability,
+                                                     bool playerChosen,
+                                                     const QMap<QString, QString> *svars,
+                                                     const ImmediateTriggerContext &context);
 void registerAttackExertChecks(EffectRegistry &registry);
 void registerAttackEnlistChecks(EffectRegistry &registry);
 void registerPeekAndRevealChecks(EffectRegistry &registry);
@@ -254,6 +392,8 @@ void registerDiscardUnlessChecks(EffectRegistry &registry);
 void registerLifeEndChecks(EffectRegistry &registry);
 void registerVentureChecks(EffectRegistry &registry);
 void registerDayTimeChecks(EffectRegistry &registry);
+void registerVoteDoneChecks(EffectRegistry &registry);
+void registerRestartGameChecks(EffectRegistry &registry);
 
 } // namespace rules
 

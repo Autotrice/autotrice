@@ -29,7 +29,7 @@ struct PromptOption
     QString group = QString();
 };
 
-/// A question the resolver needs answered before it can continue (docs/forge-rules.md, step 4).
+/// A question the resolver needs answered before it can continue (docs/forge-rules.md, "Prompt protocol").
 struct PromptSpec
 {
     enum Kind
@@ -46,6 +46,11 @@ struct PromptSpec
         PickAmounts = 8, ///< answer is one amount per option, in order: each in [0, option.max], sum in [min, max]
     } kind = Confirm;
     int responderId = -1; ///< who answers; -1 is the caster
+    /// CR 722.2: the player whose library is being searched under another player's control (Opposition Agent).
+    /// While this question is open both that player and the responder (its controller, or whoever acts for the
+    /// responder) see the full prompt and the searcher's view; the searcher still cannot answer. -1 on an ordinary
+    /// question.
+    int searchSearcherId = -1;
     bool valid = false;   ///< set by PromptCursor when the resolver stopped to ask this
     QString text;
     int min = 1;
@@ -55,10 +60,12 @@ struct PromptSpec
     bool charmMode = false;  ///< the question is a Charm spell's mode pick (MODES-AT-CAST asks it at cast time)
     bool repeatable = false; ///< PickMode: an option may be answered more than once (Charm CanRepeatModes$)
     int budget = 0; ///< PickMode: when above 0 the answered options' weights may not add up to more (Charm Pawprint$)
+    /// A budget of zero still binds (WithTotalCMC$ 0 takes only cards of mana value 0): PickCards sets this with it.
+    bool budgeted = false;
     /// True when the answered @p keys weigh no more than the budget (always true without one).
     [[nodiscard]] bool withinBudget(const QStringList &keys) const
     {
-        if (budget <= 0) {
+        if (budget <= 0 && !budgeted) {
             return true;
         }
         qint64 total = 0;
@@ -88,6 +95,32 @@ struct PromptSpec
     bool noPromptIfUnanswered = false;
     QList<PromptOption> options;
 };
+
+/// B1: a two-option prompt of @p kind (PickMode, UnlessPay, ...) answered by @p responderId. Labels default to the
+/// keys.
+inline PromptSpec twoOptionPrompt(PromptSpec::Kind kind,
+                                  int responderId,
+                                  const QString &question,
+                                  const QString &firstKey,
+                                  const QString &secondKey,
+                                  const QString &firstLabel = QString(),
+                                  const QString &secondLabel = QString())
+{
+    PromptSpec spec;
+    spec.kind = kind;
+    spec.responderId = responderId;
+    spec.text = question;
+    spec.options = {{firstKey, firstLabel.isEmpty() ? firstKey : firstLabel},
+                    {secondKey, secondLabel.isEmpty() ? secondKey : secondLabel}};
+    return spec;
+}
+
+/// B1: a yes/no Confirm prompt (option keys `yes` and `no`).
+inline PromptSpec confirmPrompt(int responderId, const QString &question)
+{
+    return twoOptionPrompt(PromptSpec::Confirm, responderId, question, QStringLiteral("yes"), QStringLiteral("no"),
+                           QStringLiteral("Yes"), QStringLiteral("No"));
+}
 
 /**
  * Feeds stored answers to the resolver. Planning asks the same questions in the same order every
@@ -212,6 +245,9 @@ public:
     /// Set while planning once an amount counted cards inside a library: later questions hide their amounts.
     bool readLibraryCards = false;
     QString refusal;
+    /// Out: the resolve was refused only because the player has not drawn a required target yet. They draw them and
+    /// resolve again, so it is not an automation gap.
+    bool missingTargets = false;
     /// In: stop before the question that reveals cards an earlier Draw link will draw, keeping the links before it.
     bool truncateAtReveal = false;
     /// Out: @ref needed is such a question (its options include cards about to be drawn).
@@ -240,6 +276,7 @@ struct PendingResolve
     QString cardName;
     QString faceName;
     int responderId = -1;
+    int resolvedById = -1; ///< OPPONENT-RESOLVES: who pressed Resolve when it wasn't the caster
     QList<QStringList> answers;
     PromptSpec spec;
     int deadline = 0; ///< Server_Game::secondsElapsed at which it times out
@@ -252,6 +289,17 @@ struct PendingResolve
     /// ETB-COPY: the question is a card's enters-as-a-copy choice. casterId is the card's controller and cardId the
     /// card, which is on the battlefield, not the stack; the answer applies the copy (server_enter_copy.h).
     bool enterCopy = false;
+    /// OPTIONAL-UNTAP: the question is whether a held permanent with "You may choose not to untap CARDNAME during your
+    /// untap step" untaps now (PICK_MODE, options `untap` and `keep`). casterId is the controller, cardId the
+    /// permanent. Cancelling or timing out untaps it.
+    bool optionalUntap = false;
+    /// KW-OPENING-HAND: the question is which cards with MayEffectFromOpeningHand (a Leyline) begin the game on the
+    /// battlefield (PICK_CARDS from the hand, none is fine). casterId is the owner. cardId is the card when it is the
+    /// only one. The other players see neither the cards nor how many there are.
+    bool openingHand = false;
+    /// With openingHand: the question is the mandatory exile of one card from the hand after a Gemstone Caverns came
+    /// in (PICK_CARDS, exactly one, no cancel: an unanswered question exiles the first listed card).
+    bool openingHandExile = false;
     /// PROMPT-S4b: with enterCopy, the question is a card's "as it enters, choose a type / color" (PICK_MODE) and the
     /// answer is stored on the card (server_enter_copy.cpp).
     bool enterChoice = false;
@@ -308,6 +356,9 @@ struct PendingResolve
         /// 17b: which `K:AlternateAdditionalCost` option to pay (PICK_MODE, one option per cost field, keyed by
         /// index). Asked first; answering it reopens the question for the modes.
         CastExtraCost = 2,
+        /// ANNOUNCED-NUMBER / ANNOUNCED-COST: a number (`AnnounceType$ ChooseNumber`) or how often an additional cost
+        /// is paid (`K:AnnouncedCost`). One question each, asked before the modes.
+        CastNumber = 3,
     } castChoice = NoCastChoice;
 };
 

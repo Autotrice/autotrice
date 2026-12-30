@@ -64,6 +64,7 @@ class Command_UndoResolve;
 class Command_ActivateAbility;
 class Command_TapForMana;
 class Command_UndoMana;
+class Command_KeepHand;
 class Command_KeepHandSize;
 class Command_RewindVote;
 class Command_SetPhaseStops;
@@ -94,6 +95,10 @@ protected:
     /// #2325: the controlling admin's user id, whose saved decks this test player loads.
     int testPlayerDeckOwnerId = -1;
     virtual void getPlayerProperties(ServerInfo_PlayerProperties &result);
+    /// OPPONENT-RESOLVES: Command_ResolveCard for a trigger offer on another player's stack. Runs as that player's own
+    /// command when serverrules::opponentWhoMayResolve names this one; refused otherwise.
+    Response::ResponseCode
+    resolveForOpponent(const Command_ResolveCard &cmd, ResponseContainer &rc, GameEventStorage &ges);
     /// Routes @p command to its cmdX handler; processGameCommand wraps this.
     Response::ResponseCode
     dispatchGameCommand(const GameCommand &command, ResponseContainer &rc, GameEventStorage &ges);
@@ -223,6 +228,8 @@ public:
     cmdRemoveTestPlayer(const Command_RemoveTestPlayer &cmd, ResponseContainer &rc, GameEventStorage &ges);
     /// UNDO-S4: an answer to (or the withdrawal of) the pending rewind request.
     Response::ResponseCode cmdRewindVote(const Command_RewindVote &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode
+    cmdKeepHand(const Command_KeepHand &cmd, ResponseContainer &rc, GameEventStorage &ges);
     Response::ResponseCode
     cmdKeepHandSize(const Command_KeepHandSize &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual int getManaActionsRecorded() const

@@ -88,7 +88,7 @@ bool eachProvider(Server_Game *game,
         if (card->getFaceDown() || !exists(card)) {
             return false;
         }
-        const rules::CardFace *printed = printedFaceOf(library, card);
+        const rules::CardFace *printed = textBoxFaceOf(library, card);
         if (!printed || printed->statics.isEmpty()) {
             return false;
         }
@@ -295,30 +295,39 @@ bool cardMatches(Server_Game *game,
     // `sharesNameWith ExiledWith` / `Remembered.ExiledWithSource` / `ValidExile Card.ExiledWithSource`: the cards the
     // hosting permanent exiled and still holds in exile; `sharesNameWith RememberedLKI`: the cards a hosting Effect
     // remembered. A slot nobody fills stays Unknown, so the restriction is never judged against a guessed set.
+    const auto appendNameFacts = [&](rules::CardFacts::NameRef &names, const rules::CardFacts &cf) {
+        rules::CardFacts::NameRef one;
+        fillNameRefFromFacts(cf, one);
+        names.known = names.known && one.known;
+        for (const QString &name : one.names) {
+            if (!names.names.contains(name)) {
+                names.names.append(name);
+            }
+        }
+        if (one.manaValues.known && names.manaValues.known) {
+            for (const int value : one.manaValues.values) {
+                if (!names.manaValues.values.contains(value)) {
+                    names.manaValues.values.append(value);
+                }
+            }
+        } else {
+            names.manaValues.known = false;
+        }
+    };
     if (!p.effect && game && p.card) {
         facts.exiledRef.names.known = true;
+        facts.exiledRef.names.manaValues.known = true;
         for (const Server_Card *exiled : exiledWithHost(game, p.card)) {
             const rules::CardFacts cf = factsOf(library, const_cast<Server_Card *>(exiled), false, false, false);
-            if (cf.nameKnown) {
-                if (!facts.exiledRef.names.names.contains(cf.name)) {
-                    facts.exiledRef.names.names.append(cf.name);
-                }
-            } else if (!cf.nameless) {
-                facts.exiledRef.names.known = false;
-            }
+            appendNameFacts(facts.exiledRef.names, cf);
         }
     } else if (p.effect && p.effect->remembers) {
         facts.rememberedRef.names.known = true;
+        facts.rememberedRef.names.manaValues.known = true;
         facts.rememberedRef.names.names = p.effect->rememberedNames; // kept after the card has moved on
         for (const Server_Card *remembered : p.effect->remembered) {
             const rules::CardFacts cf = factsOf(library, const_cast<Server_Card *>(remembered), false, false, false);
-            if (cf.nameKnown) {
-                if (!facts.rememberedRef.names.names.contains(cf.name)) {
-                    facts.rememberedRef.names.names.append(cf.name);
-                }
-            } else if (!cf.nameless) {
-                facts.rememberedRef.names.known = false;
-            }
+            appendNameFacts(facts.rememberedRef.names, cf);
         }
     }
     if (p.effect) {
@@ -358,8 +367,9 @@ bool spellCmcExceeds(Server_Game *game,
         if (anyTypeChangingStatic(livePlayers(game), library)) {
             // Fails open (the cast stays allowed), but on record: a static may have turned permanents into or out of
             // lands.
-            gaplog::recordGap(game, QStringLiteral("refused:cast"), providerName(p), {}, QStringLiteral("CantBeCast"),
-                              QStringLiteral("cmcGT$ Land: a static changes permanent types"), QStringLiteral("cast"));
+            gaplog::noteResolveGap(
+                game, QStringLiteral("refused:cast"), providerName(p), {}, QStringLiteral("CantBeCast"),
+                QStringLiteral("cmcGT$ Land: a static changes permanent types"), QStringLiteral("cast"));
             return false;
         }
         limit = -1;
@@ -372,7 +382,7 @@ bool spellCmcExceeds(Server_Game *game,
                 const rules::CardFacts facts = factsOf(library, card, true, false, false, card);
                 if (!facts.typesKnown || facts.typesMutable) {
                     // Fails open (the cast stays allowed), but on record: the land count can't be read.
-                    gaplog::recordGap(
+                    gaplog::noteResolveGap(
                         game, QStringLiteral("refused:cast"), providerName(p), {}, QStringLiteral("CantBeCast"),
                         QStringLiteral("cmcGT$ Land: a permanent's types can't be read"), QStringLiteral("cast"));
                     return false;
@@ -381,8 +391,9 @@ bool spellCmcExceeds(Server_Game *game,
             }
         }
         if (limit < 0) {
-            gaplog::recordGap(game, QStringLiteral("refused:cast"), providerName(p), {}, QStringLiteral("CantBeCast"),
-                              QStringLiteral("cmcGT$ Land: the caster was not found"), QStringLiteral("cast"));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:cast"), providerName(p), {},
+                                   QStringLiteral("CantBeCast"),
+                                   QStringLiteral("cmcGT$ Land: the caster was not found"), QStringLiteral("cast"));
             return false;
         }
     }
@@ -512,6 +523,17 @@ bool activationHasFlash(Server_Game *game,
                p.spec.affectsCaster(activatorId == p.controller->getPlayerId(),
                                     activatorId == game->getActivePlayer()) &&
                cardMatches(game, library, p, source, sourceControllerId) && conditionHolds(game, library, p);
+    });
+}
+
+bool activatesAsIfHaste(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *source)
+{
+    if (!game->getAutomateCardEffects() || !source->getZone()) {
+        return false;
+    }
+    const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
+    return eachProvider(game, library, rules::CastRestrictionStatic::ActivateAsIfHaste, source, [&](const Provider &p) {
+        return cardMatches(game, library, p, source, sourceControllerId) && conditionHolds(game, library, p);
     });
 }
 
@@ -711,22 +733,39 @@ bool flashPermission(Server_Game *game,
 }
 } // namespace
 
-bool mayFlashKeywordIsUsed(Server_Game *game,
-                           const rules::CardScriptLibrary &library,
-                           int casterId,
-                           const Server_Card *spell,
-                           int xValue,
-                           bool payingAltCost)
+/// Whether the printed face has `K:MayFlashSac` (cast as though it had flash, sacrificed later).
+static bool hasMayFlashSac(const rules::CardFace &face)
+{
+    for (const QString &keyword : face.keywords) {
+        if (keyword.trimmed().compare(QLatin1String("MayFlashSac"), Qt::CaseInsensitive) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Shared by mayFlashKeywordIsUsed (MayFlashCost) and mayFlashSacIsUsed (MayFlashSac).
+static bool mayFlashUsed(Server_Game *game,
+                         const rules::CardScriptLibrary &library,
+                         int casterId,
+                         const Server_Card *spell,
+                         int xValue,
+                         bool payingAltCost,
+                         bool sacKeyword)
 {
     const rules::CardFace *face = serverrules::printedFaceOf(library, spell);
     if (!face) {
         return false;
     }
     bool hasMayFlash = false;
-    for (const QString &keyword : face->keywords) {
-        bool isMayFlash = false;
-        rules::CostModifier::fromMayFlashKeyword(keyword, true, &isMayFlash);
-        hasMayFlash |= isMayFlash;
+    if (sacKeyword) {
+        hasMayFlash = hasMayFlashSac(*face);
+    } else {
+        for (const QString &keyword : face->keywords) {
+            bool isMayFlash = false;
+            rules::CostModifier::fromMayFlashKeyword(keyword, true, &isMayFlash);
+            hasMayFlash |= isMayFlash;
+        }
     }
     if (!hasMayFlash) {
         return false;
@@ -747,6 +786,26 @@ bool mayFlashKeywordIsUsed(Server_Game *game,
         return false;
     }
     return !flashPermission(game, library, casterId, spell, *face, xValue);
+}
+
+bool mayFlashKeywordIsUsed(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           int casterId,
+                           const Server_Card *spell,
+                           int xValue,
+                           bool payingAltCost)
+{
+    return mayFlashUsed(game, library, casterId, spell, xValue, payingAltCost, false);
+}
+
+bool mayFlashSacIsUsed(Server_Game *game,
+                       const rules::CardScriptLibrary &library,
+                       int casterId,
+                       const Server_Card *spell,
+                       int xValue,
+                       bool payingAltCost)
+{
+    return mayFlashUsed(game, library, casterId, spell, xValue, payingAltCost, true);
 }
 
 QString castTimingRefusal(Server_Game *game,
@@ -841,8 +900,11 @@ QString castTimingRefusal(Server_Game *game,
         return {};
     }
     // FLASH-FOR-A-PRICE: MayFlashCost:<n> lets the spell be cast as though it had flash, charging {n} more (the cost
-    // payer adds it, see costChanges); a MayFlashCost the server can't read grants nothing. MayFlashSac is still
-    // manual: its sacrifice at the cleanup step has no duty moment the server can run yet.
+    // payer adds it, see costChanges); a MayFlashCost the server can't read grants nothing. MayFlashSac grants it
+    // too; the payment marks the spell and its permanent is sacrificed at the end step (an EndStepDuty).
+    if (hasMayFlashSac(*face)) {
+        return {};
+    }
     for (const QString &keyword : face->keywords) {
         bool isMayFlash = false;
         const rules::CostModifier mayFlash = rules::CostModifier::fromMayFlashKeyword(keyword, true, &isMayFlash);

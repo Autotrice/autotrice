@@ -16,6 +16,7 @@ set(HEADERS
     game/undo_entries.h
     game/rewind_vote.h
     game/server_card_effects.h
+    game/left_effects.h
     game/server_effect_statics.h
     game/server_combat.h
     game/server_turn_hooks.h
@@ -24,6 +25,7 @@ set(HEADERS
     game/server_cant_actions.h
     game/server_cant_target.h
     game/server_cardzone.h
+    game/server_cost_parts.h
     game/server_counter.h
     game/game_config.h
     game/server_deck_validation_strategy.h
@@ -34,6 +36,7 @@ set(HEADERS
     game/server_match_result_strategy.h
     game/server_abilities.h
     game/server_mana.h
+    game/server_cast_options.h
     game/server_granted_abilities.h
     game/server_keyword_statics.h
     game/server_lost_abilities.h
@@ -90,10 +93,13 @@ add_library(
   game/effects/copy_spell_handler.cpp
   game/effects/change_targets_handler.cpp
   game/effects/change_text_handler.cpp
+  game/effects/exchange_text_box_handler.cpp
   game/effects/attach_handler.cpp
   game/effects/permanent_handler.cpp
   game/effects/counter_pick_handler.cpp
   game/effects/counter_defined_handler.cpp
+  game/effects/counter_spell_handler.cpp
+  game/effects/mill_handler.cpp
   game/effects/multiply_counter_handler.cpp
   game/effects/choose_handler.cpp
   game/effects/effect_static_handler.cpp
@@ -101,7 +107,7 @@ add_library(
   game/effects/fight_handler.cpp
   game/effects/explore_handler.cpp
   game/effects/immediate_trigger_handler.cpp
-  game/effects/venture_handler.cpp
+  game/effects/designation_handler.cpp
   game/effects/ring_tempts_handler.cpp
   game/effects/attack_enlist_handler.cpp
   game/effects/attack_exert_handler.cpp
@@ -120,10 +126,13 @@ add_library(
   game/effects/empower_handler.cpp
     game/effects/manifest_handler.cpp
   game/effects/protection_handler.cpp
+  game/effects/ripple_handler.cpp
   game/effects/fixed_tokens_handler.cpp
   game/effects/token_replace.cpp
   game/effects/prevent_damage_handler.cpp
   game/effects/day_time_handler.cpp
+  game/effects/restart_game_handler.cpp
+  game/effects/vote_done_handler.cpp
   game/effects/change_speed_handler.cpp
   game/effects/noted_players_handler.cpp
   game/effects/debuff_handler.cpp
@@ -135,13 +144,16 @@ add_library(
   game/effects/combat_block_handler.cpp
   game/effects/learn_handler.cpp
   game/effects/connive_handler.cpp
+  game/effects/control_player_handler.cpp
   game/effects/detain_handler.cpp
+  game/effects/destroy_handler.cpp
   game/effects/soulbond_handler.cpp
   game/effects/endure_handler.cpp
   game/effects/protection_all_handler.cpp
   game/effects/each_damage_handler.cpp
   game/effects/remove_from_combat_handler.cpp
   game/effects/add_phase_handler.cpp
+  game/effects/put_sticker_handler.cpp
   game/effects/repeat_expand.cpp
   game/effects/regenerate_handler.cpp
   game/effects/replacement_body.cpp
@@ -159,12 +171,16 @@ add_library(
   game/effects/dice_handler.cpp
   game/effects/peek_reveal_handler.cpp
   game/effects/reveal_look_handler.cpp
-  game/effects/life_end_handler.cpp
+  game/effects/draw_handler.cpp
+  game/effects/game_end_handler.cpp
+  game/effects/life_handler.cpp
   game/effects/discard_sacrifice_arm.cpp
   game/resolve_pause.cpp
   game/effects/damage_counter_removal.cpp
+  game/effects/damage_planner.cpp
+  game/effects/leave_planner.cpp
   game/effects/pump_arm.cpp
-  game/effects/deal_damage_arm.cpp
+  game/effects/deal_damage_handler.cpp
   game/server_abilities.cpp
   game/effects/zone_handler.cpp
   game/effects/balance_handler.cpp
@@ -179,6 +195,7 @@ add_library(
   game/server_commander_party.cpp
   game/server_combat.cpp
   game/server_phasing.cpp
+  game/server_exile_by.cpp
   game/server_combat_restrictions.cpp
   game/server_cast_restrictions.cpp
   game/server_cant_actions.cpp
@@ -189,6 +206,7 @@ add_library(
   game/server_mana.cpp
   game/server_morph.cpp
   game/server_granted_abilities.cpp
+  game/server_ignore_effect.cpp
   game/server_control_statics.cpp
   game/server_keyword_statics.cpp
   game/server_lost_abilities.cpp
@@ -196,6 +214,7 @@ add_library(
   game/server_top_card_statics.cpp
   game/server_player.cpp
   game/server_life_statics.cpp
+  game/server_mill_cost.cpp
   game/server_pt_statics.cpp
   game/server_eval_cache.cpp
   game/server_rules_support.cpp
@@ -273,3 +292,8 @@ target_precompile_headers(
 )
 
 target_precompile_headers(libcockatrice_network_server_remote REUSE_FROM cockatrice_pch_server_remote)
+
+# server_card_effects.cpp outgrew MSVC's default object-section limit (C1128).
+if(MSVC)
+  set_source_files_properties(game/server_card_effects.cpp PROPERTIES COMPILE_OPTIONS "/bigobj")
+endif()

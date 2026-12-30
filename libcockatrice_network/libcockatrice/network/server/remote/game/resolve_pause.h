@@ -1,6 +1,7 @@
 #ifndef SERVER_RESOLVE_PAUSE_H
 #define SERVER_RESOLVE_PAUSE_H
 
+#include "effects/late_link.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_prompt.h"
@@ -25,10 +26,10 @@ class GameEventStorage;
 class Server_AbstractParticipant;
 class Server_Game;
 
-/// Level 3 resolve pause (docs/forge-rules.md): a resolve that runs an earlier part, leaves the spell on the stack and
-/// holds the triggers that part made (CR 603.3b), asks subsequent decisions against the live board (or skips/evaluates
-/// conditional Scry/Surveil/picks when reached), and finishes all executed segments inside one ResolveRecord. One
-/// prompt question is open at a time, so every exit goes through finishPausedResolve().
+/// Level 3 resolve pause (docs/forge-rules.md, "Resolve pause"): a resolve that runs an earlier part, leaves the
+/// spell on the stack and holds the triggers that part made (CR 603.3b), asks subsequent decisions against the live
+/// board (or skips/evaluates conditional Scry/Surveil/picks when reached), and finishes all executed segments inside
+/// one ResolveRecord. One prompt question is open at a time, so every exit goes through finishPausedResolve().
 namespace resolvepause
 {
 
@@ -63,7 +64,9 @@ struct SavedRemembered
     QList<SavedCardRef> chosen;
     bool chosenProduced = false;
     QList<SavedCardRef> imprinted;
+    bool imprintedProduced = false;
     QList<int> pendingTokenGroups;
+    QList<int> pendingImprintGroups;
     QHash<int, QList<SavedCardRef>> tokenGroups;
     std::optional<bool> chosenRight;
     std::optional<bool> chosenEvenOdd;
@@ -128,6 +131,13 @@ struct PauseResumeState
     /// after a pause still reads its own amounts.
     QMap<QString, QString> splicedSvars;
     QList<SavedDamagedCard> damagedOrder;
+    /// t8-818a: the roll, question and random-charm counters of the plan, so a later Repeat pass expanded after a pause
+    /// reads its own roll, not an earlier pass's.
+    int rollsPlanned = 0;
+    int offersPlanned = 0;
+    int randomCharmsPlanned = 0;
+    /// review-G6-L3: which of the links the plan expands late (by index into links).
+    QList<resolvesegment::LateLink> lateLinks;
 };
 
 struct PausedResolve
@@ -142,12 +152,14 @@ struct PausedResolve
     QString pauseNoun;                              ///< lowercase description for partial-resolve notices
     QPointer<Server_Card> source;                   ///< the permanent an ability came from, for "other" selectors
     QList<QPair<QPointer<Server_Card>, int>> dealt; ///< damage marked by executed segments (undo takes it off again)
-    QList<TriggerEvent> damageEvents;               ///< what the resolve offers last, held until it has finished
-    QList<TriggerEvent> heldTriggers;               ///< what earlier segments triggered, held likewise (CR 603.3b)
-    HeldSagas heldSagas;                            ///< the Saga chapters earlier segments reached, held likewise
-    bool held = false;                              ///< heldTriggers was filled for the current paused command
-    bool redirected = false;                        ///< the pick failed because a replacement redirects the discard
-    bool undone = false;                            ///< undoPausedResolve took the executed segments back
+    /// Creatures an executed segment dealt Deathtouch damage to: the lethal check after the pause still sees them.
+    QList<QPointer<Server_Card>> deathtouchDealt;
+    QList<TriggerEvent> damageEvents; ///< what the resolve offers last, held until it has finished
+    QList<TriggerEvent> heldTriggers; ///< what earlier segments triggered, held likewise (CR 603.3b)
+    HeldSagas heldSagas;              ///< the Saga chapters earlier segments reached, held likewise
+    bool held = false;                ///< heldTriggers was filled for the current paused command
+    bool redirected = false;          ///< the pick failed because a replacement redirects the discard
+    bool undone = false;              ///< undoPausedResolve took the executed segments back
     bool finished = false;
     /// F2-7: set when the question is asked before combat damage is dealt: the command to run again with the answers.
     /// Nothing has changed yet, so every other way out has nothing to finish or take back.

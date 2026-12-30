@@ -79,7 +79,7 @@ TEST(AltCostDiscardTapSpec, RealScripts)
         EXPECT_TRUE(supported(file)) << file;
     }
     EXPECT_FALSE(supported("f/foil.txt"));
-    // Dream Halls grants its cost to other spells: the line parses, but the card stays manual (#2728).
+    // Dream Halls grants its cost to other spells: it is no cost of its own, and the payment reads it (#3338).
     QFile halls(folder + QStringLiteral("/d/dream_halls.txt"));
     ASSERT_TRUE(halls.open(QIODevice::ReadOnly));
     const CardFace face = CardScript::parse(QString::fromUtf8(halls.readAll())).faces.value(0);
@@ -93,5 +93,5 @@ TEST(AltCostDiscardTapSpec, RealScripts)
     for (const AbilitySupport &ability : support.abilities) {
         reasons += ability.reasons;
     }
-    EXPECT_TRUE(reasons.contains("static:AlternativeCost:other-spells")) << reasons.join(",").toStdString();
+    EXPECT_FALSE(reasons.contains("static:AlternativeCost:other-spells")) << reasons.join(",").toStdString();
 }

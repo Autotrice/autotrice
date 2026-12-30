@@ -161,6 +161,5 @@
                 "accepted": true
             }
         }
-    ],
-    "xfail": "1ebf9e7e support_mismatch (The Nipton Lottery): RESOLVE_REFUSED: The Nipton Lottery code : can't tell whether The Nipton Lottery is Creature.nonChosenCard; resolve it by hand"
+    ]
 }

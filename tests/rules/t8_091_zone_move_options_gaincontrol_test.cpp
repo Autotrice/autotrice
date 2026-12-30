@@ -122,10 +122,13 @@ TEST(T8ZoneMoveOptionsGainControl, DigUntilOffTheBattlefieldStaysManual)
     EXPECT_TRUE(has(reasons, "param:DigUntil.GainControl")) << reasons.join(',').toStdString();
 }
 
-TEST(T8ZoneMoveOptionsGainControl, DigGainControlStaysManual)
+TEST(T8ZoneMoveOptionsGainControl, DigGainControlOntoTheBattlefieldIsSupportedElsewhereStaysManual)
 {
-    // The Dig server handler does not change control of the picked cards yet.
-    const QStringList reasons =
+    // t8-654: the Dig handler puts the picked cards on the caster's battlefield; no other destination is read.
+    const QStringList onto =
         linkReasons("Dig | DigNum$ 2 | ChangeNum$ All | DestinationZone$ Battlefield | GainControl$ True");
-    EXPECT_TRUE(has(reasons, "param:Dig.GainControl")) << reasons.join(',').toStdString();
+    EXPECT_FALSE(has(onto, "param:Dig.GainControl")) << onto.join(',').toStdString();
+    const QStringList toHand =
+        linkReasons("Dig | DigNum$ 2 | ChangeNum$ All | DestinationZone$ Hand | GainControl$ True");
+    EXPECT_TRUE(has(toHand, "param:Dig.GainControl")) << toHand.join(',').toStdString();
 }

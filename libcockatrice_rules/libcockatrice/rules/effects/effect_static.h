@@ -181,6 +181,10 @@ struct EffectReplacementLine
     /// CE5: the same for `IsImprinted` (alone or beside `IsRemembered`): the cards the effect imprints.
     bool sourceImprinted = false;
     bool targetImprinted = false;
+    /// t8-902: a redirect line whose `ValidSource$` was `Card.ChosenCardStrict,Emblem.ChosenCard`: the filter is
+    /// dropped from @ref line and the source is read as the imprinted set (@ref sourceImprinted), which the handler
+    /// fills with the card the link's ChooseSource picked.
+    bool sourceChosen = false;
     bool cardRemembered = false; ///< `Event$ Moved`'s `ValidCard$` reads the remembered set as `IsRemembered`.
     /// RX1: a `PreventionEffect$ True` line whose `ReplaceWith$` is exactly the self-exile tail (`DB$ ChangeZone |
     /// Defined$ Self | Origin$ Command | Destination$ Exile`). @ref line is then the line without the tail: a plain
@@ -195,6 +199,14 @@ struct EffectReplacementLine
     /// the same prevention with the player filter dropped, and the server applies it only to the players the Effect
     /// remembered (Flames of the Blood Hand).
     bool playerRemembered = false;
+    /// t8-459: a `Prevent$ True` DamageDone line whose `ValidSource$` was `<type>.!IsRemembered` (any source but the
+    /// remembered cards) or `<type>.ControlledBy Player.IsRemembered` (a source a remembered player controls).
+    bool sourceNotRemembered = false;
+    bool sourceControllerRemembered = false;
+    /// A DamageDone line whose `ValidTarget$` was `Player.IsRemembered,Permanent.ControlledBy Player.IsRemembered`
+    /// (Lightning, Army of One): @ref line reads `Player,Permanent` and the server requires the damaged player, or
+    /// the damaged permanent's controller, to be a player the Effect remembered.
+    bool targetOrControllerRemembered = false;
 };
 /// @p svars lets the line's `ReplaceWith$` body be read (RX1); without it only the plain `Prevent$ True` form is.
 EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap<QString, QString> &svars = {});
@@ -267,6 +279,11 @@ struct EffectStaticSpec
     /// R1: `Duration$ UntilYourNextUpkeep`: lapses as its owner's next upkeep begins (a stored permission lapses with
     /// the turn's start instead, which is the same moment: no player has priority in the untap step).
     bool untilNextUpkeep = false;
+    /// t8-836: `Duration$ ThisTurnAndNextTurn`: lasts until the end of the turn after this one (any player's).
+    bool thisTurnAndNextTurn = false;
+    /// t8-836: `Duration$ UntilTargetedUntaps`: a remembered card is forgotten once it is untapped, and the effect ends
+    /// with the last one.
+    bool untilTargetedUntaps = false;
     /// C4: `Duration$ UntilTheEndOfYourNextUntap`, read only for an Effect whose replacements are all Untap holds:
     /// lasts through its controller's next untap step.
     bool untilEndOfNextUntap = false;
@@ -289,6 +306,10 @@ struct EffectStaticSpec
     QString rememberValid;
     /// True when @ref rememberObjects is `TriggeredPlayer`: the link remembers a player, not a card.
     bool remembersPlayer = false;
+    /// `RememberObjects$ Targeted & TargetedOwner` read by a `sharesNameWith RememberedLKI` static with `Caster$
+    /// Player.IsRemembered` (Reflector Mage): the server keeps only the target's last-known name (taken before it
+    /// moved) and its owner, not the card.
+    bool remembersTargetedNames = false;
     /// True when @ref rememberObjects carries cards (a card part beside a player one, e.g. `ChosenPlayer & Targeted`).
     bool remembersCards = false;
     /// `RememberObjects$ TriggeredCard`: the link remembers the spell (or permanent) the trigger it is chained from was
@@ -333,6 +354,15 @@ struct EffectStaticSpec
     /// or a comma list of them; empty when absent.
     QString exileOnMoved;
     QString forgetOnMoved;
+    /// `ImprintOnHost$ True` on a permission-only Effect: its stored permissions are the host's imprint, which a later
+    /// `ChangeZone | Defined$ Imprinted | Origin$ Command | Destination$ Exile` of the same host ends.
+    bool imprintOnHost = false;
+    /// `ForgetOnPhasedIn$ True`: a remembered card is dropped from the set once it is phased in again (CR 702.26);
+    /// the effect ends once none is left. Needs `RememberObjects$` cards.
+    bool forgetOnPhasedIn = false;
+    /// `ForgetOnPhasedIn$` with a hosted trigger that phases the cards in `Tapped$ True`: so does the phase-in made
+    /// when the source is gone (a token copy that left, a conceded controller).
+    bool phaseInTapped = false;
     /// `ForgetCounter$ Type`: a remembered card is dropped from the set once it has no counter of that type left
     /// (normalized name). Needs `RememberObjects$` cards; empty when absent.
     QString forgetCounter;
@@ -343,6 +373,8 @@ struct EffectStaticSpec
     /// the link resolves and keeps on the entry, where an effect-hosted cost modifier reads `Count$ChosenNumber`.
     QString chosenNumber;
     QStringList reasons; ///< why the link can't be run; empty when it can
+    /// GRANTED-KW-MANUAL: support-only reasons for a granted keyword left to the players; they do not refuse the link.
+    QStringList manualReasons;
 
     [[nodiscard]] bool supported() const
     {

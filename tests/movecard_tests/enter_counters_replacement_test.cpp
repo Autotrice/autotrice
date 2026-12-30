@@ -30,6 +30,7 @@
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -140,13 +141,36 @@ const char *kScripts[][2] = {
                "CounterNum$ 2\n"},
 };
 
+const char *kDynamicScripts[][2] = {
+    {"captain", "Name:Test Captain\nManaCost:2 U\nTypes:Creature Elf Warrior\nPT:2/2\n"
+                "R:Event$ Moved | ValidCard$ Faerie.YouCtrl | ActiveZones$ Battlefield | Destination$ Battlefield | "
+                "ReplaceWith$ ExtraCounter | ReplacementResult$ Updated\n"
+                "SVar:ExtraCounter:DB$ PutCounter | ETB$ True | Defined$ ReplacedCard | CounterType$ P1P1 | "
+                "CounterNum$ X\nSVar:X:Count$Valid Creature.nonBorg+YouCtrl$CreatureType\n"},
+    {"painter", "Name:Test Painter\nManaCost:2 U\nTypes:Creature Elf\nPT:2/2\n"
+                "R:Event$ Moved | ValidCard$ Creature.YouCtrl+Other | ActiveZones$ Battlefield | Destination$ "
+                "Battlefield | ReplaceWith$ ExtraCounter | ReplacementResult$ Updated\n"
+                "SVar:ExtraCounter:DB$ PutCounter | ETB$ True | Defined$ ReplacedCard | CounterType$ P1P1 | "
+                "CounterNum$ X\nSVar:X:ReplacedCardLKI$CastTotalManaSpent Treasure\n"},
+    // A Background-like grantor: commanders you own get "enters with a counter" and "other creatures you control enter
+    // with a counter" (the lines it grants are SVars of this card).
+    {"chef", "Name:Test Chef\nManaCost:2 G\nTypes:Legendary Enchantment Background\n"
+             "S:Mode$ Continuous | Affected$ Creature.IsCommander+YouOwn | AddReplacementEffect$ This & Other\n"
+             "SVar:This:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ExtraCounter | "
+             "ReplacementResult$ Updated\n"
+             "SVar:Other:Event$ Moved | ValidCard$ Creature.Other+YouCtrl | ActiveZones$ Battlefield | Destination$ "
+             "Battlefield | ReplaceWith$ ExtraCounter | ReplacementResult$ Updated\n"
+             "SVar:ExtraCounter:DB$ PutCounter | ETB$ True | Defined$ ReplacedCard | CounterType$ P1P1\n"},
+    {"faerie", "Name:Test Faerie\nManaCost:1 U\nTypes:Creature Faerie\nPT:1/1\n"},
+};
+
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
          {"Test Revive", "Test Revive", "Test Takeback", "Test Scales", "Test Doubler", "Test Meddler", "Test Boost",
           "Test Dawn Bear", "Test Dawn Bear", "Test Once", "Test Recall", "Test Zap", "Test Counter Bear",
-          "Test Grower"}) {
+          "Test Grower", "Test Captain", "Test Painter", "Test Faerie", "Test Chef"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -170,6 +194,9 @@ protected:
     {
         rng = &testRng;
         for (const auto &script : kScripts) {
+            server.library.addScript(script[0], script[1]);
+        }
+        for (const auto &script : kDynamicScripts) {
             server.library.addScript(script[0], script[1]);
         }
         // Run before a PutCounter link of a DamageDone body, so only the execute-time gate can see it.
@@ -230,6 +257,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static QList<Server_Card *> cards(Server_Player *player, const char *zone)
@@ -600,4 +628,145 @@ TEST_F(EnterCountersTest, ADamageBodyCounterLinkChecksTheBoardItRunsOn)
     ASSERT_EQ(cards(players[1], ZoneNames::TABLE).size(), 2); // the token was made before the counter link ran
     EXPECT_EQ(plusCounters(holder), 0) << "the token's unreadable counter line stops the counters";
     EXPECT_GT(game->gapRecorder().total(), gaps) << "the execute-time refusal is on record";
+}
+
+TEST(EnterCountersDynamicAmount, BothAmountLinesParseToSupported)
+{
+    const QMap<QString, QString> svars;
+    EXPECT_TRUE(
+        rules::CountExpr::parseAmount("Count$Valid Creature.nonBorg+YouCtrl$CreatureType", svars).isSupported());
+    EXPECT_TRUE(rules::CountExpr::parseAmount("ReplacedCardLKI$CastTotalManaSpent Treasure", svars).isSupported());
+    EXPECT_FALSE(rules::CountExpr::parseAmount("ReplacedCardLKI$CastTotalManaSpent Wibble", svars).isSupported());
+}
+
+TEST_F(EnterCountersTest, AFaerieEntersWithOneCounterPerDistinctCreatureType)
+{
+    startGame();
+    put(players[0], "Test Captain", ZoneNames::TABLE); // Elf, Warrior
+    put(players[0], "Test Bear", ZoneNames::TABLE);    // Bear
+    Server_Card *faerie = put(players[0], "Test Faerie", ZoneNames::GRAVE);
+    resolveAt("Test Revive", faerie);
+    ASSERT_TRUE(cards(players[0], ZoneNames::TABLE).contains(faerie));
+    EXPECT_EQ(plusCounters(faerie), 1 + 3)
+        << "Revive's one and one per type already controlled (the entering Faerie is not counted)";
+    undo();
+    EXPECT_EQ(plusCounters(faerie), 0);
+}
+
+TEST_F(EnterCountersTest, ANonFaerieGetsNothingFromTheCaptainLine)
+{
+    startGame();
+    put(players[0], "Test Captain", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    resolveAt("Test Revive", bear);
+    EXPECT_EQ(plusCounters(bear), 1);
+}
+
+TEST_F(EnterCountersTest, ACreatureCastWithTreasureManaEntersWithThatManyExtraCounters)
+{
+    startGame();
+    Server_Card *painter = put(players[0], "Test Painter", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    rules::SpentProvenance spent;
+    spent.known = true;
+    spent.low[0] = spent.high[0] = 2; // Treasure
+    bear->setSpentFrom(spent);
+    resolveCard(bear);
+    ASSERT_TRUE(cards(players[0], ZoneNames::TABLE).contains(bear));
+    EXPECT_EQ(plusCounters(bear), 2);
+    EXPECT_EQ(plusCounters(painter), 0);
+}
+
+TEST(EnterCountersGranted, TheGrantedReplacementLinesReadAsSupported)
+{
+    rules::CardScriptLibrary lib;
+    lib.addScript("chef", kDynamicScripts[2][1]);
+    const auto lookup = lib.find("Test Chef");
+    ASSERT_TRUE(lookup);
+    const rules::CardFace &face = lookup.script->faces[lookup.face];
+    ASSERT_EQ(face.statics.size(), 1);
+    const rules::AbilityGrant grant = rules::AbilityGrant::parse(face.statics.first(), face);
+    EXPECT_TRUE(grant.replacementStatics);
+    EXPECT_TRUE(grant.unsupported.isEmpty()) << grant.unsupported.join(", ").toStdString();
+}
+
+TEST_F(EnterCountersTest, AnotherCreatureYouControlEntersWithACounterWhileACommanderHoldsTheLine)
+{
+    startGame();
+    put(players[0], "Test Chef", ZoneNames::TABLE);
+    Server_Card *commander = put(players[0], "Test Bear", ZoneNames::TABLE);
+    commander->setCommander(true);
+    EXPECT_EQ(plusCounters(commander), 0) << "the Other line is about creatures entering after it";
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    resolveCard(bear);
+    ASSERT_TRUE(cards(players[0], ZoneNames::TABLE).contains(bear));
+    EXPECT_EQ(plusCounters(bear), 1);
+    EXPECT_EQ(plusCounters(commander), 0);
+    undo();
+    EXPECT_EQ(plusCounters(bear), 0);
+    resolveCard(bear);
+    EXPECT_EQ(plusCounters(bear), 1) << "applying again after the undo gives one, not two";
+}
+
+TEST_F(EnterCountersTest, AnOpponentsCreatureGetsNothingFromTheGrantedLine)
+{
+    startGame();
+    put(players[0], "Test Chef", ZoneNames::TABLE);
+    put(players[0], "Test Bear", ZoneNames::TABLE)->setCommander(true);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    resolveAt("Test Takeback", theirs); // taken by players[0]: now theirs to control: one for Takeback, one for Chef
+    ASSERT_TRUE(cards(players[0], ZoneNames::TABLE).contains(theirs));
+    EXPECT_EQ(plusCounters(theirs), 2);
+    Server_Card *other = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    resolveAt("Test Revive", other); // returns under its owner's control
+    ASSERT_TRUE(cards(players[1], ZoneNames::TABLE).contains(other));
+    EXPECT_EQ(plusCounters(other), 1) << "only Revive's own counter";
+}
+
+TEST_F(EnterCountersTest, ACommanderEntersWithOneExtraCounterAndANonCommanderDoesNot)
+{
+    startGame();
+    put(players[0], "Test Chef", ZoneNames::TABLE);
+    Server_Card *commander = put(players[0], "Test Bear", ZoneNames::STACK);
+    commander->setCommander(true);
+    resolveCard(commander);
+    ASSERT_TRUE(cards(players[0], ZoneNames::TABLE).contains(commander));
+    EXPECT_EQ(plusCounters(commander), 1);
+    undo();
+    EXPECT_EQ(plusCounters(commander), 0);
+    Server_Card *plain = put(players[0], "Test Dawn Bear", ZoneNames::STACK);
+    resolveCard(plain);
+    ASSERT_TRUE(cards(players[0], ZoneNames::TABLE).contains(plain));
+    EXPECT_EQ(plusCounters(plain), 0) << "no commander on the board holds the Other line; This needs a commander";
+}
+
+TEST_F(EnterCountersTest, ACommanderEntersWithBothLinesWhenAnotherCommanderIsOnTheBoard)
+{
+    startGame();
+    put(players[0], "Test Chef", ZoneNames::TABLE);
+    put(players[0], "Test Bear", ZoneNames::TABLE)->setCommander(true);
+    Server_Card *partner = put(players[0], "Test Bear", ZoneNames::STACK);
+    partner->setCommander(true);
+    resolveCard(partner);
+    EXPECT_EQ(plusCounters(partner), 2);
+}
+
+TEST_F(EnterCountersTest, TheGrantedLinesStopWhenTheGrantorLeaves)
+{
+    startGame();
+    Server_Card *chef = put(players[0], "Test Chef", ZoneNames::TABLE);
+    put(players[0], "Test Bear", ZoneNames::TABLE)->setCommander(true);
+    CardToMove move;
+    move.set_card_id(chef->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, players[0]->getZones().value(ZoneNames::TABLE), {&move},
+                                   players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::STACK);
+    resolveCard(bear);
+    EXPECT_EQ(plusCounters(bear), 0);
+    Server_Card *commander = put(players[0], "Test Bear", ZoneNames::STACK);
+    commander->setCommander(true);
+    resolveCard(commander);
+    EXPECT_EQ(plusCounters(commander), 0);
 }

@@ -105,12 +105,12 @@ TEST(T8644ControllerPayerTest, ControlSpellEmptyTargetValidTargetingStaysManual)
                                   QStringLiteral("A:")));
 }
 
-// Sword of the Ages: a cost with two sacrifice parts is not recorded, so SacrificedCards has no producer.
+// Sacrificing the source and a second part that is not the `Sac<X/...>` shape is not recorded.
 TEST(T8644ControllerPayerTest, SacrificedCardsFromTwoSacrificePartsStaysManual)
 {
     const QStringList reasons = reasonsOf(
         "Name:Test\nManaCost:6\nTypes:Artifact\n"
-        "A:AB$ DealDamage | Cost$ T Sac<1/CARDNAME> Sac<X/Creature.Other/creature> | NumDmg$ Y | ValidTgts$ Any | "
+        "A:AB$ DealDamage | Cost$ T Sac<1/CARDNAME> Sac<2/Creature.Other/creature> | NumDmg$ Y | ValidTgts$ Any | "
         "SubAbility$ DBExile\n"
         "SVar:DBExile:DB$ ChangeZone | Defined$ SacrificedCards | Origin$ Graveyard | Destination$ Exile\n"
         "SVar:X:Count$xPaid\nSVar:Y:Sacrificed$CardPower\n");

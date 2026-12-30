@@ -224,6 +224,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_Card *put(Server_Player *player, const QString &name, const char *to, bool faceDown = false)
@@ -392,6 +393,24 @@ TEST_F(ValidTargetsMetaTest, TargetZonesAndAllowDuplicateTargets)
     ASSERT_EQ(playerRes.status(), Response_ValidTargets::OK) << playerRes.reason();
     EXPECT_EQ(playerRes.target_zones_size(), 0);
     EXPECT_FALSE(playerRes.allow_duplicate_targets());
+}
+
+TEST_F(ValidTargetsMetaTest, BattlefieldOriginChangeZoneTargetsOnlyTheBattlefield)
+{
+    startGame();
+    Server_Card *tableBear = put(players[1], "Plain Bear", ZoneNames::TABLE);
+    Server_Card *graveBear = put(players[1], "Plain Bear", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Prompt Exile", ZoneNames::STACK);
+    ASSERT_NE(tableBear, nullptr);
+    ASSERT_NE(graveBear, nullptr);
+
+    const Response_ValidTargets res = query(players[0], spell);
+    ASSERT_EQ(res.status(), Response_ValidTargets::OK) << res.reason();
+    ASSERT_EQ(res.target_zones_size(), 1);
+    EXPECT_EQ(res.target_zones(0), "table");
+    EXPECT_NE(findCardRef(res.legal_cards(), players[1], tableBear), nullptr);
+    EXPECT_EQ(findCardRef(res.legal_cards(), players[1], graveBear), nullptr);
+    EXPECT_EQ(findCardRef(res.unknown_cards(), players[1], graveBear), nullptr);
 }
 
 TEST_F(ValidTargetsMetaTest, AfterStackSelectorBaseRestrictsPlayerTargets)

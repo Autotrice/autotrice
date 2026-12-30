@@ -3,15 +3,16 @@
 // "Each of these creatures deals damage to that creature" (a one-sided fight, many damagers). The damagers are
 // DefinedDamagers$ or ValidCards$; the recipients are the link's target, Defined$ cards, or with EachToItself$ each
 // damager itself. A planeswalker or battle recipient loses loyalty or defense counters instead of taking marked
-// damage. Damage is marked at once (like Fight) and undone through the ordinary Damage step. Damagers with
-// Lifelink or Deathtouch, damage replacement and prevention all send the link back to the player; Infect and
-// Wither are applied (T8-543): -1/-1 counters on a creature and, for Infect, poison counters on a player.
+// damage. Damage is marked at once (like Fight) and undone through the ordinary Damage step. Damage replacement
+// and prevention send the link back to the player; Lifelink and Deathtouch (CR 702.15, 702.2), and Infect and
+// Wither (T8-543: -1/-1 counters on a creature and, for Infect, poison counters on a player), are applied.
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_effect_statics.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_mutators.h"
@@ -29,6 +30,8 @@
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
+using serverrules::hasType;
+using serverrules::loyaltyCounterOf;
 
 namespace
 {
@@ -40,7 +43,10 @@ struct Hit
     int damage = 0;
     Server_Player *player = nullptr;     ///< a player recipient (card and controller are null)
     const Server_Card *source = nullptr; ///< the damager, for the damage replacement lines
+    Server_Player *sourceController = nullptr;
     int sourceControllerId = -1;
+    bool lifelink = false;   ///< the damager has Lifelink: its controller gains the damage dealt (CR 702.15b)
+    bool deathtouch = false; ///< the damager has Deathtouch: any damage to a creature is lethal (CR 702.2b)
     /// The recipient is a planeswalker or battle: the damage takes loyalty or defense counters off instead of
     /// marking damage (CR 120.3c, 120.3h).
     bool asCounter = false;
@@ -50,6 +56,7 @@ struct Hit
     bool removesCounters = false;
     int countersRemoved = 0;
     QString counterTypeRemoved;
+    int shielded = 0;           ///< the damage of the event a shield counter prevents: that counter is the one removed
     bool unpreventable = false; ///< the damage can't be prevented (CR 615.12): the line removes its counter anyway
     /// T8-543: Infect or Wither turns this damage into -1/-1 counters on a creature (or, for Infect, poison counters
     /// on a player): the counters after the replacement lines, and the damage they stand for.
@@ -68,8 +75,27 @@ public:
     {
     }
 
+    static void addLifelink(const Hit &hit, QList<Hit> &gains)
+    {
+        if (!hit.lifelink || !hit.sourceController || hit.damage <= 0) {
+            return;
+        }
+        for (Hit &gain : gains) {
+            if (gain.source == hit.source && gain.sourceController == hit.sourceController) {
+                gain.damage += hit.damage;
+                return;
+            }
+        }
+        Hit gain;
+        gain.source = hit.source;
+        gain.sourceController = hit.sourceController;
+        gain.damage = hit.damage;
+        gains.append(gain);
+    }
+
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        QList<Hit> lifelinkGains; // one life gain per source and damage event (CR 702.15b)
         for (const Hit &hit : hits) {
             if (hit.removesCounters) {
                 if (hit.countersRemoved > 0 && hit.card && hit.controller) {
@@ -87,6 +113,10 @@ public:
                         }
                     }
                 }
+                if (hit.shielded > 0) {
+                    effectsupport::noticeEffectPrevented(ges, hit.controller->getPlayerId(), hit.card, hit.shielded,
+                                                         QStringLiteral("shield counter"));
+                }
                 for (const std::shared_ptr<PlannedEffect> &effect : hit.followUp) {
                     effect->execute(ges, undoSteps);
                 }
@@ -97,11 +127,13 @@ public:
             if (hit.asMinusCounters) {
                 // T8-543: Infect or Wither damage to a creature is -1/-1 counters (CR 120.3d, 120.3h).
                 effectsupport::putMinusOneCounters(ges, hit.controller, hit.card, hit.minusCounters, undoSteps);
+                addLifelink(hit, lifelinkGains);
                 continue;
             }
             if (hit.poison) {
                 // T8-543: Infect damage to a player is poison counters (CR 120.3a).
                 effectsupport::putPoisonCounters(ges, hit.player, hit.poisonCounters, undoSteps);
+                addLifelink(hit, lifelinkGains);
                 continue;
             }
             if (hit.asCounter) {
@@ -128,20 +160,13 @@ public:
                         }
                     }
                 }
+                addLifelink(hit, lifelinkGains);
                 continue;
             }
             if (hit.player) {
-                const int lifeBefore = hit.player->getLifeTotal();
                 // S5c: this is damage, so `IsDamage$ True` life-loss replacements (Worship) apply.
-                mutators::changeLife(hit.player, ges, -hit.damage, nullptr, true);
-                const int lifeDelta = hit.player->getLifeTotal() - lifeBefore;
-                if (lifeDelta != 0) {
-                    ResolveUndoStep undoStep;
-                    undoStep.kind = ResolveUndoStep::Life;
-                    undoStep.playerId = hit.player->getPlayerId();
-                    undoStep.lifeDelta = lifeDelta;
-                    undoSteps.append(undoStep);
-                }
+                mutators::changeLife(hit.player, ges, -hit.damage, &undoSteps, true);
+                addLifelink(hit, lifelinkGains);
                 continue;
             }
             const int before = hit.card->getDamage();
@@ -155,38 +180,16 @@ public:
                 undoStep.delta = delta;
                 undoSteps.append(undoStep);
             }
+            addLifelink(hit, lifelinkGains);
+        }
+        for (const Hit &gain : lifelinkGains) {
+            mutators::changeLife(gain.sourceController, ges, gain.damage, &undoSteps);
         }
     }
 
 private:
     QList<Hit> hits;
 };
-
-bool onBattlefield(const Server_Card *card)
-{
-    return card && card->getZone() && card->getZone()->getName() == ZoneNames::TABLE;
-}
-
-bool hasType(const rules::CardFace *face, const QString &type)
-{
-    return face && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(type);
-}
-
-/// The one counter a planeswalker or battle carries, or false when it has none or several kinds: the same reading
-/// DealDamage does before it takes loyalty or defense counters off.
-bool loyaltyCounterOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &counterId)
-{
-    const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, card);
-    if (!face || hasType(face, QStringLiteral("Creature")) ||
-        !(hasType(face, QStringLiteral("Planeswalker")) || hasType(face, QStringLiteral("Battle")))) {
-        return false;
-    }
-    if (card->getCounters().size() != 1) {
-        return false;
-    }
-    counterId = card->getCounters().cbegin().key();
-    return true;
-}
 
 class EachDamageHandler : public EffectHandler
 {
@@ -211,8 +214,8 @@ public:
         const bool toItself = link.has(QStringLiteral("EachToItself"));
         const bool toEachOther = link.has(QStringLiteral("ToEachOther"));
         const auto refuse = [&](const QString &reason) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         };
 
@@ -278,13 +281,20 @@ public:
                 }
                 return refuse(QStringLiteral("this effect needs a player as its target"));
             }
+            // t8-844: "target player or planeswalker": a card target (the spec admits only planeswalkers and
+            // battles) is a permanent recipient, a player target a life recipient.
+            const bool cardsAllowed = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))).hasCards;
             for (const EffectTarget &each : ctx.targets) {
+                if (each.card && cardsAllowed) {
+                    recipients.append(each);
+                    continue;
+                }
                 if (!each.player || each.card) {
                     return refuse(QStringLiteral("this effect needs a player as its target; do it by hand"));
                 }
                 playerRecipients.append(each.player);
             }
-            if (playerRecipients.isEmpty()) {
+            if (playerRecipients.isEmpty() && recipients.isEmpty()) {
                 return refuse(QStringLiteral("this effect needs a player as its target; do it by hand"));
             }
         } else if (definedPlayers) {
@@ -319,7 +329,7 @@ public:
         QList<Hit> hits;
         for (qsizetype damagerIndex = 0; damagerIndex < damagers.size(); ++damagerIndex) {
             const EffectTarget &damager = damagers.at(damagerIndex);
-            if (!onBattlefield(damager.card) || !damager.controller || ctx.isLeaving(damager.card)) {
+            if (!serverrules::onBattlefield(damager.card) || !damager.controller || ctx.leaving(damager.card)) {
                 return QStringLiteral("a damaging creature is not on the battlefield; do it by hand");
             }
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, damager.card, damager.controller == ctx.caster);
@@ -334,15 +344,11 @@ public:
             if (!facts.keywordsKnown && !damager.card->getFaceDown()) {
                 return QStringLiteral("the keywords of %1 are not known; do it by hand").arg(nameOf(damager.card));
             }
-            for (const QString &keyword : facts.keywords) {
-                const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
-                for (const char *banned : {"Lifelink", "Deathtouch"}) {
-                    if (name == QLatin1String(banned)) {
-                        return QStringLiteral("%1 has %2; do it by hand").arg(nameOf(damager.card), name);
-                    }
-                }
+            QStringList damageKeywords = facts.keywords;
+            if (serverrules::witherDamageActive(ctx.game, *ctx.library)) {
+                damageKeywords.append(QStringLiteral("Wither")); // T8-848: a WitherDamage static
             }
-            const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(facts.keywords);
+            const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(damageKeywords);
             int amount = 0;
             bool isInteger = false;
             amount = amountText.toInt(&isInteger);
@@ -368,7 +374,8 @@ public:
                 toHit = {damagers.at(1 - damagerIndex)};
             }
             for (const EffectTarget &recipient : toHit) {
-                if (!onBattlefield(recipient.card) || !recipient.controller || ctx.isLeaving(recipient.card)) {
+                if (!serverrules::onBattlefield(recipient.card) || !recipient.controller ||
+                    ctx.leaving(recipient.card)) {
                     return QStringLiteral("a creature to be damaged is not on the battlefield; do it by hand");
                 }
                 const rules::CardFacts recipientFacts =
@@ -404,10 +411,13 @@ public:
                 hit.controller = recipient.controller;
                 hit.damage = amount;
                 hit.source = damager.card;
+                hit.sourceController = damager.controller;
                 hit.sourceControllerId = damager.controller->getPlayerId();
+                hit.lifelink = keywordDamage.lifelink;
+                hit.deathtouch = keywordDamage.deathtouch;
                 hit.asMinusCounters = keywordDamage.minusCounters && !counterRecipient;
-                hit.unpreventable = effectsupport::damageCantBePrevented(ctx.game, *ctx.library, damager.card,
-                                                                         damager.controller->getPlayerId(), false);
+                hit.unpreventable = effectsupport::damageCantBePrevented(
+                    ctx.game, *ctx.library, damager.card, damager.controller->getPlayerId(), false, recipient.card);
                 if (counterRecipient) {
                     // CR 120.3c, 120.3h: a planeswalker loses loyalty counters, a battle defense counters.
                     hit.asCounter = true;
@@ -439,7 +449,10 @@ public:
                 hit.damage = amount;
                 hit.player = victim;
                 hit.source = damager.card;
+                hit.sourceController = damager.controller;
                 hit.sourceControllerId = damager.controller->getPlayerId();
+                hit.lifelink = keywordDamage.lifelink;
+                hit.deathtouch = keywordDamage.deathtouch;
                 hit.poison = keywordDamage.poison;
                 hits.append(hit);
             }
@@ -447,8 +460,19 @@ public:
         if (hits.isEmpty()) {
             return {};
         }
-        if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                *ctx.library, ctx.players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true)) {
+        QList<effectsupport::DamageParties> parties;
+        for (const Hit &hit : hits) {
+            const Server_Player *victim = hit.player;
+            if (hit.card && hit.card->getZone()) {
+                victim = qobject_cast<Server_Player *>(hit.card->getZone()->getPlayer());
+            }
+            parties.append({hit.source, hit.sourceControllerId, victim, hit.card});
+        }
+        effectsupport::EventSubject damage = effectsupport::EventSubject::ofDamage(parties);
+        damage.appliesCounterRemoval = true; // below
+        if (const Server_Card *replacer =
+                effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::DamageEvent, nullptr,
+                                                {}, {}, true, false, nullptr, damage)) {
             return QStringLiteral("%1 changes how damage is dealt; do it by hand").arg(nameOf(replacer));
         }
         // PHANTOM: "prevent that damage and remove a +1/+1 counter instead": one damage event per recipient, however
@@ -466,10 +490,26 @@ public:
             eventHits[each].append(i);
         }
         for (Server_Card *each : eventOrder) {
+            const QList<int> event = eventHits.value(each);
+            // CR 122.1c: one shield counter prevents all of the event's damage to its permanent and comes off.
+            int shieldedHit = -1;
+            for (int i : event) {
+                if (effectsupport::shieldCounterPrevents(ctx.game, *ctx.library, hits.at(i).source,
+                                                         hits.at(i).sourceControllerId, each)) {
+                    shieldedHit = shieldedHit < 0 ? i : shieldedHit;
+                    hits[shieldedHit].shielded += hits.at(i).damage;
+                    hits[i].damage = 0;
+                }
+            }
+            if (shieldedHit >= 0) {
+                hits[shieldedHit].removesCounters = true;
+                hits[shieldedHit].countersRemoved = 1;
+                hits[shieldedHit].counterTypeRemoved = QStringLiteral("shield");
+                continue;
+            }
             if (!damagecounters::lineActive(*ctx.library, each)) {
                 continue;
             }
-            const QList<int> event = eventHits.value(each);
             QList<damagecounters::Hit> damagers;
             for (int i : event) {
                 damagers.append(
@@ -502,18 +542,23 @@ public:
             if (hit.damage <= 0) {
                 continue;
             }
-            if ((hit.asMinusCounters && hit.card) || (hit.poison && hit.player)) {
-                // #2992: a counter line the server can't apply keeps all of the damage by hand.
-                if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                        *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent, hit.card)) {
-                    return refuse(
-                        QStringLiteral("%1 changes how counters are put; do it by hand").arg(nameOf(replacer)));
-                }
-            }
             const Server_Player *sourceController = nullptr;
             for (const Server_Player *p : ctx.players) {
                 if (p->getPlayerId() == hit.sourceControllerId) {
                     sourceController = p;
+                }
+            }
+            if ((hit.asMinusCounters && hit.card) || (hit.poison && hit.player)) {
+                // #2992: a counter line the server can't apply keeps all of the damage by hand.
+                if (const Server_Card *replacer = effectsupport::counterBlocker(
+                        *ctx.library, ctx.players,
+                        hit.asMinusCounters && hit.card
+                            ? effectsupport::CounterPlacement::onCard(hit.card, hit.controller, QStringLiteral("M1M1"),
+                                                                      sourceController, ctx.spell)
+                            : effectsupport::CounterPlacement::onPlayer(hit.player, QStringLiteral("poison"),
+                                                                        sourceController, ctx.spell))) {
+                    return refuse(
+                        QStringLiteral("%1 changes how counters are put; do it by hand").arg(nameOf(replacer)));
                 }
             }
             if (hit.asMinusCounters && hit.card && hit.controller) {
@@ -528,9 +573,15 @@ public:
         }
         for (const Hit &hit : hits) {
             if (!hit.card || hit.asCounter || hit.asMinusCounters) {
+                if (hit.card && hit.deathtouch && hit.damage > 0 && ctx.markDeathtouchDamage) {
+                    ctx.markDeathtouchDamage(hit.card); // -1/-1 counters still count as deathtouch damage
+                }
                 continue; // a planeswalker or battle takes counter loss, not marked damage
             }
             ctx.markDamaged(hit.card, hit.damage);
+            if (hit.deathtouch && hit.damage > 0 && ctx.markDeathtouchDamage) {
+                ctx.markDeathtouchDamage(hit.card);
+            }
         }
         out.effects.append(std::make_shared<EachDamageEffect>(hits));
         return {};

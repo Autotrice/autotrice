@@ -37,6 +37,8 @@ struct TriggerContext
     /// Phase events: the turn player controls a card the effect remembered (`Player.controlsCard.IsRemembered`),
     /// read only for an Effect's own trigger, which alone knows its remembered set.
     bool turnPlayerControlsRemembered = false;
+    /// As above, for `Player.controlsCreature.IsRemembered_GE1`: the remembered card is a creature on the battlefield.
+    bool turnPlayerControlsRememberedCreature = false;
     CardFacts facts;          ///< Entered / Dies / Attacks events: the card as the watcher sees it
     CardFacts attachedTarget; ///< Attached events: the permanent the source became attached to, as the watcher sees it
     /// Crewed events: the creature that crewed the Vehicle, as the watcher sees it (ValidCrew$). The Vehicle is
@@ -54,6 +56,7 @@ struct TriggerContext
     bool casterIsTurnPlayer = false;      ///< SpellCast events: the caster is the player whose turn it is
     bool casterIsEnchantedPlayer = false; ///< SpellCast events: the caster is the player the watcher (an Aura) enchants
     bool casterIsRemembered = false;      ///< SpellCast events: the watcher remembered the caster (`+!IsRemembered`)
+    bool casterIsChosen = false;          ///< SpellCast events: the caster is the player the watcher chose
     bool turnPlayerKnown = false;  ///< SpellCast events: whose turn it is is known (casterIsTurnPlayer is meaningful)
     QList<SpellFacts> castHistory; ///< SpellCast events: spells the caster cast this turn up to this one
     bool spellTargetEvent =
@@ -107,19 +110,29 @@ struct TriggerContext
     /// Scry events: `ToBottom$ True/False` judged from whether any card went to the bottom; -1 unknown.
     bool scryBottomKnown = false;
     int scryBottom = -1;
+    /// FacesDilemma events: the modes were chosen at random (`AtRandom$`), for `Random$ True`.
+    bool randomChoice = false;
     bool sourceIsSpell = false; ///< BecomesTarget events: that source is a spell on the stack, not an ability
     /// BecomesTarget events: the targeting spell's own card (types, subtypes), when the server could read it.
     bool sourceCardKnown = false;
     CardFacts sourceCard;
+    /// BecomesTarget events: the source is an activated ability (not a triggered one) of its host card, whose facts
+    /// sourceCard then carries when known. sourceIsWatcher: that host is the watcher itself (`Other` reads it).
+    bool sourceIsActivated = false;
+    bool sourceIsWatcher = false;
     bool targetIsPlayer = false;    ///< BecomesTarget events: the thing targeted is a player, not a permanent
     bool targetPlayerIsYou = false; ///< BecomesTarget events: that targeted player is the watcher's controller
     // ChangesZoneAll events: one batch of cards moved together from one zone to another.
     QString originZone;      ///< zone name the batch left ("table", "grave", ...)
     QString destinationZone; ///< zone name it arrived in
+    /// ChangesZone (ZoneChanged): the spell resolved off the stack (`SpellResolved$ True`), rather than being countered
+    /// or fizzling.
+    bool spellResolved = false;
     QList<CardFacts> batch;  ///< each card as the watcher sees it (youControl, youOwn, isSource set)
     // Attacks events: what the attacker attacked, as the watcher's controller sees it.
     bool attackedKnown = false;          ///< the attacked player or planeswalker is known (a battle is not)
     bool attackedIsPlaneswalker = false; ///< a planeswalker, otherwise a player
+    bool attackedIsBattle = false;       ///< a battle, which is neither a player nor a planeswalker
     bool attackedYours = false;       ///< the attacked player is the watcher's controller, or controls the planeswalker
     bool attackedIsMonarch = false;   ///< the attacked player holds the monarch designation
     bool attackedHasMostLife = false; ///< no other player has more life than the attacked player
@@ -128,6 +141,7 @@ struct TriggerContext
     bool attackedIsEffectSource = false;     ///< the attacked permanent is the watcher itself (`Card.EffectSource`)
     bool attackedIsPoisoned = false;         ///< the attacked player has poison counters (`Player.IsPoisoned`)
     bool attackedHasInitiative = false;      ///< the attacked player holds the initiative (`Player.hasInitiative`)
+    QStringList attackedLifeHolds;           ///< the `life<op><X>` properties that hold for the attacked player
     bool attackAlone = false;                ///< the attacker is the only creature declared
     bool firstAttack = false;                ///< this is the attacker's first attack this turn (FirstAttack$)
     bool attackDifferentPlayers = false;     ///< another attacker hit a different player (AttackDifferentPlayers$)
@@ -166,6 +180,8 @@ struct TriggerContext
     // DamageDone events: `facts` is the damage source; these describe what it hit.
     bool damageToPlayer = false;    ///< the damaged thing is a player (otherwise a card, `damageTarget`)
     bool damageTargetYours = false; ///< damaged player is the watcher's controller
+    /// DamageDone events: the damaged player owns the damage source (`TargetRelativeToSource$ Player.CardOwner`).
+    bool damageTargetIsSourceOwner = false;
     /// DamageDone events: the damaged player is the one the watcher (an Aura) enchants (`Player.EnchantedBy`).
     bool damageTargetEnchantedBy = false;
     /// DamageDone events: the damaged player is one the watcher or its Effect remembered (`Player.IsRemembered`).
@@ -185,8 +201,12 @@ struct TriggerContext
     bool damageTargetAttackedYouLastTurn = false;
     CardFacts damageTarget;    ///< damaged card, youControl / isSource set for the watcher
     bool damageCombat = false; ///< combat damage
+    /// the damage event is the excess part of one hit (CR 120.4a): what an `ExcessDamage` trigger watches
+    bool damageExcess = false;
     int damageAmount = 0;      ///< how much was dealt (DamageAmount$)
     bool destroyed = false;    ///< Dies events: the card was destroyed (CR 701.8), not sacrificed or put there
+    bool causerKnown = false;  ///< Dies events: the player whose spell or ability destroyed it is known
+    bool causerIsYou = false;  ///< Dies events: that player is the watcher's controller
     int counterTotal = 0;      ///< CounterAdded events: counters of that kind on the permanent with this one on
     QString counterType; ///< CounterAddedOnce / CounterAdded events: the kind of counter put on, as the server names it
     QStringList activationKinds; ///< AbilityActivated events: what the ability is ("Loyalty", "Boast", "PowerUp")

@@ -88,7 +88,12 @@ QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QStrin
     // T5A-VALIDTGTS-CARRIED: a `Type$ Targeted` store reads the link's target (the resolve handler refuses one
     // that is not chosen), so ValidTgts$ and its count are the link's own and judged by the shared target reader.
     const QString type = ability.param(QStringLiteral("Type")).trimmed();
-    const bool targetedStore = type == QLatin1String("Targeted") && ability.has(QStringLiteral("ValidTgts"));
+    // The arrow may instead be read only by the link's `UnlessPayer$ Targeted...` gate or by the sub-ability that
+    // follows (Rhystic Lightning: `UnlessPayer$ TargetedOrController`, `DB$ DealDamage | Defined$ Targeted`).
+    const bool targetedStore = ability.has(QStringLiteral("ValidTgts")) &&
+                               (type == QLatin1String("Targeted") ||
+                                ability.param(QStringLiteral("UnlessPayer")).contains(QLatin1String("Targeted")) ||
+                                ability.has(QStringLiteral("SubAbility")));
     static const QSet<QString> allowed = {"SVar", "Type", "Expression", "SubAbility", "Cost", "ActivationZone"};
     for (const auto &pair : ability.params) {
         if (pair.first == QLatin1String("ConditionCheckSVar") || pair.first == QLatin1String("ConditionSVarCompare")) {
@@ -181,8 +186,17 @@ QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QStrin
         const CountExpr e = CountExpr::parseAmount(text, *svars);
         return e.isSupported() && (allowTarget || !e.usesTarget());
     };
-    if (type == QLatin1String("Count") || type == QLatin1String("Targeted")) {
-        ok = amountOk(expr, type == QLatin1String("Targeted"));
+    if (type == QLatin1String("Count") || type == QLatin1String("Targeted") || type == QLatin1String("Triggered")) {
+        // Forge writes a bare property (`CardToughness`, `CardCounters.LOYALTY`) for Targeted and Triggered; the
+        // reader needs the list head in front, the way Count gets `Count$`.
+        QString text = expr;
+        if (type != QLatin1String("Count") && !text.isEmpty() && !text.contains(QLatin1Char('$')) &&
+            (text.startsWith(QLatin1String("Card")) || text.startsWith(QLatin1String("Greatest")))) {
+            text =
+                (type == QLatin1String("Targeted") ? QStringLiteral("Targeted$") : QStringLiteral("TriggeredCard$")) +
+                text;
+        }
+        ok = amountOk(text, type != QLatin1String("Count"));
     } else if (type == QLatin1String("Calculate")) {
         static const QRegularExpression calcRe(QStringLiteral("^([^/]+)/(Plus|Minus|Times)\\.([^/]+)$"));
         const QRegularExpressionMatch m = calcRe.match(expr);
@@ -226,6 +240,7 @@ void registerRemoveFromCombatChecks(EffectRegistry &registry);
 void registerRepeatChecks(EffectRegistry &registry);   // ALTER-REPEAT
 void registerAddPhaseChecks(EffectRegistry &registry); // API-ADD-PHASE
 void registerStoreSvarChecks(EffectRegistry &registry);
+void registerPutStickerChecks(EffectRegistry &registry); // STICKERSHEET
 void registerCombatBlockChecks(EffectRegistry &registry); // t5b-api-combat-small
 
 EffectRegistry::EffectRegistry()
@@ -253,6 +268,7 @@ EffectRegistry::EffectRegistry()
     registerSeekChecks(*this);
     registerMakeCardChecks(*this);
     registerCascadeChecks(*this);
+    registerRippleChecks(*this);
     registerSetStateChecks(*this);
     registerZoneChecks(*this);
     registerAirbendChecks(*this);
@@ -273,6 +289,7 @@ EffectRegistry::EffectRegistry()
     registerCopySpellChecks(*this);
     registerChangeTargetsChecks(*this);
     registerChangeTextChecks(*this);
+    registerExchangeTextBoxChecks(*this);
     registerImmediateTriggerChecks(*this);
     registerAttackExertChecks(*this);
     registerAttackEnlistChecks(*this);
@@ -303,12 +320,15 @@ EffectRegistry::EffectRegistry()
     registerRemoveFromCombatChecks(*this);
     registerAddPhaseChecks(*this); // API-ADD-PHASE
     registerStoreSvarChecks(*this);
+    registerPutStickerChecks(*this); // STICKERSHEET
     {
         EffectCheck speed;
         speed.check = checkChangeSpeed;
         add(QStringLiteral("ChangeSpeed"), speed);
     }
     registerDayTimeChecks(*this);
+    registerVoteDoneChecks(*this);
+    registerRestartGameChecks(*this);
     registerCombatBlockChecks(*this); // t5b-api-combat-small
 }
 

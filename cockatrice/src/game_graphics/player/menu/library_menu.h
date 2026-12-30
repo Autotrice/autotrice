@@ -86,6 +86,7 @@ public:
 
     QAction *aMoveTopToPlay = nullptr;
     QAction *aMoveTopToPlayFaceDown = nullptr;
+    QAction *aPlotTopCard = nullptr;
     QAction *aMoveTopCardToBottom = nullptr;
     QAction *aMoveTopCardToGraveyard = nullptr;
     QAction *aMoveTopCardToExile = nullptr;

@@ -111,8 +111,8 @@ public:
     static QString planDivided(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
         const auto refuse = [&](const QString &reason) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
-                              QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
             return reason;
         };
         if (link.has(QStringLiteral("PreventionSubAbility")) || link.has(QStringLiteral("ShieldEffectTarget"))) {
@@ -122,10 +122,7 @@ public:
             (ctx.targetCard && ctx.targetZone != ZoneNames::TABLE)) {
             return refuse(QStringLiteral("a divided shield needs its targets; prevent the damage by hand"));
         }
-        QList<EffectTarget> hit = ctx.targets;
-        if (hit.isEmpty() && (ctx.targetCard || ctx.targetPlayer)) {
-            hit.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
-        }
+        QList<EffectTarget> hit = effectsupport::linkTargets(ctx);
         for (EffectTarget &each : hit) {
             if (each.card) {
                 if (!each.controller || (ctx.isLeaving && ctx.isLeaving(each.card))) {

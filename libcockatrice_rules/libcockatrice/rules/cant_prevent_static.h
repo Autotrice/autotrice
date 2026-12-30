@@ -29,6 +29,9 @@ struct CantPreventStatic
     /// S5a: `EffectZone$ Stack`: the line works while the card carrying it is on the stack (a spell's own line,
     /// Banefire: "if X is 5 or more, the damage can't be prevented"). Only `Stack` is read.
     bool stackOnly = false;
+    /// `Affected$ Creature.IsRemembered`: only damage dealt to a card the carrying Effect remembers can't be prevented
+    /// (Whippoorwill). Meaningful on an Effect's line only; the damaged card is read from the Effect's remembered set.
+    bool affectedRemembered = false;
     /// S5a: the `CheckSVar$` / `SVarCompare$` gate, measured when the damage is dealt (the spell's X, the cards in a
     /// player's hand, ...). A gate that can't be measured keeps the line manual.
     StaticCondition condition;
@@ -52,6 +55,16 @@ cantPreventEffectReasons(const CantPreventStatic &spec, const ScriptAbility &lin
 /// the spell itself deals afterwards can't be prevented either; null when there is none. The caller measures its
 /// condition (LinkGate), if it has one: when that fails, nothing is stopped.
 const ScriptAbility *preventionStopper(const CardFace &face);
+
+/// Whether the Effect @p link, run in a plan, keeps all later damage of that plan from being prevented (a supported
+/// unconditioned line with no `ValidSource$`, `IsCombat$` or `Affected$`). Read by the resolver for the damage links
+/// that follow the Effect in the same resolve (Charm modes, sub-abilities).
+bool effectStopsAllPrevention(const ScriptAbility &link, const QMap<QString, QString> &svars);
+
+/// Whether the spell @p face, a `SP$ Charm`, has a mode whose Effect link stops all prevention
+/// (effectStopsAllPrevention): only the modes in @p chosen when given (the modes picked at cast), else any of its
+/// `Choices$`. False for any other first spell ability. Conservative: a mode's own condition is not measured here.
+bool charmModeStopsPrevention(const CardFace &face, const QStringList *chosen = nullptr);
 
 } // namespace rules
 

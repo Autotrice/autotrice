@@ -2,6 +2,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "effect_handler.h"
 #include "server_abstract_participant.h"
 #include "server_abstract_player.h"
 #include "server_card.h"
@@ -11,10 +12,12 @@
 #include "server_journal.h"
 #include "server_player.h"
 #include "server_response_containers.h"
+#include "server_rules_support.h"
 
 #include <QMap>
 #include <QStringList>
 #include <libcockatrice/protocol/pb/command_propose_shortcut.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_stop_shortcut.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -48,7 +51,7 @@ QMap<int, PlayerSnap> snapshot(const Server_Game *game)
         }
         if (const Server_CardZone *table = base->getZones().value(ZoneNames::TABLE, nullptr)) {
             for (const Server_Card *card : table->getCards()) {
-                ++snap.permanents[card->getFaceDown() ? QStringLiteral("a face-down card") : card->getName()];
+                ++snap.permanents[effecthandlers::nameOf(card)];
             }
         }
         out.insert(base->getPlayerId(), snap);
@@ -98,7 +101,7 @@ Response::ResponseCode refuse(Server_Game *game,
                               const QString &reason,
                               Response::ResponseCode code = Response::RespContextError)
 {
-    gaplog::recordGap(game, QStringLiteral("refused:shortcut"), name, {}, {}, reason, QStringLiteral("shortcut"));
+    gaplog::noteResolveGap(game, QStringLiteral("refused:shortcut"), name, {}, {}, reason, QStringLiteral("shortcut"));
     Event_GameLogNotice event;
     event.set_notice_type(Event_GameLogNotice::SHORTCUT_REFUSED);
     event.set_card_name(name.toStdString());
@@ -123,7 +126,8 @@ bool refsHold(const Server_Game *game, const JournalEntry &entry)
         const Server_AbstractPlayer *player = game->getPlayer(ref.playerId);
         Server_CardZone *zone = player ? player->getZones().value(ref.zone, nullptr) : nullptr;
         const Server_Card *card = zone ? zone->getCard(ref.cardId) : nullptr;
-        if (!card || card->getName() != ref.name || card->getZoneChanges() != ref.zoneChanges) {
+        if (!card || serverrules::publicIdentityOf(card).name != ref.name ||
+            card->getZoneChanges() != ref.zoneChanges) {
             return false;
         }
     }
@@ -203,6 +207,10 @@ Response::ResponseCode propose(Server_AbstractParticipant *who,
         }
         const QList<QPair<int, int>> offersBefore = ServerJournal::offerKeys(game);
         GameCommand again = entry.command;
+        if (again.HasExtension(Command_ResolveCard::ext)) {
+            // The count the client saw was for its own click; every repeat meets a smaller group.
+            again.MutableExtension(Command_ResolveCard::ext)->clear_expected_offer_count();
+        }
         const Response::ResponseCode response = who->processGameCommand(again, rc, ges);
         if (response != Response::RespOk) {
             why = QStringLiteral("repeat %1 was refused").arg(done + 1);

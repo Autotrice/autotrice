@@ -416,7 +416,11 @@ TEST(CardShapes, Census)
     if (folder.isEmpty()) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
+#ifdef COCKATRICE_SOURCE_DIR
+    const QDir repo(QString::fromUtf8(COCKATRICE_SOURCE_DIR));
+#else
     const QDir repo(QFileInfo(QString::fromUtf8(__FILE__)).dir().absoluteFilePath("../.."));
+#endif
 
     // Deck weights: decks per folded front-face name.
     QHash<QString, int> deckCount;

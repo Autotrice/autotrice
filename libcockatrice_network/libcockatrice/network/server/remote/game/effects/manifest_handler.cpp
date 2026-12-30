@@ -26,11 +26,15 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "../server_trigger_offers.h"
+#include "exiled_with.h"
+#include "library_moves.h"
 #include "token_replace.h"
 
+#include <QHash>
 #include <QVariant>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/player_spec.h>
@@ -41,79 +45,14 @@
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
+using librarymoves::moveLibraryCard;
+using librarymoves::topIds;
 
 namespace
 {
 
 const QString kManifest = QStringLiteral("Manifest");
 const QString kIncubatorScript = QStringLiteral("incubator_c_0_0_a_phyrexian");
-
-QVariantList toVariants(const QList<int> &ids)
-{
-    QVariantList list;
-    for (int id : ids) {
-        list.append(id);
-    }
-    return list;
-}
-
-QList<int> fromVariants(const QVariant &value)
-{
-    QList<int> ids;
-    for (const QVariant &v : value.toList()) {
-        ids.append(v.toInt());
-    }
-    return ids;
-}
-
-QList<int> topIds(const Server_CardZone *deck, int n)
-{
-    QList<int> ids;
-    for (const Server_Card *card : deck->getCards().mid(0, n)) {
-        ids.append(card->getId());
-    }
-    return ids;
-}
-
-int positionOf(const Server_CardZone *deck, int cardId)
-{
-    const QList<Server_Card *> &cards = deck->getCards();
-    for (int i = 0; i < cards.size(); ++i) {
-        if (cards[i]->getId() == cardId) {
-            return i;
-        }
-    }
-    return -1;
-}
-
-/// Moves the library card @p cardId to @p target (face down on the battlefield). Returns its id there, or -1.
-int moveFromLibrary(Server_Player *player,
-                    GameEventStorage &ges,
-                    int cardId,
-                    Server_CardZone *target,
-                    bool faceDown,
-                    bool tapped = false)
-{
-    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
-    const int pos = positionOf(deck, cardId);
-    if (pos < 0) {
-        return -1;
-    }
-    Server_Card *card = deck->getCards().at(pos);
-    CardToMove move;
-    move.set_card_id(pos);
-    if (faceDown) {
-        move.set_face_down(true);
-    }
-    const bool table = target->getName() == QLatin1String(ZoneNames::TABLE);
-    if (tapped && table) {
-        move.set_tapped(true);
-    }
-    if (mutators::moveCard(player, ges, deck, {&move}, target, 0, table ? kAutoTableRow : 0) != Response::RespOk) {
-        return -1;
-    }
-    return target->getCard(card->getId()) ? card->getId() : -1;
-}
 
 /// One manifest (or cloak): @p looked is the top of the library when planned (top first); @p manifested and
 /// @p graveyard split it. A cloaked card is also marked as such (ward {2} while face down, CR 701.58).
@@ -146,7 +85,7 @@ public:
             int now = -1;
             QString where;
             if (manifested.contains(id)) {
-                now = moveFromLibrary(player, ges, id, table, true, tapped);
+                moveLibraryCard(player, player, ges, id, table, 0, true, tapped, &now);
                 where = QStringLiteral("t");
                 if (now >= 0 && cloaked) {
                     if (Server_Card *card = table->getCard(now)) {
@@ -154,7 +93,7 @@ public:
                     }
                 }
             } else if (graveyard.contains(id)) {
-                now = moveFromLibrary(player, ges, id, grave, false);
+                moveLibraryCard(player, player, ges, id, grave, 0, false, false, &now);
                 where = QStringLiteral("g");
             }
             if (now >= 0) {
@@ -195,7 +134,8 @@ private:
 /// MANIFEST-DEFINED: manifests cards taken from the Remembered set. Each card leaves the zone it is in (usually exile
 /// or the library) and enters @p player's battlefield face down; undo puts each card back where it was, face down
 /// again if it was. With @p fromTop the cards were planned as the top cards of their libraries, and one that is no
-/// longer on top is skipped.
+/// longer on top is skipped. With @p shuffled the cards are a face-down pile that is shuffled first: they enter in a
+/// random order, and no other player can tell which one is which.
 class ManifestRememberedEffect : public PlannedEffect
 {
 public:
@@ -203,8 +143,10 @@ public:
                              QList<Server_Card *> _cards,
                              bool _cloaked = false,
                              bool _tapped = false,
-                             bool _fromTop = false)
-        : player(_player), cards(std::move(_cards)), cloaked(_cloaked), tapped(_tapped), fromTop(_fromTop)
+                             bool _fromTop = false,
+                             bool _shuffled = false)
+        : player(_player), cards(std::move(_cards)), cloaked(_cloaked), tapped(_tapped), fromTop(_fromTop),
+          shuffled(_shuffled)
     {
     }
 
@@ -214,6 +156,8 @@ public:
         if (!table) {
             return;
         }
+        const QHash<const Server_Card *, Before> pile =
+            shuffled ? shufflePile(table) : QHash<const Server_Card *, Before>();
         for (Server_Card *card : cards) {
             Server_CardZone *from = card ? card->getZone() : nullptr;
             if (!from || from == table || !from->getPlayer()) {
@@ -224,14 +168,18 @@ public:
             }
             const int ownerId = from->getPlayer()->getPlayerId();
             const int slot = int(from->getCards().indexOf(card));
-            const bool faceDown = card->getFaceDown();
-            const int fromId = card->getId();
+            const int pileId = card->getId();
+            const Before before = pile.value(card, Before{pileId, card->getFaceDown()});
             CardToMove move;
             // A hidden zone addresses its cards by position, every other zone by id.
-            move.set_card_id(from->getType() == ServerInfo_Zone::HiddenZone ? slot : fromId);
+            move.set_card_id(from->getType() == ServerInfo_Zone::HiddenZone ? slot : pileId);
             move.set_face_down(true);
             move.set_tapped(tapped);
-            if (mutators::moveCard(player, ges, from, {&move}, table, 0, kAutoTableRow) != Response::RespOk) {
+            // The player may look at their own face-down cards (CR 708.5), but their client followed the ids too: a
+            // reversed move tells them, and only them, the name. It counts its column back from the end of the zone.
+            const int x = shuffled ? int(table->getCards().size()) : 0;
+            if (mutators::moveCard(player, ges, from, {&move}, table, x, kAutoTableRow, true, false, shuffled) !=
+                Response::RespOk) {
                 continue;
             }
             // A face-down move gives the card a new id in the zone it landed in.
@@ -248,20 +196,55 @@ public:
             step.playerId = ownerId;
             step.cardId = card->getId();
             step.data.insert(QStringLiteral("origin"), from->getName());
-            step.data.insert(QStringLiteral("fromId"), fromId);
+            step.data.insert(QStringLiteral("fromId"), before.id);
             step.data.insert(QStringLiteral("slot"), slot);
-            step.data.insert(QStringLiteral("faceDown"), faceDown);
+            step.data.insert(QStringLiteral("faceDown"), before.faceDown);
             step.data.insert(QStringLiteral("holder"), player->getPlayerId());
             undoSteps.append(step);
         }
     }
 
 private:
+    /// How a card of the pile lay before the shuffle, for the undo.
+    struct Before
+    {
+        int id = -1;
+        bool faceDown = false;
+    };
+
+    /// Shuffles @ref cards and hands the ids they have in each zone out again in the new order. Clients saw which card
+    /// got which id as it was exiled, and the move to the battlefield names that id. The pile is face down, so a card
+    /// that was exiled face up (Jeskai Infiltrator) is turned down first, or its move would name it.
+    QHash<const Server_Card *, Before> shufflePile(const Server_CardZone *table)
+    {
+        QHash<const Server_Card *, Before> before;
+        QHash<const Server_CardZone *, QList<int>> ids;
+        for (Server_Card *card : cards) {
+            const Server_CardZone *from = card ? card->getZone() : nullptr;
+            if (!from || from == table || from->getType() == ServerInfo_Zone::HiddenZone) {
+                continue;
+            }
+            before.insert(card, Before{card->getId(), card->getFaceDown()});
+            ids[from].append(card->getId());
+        }
+        for (int i = 0; i + 1 < cards.size(); ++i) {
+            cards.swapItemsAt(i, int(rng->rand(i, int(cards.size()) - 1)));
+        }
+        for (Server_Card *card : std::as_const(cards)) {
+            if (before.contains(card)) {
+                card->setId(ids[card->getZone()].takeFirst());
+                card->setFaceDown(true);
+            }
+        }
+        return before;
+    }
+
     Server_Player *player;
     QList<Server_Card *> cards;
     bool cloaked;
     bool tapped;
     bool fromTop;
+    bool shuffled;
 };
 
 class IncubateEffect : public PlannedEffect
@@ -285,6 +268,9 @@ public:
         const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
         Server_Card *token = caster->createTokenCard(table, {look.name, QString(), kIncubatorScript, look.types}, x,
                                                      look.row, look.annotation, true, ges, false, look.color, look.pt);
+        if (!token) {
+            return;
+        }
         ResolveUndoStep tokenStep;
         tokenStep.kind = ResolveUndoStep::CreateTokens;
         tokenStep.playerId = caster->getPlayerId();
@@ -345,10 +331,18 @@ public:
         const bool fromHand = link.has(QStringLiteral("Choices")) || link.has(QStringLiteral("ChoiceZone"));
         const bool cloakApi = link.api == QLatin1String("Cloak");
         const QString zoneParam = link.param(QStringLiteral("ChoiceZone")).trimmed();
-        if (fromHand && ((link.api != QLatin1String("Manifest") && !cloakApi) || targetsPlayers ||
-                         !link.has(QStringLiteral("Choices")) ||
-                         (zoneParam != QLatin1String("Hand") && !(cloakApi && zoneParam.isEmpty())) ||
-                         link.has(QStringLiteral("DefinedPlayer")) || link.has(QStringLiteral("Defined")))) {
+        // TARGETED-HAND: each target player picks from their own hand (`Choices$ Card.TargetedPlayerOwn`).
+        const bool targetedHand =
+            fromHand && targetsPlayers && link.api == QLatin1String("Manifest") &&
+            link.param(QStringLiteral("Choices")).trimmed() == QLatin1String("Card.TargetedPlayerOwn") &&
+            zoneParam == QLatin1String("Hand") &&
+            link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("Targeted") &&
+            !link.has(QStringLiteral("Defined"));
+        if (fromHand && !targetedHand &&
+            ((link.api != QLatin1String("Manifest") && !cloakApi) || targetsPlayers ||
+             !link.has(QStringLiteral("Choices")) ||
+             (zoneParam != QLatin1String("Hand") && !(cloakApi && zoneParam.isEmpty())) ||
+             link.has(QStringLiteral("DefinedPlayer")) || link.has(QStringLiteral("Defined")))) {
             return QStringLiteral("%1 choosing the cards from a hand is not resolved by the server yet").arg(link.api);
         }
         // MANIFEST-TARGETS: each target player (one or several) manifests from their own library.
@@ -383,8 +377,7 @@ public:
                 return QStringLiteral("%1 needs the controller of one earlier target").arg(link.api);
             }
             manifesters = {ctx.parentTargetController};
-        } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player") ||
-                   who == QLatin1String("Player.Opponent")) {
+        } else if (who == QLatin1String("Player") || rules::PlayerSpec::parse(who).isOpponentsOnly()) {
             if (!ctx.definedPlayers) {
                 return QStringLiteral("%1 can't name its players here yet").arg(link.api);
             }
@@ -412,6 +405,29 @@ public:
                     manifesters.append(p);
                 }
             }
+        } else if (who == QLatin1String("Player.HasCardsInExile_Card.ExiledWithSource_GE1")) {
+            // T8-815: every player holding a card in exile that the source exiled manifests (in turn order).
+            if (targetsPlayers) {
+                return QStringLiteral("%1 needs the cards its source exiled; resolve it by hand").arg(link.api);
+            }
+            QSet<const Server_Card *> exiled;
+            if (const QString reason = effecthandlers::exiledWithSourceCards(ctx, exiled); !reason.isEmpty()) {
+                return reason;
+            }
+            QSet<Server_Player *> named;
+            for (const Server_Card *card : exiled) {
+                Server_CardZone *zone = card ? card->getZone() : nullptr;
+                auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                if (holder && zone->getName() == QLatin1String(ZoneNames::EXILE)) {
+                    named.insert(holder);
+                }
+            }
+            manifesters.clear();
+            for (Server_Player *p : ctx.players) {
+                if (named.contains(p)) {
+                    manifesters.append(p);
+                }
+            }
         } else if (!who.isEmpty() && who != QLatin1String("You")) {
             return QStringLiteral("%1 for another player is not resolved by the server yet").arg(link.api);
         }
@@ -425,6 +441,32 @@ public:
         }
         // CHOICE-ZONE: the caster picks cards from their own hand and manifests them face down (Scroll of Fate).
         // The prompt goes to the hand's owner only.
+        if (targetedHand) {
+            // Each target player in turn; once a question is pending, later players wait for its answer.
+            if (remember) {
+                ctx.remembered->produced = true; // known (empty) even with no target
+            }
+            EffectPlanContext inner = ctx;
+            bool pending = false;
+            if (inner.ask) {
+                const auto outerAsk = inner.ask;
+                inner.ask = [&pending, outerAsk](const PromptSpec &spec, QStringList &keys) {
+                    const bool answered = !pending && outerAsk(spec, keys);
+                    pending = pending || !answered;
+                    return answered;
+                };
+            }
+            for (Server_Player *each : manifesters) {
+                if (!each || each->getConceded()) {
+                    continue;
+                }
+                const QString why = planHandChoices(link, inner, out, each, remember, cloak, tapped);
+                if (!why.isEmpty() || pending) {
+                    return why;
+                }
+            }
+            return {};
+        }
         if (fromHand) {
             return planHandChoices(link, ctx, out, ctx.caster, remember, cloak, tapped);
         }
@@ -480,7 +522,8 @@ public:
                  limit < 0)) {
                 return QStringLiteral("Manifest with a computed amount is not resolved by the server yet");
             }
-            return planRemembered(ctx, out, manifesters.first(), limit, remember, cloak, tapped);
+            const bool shuffled = link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
+            return planRemembered(ctx, out, manifesters.first(), limit, remember, cloak, tapped, shuffled);
         }
         int amount = 1;
         if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) ||
@@ -530,19 +573,26 @@ public:
                            int limit,
                            bool remember,
                            bool cloak,
-                           bool tapped) const
+                           bool tapped,
+                           bool shuffled) const
     {
         QList<Server_Card *> picked;
         for (Server_Card *card : ctx.remembered->cards) {
             if (limit >= 0 && picked.size() >= limit) {
                 break;
             }
-            if (!card || !card->getZone() || card->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-                continue; // gone, or already a permanent: nothing to manifest
+            if (!card || !card->getZone()) {
+                continue; // gone: nothing to manifest
+            }
+            // Already a permanent: nothing to manifest. A permanent an earlier link of this resolve exiles is not one
+            // by the time this link runs (t8-954: exile it face down, then cloak it).
+            if (card->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+                !(ctx.isLeaving && ctx.isLeaving(card))) {
+                continue;
             }
             picked.append(card);
         }
-        return planCards(ctx, out, player, picked, remember, cloak, tapped, false);
+        return planCards(ctx, out, player, picked, remember, cloak, tapped, false, shuffled);
     }
 
     /// Plans the face-down entry of @p picked, each from the zone it is in, under @p player's control. @p fromTop: they
@@ -554,7 +604,8 @@ public:
                              bool remember,
                              bool cloak,
                              bool tapped,
-                             bool fromTop)
+                             bool fromTop,
+                             bool shuffled = false)
     {
         if (picked.isEmpty()) {
             return {};
@@ -568,7 +619,8 @@ public:
                 ctx.remembered->enteringBattlefield.insert(card, player);
             }
         }
-        out.effects.append(std::make_shared<ManifestRememberedEffect>(player, picked, cloak, tapped, fromTop));
+        out.effects.append(
+            std::make_shared<ManifestRememberedEffect>(player, picked, cloak, tapped, fromTop, shuffled));
         return {};
     }
 
@@ -589,8 +641,10 @@ public:
         if (!hand) {
             return QStringLiteral("no hand to manifest from");
         }
-        const QString choices = link.param(QStringLiteral("Choices"));
-        const rules::ValidSelector selector = rules::ValidSelector::parse(choices);
+        const QString choices = link.param(QStringLiteral("Choices")).trimmed();
+        // `Card.TargetedPlayerOwn`: the pool is the target player's whole hand, which is already this player's own.
+        const rules::ValidSelector selector = rules::ValidSelector::parse(
+            choices == QLatin1String("Card.TargetedPlayerOwn") ? QStringLiteral("Card") : choices);
         if (!selector.unsupported.isEmpty()) {
             return QStringLiteral("Manifest can't read Choices$ %1").arg(choices);
         }
@@ -833,8 +887,10 @@ public:
         mutators::moveCard(owner, ges, table, {&back}, to, slot, 0, false);
         // The move may have given the card another id; the earlier undo steps of this resolve still name the one it
         // had in the origin zone (a stacked card keeps its stack order, so it is left alone there).
-        if (card->getZone() == to && to->getName() != QLatin1String(ZoneNames::STACK)) {
-            card->setId(step.data.value(QStringLiteral("fromId")).toInt());
+        const int fromId = step.data.value(QStringLiteral("fromId")).toInt();
+        if (card->getZone() == to && to->getName() != QLatin1String(ZoneNames::STACK) && card->getId() != fromId) {
+            card->setId(fromId);
+            game->markRewindResync(); // the clients only know the id the move gave it
         }
     }
 };
@@ -882,8 +938,9 @@ public:
         }
         if (amount > 0) {
             // The token is not on the board yet, so any counter line the server can't read could apply to it.
-            if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+            if (const Server_Card *replacer = effectsupport::counterBlocker(
+                    *ctx.library, ctx.players,
+                    effectsupport::CounterPlacement::onNewPermanent(actor, QStringLiteral("P1P1"), actor, ctx.spell))) {
                 return QStringLiteral("%1 changes how counters are put on permanents; incubate by hand")
                     .arg(nameOf(replacer));
             }

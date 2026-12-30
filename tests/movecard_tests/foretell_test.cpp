@@ -250,6 +250,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -370,30 +371,44 @@ protected:
         return nullptr;
     }
 
-    Server_Card *move(Server_Card *card, const char *from, const char *to, bool faceDown)
+    Server_Card *
+    move(Server_Card *card, const char *from, const char *to, bool faceDown, GameEventStorage *use = nullptr)
     {
         CardToMove m;
         m.set_card_id(card->getId());
         m.set_face_down(faceDown);
-        GameEventStorage ges;
+        GameEventStorage local;
+        GameEventStorage &ges = use ? *use : local;
         EXPECT_EQ(players[0]->moveCard(ges, zone(players[0], from), {&m}, zone(players[0], to), 0, 0),
                   Response::RespOk);
         return zone(players[0], to)->getCards().isEmpty() ? nullptr : zone(players[0], to)->getCards().last();
     }
 
-    Server_Card *foretellWith(const QString &name, GameEventStorage &ges)
+    Server_Card *foretellWith(const QString &name, GameEventStorage &ges, bool expectOk = true)
     {
         Server_Card *card = toHand(name);
         if (!card) {
             return nullptr;
         }
-        CardToMove m;
-        m.set_card_id(card->getId());
-        m.set_face_down(true);
-        EXPECT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::HAND), {&m}, zone(players[0], ZoneNames::EXILE),
-                                       0, 0),
-                  Response::RespOk);
-        return zone(players[0], ZoneNames::EXILE)->getCards().last();
+        Command_MoveCard cmd;
+        cmd.set_start_player_id(players[0]->getPlayerId());
+        cmd.set_start_zone(ZoneNames::HAND);
+        cmd.set_target_player_id(players[0]->getPlayerId());
+        cmd.set_target_zone(ZoneNames::EXILE);
+        cmd.set_x(0);
+        cmd.set_y(0);
+        cmd.set_intent(Command_MoveCard::INTENT_FORETELL);
+        auto *m = cmd.mutable_cards_to_move()->add_card();
+        m->set_card_id(card->getId());
+        m->set_face_down(true);
+        ResponseContainer rc(0);
+        const Response::ResponseCode code = players[0]->cmdMoveCard(cmd, rc, ges);
+        if (expectOk) {
+            EXPECT_EQ(code, Response::RespOk);
+        } else {
+            EXPECT_NE(code, Response::RespOk);
+        }
+        return card;
     }
 
     static void setPool(Server_Player *player, const char *name, int value)
@@ -420,8 +435,8 @@ protected:
 
     Server_Card *foretell(const QString &name = QStringLiteral("Test Foreteller"))
     {
-        Server_Card *card = toHand(name);
-        return card ? move(card, ZoneNames::HAND, ZoneNames::EXILE, true) : nullptr;
+        GameEventStorage ges;
+        return foretellWith(name, ges);
     }
 
     Response_PayCost preview(Server_Card *spell, Response::ResponseCode *code = nullptr)
@@ -500,16 +515,22 @@ TEST_F(ForetellTest, FaceUpExileOrANonForetellCardIsNotForetold)
     Server_Card *up = move(toHand(QStringLiteral("Test Foreteller")), ZoneNames::HAND, ZoneNames::EXILE, false);
     ASSERT_NE(up, nullptr);
     EXPECT_EQ(up->getForetoldEpoch(), -1);
-    Server_Card *plain = foretell(QStringLiteral("Test Plain Spell"));
+    GameEventStorage ges;
+    Server_Card *plain = foretellWith(QStringLiteral("Test Plain Spell"), ges, /*expectOk=*/false);
     ASSERT_NE(plain, nullptr);
+    EXPECT_EQ(plain->getZone()->getName(), QString(ZoneNames::HAND)) << "a refused foretell leaves it in hand";
     EXPECT_EQ(plain->getForetoldEpoch(), -1);
+    EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).contains(QStringLiteral("foretell")));
 }
 
 TEST_F(ForetellTest, AutomationOffRecordsNothing)
 {
     startGame(false);
-    Server_Card *card = foretell();
+    GameEventStorage ges;
+    Server_Card *card = foretellWith(QStringLiteral("Test Foreteller"), ges, /*expectOk=*/false);
     ASSERT_NE(card, nullptr);
+    EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::HAND));
+    EXPECT_FALSE(card->getFaceDown());
     EXPECT_EQ(card->getForetoldEpoch(), -1);
 }
 
@@ -517,17 +538,19 @@ TEST_F(ForetellTest, OnlyTheActivePlayerCanForetell)
 {
     startGame();
     game->setActivePlayer(1);
-    Server_Card *card = foretell();
+    GameEventStorage otherTurn;
+    Server_Card *card = foretellWith(QStringLiteral("Test Foreteller"), otherTurn, /*expectOk=*/false);
+    ASSERT_NE(card, nullptr);
+    EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::HAND));
+    EXPECT_FALSE(card->getFaceDown());
+    EXPECT_EQ(card->getForetoldEpoch(), -1); // CR 702.143a: not foretold on another player's turn
+    EXPECT_TRUE(reasonOf(otherTurn, Event_GameLogNotice::RESOLVE_REFUSED).contains(QStringLiteral("foretell")));
+    game->setActivePlayer(0);
+    GameEventStorage ownTurn;
+    card = foretellWith(QStringLiteral("Test Foreteller"), ownTurn);
     ASSERT_NE(card, nullptr);
     EXPECT_TRUE(card->getFaceDown());
-    EXPECT_EQ(card->getForetoldEpoch(), -1); // CR 702.143a: not foretold on another player's turn
-    game->setActivePlayer(0);
-    Server_Card *spell = move(card, ZoneNames::EXILE, ZoneNames::STACK, false);
-    ASSERT_NE(spell, nullptr);
-    EXPECT_EQ(spell->getForetoldEpoch(), -1);
-    Response::ResponseCode code = Response::RespOk;
-    const Response_PayCost re = preview(spell, &code);
-    EXPECT_FALSE(hasIssue(re, "Foretell cost")); // no foretell cost on a later turn either
+    EXPECT_EQ(card->getForetoldEpoch(), game->getTurnEpoch());
 }
 
 TEST_F(ForetellTest, CannotBeCastTheTurnItWasForetold)
@@ -599,6 +622,34 @@ TEST_F(ForetellTest, ForetoldStateEndsWhenTheSpellIsTakenBackToExile)
     if (realScript("s/saw_it_coming.txt").isEmpty() || realScript("d/doomskar.txt").isEmpty()) {                       \
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                   \
     }
+
+// A manual face-down move with no Foretell request is a plain move: no mana is spent and the card is not foretold.
+TEST_F(ForetellTest, ManualFaceDownMoveSpendsNoManaAndIsNotForetold)
+{
+    NEED_SCRIPTS();
+    startGame();
+    setPool(players[0], "x", 2);
+    GameEventStorage ges;
+    Server_Card *handCard = toHand(QStringLiteral("Saw It Coming"));
+    ASSERT_NE(handCard, nullptr);
+    Command_MoveCard cmd; // a manual move: no explicit intent
+    cmd.set_start_player_id(players[0]->getPlayerId());
+    cmd.set_start_zone(ZoneNames::HAND);
+    cmd.set_target_player_id(players[0]->getPlayerId());
+    cmd.set_target_zone(ZoneNames::EXILE);
+    cmd.set_x(0);
+    cmd.set_y(0);
+    auto *m = cmd.mutable_cards_to_move()->add_card();
+    m->set_card_id(handCard->getId());
+    m->set_face_down(true);
+    ResponseContainer rc(0);
+    ASSERT_EQ(players[0]->cmdMoveCard(cmd, rc, ges), Response::RespOk);
+    Server_Card *card = zone(players[0], ZoneNames::EXILE)->getCards().last();
+    EXPECT_TRUE(card->getFaceDown());
+    EXPECT_EQ(card->getForetoldEpoch(), -1);
+    EXPECT_EQ(totalPool(players[0]), 2) << "a plain move charges nothing";
+    EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).contains(QStringLiteral("Foretell")));
+}
 
 // FORETELL-PAY: Saw It Coming foretold with exactly {2} floating spends it; undo mana refunds it and returns the card
 // to hand, and nothing names the face-down card.
@@ -685,15 +736,18 @@ TEST_F(ForetellTest, DoomskarEmptyPoolStillForetells)
     EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).contains(QStringLiteral("short")));
 }
 
-// Automation off, or an opponent's turn: nothing is charged.
+// Automation off: the action is refused before the move and nothing is charged.
 TEST_F(ForetellTest, NothingChargedWithAutomationOff)
 {
     NEED_SCRIPTS();
     startGame(false);
     setPool(players[0], "x", 2);
     GameEventStorage ges;
-    ASSERT_NE(foretellWith(QStringLiteral("Saw It Coming"), ges), nullptr);
+    Server_Card *card = foretellWith(QStringLiteral("Saw It Coming"), ges, /*expectOk=*/false);
+    ASSERT_NE(card, nullptr);
+    EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::HAND));
     EXPECT_EQ(totalPool(players[0]), 2);
+    EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).contains(QStringLiteral("automated")));
 }
 
 TEST_F(ForetellTest, NothingChargedOnAnotherPlayersTurn)
@@ -703,8 +757,11 @@ TEST_F(ForetellTest, NothingChargedOnAnotherPlayersTurn)
     game->setActivePlayer(1);
     setPool(players[0], "x", 2);
     GameEventStorage ges2;
-    ASSERT_NE(foretellWith(QStringLiteral("Saw It Coming"), ges2), nullptr);
+    Server_Card *card = foretellWith(QStringLiteral("Saw It Coming"), ges2, /*expectOk=*/false);
+    ASSERT_NE(card, nullptr);
+    EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::HAND));
     EXPECT_EQ(totalPool(players[0]), 2);
+    EXPECT_TRUE(reasonOf(ges2, Event_GameLogNotice::RESOLVE_REFUSED).contains(QStringLiteral("foretell")));
 }
 
 TEST(ForetellSpec, ForetellKeywordIsRecognisedWithItsCost)

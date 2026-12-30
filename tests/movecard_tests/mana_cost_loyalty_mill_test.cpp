@@ -121,13 +121,17 @@ const char *kScripts[][2] = {
               "AddsKeywords$ Riot | AddsKeywordsValid$ Spell.Creature\n"},
     {"bear", "Name:Test Bear\nManaCost:G\nTypes:Creature Bear\nPT:2/2\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
+    {"voidstone", "Name:Test Voidstone\nManaCost:2\nTypes:Enchantment\n"
+                  "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | "
+                  "ReplaceWith$ Exiled\nSVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | "
+                  "Defined$ ReplacedCard\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Walker", "Test Minus Walker", "Test Energy Land", "Test Miller", "Test Rider Miller",
-                             "Test Dual Miller", "Test Domri", "Test Bear", "Test Bolt"}) {
+                             "Test Dual Miller", "Test Domri", "Test Bear", "Test Bolt", "Test Voidstone"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -218,6 +222,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -657,6 +662,26 @@ TEST_F(ManaCostLoyaltyMillTest, MillIsRefusedWithAShortLibraryAndNothingChanges)
     EXPECT_FALSE(land->getTapped());
     EXPECT_EQ(int(deck->getCards().size()), 1);
     EXPECT_EQ(int(grave->getCards().size()), graveBefore);
+    EXPECT_EQ(pool(players[0], "u"), 0);
+}
+
+// Pin (review-G5): a replacement that sends the milled cards elsewhere (a graveyard-to-exile line) refuses the tap,
+// and nothing is milled, tapped or added.
+TEST_F(ManaCostLoyaltyMillTest, MillIsRefusedWhenAReplacementChangesWhereTheCardsGo)
+{
+    startGame();
+    ASSERT_NE(put(players[1], "Test Voidstone"), nullptr);
+    Server_Card *land = put(players[0], "Test Miller");
+    const int deckBefore = zoneSize(players[0], ZoneNames::DECK);
+    const int graveBefore = zoneSize(players[0], ZoneNames::GRAVE);
+    const int exileBefore = zoneSize(players[0], ZoneNames::EXILE);
+    GameEventStorage ges;
+    EXPECT_NE(tap(players[0], land, ges).code, Response::RespOk);
+    EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::MANA_REFUSED).contains(QStringLiteral("changes where cards go")));
+    EXPECT_FALSE(land->getTapped());
+    EXPECT_EQ(zoneSize(players[0], ZoneNames::DECK), deckBefore);
+    EXPECT_EQ(zoneSize(players[0], ZoneNames::GRAVE), graveBefore);
+    EXPECT_EQ(zoneSize(players[0], ZoneNames::EXILE), exileBefore);
     EXPECT_EQ(pool(players[0], "u"), 0);
 }
 

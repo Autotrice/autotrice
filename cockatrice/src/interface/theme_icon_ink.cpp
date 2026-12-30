@@ -22,7 +22,7 @@ constexpr int SEMANTIC_RED_END = 25;
 // Slate blue: the chrome hue every shipped theme already leans toward, and the
 // least likely to be mistaken for a state.
 constexpr int NEUTRAL_CHROME_HUE = 210;
-// An icon that labels a control is carrying text; see ui-assets.md.
+// An icon that labels a control is carrying text, so it uses the text contrast floor.
 constexpr double LABEL_CONTRAST_FLOOR = 4.5;
 // A primary glyph is the most chromatic member of its family. Contrast cannot
 // order the ladder: on a dark surface the highest-contrast tone is the palest

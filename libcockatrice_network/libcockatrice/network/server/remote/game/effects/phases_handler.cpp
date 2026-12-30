@@ -7,6 +7,8 @@
 // attached to them phase out with them; they all phase in at their controller's next untap step
 // (Server_Game::phaseInActivePlayer). Nothing leaves the battlefield.
 // `AnyNumber$ True` asks the caster which of the Defined$ cards phase out (none up to all of them).
+// `WontPhaseInNormal$ True` holds what phases out: the untap step leaves it (Server_Card::getPhasedOutHeld).
+// `Defined$ Remembered | PhaseInOrOut$ True` phases the remembered cards in (tapped with `Tapped$ True`) or out.
 // `PhaseInOrOut$ True` with `AllValid$` is the simultaneous swap: both groups are picked from the board as the link
 // finds it, so a creature that phases in is not phased out again by the same effect.
 
@@ -19,6 +21,7 @@
 #include "../server_combat.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
+#include "../server_mutators.h"
 #include "../server_phasing.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
@@ -56,11 +59,27 @@ QString entry(const Server_Card *card, int playerId)
     return QStringLiteral("%1:%2:%3").arg(playerId).arg(card->getId()).arg(card->getPhasedOutIndirectly() ? 1 : 0);
 }
 
+void sendTapped(GameEventStorage &ges, Server_Card *card, int playerId, bool tapped)
+{
+    card->setTapped(tapped);
+    Event_SetCardAttr event;
+    event.set_zone_name(std::string("table"));
+    event.set_card_id(card->getId());
+    event.set_attribute(AttrTapped);
+    event.set_attr_value(tapped ? "1" : "0");
+    ges.enqueueGameEvent(event, playerId);
+}
+
 class PhasesEffect : public PlannedEffect
 {
 public:
-    PhasesEffect(Server_Game *_game, QList<EffectTarget> _subjects, QList<EffectTarget> _returning = {})
-        : game(_game), subjects(std::move(_subjects)), returning(std::move(_returning))
+    PhasesEffect(Server_Game *_game,
+                 QList<EffectTarget> _subjects,
+                 QList<EffectTarget> _returning = {},
+                 bool _hold = false,
+                 bool _returnTapped = false)
+        : game(_game), subjects(std::move(_subjects)), returning(std::move(_returning)), hold(_hold),
+          returnTapped(_returnTapped)
     {
     }
 
@@ -91,7 +110,11 @@ public:
             if (!serverrules::canPhaseOut(each.card)) {
                 continue;
             }
-            for (Server_Card *card : phasing::phaseOut(ges, each.card, direct)) {
+            const QList<Server_Card *> phased = phasing::phaseOut(ges, each.card, direct);
+            if (hold && !phased.isEmpty()) {
+                each.card->setPhasedOutHeld(true); // its attachments phase in with it
+            }
+            for (Server_Card *card : phased) {
                 const int ownerId = card->getZone() && card->getZone()->getPlayer()
                                         ? card->getZone()->getPlayer()->getPlayerId()
                                         : each.controller->getPlayerId();
@@ -106,6 +129,7 @@ public:
             }
         }
         QStringList returnedEntries;
+        QStringList tappedEntries;
         QList<Server_Card *> returned;
         for (const EffectTarget &each : returning) {
             if (!each.card || !each.controller || !each.card->getPhasedOut()) {
@@ -116,23 +140,47 @@ public:
                 continue;
             }
             const bool indirectly = each.card->getPhasedOutIndirectly();
+            const bool held = each.card->getPhasedOutHeld();
             for (Server_Card *card : phasing::phaseIn(ges, each.card)) {
                 const Server_CardZone *zone = card->getZone();
                 const int holderId =
                     zone && zone->getPlayer() ? zone->getPlayer()->getPlayerId() : each.controller->getPlayerId();
-                returnedEntries.append(QStringLiteral("%1:%2:%3")
+                returnedEntries.append(QStringLiteral("%1:%2:%3:%4")
                                            .arg(holderId)
                                            .arg(card->getId())
-                                           .arg(card != each.card || indirectly ? 1 : 0));
+                                           .arg(card != each.card || indirectly ? 1 : 0)
+                                           .arg(card == each.card && held ? 1 : 0));
                 returned.append(card);
+                // CR 701.21a: an untapped permanent that phases in tapped becomes tapped, so it raises the
+                // trigger event ("whenever a creature becomes tapped").
+                if (returnTapped && card == each.card && !card->getTapped() && zone && zone->getPlayer() &&
+                    mutators::setCardTapped(zone->getPlayer(), ges, card, true, true)) {
+                    tappedEntries.append(QStringLiteral("%1:%2").arg(holderId).arg(card->getId()));
+                }
             }
         }
         if (all.isEmpty() && returned.isEmpty()) {
             return; // nothing to change or undo
         }
         const int playerId = (subjects.isEmpty() ? returning : subjects).first().controller->getPlayerId();
-        // Anthems may have left; counts and P/T are read from the board that exists now.
+        // Anthems may have left; counts and P/T are read from the board that exists now. An effect that held what
+        // phased in here (ForgetOnPhasedIn$) ends with this recompute: the undo of this resolve brings it back too.
+        const QList<EffectStatic> effectsBefore = game->getEffectStatics();
         game->recomputeStatics(ges);
+        QList<ResolveUndoStep> endedSteps;
+        for (int i = 0; i < effectsBefore.size(); ++i) {
+            const EffectStatic &was = effectsBefore.at(i);
+            if (!was.forgetOnPhasedIn) {
+                continue;
+            }
+            const QList<EffectStatic> &now = game->getEffectStatics();
+            if (std::any_of(now.cbegin(), now.cend(),
+                            [&was](const EffectStatic &other) { return other.id == was.id; })) {
+                continue;
+            }
+            const ResolveUndoStep ended = serverrules::effectEndedStep(game, was, i);
+            endedSteps.append(ended);
+        }
         if (!all.isEmpty()) {
             announce(ges, Event_GameLogNotice::PHASED_OUT, all, playerId);
         }
@@ -144,7 +192,9 @@ public:
         undoStep.data.insert(QStringLiteral("cards"), changedEntries);
         undoStep.data.insert(QStringLiteral("wasAttacking"), wasAttacking);
         undoStep.data.insert(QStringLiteral("returned"), returnedEntries);
+        undoStep.data.insert(QStringLiteral("tapped"), tappedEntries);
         undoSteps.append(undoStep);
+        undoSteps.append(endedSteps);
     }
 
 private:
@@ -156,7 +206,7 @@ private:
         Event_GameLogNotice notice;
         notice.set_notice_type(type);
         notice.set_card_id(cards.first()->getId());
-        notice.set_card_name(cards.first()->getName().toStdString());
+        notice.set_card_name(nameOf(cards.first()).toStdString());
         notice.set_value(static_cast<int>(cards.size()) - 1);
         ges.enqueueGameEvent(notice, playerId);
     }
@@ -164,6 +214,8 @@ private:
     Server_Game *game;
     QList<EffectTarget> subjects;  ///< these phase out
     QList<EffectTarget> returning; ///< these phase in
+    bool hold;                     ///< what phases out stays out through the untap step
+    bool returnTapped;             ///< what phases in does so tapped
 };
 
 /// Exiles the spells and abilities @p items on the stack (the resolving one is not among them: it is put away by the
@@ -280,13 +332,16 @@ QString planEndOfTurn(const EffectPlanContext &ctx, const rules::ScriptAbility &
     if (link.has(QStringLiteral("ConditionActivationLimit"))) {
         // This turn's activations of the ability that reached the link, this one included (counted at activation).
         rules::ConditionCompare compare;
-        const int index = ctx.spell ? ctx.spell->getOfferedAbility() : -1;
+        int index = ctx.spell ? ctx.spell->getOfferedAbility() : -1;
+        if (index < 0 && ctx.spell) {
+            index = ctx.spell->getRiderActivationIndex(); // a mana ability's rider token
+        }
         Server_Card *activated = ctx.spell ? ctx.spell->getOfferedTriggerSource() : nullptr;
         if (!rules::ConditionCompare::parse(link.param(QStringLiteral("ConditionActivationLimit")).trimmed(),
                                             compare) ||
             !compare.operandSVar.isEmpty() || compare.op == rules::ConditionCompare::Mod || index < 0 || !activated) {
-            gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                              QStringLiteral("ConditionActivationLimit:no-activation"), QStringLiteral("resolve"));
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                   QStringLiteral("ConditionActivationLimit:no-activation"), QStringLiteral("resolve"));
             return QStringLiteral("EndOfTurn counts activations of an ability that was not activated here; resolve it "
                                   "by hand");
         }
@@ -396,8 +451,16 @@ private:
 Server_Card *findCard(Server_Game *game, int playerId, int cardId)
 {
     Server_Player *p = findLivePlayer(game, playerId);
-    Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-    return table ? table->getCard(cardId) : nullptr;
+    if (!p) {
+        return nullptr;
+    }
+    // PHASING: undo/checkUndo of a phase step must find the phased-out cards themselves, so it reads the raw table.
+    for (Server_Card *card : serverrules::tableCardsOf(p)) {
+        if (card->getId() == cardId) {
+            return card;
+        }
+    }
+    return nullptr;
 }
 
 /// "Each creature target player controls": the creatures on the target player's battlefield.
@@ -464,8 +527,8 @@ QString planSwap(const EffectPlanContext &ctx, QList<EffectTarget> &leaving, QLi
     }
     const rules::ValidSelector creature = rules::ValidSelector::parse(QStringLiteral("Creature"));
     for (Server_Player *player : ctx.players) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        // PHASING: the swap must see phased-out creatures to phase them in, so it walks the raw table on purpose.
+        for (Server_Card *card : serverrules::tableCardsOf(player)) {
             const rules::Match match = creature.matches(serverrules::factsOf(*ctx.library, card, player == ctx.caster));
             if (match == rules::Match::Unknown) {
                 return QStringLiteral("can't tell whether %1 is a creature; resolve it by hand").arg(nameOf(card));
@@ -541,9 +604,11 @@ public:
             }
         } else if (!link.has(QStringLiteral("ValidTgts"))) {
             const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+            // PHASING: phasing itself must see phased-out permanents (to phase them in), so it asks the Defined reader
+            // for the raw battlefield including them; everything else goes through the existence gate.
             if (const QString reason = definedresolver::resolveCards(
                     rules::DefinedSpec::parse(defined.isEmpty() ? QStringLiteral("Self") : defined), ctx,
-                    ZoneNames::TABLE, subjects);
+                    ZoneNames::TABLE, subjects, /*includePhasedOut=*/true);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -576,6 +641,21 @@ public:
                 if (std::none_of(subjects.cbegin(), subjects.cend(),
                                  [&each](const EffectTarget &have) { return have.card == each.card; })) {
                     subjects.append(each);
+                }
+            }
+        }
+        // `Defined$ Remembered | PhaseInOrOut$ True`: the phased-out ones phase in (an attachment with its host).
+        if (link.has(QStringLiteral("PhaseInOrOut")) && !link.has(QStringLiteral("AllValid"))) {
+            const QList<EffectTarget> named = subjects;
+            subjects.clear();
+            for (const EffectTarget &each : named) {
+                if (!each.card || !each.card->getPhasedOut()) {
+                    subjects.append(each);
+                    continue;
+                }
+                const Server_Card *host = each.card->getPhasedOutIndirectly() ? each.card->getParentCard() : nullptr;
+                if (!host || !host->getPhasedOut()) {
+                    returning.append(each);
                 }
             }
         }
@@ -622,9 +702,7 @@ public:
         }
         // RememberAffected / RememberValids: the permanents this link phases out (or in, for the swap), for the
         // later links of the resolve (`Defined$ Remembered`). Collected once nothing can refuse any more.
-        const auto flag = [&link](const char *key) {
-            return link.param(QString::fromLatin1(key)).trimmed() == QLatin1String("True");
-        };
+        const auto flag = [&link](const char *key) { return link.flag(QString::fromLatin1(key)); };
         if ((flag("RememberAffected") || flag("RememberValids")) && ctx.remembered) {
             for (const QList<EffectTarget> *list : {&kept, &returning}) {
                 for (const EffectTarget &each : *list) {
@@ -636,7 +714,8 @@ public:
             ctx.remembered->produced = true;
         }
         if (!kept.isEmpty() || !returning.isEmpty()) {
-            out.effects.append(std::make_shared<PhasesEffect>(ctx.game, kept, returning));
+            out.effects.append(
+                std::make_shared<PhasesEffect>(ctx.game, kept, returning, flag("WontPhaseInNormal"), flag("Tapped")));
         }
         return {};
     }
@@ -700,6 +779,7 @@ public:
                 const QStringList parts = item.split(QLatin1Char(':'));
                 if (Server_Card *card = findCard(game, parts.value(0).toInt(), parts.value(1).toInt())) {
                     card->setPhasedOut(phasedOut, phasedOut && parts.value(2) == QLatin1String("1"));
+                    card->setPhasedOutHeld(phasedOut && parts.value(3) == QLatin1String("1"));
                     Event_SetCardAttr event;
                     event.set_zone_name(std::string("table"));
                     event.set_card_id(card->getId());
@@ -711,6 +791,12 @@ public:
         };
         restore("cards", false);
         restore("returned", true);
+        for (const QString &item : step.data.value(QStringLiteral("tapped")).toStringList()) {
+            const QStringList parts = item.split(QLatin1Char(':'));
+            if (Server_Card *card = findCard(game, parts.value(0).toInt(), parts.value(1).toInt())) {
+                sendTapped(ges, card, parts.value(0).toInt(), false);
+            }
+        }
         if (step.combatBefore) {
             game->getCombat() = *step.combatBefore;
             for (const QString &item : step.data.value(QStringLiteral("wasAttacking")).toStringList()) {

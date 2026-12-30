@@ -31,6 +31,7 @@
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
+using effectsupport::sendAnnotation;
 
 namespace
 {
@@ -58,19 +59,6 @@ QString ringAnnotation(int level, const QString &bearerName)
     return text;
 }
 
-Server_Card *findById(Server_CardZone *zone, int id)
-{
-    if (!zone || id < 0) {
-        return nullptr;
-    }
-    for (Server_Card *card : zone->getCards()) {
-        if (card && card->getId() == id) {
-            return card;
-        }
-    }
-    return nullptr;
-}
-
 Server_Card *findRing(Server_CardZone *command)
 {
     for (Server_Card *card : command ? command->getCards() : QList<Server_Card *>()) {
@@ -79,18 +67,6 @@ Server_Card *findRing(Server_CardZone *command)
         }
     }
     return nullptr;
-}
-
-void sendAnnotation(GameEventStorage &ges, int playerId, Server_CardZone *zone, Server_Card *card, const QString &text)
-{
-    // setCardAttrHelper refuses annotations outside the table and the stack, so the event is sent by hand.
-    card->setAnnotation(text);
-    Event_SetCardAttr event;
-    event.set_zone_name(zone->getName().toStdString());
-    event.set_card_id(card->getId());
-    event.set_attribute(AttrAnnotation);
-    event.set_attr_value(text.toStdString());
-    ges.enqueueGameEvent(event, playerId);
 }
 
 class RingTemptsEffect : public PlannedEffect
@@ -113,7 +89,7 @@ public:
         step.handler = kFamily;
         step.playerId = playerId;
 
-        Server_Card *bearer = findById(table, bearerId);
+        Server_Card *bearer = effectsupport::cardInZone(table, bearerId);
         const QString bearerName = bearer ? nameOf(bearer) : QStringLiteral("none");
         Server_Card *ring = findRing(command);
         int level = 0;
@@ -191,7 +167,7 @@ public:
             return QStringLiteral("this game has no command zone; the Ring tempts by hand");
         }
         QList<Server_Card *> creatures;
-        for (Server_Card *card : table->getCards()) {
+        for (Server_Card *card : serverrules::permanentsOf(ctx.caster)) {
             if (!card || card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
                 continue;
             }
@@ -243,7 +219,8 @@ public:
             return QStringLiteral("the player the Ring tempted is no longer in the game");
         }
         if (step.data.contains(QStringLiteral("ring")) &&
-            !findById(p->getZones().value(ZoneNames::COMMAND), step.data.value(QStringLiteral("ring")).toInt())) {
+            !effectsupport::cardInZone(p->getZones().value(ZoneNames::COMMAND),
+                                       step.data.value(QStringLiteral("ring")).toInt())) {
             return QStringLiteral("the Ring has left the command zone");
         }
         return {};
@@ -261,17 +238,21 @@ public:
         if (!command || !table || !grave) {
             return;
         }
-        if (Server_Card *bearer = findById(table, step.data.value(QStringLiteral("bearer"), -1).toInt())) {
+        if (Server_Card *bearer =
+                effectsupport::cardInZone(table, step.data.value(QStringLiteral("bearer"), -1).toInt())) {
             bearer->setRingBearer(step.data.value(QStringLiteral("bearerWasSet")).toBool());
         }
-        if (Server_Card *old = findById(table, step.data.value(QStringLiteral("oldBearer"), -1).toInt())) {
+        if (Server_Card *old =
+                effectsupport::cardInZone(table, step.data.value(QStringLiteral("oldBearer"), -1).toInt())) {
             old->setRingBearer(true);
         }
         if (step.data.contains(QStringLiteral("created"))) {
-            if (Server_Card *made = findById(command, step.data.value(QStringLiteral("created")).toInt())) {
+            if (Server_Card *made =
+                    effectsupport::cardInZone(command, step.data.value(QStringLiteral("created")).toInt())) {
                 effectsupport::moveCards(ges, p, command, {made}, grave, 0);
             }
-        } else if (Server_Card *ring = findById(command, step.data.value(QStringLiteral("ring"), -1).toInt())) {
+        } else if (Server_Card *ring =
+                       effectsupport::cardInZone(command, step.data.value(QStringLiteral("ring"), -1).toInt())) {
             mutators::setCardCounterByType(ges, step.playerId, command, ring, kLevelCounter,
                                            step.data.value(QStringLiteral("oldLevel")).toInt());
             sendAnnotation(ges, step.playerId, command, ring,

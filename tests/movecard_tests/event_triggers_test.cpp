@@ -141,6 +141,9 @@ const char *kScripts[][2] = {
     {"life_you", "Name:Test Life You\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ LifeGained | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"lifelost_you", "Name:Test Life Lost You\nManaCost:2\nTypes:Artifact\n"
+                     "T:Mode$ LifeLost | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"life_opp", "Name:Test Life Opp\nManaCost:2\nTypes:Artifact\n"
                  "T:Mode$ LifeGained | ValidPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                  "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -254,6 +257,11 @@ const char *kScripts[][2] = {
      "SVar:EffectTrig:Mode$ Drawn | ValidCard$ Card.YouCtrl | TriggerZones$ Command | ActivationLimit$ 1 | "
      "Execute$ TrigLife\n"
      "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"heal", "Name:Test Heal\nManaCost:W\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 3\n"},
+    {"heal_zero", "Name:Test Heal Zero\nManaCost:W\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 0\n"},
+    {"life_first", "Name:Test Life First\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ LifeGained | ValidPlayer$ You | FirstTime$ True | TriggerZones$ Battlefield | "
+                   "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"hurt", "Name:Test Hurt\nManaCost:B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ Opponent | LifeAmount$ 3\n"},
     {"mill_spell", "Name:Test Mill Spell\nManaCost:U\nTypes:Sorcery\nA:SP$ Mill | Defined$ Opponent | NumCards$ 2\n"},
 };
@@ -284,51 +292,31 @@ QString realScript(const QString &file)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Draw Mine",
-                             "Test Draw Gated",
-                             "Test Draw Any",
-                             "Test Draw Second",
-                             "Test Taps Self",
-                             "Test Taps Opp",
-                             "Test Life You",
-                             "Test Life Opp",
-                             "Test Target Self",
-                             "Test Target First",
-                             "Test Bolt",
-                             "Test One Target",
-                             "Test Two Targets",
-                             "Test Single Watcher",
-                             "Test Zall Enter",
-                             "Test Zall Graveyard",
-                             "Test Zall Dies",
-                             "Test Zall Limit",
-                             "Test Zall Draw Any",
-                             "Test Zall Draw Land",
-                             "Test Zall Exile",
-                             "Test Bear",
-                             "Test Untap Mill",
-                             "Test Life Lost Mill",
-                             "Test Life Lost Your Turn",
-                             "Test Magecraft",
-                             "Test Mill Watcher",
-                             "Test Leave Gy",
-                             "Test Leave Table",
-                             "Test Grave Effect",
-                             "Test Cantrip",
-                             "Test Limited Effect",
-                             "Test Hurt",
-                             "Test Mill Spell",
-                             "Test Sting",
-                             "Test Panha",
-                             "Test Panha",
-                             "Test Panha Any",
-                             "Test Panha Dies",
-                             "Test Etb Creature",
-                             "Test Etb Land",
-                             "Test Bear",
-                             "Test Dies Power Gain",
-                             "Test Etb Power Gain",
-                             "Test Etb Counter",
+    for (const char *name : {"Test Draw Mine",      "Test Draw Gated",
+                             "Test Draw Any",       "Test Draw Second",
+                             "Test Taps Self",      "Test Taps Opp",
+                             "Test Life You",       "Test Life Opp",
+                             "Test Life Lost You",  "Test Target Self",
+                             "Test Target First",   "Test Bolt",
+                             "Test One Target",     "Test Two Targets",
+                             "Test Single Watcher", "Test Zall Enter",
+                             "Test Zall Graveyard", "Test Zall Dies",
+                             "Test Zall Limit",     "Test Zall Draw Any",
+                             "Test Zall Draw Land", "Test Zall Exile",
+                             "Test Bear",           "Test Untap Mill",
+                             "Test Life Lost Mill", "Test Life Lost Your Turn",
+                             "Test Magecraft",      "Test Mill Watcher",
+                             "Test Leave Gy",       "Test Leave Table",
+                             "Test Grave Effect",   "Test Cantrip",
+                             "Test Limited Effect", "Test Heal",
+                             "Test Heal",           "Test Heal Zero",
+                             "Test Life First",     "Test Hurt",
+                             "Test Mill Spell",     "Test Sting",
+                             "Test Panha",          "Test Panha",
+                             "Test Panha Any",      "Test Panha Dies",
+                             "Test Etb Creature",   "Test Etb Land",
+                             "Test Bear",           "Test Dies Power Gain",
+                             "Test Etb Power Gain", "Test Etb Counter",
                              "Test Dies Token"}) {
         deck.addCard(name, "main");
     }
@@ -418,6 +406,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
     }
 
@@ -734,6 +723,76 @@ TEST_F(EventTriggersTest, LifeGainedOffersOnlyForGains)
     EXPECT_EQ(offers(players[0]).size(), 1) << "my watcher wants my own gain";
     EXPECT_EQ(offers(players[1]).size(), 1)
         << "the opponent watcher wants an opponent's gain; player 1 is not their own opponent";
+}
+
+TEST_F(EventTriggersTest, ResolvedGainLifeOffersLifeGainedToYouAndOpponentWatchersAndUndoWithdraws)
+{
+    startGame();
+    place(players[0], "Test Life You", ZoneNames::TABLE);
+    place(players[1], "Test Life Opp", ZoneNames::TABLE);
+    Server_Card *heal = place(players[0], "Test Heal", ZoneNames::STACK);
+    const int life = players[0]->getLifeTotal();
+    ASSERT_EQ(resolveCmd(players[0], heal), Response::RespOk);
+    ASSERT_EQ(players[0]->getLifeTotal(), life + 3);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "my own gain offers my You watcher once";
+    EXPECT_EQ(offers(players[1]).size(), 1) << "the opponent's watcher sees my gain";
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_TRUE(offers(players[1]).isEmpty());
+}
+
+TEST_F(EventTriggersTest, UndoOfAResolvedGainOffersNoLifeLostWatcher)
+{
+    startGame();
+    place(players[0], "Test Life Lost You", ZoneNames::TABLE);
+    ASSERT_EQ(resolveCmd(players[0], place(players[0], "Test Heal", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "a gain is not a loss";
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "undoing a gain is not losing life";
+}
+
+TEST_F(EventTriggersTest, LifeGainedFirstTimeFiresAgainAfterTheFirstGainIsUndone)
+{
+    startGame();
+    place(players[0], "Test Life First", ZoneNames::TABLE);
+    ASSERT_EQ(resolveCmd(players[0], place(players[0], "Test Heal", ZoneNames::STACK)), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    ASSERT_EQ(resolveCmd(players[0], place(players[0], "Test Heal", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the undone gain never happened, so this is the first time";
+}
+
+TEST_F(EventTriggersTest, DamageToAPlayerIsNotALifeGain)
+{
+    startGame();
+    place(players[0], "Test Life You", ZoneNames::TABLE);
+    place(players[1], "Test Life Opp", ZoneNames::TABLE);
+    ASSERT_EQ(resolveCmd(players[0], place(players[0], "Test Hurt", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_TRUE(offers(players[1]).isEmpty());
+}
+
+TEST_F(EventTriggersTest, ResolvedGainOfZeroLifeOffersNothing)
+{
+    startGame();
+    place(players[0], "Test Life You", ZoneNames::TABLE);
+    place(players[1], "Test Life Opp", ZoneNames::TABLE);
+    Server_Card *heal = place(players[0], "Test Heal Zero", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], heal), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_TRUE(offers(players[1]).isEmpty());
+}
+
+TEST_F(EventTriggersTest, LifeGainedFirstTimeFiresOnceAcrossTwoResolvedGains)
+{
+    startGame();
+    place(players[0], "Test Life First", ZoneNames::TABLE);
+    ASSERT_EQ(resolveCmd(players[0], place(players[0], "Test Heal", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], place(players[0], "Test Heal", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the second gain this turn is not the first time";
 }
 
 TEST_F(EventTriggersTest, BecomesTargetNeedsAnArrowFromAStackCard)

@@ -98,7 +98,7 @@ TEST(T5ContAddabilitySpecTest, AGrantedEffectParamNoHandlerReadsStaysManual)
 TEST(T5ContAddabilitySpecTest, AGrantedLineWithAnUnpayableCostStaysManual)
 {
     const char *body = "S:Mode$ Continuous | AffectedDefined$ Equipped | AddAbility$ T\n"
-                       "SVar:T:AB$ Tap | Cost$ T SubCounter<1/MATRIX> | ValidTgts$ Creature\n";
+                       "SVar:T:AB$ Tap | Cost$ T AddCounter<1/MATRIX> | ValidTgts$ Creature\n";
     const QStringList reasons = reasonsOf(body);
     EXPECT_TRUE(names(reasons, "static-param:Continuous.AddAbility.Tap")) << reasons.join(',').toStdString();
     EXPECT_FALSE(grantOf(body).abilitiesRun);

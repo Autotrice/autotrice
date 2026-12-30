@@ -1,8 +1,8 @@
 /** @file discover_test.cpp
- *  @brief Tests for Cascade (K:Cascade): the keyword expands to a SpellCast trigger on the spell, offered from the stack
- *         when the spell is cast from hand; resolving it exiles until a cheaper nonland card, casts or declines it, bottoms
- *         the rest, finds nothing in a library of lands/big cards, automation off and undo. Bloodbraid Elf (real script,
- *         skipped when FORGE_CARDSFOLDER is unset) is cast and cascaded.
+ *  @brief Tests for Cascade (K:Cascade): the keyword expands to a SpellCast trigger on the spell, offered from the
+ * stack when the spell is cast from hand; resolving it exiles until a cheaper nonland card, casts or declines it,
+ * bottoms the rest, finds nothing in a library of lands/big cards, automation off and undo. Bloodbraid Elf (real
+ * script, skipped when FORGE_CARDSFOLDER is unset) is cast and cascaded.
  *  @ingroup Tests
  */
 
@@ -18,26 +18,26 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
+#include <QProcessEnvironment>
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
-#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
-#include <QFile>
-#include <QProcessEnvironment>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -240,6 +240,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// A client casts the first card called @p name: library -> hand, then Command_MoveCard hand -> stack.
@@ -356,10 +357,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -383,7 +382,6 @@ protected:
         return game->getPendingResolve() ? game->getPendingResolve()->promptId : 0;
     }
 };
-
 
 } // namespace
 
@@ -429,7 +427,10 @@ TEST_F(CascadeTest, CastingOffersTheTriggerAndTheFoundCardIsCastForFree)
         EXPECT_EQ(notices[0].revealed_cards(i).id(), before[i]);
         EXPECT_EQ(notices[0].revealed_cards(i).name(), names[i]);
     }
-    EXPECT_NE(p->getZones().value(ZoneNames::STACK)->getCard(before[2]), nullptr) << "the cheap card is on the stack";
+    Server_Card *cascaded = p->getZones().value(ZoneNames::STACK)->getCard(before[2]);
+    ASSERT_NE(cascaded, nullptr) << "the cheap card is on the stack";
+    EXPECT_EQ(cascaded->getCastOption(), QStringLiteral("cascade:free"))
+        << "cascade stores its free cast option on the spell";
     EXPECT_EQ(p->getZones().value(ZoneNames::EXILE)->getCards().size(), 0);
     QList<int> expected = before.mid(3);
     expected << before[0] << before[1];

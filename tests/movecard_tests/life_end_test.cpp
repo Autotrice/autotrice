@@ -209,6 +209,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -341,6 +342,16 @@ TEST_F(LifeEndTest, ACantLosePermanentTakesTheLossAway)
     EXPECT_FALSE(requestOf(ges).has_prompt());
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_FALSE(players[0]->getConceded());
+}
+
+// #3913: while it is phased out, it shields nobody: the loss asks its player as usual.
+TEST_F(LifeEndTest, APhasedOutCantLosePermanentShieldsNobody)
+{
+    startGame();
+    put(players[0], "Test CantLose", ZoneNames::TABLE)->setPhasedOut(true);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Lose", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_TRUE(requestOf(ges).has_prompt());
 }
 
 TEST_F(LifeEndTest, AnOpponentsCantLoseLineShieldsTheOtherPlayer)

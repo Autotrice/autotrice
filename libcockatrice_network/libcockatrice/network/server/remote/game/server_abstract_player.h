@@ -24,6 +24,9 @@ struct AbilityTokenMark
     int triggerIndex = -1;
     /// R6a: the card that granted the ability, for a token made from a Continuous `AddAbility$` (`OriginalHost`).
     Server_Card *originalHost = nullptr;
+    /// A copy of an ability on the stack: the original's offeredSourceZoneChanges (LKI, CR 400.7 / 707.10), kept
+    /// instead of the source's count now. -2 = read the source's current count.
+    int sourceZoneChanges = -2;
 };
 /// What createTokenCard makes a token from: the card ref plus, for a token made from a token script, the script (file
 /// name) and the face's type line. Both are set before the create event goes out; a face-down token gets neither.
@@ -132,6 +135,8 @@ protected:
     bool freeformBattlefield = false;
     bool crossOwnerMoves = false; ///< see CrossOwnerMoves
     bool restoringSpell = false;  ///< see RestoringSpell
+    /// see EnterControlHonoured
+    const Server_Card *enterControlHonouredCard = nullptr;
     QMap<QString, Server_CardZone *> zones;
     bool readyStart;
     int nextCardId;
@@ -217,8 +222,10 @@ public:
         }
     }
 
-    /// Creates a token in @p zone and sends the events for it. Returns the token. Color and P/T are ignored
-    /// for a face-down token.
+    /// Creates a token in @p zone and sends the events for it. Returns the token, or null when a battlefield token
+    /// that would enter under an "enters under an opponent's control" line is refused (CR 614.12: the token has no
+    /// planned enter to choose an opponent for). Color and P/T are ignored for a face-down token. @p manualToken is
+    /// true for a hand-made token with explicit types, which has no card face to judge.
     Server_Card *createTokenCard(Server_CardZone *zone,
                                  const TokenCardRef &cardRef,
                                  int xCoord,
@@ -229,7 +236,8 @@ public:
                                  bool faceDown = false,
                                  const QString &color = QString(),
                                  const QString &pt = QString(),
-                                 const AbilityTokenMark &mark = AbilityTokenMark());
+                                 const AbilityTokenMark &mark = AbilityTokenMark(),
+                                 bool manualToken = false);
 
     void addZone(Server_CardZone *zone);
     void addArrow(Server_Arrow *arrow);
@@ -261,6 +269,30 @@ public:
     private:
         Server_AbstractPlayer *player;
         bool previous;
+    };
+
+    /// While alive, moveCard() lets this one card, which has an "enters under an opponent's control of your choice"
+    /// line, onto the battlefield: the resolving permanent spell has planned that enter (EnterBatch::planPreMove) and
+    /// puts the card on the right battlefield itself. Any other card moved by the player meanwhile, and any other move
+    /// of such a card, is checked in moveCard() as usual.
+    class EnterControlHonoured
+    {
+    public:
+        EnterControlHonoured(Server_AbstractPlayer *_player, const Server_Card *card)
+            : player(_player), previous(_player->enterControlHonouredCard)
+        {
+            player->enterControlHonouredCard = card;
+        }
+        ~EnterControlHonoured()
+        {
+            player->enterControlHonouredCard = previous;
+        }
+        EnterControlHonoured(const EnterControlHonoured &) = delete;
+        EnterControlHonoured &operator=(const EnterControlHonoured &) = delete;
+
+    private:
+        Server_AbstractPlayer *player;
+        const Server_Card *previous;
     };
 
     /// While alive, a card moved onto the stack is a restore (an undo putting a resolved spell back), not a cast: no

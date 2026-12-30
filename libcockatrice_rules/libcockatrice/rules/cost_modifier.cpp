@@ -2,6 +2,9 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "cost_modifier.h"
 
+#include "line_filters.h"
+#include "player_spec.h"
+
 #include <QSet>
 
 namespace rules
@@ -111,7 +114,8 @@ bool parseTally(const QString &text, CostModifier &mod)
         const QString suffix = head.mid(slash + 1).trimmed();
         bool ok = suffix == QLatin1String("Twice");
         if (suffix.startsWith(QLatin1String("Minus."))) {
-            // `TargetedObjects$Amount/Minus.1` ("for each target beyond the first")
+            // `TargetedObjects$Amount/Minus.1` ("for each target beyond the first"); Fireball is pinned by
+            // t8_789_dealdamage_divide_forms_v2_test
             offset = -suffix.mid(6).toInt(&ok);
             ok = ok && offset < 0;
         } else if (ok) {
@@ -136,6 +140,16 @@ bool parseTally(const QString &text, CostModifier &mod)
         mod.tally = CostModifier::Tally::TargetedObjects;
     } else if (head == QLatin1String("TargetedObjectsDistinct$Amount")) {
         mod.tally = CostModifier::Tally::TargetedObjectsDistinct;
+    } else if (head.startsWith(QLatin1String("TargetedObjectsDistinct$Valid "))) {
+        // "for each creature it targets": the distinct targets that match the selector (players never do).
+        const QString selector = head.mid(30).trimmed();
+        const ValidSelector parsed = ValidSelector::parse(selector);
+        if (selector.isEmpty() || selector.contains(QLatin1Char('$')) || !parsed.unsupported.isEmpty()) {
+            return false;
+        }
+        mod.tally = CostModifier::Tally::TargetedObjectsDistinct;
+        mod.tallySelector = parsed;
+        mod.tallyFiltered = true;
     } else {
         const int space = head.indexOf(QLatin1Char(' '));
         if (!head.startsWith(QLatin1String("Count$Valid")) || space < 0) {
@@ -184,6 +198,19 @@ bool parseTally(const QString &text, CostModifier &mod)
     return true;
 }
 
+/// Adds a reason for each parameter of @p ability nobody reads: not in @p read, not a condition and not text.
+void refuseUnread(const ScriptAbility &ability, const QSet<QString> &read, const QString &prefix, QStringList &reasons)
+{
+    static const QSet<QString> text = {"Mode", "Description", "Secondary"};
+    static const QSet<QString> secondChecks = {"IsPresent2", "CheckSecondSVar"}; // no cost line has them
+    for (const auto &param : ability.params) {
+        const bool gate = StaticCondition::isGateKey(param.first, ability) && !secondChecks.contains(param.first);
+        if (!read.contains(param.first) && !text.contains(param.first) && !gate) {
+            reasons.append(prefix + param.first);
+        }
+    }
+}
+
 /// Reads `Activator$` into @p mod.activator / activatorText.
 void parseActivator(const QString &text, CostModifier &mod)
 {
@@ -195,8 +222,7 @@ void parseActivator(const QString &text, CostModifier &mod)
         mod.activator = Activator::You;
     } else if (mod.activatorText == QLatin1String("Player")) {
         mod.activator = Activator::Any; // W23-1: every player who casts or activates
-    } else if (mod.activatorText == QLatin1String("Opponent") ||
-               mod.activatorText == QLatin1String("Player.Opponent")) {
+    } else if (PlayerSpec::parse(mod.activatorText).isOpponentsOnly()) {
         mod.activator = Activator::Opponent;
     } else if (mod.activatorText == QLatin1String("You.Active")) {
         // Professor Hojo: the static's controller, during their own turn.
@@ -268,6 +294,8 @@ CostModifier CostModifier::parseSetCost(const ScriptAbility &ability, const QMap
     for (const QString &why : mod.condition.reasons) {
         mod.reasons.append(QStringLiteral("set-cost:cond:") + why);
     }
+    refuseUnread(ability, {"RaiseTo", "Type", "Amount", "Activator", "ValidCard", "EffectZone"},
+                 QStringLiteral("set-cost:cond:"), mod.reasons);
     if (!mod.reasons.isEmpty()) {
         return mod;
     }
@@ -304,8 +332,11 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
     // `ValidCard$ Card.IsRemembered+CastSa Spell.MayPlaySource` (Elite Spellbinder, Zero): the spell is the remembered
     // card, cast through a play permission. The permission half is a fact of the cast, so it is read as the spell
     // selector `Spell.MayPlaySource` the pricing seam already answers; the card half stays in ValidCard.
-    QString validCardParam =
-        ability.has(key("ValidCard")) ? ability.param(key("ValidCard")).trimmed() : QStringLiteral("Card");
+    // `Affected$ Card.Self` without a ValidCard$ says the same (Hurkyl's Final Meditation).
+    QString validCardParam = LineFilters::cardsNamed(ability);
+    if (validCardParam.isEmpty()) {
+        validCardParam = QStringLiteral("Card");
+    }
     {
         static const QString permission = QStringLiteral("CastSa Spell.MayPlaySource");
         if (!validCardParam.contains(QLatin1Char(',')) && validCardParam.contains(permission)) {
@@ -334,7 +365,7 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
     // ability being priced (a union like `Spell,Activated.!ManaAbility` covers both). A form it does not know keeps
     // the reason: a filter the server can't test would price every spell or ability.
     if (!mod.validSpell.isEmpty() && mod.validSpell != QLatin1String("Spell")) {
-        mod.validSpellSelector = SpellAbilitySelector::parse(mod.validSpell);
+        mod.validSpellSelector = SpellAbilitySelector::parse(mod.validSpell, true);
         const bool spellOnly = mod.validSpellSelector.namesSpell() && !mod.validSpellSelector.namesActivated() &&
                                !mod.validSpellSelector.namesSpecialAction();
         const bool activatedOnly = mod.validSpellSelector.namesActivated() && !mod.validSpellSelector.namesSpell() &&
@@ -354,6 +385,10 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
             // matches it; ordinary spell pricing skips it.
             if (mod.validSpell.contains(QLatin1String("Static.MorphUp"))) {
                 mod.specialActionKind = SpecialActionKind::MorphUp;
+            } else if (mod.validSpell.contains(QLatin1String("Static.Plotting"))) {
+                mod.specialActionKind = SpecialActionKind::Plot;
+            } else if (mod.validSpell.contains(QLatin1String("Static.Unlock"))) {
+                mod.specialActionKind = SpecialActionKind::Unlock;
             }
             mod.applies = Applies::SpecialAction;
         } else if (!spellOnly && !activatedOnly && !specialOnly && mod.applies == Applies::Any &&
@@ -419,6 +454,8 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         const Cost extra = Cost::parse(ability.param(key("Cost")));
         mod.addMana = extra.mana;
         mod.extraParts = extra.parts;
+        const QString xSvar = svars.value(QStringLiteral("X")).trimmed();
+        mod.xPartsAreAnnounced = xSvar.isEmpty() || xSvar == QLatin1String("Count$xPaid");
         for (const QString &token : extra.unknownTokens) {
             mod.reasons.append(QStringLiteral("cost:") + token);
         }
@@ -475,9 +512,15 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
             }
         }
     }
-    static const QSet<QString> conditionKeys = {
-        "IsPresent2", "Relative",       "AffectedDefined", "CheckSecondSVar", "ConditionDescription", "ManaColor",
-        "CostFor",    "ValidActivator", "OnlyFirst",       "FirstOnly",       "OnlyFirstSpell",       "IsOnly"};
+    if (ability.has(key("UnlessValidTarget"))) {
+        mod.unlessValidTarget =
+            mod.hasValidTarget && ability.param(key("UnlessValidTarget")).trimmed() == QLatin1String("True");
+    }
+    if (ability.has(key("ForEachShard"))) {
+        static const QMap<QString, QString> letters = {
+            {"White", "W"}, {"Blue", "U"}, {"Black", "B"}, {"Red", "R"}, {"Green", "G"}};
+        mod.forEachShard = letters.value(ability.param(key("ForEachShard")).trimmed());
+    }
     // `Relative$ True` makes the amount be read against the spell being priced instead of the static's host. For a
     // static that only prices its own spell (`ValidCard$ Card.Self`) the two are the same card, so it is a no-op there.
     mod.relative = ability.param(key("Relative")).trimmed() == QLatin1String("True");
@@ -518,17 +561,25 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
             relativeReadable = true;
         }
     }
-    for (const auto &param : ability.params) {
-        if (param.first == QLatin1String("Relative") && relativeReadable) {
-            continue;
-        }
-        if (firstSpellOnly && param.first == QLatin1String("OnlyFirstSpell")) {
-            continue;
-        }
-        if (conditionKeys.contains(param.first)) {
-            mod.reasons.append(QStringLiteral("cond:") + param.first);
-        }
+    // A parameter that isn't read may be a condition: without it the line would always apply.
+    QSet<QString> read = {"Type",      "ValidSpell", "ValidCard", "Affected", "AffectedZone",  "EffectZone",
+                          "Activator", "Amount",     "Color",     "MinMana",  "IgnoreGeneric", "ValidTarget"};
+    if (raise) {
+        read.insert(key("Cost"));
     }
+    if (relativeReadable) {
+        read.insert(key("Relative"));
+    }
+    if (firstSpellOnly) {
+        read.insert(key("OnlyFirstSpell"));
+    }
+    if (mod.unlessValidTarget) {
+        read.insert(key("UnlessValidTarget"));
+    }
+    if (mod.applies == Applies::SpecialAction && mod.specialActionKind == SpecialActionKind::Foretell) {
+        read.insert(key("FirstForetell")); // the foretell payment counts the cards foretold this turn
+    }
+    refuseUnread(ability, read, QStringLiteral("cond:"), mod.reasons);
     mod.reasons.removeDuplicates();
     return mod;
 }

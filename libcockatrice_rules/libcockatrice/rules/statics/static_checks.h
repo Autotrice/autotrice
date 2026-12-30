@@ -20,6 +20,8 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
 bool checkLandPlays(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 bool checkHandSize(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 bool checkUntapOther(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
+/// Mode$ RollDiceIncrement (Xenosquirrels, Night Shift of the Living Dead).
+bool checkRollAdjust(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 bool checkPanharmonicon(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 bool checkCostModifier(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 bool checkManaConvert(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
@@ -32,8 +34,12 @@ bool checkAlternativeCost(const CardFace &face, const ScriptAbility &ability, QS
 /// Mode$ ManaRestriction (a spell's own spend rule), Mode$ SetCost (RaiseTo) and Mode$ Devotion.
 bool checkSpendRules(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 
-/// Mode$ Continuous (the fall-through): appends every reason the static stays manual.
-void checkContinuous(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
+/// Mode$ Continuous (the fall-through): appends every reason the static stays manual. @p manualReasons, when given,
+/// receives the support-only reasons for granted keywords whose trigger, permission or cost is left to the players.
+void checkContinuous(const CardFace &face,
+                     const ScriptAbility &ability,
+                     QStringList &reasons,
+                     QStringList *manualReasons = nullptr);
 
 } // namespace statics
 } // namespace rules

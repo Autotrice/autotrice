@@ -13,6 +13,7 @@
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_etb_counters.h"
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
@@ -73,16 +74,9 @@ public:
                 return; // it left since the question was asked: skip, never refuse
             }
         } else {
-            const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
-            army = caster->createTokenCard(table, {look.name, QString(), script, look.types}, x, look.row,
-                                           look.annotation, true, ges, false, look.color, look.pt);
+            army = effecthandlers::createTokens(ges, caster, table, look, script, 1, &undoSteps).value(0);
             created = true;
             made = army;
-            ResolveUndoStep tokenStep;
-            tokenStep.kind = ResolveUndoStep::CreateTokens;
-            tokenStep.playerId = caster->getPlayerId();
-            tokenStep.createdTokenIds.append(army->getId());
-            undoSteps.append(tokenStep);
         }
         const QString type = QStringLiteral("+1/+1");
         const int counterId = army->counterIdForType(type);
@@ -117,14 +111,7 @@ public:
             buff.targetCardId = army->getId();
             buff.duration = serverrules::Duration::permanent();
             buff.addTypes = {addType};
-            game->addEotBuffs({buff});
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::Handler;
-            step.handler = kFamily;
-            step.playerId = buff.targetPlayerId;
-            step.cardId = buff.targetCardId;
-            step.addedBuffs = {buff};
-            undoSteps.append(step);
+            effecthandlers::addBuffsWithUndo(game, {buff}, kFamily, undoSteps);
         }
     }
 
@@ -240,8 +227,10 @@ public:
         }
         if (amount > 0) {
             // A line the server can't read could apply to any creature: refuse before anyone is asked.
-            if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+            if (const Server_Card *replacer =
+                    effectsupport::counterBlocker(*ctx.library, ctx.players,
+                                                  effectsupport::CounterPlacement::onNewPermanent(
+                                                      nullptr, QStringLiteral("M1M1"), nullptr, ctx.spell))) {
                 return QStringLiteral("%1 changes how counters are put on permanents; blight by hand")
                     .arg(nameOf(replacer));
             }
@@ -252,7 +241,7 @@ public:
         for (Server_Player *player : players) {
             Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
             QList<Server_Card *> creatures;
-            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            for (Server_Card *card : serverrules::permanentsOf(player)) {
                 if (ctx.isLeaving && ctx.isLeaving(card)) {
                     continue;
                 }
@@ -337,8 +326,9 @@ public:
         }
         if (amount > 0) {
             // The Army may be a token that isn't on the board yet: a line the server can't read could apply to it.
-            if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+            if (const Server_Card *replacer = effectsupport::counterBlocker(
+                    *ctx.library, ctx.players,
+                    effectsupport::CounterPlacement::onNewPermanent(actor, QStringLiteral("P1P1"), actor, ctx.spell))) {
                 return QStringLiteral("%1 changes how counters are put on permanents; amass by hand")
                     .arg(nameOf(replacer));
             }
@@ -353,7 +343,7 @@ public:
         // The amassing player's Armies, from the live board.
         Server_CardZone *table = actor->getZones().value(ZoneNames::TABLE);
         QList<Server_Card *> armies;
-        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        for (Server_Card *card : serverrules::permanentsOf(actor)) {
             if (card->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(card))) {
                 continue;
             }
@@ -407,6 +397,7 @@ public:
             if (rememberAmass && ctx.remembered && ctx.nextTokenGroup) {
                 effect->tokenGroup = (*ctx.nextTokenGroup)++;
                 ctx.remembered->pendingTokenGroups.append(effect->tokenGroup);
+                ctx.remembered->certainTokenGroup = effect->tokenGroup;
             }
             out.effects.append(effect);
             return {};

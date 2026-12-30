@@ -13,7 +13,6 @@
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
-#include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
 
@@ -36,14 +35,6 @@ bool validPlayZones(const QString &text)
         }
     }
     return true;
-}
-
-/// Whether @p term appears as a positive property of @p valid (`Card.IsRemembered`, but not `Card.!IsRemembered`).
-bool namesTerm(const QString &valid, const QString &term)
-{
-    const QRegularExpression re(QStringLiteral("(^|[.+,])") + QRegularExpression::escape(term) +
-                                QStringLiteral("(?![A-Za-z0-9_])"));
-    return re.match(valid).hasMatch();
 }
 
 } // namespace
@@ -266,6 +257,10 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
                 case PlayerSpec::Kind::RememberedOwner:
                 case PlayerSpec::Kind::RememberedController:
                     kindOk = remembered; // they read the cards this chain remembered
+                    break;
+                case PlayerSpec::Kind::RememberedPlayer:
+                    kindOk =
+                        true; // a RepeatEach pass supplies the player (the loop's own rewrite of RememberedController)
                     break;
                 default:
                     break;

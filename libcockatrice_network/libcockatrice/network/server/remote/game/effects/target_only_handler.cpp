@@ -105,12 +105,14 @@ public:
                 reason = definedresolver::resolveCards(defined, ctx, ZoneNames::TABLE, named);
             }
             if (!reason.isEmpty()) {
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
-                                  link.api, reason, QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
+                                       {}, link.api, reason, QStringLiteral("resolve"));
                 return reason;
             }
         }
-        out.counts = false; // it only chooses: a resolve with nothing else supported is still "not automated"
+        // It only chooses: a chain made only of TargetOnly links counts as resolved in the resolver's plan; when a
+        // later unsupported link needs the choice the resolver keeps the refusal naming that link.
+        out.counts = false;
         // `RememberObjects$` remembers this link's own targets: `Targeted` / `ThisTargetedCard` (cards, and the
         // players a player target made) and `TargetedController` (the player whose zone the target is in).
         // `RememberTargets$ True` keeps the card targets, as it always did.
@@ -158,8 +160,8 @@ public:
             if (!ctx.spell || ctx.spell->getFaceDown() || !ctx.spell->getActiveFace().isEmpty()) {
                 const QString reason =
                     QStringLiteral("this grants statics from a card the server can't name; apply it by hand");
-                gaplog::recordGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {},
-                                  link.api, reason, QStringLiteral("resolve"));
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
+                                       {}, link.api, reason, QStringLiteral("resolve"));
                 return reason;
             }
             QStringList names;
@@ -174,7 +176,7 @@ public:
                     continue;
                 }
                 EndOfTurnBuff buff;
-                buff.sourceName = ctx.spell->getName();
+                buff.sourceName = ctx.sourceLabel();
                 buff.targetPlayerId = holder->getPlayerId();
                 buff.targetCardId = each.card->getId();
                 buff.addStatics = names;

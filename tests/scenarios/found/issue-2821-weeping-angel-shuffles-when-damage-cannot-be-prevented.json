@@ -83,6 +83,5 @@
         ]
       }
     }
-  ],
-  "xfail": "#2821: the damage is dealt but the shuffle is skipped, so the blocker stays on the battlefield"
+  ]
 }

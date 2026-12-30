@@ -67,7 +67,7 @@ bool startsAnObject(const ScriptAbility &link)
 
 struct Root
 {
-    QString source; ///< `A:0`, `T:1`, or empty for statics, replacements and chapters.
+    QString source; ///< `A:0`, `T:1`, `K:0`, `R:0`, `Chapter:<SVar>`, or empty for statics.
     bool remembers = false;
     bool readsFirst = false;   ///< reads Remembered before any link of its chain remembers.
     bool readsCarried = false; ///< reads Remembered after an Effect / DelayedTrigger link made a new object.
@@ -124,8 +124,8 @@ MemoryUse compute(const CardFace &face)
     for (const ScriptAbility &line : face.statics) {
         roots.append(classify(face, line, {}));
     }
-    for (const ScriptAbility &line : face.replacements) {
-        roots.append(classify(face, line, {}));
+    for (int i = 0; i < face.replacements.size(); ++i) {
+        roots.append(classify(face, face.replacements[i], QStringLiteral("R:%1").arg(i)));
     }
     for (int k = 0; k < face.keywords.size(); ++k) {
         const QString &keyword = face.keywords[k];
@@ -148,7 +148,7 @@ MemoryUse compute(const CardFace &face)
         for (const QString &name : parts[2].split(QLatin1Char(','), Qt::SkipEmptyParts)) {
             const ScriptAbility chapter = ScriptAbility::parse(face.svars.value(name.trimmed()));
             if (chapter.isValid()) {
-                roots.append(classify(face, chapter, {}));
+                roots.append(classify(face, chapter, QStringLiteral("Chapter:") + name.trimmed()));
             }
         }
     }
@@ -174,7 +174,24 @@ MemoryUse compute(const CardFace &face)
             if (!root.remembers || root.source.isEmpty()) {
                 continue;
             }
+            if (root.source.startsWith(QLatin1String("R:"))) {
+                // A replacement body never stores what it remembers on the permanent, automated or not.
+                use.writerUnsupported = true;
+                continue;
+            }
+            if (root.source.startsWith(QLatin1String("Chapter:"))) {
+                // Judged with a remembered set in hand: a chapter that also reads the memory is not manual for that.
+                // The probe keeps the check from asking for this very answer.
+                const ScriptAbility chapter =
+                    ScriptAbility::parse(face.svars.value(root.source.section(QLatin1Char(':'), 1)));
+                probing = true;
+                const bool manual = !checkAbilityChain(face, chapter, true).isEmpty();
+                probing = false;
+                use.writerUnsupported = use.writerUnsupported || manual;
+                continue;
+            }
             if (root.source.startsWith(QLatin1String("K:"))) {
+                use.writesAsItEnters = true;
                 // An ETB-replacement producer: its keyword line must be a shape the support check reads, and the
                 // SVar it runs a chain the resolver supports.
                 const QStringList kparts = face.keywords[root.source.mid(2).toInt()].split(QLatin1Char(':'));
@@ -185,13 +202,22 @@ MemoryUse compute(const CardFace &face)
                     }
                 }
                 const ScriptAbility entering = ScriptAbility::parse(face.svars.value(kparts.value(2).trimmed()));
-                if (!keywordOk || kparts.size() != 3 || !checkAbilityChain(face, entering).isEmpty()) {
+                probing = true;
+                const bool manual = kparts.size() != 3 || !checkAbilityChain(face, entering).isEmpty();
+                probing = false;
+                if (!keywordOk || manual) {
                     use.writerUnsupported = true;
                 }
                 continue;
             }
             for (const AbilitySupport &ability : support.abilities) {
-                if (ability.source == root.source && !ability.supported) {
+                // A writer that also reads its own memory raises `condition:Remembered-without-producer` only because
+                // this very answer is not known yet (the probe above answers "no stored memory"). That reason alone
+                // does not make the writer one a player has to resolve by hand.
+                const bool onlyOwnRead =
+                    ability.reasons.size() == 1 &&
+                    ability.reasons.first() == QLatin1String("condition:Remembered-without-producer");
+                if (ability.source == root.source && !ability.supported && !onlyOwnRead) {
                     use.writerUnsupported = true;
                 }
             }

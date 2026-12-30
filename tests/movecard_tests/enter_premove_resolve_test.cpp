@@ -11,6 +11,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -22,11 +23,15 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -180,6 +185,74 @@ const char *kScripts[][2] = {
                   "A:SP$ Token | TokenAmount$ 1 | TokenScript$ w_1_1_spirit_chooser | TokenOwner$ You\n"},
     {"maketapped", "Name:Test Make Tapped Token\nManaCost:2 G\nTypes:Sorcery\n"
                    "A:SP$ Token | TokenAmount$ 1 | TokenScript$ g_2_2_bear | TokenTapped$ True | TokenOwner$ You\n"},
+    // The Siege cycles: a mode named as it enters, read by a granted trigger and a granted static.
+    {"frostsiege",
+     "Name:Test Frost Siege\nManaCost:1 U R\nTypes:Enchantment\n"
+     "K:ETBReplacement:Other:PickMode\n"
+     "SVar:PickMode:DB$ GenericChoice | Choices$ North,South | Defined$ You | SetChosenMode$ True | "
+     "ShowChoice$ ExceptSelf | SpellDescription$ choose\n"
+     "SVar:North:DB$ Nothing | SpellDescription$ North\nSVar:South:DB$ Nothing | SpellDescription$ South\n"
+     "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.ChosenModeNorth | AddTrigger$ HitTrig\n"
+     "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.ChosenModeSouth | AddStaticAbility$ "
+     "Boost\n"
+     "SVar:HitTrig:Mode$ DamageDoneOnce | CombatDamage$ True | ValidSource$ Creature.YouCtrl | "
+     "TriggerZones$ Battlefield | ValidTarget$ Player | Execute$ HitGain | TriggerDescription$ hit\n"
+     "SVar:HitGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"
+     "SVar:Boost:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddKeyword$ Trample & "
+     "Haste\n"},
+    // The same with a phase trigger.
+    {"stepsiege", "Name:Test Step Siege\nManaCost:2 U\nTypes:Enchantment\n"
+                  "K:ETBReplacement:Other:PickMode\n"
+                  "SVar:PickMode:DB$ GenericChoice | Choices$ East,West | Defined$ You | SetChosenMode$ True\n"
+                  "SVar:East:DB$ Nothing | SpellDescription$ East\nSVar:West:DB$ Nothing | SpellDescription$ West\n"
+                  "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.ChosenModeEast | AddTrigger$ StepTrig\n"
+                  "SVar:StepTrig:Mode$ Phase | Phase$ Draw | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ "
+                  "StepDraw | TriggerDescription$ step\n"
+                  "SVar:StepDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"blinkany", "Name:Test Blink Enchantment\nManaCost:1 W\nTypes:Instant\n"
+                 "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | TargetMin$ 1 | TargetMax$ 1 | "
+                 "ValidTgts$ Enchantment | RememberChanged$ True | SubAbility$ DBReturn\n"
+                 "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield\n"},
+    {"mirrorany", "Name:Test Mirror Enchantment\nManaCost:U\nTypes:Sorcery\n"
+                  "A:SP$ CopyPermanent | ValidTgts$ Enchantment\n"},
+    // #4488: enter choices the server can't ask. The rest of the entry (counters, tapped) is still applied.
+    {"oddnumber", "Name:Test Odd Number\nManaCost:2 G\nTypes:Creature Elf\nPT:1/1\n"
+                  "K:ETBReplacement:Other:PickNumber\n"
+                  "SVar:PickNumber:DB$ ChooseNumber | Defined$ You | Mystery$ True | SpellDescription$ As CARDNAME "
+                  "enters, choose a number.\n"
+                  "K:etbCounter:P1P1:1\n"
+                  "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBTap | "
+                  "ReplacementResult$ Updated | Description$ tapped\n"
+                  "SVar:DBTap:DB$ Tap | ETB$ True | Defined$ Self\n"},
+    {"vetoedchooser", "Name:Test Vetoed Chooser\nManaCost:2 G\nTypes:Creature Elf\nPT:1/1\n"
+                      "K:ETBReplacement:Other:PickColor\n"
+                      "SVar:PickColor:DB$ ChooseColor | Defined$ You | SpellDescription$ As CARDNAME enters, choose a "
+                      "color.\n"
+                      "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBMystery | "
+                      "Description$ unread\n"
+                      "SVar:DBMystery:DB$ Mystery\n"},
+    {"choosingaura", "Name:Test Choosing Aura\nManaCost:1 U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+                     "K:ETBReplacement:Other:PickCard\n"
+                     "SVar:PickCard:DB$ ChooseCard | Defined$ You | Mandatory$ True | Choices$ Creature.Other | "
+                     "SpellDescription$ As CARDNAME enters, choose a creature.\n"},
+    {"flatten", "Name:Test Flatten\nManaCost:2 W W\nTypes:Enchantment\n"
+                "S:Mode$ Continuous | Affected$ Creature | RemoveAllAbilities$ True | SetPower$ 1 | SetToughness$ 1\n"},
+    {"reattacher",
+     "Name:Test Reattacher\nManaCost:3\nTypes:Artifact Equipment\nK:Equip:1\n"
+     "K:ETBReplacement:Other:PickHost\n"
+     "SVar:PickHost:DB$ Attach | Object$ Self | Choices$ Creature.YouCtrl | SpellDescription$ As CARDNAME "
+     "enters, choose a creature you control it could be attached to.\n"},
+    {"escaper",
+     "Name:Test Escaper\nManaCost:2 W\nTypes:Creature Pegasus\nPT:3/2\nK:Escape:4 W ExileFromGrave<5/Card.Other>\n"
+     "K:ETBReplacement:Other:PickCounter:Mandatory::Card.Self+escaped\n"
+     "SVar:PickCounter:DB$ PutCounter | ETB$ True | CounterType$ P1P1,Flying | CounterNum$ 1 | "
+     "SpellDescription$ CARDNAME escapes with your choice of a +1/+1 counter or a flying counter on it.\n"},
+    {"miller", "Name:Test Enter Miller\nManaCost:2 B\nTypes:Creature Leech\nPT:1/1\n"
+               "K:ETBReplacement:Other:MillFour\n"
+               "SVar:MillFour:DB$ Mill | Defined$ You | NumCards$ 4 | SpellDescription$ As CARDNAME enters, mill four "
+               "cards.\n"},
+    {"makeodd", "Name:Test Make Odd Token\nManaCost:2 W\nTypes:Sorcery\n"
+                "A:SP$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_odd | TokenOwner$ You\n"},
     {"destroyandclone", "Name:Test Destroy And Clone Token\nManaCost:3 U B\nTypes:Sorcery\n"
                         "A:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 1 | TargetMax$ 1 | SubAbility$ DBCloneTok\n"
                         "SVar:DBCloneTok:DB$ Token | TokenAmount$ 1 | TokenScript$ u_1_1_clone | TokenOwner$ You\n"},
@@ -192,6 +265,10 @@ const char *kTokenScripts[][2] = {
                              "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
                              "Execute$ TrigGain | TriggerDescription$ enters\n"
                              "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"g_1_1_odd", "Name:Odd Token\nManaCost:no cost\nColors:green\nTypes:Creature Elf\nPT:1/1\n"
+                  "K:ETBReplacement:Other:PickNumber\n"
+                  "SVar:PickNumber:DB$ ChooseNumber | Defined$ You | Mystery$ True | SpellDescription$ As CARDNAME "
+                  "enters, choose a number.\n"},
     {"g_2_2_bear", "Name:Bear\nManaCost:no cost\nColors:green\nTypes:Creature Bear\nPT:2/2\n"},
     {"u_1_1_clone", "Name:Clone Token\nManaCost:no cost\nColors:blue\nTypes:Creature Shapeshifter\nPT:1/1\n"
                     "K:ETBReplacement:Copy:DBCopy:Optional\nSVar:DBCopy:DB$ Clone | Choices$ Creature.Other\n"},
@@ -294,6 +371,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -438,6 +516,58 @@ protected:
         GameCommand command;
         command.MutableExtension(Command_UndoResolve::ext);
         ASSERT_EQ(send(command), Response::RespOk);
+    }
+
+    /// @p card's P/T with the statics of the board applied.
+    QString ptOf(const Server_Card *card)
+    {
+        GameEventStorage ges;
+        game->recomputeStatics(ges);
+        return card->getPT();
+    }
+
+    void toPhase(int phase)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_SetActivePhase::ext)->set_phase(phase);
+        ASSERT_EQ(send(command), Response::RespOk);
+    }
+
+    /// Player 0's @p attacker hits player 1, unblocked.
+    void hit(const Server_Card *attacker)
+    {
+        ResponseContainer rc(0);
+        game->setActivePhase(5);
+        Command_DeclareAttacker declare;
+        declare.set_card_id(attacker->getId());
+        declare.set_defender_player_id(players[1]->getPlayerId());
+        declare.set_defender_card_id(-1);
+        GameEventStorage declareGes;
+        ASSERT_EQ(players[0]->cmdDeclareAttacker(declare, rc, declareGes), Response::RespOk);
+        Command_ConfirmCombat attackers;
+        attackers.set_step(Command_ConfirmCombat::ATTACKERS);
+        GameEventStorage attackersGes;
+        ASSERT_EQ(players[0]->cmdConfirmCombat(attackers, rc, attackersGes), Response::RespOk);
+        game->setActivePhase(6);
+        Command_ConfirmCombat blockers;
+        blockers.set_step(Command_ConfirmCombat::BLOCKERS);
+        GameEventStorage blockersGes;
+        ASSERT_EQ(players[1]->cmdConfirmCombat(blockers, rc, blockersGes), Response::RespOk);
+        GameEventStorage damageGes;
+        ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, damageGes), Response::RespOk);
+        damageGes.sendToGame(game);
+    }
+
+    /// The refusals player 0 was shown that name the enter choice @p text.
+    int choiceRefusals(const char *text) const
+    {
+        int found = 0;
+        for (const Event_GameLogNotice &notice : noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED)) {
+            const QString reason = QString::fromStdString(notice.reason());
+            found += reason.startsWith(QStringLiteral("enters with a choice by hand: ")) &&
+                     reason.contains(QString::fromLatin1(text));
+        }
+        return found;
     }
 
     static int counter(const Server_Card *card, const QString &type)
@@ -787,6 +917,155 @@ TEST_F(EnterPremoveResolveTest, ManualMoveKeepsPostMoveTimingAndAutomationOffRef
     EXPECT_EQ(resolveRaw(players[0], bear, ges), Response::RespFunctionNotAllowed);
 }
 
+// #4337: "As this enters, choose North or South": asked before the spell leaves the stack; the granted static follows
+// the mode, everyone sees it, and one undo takes the entry and the choice back.
+TEST_F(EnterPremoveResolveTest, NamedModeIsAskedAsTheSpellResolvesAndItsStaticWorks)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    Server_Card *siege = put(players[0], "Test Frost Siege", ZoneNames::STACK);
+
+    resolve(siege);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    ASSERT_EQ(game->getPendingResolve()->spec.options.size(), 2);
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(siege));
+    cancel();
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(siege));
+    EXPECT_TRUE(siege->getChosenMode().isEmpty());
+    EXPECT_FALSE(game->hasResolveHistory());
+
+    resolve(siege);
+    answer({"South"});
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(siege));
+    EXPECT_EQ(siege->getChosenMode(), QStringLiteral("South"));
+    EXPECT_TRUE(siege->getAnnotation().contains(QStringLiteral("Chosen: South")));
+    EXPECT_EQ(ptOf(bear), QStringLiteral("3/2"));
+    EXPECT_TRUE(combatKeywordsOf(server.library, bear).contains(QStringLiteral("Trample")));
+    EXPECT_TRUE(combatKeywordsOf(server.library, bear).contains(QStringLiteral("Haste")));
+    EXPECT_EQ(ptOf(theirs), QStringLiteral("2/2"));
+    ASSERT_NO_FATAL_FAILURE(hit(bear));
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "the other mode's trigger";
+}
+
+TEST_F(EnterPremoveResolveTest, NamedModeGrantsItsTriggerOnly)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *siege = put(players[0], "Test Frost Siege", ZoneNames::STACK);
+    resolve(siege);
+    answer({"North"});
+    EXPECT_EQ(siege->getChosenMode(), QStringLiteral("North"));
+    EXPECT_EQ(ptOf(bear), QStringLiteral("2/2"));
+    EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains(QStringLiteral("Trample")));
+    ASSERT_NO_FATAL_FAILURE(hit(bear));
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getOfferedTriggerSource(), siege);
+}
+
+TEST_F(EnterPremoveResolveTest, UndoTakesTheNamedModeBack)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *siege = put(players[0], "Test Frost Siege", ZoneNames::STACK);
+    resolve(siege);
+    answer({"South"});
+    EXPECT_EQ(ptOf(bear), QStringLiteral("3/2"));
+    undo();
+    EXPECT_FALSE(game->hasResolveHistory());
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(siege));
+    EXPECT_TRUE(siege->getChosenMode().isEmpty());
+    EXPECT_FALSE(siege->getAnnotation().contains(QStringLiteral("Chosen:")));
+    EXPECT_EQ(ptOf(bear), QStringLiteral("2/2"));
+}
+
+// #4337: moved to the table by hand it is asked there; undoing the answer keeps the card and clears the mode.
+TEST_F(EnterPremoveResolveTest, NamedModeIsAskedAfterAMoveByHand)
+{
+    startGame();
+    Server_Card *siege = put(players[0], "Test Step Siege", ZoneNames::STACK);
+    drag(siege, ZoneNames::TABLE);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(siege));
+    EXPECT_TRUE(siege->getChosenMode().isEmpty());
+    answer({"West"});
+    EXPECT_EQ(siege->getChosenMode(), QStringLiteral("West"));
+    EXPECT_TRUE(siege->getAnnotation().contains(QStringLiteral("Chosen: West")));
+    undo();
+    EXPECT_TRUE(siege->getChosenMode().isEmpty());
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(siege));
+}
+
+TEST_F(EnterPremoveResolveTest, NamedModePhaseTriggerIsOfferedForItsModeOnly)
+{
+    startGame();
+    Server_Card *east = put(players[0], "Test Step Siege", ZoneNames::STACK);
+    resolve(east);
+    answer({"East"});
+    Server_Card *west = put(players[0], "Test Step Siege", ZoneNames::STACK);
+    resolve(west);
+    answer({"West"});
+    toPhase(1);
+    toPhase(2);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0]).first()->getOfferedTriggerSource(), east);
+}
+
+// #4337: a blinked permanent is a new object, so it forgets its mode and is asked again; undo restores the old one.
+TEST_F(EnterPremoveResolveTest, BlinkedPermanentChoosesItsModeAgain)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *siege = put(players[0], "Test Frost Siege", ZoneNames::STACK);
+    resolve(siege);
+    answer({"South"});
+    EXPECT_EQ(ptOf(bear), QStringLiteral("3/2"));
+
+    resolve(aim("Test Blink Enchantment", {siege}));
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer({"North"});
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(siege));
+    EXPECT_EQ(siege->getChosenMode(), QStringLiteral("North"));
+    EXPECT_FALSE(siege->getAnnotation().contains(QStringLiteral("South")));
+    EXPECT_EQ(ptOf(bear), QStringLiteral("2/2"));
+
+    undo();
+    EXPECT_EQ(siege->getChosenMode(), QStringLiteral("South"));
+    EXPECT_EQ(ptOf(bear), QStringLiteral("3/2"));
+
+    drag(siege, ZoneNames::GRAVE);
+    EXPECT_TRUE(siege->getChosenMode().isEmpty());
+    EXPECT_EQ(ptOf(bear), QStringLiteral("2/2"));
+
+    resolve(aim("Test Raise", {siege}));
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "reanimated: asked again";
+    answer({"South"});
+    EXPECT_EQ(siege->getChosenMode(), QStringLiteral("South"));
+    EXPECT_EQ(ptOf(bear), QStringLiteral("3/2"));
+}
+
+TEST_F(EnterPremoveResolveTest, TokenCopyChoosesItsOwnMode)
+{
+    startGame();
+    Server_Card *siege = put(players[0], "Test Frost Siege", ZoneNames::STACK);
+    resolve(siege);
+    answer({"North"});
+    resolve(aim("Test Mirror Enchantment", {siege}));
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer({"South"});
+    Server_Card *copy = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getDestroyOnZoneChange()) {
+            copy = card;
+        }
+    }
+    ASSERT_NE(copy, nullptr);
+    EXPECT_EQ(copy->getChosenMode(), QStringLiteral("South"));
+    EXPECT_EQ(siege->getChosenMode(), QStringLiteral("North"));
+}
+
 // 11. zone_handler WithCounters$ doubles under an existing Season on TABLE and reverts in one undo.
 TEST_F(EnterPremoveResolveTest, ZoneHandlerWithCountersDoublesAndUndoes)
 {
@@ -950,6 +1229,157 @@ TEST_F(EnterPremoveResolveTest, TapUnlessLifeReplanRejectsStalePayAndKeepsDeclin
     EXPECT_FALSE(p1Shock->getTapped());
     EXPECT_EQ(players[0]->getLifeTotal(), 1);
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
+}
+
+// #4488: an enter choice the server can't ask is refused with a notice that says what to choose. The card still
+// enters, with its counters and tapped, on every way in.
+TEST_F(EnterPremoveResolveTest, UnreadEnterChoiceIsRefusedAsTheSpellResolves)
+{
+    startGame();
+    Server_Card *odd = put(players[0], "Test Odd Number", ZoneNames::STACK);
+    resolve(odd);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(odd));
+    EXPECT_EQ(choiceRefusals("As Test Odd Number enters, choose a number."), 1);
+    EXPECT_EQ(counter(odd, QStringLiteral("P1P1")), 1);
+    EXPECT_TRUE(odd->getTapped());
+    undo();
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(odd));
+}
+
+TEST_F(EnterPremoveResolveTest, UnreadEnterChoiceIsRefusedAfterAMoveByHand)
+{
+    startGame();
+    Server_Card *odd = put(players[0], "Test Odd Number", ZoneNames::STACK);
+    drag(odd, ZoneNames::TABLE);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(odd));
+    EXPECT_EQ(choiceRefusals("choose a number"), 1);
+    EXPECT_EQ(counter(odd, QStringLiteral("P1P1")), 1);
+    EXPECT_TRUE(odd->getTapped());
+}
+
+TEST_F(EnterPremoveResolveTest, UnreadEnterChoicesOfABatchAreEachRefused)
+{
+    startGame();
+    Server_Card *first = put(players[0], "Test Odd Number", ZoneNames::GRAVE);
+    Server_Card *second = put(players[0], "Test Odd Number", ZoneNames::GRAVE);
+    Server_Card *spirit = put(players[0], "Test Color Spirit", ZoneNames::GRAVE);
+    resolve(aim("Test Raise", {first, spirit, second}));
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the readable choice of the batch is still asked";
+    answer({"Blue"});
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    for (Server_Card *card : {first, second, spirit}) {
+        EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(card));
+        EXPECT_EQ(counter(card, QStringLiteral("P1P1")), 1);
+    }
+    EXPECT_EQ(choiceRefusals("choose a number"), 2);
+}
+
+TEST_F(EnterPremoveResolveTest, UnreadEnterChoiceOfATokenAndOfACopyIsRefused)
+{
+    startGame();
+    resolve(put(players[0], "Test Make Odd Token", ZoneNames::STACK));
+    EXPECT_EQ(choiceRefusals("As Odd Token enters, choose a number."), 1);
+
+    put(players[1], "Test Odd Number");
+    Server_Card *clone = put(players[0], "Test Clone", ZoneNames::STACK);
+    resolve(clone);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer({"Test Odd Number"});
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(clone));
+    EXPECT_EQ(choiceRefusals("choose a number"), 2);
+}
+
+TEST_F(EnterPremoveResolveTest, FaceDownCardAndALineThatIsNoChoiceAreNotRefused)
+{
+    startGame();
+    Server_Card *odd = put(players[0], "Test Odd Number", ZoneNames::STACK);
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+    cmd->set_start_player_id(players[0]->getPlayerId());
+    cmd->set_start_zone(ZoneNames::STACK);
+    cmd->set_target_player_id(players[0]->getPlayerId());
+    cmd->set_target_zone(ZoneNames::TABLE);
+    auto *move = cmd->mutable_cards_to_move()->add_card();
+    move->set_card_id(odd->getId());
+    move->set_face_down(true);
+    ASSERT_EQ(send(command), Response::RespOk);
+    drag(put(players[0], "Test Enter Miller", ZoneNames::STACK), ZoneNames::TABLE);
+    resolve(put(players[0], "Test Enter Miller", ZoneNames::STACK));
+    EXPECT_TRUE(noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+}
+
+// #4488: "escapes with your choice of ..." is not for a card cast from the hand, and is refused for one that escaped.
+TEST_F(EnterPremoveResolveTest, GatedEnterChoiceIsRefusedOnlyWhenItApplies)
+{
+    startGame();
+    Server_Card *cast = put(players[0], "Test Escaper", ZoneNames::HAND);
+    drag(cast, ZoneNames::STACK);
+    resolve(cast);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(cast));
+    EXPECT_TRUE(noticesOf(0, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
+
+    Server_Card *escaped = put(players[0], "Test Escaper", ZoneNames::GRAVE);
+    drag(escaped, ZoneNames::STACK);
+    resolve(escaped);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(escaped));
+    EXPECT_EQ(choiceRefusals("Test Escaper escapes with your choice of"), 1);
+}
+
+// #4488: another line of the card that the server can't read keeps its whole entry manual: the choice is named too.
+TEST_F(EnterPremoveResolveTest, ReadableEnterChoiceOfAVetoedCardIsRefusedNotSkipped)
+{
+    startGame();
+    resolve(put(players[0], "Test Vetoed Chooser", ZoneNames::STACK));
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(choiceRefusals("As Test Vetoed Chooser enters, choose a color."), 1);
+    drag(put(players[0], "Test Vetoed Chooser", ZoneNames::STACK), ZoneNames::TABLE);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(choiceRefusals("choose a color"), 2);
+}
+
+// #4488: the refusal is about the choice alone: an Aura put onto the battlefield is still asked what it enchants.
+TEST_F(EnterPremoveResolveTest, UnreadEnterChoiceOfAnAuraStillAsksForItsHost)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *aura = put(players[0], "Test Choosing Aura", ZoneNames::GRAVE);
+    drag(aura, ZoneNames::TABLE);
+    EXPECT_EQ(choiceRefusals("As Test Choosing Aura enters, choose a creature."), 1);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer({"Test Bear"});
+    EXPECT_EQ(aura->getParentCard(), bear);
+    EXPECT_EQ(choiceRefusals("choose a creature"), 1);
+}
+
+// #4488: a card that has lost its abilities chooses nothing, so nothing is said, whether or not the server could have
+// asked it.
+TEST_F(EnterPremoveResolveTest, EnterChoiceOfACardWithoutItsAbilitiesIsNotRefused)
+{
+    startGame();
+    put(players[1], "Test Flatten");
+    for (const char *name : {"Test Vetoed Chooser", "Test Odd Number"}) {
+        Server_Card *cast = put(players[0], name, ZoneNames::STACK);
+        resolve(cast);
+        EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(cast)) << name;
+        Server_Card *moved = put(players[0], name, ZoneNames::STACK);
+        drag(moved, ZoneNames::TABLE);
+        EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(moved)) << name;
+    }
+    EXPECT_EQ(choiceRefusals(""), 0);
+}
+
+// #4488: a decision without a Choose* link is refused too, on both ways in.
+TEST_F(EnterPremoveResolveTest, EnterDecisionWithoutAChooseLinkIsRefused)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    resolve(put(players[0], "Test Reattacher", ZoneNames::STACK));
+    EXPECT_EQ(choiceRefusals("As Test Reattacher enters, choose a creature you control"), 1);
+    drag(put(players[0], "Test Reattacher", ZoneNames::STACK), ZoneNames::TABLE);
+    EXPECT_EQ(choiceRefusals("As Test Reattacher enters, choose a creature you control"), 2);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
 
 } // namespace

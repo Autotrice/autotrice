@@ -187,6 +187,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
     }
 
@@ -269,10 +270,12 @@ protected:
         return send(player, command);
     }
 
-    Response::ResponseCode phaseCmd(Server_Player *player, int newPhase)
+    Response::ResponseCode phaseCmd(Server_Player *player, int newPhase, bool force = false)
     {
         GameCommand command;
-        command.MutableExtension(Command_SetActivePhase::ext)->set_phase(newPhase);
+        auto *cmd = command.MutableExtension(Command_SetActivePhase::ext);
+        cmd->set_phase(newPhase);
+        cmd->set_force(force);
         return send(player, command);
     }
 
@@ -461,7 +464,7 @@ TEST_F(EncoreTest, ThreePlayersGetOneHastyTokenPerOpponentEachBoundToItsPlayer)
             combatRestrictionIssues(game, server.library, {atCard, attack(tokens[1], secondPlayer)}, false).isEmpty());
     }
     // CR 702.141: they are sacrificed at the next end step.
-    ASSERT_EQ(phaseCmd(players[0], 10), Response::RespOk);
+    ASSERT_EQ(phaseCmd(players[0], 10, true), Response::RespOk); // force past the must-attack requirement
     int left = 0;
     for (Server_Card *c : zone(players[0], ZoneNames::TABLE)->getCards()) {
         left += c->getName() == kPilferer ? 1 : 0;

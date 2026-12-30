@@ -66,6 +66,7 @@ QStringList reasonsOf(const QString &name)
 
 const QString afterExplore = QStringLiteral("condition:after-explore");
 const QString afterToken = QStringLiteral("condition:after-token");
+const QString afterPutCounter = QStringLiteral("condition:after-putcounter");
 
 } // namespace
 
@@ -107,13 +108,32 @@ TEST(T8224ConditionGatesAfterApiLinksP6, TokenThenGatedCounterReadIsSupported)
     EXPECT_TRUE(supported(script)) << abilityReasons(script).join(' ').toStdString();
 }
 
+// Edgar Markov's Coffin: the gated RemoveCounter remembers the removed counters and the SetState after it is gated on
+// that remembered size only. A skipped removal leaves the set empty, so the gate reads 0 and is supported.
+TEST(T8224ConditionGatesAfterApiLinksP6, RememberedSizeGateAfterAGuardedRemovalIsSupported)
+{
+    const QString script =
+        QStringLiteral("Name:Test Coffin\nManaCost:no cost\nTypes:Artifact\n"
+                       "A:SP$ PutCounter | CounterType$ BLOODLINE | CounterNum$ 1 | SubAbility$ DBRemove\n"
+                       "SVar:DBRemove:DB$ RemoveCounter | ConditionPresent$ Card.Self+counters_GE3_BLOODLINE | "
+                       "CounterType$ BLOODLINE | CounterNum$ All | RememberRemoved$ True | SubAbility$ DBTransform\n"
+                       "SVar:DBTransform:DB$ SetState | Defined$ Self | Mode$ Transform | ConditionCheckSVar$ X | "
+                       "ConditionSVarCompare$ GE3 | SubAbility$ DBCleanup\n"
+                       "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Count$RememberedSize\n");
+    EXPECT_TRUE(supported(script)) << abilityReasons(script).join(' ').toStdString();
+}
+
 TEST(T8224ConditionGatesAfterApiLinksP6, RealEdgarMarkovsCoffinLeavesTheTokenGate)
 {
     if (qEnvironmentVariable("FORGE_CARDSFOLDER").isEmpty()) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
+    // The gated RemoveCounter remembers how many it removed, and the later SetState is gated on that remembered size:
+    // the guard measures 0 when the removal was skipped, so the chain is supported (#3622).
     const QStringList reasons = reasonsOf(QStringLiteral("Edgar Markov's Coffin"));
     EXPECT_FALSE(reasons.contains(afterToken)) << reasons.join(' ').toStdString();
+    EXPECT_FALSE(reasons.contains(afterPutCounter)) << reasons.join(' ').toStdString();
+    EXPECT_TRUE(reasons.isEmpty()) << reasons.join(' ').toStdString();
 }
 
 // The control: a gate on the tokens an earlier Token link remembered still waits for them (their groups are only

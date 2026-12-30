@@ -76,12 +76,13 @@ const char *kSycorax =
     "SVar:Y:Count$ValidHand Card.OwnedBy Player.IsRemembered\n";
 } // namespace
 
-// The server runs no ETBReplacement that exiles and remembers a card, so Living Lore's stored memory has no producer.
-TEST(Train734bRemProducerCardsSpecTest, LivingLoreEtbReplacementIsNotAProducer)
+// The server runs Living Lore's "as this enters, exile" replacement itself, so the card is supported.
+TEST(Train734bRemProducerCardsSpecTest, LivingLoreIsSupported)
 {
-    const CardFace face = CardScript::parse(QString::fromUtf8(kLivingLore)).faces[0];
-    EXPECT_FALSE(readsStoredMemory(face));
-    EXPECT_NE(allReasons(checkSupport(face)).join(QLatin1Char(',')).toStdString(), std::string());
+    const FaceSupport s = supportOf(kLivingLore);
+    EXPECT_FALSE(s.vetoed);
+    EXPECT_FALSE(s.etbVetoed);
+    EXPECT_EQ(allReasons(s).join(QLatin1Char(',')).toStdString(), std::string());
 }
 
 TEST(Train734bRemProducerCardsSpecTest, SinProdderSupported)

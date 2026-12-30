@@ -255,6 +255,16 @@ CombatRestriction CombatRestriction::fromHiddenKeyword(const QString &keywordTex
     } else if (text == QLatin1String("All creatures able to block CARDNAME do so.")) {
         result.kind = AllMustBlock;
         result.attacker = affected;
+    } else if (text == QLatin1String("CARDNAME must be blocked by two or more creatures if able.") ||
+               text == QLatin1String("CARDNAME must be blocked by exactly one creature if able.")) {
+        const bool exactlyOne = text.contains(QLatin1String("exactly one"));
+        result.kind = BlockerCount;
+        result.attacker = affected;
+        result.hasMin = true;
+        result.minBlockers = exactlyOne ? 1 : 2;
+        result.hasMax = exactlyOne;
+        result.maxBlockers = 1;
+        result.ifAble = true;
     } else if (text == QLatin1String("CARDNAME can only attack alone.")) {
         result.kind = OnlyAttackAlone;
         result.attacker = affected;
@@ -656,6 +666,8 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
     }
     if (result.kind == CantAttack) {
         allowed.insert(QStringLiteral("UnlessDefender"));
+        result.defenderNotNearestChosen =
+            rest.param(QStringLiteral("DefenderNotNearestToYouInChosenDirection")).trimmed() == QLatin1String("True");
     }
     if (hosted) {
         // The Continuous part's affected set must be one the server can name. The payment to ignore the static is not
@@ -753,6 +765,16 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
             }
             if (part == QLatin1String("Player.attackedBySourceThisTurn")) {
                 result.targetAttackedBySourceThisTurn = true;
+                continue;
+            }
+            // "can't attack its owner": the owner only, so the owner's planeswalkers stay attackable.
+            if (part == QLatin1String("Player.CardOwner") && result.kind == CantAttack) {
+                result.defenderMask |= CardOwner;
+                continue;
+            }
+            // "can't attack the planeswalkers its owner controls": judged by the walker's current controller.
+            if (part == QLatin1String("Planeswalker.ControlledBy Player.CardOwner") && result.kind == CantAttack) {
+                result.defenderMask |= CardOwnerWalkers;
                 continue;
             }
             // A player the Effect stored: remembered (`RememberObjects$`) or chosen (`ChoosePlayer`). The server
@@ -853,6 +875,11 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
 CombatRestriction CombatRestriction::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     CombatRestriction result = parse(ability);
+    if (result.defenderNotNearestChosen) {
+        // A face's own static (not an Effect's) can read the direction its permanent chose as it entered; the caller
+        // checks the face has that choice.
+        result.reasons.removeAll(QStringLiteral("param:CantAttack.DefenderNotNearestToYouInChosenDirection"));
+    }
     const QString var = ability.param(QStringLiteral("Cost")).trimmed();
     // COST-VAR: `Cost$ X/Y/Z` (War Cadence) and any named SVar the card defines as a count (Whipgrass Entangler's
     // `Cost$ WhipgrassClericNum`). The server prices it from the same SVar when the attack is declared.

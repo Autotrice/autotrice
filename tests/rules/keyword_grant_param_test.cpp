@@ -37,11 +37,10 @@ TEST(KeywordGrantParam, AnimateAndEffectStaticsKeepTheOldVeto)
 
 TEST(KeywordGrantParam, UnreadableOrUnimplementedFormsStayManual)
 {
-    for (const char *k :
-         {"Protection:Card.Black:black:Card.CardUID_HostCardUID", "Protection from NotCommanderColorID",
-          "Protection:Creature.NotedType", "Protection:Player.Opponent:opponents", "Protection:Card.cmcChosenEvenOdd",
-          "Protection:Card.cmcNEChosenNumber", "Protection:ChosenName", "Ward:X", "Ward:Sac<1/Permanent>",
-          "Afterlife:1", "Annihilator:2", "Flanking", "Ward:Pay 3 life"}) {
+    for (const char *k : {"Protection:Card.Black:black:Card.CardUID_HostCardUID", "Protection:Creature.NotedType",
+                          "Protection:Player.Opponent:opponents", "Protection:Card.cmcChosenEvenOdd",
+                          "Protection:Card.cmcNEChosenNumber", "Protection:ChosenName", "Ward:X",
+                          "Ward:Sac<1/Permanent>", "Afterlife:1", "Annihilator:2", "Flanking", "Ward:Pay 3 life"}) {
         CardFace face;
         face.statics.append(
             ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ %1")
@@ -53,6 +52,12 @@ TEST(KeywordGrantParam, UnreadableOrUnimplementedFormsStayManual)
                                             "Protection:Player.Opponent:opponents")
                                  .split(' ')
                                  .contains(QString::fromLatin1(k));
-        EXPECT_EQ(checkSupport(face).vetoedByStatic, !readNow) << k;
+        const FaceSupport support = checkSupport(face);
+        EXPECT_EQ(support.vetoedByStatic, !readNow) << k;
+        if (QString::fromLatin1(k) == QLatin1String("Afterlife:1") ||
+            QString::fromLatin1(k) == QLatin1String("Annihilator:2")) {
+            const QString family = QString::fromLatin1(k).section(QLatin1Char(':'), 0, 0);
+            EXPECT_TRUE(support.manualReasons.contains(QStringLiteral("granted-kw-manual:") + family)) << k;
+        }
     }
 }

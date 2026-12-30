@@ -14,6 +14,26 @@ namespace rules
 namespace
 {
 
+bool applyCompareOperator(const QString &op, ConditionCompare &out)
+{
+    if (op == QLatin1String("GE")) {
+        out.op = ConditionCompare::GE;
+    } else if (op == QLatin1String("GT")) {
+        out.op = ConditionCompare::GT;
+    } else if (op == QLatin1String("LE")) {
+        out.op = ConditionCompare::LE;
+    } else if (op == QLatin1String("LT")) {
+        out.op = ConditionCompare::LT;
+    } else if (op == QLatin1String("EQ")) {
+        out.op = ConditionCompare::EQ;
+    } else if (op == QLatin1String("NE")) {
+        out.op = ConditionCompare::NE;
+    } else {
+        return false;
+    }
+    return true;
+}
+
 bool parseCompare(const QString &text, ConditionCompare &out)
 {
     const QString t = text.trimmed();
@@ -34,19 +54,7 @@ bool parseCompare(const QString &text, ConditionCompare &out)
         out.operandSVar.clear();
         return true;
     }
-    if (op == QLatin1String("GE")) {
-        out.op = ConditionCompare::GE;
-    } else if (op == QLatin1String("GT")) {
-        out.op = ConditionCompare::GT;
-    } else if (op == QLatin1String("LE")) {
-        out.op = ConditionCompare::LE;
-    } else if (op == QLatin1String("LT")) {
-        out.op = ConditionCompare::LT;
-    } else if (op == QLatin1String("EQ")) {
-        out.op = ConditionCompare::EQ;
-    } else if (op == QLatin1String("NE")) {
-        out.op = ConditionCompare::NE;
-    } else {
+    if (!applyCompareOperator(op, out)) {
         return false;
     }
     const QString rest = t.mid(2);
@@ -133,6 +141,7 @@ bool isHandExtremeForm(const QString &form)
 bool localConditionCount(const QString &form)
 {
     return form == QLatin1String("OppGreatestLifeTotal") || form.startsWith(QLatin1String("MaxSpeed.")) ||
+           form == QLatin1String("PlayerCountPropertyYou$HasPropertyMaxSpeed") ||
            form.startsWith(QLatin1String("PlayerCountOpponents$LowestValid ")) || isHandExtremeForm(form);
 }
 
@@ -156,6 +165,13 @@ std::optional<int> evalSVar(const QString &name, const BoardView &board, const Q
             best = best ? qMax(*best, *player.life) : *player.life;
         }
         return best.value_or(0);
+    }
+    if (form == QLatin1String("PlayerCountPropertyYou$HasPropertyMaxSpeed")) {
+        // 1 when you are at max speed, else 0 (Hazoret, Godseeker's `unless you have max speed` gate).
+        if (!board.yourSpeed) {
+            return std::nullopt;
+        }
+        return *board.yourSpeed >= 4 ? 1 : 0; // 4 duplicates Server_Player::MAX_SPEED, as below
     }
     if (form.startsWith(QLatin1String("MaxSpeed."))) {
         // `Count$MaxSpeed.<at max speed>.<below it>` (CR 702.178): speed 4 is max.
@@ -536,6 +552,20 @@ bool ConditionCompare::parse(const QString &text, ConditionCompare &out)
     return parseCompare(text, out);
 }
 
+bool parseLiteralCompare(const QString &text, ConditionCompare &out)
+{
+    static const QRegularExpression form(QStringLiteral("^(GE|GT|LE|LT|EQ|NE)(\\d+)$"));
+    const QRegularExpressionMatch match = form.match(text.trimmed());
+    if (!match.hasMatch()) {
+        return false;
+    }
+    applyCompareOperator(match.captured(1), out);
+    bool ok = false;
+    out.value = match.captured(2).toInt(&ok);
+    out.operandSVar.clear();
+    return ok;
+}
+
 bool ConditionCompare::test(int left, int right) const
 {
     switch (op) {
@@ -574,6 +604,40 @@ bool StaticCondition::isCastFlag(const QString &name)
     return kickedCount(text) > 0 || text == QLatin1String("Bargain") || text == QLatin1String("Foretold");
 }
 
+NameStatic NameStatic::parse(const ScriptAbility &ability)
+{
+    NameStatic result;
+    if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
+        !ability.has(QStringLiteral("SetName"))) {
+        return result;
+    }
+    result.present = true;
+    result.name = ability.param(QStringLiteral("SetName")).trimmed();
+    result.affectedDefined = ability.param(QStringLiteral("AffectedDefined")).trimmed();
+    result.hasAffected = ability.has(QStringLiteral("Affected"));
+    if (result.hasAffected) {
+        result.affected = ValidSelector::parse(ability.param(QStringLiteral("Affected")).trimmed());
+    }
+    const auto onBattlefield = [&ability](const char *key) {
+        const QString zone = ability.param(QLatin1String(key)).trimmed();
+        return zone.isEmpty() || zone == QLatin1String("Battlefield");
+    };
+    static const QStringList defined = {QStringLiteral("Self"), QStringLiteral("Enchanted"),
+                                        QStringLiteral("Equipped")};
+    // Exactly `ChosenName` is read from the source's choice; other `Chosen*` forms stay manual. Every script that
+    // renames an enchanted or equipped permanent also says what it must be (`Affected$`); a line without one stays
+    // manual.
+    result.chosenName = result.name == QLatin1String("ChosenName");
+    result.supported = !result.name.isEmpty() &&
+                       (result.chosenName || !result.name.startsWith(QLatin1String("Chosen"))) &&
+                       !result.name.contains(QLatin1Char('$')) && defined.contains(result.affectedDefined) &&
+                       (result.affectedDefined == QLatin1String("Self") || result.hasAffected) &&
+                       (!result.hasAffected || result.affected.isSupported()) && onBattlefield("AffectedZone") &&
+                       onBattlefield("EffectZone") && !ability.has(QStringLiteral("CharacteristicDefining")) &&
+                       !StaticCondition::parse(ability).conditional;
+    return result;
+}
+
 bool StaticCondition::isGateKey(const QString &key)
 {
     static const QSet<QString> keys = {"Condition",         "CheckSVar",       "SVarCompare",      "CheckSecondSVar",
@@ -591,11 +655,19 @@ bool isContinuousLine(const ScriptAbility &ability)
     return ability.kind == QLatin1String("Mode") &&
            ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts).contains(QLatin1String("Continuous"));
 }
+
+bool isCostLine(const ScriptAbility &ability)
+{
+    return ability.kind == QLatin1String("Mode") &&
+           (ability.api == QLatin1String("ReduceCost") || ability.api == QLatin1String("RaiseCost") ||
+            ability.api == QLatin1String("SetCost"));
+}
 } // namespace
 
 bool StaticCondition::isGateKey(const QString &key, const ScriptAbility &ability)
 {
-    return isGateKey(key) || (key == QLatin1String("Phases") && isContinuousLine(ability));
+    return isGateKey(key) || (key == QLatin1String("Phases") && (isContinuousLine(ability) || isCostLine(ability))) ||
+           (key == QLatin1String("PlayerTurn") && isCostLine(ability));
 }
 
 StaticCondition StaticCondition::parse(const ScriptAbility &ability)
@@ -651,11 +723,22 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
             result.reasons.append(QStringLiteral("condition:") + name);
         }
     }
-    // PHASES-GATE: `Phases$ <name>[,<name>...]` on a Continuous static holds only while the game is in one of those
-    // phases ("End of Turn" for Zurgo's token-sacrifice static). Other readers own the same key on their own lines
-    // (CastRestrictionStatic reads the `BeginCombat->EndCombat` combat window), so only a Continuous mode reads it
+    // `PlayerTurn$ You` on a cost line ("costs {1} less to cast during your turn"): the turn of the line's controller.
+    if (isCostLine(ability) && ability.has(QStringLiteral("PlayerTurn"))) {
+        const QString yourTurn = QStringLiteral("PlayerTurn");
+        result.conditional = true;
+        if (ability.param(yourTurn).trimmed() == QLatin1String("You") &&
+            (result.named.isEmpty() || result.named == yourTurn)) {
+            result.named = yourTurn;
+        } else {
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:PlayerTurn")));
+        }
+    }
+    // PHASES-GATE: `Phases$ <name>[,<name>...]` on a Continuous static or a cost line holds only while the game is in
+    // one of those phases ("End of Turn" for Zurgo's token-sacrifice static). Other readers own the same key on their
+    // own lines (CastRestrictionStatic reads the `BeginCombat->EndCombat` combat window), so only those modes read it
     // here; a word the gate can't place in the game's phase list keeps the line manual.
-    if (isContinuousLine(ability) && ability.has(QStringLiteral("Phases"))) {
+    if ((isContinuousLine(ability) || isCostLine(ability)) && ability.has(QStringLiteral("Phases"))) {
         result.conditional = true;
         for (const QString &raw : ability.param(QStringLiteral("Phases")).split(QLatin1Char(','))) {
             const QString word = raw.trimmed();

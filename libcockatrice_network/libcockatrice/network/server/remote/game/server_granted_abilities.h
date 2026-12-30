@@ -56,6 +56,7 @@ struct GrantedStatic
     QString svar;                          ///< the AddStaticAbility$ name on the grantor's face
     bool uncertain = false;                ///< the grantor's gate or selector can't be decided for this receiver
     quint64 timestamp = 0;                 ///< CR 613.7a: max(receiver, grantor)
+    const Server_Card *grantor = nullptr;  ///< the permanent whose static made the grant (set for replacement lines)
 };
 
 /// The statics other permanents grant, worked out from the live board. Built once per walk; it keeps only the outer
@@ -70,13 +71,15 @@ public:
     /// CantRegenerate).
     /// R6a: @p playLines reads the `MayPlay$` ones, @p panharmoniconLines the `Panharmonicon` ones, and
     /// @p replacementLines the `AddReplacementEffect$` ones (an `Event$` line each).
+    /// With @p onlyKey only grantors that may grant a line with that parameter count (rules::staticMayCarry).
     StaticGrants(Server_Game *game,
                  const rules::CardScriptLibrary &library,
                  bool costLines = false,
                  bool combatLines = false,
                  bool playLines = false,
                  bool panharmoniconLines = false,
-                 bool replacementLines = false);
+                 bool replacementLines = false,
+                 const QString &onlyKey = {});
 
     [[nodiscard]] bool empty() const
     {
@@ -85,6 +88,14 @@ public:
     /// The lines granted to @p receiver. The outer gate and selector are judged with the grantor as the source (a No
     /// drops the line, an Unknown keeps it with `uncertain`). A face-down or phased-out receiver gets nothing.
     [[nodiscard]] QList<GrantedStatic> of(const Server_Card *receiver) const;
+    /// CR 614.12: the replacement lines battlefield statics grant to a card that is about to enter (it is still in
+    /// hand, on the stack or in the command zone, so `of` would give nothing). @p facts are the entering card's
+    /// lookahead facts, @p controller the player it enters under, @p ownerId its owner.
+    [[nodiscard]] QList<GrantedStatic> ofEntering(const Server_Card *entering,
+                                                  const rules::CardFacts &facts,
+                                                  const Server_Player *controller,
+                                                  int ownerId,
+                                                  const QSet<const Server_Card *> &enteringSet = {}) const;
 
 private:
     struct Grantor
@@ -128,7 +139,10 @@ public:
                          const QStringList *keywords = nullptr,
                          bool keywordsIncomplete = false) const;
 
-    void forEach(const std::function<void(const ContinuousStatic &)> &visit);
+    /// With @p onlyKey the visitor uses no line without that parameter, so a granted line that can't have it may be
+    /// left out. Working out the granted lines reads the facts of every receiver, and those reads start such walks
+    /// again.
+    void forEach(const std::function<void(const ContinuousStatic &)> &visit, const QString &onlyKey = {});
 
 private:
     Server_Game *game;
@@ -162,7 +176,9 @@ struct GrantedTriggerSet
         const rules::CardFace *face = nullptr;
         QStringList svars; ///< the AddTrigger$ names, in script order (a `#T<n>` marker for a gained printed trigger)
         /// GRANTED-ABILITIES-REST: the trigger is a printed one of @c face, gained through `GainsTriggerAbsOf$`
-        /// (`svars` holds `#T<n>`, its index in `face->triggers`). The offer is named after the gained card.
+        /// (`svars` holds `#T<n>`, its index in `face->triggers`). The offer is named after the gained card. Also a
+        /// trigger a copy has beside the copied card's own (`GainThisAbility$`, `AddTriggers$`, `AtEOTTrig$`), found
+        /// on the card that gave it.
         bool gained = false;
         const Server_Card *printedOn = nullptr; ///< the card the gained trigger is printed on
         /// The players the card that made the grant remembered (an Effect's, or the grantor card's own): what
@@ -214,6 +230,8 @@ struct GainedAbility
     const Server_Card *printedOn = nullptr; ///< the card the ability is printed on (its provider id names the printing)
     /// `GainsAbilitiesLimitPerTurn$ N` on the granting static: N uses of this ability per turn (0: no limit).
     int limitPerTurn = 0;
+    /// `ManaConversion$ <words>` on the granting static: how mana may be spent to pay this ability (empty: none).
+    QString manaConversion;
 };
 
 /**

@@ -67,8 +67,8 @@ TEST(ChoosesourcePreventionSpec, TypeAndColorWordsAndNonStrictChosenCard)
 
 TEST(ChoosesourcePreventionSpec, UnreadNarrowingStaysManual)
 {
-    // The facts carry no colours for a remembered (or sacrificed, exiled, discarded) set, so the shield could never
-    // judge the source (#2288).
+    // The facts carry no colours for a remembered (or exiled, discarded) set, so the shield could never judge the
+    // source (#2288). They carry those of a sacrificed card only for an ability whose cost recorded it.
     for (const char *ref : {"Remembered", "Sacrificed", "Exiled", "Discarded", "TriggeredCards", "TriggeredAttacker"}) {
         const QString source = QStringLiteral("Card.ChosenCardStrict+SharesColorWith ") + QLatin1String(ref);
         EXPECT_FALSE(parse(line(source), kBody).prevention.supported()) << ref;
@@ -256,9 +256,8 @@ TEST(ChoosesourcePreventionSpec, SelfExileOnlyChainIsRefusedAndSingleStepBodyIsA
     };
 
     // A DamageDone replacement whose only link is a self-exile tail must be refused.
-    const auto [exileFace, exileOnly] =
-        parseWithFace(QStringLiteral("Event$ DamageDone | ValidTarget$ You | ReplaceWith$ Body | Description$ x"),
-                      kBody);
+    const auto [exileFace, exileOnly] = parseWithFace(
+        QStringLiteral("Event$ DamageDone | ValidTarget$ You | ReplaceWith$ Body | Description$ x"), kBody);
     EXPECT_FALSE(exileOnly.bodySupported(exileFace));
 
     // A single real replacement step (Purity's own line and gain-life body) must remain accepted.
@@ -272,9 +271,11 @@ TEST(ChoosesourcePreventionSpec, SelfExileOnlyChainIsRefusedAndSingleStepBodyIsA
     const ReplacementSpec purity = ReplacementSpec::parse(purityFace, purityFace.replacements[0]);
     EXPECT_TRUE(purity.bodySupported(purityFace));
 
-    // No damage reader takes `Prevent$ True` together with a body, so nothing would run this one.
+    // `Prevent$ True` with a body prevents the damage and runs the body in its place (Sokrates, #4249).
     const auto [mixedFace, mixed] = parseWithFace(
         QStringLiteral("Event$ DamageDone | ValidTarget$ You | Prevent$ True | ReplaceWith$ Body | Description$ x"),
         QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ 1"));
-    EXPECT_FALSE(mixed.bodySupported(mixedFace));
+    EXPECT_TRUE(mixed.bodySupported(mixedFace));
+    EXPECT_EQ(mixed.damageBody.api, ReplacementSpec::DamageBody::Chain);
+    EXPECT_TRUE(mixed.damageBody.prevention);
 }

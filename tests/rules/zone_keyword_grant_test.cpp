@@ -80,22 +80,43 @@ TEST(ZoneKeywordGrant, GatesAndOtherZonesStayManual)
                      .vetoReasons.isEmpty());
 }
 
-// GRANTED-INFO: the listed keywords pass in all three zones like their printed K: lines; others still refuse.
-TEST(ZoneKeywordGrant, GrantedInfoKeywordsPassInEveryZone)
+// GRANTED-INFO is gone: a zone grant of a keyword the server does not read in that zone used to pass as
+// informational and silently did nothing. It is now refused by family so the support badge tells the player to apply
+// it by hand.
+TEST(ZoneKeywordGrant, UnreadInfoKeywordsRefuseInEveryZone)
 {
     for (const char *zone : {"Stack", "Graveyard", "Hand"}) {
         for (const char *keyword :
              {"Replicate:1 R", "Replicate", "Demonstrate", "Conspire", "Casualty:2", "Split second",
-              "Scavenge:CardManaCost", "Encore:3 R", "Retrace", "Ripple:4", "Prowl:1 B", "Mayhem:CardManaCost"}) {
+              "Scavenge:CardManaCost", "Encore:3 R", "Ripple:4", "Prowl:1 B", "Mayhem:CardManaCost"}) {
             const QString line = QStringLiteral("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ ") +
                                  QString::fromLatin1(zone) + QStringLiteral(" | AddKeyword$ ") +
                                  QString::fromLatin1(keyword);
             const ZoneKeywordGrant g = ZoneKeywordGrant::parse(ScriptAbility::parse(line));
-            EXPECT_TRUE(g.supported()) << zone << " " << keyword << ": " << g.unsupported.join(',').toStdString();
+            const QString family = QString::fromLatin1(keyword).section(QLatin1Char(':'), 0, 0);
+            EXPECT_FALSE(g.supported()) << zone << " " << keyword;
+            EXPECT_TRUE(g.unsupported.contains(QStringLiteral("zone-keyword:") + family))
+                << zone << " " << keyword << ": " << g.unsupported.join(',').toStdString();
             CardFace face;
             face.statics.append(ScriptAbility::parse(line));
-            EXPECT_TRUE(checkSupport(face).vetoReasons.isEmpty()) << zone << " " << keyword;
+            EXPECT_FALSE(checkSupport(face).vetoReasons.isEmpty()) << zone << " " << keyword;
         }
+    }
+    // Retrace and Beam me up are read only in a graveyard.
+    for (const char *keyword : {"Retrace", "Beam me up"}) {
+        for (const char *zone : {"Stack", "Hand"}) {
+            const QString line = QStringLiteral("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ ") +
+                                 QString::fromLatin1(zone) + QStringLiteral(" | AddKeyword$ ") +
+                                 QString::fromLatin1(keyword);
+            const ZoneKeywordGrant g = ZoneKeywordGrant::parse(ScriptAbility::parse(line));
+            EXPECT_FALSE(g.supported()) << zone << " " << keyword;
+            EXPECT_TRUE(g.unsupported.contains(QStringLiteral("zone-keyword:") + QString::fromLatin1(keyword)))
+                << zone << " " << keyword;
+        }
+        const ZoneKeywordGrant grave = ZoneKeywordGrant::parse(ScriptAbility::parse(
+            QStringLiteral("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Graveyard | AddKeyword$ ") +
+            QString::fromLatin1(keyword)));
+        EXPECT_TRUE(grave.supported()) << keyword << ": " << grave.unsupported.join(',').toStdString();
     }
 }
 
@@ -132,14 +153,13 @@ TEST(ZoneKeywordGrant, KeywordsOutsideTheInfoSetStillRefuse)
 TEST(ZoneKeywordGrant, AStackGateIsReadWhileOtherKeysStillRefuse)
 {
     // STACK-GATE: the stack reader measures the gate on every call; the other zones do not.
-    EXPECT_TRUE(grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Stack | AddKeyword$ Replicate | "
+    EXPECT_TRUE(grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Stack | AddKeyword$ Undaunted | "
                       "Condition$ PlayerTurn")
                     .supported());
     EXPECT_FALSE(grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ Casualty:2 | "
                        "AddPower$ 1")
                      .supported());
     // One refused keyword still refuses the line.
-    EXPECT_FALSE(
-        grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Stack | AddKeyword$ Replicate & Foretell")
-            .supported());
+    EXPECT_FALSE(grant("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Stack | AddKeyword$ Storm & Foretell")
+                     .supported());
 }

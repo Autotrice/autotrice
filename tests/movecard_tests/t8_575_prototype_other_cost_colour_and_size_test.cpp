@@ -210,6 +210,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
     }
 
@@ -565,6 +566,24 @@ TEST_F(PrototypeTest, APaidPrototypeCardEntersWithoutTheNotice)
     Server_Card *card = cast(players[0], false);
     ASSERT_NE(card, nullptr);
     EXPECT_TRUE(enter(players[0], card).filter(QStringLiteral("prototype")).isEmpty());
+}
+
+/// The prototype's face is cached by address. A new face at an old address must not bring back the old abilities.
+TEST_F(PrototypeTest, NewAbilitiesAtAnOldAddressAreRead)
+{
+    Server_Card card({"Test Proxy", ""}, 1, 0, 0);
+    card.setPrototyped(true);
+    const auto proxy = server.library.find(QStringLiteral("Test Proxy"));
+    auto &printed = const_cast<rules::CardFace &>(proxy.script->faces[proxy.face]);
+    for (const char *amount : {"1", "2"}) {
+        printed.statics = {rules::ScriptAbility::parse(
+            QStringLiteral("Mode$ Continuous | Affected$ Card.Self | AddPower$ %1").arg(QLatin1String(amount)))};
+        const rules::CardFace *face = serverrules::printedFaceOf(server.library, &card);
+        ASSERT_NE(face, nullptr);
+        EXPECT_EQ(face->pt, QStringLiteral("2/1"));
+        ASSERT_EQ(face->statics.size(), 1);
+        EXPECT_EQ(face->statics.first().param("AddPower"), QLatin1String(amount));
+    }
 }
 
 } // namespace

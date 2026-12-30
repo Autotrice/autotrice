@@ -177,6 +177,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     Server_CardZone *zone(const char *name)
@@ -269,11 +270,12 @@ TEST_F(MutatorsTest, MutatorsRecordIntoTheCallersStepNotTheirOwn)
     GameEventStorage ges;
     const bool hadHistory = game->hasResolveHistory();
 
-    ResolveUndoStep lifeStep;
-    mutators::changeLife(players[0], ges, -3, &lifeStep);
-    EXPECT_EQ(lifeStep.kind, ResolveUndoStep::Life);
-    EXPECT_EQ(lifeStep.lifeDelta, -3);
-    EXPECT_EQ(lifeStep.playerId, players[0]->getPlayerId());
+    QList<ResolveUndoStep> steps;
+    mutators::changeLife(players[0], ges, -3, &steps);
+    ASSERT_EQ(steps.size(), 1);
+    EXPECT_EQ(steps.last().kind, ResolveUndoStep::Life);
+    EXPECT_EQ(steps.last().lifeDelta, -3);
+    EXPECT_EQ(steps.last().playerId, players[0]->getPlayerId());
 
     ResolveUndoStep tapStep;
     EXPECT_TRUE(mutators::setCardTapped(players[0], ges, bear, true, false, &tapStep));

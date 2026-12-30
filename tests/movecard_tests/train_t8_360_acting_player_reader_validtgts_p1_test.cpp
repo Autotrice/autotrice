@@ -280,6 +280,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -369,7 +370,7 @@ protected:
         GameEventStorage ges;
         ASSERT_EQ(owner->moveCard(ges, zone(owner, ZoneNames::TABLE), {&move}, zone(owner, ZoneNames::GRAVE), 0, 0),
                   Response::RespOk);
-        game->pruneEffectStatics();
+        game->pruneEffectStatics(ges);
     }
 };
 

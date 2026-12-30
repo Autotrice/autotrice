@@ -12,7 +12,6 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_player.h"
-
 #include "server_response_containers.h"
 
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
@@ -28,6 +27,14 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("MultiplyCounter");
+
+/// The ids of the counters @p card holds that a link with `CounterType$` @p type (empty: every kind) multiplies.
+QList<int> multipliedCounters(const Server_Card *card, const QString &type)
+{
+    QList<int> ids = type.isEmpty() ? card->getCounters().keys() : QList<int>{card->counterIdForType(type)};
+    ids.removeIf([card](int id) { return id < 0 || card->getCounter(id) <= 0; });
+    return ids;
+}
 
 struct Subject
 {
@@ -57,27 +64,9 @@ public:
                 continue; // it left the battlefield since the plan
             }
             // The kinds to multiply, read from the live card: the named one, or every kind it has.
-            QList<int> ids;
-            if (type.isEmpty()) {
-                const QMap<int, int> counters = subject.card->getCounters();
-                for (auto it = counters.cbegin(); it != counters.cend(); ++it) {
-                    ids.append(it.key());
-                }
-            } else {
-                const int id = subject.card->counterIdForType(type);
-                if (id >= 0) {
-                    ids.append(id);
-                }
-            }
-            for (const int id : ids) {
+            for (const int id : multipliedCounters(subject.card, type)) {
                 const int before = subject.card->getCounter(id);
-                if (before <= 0) {
-                    continue;
-                }
-                QString kind = subject.card->getCounterType(id);
-                if (kind.isEmpty()) {
-                    kind = Server_Card::canonicalCounterType(id);
-                }
+                const QString kind = effectsupport::counterKindOf(subject.card, id);
                 int added = (multiplier - 1) * before;
                 if (library && !kind.isEmpty()) {
                     added = effectsupport::replacedCounterCount(*library, players, subject.card, subject.controller,
@@ -149,25 +138,23 @@ public:
 
         QList<Subject> subjects;
         if (ctx.targeted) {
-            QList<EffectTarget> named = ctx.targets;
-            if (named.isEmpty() && ctx.targetCard) {
-                named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
-            }
+            QList<EffectTarget> named = effectsupport::linkTargets(ctx, true);
             for (const EffectTarget &each : named) {
                 if (!each.card || !each.controller) {
                     return QStringLiteral("this effect targets a player, not a permanent");
                 }
                 if (ctx.isLeaving && ctx.isLeaving(each.card)) {
-                    return QStringLiteral("%1 is leaving the battlefield; change the counters by hand").arg(nameOf(each.card));
+                    return QStringLiteral("%1 is leaving the battlefield; change the counters by hand")
+                        .arg(nameOf(each.card));
                 }
                 subjects.append({each.card, each.controller});
             }
         } else {
-            const QString defined = link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined"))
-                                                                          : QStringLiteral("Self");
+            const QString defined =
+                link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined")) : QStringLiteral("Self");
             QList<EffectTarget> named;
-            if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx,
-                                                                     ZoneNames::TABLE, named);
+            if (const QString reason =
+                    definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, named);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -185,9 +172,16 @@ public:
         }
         if (!subjects.isEmpty() && multiplier > 1) {
             if (ctx.library) {
-                if (const Server_Card *replacer =
-                        effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
-                    return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
+                for (const Subject &subject : std::as_const(subjects)) {
+                    for (const int id : multipliedCounters(subject.card, type)) {
+                        if (const Server_Card *replacer = effectsupport::counterBlocker(
+                                *ctx.library, ctx.players,
+                                effectsupport::CounterPlacement::moreOf(subject.card, subject.controller, id,
+                                                                        ctx.caster, ctx.spell))) {
+                            return QStringLiteral("%1 changes how this happens; resolve it by hand")
+                                .arg(nameOf(replacer));
+                        }
+                    }
                 }
             }
             out.effects.append(std::make_shared<MultiplyCounterEffect>(subjects, type, multiplier, ctx.library,

@@ -39,7 +39,7 @@ TEST(T8615CastStatics, MayPlayBlitzFromGraveyardIsRead)
 
 TEST(T8615CastStatics, MayPlayMutateBestowStayManualUntilTheServerRunsThem)
 {
-    for (const char *mode : {"Mutate", "Bestow"}) {
+    for (const char *mode : {"Teamwork", "Bestow"}) {
         const QByteArray line = QByteArray("Mode$ Continuous | Affected$ Card.Self | MayPlay$ True | ValidSA$ Spell.") +
                                 mode + " | AffectedZone$ Graveyard | EffectZone$ Graveyard";
         CardFace face;

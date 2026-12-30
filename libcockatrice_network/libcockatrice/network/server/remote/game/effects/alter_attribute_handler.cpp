@@ -90,32 +90,38 @@ private:
     const rules::CardScriptLibrary *library;
 };
 
-/// Makes one permanent suspected. Nothing changes (and nothing is undone) for one that already is.
+/// Sets or clears one permanent's suspected flag (CR 701.60). Nothing changes (and nothing is undone) for one that
+/// already has the asked state. Undo restores the state it had before.
 class SuspectEffect : public PlannedEffect
 {
 public:
-    SuspectEffect(Server_AbstractPlayer *_controller, Server_Card *_card) : controller(_controller), card(_card)
+    SuspectEffect(Server_AbstractPlayer *_controller, Server_Card *_card, bool _suspect)
+        : controller(_controller), card(_card), suspect(_suspect)
     {
     }
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-        if (!table || table->getCard(card->getId()) != card || card->isSuspected()) {
+        if (!table || table->getCard(card->getId()) != card || card->isSuspected() == suspect) {
             return;
         }
-        card->setSuspected(true);
+        const bool before = card->isSuspected();
+        card->setSuspected(suspect);
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
         undoStep.handler = kFamily;
         undoStep.playerId = controller->getPlayerId();
         undoStep.cardId = card->getId();
+        undoStep.data.insert(kAttrKey, QStringLiteral("Suspected"));
+        undoStep.data.insert(kBeforeKey, before);
         undoSteps.append(undoStep);
     }
 
 private:
     Server_AbstractPlayer *controller;
     Server_Card *card;
+    bool suspect;
 };
 
 /// t8-781: makes one card its owner's commander (registerCommander: list, tax counter, opponents' damage counters).
@@ -306,16 +312,20 @@ public:
     {
         const QString attribute = link.param(QStringLiteral("Attributes")).trimmed();
         const bool activate = link.has(QStringLiteral("Activate"));
-        const bool suspect = attribute == QLatin1String("Suspected") && !activate;
+        const QString activateValue = link.param(QStringLiteral("Activate")).trimmed();
+        const bool suspect = attribute == QLatin1String("Suspected") &&
+                             (!activate || activateValue.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0);
+        const bool unsuspect = attribute == QLatin1String("Suspected") &&
+                               activateValue.compare(QLatin1String("False"), Qt::CaseInsensitive) == 0;
         const bool prepared = attribute == kPrepared;
-        const bool unprepare = prepared && link.param(QStringLiteral("Activate")).trimmed() == QLatin1String("False");
+        const bool unprepare = prepared && activateValue == QLatin1String("False");
         const bool flag = isFlagAttribute(attribute) && !activate;
         const bool saddle = attribute == kSaddled && !activate;
         const bool commander = attribute == kCommander && !activate;
         if (commander && !(ctx.game && ctx.game->getCommanderRules())) {
             return QStringLiteral("this change is only automated in a Commander game");
         }
-        if (!commander && !suspect && !(prepared && (!activate || unprepare)) && !flag && !saddle) {
+        if (!commander && !suspect && !unsuspect && !(prepared && (!activate || unprepare)) && !flag && !saddle) {
             return QStringLiteral("this change is done by hand");
         }
         QList<EffectTarget> subjects;
@@ -389,7 +399,7 @@ public:
             } else if (prepared) {
                 planned.append(std::make_shared<PrepareEffect>(controller, card, !unprepare, ctx.library));
             } else {
-                planned.append(std::make_shared<SuspectEffect>(controller, card));
+                planned.append(std::make_shared<SuspectEffect>(controller, card, suspect));
             }
             if (!altered.contains(card)) {
                 altered.append(card);
@@ -470,8 +480,8 @@ public:
         if (!permanent) {
             return QStringLiteral("a suspected permanent is no longer on the battlefield");
         }
-        if (!permanent->isSuspected()) {
-            return QStringLiteral("%1 is no longer suspected").arg(nameOf(permanent));
+        if (permanent->isSuspected() == step.data.value(kBeforeKey).toBool()) {
+            return QStringLiteral("%1 is no longer as the resolve left its suspected state").arg(nameOf(permanent));
         }
         return {};
     }
@@ -525,7 +535,7 @@ public:
                 permanent->setPrepared(step.data.value(kBeforeKey).toBool());
                 return;
             }
-            permanent->setSuspected(false);
+            permanent->setSuspected(step.data.value(kBeforeKey).toBool());
         }
     }
 };

@@ -119,6 +119,25 @@ const char *kScripts[][2] = {
     {"stealHand", "Name:Test Steal Hand\nManaCost:1 B\nTypes:Sorcery\n"
                   "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ValidTgts$ Opponent | "
                   "ChangeType$ Creature | GainControl$ True\n"},
+    // Animate Dead: an Aura that returns the graveyard card it enchants, swaps its enchant, attaches, delayed
+    // sacrifice.
+    {"reanimate",
+     "Name:Test Reanimate\nManaCost:1 B\nTypes:Enchantment Aura\n"
+     "K:Enchant:Creature.inZoneGraveyard:creature card in a graveyard\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | IsPresent$ "
+     "Card.StrictlySelf "
+     "| Execute$ TrigReanimate\n"
+     "SVar:TrigReanimate:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | Defined$ Enchanted | "
+     "RememberChanged$ True | GainControl$ True | SubAbility$ DBAnimate\n"
+     "SVar:DBAnimate:DB$ Animate | Defined$ Self | Keywords$ Enchant:Creature.IsRemembered:creature put onto the "
+     "battlefield with CARDNAME | RemoveKeywords$ Enchant:Creature.inZoneGraveyard:creature card in a graveyard | "
+     "Duration$ Permanent | SubAbility$ DBAttach\n"
+     "SVar:DBAttach:DB$ Attach | Defined$ Remembered | SubAbility$ DBDelay\n"
+     "SVar:DBDelay:DB$ DelayedTrigger | Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Battlefield | "
+     "Execute$ TrigSacrifice | RememberObjects$ RememberedLKI\n"
+     "SVar:TrigSacrifice:DB$ SacrificeAll | Defined$ DelayTriggerRememberedLKI\n"
+     "S:Mode$ Continuous | Affected$ Creature.EnchantedBy | AddPower$ -1 | Description$ Enchanted creature gets "
+     "-1/-0.\n"},
     // Exile itself from the stack with three time counters (Arc Blade: the exile is a later link of the resolve).
     {"exileSelf", "Name:Test Exile Self\nManaCost:1 U\nTypes:Sorcery\n"
                   "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ DBExile\n"
@@ -146,7 +165,7 @@ std::string makeDeck()
     }
     for (const char *name : {"Test Aura", "Test Host", "Test Relic", "Test Steal Library", "Test Steal Hand",
                              "Test Exile Self", "Test Exile Grave", "Test Exile Hand", "Test Suspend Like",
-                             "Test Snuffler", "Test Blackblade", "Test Banner"}) {
+                             "Test Snuffler", "Test Blackblade", "Test Banner", "Test Reanimate"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
@@ -223,6 +242,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -283,6 +303,19 @@ protected:
         cmd.set_card_id(card ? card->getId() : 12345);
         ResponseContainer rc(0);
         return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    /// Resolves @p card through the command dispatcher, so the triggers of what entered are offered.
+    Response::ResponseCode resolveAsCommand(Server_Player *player, Server_Card *card)
+    {
+        CommandContainer container;
+        container.set_game_id(1);
+        container.add_game_command()->MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = player->processGameCommand(container.game_command(0), rc, ges);
+        ges.sendToGame(game);
+        return code;
     }
 
     static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
@@ -578,3 +611,90 @@ TEST_F(ChangezoneAttachControlTest, AutomationOffLeavesTheMoveOnTheStack)
 }
 
 } // namespace
+
+/// Puts the Aura on the stack aimed at @p dead (a graveyard card) and resolves it; returns the Aura's trigger offer.
+#define REANIMATE_SETUP(deadPlayer)                                                                                    \
+    startGame();                                                                                                       \
+    Server_Card *dead = put(deadPlayer, QStringLiteral("Test Bear"), ZoneNames::GRAVE);                                \
+    Server_Card *aura = put(players[0], QStringLiteral("Test Reanimate"), ZoneNames::STACK);                           \
+    ASSERT_NE(dead, nullptr);                                                                                          \
+    ASSERT_NE(aura, nullptr);                                                                                          \
+    ASSERT_EQ(arrowToCard(players[0], aura, dead), Response::RespOk);                                                  \
+    const int auraId = aura->getId();                                                                                  \
+    ASSERT_EQ(resolveAsCommand(players[0], aura), Response::RespOk);                                                   \
+    Server_Card *offer = nullptr;                                                                                      \
+    for (Server_Card * each : zone(players[0], ZoneNames::STACK)->getCards()) {                                        \
+        if (each->isOfferedTrigger()) {                                                                                \
+            offer = each;                                                                                              \
+        }                                                                                                              \
+    }                                                                                                                  \
+    ASSERT_NE(offer, nullptr)
+
+TEST_F(ChangezoneAttachControlTest, ReanimateAuraReturnsAnOpponentsCreatureUnderTheAurasControllerAndAttaches)
+{
+    REANIMATE_SETUP(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+    Server_Card *bear = findIn(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear"));
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(bear->getZone()->getPlayer(), players[0]); // the Aura's controller took control
+    EXPECT_EQ(findIn(players[1], ZoneNames::GRAVE, QStringLiteral("Test Bear")), nullptr);
+    Server_Card *onTable = zone(players[0], ZoneNames::TABLE)->getCard(auraId);
+    ASSERT_NE(onTable, nullptr);
+    EXPECT_EQ(onTable->getParentCard(), bear);
+    EXPECT_EQ(onTable->getEnchantedGraveCardId(), -1);
+}
+
+TEST_F(ChangezoneAttachControlTest, ReanimateAuraReturnsTheCasterOwnCreature)
+{
+    REANIMATE_SETUP(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+    Server_Card *bear = findIn(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear"));
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(auraId)->getParentCard(), bear);
+}
+
+TEST_F(ChangezoneAttachControlTest, ReanimateAuraDoesNothingWhenTheCardLeftTheGraveyardInResponse)
+{
+    REANIMATE_SETUP(players[1]);
+    CardToMove move;
+    move.set_card_id(dead->getId());
+    GameEventStorage moveEvents;
+    ASSERT_EQ(players[1]->moveCard(moveEvents, zone(players[1], ZoneNames::GRAVE), {&move},
+                                   zone(players[1], ZoneNames::EXILE), 0, 0),
+              Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], offer, ges);
+    EXPECT_EQ(findIn(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear")), nullptr);
+    EXPECT_EQ(findIn(players[1], ZoneNames::TABLE, QStringLiteral("Test Bear")), nullptr);
+}
+
+TEST_F(ChangezoneAttachControlTest, ReanimateAuraLeavingMakesTheCreaturesControllerSacrificeIt)
+{
+    REANIMATE_SETUP(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+    ASSERT_NE(findIn(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear")), nullptr);
+
+    CommandContainer container;
+    container.set_game_id(1);
+    Command_MoveCard *cmd = container.add_game_command()->MutableExtension(Command_MoveCard::ext);
+    cmd->set_start_player_id(players[0]->getPlayerId());
+    cmd->set_start_zone(ZoneNames::TABLE);
+    cmd->mutable_cards_to_move()->add_card()->set_card_id(auraId);
+    cmd->set_target_player_id(players[0]->getPlayerId());
+    cmd->set_target_zone(ZoneNames::GRAVE);
+    ResponseContainer rc(0);
+    GameEventStorage moveEvents;
+    ASSERT_EQ(players[0]->processGameCommand(container.game_command(0), rc, moveEvents), Response::RespOk);
+    moveEvents.sendToGame(game);
+    for (Server_Card *each : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (each->isOfferedTrigger()) {
+            GameEventStorage sacrifice;
+            ASSERT_EQ(resolve(players[0], each, sacrifice), Response::RespOk);
+        }
+    }
+    EXPECT_EQ(findIn(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear")), nullptr);
+    EXPECT_NE(findIn(players[1], ZoneNames::GRAVE, QStringLiteral("Test Bear")), nullptr);
+}

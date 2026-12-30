@@ -22,16 +22,16 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/commands.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -39,7 +39,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -93,31 +92,40 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"gatherall", "Name:Test Gather All\nManaCost:U\nTypes:Sorcery\n"
-                  "A:SP$ MoveCounter | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | CounterType$ All | CounterNum$ All\n"},
-    {"gatherplus", "Name:Test Gather Plus\nManaCost:U\nTypes:Sorcery\n"
-                   "A:SP$ MoveCounter | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | CounterType$ P1P1 | CounterNum$ All\n"},
-    {"gatherone", "Name:Test Gather One\nManaCost:U\nTypes:Sorcery\n"
-                  "A:SP$ MoveCounter | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | CounterType$ P1P1 | CounterNum$ 1\n"},
-    {"gathersame", "Name:Test Gather Same\nManaCost:U\nTypes:Sorcery\n"
-                   "A:SP$ MoveCounter | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | TargetsWithSameController$ True | "
-                   "CounterType$ P1P1 | CounterNum$ All\n"},
-    {"giver", "Name:Test Giver\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
-              "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ All | CounterNum$ All\n"},
-    {"selfish", "Name:Test Selfish\nManaCost:G\nTypes:Creature Cat\nPT:2/2\n"
-                "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ All\n"},
-    {"wisp", "Name:Test Wisp\nManaCost:G\nTypes:Creature Spirit\nPT:0/1\n"
-             "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ P1P1 | CounterNum$ All\n"},
+    {"gatherall",
+     "Name:Test Gather All\nManaCost:U\nTypes:Sorcery\n"
+     "A:SP$ MoveCounter | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | CounterType$ All | CounterNum$ All\n"},
+    {"gatherplus",
+     "Name:Test Gather Plus\nManaCost:U\nTypes:Sorcery\n"
+     "A:SP$ MoveCounter | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | CounterType$ P1P1 | CounterNum$ All\n"},
+    {"gatherone",
+     "Name:Test Gather One\nManaCost:U\nTypes:Sorcery\n"
+     "A:SP$ MoveCounter | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"gathersame",
+     "Name:Test Gather Same\nManaCost:U\nTypes:Sorcery\n"
+     "A:SP$ MoveCounter | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | TargetsWithSameController$ True | "
+     "CounterType$ P1P1 | CounterNum$ All\n"},
+    {"giver",
+     "Name:Test Giver\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+     "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ All | CounterNum$ All\n"},
+    {"selfish",
+     "Name:Test Selfish\nManaCost:G\nTypes:Creature Cat\nPT:2/2\n"
+     "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ All\n"},
+    {"wisp",
+     "Name:Test Wisp\nManaCost:G\nTypes:Creature Spirit\nPT:0/1\n"
+     "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidTgts$ Creature.Other | CounterType$ P1P1 | CounterNum$ All\n"},
     {"spread",
      "Name:Test Spreader\nManaCost:G\nTypes:Creature Spirit\nPT:0/1\n"
      "A:AB$ MoveCounter | Cost$ 0 | Source$ Self | ValidDefined$ Creature.Other+YouCtrl | CounterType$ P1P1 | "
      "CounterNum$ Any\n"},
     {"chain", "Name:Test Chain\nManaCost:U\nTypes:Sorcery\n"
               "A:SP$ Untap | ValidTgts$ Creature | SubAbility$ DBMove\n"
-              "SVar:DBMove:DB$ MoveCounter | Source$ ParentTarget | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ All\n"},
-    {"chainone", "Name:Test Chain One\nManaCost:U\nTypes:Sorcery\n"
-                 "A:SP$ Untap | ValidTgts$ Creature | SubAbility$ DBMove\n"
-                 "SVar:DBMove:DB$ MoveCounter | Source$ ParentTarget | ValidTgts$ Creature | CounterType$ Any | CounterNum$ 1\n"},
+              "SVar:DBMove:DB$ MoveCounter | Source$ ParentTarget | ValidTgts$ Creature | CounterType$ P1P1 | "
+              "CounterNum$ All\n"},
+    {"chainone",
+     "Name:Test Chain One\nManaCost:U\nTypes:Sorcery\n"
+     "A:SP$ Untap | ValidTgts$ Creature | SubAbility$ DBMove\n"
+     "SVar:DBMove:DB$ MoveCounter | Source$ ParentTarget | ValidTgts$ Creature | CounterType$ Any | CounterNum$ 1\n"},
     {"doubler", "Name:Test Counter Doubler\nManaCost:2 G\nTypes:Enchantment\n"
                 "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.inZoneBattlefield | "
                 "ValidCounterType$ P1P1 | ReplaceWith$ DoubleCounters | Description$ twice\n"
@@ -153,8 +161,7 @@ std::string makeDeck()
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    return deck.writeToString_Native().toStdString()
-        ;
+    return deck.writeToString_Native().toStdString();
 }
 
 QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
@@ -251,6 +258,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to the stack, so only bears are left near the top.
@@ -294,10 +302,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -395,10 +401,8 @@ protected:
         return zone(player, ZoneNames::STACK)->getCards().last();
     }
 
-    static Response::ResponseCode answerAmounts(Server_Player *player,
-                                                unsigned promptId,
-                                                std::initializer_list<int> amounts,
-                                                GameEventStorage &ges)
+    static Response::ResponseCode
+    answerAmounts(Server_Player *player, unsigned promptId, std::initializer_list<int> amounts, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -415,10 +419,10 @@ protected:
     }
 };
 
-#define CAST_TWO(spellVar, name, giverCard, getterCard)                                                              \
-    Server_Card *spellVar = put(players[0], name, ZoneNames::STACK);                                                 \
-    ASSERT_NE(spellVar, nullptr);                                                                                    \
-    ASSERT_EQ(arrow(players[0], spellVar, giverCard), Response::RespOk);                                             \
+#define CAST_TWO(spellVar, name, giverCard, getterCard)                                                                \
+    Server_Card *spellVar = put(players[0], name, ZoneNames::STACK);                                                   \
+    ASSERT_NE(spellVar, nullptr);                                                                                      \
+    ASSERT_EQ(arrow(players[0], spellVar, giverCard), Response::RespOk);                                               \
     ASSERT_EQ(arrow(players[0], spellVar, getterCard), Response::RespOk)
 
 TEST_F(MoveCounterFormsTest, MovesEveryKindAtOnceAndOneUndoReversesBothEnds)
@@ -522,8 +526,9 @@ TEST_F(MoveCounterFormsTest, AReceiverThatLeftBeforeResolutionGetsNothingAndTheG
     GameEventStorage moveGes;
     ASSERT_EQ(players[1]->processGameCommand(container.game_command(0), rc, moveGes), Response::RespOk);
     GameEventStorage ges;
-    // The arrow to the dead receiver is gone: the spell is refused (needs 2 targets) and nothing moves.
-    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    // CR 608.2b: the arrow to the dead receiver is gone. The spell still resolves; the part that would move a
+    // counter onto the gone receiver does nothing, so the giver keeps its counters.
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(countOf(giver, "+1/+1"), 2);
 }
 

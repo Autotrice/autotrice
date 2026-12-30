@@ -13,7 +13,7 @@
 #include <optional>
 
 /**
- * Payment planning for a parsed cost (plan-mana-costs.md decisions 4 and 9; plan-wave4-batch.md, MANA-S3a).
+ * Payment planning for a parsed cost (docs/forge-rules.md, "Mana and costs").
  * Pure: the pool is passed in (the server reads it from the six stock counters), nothing is stored and
  * nothing is paid here. The server half (`CostPayer`, `Command_PayCost`) deducts and records `payment`.
  */
@@ -149,7 +149,8 @@ PaymentPlan planPayment(const Cost &cost,
                         const ManaPool &pool,
                         int commanderTax,
                         const QList<CostModifier> &modifiers = {},
-                        const ManaConversion &conversion = {});
+                        const ManaConversion &conversion = {},
+                        bool allowRollDice = false);
 
 /**
  * Checks a payment the caster picked. Empty when @p chosen comes from @p pool and pays @p effectiveCost
@@ -159,7 +160,8 @@ PaymentPlan planPayment(const Cost &cost,
 QString checkPayment(const Cost &effectiveCost,
                      const ManaPool &pool,
                      const PaymentChoice &chosen,
-                     const ManaConversion &conversion = {});
+                     const ManaConversion &conversion = {},
+                     bool allowRollDice = false);
 
 /// `BeholdExile<N/valid>` (CR 701.4): choose N matching permanents you control or cards in your hand and exile them.
 struct BeholdExileCost

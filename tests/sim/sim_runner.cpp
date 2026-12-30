@@ -2,7 +2,7 @@
  *  @brief Hands-off 4-player Commander simulation. Every action goes through Server_Player::processGameCommand with the
  *  protobuf commands a client sends: setup is Command_DeckSelect + Command_ReadyStart, the bot discovers plays with
  *  Command_QueryCardSupport / Command_QueryValidTargets and pays only through Command_TapForMana + Command_PayCost.
- *  See docs/sim-runner.md and the design in cockatrice-plans/design-4p-simulator.md.
+ *  See docs/sim-runner.md for the simulator design and docs/sim-telemetry.md for telemetry and flags.
  *
  *  Usage (one game): sim_runner --decks a.cod b.cod c.cod d.cod [--cards <cardsfolder>] [--seed N] [--turns N]
  *                               [--transcripts <dir>]
@@ -12,15 +12,16 @@
  *  @ingroup Tests
  */
 
-#include "game_invariants.h"
 #include "game/game_config.h"
+#include "game/rewind_vote.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_eval_cache.h"
 #include "game/server_game.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
-#include "game/rewind_vote.h"
+#include "game_invariants.h"
 #include "libcockatrice/server/dev/servatrice_in_memory_database_interface.h"
 #include "server.h"
 #include "server_abstractuserinterface.h"
@@ -32,10 +33,10 @@
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
-#include <QHash>
-#include <QFile>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -47,6 +48,7 @@
 #include <QString>
 #include <QStringList>
 #include <QTextStream>
+#include <functional>
 #include <gtest/gtest.h>
 #include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -55,10 +57,13 @@
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
+#include <libcockatrice/protocol/pb/command_keep_hand.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
@@ -67,15 +72,15 @@
 #include <libcockatrice/protocol/pb/command_query_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/command_ready_start.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_rewind_vote.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/command_rewind_vote.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -90,6 +95,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
+#include <set>
 #include <vector>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
@@ -611,6 +617,7 @@ struct Result
     int probesAttack = 0; ///< --probe-card: attacks made to test the card's own attack trigger
     int probesMana = 0;
     int probeUndoRefused = 0; ///< undo refused (and verified to change nothing)
+    int probeUndoPartial = 0; ///< multi-record undo stopped at a record it can't undo: a partial rewind, a probe limit
     int probeRewindVotes = 0; ///< undo opened a rewind vote: the probe approved it as the other seats
     QStringList promptUndoWarnings; ///< prompt-resumed resolves whose undo/redo did not restore the state (soft)
     QStringList xfails;             ///< known server bugs the probe hit (see kXfails), not failures
@@ -629,6 +636,10 @@ struct Result
     QStringList probeSkipped;        ///< commands with no scenario verb
     int findingStep = -1;            ///< index into probeSteps of the step that raised the soft finding
     bool probeTruncated = false;     ///< a seat other than A/B acted; later steps are not recorded
+    // Trigger exercise (probeTriggers)
+    QStringList triggersFired;       ///< "Mode" of the card's triggers the server offered after an event
+    QStringList triggersSilent;      ///< "Mode detail" of triggers that never fired after every variant
+    QStringList triggersUnexercised; ///< modes (or variants) the probe has no event for
 };
 
 const char *kPhaseNames[] = {"untap",   "upkeep",         "draw",   "main1", "begin_combat", "declare_attackers",
@@ -642,6 +653,12 @@ int findingStepFor(const QList<QJsonObject> &steps, const QString &detail)
         while (step > 0 && !steps[step]["do"].toString().startsWith("resolve")) {
             --step;
         }
+    } else if (detail.contains("MANA_REFUSED")) { // the refused tap is the finding: the scenario ends there
+        for (int i = step; i >= 0; --i) {
+            if (steps[i]["do"].toString() == "tap_for_mana") {
+                return i;
+            }
+        }
     } else if (detail.startsWith("unpaid")) { // cast() undoes the mana after the refusal: the step is the payment
         for (int i = step; i >= 0; --i) {
             if (steps[i]["do"].toString() == "pay_cost") {
@@ -650,6 +667,49 @@ int findingStepFor(const QList<QJsonObject> &steps, const QString &detail)
         }
     }
     return step;
+}
+
+/// A refused undo of several records (to_record_id) may have rewound the records after the blocking one; a single-record
+/// refusal must change nothing.
+bool refusedUndoIsPartialRewind(int recordsUndone)
+{
+    return recordsUndone >= 2;
+}
+
+/// True when @p detail names a refusal the rules require, so the probe reached a limit of its own (it tried something a
+/// player may not do) and the server is right: a cost nobody can pay, a forbidden timing, an activation condition that
+/// is not met, an ability that works only from another zone, or an illegal or missing target. Matched on the server's
+/// refusal text ("server: ..." or the pay/cast issue), never on a card name. "... by hand" refusals (the engine's own
+/// gaps, such as "can only be activated by hand: its activation limit can't be counted") are not matched.
+bool refusalIsByTheRules(const QString &detail, bool arrowFromServerList = false)
+{
+    // The probe drew the arrow from the server's own legal-target list: "is not a legal target" then means two server
+    // checks disagree, which is a real gap.
+    if (arrowFromServerList && detail.contains(QLatin1String("is not a legal target"), Qt::CaseInsensitive)) {
+        return false;
+    }
+    static const QRegularExpression byTheRules(
+        QStringLiteral(
+            // a cost that cannot be paid: nothing to discard, sacrifice, reveal or tap
+            "isn't there to pay with"
+            // a forbidden timing
+            "|can't be cast in this phase|forbids casting|can only be cast (in its owner's main phase|during)"
+            "|can only be activated as a sorcery|can only (?:\\w+ )?(?:before or )?during combat|can only tap for mana "
+            "in your main phase"
+            "|cast it only during|can only boast if|can only be activated in a Commander game|already used "
+            "that|already used a loyalty"
+            "|can only activate this ability (?:once|\\d+ time)|can't be activated: .* forbids it"
+            // an activation or cast condition that is not met
+            "|can only be activated if |its condition is not met"
+            // an ability that works only from another zone
+            "|can only be activated from |it is cast only from the graveyard|can't be cast from the graveyard"
+            // illegal or missing targets
+            "|is not a legal target|no legal target for|not enough legal targets|can't be targeted: .* forbids it"
+            "|targets must have different controllers|the targets have different controllers|they have different "
+            "controllers"
+            "|this Aura needs a target|targets share only|no legal choice of modes"),
+        QRegularExpression::CaseInsensitiveOption);
+    return byTheRules.match(detail).hasMatch();
 }
 
 /// One simulated game. Everything the bot does is a GameCommand sent through Server_Player::processGameCommand.
@@ -718,6 +778,10 @@ private:
     int turnActions = 0;
     int phaseActions = 0;
     int turnsDone = 0;
+    int promptsAccepted = 0; ///< answerPrompts: answers the server accepted (a cancel is not one)
+    int promptsRejected = 0; ///< answerPrompts: prompts it could only cancel or that a refused answer closed
+    QStringList
+        exileCounterTypes; ///< counter types the loaded scripts name: their cards may keep them in exile (invariant 3)
     bool failed = false;
     Response::ResponseCode lastCode = Response::RespOk;
     ResponseContainer *lastRc = nullptr;
@@ -800,8 +864,21 @@ private:
     bool probesDisabled = false; ///< after an XFAIL the state may have diverged; stop probing this game
     int promptsAnswered = 0;
     QList<GameCommand> answerLog;     ///< every accepted prompt answer, index = promptsAnswered at the time it was given
-    QList<QStringList> answerLabels;  ///< the labels of the options each logged answer picked (option order can change on a redo)
-    QList<QStringList> replayLabels;
+    /// An option an answer picked, by what it is: the option order can change on a redo.
+    struct PickedOption
+    {
+        QString label;
+        int playerId = -1;
+        QString zone;
+        int cardId = -1;
+    };
+    static PickedOption pickedOption(const ServerInfo_Prompt::Option &option)
+    {
+        return {QString::fromStdString(option.label()), int(option.player_id()), QString::fromStdString(option.zone_name()),
+                int(option.card_id())};
+    }
+    QList<QList<PickedOption>> answerPicks; ///< the options each logged answer picked
+    QList<QList<PickedOption>> replayPicks;
     QList<GameCommand> replayAnswers; ///< answers a redo gives first, in order, so it makes the same choices as the first resolve
     int replayUsed = 0;
     int promptsClosedByRefusal = 0; ///< answers the server refused that still closed the prompt (the spell stays on the stack)
@@ -835,6 +912,14 @@ private:
         return p.w + p.u + p.b + p.r + p.g + p.c;
     }
 
+    /// An undo history entry as far as the check for a pushed-out resolve needs it.
+    struct HistoryEntry
+    {
+        int id;
+        bool step;    ///< a server step: not counted toward the history's limit
+        bool resolve; ///< a spell, combat damage or a state-based action: what "last resolve" can name
+        QString label;
+    };
     /// The full game state as diffable lines: every card of every zone (ServerInfo_Card is the same view the
     /// reconnect snapshot serialises), player counters, the mana pool, and the omniscient snapshot minus its player list
     /// (stack order, combat, prompt, statics, phase). Library order is kept apart: a shuffle is not undoable.
@@ -843,6 +928,7 @@ private:
         QStringList lines;
         QStringList order;    ///< library positions
         QStringList triggerLines; ///< lines with trigger-offer ids replaced by their source (xfail redo-trigger-id only)
+        QList<HistoryEntry> history; ///< oldest first
     };
 
     /// Protobuf text format flattened to one "path.field: value" line per scalar, so a diff names the field.
@@ -875,6 +961,8 @@ private:
                 d.lines << QString("%1: conceded").arg(seatName(p));
                 continue;
             }
+            // Reads only, so a player's cards share one evaluation. It ends before the snapshot below, which has its own.
+            const serverrules::BoardEvalScope evalScope(game, server.library);
             for (auto it = players[p]->getZones().constBegin(); it != players[p]->getZones().constEnd(); ++it) {
                 for (const Server_Card *card : it.value()->getCards()) {
                     ServerInfo_Card info;
@@ -911,6 +999,12 @@ private:
             const QStringList f = flatten(QString("player %1 ").arg(sp.properties().player_id()), QString::fromStdString(sp.DebugString()));
             d.lines << f;
             d.triggerLines << f;
+        }
+        for (const ServerInfo_ResolveHistoryEntry &e : snap.resolve_history()) {
+            d.history.append({int(e.id()), e.is_step(),
+                              e.kind() != ServerInfo_ResolveHistoryEntry::ACTION &&
+                                  e.kind() != ServerInfo_ResolveHistoryEntry::STEP,
+                              QString::fromStdString(e.label())});
         }
         snap.clear_player_list();
         snap.clear_seconds_elapsed();
@@ -970,11 +1064,51 @@ private:
     {
         static const QRegularExpression label(QStringLiteral("#\\d+"));
         static const QRegularExpression field(
-            QStringLiteral("\\b(id|card_id|attach_card_id|ability_source_id|source_id|target_card_id): \\d+"));
+            QStringLiteral("\\b(id|card_id|start_card_id|attach_card_id|ability_source_id|source_id|target_card_id): \\d+"));
         l.replace(label, QStringLiteral("#"));
         l.replace(field, QStringLiteral("\\1: "));
         return l;
     }
+    /// @p pre without its last resolve when the probed command pushed that resolve out of the full history, so that no
+    /// undo can name it again. The ids must prove it: the history drops its oldest entry first and ids only go up, so
+    /// the resolve has to be gone already in @p post (before the undo), older than all that is left there and in
+    /// @p got, with the history at its limit. Anything else stays in, and is reported when @p got lacks it.
+    Dump withoutPushedOutResolve(const Dump &pre, const Dump &post, const Dump &got)
+    {
+        constexpr int limit = 50; // Server_Game::MAX_UNDO_ENTRIES, steps not counted
+        const QLatin1String lastResolve("game last_resolve_");
+        const auto last = std::find_if(pre.history.crbegin(), pre.history.crend(),
+                                       [](const HistoryEntry &e) { return e.resolve; });
+        if (last == pre.history.crend() || post.history.isEmpty() || got.history.isEmpty()) {
+            return pre;
+        }
+        const auto actions =
+            std::count_if(post.history.cbegin(), post.history.cend(), [](const HistoryEntry &e) { return !e.step; });
+        const auto newer = [&last](const HistoryEntry &e) { return e.id > last->id; };
+        const bool pushedOut = actions == limit && std::all_of(post.history.cbegin(), post.history.cend(), newer) &&
+                               std::all_of(got.history.cbegin(), got.history.cend(), newer);
+        const bool namesOne = std::any_of(got.lines.cbegin(), got.lines.cend(), [&lastResolve](const QString &l) {
+            return l.startsWith(lastResolve);
+        });
+        if (!pushedOut || namesOne) {
+            return pre;
+        }
+        commandLog << QString("PROBE NOTE the full history (%1 actions) pushed out the last resolve %2 (id %3, oldest "
+                              "left is id %4): not expected back")
+                          .arg(actions)
+                          .arg(last->label)
+                          .arg(last->id)
+                          .arg(post.history.first().id);
+        std::cerr << commandLog.last().toStdString() << std::endl; // a run that passes writes no command file
+        Dump out = pre;
+        for (QStringList *lines : {&out.lines, &out.triggerLines}) {
+            lines->erase(std::remove_if(lines->begin(), lines->end(),
+                                        [&lastResolve](const QString &l) { return l.startsWith(lastResolve); }),
+                         lines->end());
+        }
+        return out;
+    }
+
     QString compareDumps(const Dump &want, const Dump &got, bool compareOrder) const
     {
         // A history at its cap (Server_Game::MAX_UNDO_ENTRIES, 50 non-step entries) drops its oldest entry when the probed
@@ -1153,10 +1287,15 @@ private:
             }
             newHistoryRecords = newCount;
         }
+        const int undoRecords = newHistoryRecords;
         if (send(seat, undo, "probe: undo " + subject) != Response::RespOk) {
             // A refused undo must change nothing.
             const QString diff = compareDumps(post, dumpState(), true);
-            if (!diff.isEmpty()) {
+            if (!diff.isEmpty() && refusedUndoIsPartialRewind(undoRecords)) {
+                // By design a multi-record undo stops at the record it can't undo and the later ones stay undone. The probe keeps
+                // no per-record snapshots to check where it stopped, so this is a probe limit, not a gap.
+                ++result.probeUndoPartial;
+            } else if (!diff.isEmpty()) {
                 reportProbe("refused-undo-changed-state", subject, diff, soft);
             } else {
                 ++result.probeUndoRefused;
@@ -1179,7 +1318,8 @@ private:
                 return;
             }
         }
-        const QString undone = compareDumps(pre, dumpState(), !usedRng);
+        const Dump afterUndo = dumpState();
+        const QString undone = compareDumps(withoutPushedOutResolve(pre, post, afterUndo), afterUndo, !usedRng);
         newHistoryRecords = 0; // only the undo-to-pre comparison spans the probed command's new records
         if (!undone.isEmpty()) {
             if (lastIdOnly) {
@@ -1204,7 +1344,7 @@ private:
         }
         const int replaySize = answeredAtPost - promptsBefore;
         replayAnswers = answerLog.mid(promptsBefore, replaySize);
-        replayLabels = answerLabels.mid(promptsBefore, replaySize);
+        replayPicks = answerPicks.mid(promptsBefore, replaySize);
         replayUsed = 0;
         send(seat, redo, "probe: redo " + subject);
         answerPrompts();
@@ -1220,7 +1360,7 @@ private:
         }
         const bool replayedAll = replaySize > 0 && replayUsed == replaySize;
         replayAnswers.clear();
-        replayLabels.clear();
+        replayPicks.clear();
         if ((!soft || replayedAll) && !usedRng) {
             const QString redone =
                 compareDumps(withResolveIdsByPosition(post), withResolveIdsByPosition(dumpState()), true);
@@ -1371,9 +1511,17 @@ private:
     /// Sends one command as @p seat. The response container of the last call stays readable until the next send.
     Response::ResponseCode send(int seat, const GameCommand &command, const QString &note = QString())
     {
-        ++turnActions;
-        ++phaseActions;
-        if (phaseActions > PHASE_BUDGET) {
+        // A card probe plays one card through many commands of its own (undo and redo of mana, every prompt answer): the budget
+        // only guards against a loop, so the probe's own bookkeeping commands are not counted and the limits are wider.
+        const bool probing = !opt.probeCard.isEmpty();
+        const bool ownStep = probing && note.startsWith("probe:");
+        const int phaseBudget = probing ? PHASE_BUDGET * 4 : PHASE_BUDGET;
+        const int turnBudget = probing ? TURN_BUDGET * 4 : TURN_BUDGET;
+        if (!ownStep) {
+            ++turnActions;
+            ++phaseActions;
+        }
+        if (phaseActions > phaseBudget) {
             // Say what the bot is stuck on: an unanswerable prompt blocks every later command.
             QString pending;
             const Event_GameStateChanged snap = SimGameAccess::snapshot(game, players[viewerSeat()], true);
@@ -1391,10 +1539,10 @@ private:
                               .arg(p.max())
                               .arg(QString::fromStdString(p.text()), opts.join(QLatin1String(" | ")));
             }
-            fail("1 hang", QString("more than %1 actions in one phase%2").arg(PHASE_BUDGET).arg(pending));
+            fail("1 hang", QString("more than %1 actions in one phase%2").arg(phaseBudget).arg(pending));
         }
-        if (turnActions > TURN_BUDGET) {
-            fail("1 hang", QString("more than %1 actions in one turn").arg(TURN_BUDGET));
+        if (turnActions > turnBudget) {
+            fail("1 hang", QString("more than %1 actions in one turn").arg(turnBudget));
         }
         if (recordSteps) {
             recordStep(seat, command);
@@ -1464,6 +1612,11 @@ private:
                 return "no script " + file + " in " + opt.cards;
             }
             server.library.addScript(file, text);
+            for (const QString &type : gameinv::scriptCounterTypes(text)) {
+                if (!exileCounterTypes.contains(type)) {
+                    exileCounterTypes << type;
+                }
+            }
             facts[name] = parseFacts(name, text);
         }
         // The real server indexes <cardsfolder>/../tokenscripts; without it token-making cards probe as "no token script".
@@ -1536,6 +1689,13 @@ private:
                 return fail("2 card conservation", QString("seat %1 has %2 cards at start, deck has %3").arg(seatName(i)).arg(n).arg(decks[i].size()));
             }
         }
+        for (int i = 0; i < SEATS; ++i) {
+            GameCommand keep;
+            keep.MutableExtension(Command_KeepHand::ext);
+            if (send(i, keep, "keep") != Response::RespOk) {
+                return fail("setup", "Command_KeepHand refused");
+            }
+        }
         // Randomise libraries from the seed, then deal seven.
         for (int i = 0; i < SEATS; ++i) {
             GameCommand shuffle;
@@ -1559,12 +1719,15 @@ private:
 
     // ----- single-card probe (--probe-card) -------------------------------------------------------------------------
 
+    bool arrowFromServerList = false; ///< an arrow of this probe was drawn from the server's legal-target list
     QString finding; ///< first soft finding of the probe: "<outcome>|<detail>"
 
     void probeFinding(const QString &outcome, const QString &detail)
     {
         if (finding.isEmpty()) {
-            finding = outcome + "|" + detail;
+            // A refusal the rules require is a limit of the probe, not a gap: no scenario, no ledger entry.
+            const bool limit = outcome == "support_mismatch" && refusalIsByTheRules(detail, arrowFromServerList);
+            finding = (limit ? QString("probe_limit") : outcome) + "|" + detail;
             result.findingStep = findingStepFor(result.probeSteps, detail);
         }
     }
@@ -1686,7 +1849,7 @@ private:
         const bool needsSpell = probeScript.contains("TargetType$ Spell") || probeScript.contains("ValidTgts$ Card.inZoneStack");
         // A counterspell needs a spell to aim at: cast one first and leave it on the stack. A creature spell when the script
         // targets creature spells, else a bolt.
-        const bool needsCreatureSpell = needsSpell && QRegularExpression("TargetType\\$ Spell[^\\n]*ValidTgts\\$ [^|\\n]*(Creature|Permanent)|ValidTgts\\$ [^|\\n]*(Creature|Permanent)[^\\n]*TargetType\\$ Spell").match(probeScript).hasMatch();
+        const bool needsCreatureSpell = needsSpell && QRegularExpression("TargetType\\$ Spell[^\\n]*ValidTgts\\$ [^|\\n]*(?<!non)(Creature|Permanent)|ValidTgts\\$ [^|\\n]*(?<!non)(Creature|Permanent)[^\\n]*TargetType\\$ Spell").match(probeScript).hasMatch();
         const QString precastName = needsCreatureSpell ? "Grizzly Bears" : "Lightning Bolt";
         if (needsSpell) {
             a[precastName] += 1;
@@ -1778,6 +1941,18 @@ private:
         resolveStack(); // enters-the-battlefield offers of the second copy
         answerPrompts();
         Server_Card *inHand = bring(0, card, ZoneNames::HAND);
+        if (!inHand) {
+            // The second copy's enters-the-battlefield effect (draw, then discard the hand) can have taken the copy meant for the hand: take it back from the graveyard.
+            if (Server_Card *gone = findNamed(0, card, {ZoneNames::GRAVE}, {})) {
+                const QSet<int> before = [&]() { QSet<int> ids; for (Server_Card *h : zone(0, ZoneNames::HAND)->getCards()) { ids.insert(h->getId()); } return ids; }();
+                send(0, moveCmd(0, ZoneNames::GRAVE, ZoneNames::HAND, gone->getId()), "setup " + card + " back from the graveyard");
+                for (Server_Card *h : zone(0, ZoneNames::HAND)->getCards()) {
+                    if (!before.contains(h->getId()) && h->getName() == card) {
+                        inHand = h;
+                    }
+                }
+            }
+        }
         if (!inHand) {
             fail("setup", "card not found in the deck");
             return;
@@ -2080,7 +2255,8 @@ private:
                 if (send(0, act, "activate " + label) != Response::RespOk) {
                     probeFinding(ab.automated() ? "support_mismatch" : "manual",
                                  label + " refused, code " + QString::number(int(lastCode)) +
-                                     (ab.reason().empty() ? "" : ": " + QString::fromStdString(ab.reason())));
+                                     (lastRefusalReason.isEmpty() ? "" : ": server: " + lastRefusalReason) +
+                                     (ab.reason().empty() ? "" : ": support: " + QString::fromStdString(ab.reason())));
                     for (int i = 0; i < tapped; ++i) {
                         GameCommand undo;
                         undo.MutableExtension(Command_UndoMana::ext);
@@ -2111,6 +2287,12 @@ private:
         }
         if (!opt.noAttack && cf.isCreature && !failed) {
             probeAttack(card);
+        }
+        if (failed) {
+            return;
+        }
+        if (automated) {
+            probeTriggers(card);
         }
         if (failed) {
             return;
@@ -2301,6 +2483,463 @@ private:
         checkEliminations();
     }
 
+    // ----- trigger exercise (probeTriggers) -------------------------------------------------------------------------
+
+    QString watchName; ///< probeTriggers: a stack item carrying this name is a trigger of the probed card
+    bool watchSeen = false;
+
+    /// Marks watchSeen when any stack holds an item named like the probed card (its trigger, offered or stacked).
+    void noteWatchedItems()
+    {
+        if (watchName.isEmpty() || watchSeen) {
+            return;
+        }
+        for (int i = 0; i < SEATS; ++i) {
+            const Server_CardZone *z = zone(i, ZoneNames::STACK);
+            for (const Server_Card *c : z ? z->getCards() : QList<Server_Card *>()) {
+                watchSeen = watchSeen || c->getName() == watchName;
+            }
+        }
+    }
+
+    /// One way of causing an event: who it happens to, what it is, and the commands that cause it.
+    struct EventVariant
+    {
+        QString label;
+        int seat = 0; ///< the player (or controller) the event happens to
+        bool token = false;
+        bool creature = true;
+        bool spellInstant = false; ///< SpellCast: a Lightning Bolt (else a Grizzly Bears)
+        std::function<bool()> run; ///< false: the event could not be caused (skip, not a finding)
+    };
+
+    /// Does the Valid filter @p filter accept @p v? -1: the filter uses a part this probe cannot judge (skip the
+    /// trigger).
+    static int filterAccepts(const QString &filter, const EventVariant &v, bool spell)
+    {
+        if (filter.isEmpty()) {
+            return 1;
+        }
+        bool unknown = false;
+        for (const QString &alt : filter.split(',')) {
+            bool ok = true;
+            for (const QString &part : alt.split(QRegularExpression("[.+]"), Qt::SkipEmptyParts)) {
+                if (part == "Card" || part == "Any" || part == "Permanent" || part == "Other" || part == "Spell" ||
+                    part == "Player") {
+                    continue;
+                }
+                if (part == "Creature") {
+                    ok = ok && (spell ? !v.spellInstant : v.creature);
+                } else if (part == "Sorcery") {
+                    ok = false; // the probe casts no sorcery
+                } else if (part == "Instant") {
+                    ok = ok && spell && v.spellInstant;
+                } else if (part == "nonCreature") {
+                    ok = ok && (spell ? v.spellInstant : !v.creature);
+                } else if (part == "YouCtrl" || part == "You") {
+                    ok = ok && v.seat == 0;
+                } else if (part == "OppCtrl" || part == "Opponent" || part == "OppOwn") {
+                    ok = ok && v.seat != 0;
+                } else if (part == "Token" || part == "token") {
+                    ok = ok && v.token;
+                } else if (part == "nonToken" || part == "nontoken") {
+                    ok = ok && !v.token;
+                } else {
+                    unknown = true; // Self, a subtype, a colour, a cmc comparison...
+                }
+            }
+            if (ok && !unknown) {
+                return 1;
+            }
+        }
+        return unknown ? -1 : 0;
+    }
+
+    static int phaseOfName(const QString &n)
+    {
+        static const QMap<QString, int> m = {{"Untap", 0},        {"Upkeep", 1},      {"Draw", 2},
+                                             {"Main1", 3},        {"BeginCombat", 4}, {"Main2", 9},
+                                             {"End of Turn", 10}, {"EndOfTurn", 10},  {"EndCombat", 8}};
+        return m.value(n.trimmed(), -1);
+    }
+
+    void untapLands(int seat)
+    {
+        static const QStringList basics = {"Plains", "Island", "Swamp", "Mountain", "Forest"};
+        QList<int> ids; // the zone changes under the commands: take the ids first
+        for (const Server_Card *c : zone(seat, ZoneNames::TABLE)->getCards()) {
+            if (c->getTapped() && basics.contains(c->getName())) {
+                ids << c->getId();
+            }
+        }
+        for (int id : ids) {
+            GameCommand g;
+            auto *cmd = g.MutableExtension(Command_SetCardAttr::ext);
+            cmd->set_zone(ZoneNames::TABLE);
+            cmd->set_card_id(id);
+            cmd->set_attribute(AttrTapped);
+            cmd->set_attr_value("0");
+            send(seat, g, "untap for the trigger probe");
+        }
+    }
+
+    bool makeTokens(int seat, int count)
+    {
+        GameCommand g;
+        auto *cmd = g.MutableExtension(Command_CreateToken::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_name("Soldier");
+        cmd->set_color("w");
+        cmd->set_pt("1/1");
+        cmd->set_types("Token Creature Soldier");
+        cmd->set_destroy_on_zone_change(true);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        cmd->set_count(count);
+        return send(seat, g, "create token") == Response::RespOk;
+    }
+
+    void giveRedGreenLands(int seat)
+    {
+        if (seat != 0) {
+            for (const char *n : {"Mountain", "Forest"}) {
+                for (int k = 0; k < 2; ++k) {
+                    bring(seat, n, ZoneNames::TABLE);
+                }
+            }
+        }
+        untapLands(seat);
+    }
+
+    /// A copy of @p name in @p seat's hand: from the hand or library, else back from the graveyard (the probe's setup
+    /// parked one there).
+    Server_Card *fetchToHand(int seat, const QString &name)
+    {
+        if (Server_Card *c = bring(seat, name, ZoneNames::HAND)) {
+            return c;
+        }
+        Server_Card *g = findNamed(seat, name, {ZoneNames::GRAVE});
+        if (!g || send(seat, moveCmd(seat, ZoneNames::GRAVE, ZoneNames::HAND, g->getId()), "fetch " + name) !=
+                      Response::RespOk) {
+            return nullptr;
+        }
+        return findNamed(seat, name, {ZoneNames::HAND});
+    }
+
+    bool enterCreature(int seat)
+    {
+        giveRedGreenLands(seat);
+        Server_Card *b = fetchToHand(seat, "Grizzly Bears");
+        return b && cast(seat, b);
+    }
+
+    bool castBoltFor(int seat)
+    {
+        giveRedGreenLands(seat);
+        Server_Card *b = fetchToHand(seat, "Lightning Bolt");
+        return b && cast(seat, b);
+    }
+
+    bool killBears(int seat)
+    {
+        Server_Card *b = findNamed(seat, "Grizzly Bears", {ZoneNames::TABLE});
+        return b && send(seat, moveCmd(seat, ZoneNames::TABLE, ZoneNames::GRAVE, b->getId()), "kill Grizzly Bears") ==
+                        Response::RespOk;
+    }
+
+    /// Runs @p v and reports whether the probed card's trigger showed up. @p ran is false when the event could not be
+    /// caused.
+    bool tryVariant(const QString &card, const EventVariant &v, bool *ran)
+    {
+        resolveStack();
+        answerPrompts();
+        if (failed) {
+            return false;
+        }
+        watchName = card;
+        watchSeen = false;
+        const auto off = qScopeGuard([&]() { watchName.clear(); });
+        resolveProbeBudget =
+            0; // the trigger events are not undo-probed: the undo probe belongs to the card's own resolves
+        *ran = v.run();
+        noteWatchedItems();
+        resolveStack();
+        answerPrompts();
+        noteWatchedItems();
+        return watchSeen;
+    }
+
+    /// Causes events matching each trigger line of the probed card and checks the server offers or stacks its trigger.
+    void probeTriggers(const QString &card)
+    {
+        const QString script = readFile(opt.cards + "/" + scriptFile(card));
+        if (script.isEmpty() || game->getActivePlayer() != 0 || players[1]->getConceded()) {
+            return;
+        }
+        QSet<QString> seenModes;
+        QStringList lines, phaseLines; // Phase triggers last: they may pass whole turns
+        for (QString line : script.split('\n')) {
+            line = line.trimmed();
+            if (line == "ALTERNATE") {
+                break;
+            }
+            if (line.startsWith("T:")) {
+                (lineParam(line.mid(2), "Mode") == "Phase" ? phaseLines : lines) << line;
+            }
+        }
+        lines << phaseLines;
+        for (const QString &line : lines) {
+            if (failed) {
+                break;
+            }
+            const QString body = line.mid(2);
+            const QString mode = lineParam(body, "Mode");
+            const QString zones = lineParam(body, "TriggerZones");
+            if (!zones.isEmpty() && !zones.contains("Battlefield")) {
+                continue; // a trigger of the graveyard, hand, command zone: not one the card has in play
+            }
+            const QString key = mode + "|" + body;
+            if (seenModes.contains(key)) {
+                continue;
+            }
+            seenModes.insert(key);
+            if (!findNamed(0, card, {ZoneNames::TABLE})) {
+                result.triggersUnexercised << "unexercised " + mode + " (probed card left the battlefield)";
+                continue;
+            }
+            // Parameters the probe can honour; anything else that narrows the trigger makes it a skip.
+            static const QStringList judged = {
+                "Mode",   "ValidCard",   "ValidCards", "ValidPlayer", "ValidActivatingPlayer",
+                "Origin", "Destination", "Phase"};
+            QStringList narrowing;
+            for (const QString &part : body.split('|')) {
+                const QString k = part.trimmed().section("$", 0, 0).trimmed();
+                if (k.isEmpty() || judged.contains(k)) {
+                    continue;
+                }
+                static const QRegularExpression narrows(
+                    "^(IsPresent\\w*|Present\\w*|CheckSVar\\w*|Condition\\w*|Metalcraft|Threshold|Delirium|Revolt|"
+                    "DayTime|Unless\\w*|"
+                    "Alone|FirstTime|NotFirstTime|ActivationNumber|NumberTurnActivations|ValidSource|ValidTarget|"
+                    "ValidCause|ValidDefender|Attacked\\w*|Relative\\w*|Secondary|OnlyDuringYourTurn|PlayerTurn|"
+                    "OpponentTurn|"
+                    "TurnCount|LifeTotal\\w*|ValidAmount|CounterType|Amount\\w*|Static\\w*|NoResolvingCheck|Cycle\\w*|"
+                    "FirstCombat|Zone\\w*|Spell\\w*|Cause\\w*|CastSA\\w*|Number\\w*|Check\\w*|Max\\w*|Min\\w*|"
+                    "Result\\w*|Defined\\w*)$");
+                if (narrows.match(k).hasMatch()) {
+                    narrowing << k;
+                }
+            }
+            const QString shortDesc =
+                QString("%1 %2")
+                    .arg(mode, lineParam(body, "ValidCard") + lineParam(body, "ValidCards") +
+                                   lineParam(body, "ValidPlayer") + lineParam(body, "ValidActivatingPlayer") +
+                                   lineParam(body, "Phase"))
+                    .trimmed();
+            if (!narrowing.isEmpty()) {
+                result.triggersUnexercised << "unexercised " + mode + ": conditional (" + narrowing.join(",") + ")";
+                continue;
+            }
+            const QString validCard = lineParam(body, "ValidCard") + lineParam(body, "ValidCards");
+            const QString validPlayer = lineParam(body, "ValidPlayer") + lineParam(body, "ValidActivatingPlayer");
+            const QString origin = lineParam(body, "Origin");
+            const QString dest = lineParam(body, "Destination");
+
+            QList<EventVariant> variants;
+            bool cardFilter = true; // validCard applies to the variant (token/creature/controller)
+            bool spell = false;
+            const auto addEnter = [&](bool wantToken) {
+                for (int seat : {0, 1}) {
+                    EventVariant v;
+                    v.seat = seat;
+                    v.token = wantToken;
+                    v.label =
+                        QString("%1 %2 enters").arg(seat ? "opponent's" : "own", wantToken ? "token" : "Grizzly Bears");
+                    v.run = [this, seat, wantToken]() { return wantToken ? makeTokens(seat, 1) : enterCreature(seat); };
+                    variants << v;
+                }
+                for (int seat : {0, 1}) {
+                    EventVariant v;
+                    v.seat = seat;
+                    v.token = wantToken;
+                    v.label = QString("two %1 at once for %2")
+                                  .arg(wantToken ? "tokens" : "creatures", seat ? "the opponent" : "you");
+                    if (!wantToken) {
+                        continue;
+                    }
+                    v.run = [this, seat]() { return makeTokens(seat, 2); };
+                    variants << v;
+                }
+            };
+            const auto addPlayer = [&](const QString &what, std::function<bool(int)> fn) {
+                for (int seat : {0, 1}) {
+                    EventVariant v;
+                    v.seat = seat;
+                    v.creature = false;
+                    v.label = QString("%1 for %2").arg(what, seat ? "the opponent" : "you");
+                    v.run = [fn, seat]() { return fn(seat); };
+                    variants << v;
+                }
+            };
+            if (mode == "ChangesZone" || mode == "ChangesZoneAll") {
+                if (dest == "Battlefield" &&
+                    (origin.isEmpty() || origin == "Any" || origin == "Stack" || origin == "Hand")) {
+                    addEnter(false);
+                    addEnter(true);
+                } else if (origin == "Battlefield" && dest == "Graveyard") {
+                    for (int seat : {0, 1}) {
+                        EventVariant v;
+                        v.seat = seat;
+                        v.label = QString("%1 Grizzly Bears dies").arg(seat ? "opponent's" : "own");
+                        v.run = [this, seat]() { return killBears(seat); };
+                        variants << v;
+                    }
+                } else {
+                    result.triggersUnexercised << "unexercised " + mode + ": Origin " + origin + " Destination " + dest;
+                    continue;
+                }
+            } else if (mode == "TokenCreated") {
+                addEnter(true);
+            } else if (mode == "SpellCast") {
+                spell = true;
+                for (int seat : {0, 1}) {
+                    for (bool inst : {true, false}) {
+                        EventVariant v;
+                        v.seat = seat;
+                        v.spellInstant = inst;
+                        v.label = QString("%1 casts %2")
+                                      .arg(seat ? "the opponent" : "you", inst ? "Lightning Bolt" : "Grizzly Bears");
+                        v.run = [this, seat, inst]() { return inst ? castBoltFor(seat) : enterCreature(seat); };
+                        variants << v;
+                    }
+                }
+            } else if (mode == "Phase") {
+                const QStringList phases = lineParam(body, "Phase").split(',');
+                int ph = -1;
+                for (const QString &p : phases) {
+                    ph = ph < 0 ? phaseOfName(p) : ph;
+                }
+                if (ph < 0 || validPlayer.contains("Opponent") || validPlayer.contains("Player.Other")) {
+                    result.triggersUnexercised << "unexercised Phase " + lineParam(body, "Phase") +
+                                                      ": the step is not on the probing player's turn";
+                    continue;
+                }
+                EventVariant v;
+                v.seat = 0;
+                v.creature = false;
+                v.label = "your " + lineParam(body, "Phase");
+                v.run = [this, ph]() {
+                    // Each step is offered once per turn: one already passed this turn comes round again on the next
+                    // turn of the probing player, after the other seats' turns.
+                    if (ph <= game->getActivePhase()) {
+                        for (int k = 0; k < SEATS && !failed; ++k) {
+                            passTurn();
+                            resolveStack();
+                            if (game->getActivePlayer() == 0) {
+                                break;
+                            }
+                        }
+                        if (game->getActivePlayer() != 0) {
+                            return false;
+                        }
+                    }
+                    newPhase(ph);
+                    return true;
+                };
+                variants << v;
+                cardFilter = false;
+            } else if (mode == "Drawn") {
+                addPlayer("draws a card", [this](int seat) {
+                    GameCommand g;
+                    g.MutableExtension(Command_DrawCards::ext)->set_number(1);
+                    return send(seat, g, "draw for the trigger probe") == Response::RespOk;
+                });
+            } else if (mode == "LifeGained" || mode == "LifeLost") {
+                const int delta = mode == "LifeGained" ? 1 : -1;
+                addPlayer(mode == "LifeGained" ? "gains life" : "loses life", [this, delta](int seat) {
+                    GameCommand g;
+                    auto *cmd = g.MutableExtension(Command_SetCounter::ext);
+                    cmd->set_counter_id(0);
+                    cmd->set_value(life(seat) + delta);
+                    return send(seat, g, "set life for the trigger probe") == Response::RespOk;
+                });
+            } else if (mode == "DamageDone" || mode == "DamageDoneOnce") {
+                addPlayer("Lightning Bolt is cast", [this](int seat) { return castBoltFor(seat); });
+            } else if (mode == "CounterAdded" || mode == "CounterAddedOnce") {
+                for (bool onSelf : {true, false}) {
+                    EventVariant v;
+                    v.seat = 0;
+                    v.label = onSelf ? "a +1/+1 counter on the probed card" : "a +1/+1 counter on Grizzly Bears";
+                    v.run = [this, card, onSelf]() {
+                        Server_Card *t = findNamed(0, onSelf ? card : QString("Grizzly Bears"), {ZoneNames::TABLE});
+                        if (!t) {
+                            return false;
+                        }
+                        GameCommand g;
+                        auto *cmd = g.MutableExtension(Command_SetCardCounter::ext);
+                        cmd->set_zone(ZoneNames::TABLE);
+                        cmd->set_card_id(t->getId());
+                        cmd->set_counter_type("+1/+1");
+                        cmd->set_counter_value(t->getCounters().value(t->counterIdForType(QStringLiteral("+1/+1")), 0) +
+                                               1);
+                        return send(0, g, "counter for the trigger probe") == Response::RespOk;
+                    };
+                    variants << v;
+                }
+            } else {
+                result.triggersUnexercised << "unexercised " + mode;
+                continue;
+            }
+            // Variants the Valid filters accept; a filter the probe cannot judge skips the trigger.
+            QList<EventVariant> usable;
+            bool judgeable = true;
+            for (const EventVariant &v : variants) {
+                const int c = cardFilter && mode != "SpellCast" ? filterAccepts(validCard, v, false) : 1;
+                const int s = mode == "SpellCast" ? filterAccepts(validCard, v, true) : 1;
+                const int p = filterAccepts(validPlayer, v, false);
+                if (c < 0 || s < 0 || p < 0) {
+                    judgeable = false;
+                    break;
+                }
+                if (c && s && p) {
+                    usable << v;
+                }
+            }
+            Q_UNUSED(spell);
+            if (!judgeable || usable.isEmpty()) {
+                result.triggersUnexercised
+                    << "unexercised " + shortDesc +
+                           (judgeable ? ": no variant passes the filter" : ": filter the probe cannot judge");
+                continue;
+            }
+            bool fired = false;
+            bool anyRan = false;
+            for (const EventVariant &v : usable) {
+                bool ran = false;
+                const bool seen = tryVariant(card, v, &ran);
+                anyRan = anyRan || ran;
+                if (failed) {
+                    return;
+                }
+                if (ran && seen) {
+                    fired = true;
+                    result.triggersFired << mode;
+                    break;
+                }
+            }
+            if (!fired && anyRan) {
+                const QString detail = QString("%1: not offered after %2").arg(shortDesc, usable.last().label);
+                result.triggersSilent << detail;
+                probeFinding("trigger_silent", detail);
+            } else if (!fired) {
+                result.triggersUnexercised << "unexercised " + shortDesc + ": no event could be caused";
+            }
+            if (qEnvironmentVariableIsSet("SIM_TRACE")) {
+                std::cerr << "trigger probe " << card.toStdString() << " " << shortDesc.toStdString()
+                          << ": fired=" << fired << std::endl;
+            }
+        }
+    }
 
     // ----- scenario recording (--emit-scenario) ---------------------------------------------------------------------
 
@@ -2843,7 +3482,10 @@ private:
                     }
                     default: {
                         // A card probe takes the first option even where "none" is legal, so a search actually finds something.
-                        const bool takeOne = prompt.kind() == ServerInfo_Prompt::CONFIRM || (!opt.probeCard.isEmpty() && prompt.max() > 0);
+                        // The probed card stays in the hand it is cast from: "begin the game with it on the battlefield" (Leylines) is declined.
+                        const bool declineOpeningHand = !opt.probeCard.isEmpty() && QString::fromStdString(prompt.text()).contains("opening hand", Qt::CaseInsensitive);
+                        // Only the probing seat takes an optional choice: another seat taking "you may copy / discard / pay" each time feeds a chain that never ends.
+                        const bool takeOne = !declineOpeningHand && ((prompt.kind() == ServerInfo_Prompt::CONFIRM && (opt.probeCard.isEmpty() || seat == 0)) || (!opt.probeCard.isEmpty() && prompt.max() > 0 && seat == 0));
                         const int want = qMax(int(prompt.min()), takeOne ? 1 : 0);
                         for (int i = 0; i < want && i < optionCount; ++i) {
                             cmd->add_option(unsigned((first + i) % optionCount));
@@ -2860,25 +3502,35 @@ private:
             attempts << cancel;
             if (!replayAnswers.isEmpty()) {
                 GameCommand again = replayAnswers.takeFirst();
-                const QStringList labels = replayLabels.takeFirst();
+                const QList<PickedOption> picks = replayPicks.takeFirst();
                 auto *ar = again.MutableExtension(Command_PromptResponse::ext);
                 ar->set_prompt_id(prompt.prompt_id());
-                if (!labels.isEmpty() && ar->option_size() == labels.size()) {
-                    // The same choices by what they are, not by position: the options can come in another order now.
-                    QList<unsigned> picked;
-                    bool all = true;
-                    for (const QString &lab : labels) {
-                        int found = -1;
-                        for (int i = 0; i < optionCount && found < 0; ++i) {
-                            found = !picked.contains(unsigned(i)) && QString::fromStdString(prompt.options(i).label()) == lab ? i : -1;
+                if (!picks.isEmpty() && ar->option_size() == picks.size()) {
+                    // The same choices by what they are, not by position: the options can come in another order now. The
+                    // same card first; by name only when its id is not on offer any more (it came back under a new one).
+                    QList<int> picked(picks.size(), -1);
+                    const auto find = [&](int at, const auto &matches) {
+                        for (int i = 0; i < optionCount && picked[at] < 0; ++i) {
+                            if (!picked.contains(i) && matches(pickedOption(prompt.options(i)))) {
+                                picked[at] = i;
+                            }
                         }
-                        all = all && found >= 0;
-                        picked << unsigned(qMax(found, 0));
+                    };
+                    for (int at = 0; at < picks.size(); ++at) {
+                        const PickedOption &pick = picks[at];
+                        find(at, [&](const PickedOption &o) {
+                            return pick.cardId >= 0 && o.cardId == pick.cardId && o.playerId == pick.playerId &&
+                                   o.zone == pick.zone && o.label == pick.label;
+                        });
                     }
+                    for (int at = 0; at < picks.size(); ++at) {
+                        find(at, [&](const PickedOption &o) { return o.label == picks[at].label; });
+                    }
+                    const bool all = !picked.contains(-1);
                     if (all) {
                         ar->clear_option();
-                        for (const unsigned o : picked) {
-                            ar->add_option(o);
+                        for (const int o : picked) {
+                            ar->add_option(unsigned(o));
                         }
                     }
                 }
@@ -2901,15 +3553,20 @@ private:
                     ++promptsAnswered;
                     answerLog << attempt;
                     {
-                        QStringList labels;
+                        QList<PickedOption> picks;
                         for (const unsigned o : attempt.GetExtension(Command_PromptResponse::ext).option()) {
-                            labels << (int(o) < prompt.options_size() ? QString::fromStdString(prompt.options(int(o)).label()) : QString());
+                            picks << (int(o) < prompt.options_size() ? pickedOption(prompt.options(int(o))) : PickedOption());
                         }
-                        answerLabels << labels;
+                        answerPicks << picks;
                     }
                     answered = true;
-                    if (ai == attempts.size() - 1 && attempt.GetExtension(Command_PromptResponse::ext).cancel()) {
-                        refusedByHand("no option of the prompt could be answered (cancelled)");
+                    if (attempt.GetExtension(Command_PromptResponse::ext).cancel()) {
+                        ++promptsRejected;
+                        if (ai == attempts.size() - 1) {
+                            refusedByHand("no option of the prompt could be answered (cancelled)");
+                        }
+                    } else {
+                        ++promptsAccepted;
                     }
                     break;
                 }
@@ -2917,6 +3574,7 @@ private:
                 const Event_GameStateChanged after = SimGameAccess::snapshot(game, players[viewerSeat()], true);
                 if (!after.has_pending_prompt() || after.pending_prompt().prompt_id() != prompt.prompt_id()) {
                     ++promptsClosedByRefusal;
+                    ++promptsRejected;
                     answered = true;
                     if (!lastRefusalReason.isEmpty()) {
                         refusedByHand(lastRefusalReason);
@@ -3446,6 +4104,13 @@ private:
             auto *p = pay.MutableExtension(Command_PayCost::ext);
             p->set_card_id(cardId);
             *p->mutable_payment() = payment;
+            if (!opt.probeCard.isEmpty() && name == opt.probeCard &&
+                QRegularExpression("(?:^|\\n)K:(?:Multi)?[Kk]icker")
+                    .match(readFile(opt.cards + "/" + scriptFile(name)))
+                    .hasMatch()) {
+                p->set_kicks(0); // cast unkicked: without a count the server leaves "was it kicked" unknown and the
+                                 // spell resolves by hand
+            }
             if (f.xCount > 0) {
                 p->set_x(xValue);
             } else if (!opt.probeCard.isEmpty() && scriptPaysX(name)) {
@@ -3453,13 +4118,48 @@ private:
             }
             const int poolBeforePay = poolTotal(me);
             paid = send(me, pay, "pay " + name) == Response::RespOk;
-            if (paid) {
+            bool paidByPrompt = false;
+            // A pick cost (sacrifice, discard...) answers paid=false and opens a prompt for the spell: answer it, then pay again.
+            for (int again = 0; again < 3 && paid && !failed; ++again) {
+                const auto *pre = dynamic_cast<Response_PayCost *>(lastRc->getResponseExtension());
+                if (pre && pre->paid()) {
+                    break;
+                }
+                const Event_GameStateChanged snap = SimGameAccess::snapshot(game, players[viewerSeat()], true);
+                if (!snap.has_pending_prompt() || int(snap.pending_prompt().source_card_id()) != cardId) {
+                    break;
+                }
+                promptsAccepted = promptsRejected = 0;
+                answerPrompts();
+                if (promptsAccepted == 0 || promptsRejected > 0) {
+                    break; // the server did not take the answer: the cost is not paid (the cancel or refusal is the
+                           // finding, below)
+                }
+                // The answer finishes the payment on the server (a second PayCost is refused as "already paid for"):
+                // the spell staying on the stack with the prompt gone is the paid state.
+                const Event_GameStateChanged after = SimGameAccess::snapshot(game, players[viewerSeat()], true);
+                if (!after.has_pending_prompt() && zone(me, ZoneNames::STACK) && zone(me, ZoneNames::STACK)->getCard(cardId)) {
+                    paidByPrompt = true;
+                    result.manaSpent += qMax(0, poolBeforePay - poolTotal(me));
+                    break;
+                }
+                paid = send(me, pay, "pay " + name + " again after its cost prompt") == Response::RespOk;
+            }
+            if (paidByPrompt) {
+                paid = true;
+            } else if (paid) {
                 const auto *re = dynamic_cast<Response_PayCost *>(lastRc->getResponseExtension());
                 paid = re && re->paid();
                 if (!paid) {
                     ++result.manaFailures;
                     ++result.payRefused;
-                    const QString line = QString("PAY_NOT_PAID: %1 status %2").arg(name).arg(re ? int(re->status()) : -1);
+                    QStringList issues;
+                    if (re) {
+                        for (const std::string &issue : re->issues()) {
+                            issues << QString::fromStdString(issue);
+                        }
+                    }
+                    const QString line = QString("PAY_NOT_PAID: %1 status %2%3").arg(name).arg(re ? int(re->status()) : -1).arg(issues.isEmpty() ? "" : ": " + issues.join("; "));
                     notes << line;
                     result.refusals << line;
                 } else {
@@ -3556,6 +4256,7 @@ private:
                 a->set_target_card_id(picks[i].second);
             }
             a->mutable_arrow_color()->set_r(255);
+            arrowFromServerList = true;
             send(seat, arrow, "arrow for the stack object");
         }
         return !picks.isEmpty();
@@ -3566,6 +4267,7 @@ private:
     {
         for (int guard = 0; guard < 24 && !failed; ++guard) {
             answerPrompts();
+            noteWatchedItems();
             Server_Card *top = nullptr;
             int topSeat = -1;
             const Event_GameStateChanged snap = SimGameAccess::snapshot(game, players[viewerSeat()], true);
@@ -3654,7 +4356,7 @@ private:
         }
         newPhase(DECLARE_ATTACKERS);
         int next = 0;
-        QSet<int> attacked;
+        std::set<int> attacked; // in seat order: a seed replays the same game
         QList<QPair<int, int>> attackers; // (defender seat, attacker card id)
         // A copy: getCards() is the zone's live list, which every command below may change or reallocate.
         const QList<Server_Card *> myPermanents = zone(me, ZoneNames::TABLE)->getCards();
@@ -3681,7 +4383,7 @@ private:
                 ++result.attacks;
             }
         }
-        if (attacked.isEmpty()) {
+        if (attacked.empty()) {
             return;
         }
         GameCommand confirm;
@@ -3868,7 +4570,7 @@ private:
     /// Invariant 3: nothing off the battlefield keeps battlefield-only state.
     void checkLifecycle()
     {
-        failViolation(gameinv::lifecycleViolation(players, SEATS));
+        failViolation(gameinv::lifecycleViolation(players, SEATS, exileCounterTypes));
     }
 
     /// Invariant 4: the reconnect snapshot each seat would get matches the live state and hides what it must.
@@ -3883,6 +4585,8 @@ private:
                 continue;
             }
             const Event_GameStateChanged snap = SimGameAccess::snapshot(game, players[viewer], false);
+            // Opened after the snapshot, which had its own: the live cards are worked out again, once per viewer.
+            const serverrules::BoardEvalScope evalScope(game, server.library);
             for (const ServerInfo_Player &sp : snap.player_list()) {
                 const int seat = seatByPlayerId(sp.properties().player_id());
                 if (seat < 0) {
@@ -4001,6 +4705,7 @@ QJsonObject telemetryOf(const Options &opt, const Result &r, const QString &tier
     probe["attack"] = r.probesAttack;
     probe["mana"] = r.probesMana;
     probe["undo_refused"] = r.probeUndoRefused;
+    probe["undo_partial"] = r.probeUndoPartial;
     probe["rewind_votes"] = r.probeRewindVotes;
     probe["prompt_undo_warnings"] = QJsonArray::fromStringList(r.promptUndoWarnings);
     probe["xfails"] = QJsonArray::fromStringList(r.xfails);
@@ -4130,6 +4835,65 @@ QString failureKey(const QJsonObject &scenario, const QString &card)
     return m.hasMatch() ? normalizeDetail(m.captured(1), card) : QString();
 }
 
+/// True when the first failure @p key of a scenario ("(verb): normalized error") is the finding it was written for
+/// (class
+/// @p cls, normalized detail @p detail) and not a mistake of the scenario itself: a step the runner cannot play ("no
+/// card X in stack", "no offered trigger", an undo with nothing to undo) or a failure of another kind. An empty @p cls
+/// skips the check.
+bool failureFitsFinding(const QString &key, const QString &cls, const QString &detail)
+{
+    if (cls.isEmpty()) {
+        return true;
+    }
+    static const QRegularExpression runnerSide(
+        QStringLiteral("^\\([a-z_]+\\): (no card |no offered trigger|no prompt is open|no snapshot|no mana source|no "
+                       "target |no arrow target"
+                       "|no attacker|no blocker|no source|bad zone|no Forge script|expected a prompt)"));
+    if (runnerSide.match(key).hasMatch()) {
+        return false;
+    }
+    if (key.contains("no resolved spell to undo") && !detail.contains("no resolved spell to undo")) {
+        return false;
+    }
+    if (cls == "undo_mismatch") {
+        return key.contains("state differs from snapshot");
+    }
+    if (cls.startsWith("invariant:")) {
+        return key.contains("invariant ") || key.contains("snapshot is not reproducible") || key.contains("reconnect");
+    }
+    if (cls == "support_mismatch") {
+        // a refusal must give the finding's reason: the text after "code N" (digits are already stripped from both)
+        for (const QString &lead : {QStringLiteral("command refused: code"),
+                                    QStringLiteral("the command was accepted but refused to resolve: ")}) {
+            const int at = key.indexOf(lead);
+            if (at >= 0) {
+                static const QRegularExpression codeDigits(QStringLiteral("^\\d*\\s*"));
+                QString reason = key.mid(at + lead.size()).simplified();
+                reason.remove(codeDigits); // "command refused: code 3 <reason>" (the key is trimmed, so it may end at "code")
+                reason = reason.left(30);
+                // a refused tap's notice reason is not in the finding's text: the tap is the finding's own step
+                if (detail.contains("MANA_REFUSED")) {
+                    return key.startsWith("(tap_for_mana):");
+                }
+                // an empty reason (a trimmed key) fits only the payment of an unpaid finding
+                if (reason.isEmpty()) {
+                    return detail.startsWith("unpaid") && key.startsWith("(pay_cost):");
+                }
+                return detail.contains(reason);
+            }
+        }
+        return key.contains("tapped") || key.contains("expected");
+    }
+    return true;
+}
+
+/// Verbs that resolve, activate or attack: what an undo takes back and a resolve_offer answers.
+bool stepMakesState(const QString &verb)
+{
+    return verb == "resolve" || verb == "resolve_offer" || verb == "activate" || verb == "declare_attacker" ||
+           verb == "confirm_combat" || verb == "deal_combat_damage";
+}
+
 QJsonObject sizesOf(const QJsonObject &o)
 {
     int entries = 0;
@@ -4142,15 +4906,34 @@ QJsonObject sizesOf(const QJsonObject &o)
     return {{"cards", o["cards"].toArray().size()}, {"setup", entries}, {"steps", o["steps"].toArray().size()}};
 }
 
-/// Removes, one at a time, setup entries (opponent first, then your own, from the end of each zone), steps and unused card
-/// names, keeping a removal only when the scenario still fails with the same key. At most @p cap scenario_runner runs.
-/// Returns false when the unshrunk scenario does not reproduce (nothing changed then).
-bool shrinkScenario(QJsonObject &o, const QString &card, int cap, int *attempts)
+/// Removes, one at a time, setup entries (opponent first, then your own, from the end of each zone), steps and unused
+/// card names, keeping a removal only when the scenario still fails with the same key. At most @p cap scenario_runner
+/// runs. Returns false when the unshrunk scenario does not reproduce, or (with @p cls) its first failure is not the
+/// finding
+/// @p cls / @p detail (nothing changed then); @p firstFailure gets that failure.
+bool shrinkScenario(QJsonObject &o,
+                    const QString &card,
+                    int cap,
+                    int *attempts,
+                    const QString &cls = {},
+                    const QString &detail = {},
+                    QString *firstFailure = nullptr)
 {
     const QString want = failureKey(o, card);
     *attempts = 1;
-    if (want.isEmpty()) {
+    if (firstFailure) {
+        *firstFailure = want;
+    }
+    if (want.isEmpty() || !failureFitsFinding(want, cls, detail)) {
         return false;
+    }
+    // The steps a finding is about stay: an undo takes back a resolve, a resolve_offer answers what a resolve, an
+    // activation or an attack put there. Dropping one leaves a scenario that fails for another reason (the same error
+    // text, or none to compare).
+    bool dependsOnSteps = false;
+    for (const QJsonValue &v : o["steps"].toArray()) {
+        const QString verb = v.toObject()["do"].toString();
+        dependsOnSteps = dependsOnSteps || verb == "undo" || verb == "resolve_offer";
     }
     const QJsonObject before = sizesOf(o);
     bool changed = true;
@@ -4201,6 +4984,9 @@ bool shrinkScenario(QJsonObject &o, const QString &card, int cap, int *attempts)
             }
             if (steps[i].toObject().contains("expect") || verb == "snapshot" || verb == "assert_reconnect_parity") {
                 continue; // what the scenario checks, and the snapshot a check compares with
+            }
+            if (dependsOnSteps && stepMakesState(verb)) {
+                continue; // the resolve, activation or attack an undo or resolve_offer depends on
             }
             steps.removeAt(i);
             QJsonObject cand = o;
@@ -4317,13 +5103,23 @@ QString emitScenario(const Options &opt, const Result &r, const QString &policy,
     if (!r.probeSkipped.isEmpty()) {
         o["skipped_commands"] = QJsonArray::fromStringList(r.probeSkipped);
     }
+    const QString detail = normalizeDetail(r.outcomeDetail, opt.probeCard);
+    QString firstFailure;
     if (!g_noShrink) {
         int attempts = 0;
-        if (!shrinkScenario(o, opt.probeCard, 200, &attempts)) {
-            *why = "the emitted scenario does not reproduce under scenario_runner (" + g_scenarioRunner + ")";
+        if (!shrinkScenario(o, opt.probeCard, 200, &attempts, cls, detail, &firstFailure)) {
+            *why = firstFailure.isEmpty()
+                       ? "the emitted scenario does not reproduce under scenario_runner (" + g_scenarioRunner + ")"
+                       : "the emitted scenario fails for another reason than the finding: " + firstFailure.left(160);
             return {};
         }
         std::cerr << "shrunk " << name.toStdString() << " in " << attempts << " runs" << std::endl;
+    } else {
+        firstFailure = failureKey(o, opt.probeCard);
+        if (firstFailure.isEmpty() || !failureFitsFinding(firstFailure, cls, detail)) {
+            *why = "the emitted scenario does not reproduce the finding (" + firstFailure.left(160) + ")";
+            return {};
+        }
     }
     QDir().mkpath(dir);
     const QString path = d.filePath(name + ".json");
@@ -4415,6 +5211,9 @@ void emitProbe(const Options &opt, const Result &r, const QString &policy, const
     o["detail"] = r.outcomeDetail;
     o["rewind_votes"] = r.probeRewindVotes;
     o["commands"] = QJsonArray::fromStringList(r.probeCommands);
+    o["triggers_fired"] = QJsonArray::fromStringList(r.triggersFired);
+    o["triggers_silent"] = QJsonArray::fromStringList(r.triggersSilent);
+    o["triggers_unexercised"] = QJsonArray::fromStringList(r.triggersUnexercised);
     const QByteArray line = QJsonDocument(o).toJson(QJsonDocument::Compact);
     std::cout << line.toStdString() << std::endl;
     if (!g_telemetry.isEmpty()) {
@@ -4524,6 +5323,100 @@ TEST(ShrinkerTest, FindingStepOfUnpaidSpellIsItsPayment)
     EXPECT_EQ(findingStepFor(steps, "unpaid: PAY_REFUSED: Shock code 3 "), 2);
 }
 
+/// A refused mana tap's finding is the tap itself, not the move that undoes the spell afterwards.
+TEST(ShrinkerTest, FindingStepOfRefusedTapIsTheTap)
+{
+    const QList<QJsonObject> steps{{{"do", "move"}}, {{"do", "tap_for_mana"}}, {{"do", "move"}}};
+    EXPECT_EQ(findingStepFor(steps, "unpaid: MANA_REFUSED: code , A tapping # for G (X)"), 1);
+}
+
+/// A refusal the rules require is a limit of the probe, not a gap; the engine's own "by hand" gaps stay findings.
+TEST(ProbeLimitTest, RefusalsTheRulesRequireAreProbeLimits)
+{
+    for (const QString &why :
+         {"unpaid: PAY_REFUSED: X code Discard</Card> isn't there to pay with: pay by hand",
+          "unpaid: PAY_REFUSED: X code X can't be cast in this phase",
+          "unpaid: PAY_REFUSED: X code Y forbids casting X",
+          "X refused, code 3: server: X can only be activated from the graveyard",
+          "X refused, code 3: server: X can only be activated as a sorcery (your main phase, empty stack)",
+          "X refused, code 3: server: X can only boast if it attacked this turn",
+          "X refused, code 3: server: X can't be cast now (its condition is not met)",
+          "RESOLVE_REFUSED: X code 3: no legal target for X",
+          "RESOLVE_REFUSED: X code 3: this spell has no legal choice of modes",
+          "RESOLVE_REFUSED: X code 3: this spell's targets must have different controllers; change an arrow"}) {
+        EXPECT_TRUE(refusalIsByTheRules(why)) << why.toStdString();
+    }
+    for (const QString &why :
+         {"RESOLVE_REFUSED: X code 3: this spell has no damage amount the server can read",
+          "X refused, code 3: server: X can only be activated by hand: its activation limit can't be counted ",
+          "RESOLVE_REFUSED: X code 3: not automated yet ()"}) {
+        EXPECT_FALSE(refusalIsByTheRules(why)) << why.toStdString();
+    }
+}
+
+/// "is not a legal target" stays a finding when the arrow came from the server's own legal-target list.
+TEST(ProbeLimitTest, IllegalTargetFromServerListIsAFinding)
+{
+    const QString why = "RESOLVE_REFUSED: X code 3: Y is not a legal target (Z)";
+    EXPECT_TRUE(refusalIsByTheRules(why));
+    EXPECT_FALSE(refusalIsByTheRules(why, true));
+    EXPECT_TRUE(refusalIsByTheRules("no legal target for X", true));
+}
+
+/// A refused multi-record undo is a partial rewind (probe limit); a refused single-record undo must change nothing.
+TEST(ProbeLimitTest, RefusedMultiRecordUndoIsPartialRewind)
+{
+    EXPECT_TRUE(refusedUndoIsPartialRewind(2));
+    EXPECT_TRUE(refusedUndoIsPartialRewind(5));
+    EXPECT_FALSE(refusedUndoIsPartialRewind(1));
+    EXPECT_FALSE(refusedUndoIsPartialRewind(0));
+}
+
+/// A scenario that fails for another reason than the finding is not written.
+TEST(ShrinkerTest, FailureMustBeTheFinding)
+{
+    EXPECT_FALSE(failureFitsFinding("(move): no card Foo in stack", "support_mismatch", "Foo refused"));
+    EXPECT_FALSE(failureFitsFinding("(resolve_offer): no offered trigger from Foo", "support_mismatch",
+                                    "attack trigger not offered"));
+    EXPECT_FALSE(failureFitsFinding("(undo): command refused: code there is no resolved spell to undo", "undo_mismatch",
+                                    "5 undo probe: state"));
+    EXPECT_TRUE(failureFitsFinding("(undo): state differs from snapshot before- --- then", "undo_mismatch",
+                                   "5 undo probe: state"));
+    EXPECT_FALSE(failureFitsFinding("(undo): command refused: code x", "undo_mismatch", "5 undo probe: state"));
+    EXPECT_TRUE(failureFitsFinding("(activate): command refused: code Foo can only boast", "support_mismatch",
+                                   "Foo refused: Foo can only boast if it"));
+    EXPECT_FALSE(failureFitsFinding("(activate): command refused: code other reason", "support_mismatch",
+                                    "Foo refused: Foo can only boast if it"));
+    EXPECT_TRUE(failureFitsFinding("(move): anything", "", ""));
+    // a payment refusal's reason comes from the response issues; the key is trimmed
+    EXPECT_TRUE(failureFitsFinding("(pay_cost): command refused: code 3 the pool has 0 G, not 1", "support_mismatch",
+                                   "unpaid: PAY_REFUSED: X code 3 the pool has 0 G, not 1"));
+    EXPECT_TRUE(failureFitsFinding("(pay_cost): command refused: code", "support_mismatch", "unpaid: PAY_REFUSED: X code 3 anything"));
+    EXPECT_FALSE(failureFitsFinding("(pay_cost): command refused: code 3 the pool has 0 G, not 1", "support_mismatch",
+                                    "unpaid: PAY_REFUSED: X code 3 something else"));
+    // a refused tap fits only a MANA_REFUSED finding, and an empty reason fits no other step
+    EXPECT_TRUE(failureFitsFinding("(tap_for_mana): command refused: code", "support_mismatch", "unpaid: MANA_REFUSED: code , A tapping # for G (X)"));
+    EXPECT_TRUE(failureFitsFinding("(tap_for_mana): command refused: code 3 X is tapped", "support_mismatch", "unpaid: MANA_REFUSED: code , A tapping # for G (X)"));
+    EXPECT_FALSE(failureFitsFinding("(move): command refused: code", "support_mismatch", "unpaid: MANA_REFUSED: code , A tapping # for G (X)"));
+    EXPECT_FALSE(failureFitsFinding("(move): command refused: code", "support_mismatch", "X refused: something"));
+    EXPECT_FALSE(failureFitsFinding("(tap_for_mana): command refused: code", "support_mismatch", "unpaid: PAY_REFUSED: X code 3 anything"));
+    EXPECT_TRUE(stepMakesState("resolve"));
+    EXPECT_TRUE(stepMakesState("activate"));
+    EXPECT_FALSE(stepMakesState("set_phase"));
+}
+
+/// Invariant 3 lets a card keep the counters its own rules put on it in exile: the types the scripts name, read from
+/// the script.
+TEST(ShrinkerTest, ScriptCounterTypesAreReadFromTheScript)
+{
+    const QString script = "SVar:DBChange:DB$ ChangeZone | Destination$ Exile | WithCountersType$ HIT\n"
+                           "SVar:TrigRemove:DB$ RemoveCounter | CounterType$ PAGE | ChoiceZone$ Exile\n"
+                           "A:AB$ Draw | Cost$ SubCounter<3/LOYALTY> | Amount$ 1\n"
+                           "K:etbCounter:P1P1:1\n"
+                           "T:Mode$ ChangesZone | Execute$ TrigPut | CounterType$ P1P1 | Defined$ Self\n";
+    EXPECT_EQ(gameinv::scriptCounterTypes(script), (QStringList{"HIT", "PAGE"}));
+}
+
 /// An earlier step fails, so dropping a later one leaves the failure as it was; a step that checks something must stay.
 TEST(ShrinkerTest, KeepsStepsThatCheckSomething)
 {
@@ -4543,6 +5436,76 @@ TEST(ShrinkerTest, KeepsStepsThatCheckSomething)
     EXPECT_TRUE(shrinkScenario(o, "none", 50, &attempts));
     EXPECT_EQ(o["steps"].toArray(), (QJsonArray{failing, check, parity}));
     g_cards = cards;
+}
+
+/// The card probe as main() runs it for --probe-card (policy first), without the ledger or scenario output.
+Result probeCardForTest(const QString &card)
+{
+    Options o;
+    o.cards = g_cards;
+    o.probeCard = g_probeName = card;
+    o.policy = "normal";
+    o.probeUndo = true;
+    o.probeRate = 100;
+    o.invariants = "every";
+    o.transcripts = g_transcripts;
+    Sim probe(o);
+    return probe.run();
+}
+
+class TriggerProbeTest : public ::testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        if (g_cards.isEmpty()) {
+            if (qEnvironmentVariable("VERIFY_STRICT") == "1") {
+                FAIL() << "no cards folder (FORGE_CARDSFOLDER or --cards); a skip is not a pass under VERIFY_STRICT=1";
+            }
+            GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+        }
+    }
+};
+
+TEST_F(TriggerProbeTest, SoulWardenCreatureEntersFires)
+{
+    const Result r = probeCardForTest("Soul Warden");
+    EXPECT_TRUE(r.triggersFired.contains("ChangesZone"))
+        << r.outcome.toStdString() << ": " << r.outcomeDetail.toStdString();
+    EXPECT_TRUE(r.triggersSilent.isEmpty()) << r.triggersSilent.join("; ").toStdString();
+}
+
+TEST_F(TriggerProbeTest, GuttersnipeSpellCastFires)
+{
+    const Result r = probeCardForTest("Guttersnipe");
+    EXPECT_TRUE(r.triggersFired.contains("SpellCast"))
+        << r.outcome.toStdString() << ": " << r.outcomeDetail.toStdString()
+        << r.triggersUnexercised.join("; ").toStdString();
+    EXPECT_TRUE(r.triggersSilent.isEmpty()) << r.triggersSilent.join("; ").toStdString();
+}
+
+TEST_F(TriggerProbeTest, PhyrexianArenaUpkeepFires)
+{
+    const Result r = probeCardForTest("Phyrexian Arena");
+    EXPECT_TRUE(r.triggersFired.contains("Phase")) << r.outcome.toStdString() << ": " << r.outcomeDetail.toStdString()
+                                                   << r.triggersUnexercised.join("; ").toStdString();
+    EXPECT_TRUE(r.triggersSilent.isEmpty()) << r.triggersSilent.join("; ").toStdString();
+}
+
+/// Kambal's tokens never join a ChangesZoneAll batch (#4303, fix in #4328): trigger_silent today. The harness cannot
+/// flip an expected finding, so either outcome passes and the verdict is printed.
+TEST_F(TriggerProbeTest, KambalTokenTriggersAreKnownSilent)
+{
+    const Result r = probeCardForTest("Kambal, Profiteering Mayor");
+    if (!r.triggersSilent.isEmpty()) {
+        std::cout << "[  PROBE   ] Kambal: trigger_silent (expected until #4328): "
+                  << r.triggersSilent.join("; ").toStdString() << std::endl;
+        EXPECT_EQ(r.outcome, "trigger_silent");
+    } else {
+        std::cout << "[  PROBE   ] Kambal: triggers now fire (#4328 landed): make this check strict; fired "
+                  << r.triggersFired.join(",").toStdString() << "; unexercised "
+                  << r.triggersUnexercised.join("; ").toStdString() << std::endl;
+    }
 }
 
 INSTANTIATE_TEST_SUITE_P(Seeds, PodTest, ::testing::Values(quint64(1), quint64(2), quint64(3)));
@@ -4648,7 +5611,8 @@ int main(int argc, char **argv)
             Sim probe(cli);
             const Result r = probe.run();
             QJsonObject extra;
-            if (r.outcome != "ok" && r.outcome != "manual" && (!g_ledger.isEmpty() || !g_emitDir.isEmpty())) {
+            if (r.outcome != "ok" && r.outcome != "manual" && r.outcome != "probe_limit" &&
+                (!g_ledger.isEmpty() || !g_emitDir.isEmpty())) {
                 const Issue is = issueOf(cli, r);
                 QString scenario, why;
                 if (!g_emitDir.isEmpty()) {

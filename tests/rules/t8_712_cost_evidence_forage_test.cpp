@@ -64,11 +64,18 @@ TEST(T8CostEvidenceForage, TriggersWithACollectEvidenceCostAreSupported)
               "");
 }
 
-TEST(T8CostEvidenceForage, XAmountAndForageStayManual)
+TEST(T8CostEvidenceForage, AnXAmountStaysManual)
 {
     EXPECT_FALSE(specOf("CollectEvidence<X>").isSupported());
-    EXPECT_FALSE(specOf("Forage").isSupported());
-    EXPECT_FALSE(reasonsOf(kEnters, "AB$ Pump | Cost$ Forage").isEmpty());
+}
+
+TEST(T8CostEvidenceForage, ForageIsReadAsATriggersOwnCost)
+{
+    // Since #3896 the payer picks one of forage's two payments.
+    const UnlessSpec spec = specOf("Forage");
+    EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(',').toStdString();
+    EXPECT_TRUE(spec.hasForage());
+    EXPECT_EQ(reasonsOf(kEnters, "AB$ Pump | Cost$ Forage").join(QLatin1Char(',')).toStdString(), "");
 }
 
 TEST(T8CostEvidenceForage, PromptTextNamesTheEvidenceCost)
@@ -87,8 +94,10 @@ TEST(T8CostEvidenceForage, NothingAndImmediateTriggerCarryTheCostAndXStaysManual
     EXPECT_EQ(joined(reasonsOf(kEnters, "AB$ ImmediateTrigger | Cost$ CollectEvidence<3> | Execute$ TrigGo",
                                "SVar:TrigGo:DB$ Draw\n")),
               "");
-    // An X amount still stays manual even when an SVar defines X.
-    EXPECT_FALSE(reasonsOf(kEnters, "AB$ Pump | Cost$ CollectEvidence<X>", "SVar:X:Count$xPaid\n").isEmpty());
+    // t8-967: an X amount the payer announces (`X:Count$xPaid`) is read as a trigger's own cost ...
+    EXPECT_TRUE(reasonsOf(kEnters, "AB$ Pump | Cost$ CollectEvidence<X>", "SVar:X:Count$xPaid\n").isEmpty());
+    // ... but one no SVar defines stays manual.
+    EXPECT_FALSE(reasonsOf(kEnters, "AB$ Pump | Cost$ CollectEvidence<X>").isEmpty());
 }
 
 TEST(T8CostEvidenceForage, MinTotalCmcWithChangeNumStaysManual)

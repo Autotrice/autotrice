@@ -70,7 +70,7 @@ bool locked(const Server_Player *player, LifeLock lock, rules::LifePayment payme
             if (card->getFaceDown() || !exists(card)) {
                 continue;
             }
-            const rules::CardFace *printed = printedFaceOf(*library, card);
+            const rules::CardFace *printed = textBoxFaceOf(*library, card);
             if (!printed || printed->statics.isEmpty()) {
                 continue;
             }

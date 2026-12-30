@@ -16,6 +16,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -96,10 +97,22 @@ const char *kLandAura = "Name:Test Land Aura\nManaCost:R\nTypes:Enchantment Aura
                         "SVar:TrigReturn:DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | "
                         "Destination$ Battlefield | AttachedTo$ TriggeredCardLKICopy\n";
 
+// t8-933 (Mantle of the Ancients): returns any number of Auras/Equipment that can enchant the creature this Aura
+// enchants.
+const char *kMantle =
+    "Name:Test Mantle\nManaCost:3\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other | "
+    "TriggerZones$ Battlefield | Execute$ TrigMove\n"
+    "SVar:TrigMove:DB$ ChangeZone | ValidTgts$ Aura.CanEnchantEquippedBy+YouOwn,Equipment.CanEnchantEquippedBy+YouOwn "
+    "| TargetMin$ 0 | TargetMax$ X | TgtZone$ Graveyard | TargetUnique$ True | Origin$ Graveyard | "
+    "Destination$ Battlefield | AttachedTo$ Valid Creature.EnchantedBy\n"
+    "SVar:X:Count$ValidGraveyard Aura.CanEnchantEquippedBy,Equipment.CanEnchantEquippedBy\n";
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Aura", "Test Land Aura", "Test Bear"}) {
+    for (const char *name : {"Test Aura", "Test Land Aura", "Test Bear", "Test Bear", "Test Mantle", "Plain Aura A",
+                             "Plain Aura B", "Plain Land Aura", "Plain Gear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -124,6 +137,14 @@ protected:
         rng = &testRng;
         server.library.addScript("aura", kAura);
         server.library.addScript("landaura", kLandAura);
+        server.library.addScript("mantle", kMantle);
+        server.library.addScript("plainaura_a",
+                                 "Name:Plain Aura A\nManaCost:R\nTypes:Enchantment Aura\nK:Enchant:Creature\n");
+        server.library.addScript("plainaura_b",
+                                 "Name:Plain Aura B\nManaCost:R\nTypes:Enchantment Aura\nK:Enchant:Creature\n");
+        server.library.addScript("plainland",
+                                 "Name:Plain Land Aura\nManaCost:R\nTypes:Enchantment Aura\nK:Enchant:Land\n");
+        server.library.addScript("plaingear", "Name:Plain Gear\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:1\n");
         server.library.addScript("bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 2; ++i) {
@@ -178,6 +199,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *p, const char *name)
@@ -351,4 +373,117 @@ TEST_F(ChangeZoneAttachedToTest, AnIllegalHostLeavesTheAuraInTheGraveyard)
     resolve(players[0], offer);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
     EXPECT_TRUE(bear->getAttachedCards().isEmpty());
+}
+
+// t8-933: the Mantle of the Ancients return.
+TEST_F(ChangeZoneAttachedToTest, EnchantedCreatureHostIsSupported)
+{
+    const auto link = rules::ScriptAbility::parse(
+        "DB$ ChangeZone | ValidTgts$ Aura.CanEnchantEquippedBy+YouOwn,Equipment.CanEnchantEquippedBy+YouOwn | "
+        "TargetMin$ 0 | TargetMax$ X | TgtZone$ Graveyard | TargetUnique$ True | Origin$ Graveyard | "
+        "Destination$ Battlefield | AttachedTo$ Valid Creature.EnchantedBy");
+    EXPECT_FALSE(rules::checkAbilityLink(link).contains(QStringLiteral("param:ChangeZone.AttachedTo")));
+    // Without a target (a Defined$ Self return) the enchanted-creature host stays manual.
+    EXPECT_TRUE(rules::checkAbilityLink(
+                    rules::ScriptAbility::parse("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | "
+                                                "Destination$ Battlefield | AttachedTo$ Valid Creature.EnchantedBy"))
+                    .contains(QStringLiteral("param:ChangeZone.AttachedTo")));
+}
+
+class MantleTest : public ChangeZoneAttachedToTest
+{
+protected:
+    Server_Card *host = nullptr;
+    Server_Card *offer = nullptr;
+
+    /// Mantle on the battlefield enchanting a Bear, the graveyard holding @p graveNames, then a second Bear enters.
+    void setUpBoard(const QStringList &graveNames)
+    {
+        startGame();
+        host = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+        Server_Card *mantle = put(players[0], QStringLiteral("Test Mantle"), ZoneNames::TABLE);
+        ASSERT_NE(host, nullptr);
+        ASSERT_NE(mantle, nullptr);
+        mantle->setParentCard(host);
+        for (int i = 1; i < graveNames.size(); ++i) {
+            ASSERT_NE(put(players[0], graveNames[i], ZoneNames::GRAVE), nullptr);
+        }
+        Server_Card *bear = nullptr;
+        // enterBear puts the first named card in the graveyard itself, then enters the second Bear.
+        offer = enterBear(graveNames.first(), bear);
+        ASSERT_NE(offer, nullptr);
+    }
+
+    Server_Card *inGrave(const QString &name)
+    {
+        for (Server_Card *card : zone(players[0], ZoneNames::GRAVE)->getCards()) {
+            if (card->getName() == name) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    Response::ResponseCode arrowTo(Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(players[0]->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(offer->getId());
+        cmd.set_target_player_id(players[0]->getPlayerId());
+        cmd.set_target_zone(ZoneNames::GRAVE);
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return players[0]->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    Server_Card *onTable(const QString &name)
+    {
+        for (Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+            if (card->getName() == name) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+};
+
+TEST_F(MantleTest, ReturnsEveryTargetedAuraAndEquipmentAttachedToTheEnchantedCreature)
+{
+    setUpBoard({QStringLiteral("Plain Aura A"), QStringLiteral("Plain Aura B"), QStringLiteral("Plain Gear")});
+    for (const char *name : {"Plain Aura A", "Plain Aura B", "Plain Gear"}) {
+        Server_Card *card = inGrave(QString::fromLatin1(name));
+        ASSERT_NE(card, nullptr);
+        ASSERT_EQ(arrowTo(card), Response::RespOk);
+    }
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    for (const char *name : {"Plain Aura A", "Plain Aura B", "Plain Gear"}) {
+        Server_Card *returned = onTable(QString::fromLatin1(name));
+        ASSERT_NE(returned, nullptr) << name;
+        EXPECT_EQ(returned->getParentCard(), host) << name;
+    }
+}
+
+TEST_F(MantleTest, AnAuraThatCannotEnchantTheCreatureIsNotALegalTarget)
+{
+    setUpBoard({QStringLiteral("Plain Aura A"), QStringLiteral("Plain Land Aura")});
+    Server_Card *land = inGrave(QStringLiteral("Plain Land Aura"));
+    Server_Card *legal = inGrave(QStringLiteral("Plain Aura A"));
+    ASSERT_NE(land, nullptr);
+    ASSERT_NE(legal, nullptr);
+    arrowTo(land);
+    arrowTo(legal);
+    resolve(players[0], offer);
+    // The Aura that cannot enchant a creature never returns, however it was aimed.
+    EXPECT_EQ(onTable(QStringLiteral("Plain Land Aura")), nullptr);
+    EXPECT_NE(inGrave(QStringLiteral("Plain Land Aura")), nullptr);
+}
+
+TEST_F(MantleTest, ZeroTargetsIsAllowed)
+{
+    setUpBoard({QStringLiteral("Plain Aura A")});
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    EXPECT_NE(inGrave(QStringLiteral("Plain Aura A")), nullptr);
+    EXPECT_EQ(onTable(QStringLiteral("Plain Aura A")), nullptr);
 }
