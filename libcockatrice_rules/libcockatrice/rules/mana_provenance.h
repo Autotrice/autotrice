@@ -71,6 +71,7 @@ struct SpentProvenance
         int low = 0;
         int high = 0;
         QString spentSvar; ///< MANA-SPENT-TRIGGER: the source's `TriggersWhenSpent$` SVar, empty for none
+        bool operator==(const Source &) const = default;
     };
     bool known = false;
     int low[ManaOrigin::FactCount] = {0, 0, 0, 0, 0, 0};
@@ -90,6 +91,7 @@ struct SpentProvenance
     [[nodiscard]] Match atLeastSnowOf(int type, int atLeast) const;
     /// The same for the mana of permanent (@p id, @p zoneChanges).
     [[nodiscard]] Match atLeastFromSource(int id, int zoneChanges, int atLeast) const;
+    bool operator==(const SpentProvenance &) const = default;
 };
 
 } // namespace rules

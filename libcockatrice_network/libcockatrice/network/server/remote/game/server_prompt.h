@@ -11,6 +11,10 @@ namespace resolvepause
 {
 struct PausedResolve;
 }
+namespace gamestate
+{
+struct GameStateSnapshot;
+}
 
 /// One choice in a prompt. @c key identifies it independent of its position, so an answer
 /// recorded earlier is checked against what the live board offers when the resolve is planned
@@ -286,6 +290,9 @@ struct PendingResolve
     /// F1-6: set when the resolve ran its first part and waits for its last pick: the board has changed, so closing the
     /// question unanswered must go through resolvepause::finishPausedResolve (revealsDraw is set to get it there).
     std::shared_ptr<resolvepause::PausedResolve> paused;
+    /// The game as it was before the resolve command that opened this question: the record pushed on the answer keeps
+    /// it as the state its delta starts from.
+    std::shared_ptr<const gamestate::GameStateSnapshot> beforeCapture;
     /// ETB-COPY: the question is a card's enters-as-a-copy choice. casterId is the card's controller and cardId the
     /// card, which is on the battlefield, not the stack; the answer applies the copy (server_enter_copy.h).
     bool enterCopy = false;

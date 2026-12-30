@@ -237,7 +237,7 @@ count(Server_Game *game, const char *text, int viewer, int opponent, const Serve
     board.opponentIds = {opponent};
     board.targetPlayerId = opponent;
     if (source) {
-        board.sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
+        board.sourceKey = qMakePair(source->getSerial(), source->getZoneChanges());
     }
     return expr.evaluate(board);
 }

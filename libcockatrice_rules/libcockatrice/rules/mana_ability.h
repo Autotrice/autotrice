@@ -124,7 +124,7 @@ struct ManaAbility
         ValidSelector selector;
         int amount = 1;
         /// `CollectEvidence<N>`: `amount` is the least summed mana value of the picks (any number of cards), not the
-        /// count of them.
+        /// count of them. Not produced by the parser while the tap command carries only one picked card (#2666).
         bool totalManaValue = false;
         /// `Discard<0/Hand>`: the whole hand is discarded, with nothing to pick.
         bool wholeHand = false;

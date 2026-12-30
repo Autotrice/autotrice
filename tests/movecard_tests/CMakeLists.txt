@@ -27,7 +27,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/grouped-tests.cmake)
 # would resolve against ctest's cwd, build/tests/movecard_tests).
 set_source_files_properties(
   direction_seat_order_test.cpp facedown_identity_test.cpp gap_guard_test.cpp keyword_damage_guard_test.cpp
-  loss_point_test.cpp one_draw_path_test.cpp phasing_gate_test.cpp replacement_gate_retire_test.cpp
+  loss_point_test.cpp object_gone_resolution_test.cpp one_draw_path_test.cpp phasing_gate_test.cpp
+  replacement_gate_retire_test.cpp
   t8_951_manifest_targeted_players_choose_from_hand_test.cpp
   fix_4374_move_intent_test.cpp
   PROPERTIES COMPILE_DEFINITIONS "COCKATRICE_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
