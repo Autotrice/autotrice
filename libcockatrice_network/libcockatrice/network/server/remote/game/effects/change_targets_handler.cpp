@@ -571,7 +571,7 @@ public:
                     }
                 } else if (spec.randomTarget) {
                     // RandomTarget$ True: the server picks, on its RNG (a test fixes it to the lowest index).
-                    pick = candidates.at(static_cast<int>(rng->rand(0, static_cast<int>(candidates.size()) - 1)));
+                    pick = candidates.at(randompick::index(static_cast<int>(candidates.size())));
                     picked = true;
                 } else {
                     bool anyCard = false;

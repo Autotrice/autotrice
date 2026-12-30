@@ -75,9 +75,7 @@ inline void bottomRestRandomly(Server_Player *player,
                                QList<int> &rest,
                                QList<int> &placed)
 {
-    for (int i = 0; i < rest.size() - 1; ++i) {
-        rest.swapItemsAt(i, int(rng->rand(i, rest.size() - 1)));
-    }
+    randompick::shuffle(rest);
     placed.clear();
     for (int id : rest) {
         if (exile->getCard(id) && librarymoves::moveToLibrary(player, ges, exile, id, int(deck->getCards().size()))) {

@@ -46,6 +46,15 @@ public:
     }
 };
 
+class HighestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int, int max) override
+    {
+        return static_cast<unsigned int>(max);
+    }
+};
+
 class QuietUserInterface : public Server_AbstractUserInterface
 {
 public:
@@ -424,6 +433,29 @@ TEST_F(LookZoneSmallTest, RandomReorderKeepsEveryCardAndUndoRestoresTheOrder)
         }
         EXPECT_EQ(restored, before);
     }
+}
+
+// CR 701.20 / 706: the random order comes from the server RNG (so a seeded or scripted RNG fixes it), not from a
+// separate global generator. A top-end RNG makes the Fisher-Yates order exact: the last card moves to the front.
+TEST_F(LookZoneSmallTest, RandomReorderDrawsFromTheServerRng)
+{
+    HighestRng highest;
+    rng = &highest;
+    startGame();
+    for (int i = 0; i < 6; ++i) {
+        place(players[0], "Test Bear", ZoneNames::GRAVE);
+    }
+    const QList<int> before = ids(players[0], ZoneNames::GRAVE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], place(players[0], "Test Tidy", ZoneNames::STACK), ges), Response::RespOk);
+    QList<int> after;
+    for (int id : ids(players[0], ZoneNames::GRAVE)) {
+        if (before.contains(id)) {
+            after.append(id);
+        }
+    }
+    const QList<int> expected{before[5], before[0], before[1], before[2], before[3], before[4]};
+    EXPECT_EQ(after, expected);
 }
 
 TEST_F(LookZoneSmallTest, AnEmptyZoneNeedsNoReorder)

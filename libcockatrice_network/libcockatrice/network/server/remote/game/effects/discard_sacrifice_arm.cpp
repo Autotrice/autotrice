@@ -606,9 +606,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             } else if (candidates.size() > amount && randomPick) {
                 // Partial Fisher-Yates on the server's RNG: the first `amount` of the shuffled candidates.
                 picked = candidates;
-                for (int i = 0; i < amount; ++i) {
-                    picked.swapItemsAt(i, int(rng->rand(i, picked.size() - 1)));
-                }
+                randompick::partialShuffle(picked, amount);
                 picked = picked.mid(0, amount);
             } else if (anyNumber || candidates.size() > amount ||
                        (optionalPick && !strictAmount && !candidates.isEmpty())) {

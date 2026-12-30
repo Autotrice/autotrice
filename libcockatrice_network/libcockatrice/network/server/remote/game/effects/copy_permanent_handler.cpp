@@ -2755,12 +2755,8 @@ public:
             const QString shape = QStringLiteral("pool|") + spec.validSupportedCopy + QLatin1Char('#') +
                                   QString::number(ctx.plannedLinkIndex);
             const int key = -(9000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
-            std::optional<int> rank = ctx.spell->getRolledResult(key);
-            if (!rank) {
-                rank = static_cast<int>(rng->rand(0, 1000000));
-                ctx.spell->setRolledResult(key, *rank);
-            }
-            spec.definedName = pool.at(*rank % int(pool.size()));
+            const int rank = effectsupport::keptRandomRank(ctx.spell, key, 1000000);
+            spec.definedName = pool.at(rank % int(pool.size()));
             return planNamedCopy(spec, ctx, out);
         }
         if (spec.api == rules::CopySpec::Api::CopyPermanent && !spec.definedName.isEmpty()) {

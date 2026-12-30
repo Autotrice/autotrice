@@ -1219,7 +1219,7 @@ QList<Target> pickRandomTargets(QList<Target> pool, int count)
 {
     QList<Target> picked;
     for (int i = 0; i < count && !pool.isEmpty(); ++i) {
-        picked.append(pool.takeAt(int(rng->rand(0, int(pool.size()) - 1))));
+        picked.append(randompick::takeOne(pool));
     }
     return picked;
 }
