@@ -12,6 +12,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_game.h"
+#include "server_gap_recorder.h"
 #include "server_mana.h"
 #include "server_player.h"
 #include "server_room.h"
@@ -48,12 +49,8 @@ Response::ResponseCode Server_Player::payToIgnoreEffect(const Command_ActivateAb
         }
     }
 
-    Event_GameLogNotice event;
-    event.set_card_id(card->getId());
     const auto refuse = [&](const QString &why) {
-        event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-        event.set_reason(why.toStdString());
-        game->enqueueRefusal(event, playerId, card, ges);
+        game->enqueueRefusal(gaplog::resolveRefusedNotice(card->getId(), {}, {}, why), playerId, card, ges);
         return Response::RespContextError;
     };
     if (cost <= 0) {

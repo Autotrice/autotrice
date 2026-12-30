@@ -80,13 +80,10 @@ void emitPreMoveRefusal(Server_Game *game,
 {
     gaplog::noteResolveGap(game, QStringLiteral("pick:enter-choice-manual"), card->getName(), {}, {},
                            QStringLiteral("%1: %2").arg(notice.what, notice.reason), notice.gapBucket);
-    Event_GameLogNotice eventNotice;
-    eventNotice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-    eventNotice.set_card_id(card->getId());
-    eventNotice.set_card_name(effecthandlers::nameOf(card).toStdString());
-    eventNotice.set_zone_name(ZoneNames::TABLE);
-    eventNotice.set_reason(QStringLiteral("%1 by hand: %2").arg(notice.what, notice.reason).toStdString());
-    game->enqueueRefusal(eventNotice, controller->getPlayerId(), card, ges);
+    game->enqueueRefusal(gaplog::resolveRefusedNotice(card->getId(), effecthandlers::nameOf(card), ZoneNames::TABLE,
+                                                      QStringLiteral("%1 by hand: %2").arg(notice.what, notice.reason),
+                                                      true),
+                         controller->getPlayerId(), card, ges);
 }
 
 struct ExistingLossResult
@@ -4927,18 +4924,11 @@ bool EnterBatch::refuseUnhonourableTokenEntry(Server_Game *game,
                            QStringLiteral("enters under an opponent's control: a token can't be put under the "
                                           "chosen opponent's control"),
                            QStringLiteral("enter"));
-    Event_GameLogNotice eventNotice;
-    eventNotice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-    if (source) {
-        eventNotice.set_card_id(source->getId());
-    }
-    eventNotice.set_card_name(name.toStdString());
-    eventNotice.set_zone_name(ZoneNames::TABLE);
-    eventNotice.set_reason(
-        QStringLiteral("create it by hand with the token's types filled in: this token can't enter under the chosen "
-                       "opponent's control")
-            .toStdString());
-    game->enqueueRefusal(eventNotice, creator->getPlayerId(), source, ges);
+    game->enqueueRefusal(
+        gaplog::resolveRefusedNotice(source ? source->getId() : -1, name, ZoneNames::TABLE,
+                                     QStringLiteral("create it by hand with the token's types filled in: this token "
+                                                    "can't enter under the chosen opponent's control")),
+        creator->getPlayerId(), source, ges);
     return true;
 }
 
