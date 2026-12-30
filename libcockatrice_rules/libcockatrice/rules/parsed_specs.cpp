@@ -58,6 +58,58 @@ int indexInOrEqual(const QList<ScriptAbility> &list, const ScriptAbility &line)
     return -1;
 }
 
+/// Parses every line of @p face. Runs with no lock held: a parse reaches checkSupport and memoryUseOf, which take
+/// their own locks, and a cold parse must not stall every other game thread.
+std::shared_ptr<const ParsedSpecs> build(const CardFace &face)
+{
+    auto fresh = std::make_shared<ParsedSpecs>();
+    fresh->triggers.reserve(face.triggers.size());
+    for (const ScriptAbility &t : face.triggers) {
+        TriggerSpec spec = TriggerSpec::parse(t);
+        // Bookkeeping with nothing to run (the leaver's imprints die with the old object): never an offer.
+        if (spec.unsupported.isEmpty() && !spec.staticCleanup && selfLeaveClearsImprintTrigger(face, t)) {
+            spec.staticCleanup = true;
+        }
+        fresh->triggers.append(std::move(spec));
+    }
+    fresh->replacements.reserve(face.replacements.size());
+    for (const ScriptAbility &r : face.replacements) {
+        fresh->replacements.append(ReplacementSpec::parse(face, r));
+    }
+    const qsizetype staticCount = face.statics.size();
+    if (staticCount > 0) {
+        fresh->typeGrants.reserve(staticCount);
+        fresh->ptStatics.reserve(staticCount);
+        fresh->colorStatics.reserve(staticCount);
+        fresh->keywordGrantsPlain.reserve(staticCount);
+        fresh->keywordGrantsBattlefield.reserve(staticCount);
+        fresh->loseAbilities.reserve(staticCount);
+        fresh->abilityChanges.reserve(staticCount);
+        for (const ScriptAbility &s : face.statics) {
+            fresh->abilityChanges.append(AbilityChangeSpec::of(face, s));
+            if (s.kind == QLatin1String("Mode") && s.api == QLatin1String("Continuous")) {
+                fresh->typeGrants.append(TypeGrant::parse(s, face.svars));
+                fresh->ptStatics.append(PtStatic::parse(s, face.svars));
+                fresh->colorStatics.append(ColorStatic::parse(s, face.svars));
+                fresh->keywordGrantsPlain.append(KeywordGrant::parse(s, face.svars, false));
+                fresh->keywordGrantsBattlefield.append(KeywordGrant::parse(s, face.svars, true));
+                fresh->loseAbilities.append(LoseAbilitiesStatic::parse(s, face.svars));
+            } else {
+                fresh->typeGrants.append(TypeGrant{});
+                fresh->ptStatics.append(PtStatic{});
+                fresh->colorStatics.append(ColorStatic{});
+                fresh->keywordGrantsPlain.append(KeywordGrant{});
+                fresh->keywordGrantsBattlefield.append(KeywordGrant{});
+                fresh->loseAbilities.append(LoseAbilitiesStatic{});
+            }
+        }
+    }
+    fresh->abilityFacts = AbilityFacts::ofFace(face);
+    fresh->abilityCount = face.abilities.size();
+    fresh->keywordCount = face.keywords.size();
+    return fresh;
+}
+
 std::shared_ptr<const ParsedSpecs> parsedSpecsPtr(const CardFace &face)
 {
     {
@@ -66,63 +118,20 @@ std::shared_ptr<const ParsedSpecs> parsedSpecsPtr(const CardFace &face)
             return face.specCache.parsed;
         }
     }
+    std::shared_ptr<const ParsedSpecs> fresh = build(face);
     QWriteLocker locker(&cacheLock());
     std::shared_ptr<const ParsedSpecs> &slot = face.specCache.parsed;
+    // Another thread may have parsed the same face meanwhile: keep its copy, so every caller shares one.
     if (!specsMatchFace(slot, face)) {
-        auto fresh = std::make_shared<ParsedSpecs>();
-        fresh->triggers.reserve(face.triggers.size());
-        for (const ScriptAbility &t : face.triggers) {
-            TriggerSpec spec = TriggerSpec::parse(t);
-            // Bookkeeping with nothing to run (the leaver's imprints die with the old object): never an offer.
-            if (spec.unsupported.isEmpty() && !spec.staticCleanup && selfLeaveClearsImprintTrigger(face, t)) {
-                spec.staticCleanup = true;
-            }
-            fresh->triggers.append(std::move(spec));
-        }
-        fresh->replacements.reserve(face.replacements.size());
-        for (const ScriptAbility &r : face.replacements) {
-            fresh->replacements.append(ReplacementSpec::parse(face, r));
-        }
-        const qsizetype staticCount = face.statics.size();
-        if (staticCount > 0) {
-            fresh->typeGrants.reserve(staticCount);
-            fresh->ptStatics.reserve(staticCount);
-            fresh->colorStatics.reserve(staticCount);
-            fresh->keywordGrantsPlain.reserve(staticCount);
-            fresh->keywordGrantsBattlefield.reserve(staticCount);
-            fresh->loseAbilities.reserve(staticCount);
-            fresh->abilityChanges.reserve(staticCount);
-            for (const ScriptAbility &s : face.statics) {
-                fresh->abilityChanges.append(AbilityChangeSpec::of(face, s));
-                if (s.kind == QLatin1String("Mode") && s.api == QLatin1String("Continuous")) {
-                    fresh->typeGrants.append(TypeGrant::parse(s, face.svars));
-                    fresh->ptStatics.append(PtStatic::parse(s, face.svars));
-                    fresh->colorStatics.append(ColorStatic::parse(s, face.svars));
-                    fresh->keywordGrantsPlain.append(KeywordGrant::parse(s, face.svars, false));
-                    fresh->keywordGrantsBattlefield.append(KeywordGrant::parse(s, face.svars, true));
-                    fresh->loseAbilities.append(LoseAbilitiesStatic::parse(s, face.svars));
-                } else {
-                    fresh->typeGrants.append(TypeGrant{});
-                    fresh->ptStatics.append(PtStatic{});
-                    fresh->colorStatics.append(ColorStatic{});
-                    fresh->keywordGrantsPlain.append(KeywordGrant{});
-                    fresh->keywordGrantsBattlefield.append(KeywordGrant{});
-                    fresh->loseAbilities.append(LoseAbilitiesStatic{});
-                }
-            }
-        }
-        fresh->abilityFacts = AbilityFacts::ofFace(face);
-        fresh->abilityCount = face.abilities.size();
-        fresh->keywordCount = face.keywords.size();
         slot = std::move(fresh);
     }
     return slot;
 }
 } // namespace
 
-const ParsedSpecs &parsedSpecs(const CardFace &face)
+std::shared_ptr<const ParsedSpecs> parsedSpecs(const CardFace &face)
 {
-    return *parsedSpecsPtr(face);
+    return parsedSpecsPtr(face);
 }
 
 TriggerSpec cachedTriggerSpec(const CardFace &face, const ScriptAbility &line)

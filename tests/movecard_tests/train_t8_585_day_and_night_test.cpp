@@ -10,6 +10,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_phasing.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
@@ -389,6 +390,51 @@ TEST_F(DayAndNightTest, ADayboundPermanentEnteringAtNightReadsItsNightFaceForEnt
     ASSERT_EQ(moveCmd(players[1], {howler}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
     EXPECT_EQ(faceName(howler), "Test Howl");
     EXPECT_EQ(howler->getCounter(howler->counterIdForType("P1P1")), 2);
+}
+
+// #4649: a phased-out permanent is treated as though it does not exist (CR 702.26b), so it does not transform as it
+// becomes night. It phases in still on its day face while it is night, and transforms then: a daybound permanent
+// transforms any time it is night (CR 702.145c).
+TEST_F(DayAndNightTest, APhasedOutDayboundPermanentTransformsWhenItPhasesIn)
+{
+    startGame();
+    Server_Card *cathar = enterCathar(players[0]);
+    ASSERT_NE(cathar, nullptr);
+    ASSERT_EQ(game->getDayTime(), Server_Game::DayTime::Day);
+    {
+        GameEventStorage ges;
+        ASSERT_FALSE(phasing::phaseOut(ges, cathar).isEmpty());
+    }
+    ASSERT_EQ(nextTurnCmd(players[0]), Response::RespOk); // quiet turn: night
+    ASSERT_EQ(game->getDayTime(), Server_Game::DayTime::Night);
+    ASSERT_TRUE(cathar->getPhasedOut());
+    EXPECT_NE(cathar->getActiveFace(), QStringLiteral("Test Brute")) << "a phased-out permanent does not transform";
+
+    ASSERT_EQ(nextTurnCmd(players[1]), Response::RespOk); // player 0's untap step phases it in; still night
+    ASSERT_EQ(game->getDayTime(), Server_Game::DayTime::Night);
+    ASSERT_FALSE(cathar->getPhasedOut());
+    EXPECT_EQ(faceName(cathar), "Test Brute") << "it transforms as it phases in at night";
+}
+
+// #4649: a new game has no last turn. The turn history of the game before must not carry over, or the new game's
+// first turn reads the old game's casts (CR 730.2 reads the previous turn's spells). A guard: the first nextTurn()
+// also replaces the last turn, so this passes without resetRulesForNewGame clearing it too.
+TEST_F(DayAndNightTest, ANewGameForgetsTheLastTurnOfTheGameBefore)
+{
+    startGame();
+    for (int i = 0; i < 2; ++i) {
+        Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+        ASSERT_NE(bolt, nullptr);
+        ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    }
+    ASSERT_EQ(nextTurnCmd(players[0]), Response::RespOk);
+    ASSERT_TRUE(game->aPlayerCastTwoSpellsLastTurn());
+    ASSERT_FALSE(game->noSpellsCastLastTurn());
+
+    game->beginNewGame(nullptr);
+
+    EXPECT_FALSE(game->aPlayerCastTwoSpellsLastTurn());
+    EXPECT_TRUE(game->noSpellsCastLastTurn());
 }
 
 } // namespace
