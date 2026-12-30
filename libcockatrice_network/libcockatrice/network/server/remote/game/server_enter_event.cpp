@@ -412,8 +412,9 @@ ExistingTypesResult existingTypesOf(const QList<Server_Player *> &players,
             continue;
         }
         if (grant.condition.conditional) {
-            const rules::BoardView board = serverrules::buildBoard(
+            const std::shared_ptr<const rules::BoardView> boardShared = serverrules::buildBoardShared(
                 players, library, ts.player, ts.card, anyExistingUncertainTypeChanger(players, library, excluded));
+            const rules::BoardView &board = *boardShared;
             const rules::Match g = grant.condition.evaluate(grant.condition.measure(board, ts.face->svars));
             if (g == rules::Match::Unknown) {
                 res.typesUncertain = true;
@@ -585,8 +586,8 @@ ExistingLossResult existingCardLoss(Server_Game *game,
             if (!boardTypesMutable) {
                 boardTypesMutable = anyExistingUncertainTypeChanger(players, library, excluded);
             }
-            const rules::BoardView board =
-                serverrules::buildBoard(players, library, r.player, r.source, *boardTypesMutable);
+            const std::shared_ptr<const rules::BoardView> boardShared = serverrules::buildBoardShared(players, library, r.player, r.source, *boardTypesMutable);
+            const rules::BoardView &board = *boardShared;
             gate = r.spec.condition.evaluate(r.spec.condition.measure(board, r.face->svars));
             if (gate == rules::Match::No) {
                 return rules::Match::No;
