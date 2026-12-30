@@ -1985,7 +1985,8 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
     runBonusRider(checked, ges);
     if (!leavesElsewhere) {
         for (Server_Card *sacCard : std::as_const(allSacrificed)) {
-            const rules::CardFacts facts = sacCard == card ? sacFacts : serverrules::sacrificedFactsOf(library, sacCard);
+            const rules::CardFacts facts =
+                sacCard == card ? sacFacts : serverrules::sacrificedFactsOf(library, sacCard);
             serverrules::noteSacrificeHistory(game, library, player, owner, sacCard, &facts);
         }
     }
