@@ -162,7 +162,8 @@ struct ManaState
     /// Server_Player::companionActionUsed. Here, not with the scalars: its payment is in the history, makes no entry
     /// and must come and go with the flag.
     bool companionActionUsed = false;
-    /// The history is compared by its length and the count of actions ever recorded (every push bumps the count).
+    /// The history is compared record by record: records are edited in place after they are pushed, so its length and
+    /// the count of actions ever recorded are not enough.
     bool operator==(const ManaState &other) const;
 };
 
