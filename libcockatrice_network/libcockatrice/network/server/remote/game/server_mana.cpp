@@ -10649,10 +10649,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // KW-CONVOKE / KW-IMPROVISE / KW-DELVE: asked once (any number, none included) when the payment is ready, or short
     // by no more than the objects that could be picked. A payment sent explicitly, or picks already sent, is never
     // asked.
-    if (alt.any() && !request.convokeAnswered && convokeCount == 0 &&
-        handExileIds.isEmpty() && !request.preview && !request.hasPayment && !altNeeded.needed && !altPickSpec &&
-        !behold && costProblems.isEmpty() && library && table && !result.costMayChange && loyaltyProblem.isEmpty() &&
-        millProblem.isEmpty() && harmonizeTapId < 0) {
+    if (alt.any() && !request.convokeAnswered && convokeCount == 0 && handExileIds.isEmpty() && !request.preview &&
+        !request.hasPayment && !altNeeded.needed && !altPickSpec && !behold && costProblems.isEmpty() && library &&
+        table && !result.costMayChange && loyaltyProblem.isEmpty() && millProblem.isEmpty() && harmonizeTapId < 0) {
         CostPayResult::AltPickNeeded convokeNeeded;
         if (hasConvoke) {
             for (Server_Card *candidate : serverrules::permanentsOf(player)) {
