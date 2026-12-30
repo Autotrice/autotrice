@@ -8,7 +8,8 @@ run-name: >-
 # every test target that does not need the desktop client or Oracle) and a ctest run. No Qt GUI client, no Oracle,
 # no CodeQL, no packaging.
 #
-#   gate       skips the rest if somebody runs the tests locally, or if the nightly run has nothing new to test
+#   gate       skips the rest if somebody runs the tests locally, if the PR is a pure revert, or if the nightly run
+#              has nothing new to test
 #   libraries  compiles the objects that several shards need, so they are compiled once
 #   shards     each builds its share of the test programs and runs the tests in them
 #   result     passes only if every job above did and every test ran exactly once. For a PR into develop it also sets
@@ -68,7 +69,7 @@ jobs:
       contents: read
       checks: read
       pull-requests: read
-      statuses: read
+      statuses: write  # a pure revert gets "Tests passed" here
     outputs:
       run: ${{ steps.gate.outputs.run }}
 

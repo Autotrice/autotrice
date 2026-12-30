@@ -712,6 +712,85 @@ bool refusalIsByTheRules(const QString &detail, bool arrowFromServerList = false
     return byTheRules.match(detail).hasMatch();
 }
 
+/// First command-log line of a probe that records a refusal the rules do not require, or empty when none does.
+/// Skips three expected probe paths:
+/// - a refused Command_UndoResolve (`-> code 11` with no `[refused: ...]`), which probeResolve() already judges
+///   (unchanged state counts as probeUndoRefused; a multi-record partial rewind counts as probeUndoPartial; a
+///   single-record state change raises a finding);
+/// - an intermediate Command_PromptResponse (`-> code 11` with no `[refused: ...]`) when a contiguous subsequent
+///   non-cancel Command_PromptResponse for the same `prompt_id` succeeds (`-> code 1`), as happens when
+///   answerPrompts() probes candidates for an open prompt (e.g. PICK_TEXT filtered by nameFilter);
+/// - the initial `Command_ResolveCard` refusal asking to "draw an arrow" when resolveStack() retries it with
+///   "(arrow drawn)" (if the retry itself is refused, that later line is still reported).
+QString firstProbeRefusal(const QStringList &commands, bool arrowFromServerList = false)
+{
+    static const QRegularExpression refusedLine(QStringLiteral("\\[refused: (.*)\\] -> code \\d+$|-> code 11$"));
+    static const QRegularExpression promptIdRe(
+        QStringLiteral("\\[Command_PromptResponse\\.ext\\] \\{[^}]*\\bprompt_id: (\\d+)\\b"));
+    static const QRegularExpression cancelTrueRe(
+        QStringLiteral("\\[Command_PromptResponse\\.ext\\] \\{[^}\"]*\\bcancel: true\\b"));
+    for (int i = 0; i < commands.size(); ++i) {
+        const QString &line = commands[i];
+        const QRegularExpressionMatch m = refusedLine.match(line);
+        if (!m.hasMatch()) {
+            continue;
+        }
+        const QString reason = m.captured(1);
+        if (reason.isEmpty() && line.contains(QLatin1String("[Command_UndoResolve.ext]"))) {
+            continue;
+        }
+        if (reason.isEmpty()) {
+            const QRegularExpressionMatch pm = promptIdRe.match(line);
+            if (pm.hasMatch()) {
+                const QString promptId = pm.captured(1);
+                bool retriedOk = false;
+                for (int j = i + 1; j < commands.size(); ++j) {
+                    const QString &next = commands[j];
+                    const QRegularExpressionMatch nm = promptIdRe.match(next);
+                    if (!nm.hasMatch() || nm.captured(1) != promptId) {
+                        break;
+                    }
+                    if (!refusedLine.match(next).hasMatch() && next.endsWith(QLatin1String(" -> code 1"))) {
+                        retriedOk = !cancelTrueRe.match(next).hasMatch();
+                        break;
+                    }
+                }
+                if (retriedOk) {
+                    continue;
+                }
+            }
+        }
+        if (reason.contains(QLatin1String("draw an arrow"), Qt::CaseInsensitive)) {
+            const int noteAt = line.indexOf(QLatin1String("  # resolve "));
+            const int refAt = line.indexOf(QLatin1String("  [refused: "), noteAt);
+            if (noteAt >= 0 && refAt > noteAt) {
+                const QString subject = line.mid(noteAt + 12, refAt - (noteAt + 12));
+                const QString retryTag = QStringLiteral("  # resolve ") + subject + QStringLiteral(" (arrow drawn)");
+                bool retried = false;
+                for (int j = i + 1; j < commands.size(); ++j) {
+                    const QString &next = commands[j];
+                    if (next.contains(retryTag + QLatin1String(" -> code ")) ||
+                        next.contains(retryTag + QLatin1String("  [refused: "))) {
+                        retried = true;
+                        break;
+                    }
+                    if (!next.contains(QLatin1String("  # query targets of the stack object")) &&
+                        !next.contains(QLatin1String("  # arrow for the stack object"))) {
+                        break;
+                    }
+                }
+                if (retried) {
+                    continue;
+                }
+            }
+        }
+        if (!refusalIsByTheRules(reason, arrowFromServerList)) {
+            return line.left(400);
+        }
+    }
+    return {};
+}
+
 /// One simulated game. Everything the bot does is a GameCommand sent through Server_Player::processGameCommand.
 class Sim
 {
@@ -3268,7 +3347,11 @@ private:
             result.outcome = finding.section('|', 0, 0);
             result.outcomeDetail = finding.section('|', 1).left(400);
         } else {
-            result.outcome = "ok";
+            // A refusal at a later step (an ETB or end-step resolve) raises no finding, and a "by hand" refusal comes back
+            // with code 11: the command log has both, so it must not read as ok.
+            const QString refusal = firstProbeRefusal(result.probeCommands, arrowFromServerList);
+            result.outcome = refusal.isEmpty() ? "ok" : "refused";
+            result.outcomeDetail = refusal;
         }
     }
 
@@ -5372,6 +5455,95 @@ TEST(ProbeLimitTest, RefusedMultiRecordUndoIsPartialRewind)
     EXPECT_FALSE(refusedUndoIsPartialRewind(0));
 }
 
+/// Command-log classification turns unlogged/late refusals into "refused" while skipping rules-required refusals,
+/// arrow-drawing retries in resolveStack(), intermediate Command_PromptResponse candidate retries, and refused
+/// Command_UndoResolve probes handled by probeResolve().
+TEST(ProbeLimitTest, FirstProbeRefusalFiltersExpectedProbePaths)
+{
+    const QString okLine = "[t1 A main1] A [Command_ResolveCard.ext] { card_id: 42 }  # resolve Bear -> code 1";
+    EXPECT_TRUE(firstProbeRefusal({okLine}).isEmpty());
+
+    const QString byHand =
+        "[t1 A main1] A [Command_ResolveCard.ext] { card_id: 42 }  # resolve Foo  [refused: resolve it by hand] -> code 11";
+    EXPECT_EQ(firstProbeRefusal({okLine, byHand}), byHand);
+
+    const QString code3Gap =
+        "[t1 A main1] A [Command_ResolveCard.ext] { card_id: 42 }  # resolve Foo  [refused: not automated yet] -> code 3";
+    EXPECT_EQ(firstProbeRefusal({code3Gap}), code3Gap);
+
+    const QString bareCode11 =
+        "[t1 A main1] A [Command_ResolveCard.ext] { card_id: 42 }  # resolve Foo -> code 11";
+    EXPECT_EQ(firstProbeRefusal({bareCode11}), bareCode11);
+
+    // Rules-required refusal is still ok; illegal target from the server's own list stays refused.
+    const QString noTarget =
+        "[t1 A main1] A [Command_ResolveCard.ext] { card_id: 42 }  # resolve Foo  [refused: no legal target for Foo] -> code 3";
+    EXPECT_TRUE(firstProbeRefusal({noTarget}).isEmpty());
+
+    const QString badServerTarget =
+        "[t1 A main1] A [Command_ResolveCard.ext] { card_id: 42 }  # resolve Foo  [refused: Bar is not a legal target (Z)] -> code 3";
+    EXPECT_TRUE(firstProbeRefusal({badServerTarget}, false).isEmpty());
+    EXPECT_EQ(firstProbeRefusal({badServerTarget}, true), badServerTarget);
+
+    // Arrow retry in resolveStack(): initial "draw an arrow" prompt is skipped when retried with "(arrow drawn)".
+    const QString drawArrowPrompt =
+        "[t1 A main1] A [Command_ResolveCard.ext] { card_id: 42 }  # resolve Foo  "
+        "[refused: draw an arrow from this spell on the stack to its target, then resolve] -> code 11";
+    const QString queryTargets =
+        "[t1 A main1] A [Command_QueryValidTargets.ext] { card_id: 42 }  # query targets of the stack object -> code 1";
+    const QString arrow =
+        "[t1 A main1] A [Command_CreateArrow.ext] { start_card_id: 42 }  # arrow for the stack object -> code 1";
+    const QString retryOk =
+        "[t1 A main1] A [Command_ResolveCard.ext] { card_id: 42 }  # resolve Foo (arrow drawn) -> code 1";
+    const QString retryRefused =
+        "[t1 A main1] A [Command_ResolveCard.ext] { card_id: 42 }  # resolve Foo (arrow drawn)  "
+        "[refused: resolve it by hand] -> code 11";
+    EXPECT_TRUE(firstProbeRefusal({drawArrowPrompt, queryTargets, arrow, retryOk}).isEmpty());
+    EXPECT_EQ(firstProbeRefusal({drawArrowPrompt, queryTargets, arrow, retryRefused}), retryRefused);
+    EXPECT_EQ(firstProbeRefusal({drawArrowPrompt, queryTargets}), drawArrowPrompt);
+
+    // Refused Command_UndoResolve probes have no [refused: ...] notice and are judged by probeResolve().
+    const QString undoRefused =
+        "[t1 A main1] A [Command_UndoResolve.ext] { }  # probe: undo Foo -> code 11";
+    EXPECT_TRUE(firstProbeRefusal({okLine, undoRefused}).isEmpty());
+    EXPECT_EQ(firstProbeRefusal({undoRefused, byHand}), byHand);
+    const QString undoWithReason =
+        "[t1 A main1] A [Command_UndoResolve.ext] { }  # probe: undo Foo  [refused: unexpected] -> code 11";
+    EXPECT_EQ(firstProbeRefusal({undoWithReason}), undoWithReason);
+
+    // Intermediate Command_PromptResponse candidate retries (e.g. PICK_TEXT nameFilter rejections) are skipped when a
+    // contiguous non-cancel response for the same prompt_id succeeds with code 1.
+    const QString pickTry1 =
+        "[t1 A main1] A [Command_PromptResponse.ext] { prompt_id: 7 text: \"Lightning Bolt\" }  # prompt kind 5 -> code 11";
+    const QString pickTry2 =
+        "[t1 A main1] A [Command_PromptResponse.ext] { prompt_id: 7 text: \"UnknownCard\" }  # prompt kind 5 -> code 3";
+    const QString pickTry3 =
+        "[t1 A main1] A [Command_PromptResponse.ext] { prompt_id: 7 text: \"Grizzly Bears\" }  # prompt kind 5 -> code 1";
+    const QString pickCancel =
+        "[t1 A main1] A [Command_PromptResponse.ext] { prompt_id: 7 cancel: true }  # prompt kind 5 -> code 1";
+    const QString otherPromptOk =
+        "[t1 A main1] A [Command_PromptResponse.ext] { prompt_id: 8 text: \"Forest\" }  # prompt kind 5 -> code 1";
+    const QString pickWithReason =
+        "[t1 A main1] A [Command_PromptResponse.ext] { prompt_id: 7 option: 0 }  # prompt kind 1  "
+        "[refused: resolve it by hand] -> code 11";
+    const QString pickReasonNextOk =
+        "[t1 A main1] A [Command_PromptResponse.ext] { prompt_id: 7 option: 1 }  # prompt kind 1 -> code 1";
+    EXPECT_TRUE(firstProbeRefusal({pickTry1, pickTry3}).isEmpty());
+    EXPECT_TRUE(firstProbeRefusal({pickTry1, pickTry2, pickTry3}).isEmpty());
+    EXPECT_EQ(firstProbeRefusal({pickTry1, pickTry3, byHand}), byHand);
+    EXPECT_EQ(firstProbeRefusal({pickTry1}), pickTry1);
+    EXPECT_EQ(firstProbeRefusal({pickTry1, okLine, pickTry3}), pickTry1);
+    EXPECT_EQ(firstProbeRefusal({pickTry1, otherPromptOk}), pickTry1);
+    EXPECT_EQ(firstProbeRefusal({pickTry1, pickTry2, pickCancel}), pickTry1);
+    EXPECT_EQ(firstProbeRefusal({pickWithReason, pickReasonNextOk}), pickWithReason);
+
+    // Truncated at 400 characters.
+    const QString longRefusal =
+        "[t1 A main1] A [Command_ResolveCard.ext] { card_id: 42 }  # resolve Foo  [refused: " +
+        QString(500, 'x') + "] -> code 11";
+    EXPECT_EQ(firstProbeRefusal({longRefusal}).size(), 400);
+}
+
 /// A scenario that fails for another reason than the finding is not written.
 TEST(ShrinkerTest, FailureMustBeTheFinding)
 {
@@ -5611,7 +5783,7 @@ int main(int argc, char **argv)
             Sim probe(cli);
             const Result r = probe.run();
             QJsonObject extra;
-            if (r.outcome != "ok" && r.outcome != "manual" && r.outcome != "probe_limit" &&
+            if (r.outcome != "ok" && r.outcome != "refused" && r.outcome != "manual" && r.outcome != "probe_limit" &&
                 (!g_ledger.isEmpty() || !g_emitDir.isEmpty())) {
                 const Issue is = issueOf(cli, r);
                 QString scenario, why;
