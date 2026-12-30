@@ -55,6 +55,9 @@ QStringList effectiveEnchantKeywords(const Server_Game *game,
 /// Players still in the game: everyone who has not conceded.
 QList<Server_Player *> livePlayers(Server_Game *game);
 
+/// Players still in the game other than @p player (CR 800.4a: a player who has left is no longer an opponent).
+QList<Server_Player *> liveOpponents(Server_Game *game, const Server_Player *player);
+
 /// PHASING: false for a phased-out permanent, which the rules treat as though it does not exist. True for every other
 /// card, in any zone. Automation code tests this on a card it reaches by an arrow, a stored id or a pointer, and
 /// enumerates the battlefield through permanentsOf.
@@ -241,8 +244,8 @@ const rules::CardFace *swappedTextBoxFaceOf(Server_Game *game, const Server_Card
 /// EXCHANGE-TEXT-BOX LKI: the printed face whose text box @p card read when it left the battlefield at zone-change
 /// count @p zoneChangesThen, or nullptr. The swap must have been in force then: its source still on the battlefield
 /// (or the card itself) and, for a swap with no source, the partner still there.
-/// @p cardKey is the card's address (ZoneBatchCard::cardKey), never dereferenced; @p sameEvent is the batch of the
-/// command's other leavers as (address, zone-change count) pairs; one of them counts as still there.
+/// @p cardKey is the card's serial (ZoneBatchCard::cardKey); @p sameEvent is the batch of the command's other leavers
+/// as (serial, zone-change count) pairs; one of them counts as still there. Nothing the swap recorded is dereferenced.
 const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game,
                                                     quintptr cardKey,
                                                     int zoneChangesThen,

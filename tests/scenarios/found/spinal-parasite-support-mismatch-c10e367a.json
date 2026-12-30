@@ -186,6 +186,20 @@
             "do": "activate",
             "index": 0,
             "pay_cost": true
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Spinal Parasite"
+        },
+        {
+            "do": "answer_prompt",
+            "pick": [
+                "Plains"
+            ],
+            "expect": {
+                "accepted": true,
+                "offers": []
+            }
         }
     ]
 }

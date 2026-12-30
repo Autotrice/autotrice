@@ -6867,12 +6867,7 @@ int effecthandlers::enterCounterCount(Server_Game *game,
     if (!library || !game->getAutomateCardEffects()) {
         return amount;
     }
-    QList<Server_Player *> players;
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        if (auto *p = qobject_cast<Server_Player *>(each)) {
-            players.append(p);
-        }
-    }
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
     return effectsupport::replacedCounterCount(*library, players, card, enterer, type, amount, enterer,
                                                enteringWith(game, card));
 }
