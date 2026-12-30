@@ -7,6 +7,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"
+#include "../server_cost_parts.h"
 #include "../server_effect_statics.h"
 #include "../server_eval_cache.h"
 #include "../server_game.h"
@@ -1880,15 +1881,9 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                                              "hand"));
             }
             if (amount > 0) {
-                QList<Server_Card *> candidates;
-                for (Server_Card *card : serverrules::permanentsOf(controller)) {
-                    if (effectsupport::moveProhibitedRefusal(card, /*sacrifice=*/true, QStringLiteral("Graveyard"),
-                                                             controller,
-                                                             outer.game && outer.game->isResolvingTriggered())
-                            .isEmpty()) {
-                        candidates.append(card);
-                    }
-                }
+                costparts::SacrificeFilter filter;
+                filter.forCost = false; // an effect's sacrifice; the game knows a triggered ability is resolving
+                QList<Server_Card *> candidates = costparts::sacrificeCandidates(controller, filter);
                 QList<Server_Card *> picked = candidates;
                 if (candidates.size() > amount) {
                     PromptSpec prompt;
