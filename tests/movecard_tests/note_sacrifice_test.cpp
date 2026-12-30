@@ -1,6 +1,6 @@
 /** @file note_sacrifice_test.cpp
  *  @brief serverrules::noteSacrifice and its halves record last-known facts of a sacrificed permanent; a face-down
- *         one (CR 708.2) carries no types, power or mana value into the turn history.
+ *         one (CR 708.2a) is recorded as its public nameless 2/2 Creature, mana value 0.
  *  @ingroup Tests
  */
 
@@ -281,21 +281,24 @@ TEST_F(NoteSacrificeTest, FaceUpPermanentKeepsItsFacts)
     EXPECT_TRUE(facts.cmcKnown);
 }
 
-TEST_F(NoteSacrificeTest, FaceDownPermanentHidesTypesPowerAndManaValue)
+TEST_F(NoteSacrificeTest, FaceDownPermanentIsItsPublicTwoByTwoCreature)
 {
     startGame();
-    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
-    bear->setFaceDown(true);
-    serverrules::noteSacrifice(game, players[0], bear);
+    Server_Card *meadow = put(players[0], "Test Meadow", ZoneNames::TABLE);
+    meadow->setFaceDown(true);
+    serverrules::noteSacrifice(game, players[0], meadow);
     ASSERT_EQ(game->getTurnHistory()->sacrifices.size(), 1);
     const rules::CardFacts facts = lastSacrificed(game);
-    EXPECT_FALSE(facts.typesKnown);
-    EXPECT_TRUE(facts.types.isEmpty());
-    EXPECT_FALSE(facts.powerKnown);
-    EXPECT_FALSE(facts.cmcKnown);
-    // So "a creature was sacrificed this turn" can't be judged from it, rather than answered from the hidden face.
+    // CR 708.2a: a nameless Creature with mana value 0, not the hidden Land face.
+    EXPECT_TRUE(facts.typesKnown);
+    EXPECT_EQ(facts.types, QStringList{QStringLiteral("Creature")});
+    EXPECT_TRUE(facts.cmcKnown);
+    EXPECT_EQ(facts.cmc, 0);
+    EXPECT_FALSE(facts.nameKnown);
     const rules::ValidSelector creature = rules::ValidSelector::parse("Creature");
-    EXPECT_FALSE(game->getTurnHistory()->countSacrifices(creature, players[0]->getPlayerId()).has_value());
+    EXPECT_EQ(game->getTurnHistory()->countSacrifices(creature, players[0]->getPlayerId()).value_or(-1), 1);
+    const rules::ValidSelector land = rules::ValidSelector::parse("Land");
+    EXPECT_EQ(game->getTurnHistory()->countSacrifices(land, players[0]->getPlayerId()).value_or(-1), 0);
 }
 
 TEST_F(NoteSacrificeTest, HistoryHalfWithCapturedFactsRecordsThem)
@@ -304,12 +307,13 @@ TEST_F(NoteSacrificeTest, HistoryHalfWithCapturedFactsRecordsThem)
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     bear->setFaceDown(true);
     const rules::CardFacts captured = serverrules::sacrificedFactsOf(server.library, bear);
-    EXPECT_FALSE(captured.typesKnown);
+    EXPECT_TRUE(captured.typesKnown);
+    EXPECT_EQ(captured.types, QStringList{QStringLiteral("Creature")});
     serverrules::noteSacrificeEvent(game, players[0], bear);
     EXPECT_TRUE(game->getTurnHistory()->sacrifices.isEmpty()); // the event half records no history
     serverrules::noteSacrificeHistory(game, server.library, players[0], players[0], bear, &captured);
     ASSERT_EQ(game->getTurnHistory()->sacrifices.size(), 1);
-    EXPECT_FALSE(lastSacrificed(game).typesKnown);
+    EXPECT_EQ(lastSacrificed(game).types, QStringList{QStringLiteral("Creature")});
     EXPECT_EQ(game->getTurnHistory()->sacrifices.last().ownerId, players[0]->getPlayerId());
 }
 

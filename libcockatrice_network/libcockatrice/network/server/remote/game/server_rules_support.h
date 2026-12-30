@@ -380,8 +380,8 @@ private:
     const TriggeredObjectsScope *previous;
 };
 
-/// The last-known facts of a sacrificed @p card, read before it moves. A face-down permanent's types, power and mana
-/// value are unknown (CR 708.2: it has no types or mana cost, and its printed face stays hidden).
+/// The last-known facts of a sacrificed @p card, read before it moves. A face-down permanent's are its public body,
+/// a nameless 2/2 Creature with mana value 0 (CR 708.2a), the same mask Server_Game::noteSacrificed(QObject*) uses.
 rules::CardFacts sacrificedFactsOf(const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /// Records in the turn history that @p controller sacrificed @p card; call before it moves. Finds the owner itself.

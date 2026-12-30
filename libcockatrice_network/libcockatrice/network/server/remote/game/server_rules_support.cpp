@@ -6222,16 +6222,9 @@ countPermanentsOfType(const rules::CardScriptLibrary &library, const Server_Play
 
 rules::CardFacts sacrificedFactsOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
-    rules::CardFacts facts = factsOf(library, card, true, false);
-    if (card->getFaceDown()) {
-        // CR 708.2: a face-down permanent has no name, types or mana cost, and its printed face is hidden: the last
-        // known facts carry none of them (the 2/2 body is not read from the printed card either).
-        facts.typesKnown = false;
-        facts.types.clear();
-        facts.powerKnown = false;
-        facts.cmcKnown = false;
-    }
-    return facts;
+    // CR 708.2a: factsOf already gives a face-down permanent its public body (a nameless 2/2 Creature with no
+    // subtypes, colours or mana cost, mana value 0), and never reads its hidden face; that is its last-known info.
+    return factsOf(library, card, true, false);
 }
 
 void noteSacrificeHistory(Server_Game *game,
