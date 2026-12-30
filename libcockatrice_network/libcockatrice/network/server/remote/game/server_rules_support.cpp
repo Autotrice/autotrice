@@ -7171,7 +7171,7 @@ rules::Match staticConditionMatch(Server_Game *game,
     if (!condition.conditional) {
         return rules::Match::Yes;
     }
-    if (!game || !controller || !condition.isSupported() || !condition.unmeasurable(face.svars).isEmpty()) {
+    if (!game || !controller || !condition.measurable(face.svars)) {
         return rules::Match::Unknown;
     }
     rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));

@@ -150,6 +150,9 @@ const char *kScripts[][2] = {
     {"flashy", "Name:Flash Walker\nManaCost:2\nTypes:Creature Human\nPT:2/2\n"
                "S:Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Spell | Caster$ You | Description$ You may cast "
                "creature spells as though they had flash.\n"},
+    {"flashunread", "Name:Flash Unreadable\nManaCost:2\nTypes:Creature Human\nPT:2/2\n"
+                    "S:Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Spell | Caster$ You | CheckSVar$ Nope | "
+                    "SVarCompare$ GE1\n"},
     {"orrery", "Name:Test Artifact Bravo\nManaCost:4\nTypes:Artifact\n"
                "S:Mode$ CastWithFlash | ValidCard$ Card | ValidSA$ Spell | Caster$ You | Description$ You may cast "
                "spells as though they had flash.\n"},
@@ -231,6 +234,7 @@ std::string makeDeck()
                              "Test Rock",
                              "Combo Pin",
                              "Flash Walker",
+                             "Flash Unreadable",
                              "Test Cage",
                              "Tap Rock",
                              "Life Rock",
@@ -727,6 +731,18 @@ TEST_F(FlashTimingTest, MatchingFlashStaticAllowsAndANonMatchingCardIsStillRefus
     ASSERT_NE(theirs, nullptr);
     ASSERT_EQ(play(other, ZoneNames::HAND, theirs, ZoneNames::STACK), Response::RespOk);
     EXPECT_EQ(pay(other, theirs), Response::RespContextError);
+}
+
+TEST_F(FlashTimingTest, AnUnmeasurableConditionGrantsNoFlash)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    ASSERT_NE(place(p, "Flash Unreadable", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    Server_Card *bear = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    setPhase(p, 4);
+    ASSERT_EQ(play(p, ZoneNames::HAND, bear, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(pay(p, bear), Response::RespContextError); // Unknown never grants flash on a guess
 }
 
 TEST_F(FlashTimingTest, VedalkenOrreryStyleStaticCoversEverySpellOfItsController)

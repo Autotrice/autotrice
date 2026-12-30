@@ -448,7 +448,7 @@ std::optional<ReplacementSpec::RunChain> parseRunChain(const CardFace &face, con
                 return std::nullopt;
             }
             condition = StaticCondition::parseParams(line);
-            if (!condition.conditional || !condition.isSupported() || !condition.unmeasurable(face.svars).isEmpty()) {
+            if (!condition.conditional || !condition.measurable(face.svars)) {
                 return std::nullopt;
             }
         } else if (line.has(QStringLiteral("CheckSVar")) || line.has(QStringLiteral("SVarCompare"))) {
