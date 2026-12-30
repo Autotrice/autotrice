@@ -1876,11 +1876,7 @@ void noteRiderNotRun(const Server_Game *game,
 {
     gaplog::noteResolveGap(game, QStringLiteral("refused:mana"), cardName, {}, {}, reason,
                            QStringLiteral("mana-rider"));
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-    notice.set_card_name(cardName.toStdString());
-    notice.set_reason(reason.toStdString());
-    ges.enqueueGameEvent(notice, player->getPlayerId());
+    ges.enqueueGameEvent(gaplog::resolveRefusedNotice(-1, cardName, {}, reason, true), player->getPlayerId());
 }
 } // namespace
 

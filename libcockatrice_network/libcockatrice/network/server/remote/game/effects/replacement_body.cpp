@@ -582,8 +582,7 @@ public:
             const QString cardName = source ? nameOf(source) : (victimCard ? nameOf(victimCard) : QString());
             gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), cardName, {}, {}, refusal,
                                    QStringLiteral("resolve"));
-            effecthandlers::notice(ges, options.noticePlayerId, Event_GameLogNotice::RESOLVE_REFUSED, cardName,
-                                   refusal);
+            ges.enqueueGameEvent(gaplog::resolveRefusedNotice(-1, cardName, {}, refusal, true), options.noticePlayerId);
         }
     }
 
