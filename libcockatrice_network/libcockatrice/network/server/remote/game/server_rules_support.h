@@ -168,9 +168,15 @@ bool isCreature(const rules::CardScriptLibrary &library, const Server_Card *card
 /// planeswalker or a battle is tracked by (CR 704.5i, 704.5v).
 int loyaltyCountersOn(const Server_Card *card);
 
-/// The counter damage removes from @p card (CR 120.3c, 120.3h): its loyalty counter if it is a face-up
-/// planeswalker, its defense counter if a battle, found by name whatever other counters it carries. False for
-/// anything else (a creature, a face-down permanent) or when it has no such counter.
+/// The kind of counter damage to @p target takes off (CR 120.3c, 120.3h): "loyalty" for a planeswalker, "defense" for
+/// a battle, empty for a creature (it is marked with damage instead). @p known is false when the types can't be read or
+/// a card is both a creature and a planeswalker/battle, or both planeswalker and battle (damaged and loses counters at
+/// once: left to hand).
+QString damageCounterKind(const rules::CardScriptLibrary &library, const Server_Card *target, bool &known);
+
+/// The counter damage removes from @p card (CR 120.3c, 120.3h): the one named by damageCounterKind, found by name
+/// whatever other counters it carries. False for anything else (a creature, a face-down permanent) or when it has no
+/// such counter.
 bool loyaltyCounterOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &counterId);
 
 /// Whether @p face is a permanent card (anything but an instant or sorcery).

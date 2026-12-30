@@ -1028,22 +1028,39 @@ int loyaltyCountersOn(const Server_Card *card)
     return sum;
 }
 
+QString damageCounterKind(const rules::CardScriptLibrary &library, const Server_Card *target, bool &known)
+{
+    known = false;
+    if (!target) {
+        return {};
+    }
+    const rules::CardFacts facts = factsOf(library, target, false);
+    if (!facts.typesKnown && facts.types.isEmpty()) {
+        return {};
+    }
+    const bool walker = facts.types.contains(QStringLiteral("Planeswalker"));
+    const bool battle = facts.types.contains(QStringLiteral("Battle"));
+    if (!walker && !battle) {
+        known = true;
+        return {};
+    }
+    if (facts.types.contains(QStringLiteral("Creature")) || (walker && battle)) {
+        return {};
+    }
+    known = true;
+    return walker ? QStringLiteral("loyalty") : QStringLiteral("defense");
+}
+
 bool loyaltyCounterOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &counterId)
 {
     // A face-down permanent is a 2/2 creature with no other characteristics (CR 708.2), so it is neither a
     // planeswalker nor a battle; damage to it is creature damage (CR 120.3e) whatever counters it carries.
-    const rules::CardFace *face = card->getFaceDown() ? nullptr : printedFaceOf(library, card);
-    if (!face || hasType(face, QStringLiteral("Creature"))) {
+    if (card->getFaceDown()) {
         return false;
     }
-    // CR 120.3c: damage to a planeswalker removes that many loyalty counters; CR 120.3h: damage to a battle removes
-    // that many defense counters. Counters of any other kind on the permanent are not touched.
-    QString wanted;
-    if (hasType(face, QStringLiteral("Planeswalker"))) {
-        wanted = QStringLiteral("loyalty");
-    } else if (hasType(face, QStringLiteral("Battle"))) {
-        wanted = QStringLiteral("defense");
-    } else {
+    bool known = false;
+    const QString wanted = damageCounterKind(library, card, known);
+    if (wanted.isEmpty()) {
         return false;
     }
     for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
