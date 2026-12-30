@@ -361,7 +361,7 @@ struct EffectPlanContext
     [[nodiscard]] Server_Player *spellControllerAfterPlan(const Server_Card *spell, Server_Player *holder) const
     {
         return plannedSpellController && plannedSpellController->contains(spell) ? plannedSpellController->value(spell)
-                                                                                : holder;
+                                                                                 : holder;
     }
     /// ask() for a question whose options include one of those cards, so its draw can no longer be taken back.
     std::function<bool(const PromptSpec &spec, QStringList &keys)> askRevealingDraw;

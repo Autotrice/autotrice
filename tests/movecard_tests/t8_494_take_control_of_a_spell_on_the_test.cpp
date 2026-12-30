@@ -17,9 +17,9 @@
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <algorithm>
 #include <QMap>
 #include <QString>
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
@@ -136,10 +136,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bolt", "Test Snatch", "Test Snatch Link", "Test Bear", "Test Exchanger", "Test Twin Bolt",
-          "Test Ward Counter", "Test Bear", "Test Snatch Turn", "Test Snatch Player", "Test Own Bolt", "Test Thief",
-          "Test Snatch Twice"}) {
+    for (const char *name : {"Test Bolt", "Test Snatch", "Test Snatch Link", "Test Bear", "Test Exchanger",
+                             "Test Twin Bolt", "Test Ward Counter", "Test Bear", "Test Snatch Turn",
+                             "Test Snatch Player", "Test Own Bolt", "Test Thief", "Test Snatch Twice"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -857,7 +856,8 @@ TEST_F(ControlSpellTest, ANewTargetOfAStolenSpellIsJudgedForTheNewController)
                 found = true;
             }
         }
-        const bool picksTarget = std::any_of(options.begin(), options.end(), [](const auto &o) { return o.cardId >= 0; });
+        const bool picksTarget =
+            std::any_of(options.begin(), options.end(), [](const auto &o) { return o.cardId >= 0; });
         if (picksTarget) { // the yes / no prompt comes first
             ASSERT_TRUE(found) << "the taker's own creature is offered";
         }
