@@ -525,10 +525,7 @@ QString applyDamageEvent(Server_Game *game,
                                 QStringLiteral("; %1 lost %2 %3 counter(s)")
                                     .arg(nameOf(victimCard), QString::number(taken), counterKindForTarget);
                         }
-                        if (held == taken &&
-                            victimCard->getCounter(victimCard->counterIdForType(QStringLiteral("loyalty"))) +
-                                    victimCard->getCounter(victimCard->counterIdForType(QStringLiteral("defense"))) ==
-                                0 &&
+                        if (held == taken && serverrules::loyaltyCountersOn(victimCard) == 0 &&
                             options.noCountersLeft) {
                             options.noCountersLeft->append({victim, victimCard});
                         }
