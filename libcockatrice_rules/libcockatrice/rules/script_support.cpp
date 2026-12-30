@@ -11408,6 +11408,14 @@ bool FaceSupport::hasAutomatedEtb(const CardFace &face) const
     return EtbCopySpec::parse(face).isReadable() || EtbChooseSpec::parse(face).isReadable();
 }
 
+QStringList effectApis()
+{
+    QStringList apis = supportedApis().keys() + EffectRegistry::instance().apis();
+    apis.removeDuplicates();
+    apis.sort();
+    return apis;
+}
+
 const QSet<QString> &playerDefinedApis()
 {
     static const QSet<QString> apis = {"Draw",          "LoseLife",     "GainLife",  "DealDamage", "Discard",

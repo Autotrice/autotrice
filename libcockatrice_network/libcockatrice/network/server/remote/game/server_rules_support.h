@@ -20,6 +20,7 @@ class Server_Card;
 class Server_ArrowTarget;
 class Server_CardZone;
 struct DepartedEventCard;
+struct EffectStatic;
 class Server_Game;
 class Server_Player;
 struct CombatBlockSnapshot;
@@ -503,6 +504,11 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
                           const rules::CardScriptLibrary &library,
                           int youId,
                           const Server_Card *source = nullptr);
+
+/// EXILED-WITH: the id and zone-change count of the last object @p host was that exiled a card, from the records in
+/// @p entries. Records are not in that order: an ability of an older object can resolve after one of a newer object
+/// (CR 400.7). Leaves both alone when there is no record.
+void lastExilingObject(const QList<EffectStatic> &entries, const Server_Card *host, int &hostId, int &hostChanges);
 
 /// EXILED-WITH: the cards recorded as exiled with @p host, from the effect statics that recorded each one. Empty
 /// when nothing was recorded (a host whose ability never exiled a card, or a record that left the game): the caller

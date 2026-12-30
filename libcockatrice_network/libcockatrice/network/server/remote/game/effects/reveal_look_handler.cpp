@@ -448,11 +448,12 @@ private:
             }
             responder = ctx.targetPlayer;
         }
-        int count = 0;
-        if (!effectsupport::amountOf(link, QStringLiteral("NumCards"), ctx, &count) || count < 1) {
+        const auto read = effectsupport::readCount(link, QStringLiteral("NumCards"), ctx);
+        if (!read) {
             return QStringLiteral(
                 "RearrangeTopOfLibrary needs a number of cards the server can read; resolve it by hand");
         }
+        const int count = *read;
         if (count > kMaxRearrange) {
             return QStringLiteral("RearrangeTopOfLibrary %1 is more than the server looks at (%2); resolve it by hand")
                 .arg(count)
