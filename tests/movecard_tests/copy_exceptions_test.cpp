@@ -406,7 +406,7 @@ TEST_F(CopyExceptionsTest, CloneNewNameIsAnExceptionAndUndoRestoresTheOldCopySta
     EXPECT_FALSE(shell->getAnnotation().contains("named"));
 }
 
-TEST_F(CopyExceptionsTest, ACopyWithAStatedNameIsNotCopiedBytheServerSoItsNameCannotBeLost)
+TEST_F(CopyExceptionsTest, ACopyWithAStatedNameKeepsItWhenCopiedAgain)
 {
     put(players[0], "Test Bear");
     Server_Card *shell = put(players[0], "Test Shell");
@@ -417,16 +417,20 @@ TEST_F(CopyExceptionsTest, ACopyWithAStatedNameIsNotCopiedBytheServerSoItsNameCa
     QList<ResolveUndoStep> steps;
     plan.effects.first()->execute(ges, steps);
     ASSERT_EQ(shell->getCopyMods().newName, QString("Test Mirror Image"));
-    // A token copy of the copy: refused, so the copy of the copy is made by hand with the name it has.
-    EXPECT_NE(cast(players[1], "Test Plain", shell), Response::RespOk);
-    EXPECT_EQ(tokensOf(players[1]), 0);
-    EXPECT_TRUE(zone(players[1], ZoneNames::TABLE)->getCards().isEmpty());
-    // Another Clone is not offered it either: only the bear is a plain card.
+    // A token copy of the copy keeps its stated name and copied face (CR 707.2, 707.9b).
+    ASSERT_EQ(cast(players[1], "Test Plain", shell), Response::RespOk) << refusal().toStdString();
+    EXPECT_EQ(tokensOf(players[1]), 1);
+    const Server_Card *made = zone(players[1], ZoneNames::TABLE)->getCards().last();
+    EXPECT_EQ(made->getCopyOf(), QString("Test Bear"));
+    EXPECT_EQ(made->getCopyMods().newName, QString("Test Mirror Image"));
+    EXPECT_TRUE(made->getAnnotation().contains("named Test Mirror Image"));
+    EXPECT_EQ(serverrules::factsOf(server.library, made, true).name, QString("Test Mirror Image"));
+    // Another Clone is offered the copy too, with its copiable values.
     Server_Card *other = put(players[2], "Test Shell");
     EffectPlan again;
     int offered = 0;
     ASSERT_EQ(planClone("DB$ Clone | Choices$ Creature.Other", other, again, &offered).toStdString(), std::string());
-    EXPECT_EQ(offered, 1);
+    EXPECT_EQ(offered, 3); // the bear, the shell that copied it and the token copy of it
     // A Clone that is itself a copy can't become another by the server either.
     EffectPlan third;
     EXPECT_FALSE(planClone("DB$ Clone | Choices$ Creature.Other", shell, third).isEmpty());
@@ -457,9 +461,14 @@ TEST_F(CopyExceptionsTest, EntersAsACopyKeepsTheStatedNameAndUndoesAsOneUnit)
     EXPECT_EQ(imposter->getCopyMods().newName, QString("Test Impostor"));
     EXPECT_EQ(imposter->getCopyMods().addTypes, QStringList{"Legendary"});
     EXPECT_TRUE(imposter->getAnnotation().contains("named Test Impostor"));
-    // The copy of the copy (with its name and exceptions): not made by the server, it is made by hand.
-    EXPECT_NE(cast(players[2], "Test Plain", imposter), Response::RespOk);
-    EXPECT_EQ(tokensOf(players[2]), 0);
+    // The copy of the copy (with its name and exceptions) is copied on too.
+    ASSERT_EQ(cast(players[2], "Test Plain", imposter), Response::RespOk) << refusal().toStdString();
+    EXPECT_EQ(tokensOf(players[2]), 1);
+    const Server_Card *made = zone(players[2], ZoneNames::TABLE)->getCards().last();
+    EXPECT_EQ(made->getCopyOf(), QString("Test Bear"));
+    EXPECT_EQ(made->getCopyMods().newName, QString("Test Impostor"));
+    EXPECT_EQ(made->getCopyMods().addTypes, QStringList{"Legendary"});
+    ASSERT_EQ(undoResolve(players[2]), Response::RespOk);
     ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
     EXPECT_TRUE(imposter->getCopyOf().isEmpty());
     EXPECT_TRUE(imposter->getCopyMods().isEmpty());

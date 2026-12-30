@@ -732,7 +732,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     bool refuse = false;
                     for (const Step &earlier : steps) {
                         refuse = refuse || (earlier.kind != Step::Draw && earlier.kind != Step::Life &&
-                                            earlier.kind != Step::Discard && earlier.kind != Step::Designation);
+                                            earlier.kind != Step::Discard);
                     }
                     for (const effectsupport::MoveChoice &option : verdict.choices) {
                         const bool exile = option.zone == QLatin1String(ZoneNames::EXILE);
