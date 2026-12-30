@@ -7160,4 +7160,23 @@ void noteTargetVanished(Server_Game *game,
     spell->setVanishedFacts(all);
 }
 
+rules::Match staticConditionMatch(Server_Game *game,
+                                  const rules::CardScriptLibrary &library,
+                                  const QList<Server_Player *> &players,
+                                  const rules::StaticCondition &condition,
+                                  const rules::CardFace &face,
+                                  Server_Player *controller,
+                                  const Server_Card *source)
+{
+    if (!condition.conditional) {
+        return rules::Match::Yes;
+    }
+    if (!game || !controller || !condition.isSupported() || !condition.unmeasurable(face.svars).isEmpty()) {
+        return rules::Match::Unknown;
+    }
+    rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
+    board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+    return condition.evaluate(condition.measure(board, face.svars));
+}
+
 } // namespace serverrules

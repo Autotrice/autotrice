@@ -754,13 +754,8 @@ rules::Match conditionHolds(const rules::ManaAbility &ability,
                             Server_Game *game,
                             const rules::CardScriptLibrary &library)
 {
-    if (!ability.condition.conditional) {
-        return rules::Match::Yes;
-    }
-    const QList<Server_Player *> players = serverrules::livePlayers(game);
-    const rules::BoardView board =
-        serverrules::buildBoard(players, library, player, card, serverrules::anyTypeChangingStatic(players, library));
-    return ability.condition.evaluate(ability.condition.measure(board, face.svars));
+    return serverrules::staticConditionMatch(game, library, serverrules::livePlayers(game), ability.condition, face,
+                                             player, card);
 }
 
 /// ManaReflected: the letters the matching permanents could produce. @p known is false when one of them has a mana
