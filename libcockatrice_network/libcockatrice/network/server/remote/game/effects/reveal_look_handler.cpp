@@ -137,10 +137,7 @@ public:
             ResponseContainer shuffleRc(0);
             owner->cmdShuffle(command, shuffleRc, ges);
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = owner->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, owner->getPlayerId(), -1);
         step.data.insert(QStringLiteral("looked"), toVariants(looked));
         step.data.insert(QStringLiteral("ordered"), toVariants(ordered));
         step.data.insert(QStringLiteral("shuffled"), shuffle);
@@ -326,10 +323,7 @@ public:
             return;
         }
         applyOrder(owner, ges, zone, final);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = owner->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, owner->getPlayerId(), -1);
         step.data.insert(QStringLiteral("zoneOrder"), true);
         step.data.insert(QStringLiteral("zoneName"), zoneName);
         step.data.insert(QStringLiteral("before"), toVariants(before));

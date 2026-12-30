@@ -67,11 +67,8 @@ public:
         a->setPairedWith(b);
         b->setPairedWith(a);
         serverrules::invalidateActiveEvalCache(game);
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = a->getZone()->getPlayer()->getPlayerId();
-        undoStep.cardId = a->getId();
+        ResolveUndoStep undoStep =
+            effecthandlers::handlerStep(kFamily, a->getZone()->getPlayer()->getPlayerId(), a->getId());
         undoStep.drawnCardIds = {b->getZone()->getPlayer()->getPlayerId(), b->getId()};
         undoSteps.append(undoStep);
     }

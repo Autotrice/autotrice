@@ -591,11 +591,8 @@ static void endEffectStatic(Server_Game *game, int effectId, const QString &sour
     const EffectStatic entry = entries[index];
     game->removeEffectStaticById(effectId);
     serverrules::invalidateActiveEvalCache(game);
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = QStringLiteral("EffectStatic");
-    step.playerId = entry.controllerId;
-    step.cardId = entry.sourceCardId;
+    ResolveUndoStep step =
+        effecthandlers::handlerStep(QStringLiteral("EffectStatic"), entry.controllerId, entry.sourceCardId);
     step.data.insert(QStringLiteral("ended"), true);
     step.data.insert(QStringLiteral("endedIndex"), index);
     step.data.insert(QStringLiteral("endedMoment"), game->effectsNextMoment());

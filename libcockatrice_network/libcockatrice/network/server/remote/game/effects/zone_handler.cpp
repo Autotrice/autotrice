@@ -433,10 +433,7 @@ public:
             entry.returnProviderId = host->getProviderId();
             entry.returnFace = host->getActiveFace();
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = hostController->getPlayerId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, hostController->getPlayerId(), -1);
         undoStep.data.insert(QStringLiteral("exileLinkId"), game->addEffectStatic(entry));
         undoSteps.append(undoStep);
     }
@@ -602,10 +599,7 @@ public:
             if (card) {
                 entry.remembered.append({card, card->getId(), ZoneNames::EXILE});
             }
-            ResolveUndoStep undoStep;
-            undoStep.kind = ResolveUndoStep::Handler;
-            undoStep.handler = kFamily;
-            undoStep.playerId = controller->getPlayerId();
+            ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), -1);
             undoStep.data.insert(QStringLiteral("exileLinkId"), game->addEffectStatic(entry));
             undoSteps.append(undoStep);
         };
@@ -784,11 +778,7 @@ public:
                 mutators::setCardTapped(enterer, ges, card->getId(), true, false);
             }
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = owner->getPlayerId();
-        undoStep.cardId = card->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, owner->getPlayerId(), card->getId());
         undoStep.data.insert(QStringLiteral("fromId"), fromId);
         undoStep.data.insert(QStringLiteral("fromZoneChanges"), fromZoneChanges);
         undoStep.data.insert(QStringLiteral("zone"), destination);
@@ -982,11 +972,7 @@ public:
                 mutators::setCardTapped(enterer, ges, card->getId(), true, false);
             }
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = owner->getPlayerId();
-        undoStep.cardId = card->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, owner->getPlayerId(), card->getId());
         undoStep.data.insert(QStringLiteral("origin"), origin);
         undoStep.data.insert(QStringLiteral("fromId"), fromId);
         undoStep.data.insert(QStringLiteral("fromZoneChanges"), fromZoneChanges);
@@ -1000,11 +986,8 @@ public:
         }
         undoSteps.append(undoStep);
         if (becameCommander) {
-            ResolveUndoStep commanderStep;
-            commanderStep.kind = ResolveUndoStep::Handler;
-            commanderStep.handler = QStringLiteral("AlterAttribute");
-            commanderStep.playerId = enterer->getPlayerId();
-            commanderStep.cardId = card->getId();
+            ResolveUndoStep commanderStep =
+                effecthandlers::handlerStep(QStringLiteral("AlterAttribute"), enterer->getPlayerId(), card->getId());
             commanderStep.data.insert(QStringLiteral("attribute"), QStringLiteral("Commander"));
             undoSteps.append(commanderStep);
         }
@@ -1392,11 +1375,7 @@ public:
                 ges.enqueueGameEvent(notice, owner->getPlayerId());
             }
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = owner->getPlayerId();
-        undoStep.cardId = card->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, owner->getPlayerId(), card->getId());
         if (enterer != owner) {
             undoStep.data.insert(QStringLiteral("holder"), enterer->getPlayerId());
         }
@@ -1925,11 +1904,8 @@ public:
         for (const serverrules::PlayPermission &g : before) {
             saved.append(QVariant::fromValue(g));
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = host->getZone() ? host->getZone()->getPlayer()->getPlayerId() : -1;
-        step.cardId = host->getId();
+        ResolveUndoStep step = effecthandlers::handlerStep(
+            kFamily, host->getZone() ? host->getZone()->getPlayer()->getPlayerId() : -1, host->getId());
         step.data.insert(QStringLiteral("imprintedPermissions"), saved);
         undoSteps.append(step);
     }

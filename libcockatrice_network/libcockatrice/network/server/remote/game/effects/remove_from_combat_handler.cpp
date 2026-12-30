@@ -99,11 +99,7 @@ public:
             game->noteAttackedPlayer(source, to.playerId, true, playerId, to.cardId < 0);
         }
         combat::sendChanged(game, ges);
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = playerId;
-        undoStep.cardId = card->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, playerId, card->getId());
         undoStep.combatBefore = snapshot;
         undoStep.data.insert(kWasAttacking, false);
         undoStep.data.insert(kOldDefender, oldPlayer);
@@ -139,11 +135,7 @@ public:
             if (combat::enterAttacking(game, ges, owner, card, to.playerId, to.cardId).isEmpty()) {
                 continue; // the chosen defender is gone: the card stays out of combat, nothing to undo
             }
-            ResolveUndoStep undoStep;
-            undoStep.kind = ResolveUndoStep::Handler;
-            undoStep.handler = kFamily;
-            undoStep.playerId = owner->getPlayerId();
-            undoStep.cardId = card->getId();
+            ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, owner->getPlayerId(), card->getId());
             undoStep.combatBefore = snapshot;
             undoStep.data.insert(kWasAttacking, false);
             undoSteps.append(undoStep);
@@ -172,11 +164,7 @@ public:
         if (!combat::removeFromCombat(game, ges, playerId, card->getId(), unblock)) {
             return; // not in combat: nothing happened, nothing to undo
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = playerId;
-        undoStep.cardId = card->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, playerId, card->getId());
         undoStep.combatBefore = snapshot;
         undoStep.data.insert(kWasAttacking, wasAttacking);
         undoSteps.append(undoStep);

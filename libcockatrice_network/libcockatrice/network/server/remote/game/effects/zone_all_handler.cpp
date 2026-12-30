@@ -343,10 +343,7 @@ private:
 
     ResolveUndoStep cardsStep(const QVariantList &cards, const QVariantList &fromIds = QVariantList()) const
     {
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = caster->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, caster->getPlayerId(), -1);
         step.data.insert(QStringLiteral("mode"), QStringLiteral("cards"));
         step.data.insert(QStringLiteral("cards"), cards);
         if (!fromIds.isEmpty()) {
