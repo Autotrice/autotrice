@@ -682,11 +682,8 @@ void offerSpentManaTriggers(Server_Game *game,
                                        QStringLiteral("the mana pool was mixed; the spent-mana trigger may have been "
                                                       "missed"),
                                        QStringLiteral("trigger"), spec.mode);
-                Event_GameLogNotice notice;
-                notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-                notice.set_card_name(effecthandlers::nameOf(host).toStdString());
-                notice.set_reason(reason.toStdString());
-                ges.enqueueGameEvent(notice, caster->getPlayerId());
+                ges.enqueueGameEvent(gaplog::resolveRefusedNotice(-1, effecthandlers::nameOf(host), {}, reason),
+                                     caster->getPlayerId());
                 continue;
             }
             for (int n = 0; n < source.low; ++n) {
@@ -1596,12 +1593,11 @@ void offerTriggers(Server_Game *game,
         reportedUnknownLoss.insert(key);
         gaplog::noteResolveGap(game, QStringLiteral("trigger:lose-abilities-unknown"), cardName, source, {}, {},
                                QStringLiteral("trigger"), mode);
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-        notice.set_card_name(cardName.toStdString());
-        notice.set_reason(
-            QStringLiteral("%1 may have lost its abilities; resolve its trigger by hand").arg(cardName).toStdString());
-        ges.enqueueGameEvent(notice, playerId);
+        ges.enqueueGameEvent(
+            gaplog::resolveRefusedNotice(
+                -1, cardName,
+                {}, QStringLiteral("%1 may have lost its abilities; resolve its trigger by hand").arg(cardName)),
+            playerId);
     };
     auto watcherFactsOf = [&](const Watcher &watcher) {
         if (watcher.card) {

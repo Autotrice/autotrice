@@ -56,13 +56,9 @@ void refuse(Server_Game *game,
 {
     gaplog::noteResolveGap(game, QStringLiteral("pick:enter-choice-manual"), card->getName(), {}, {},
                            QStringLiteral("%1: %2").arg(what, reason), QStringLiteral("enter-copy")); // GAP-LOG-2
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-    notice.set_card_id(card->getId());
-    notice.set_card_name(effecthandlers::nameOf(card).toStdString());
-    notice.set_zone_name(ZoneNames::TABLE);
-    notice.set_reason(QStringLiteral("%1 by hand: %2").arg(what, reason).toStdString());
-    game->enqueueRefusal(notice, controller->getPlayerId(), card, ges);
+    game->enqueueRefusal(gaplog::resolveRefusedNotice(card->getId(), effecthandlers::nameOf(card), ZoneNames::TABLE,
+                                                      QStringLiteral("%1 by hand: %2").arg(what, reason)),
+                         controller->getPlayerId(), card, ges);
 }
 
 /// The permanents @p entering could become a copy of, and whether some permanent the choice allows is one the server
