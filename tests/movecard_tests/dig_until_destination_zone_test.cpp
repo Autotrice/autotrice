@@ -102,7 +102,9 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(i < 3 ? (i == 0 ? "Test Dig Ok" : i == 1 ? "Test Dig Rest Stack" : "Test Dig Found Stack")
+        deck.addCard(i < 3 ? (i == 0   ? "Test Dig Ok"
+                              : i == 1 ? "Test Dig Rest Stack"
+                                       : "Test Dig Found Stack")
                            : "Test Bear",
                      "main");
     }

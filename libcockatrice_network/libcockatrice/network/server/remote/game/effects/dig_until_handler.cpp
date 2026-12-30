@@ -565,8 +565,7 @@ public:
             if (answer.value(0) != QLatin1String("yes")) {
                 if (link.has(QStringLiteral("OptionalNoDestination"))) {
                     // OptionalNoDestination$: a declined found card goes there (the hand) rather than with the rest.
-                    if (!digZoneOf(link.param(QStringLiteral("OptionalNoDestination")).trimmed(),
-                                   result.foundZone)) {
+                    if (!digZoneOf(link.param(QStringLiteral("OptionalNoDestination")).trimmed(), result.foundZone)) {
                         return manual;
                     }
                     result.tapped = false;
