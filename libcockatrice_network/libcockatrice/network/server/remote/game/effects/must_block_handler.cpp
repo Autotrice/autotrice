@@ -12,6 +12,7 @@
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
+#include "../effect_support.h"
 #include "../server_rules_support.h"
 #include "defined_choosers.h"
 
@@ -181,8 +182,8 @@ public:
                                                                                : QStringLiteral("the attacker"));
         QMap<QString, EffectTarget> byKey;
         for (Server_Player *p : ctx.players) {
-            for (Server_Card *card : serverrules::permanentsOf(p)) {
-                if (card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
+            for (Server_Card *card : effectsupport::livePermanentsOf(ctx, p)) {
+                if (card->isOfferedTrigger()) {
                     continue;
                 }
                 rules::CardFacts facts = serverrules::factsOf(

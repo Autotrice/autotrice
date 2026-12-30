@@ -377,8 +377,10 @@ public:
                 !reason.isEmpty()) {
                 return reason;
             }
-            for (const EffectTarget &each : named) {
-                if (each.card && each.controller && !(ctx.isLeaving && ctx.isLeaving(each.card))) {
+            QList<EffectTarget> live;
+            effectsupport::liveSubjects(ctx, named, effectsupport::LeavingPolicy::Skip, QString(), live);
+            for (const EffectTarget &each : live) {
+                if (each.card && each.controller) {
                     magnet.append({each.controller->getPlayerId(), ZoneNames::TABLE, each.card->getId()});
                 }
             }

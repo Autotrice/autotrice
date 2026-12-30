@@ -259,10 +259,7 @@ public:
                                                  "remembers; do it by hand"));
                 }
                 for (Server_Player *player : ctx.players) {
-                    for (Server_Card *permanent : serverrules::permanentsOf(player)) {
-                        if (ctx.isLeaving && ctx.isLeaving(permanent)) {
-                            continue;
-                        }
+                    for (Server_Card *permanent : effectsupport::livePermanentsOf(ctx, player)) {
                         // A face-down permanent is judged as what it shows: factsOf gives it the 2/2 creature it is,
                         // with no name and no types beyond that, so it can match `Creature` without leaking its face.
                         rules::CardFacts facts = serverrules::factsOf(*ctx.library, permanent, player == ctx.caster);

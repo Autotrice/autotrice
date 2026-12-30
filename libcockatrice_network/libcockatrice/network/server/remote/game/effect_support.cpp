@@ -8488,6 +8488,22 @@ QString liveSubjects(const EffectPlanContext &ctx,
     return {};
 }
 
+QList<Server_Card *> liveCards(const EffectPlanContext &ctx, const QList<Server_Card *> &in)
+{
+    QList<Server_Card *> result;
+    for (Server_Card *card : in) {
+        if (!ctx.leaving(card)) {
+            result.append(card);
+        }
+    }
+    return result;
+}
+
+QList<Server_Card *> livePermanentsOf(const EffectPlanContext &ctx, const Server_Player *player)
+{
+    return liveCards(ctx, serverrules::permanentsOf(player));
+}
+
 bool pickManaValue(const EffectPlanContext &ctx, const Server_Card *card, int &value)
 {
     if (!ctx.library) {

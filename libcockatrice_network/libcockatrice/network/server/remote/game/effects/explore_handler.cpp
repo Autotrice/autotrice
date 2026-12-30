@@ -298,14 +298,17 @@ public:
         // left on top is revealed again by the next explorer. `used[controller]` is how many cards of that library the
         // earlier explorers have already taken, so the planner reads the library as it will be when each one resolves.
         QHash<Server_Player *, int> used;
-        for (const EffectTarget &entry : named) {
+        QList<EffectTarget> live;
+        if (const QString reason = effectsupport::liveSubjects(ctx, named, effectsupport::LeavingPolicy::Refuse,
+                                                               QStringLiteral("explore"), live);
+            !reason.isEmpty()) {
+            return reason;
+        }
+        for (const EffectTarget &entry : live) {
             Server_Card *subject = entry.card;
             Server_Player *controller = entry.controller;
             if (!subject || !controller) {
                 return QStringLiteral("the exploring creature is not on the battlefield; resolve it by hand");
-            }
-            if (ctx.isLeaving && ctx.isLeaving(subject)) {
-                return QStringLiteral("%1 is leaving the battlefield; explore by hand").arg(nameOf(subject));
             }
             Server_CardZone *deck = controller->getZones().value(ZoneNames::DECK);
             if (!deck) {

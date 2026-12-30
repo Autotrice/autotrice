@@ -9,6 +9,7 @@
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_player.h"
+#include "../effect_support.h"
 #include "../server_rules_support.h"
 
 #include <libcockatrice/rules/card_script.h>
@@ -121,10 +122,8 @@ public:
         }
         QList<Server_Card *> candidates;
         QMap<int, int> powerOf;
-        for (Server_Card *card : effecthandlers::enlistCandidates(*ctx.library, ctx.caster, attacker)) {
-            if (ctx.isLeaving && ctx.isLeaving(card)) {
-                continue;
-            }
+        for (Server_Card *card :
+             effectsupport::liveCards(ctx, effecthandlers::enlistCandidates(*ctx.library, ctx.caster, attacker))) {
             const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
             if (!facts.powerKnown) {
                 return QStringLiteral("can't tell %1's power; enlist by hand").arg(nameOf(card));

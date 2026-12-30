@@ -1269,8 +1269,8 @@ public:
                 const rules::ValidSelector selector =
                     rules::ValidSelector::parse(spec.rememberValid, false, false, true);
                 for (Server_Player *p : ctx.players) {
-                    for (Server_Card *permanent : serverrules::permanentsOf(p)) {
-                        if (permanent->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(permanent))) {
+                    for (Server_Card *permanent : effectsupport::livePermanentsOf(ctx, p)) {
+                        if (permanent->getFaceDown()) {
                             continue;
                         }
                         rules::CardFacts facts = serverrules::factsOf(

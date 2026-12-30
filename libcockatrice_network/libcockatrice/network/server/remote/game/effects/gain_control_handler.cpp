@@ -750,9 +750,8 @@ public:
         QList<std::shared_ptr<PlannedEffect>> own; // the taker's own matches: untap / keywords only
         for (int i = 0; i < seats.size() && (massTake || seats.size() > 1); ++i) {
             Server_Player *holder = seats[i];
-            Server_CardZone *table = tableOf(holder);
-            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-                if (card->isOfferedTrigger() || !serverrules::exists(card) || (ctx.isLeaving && ctx.isLeaving(card))) {
+            for (Server_Card *card : effectsupport::livePermanentsOf(ctx, holder)) {
+                if (card->isOfferedTrigger()) {
                     continue;
                 }
                 const Server_Card *source = ctx.sourcePermanent;
