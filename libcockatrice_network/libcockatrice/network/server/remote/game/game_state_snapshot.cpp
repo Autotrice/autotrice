@@ -2043,6 +2043,7 @@ bool GameStateDelta::apply(Server_Game *game, QString *why) const
         const ZoneKey place = placesAfter.value(card, NO_PLACE);
         const Server_AbstractPlayer *player = game->getPlayers().value(place.first, nullptr);
         Server_Card *current = madeAgain.current(card, player ? player->getZones().value(place.second) : nullptr);
+        fprintf(stderr, "DBG added live=%d parked=%d tok=%d serial=%d cur=%d\n", int(live.contains(card)), int(game->snapshotRegistry().isParked(card)), int(card->getDestroyOnZoneChange()), int(card->getSerial()), int(current != nullptr));
         if (!current) {
             if (why) {
                 *why = QStringLiteral("a token this entry made is gone; undo what removed it first");
