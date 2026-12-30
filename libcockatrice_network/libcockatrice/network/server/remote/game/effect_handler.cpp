@@ -30,6 +30,12 @@ QString EffectPlanContext::sourceLabel() const
     return spell && !spell->getFaceDown() ? spell->getName() : QString();
 }
 
+QString EffectPlanContext::sourceLabelOr(const QString &fallback) const
+{
+    const QString label = sourceLabel();
+    return label.isEmpty() ? fallback : label;
+}
+
 QStringList EffectHandler::targetZones() const
 {
     return {QString::fromLatin1(ZoneNames::TABLE)};

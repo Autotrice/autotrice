@@ -395,6 +395,8 @@ struct EffectPlanContext
     /// The name a buff, effect or notice shows as its source: the resolving spell's name, or empty when there is
     /// no spell or it is face down (its real name must not reach other players).
     QString sourceLabel() const;
+    /// sourceLabel(), or @p fallback when that is empty (for text that must read as a sentence).
+    QString sourceLabelOr(const QString &fallback) const;
 };
 
 /// One board change a handler planned. Runs after every link of the chain has been planned.

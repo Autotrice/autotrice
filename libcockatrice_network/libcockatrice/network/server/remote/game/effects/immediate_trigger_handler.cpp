@@ -822,7 +822,7 @@ public:
 
         const rules::ScriptAbility execLink = rules::ScriptAbility::parse(ctx.svars->value(execute));
         const QString desc = execLink.param(QStringLiteral("SpellDescription")).trimmed();
-        const QString sourceName = ctx.spell->getName();
+        const QString sourceName = ctx.sourceLabel();
         const QString annotation =
             (desc.isEmpty() ? QStringLiteral("Trigger: %1. Resolve it, or move it away to decline.").arg(sourceName)
                             : QStringLiteral("Trigger: %1 — %2").arg(sourceName, desc))

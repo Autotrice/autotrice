@@ -174,7 +174,7 @@ public:
             for (Server_Card *card : arriving) {
                 out.effects.append(std::make_shared<GrantArrivingEffect>(
                     ctx.game, ctx.players, card, ctx.caster->getPlayerId(),
-                    ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString(), permanent));
+                    ctx.sourceLabel(), permanent));
             }
             return {};
         }
@@ -226,7 +226,7 @@ public:
         if (!noLonger && !ctx.caster) { // ending a goad needs no player
             return QStringLiteral("there is no player to goad for; do it by hand");
         }
-        const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        const QString source = ctx.sourceLabel();
         const bool rememberGoaded = link.param(QStringLiteral("RememberGoaded")).trimmed() == QLatin1String("True");
         QList<Server_Card *> goaded; // collected first: a refusal partway leaves the shared memory untouched
         for (const EffectTarget &each : subjects) {
