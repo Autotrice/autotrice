@@ -14,6 +14,11 @@ namespace gamestate
 
 bool GameScalars::operator==(const GameScalars &other) const
 {
+    // Binds every field, so one added or removed fails to compile here: compare it below.
+    [[maybe_unused]] const auto &[activePlayer_, activePhase_, serverUntapTurn_, serverUntapKeptTapped_, turnNumber_,
+                                  dayTime_, enduringStory_, enduringStoryTracked_, startingPlayerId_,
+                                  pregameStartingPlayerId_, turnsTaken_, rolledFirstPlayer_, turnOrderReversed_,
+                                  pendingTriggerEvents_, staticOfferQueue_] = *this;
     return rsame(activePlayer, other.activePlayer) && rsame(activePhase, other.activePhase) &&
            rsame(serverUntapTurn, other.serverUntapTurn) && rsame(serverUntapKeptTapped, other.serverUntapKeptTapped) &&
            rsame(turnNumber, other.turnNumber) && rsame(dayTime, other.dayTime) &&
@@ -78,14 +83,17 @@ void restoreGameScalars(Server_Game *game, const GameScalars &state)
 
 bool RulesAccess::sameCombat(const CombatState &a, const CombatState &b)
 {
-    return rsame(a.attacks, b.attacks) && a.attackersConfirmed_ == b.attackersConfirmed_ &&
-           a.blockersConfirmed_ == b.blockersConfirmed_ && a.blockConfirmedBy_ == b.blockConfirmedBy_ &&
-           a.damageStep_ == b.damageStep_ && a.dealtFirstStrike_ == b.dealtFirstStrike_ &&
-           a.tappedByDeclare_ == b.tappedByDeclare_ && rsame(a.issues_, b.issues_) &&
-           a.attackOffers_ == b.attackOffers_ && a.blockOffers_ == b.blockOffers_ &&
-           a.effectBlockedOffered_ == b.effectBlockedOffered_ &&
-           a.effectBlockPairsOffered_ == b.effectBlockPairsOffered_ && a.putBlockingPairs_ == b.putBlockingPairs_ &&
-           a.ninjutsuDefenders_ == b.ninjutsuDefenders_;
+    // Binds every field, so one added or removed fails to compile here.
+    const auto fields = [](const CombatState &x) {
+        [[maybe_unused]] const auto &[attacks, attackersConfirmed, blockersConfirmed, blockConfirmedBy, damageStep,
+                                      dealtFirstStrike, tappedByDeclare, attackRequirementsAtConfirm, issues,
+                                      attackOffers, blockOffers, effectBlockedOffered, effectBlockPairsOffered,
+                                      putBlockingPairs, ninjutsuDefenders] = x;
+        return std::tie(attacks, attackersConfirmed, blockersConfirmed, blockConfirmedBy, damageStep, dealtFirstStrike,
+                        tappedByDeclare, attackRequirementsAtConfirm, issues, attackOffers, blockOffers,
+                        effectBlockedOffered, effectBlockPairsOffered, putBlockingPairs, ninjutsuDefenders);
+    };
+    return rsame(fields(a), fields(b));
 }
 
 bool RulesAccess::sameEnterQueue(const EnterPromptQueue &a, const EnterPromptQueue &b)
@@ -97,38 +105,16 @@ bool RulesAccess::sameEnterQueue(const EnterPromptQueue &a, const EnterPromptQue
 
 bool RulesAccess::sameBook(const serverrules::PlayPermissionBook &a, const serverrules::PlayPermissionBook &b)
 {
-    const auto sameList = [](const auto &x, const auto &y, auto eq) {
-        if (x.size() != y.size()) {
-            return false;
-        }
-        for (qsizetype i = 0; i < x.size(); ++i) {
-            if (!eq(x.at(i), y.at(i))) {
-                return false;
-            }
-        }
-        return true;
+    // Binds every field, so one added or removed fails to compile here. sent and lastEpoch only say what clients were
+    // last told / when the book was last pruned, not game state.
+    const auto fields = [](const serverrules::PlayPermissionBook &x) {
+        [[maybe_unused]] const auto &[castSources, grants, lastEpoch, lastLimitGroup, spendOffers, castSpends,
+                                      exileOffers, castKeywords, lastCastKeyword, sent, liveGroups, limitBudget,
+                                      limitMembers] = x;
+        return std::tie(castSources, grants, lastLimitGroup, spendOffers, castSpends, exileOffers, castKeywords,
+                        lastCastKeyword, liveGroups, limitBudget, limitMembers);
     };
-    const auto sameCast = [](const auto &x, const auto &y) {
-        return x.card == y.card && x.zoneChanges == y.zoneChanges && x.sources == y.sources;
-    };
-    const auto sameLimit = [](const auto &x, const auto &y) {
-        return x.card == y.card && x.zone == y.zone && x.zoneChanges == y.zoneChanges && x.spent == y.spent;
-    };
-    if (a.limitMembers.size() != b.limitMembers.size()) {
-        return false;
-    }
-    for (auto it = a.limitMembers.constBegin(); it != a.limitMembers.constEnd(); ++it) {
-        const auto other = b.limitMembers.constFind(it.key());
-        if (other == b.limitMembers.constEnd() || !sameList(it.value(), other.value(), sameLimit)) {
-            return false;
-        }
-    }
-    // sent and lastEpoch only say what clients were last told / when the book was last pruned, not game state.
-    return sameList(a.castSources, b.castSources, sameCast) && rsame(a.grants, b.grants) &&
-           a.lastLimitGroup == b.lastLimitGroup && rsame(a.spendOffers, b.spendOffers) &&
-           rsame(a.castSpends, b.castSpends) && rsame(a.exileOffers, b.exileOffers) &&
-           rsame(a.castKeywords, b.castKeywords) && a.lastCastKeyword == b.lastCastKeyword &&
-           a.liveGroups == b.liveGroups && a.limitBudget == b.limitBudget;
+    return rsame(fields(a), fields(b));
 }
 
 void RulesAccess::restoreBook(serverrules::PlayPermissionBook &book,
