@@ -398,10 +398,7 @@ public:
             }
             // Whose targets "you" means once the earlier links ran (CR 115.1, 601.2c): a stolen spell's new
             // controller chooses.
-            Server_Player *controller = holder;
-            if (ctx.plannedSpellController && ctx.plannedSpellController->contains(spell)) {
-                controller = ctx.plannedSpellController->value(spell);
-            }
+            Server_Player *controller = ctx.spellControllerAfterPlan(spell, holder);
             if (!spec.validTgts.isEmpty() && !spec.allowsKind(stackKindOf(spell), holder == ctx.caster)) {
                 return QStringLiteral("%1 is not a legal target (%2)")
                     .arg(nameOf(spell), spec.targetType.isEmpty() ? QStringLiteral("Spell") : spec.targetType);

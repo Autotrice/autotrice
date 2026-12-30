@@ -17,6 +17,7 @@
 #include "server_test_helpers.h"
 
 #include <QList>
+#include <algorithm>
 #include <QMap>
 #include <QString>
 #include <gtest/gtest.h>
@@ -107,6 +108,15 @@ const char *kScripts[][2] = {
                    "SVar:DBTake:DB$ ControlSpell | Defined$ Targeted | Mode$ Gain\n"},
     {"ownbolt", "Name:Test Own Bolt\nManaCost:R\nTypes:Instant\n"
                 "A:SP$ DealDamage | ValidTgts$ Creature.YouCtrl | NumDmg$ 3\n"},
+    {"thief", "Name:Test Thief\nManaCost:2 U\nTypes:Enchantment\n"
+              "T:Mode$ SpellCast | ValidCard$ Instant | ValidActivatingPlayer$ Opponent | TriggerZones$ Battlefield | "
+              "Execute$ TrigSteal\n"
+              "SVar:TrigSteal:DB$ ControlSpell | Defined$ TriggeredSpellAbility | Mode$ Gain | SubAbility$ DBEach\n"
+              "SVar:DBEach:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | CopyForEachCanTarget$ Creature\n"},
+    {"snatchtwice", "Name:Test Snatch Twice\nManaCost:2 U U\nTypes:Instant\n"
+                    "A:SP$ ControlSpell | ValidTgts$ Card | TargetType$ Spell | Mode$ Gain | SubAbility$ DBPass\n"
+                    "SVar:DBPass:DB$ ControlSpell | Defined$ Targeted | Mode$ Gain | "
+                    "NewController$ NextPlayerToYourRight\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"snatchturn", "Name:Test Snatch Turn\nManaCost:4 U U\nTypes:Instant\n"
                    "A:SP$ ControlSpell | ValidTgts$ Card | TargetType$ Spell | Mode$ Gain | SubAbility$ DBChoose\n"
@@ -128,7 +138,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Bolt", "Test Snatch", "Test Snatch Link", "Test Bear", "Test Exchanger", "Test Twin Bolt",
-          "Test Ward Counter", "Test Bear", "Test Snatch Turn", "Test Snatch Player", "Test Own Bolt"}) {
+          "Test Ward Counter", "Test Bear", "Test Snatch Turn", "Test Snatch Player", "Test Own Bolt", "Test Thief",
+          "Test Snatch Twice"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -837,10 +848,18 @@ TEST_F(ControlSpellTest, ANewTargetOfAStolenSpellIsJudgedForTheNewController)
     for (int asked = 0; asked < 2 && game->getPendingResolve(); ++asked) {
         const auto &options = game->getPendingResolve()->spec.options;
         unsigned choice = 0;
+        bool found = false;
         for (int i = 0; i < options.size(); ++i) {
+            EXPECT_FALSE(options[i].cardId == theirs->getId() && options[i].playerId == players[1]->getPlayerId())
+                << "the old controller's creature is not a legal pick for the taker";
             if (options[i].cardId == mine->getId() && options[i].playerId == players[0]->getPlayerId()) {
                 choice = unsigned(i);
+                found = true;
             }
+        }
+        const bool picksTarget = std::any_of(options.begin(), options.end(), [](const auto &o) { return o.cardId >= 0; });
+        if (picksTarget) { // the yes / no prompt comes first
+            ASSERT_TRUE(found) << "the taker's own creature is offered";
         }
         GameCommand command;
         auto *answer = command.MutableExtension(Command_PromptResponse::ext);
@@ -852,4 +871,55 @@ TEST_F(ControlSpellTest, ANewTargetOfAStolenSpellIsJudgedForTheNewController)
     ASSERT_EQ(bolt->getZone()->getPlayer(), players[0]);
     ASSERT_EQ(arrowsFrom(players[0], bolt).size(), 1);
     EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), mine) << "the taker's own creature";
+}
+
+// #2906, CR 707.10 and 115.1: a copy of a spell stolen earlier in the same resolve is aimed for the new controller.
+TEST_F(ControlSpellTest, ACopyOfAStolenSpellIsJudgedForTheNewController)
+{
+    startGame();
+    place(players[0], "Test Thief", ZoneNames::TABLE);
+    Server_Card *theirs = place(players[1], "Test Bear", ZoneNames::TABLE);
+    place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *mine = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[1], "Test Own Bolt", ZoneNames::HAND);
+    ASSERT_TRUE(theirs && mine && bolt);
+    ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[1], bolt, players[1], theirs), Response::RespOk);
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            offer = card;
+        }
+    }
+    ASSERT_TRUE(offer) << "the Thief's trigger is offered to its controller";
+    ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
+    ASSERT_EQ(bolt->getZone()->getPlayer(), players[0]) << "the spell was taken";
+    QList<Server_Card *> copies;
+    for (Server_Player *player : {players[0], players[1]}) {
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card != bolt && !card->isOfferedTrigger()) {
+                copies.append(card);
+            }
+        }
+    }
+    ASSERT_EQ(copies.size(), 1) << "one copy: the only creature the new controller can target";
+    const QList<Server_Arrow *> arrows = arrowsFrom(players[0], copies.first());
+    ASSERT_EQ(arrows.size(), 1);
+    EXPECT_EQ(arrows.first()->getTargetItem(), mine);
+}
+
+// #2906: a second ControlSpell in the same plan starts from where the first one put the spell.
+TEST_F(ControlSpellTest, ASecondStealInTheSamePlanStartsFromTheFirst)
+{
+    startGame();
+    Server_Card *bolt = place(players[1], "Test Bolt", ZoneNames::HAND);
+    Server_Card *snatch = place(players[0], "Test Snatch Twice", ZoneNames::HAND);
+    ASSERT_TRUE(bolt && snatch);
+    ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[1], bolt, players[2], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {snatch}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], snatch, players[0], bolt), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], snatch), Response::RespOk);
+    EXPECT_NE(bolt->getZone()->getPlayer(), players[0]) << "the second link passed it on";
+    EXPECT_EQ(bolt->getZone()->getName(), QString(ZoneNames::STACK));
 }

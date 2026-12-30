@@ -355,6 +355,14 @@ struct EffectPlanContext
     /// hands the spell over). A later link that judges the spell's new targets "for its controller" reads it through
     /// spellControllerAfterPlan(), not the stack the spell still sits on while planning.
     QHash<const Server_Card *, Server_Player *> *plannedSpellController = nullptr;
+    /// Who controls @p spell once the earlier links of this plan ran: the player a planned ControlSpell hands it to,
+    /// else @p holder (the stack it sits on now). The one place that reads the ledger. Its arrows stay with the
+    /// holder until the effect runs.
+    [[nodiscard]] Server_Player *spellControllerAfterPlan(const Server_Card *spell, Server_Player *holder) const
+    {
+        return plannedSpellController && plannedSpellController->contains(spell) ? plannedSpellController->value(spell)
+                                                                                : holder;
+    }
     /// ask() for a question whose options include one of those cards, so its draw can no longer be taken back.
     std::function<bool(const PromptSpec &spec, QStringList &keys)> askRevealingDraw;
     /// One-shot Effect enter-as-a-copy lines an earlier enter batch of this resolve already used up (the Effect
