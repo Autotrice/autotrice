@@ -71,6 +71,15 @@ enum class ObjectState
     return offeredSourceState(ctx.spell);
 }
 
+/// CR 400.7, 607.2a: the zone-change count of the object that @p host was when it made the resolving @p spell: the
+/// count recorded on its trigger or ability token, so a host that left and came back since is not that object. A spell
+/// (its own source), or a token that recorded no count, gives the count @p host has now. @p host must not be null.
+[[nodiscard]] int zoneChangesAsSource(const Server_Card *spell, const Server_Card *host);
+
+/// Whether the permanent the resolving ability came from is still on the battlefield as the same object (CR 400.7).
+/// `Duration$ UntilHostLeavesPlay` does nothing when it is not (CR 610.3c).
+[[nodiscard]] bool sourceStaysOnBattlefield(const EffectPlanContext &ctx);
+
 /// The source card of an offered trigger as the same object (or, for a battlefield source that left, the object it
 /// became one zone change later). Null when the token has no recorded source, it ceased to exist, or it moved again
 /// (CR 400.7: a new object, unknown). Never guessed from the event card.

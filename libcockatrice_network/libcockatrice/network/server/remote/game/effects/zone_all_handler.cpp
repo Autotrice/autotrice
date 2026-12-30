@@ -1335,7 +1335,7 @@ public:
             if (destination != ZoneNames::EXILE || (!fromBattlefield && originZone != ZoneNames::GRAVE)) {
                 return QStringLiteral("this ChangeZoneAll duration is not resolved by the server yet");
             }
-            if (!host || !host->getZone() || host->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+            if (!effectsupport::sourceStaysOnBattlefield(ctx)) {
                 return QStringLiteral("the source has left the battlefield, so nothing is exiled (it would never "
                                       "return); resolve it by hand");
             }
