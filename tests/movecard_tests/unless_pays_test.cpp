@@ -436,6 +436,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
     }
 
@@ -885,6 +886,36 @@ TEST_F(UnlessPaysTest, VariableCounterUnlessWithAShortPoolAsksAgain)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(players[1]->getCounters().value(green)->getCount(), 1);
     EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Insight"), 1) << "not paid: countered";
+}
+
+// #4238: an "unless pays {X}" variable cost with an empty pool and an untapped land asks, and the payer can tap it
+// and pay (not declined from the empty pool).
+TEST_F(UnlessPaysTest, VariableUnlessWithEmptyPoolAndUntappedLandIsAskedAndCanPay)
+{
+    startGame();
+    Server_Card *forest = place(players[0], "Forest", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Test Tariff", ZoneNames::STACK);
+    ASSERT_TRUE(forest && spell);
+    spell->setXPaid(1);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "an untapped land can pay, so the payer is asked";
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.contains(QStringLiteral("{1}")))
+        << game->getPendingResolve()->spec.text.toStdString();
+    answer(0); // pay, with nothing floating
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the mana is not there: asked to tap first";
+    EXPECT_TRUE(game->getPendingResolve()->spec.text.contains(QStringLiteral("Not enough mana")));
+    GameCommand tap;
+    auto *tapMana = tap.MutableExtension(Command_TapForMana::ext);
+    tapMana->set_card_id(forest->getId());
+    tapMana->set_ability_index(0);
+    ASSERT_EQ(send(players[0], tap), Response::RespOk);
+    answer(0); // pay again
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(forest->getTapped());
+    EXPECT_EQ(players[0]->getCounters().value(ManaTapper::counterIdFor(players[0], QLatin1Char('G')))->getCount(), 0);
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
 }
 
 TEST_F(UnlessPaysTest, VariableUnlessOfZeroAsksNothingAndCountsAsPaid)

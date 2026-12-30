@@ -20,6 +20,7 @@
 #ifndef SERVER_CARD_H
 #define SERVER_CARD_H
 
+#include "effect_duration.h"
 #include "remembered_object.h"
 #include "server_arrowtarget.h"
 
@@ -58,6 +59,7 @@ struct DepartedEventCard
     QPair<quintptr, int> key{0, -1}; ///< its identity then (card, zone changes); only compared, never followed
     rules::CardFacts facts;          ///< last-known facts
     int controllerId = -1;
+    bool operator==(const DepartedEventCard &) const = default;
 };
 
 /// FIZZLE-SINGLE-TARGET: one target a stack object had that left (or phased out, or whose controller left) while it
@@ -79,6 +81,11 @@ struct TriggerEventRecord
     /// The player the event was about (TriggerEvent::controllerId: who drew, gained life, cast...; for a Ward offer
     /// the controller of the targeting spell). Defined$ TriggeredPlayer / TriggeredCardController, UnlessPayer$.
     int player = -1;
+    /// The controller of the triggered ability when it differs from the player whose stack holds the offer token
+    /// (OptionalDecider$ with another player deciding): CR 603.3a the ability is controlled by its source's controller.
+    /// -1: the offer token's stack owner is also the controller. Used for targeting and turn order. Z: the token;
+    /// R: no; U: yes (part of offeredEvent in the card snapshot).
+    int abilityController = -1;
     /// The mana value of the triggering spell (TriggerRemembered$CardManaCost).
     int cmc = -1;
     /// The owner of the card the event was about (Defined$ TriggeredCardOwner).
@@ -359,19 +366,13 @@ struct CardRulesState
         }
     };
     CopyMods copyMods;
-    /// A Clone with `Duration$ UntilEndOfTurn`: the copy ends at the turn's cleanup, going back to what the card was
-    /// before (copyOf, copyMods and annotation recorded here). Z: any reset; R: no; U: yes (restore() copies the
-    /// struct).
+    /// A temporary copy (`Duration$ UntilEndOfTurn`, `UntilYourNextTurn`, `UntilUnattached`, `UntilHostLeavesPlay`
+    /// or `UntilFacedown`): it lasts for @ref tempCopyDuration and goes back to what the card was before (copyOf,
+    /// copyMods and annotation recorded here). Z: any reset; R: no; U: yes (restore() copies the struct).
     bool tempCopy = false;
-    /// tempCopy: -1 ends at the turn's cleanup; a player id ends as that player's next turn begins.
-    int tempCopyUntilPlayer = -1;
-    /// T8-506: a copy tied to a source (tempCopyUntilPlayer == kTempCopyWhileSource): the Aura or Equipment (or the
-    /// ability's source) it lasts with, that source's zone-change count then, and whether the source must stay
-    /// attached to this card (`UntilUnattached`) or only on the battlefield (`UntilHostLeavesPlay`). Z: any reset;
-    /// R: no; U: yes (restore() copies the struct).
-    QPointer<Server_ArrowTarget> tempCopySource;
-    int tempCopySourceZoneChanges = -1;
-    bool tempCopySourceAttached = false;
+    /// How long the temporary copy lasts; Server_Game::sweepDurations ends it when expiredAt() says so or (for a
+    /// WhileSource duration) its source no longer holds. Z: any reset; R: no; U: yes.
+    serverrules::Duration tempCopyDuration;
     QString tempBeforeCopyOf;
     QString tempBeforeNote;
     CopyMods tempBeforeMods;
@@ -562,6 +563,10 @@ struct CardRulesState
     /// Server-only: the spell was paid with its Escape cost, so a Harmonize or Jump-start given to the card doesn't
     /// exile it. Z: cleared on any zone change; R: no (server-only); U: yes (whole-struct snapshot).
     bool escapeCast = false;
+    /// KW-CIPHER, server-only: the spell resolved off the stack (not countered or fizzled), set just before the move
+    /// off the stack so the ZoneChanged event records it. Z: cleared on any zone change; R: no (server-only); U: yes
+    /// (whole-struct snapshot; undoing the resolve restores the pre-resolve false).
+    bool spellResolved = false;
     /// KW-ETBCOUNTER, server-only: the zone the permanent was cast from, kept while it is on the battlefield after
     /// resolving from the stack (empty: it was not cast, e.g. put onto the battlefield). Z: set on stack -> battlefield
     /// from castFromZone, cleared on any other zone change; R: no (server-only); U: yes (whole-struct snapshot).
@@ -946,6 +951,9 @@ private:
     /// Fell off a permanent that left the battlefield (#1179); see getHostLeftBattlefield.
     bool hostLeftBattlefield = false;
     int id;
+    /// Never-reused identity of this object: survives an undo that makes a token again, so old records still
+    /// name the same game object even if its address or id is reused.
+    quintptr serial;
     /// #4501: the id this object had while controlled by a player, by that player's id, kept across a battlefield or
     /// stack control change so a return to that player can give the old id back. Cleared on any zone change.
     QMap<int, int> previousCardIds;
@@ -1099,6 +1107,18 @@ public:
     int getId() const
     {
         return id;
+    }
+    /// Never-reused identity of this card (or ability token), used by turn history, undo entries and put-back effects.
+    quintptr getSerial() const
+    {
+        return serial;
+    }
+    /// Undo making a token again: the new object takes over the identity of the one it replaces.
+    void adoptSerial(quintptr oldSerial)
+    {
+        if (oldSerial != 0) {
+            serial = oldSerial;
+        }
     }
     CardRef getCardRef() const
     {
@@ -1833,6 +1853,14 @@ public:
     void setResolving(bool value)
     {
         rules.resolving = value;
+    }
+    bool isSpellResolved() const
+    {
+        return rules.spellResolved;
+    }
+    void setSpellResolved(bool value)
+    {
+        rules.spellResolved = value;
     }
     void clearActivations()
     {
@@ -2581,14 +2609,14 @@ public:
     {
         return rules.tempCopy;
     }
-    /// Marks the copy as lasting until end of turn, remembering what the card was before it.
+    /// Marks the copy as temporary for @p duration, remembering what the card was before it.
     void setTempCopy(const QString &beforeCopyOf,
                      const CardRulesState::CopyMods &beforeMods,
                      const QString &beforeNote,
-                     int untilPlayer = -1)
+                     const serverrules::Duration &duration)
     {
         rules.tempCopy = true;
-        rules.tempCopyUntilPlayer = untilPlayer;
+        rules.tempCopyDuration = duration;
         rules.tempBeforeCopyOf = beforeCopyOf;
         rules.tempBeforeMods = beforeMods;
         rules.tempBeforeNote = beforeNote;
@@ -2596,41 +2624,18 @@ public:
     void clearTempCopy()
     {
         rules.tempCopy = false;
-        rules.tempCopyUntilPlayer = -1;
-        rules.tempCopySource = nullptr;
-        rules.tempCopySourceZoneChanges = -1;
-        rules.tempCopySourceAttached = false;
-    }
-    /// The value of tempCopyUntilPlayer for a copy that lasts while its source stays (T8-506).
-    static constexpr int kTempCopyWhileSource = -3;
-    /// Ties the temporary copy to @p source: it ends when @p source leaves the battlefield or, with @p attached, stops
-    /// being attached to this card (Server_Game::endSourceTempCopies).
-    void tieTempCopyToSource(Server_ArrowTarget *source, int zoneChanges, bool attached)
-    {
-        rules.tempCopyUntilPlayer = kTempCopyWhileSource;
-        rules.tempCopySource = source;
-        rules.tempCopySourceZoneChanges = zoneChanges;
-        rules.tempCopySourceAttached = attached;
+        rules.tempCopyDuration = {};
+        rules.tempBeforeCopyOf.clear();
+        rules.tempBeforeMods = {};
+        rules.tempBeforeNote.clear();
     }
     bool isTempCopyTiedToSource() const
     {
-        return rules.tempCopy && rules.tempCopyUntilPlayer == kTempCopyWhileSource;
+        return rules.tempCopy && rules.tempCopyDuration.tiedToSource();
     }
-    Server_ArrowTarget *getTempCopySource() const
+    const serverrules::Duration &getTempCopyDuration() const
     {
-        return rules.tempCopySource.data();
-    }
-    int getTempCopySourceZoneChanges() const
-    {
-        return rules.tempCopySourceZoneChanges;
-    }
-    bool getTempCopySourceAttached() const
-    {
-        return rules.tempCopySourceAttached;
-    }
-    int getTempCopyUntilPlayer() const
-    {
-        return rules.tempCopyUntilPlayer;
+        return rules.tempCopyDuration;
     }
     const QString &getTempBeforeCopyOf() const
     {
@@ -3171,6 +3176,13 @@ public:
     /// isOfferedSourcePublic() is false.
     void getInfo(ServerInfo_Card *info, bool revealFaceDown = false, bool knowsAbilitySource = false);
 };
+
+/// The serial of @p object when it is a Server_Card, else 0 (null, a deleted QPointer or someone else).
+inline quintptr objectSerial(const QObject *object)
+{
+    const auto *card = qobject_cast<const Server_Card *>(object);
+    return card ? card->getSerial() : 0;
+}
 
 inline Server_Card *TriggerEventRecord::cardPtr() const
 {

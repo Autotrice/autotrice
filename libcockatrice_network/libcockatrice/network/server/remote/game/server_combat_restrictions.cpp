@@ -10,6 +10,7 @@
 #include "server_game.h"
 #include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
+#include "server_lost_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 #include "server_text_box_swap.h"
@@ -492,12 +493,11 @@ QList<QPair<int, int>> goadedCreatures(Context &ctx, int activePlayer)
     }
     const auto players = ctx.game->getPlayers();
     auto *player = qobject_cast<Server_Player *>(players.value(activePlayer, nullptr));
-    const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-    if (!table) {
+    if (!player) {
         return result;
     }
-    for (const Server_Card *candidate : table->getCards()) {
-        if (candidate->getFaceDown() || !serverrules::exists(candidate)) {
+    for (const Server_Card *candidate : serverrules::permanentsOf(player)) {
+        if (candidate->getFaceDown()) {
             continue;
         }
         ContinuousWalk walk(ctx.game, ctx.library, candidate);
@@ -712,7 +712,7 @@ bool defenderMatches(Context &ctx,
 {
     using R = rules::CombatRestriction;
     if (restriction.targetAttackedBySourceThisTurn) {
-        const auto sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
+        const auto sourceKey = qMakePair(source->getSerial(), source->getZoneChanges());
         return ctx.game->getTurnHistory()->attackedPlayersBySource.value(sourceKey).contains(attack.defenderPlayerId);
     }
     if (restriction.defenderMask == R::AnyDefender && restriction.defenderSelectors.isEmpty()) {
@@ -768,9 +768,11 @@ int requiredDefender(Context &ctx, const rules::CombatRestriction &restriction, 
 {
     const Server_Card *wanted =
         restriction.defenderMask == rules::CombatRestriction::EnchantedController ? source->getParentCard() : source;
+    if (!serverrules::onBattlefield(wanted)) {
+        return -1;
+    }
     for (const Server_Player *player : serverrules::livePlayers(ctx.game)) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        if (wanted && table && table->getCards().contains(const_cast<Server_Card *>(wanted))) {
+        if (player->getZones().value(ZoneNames::TABLE) == wanted->getZone()) {
             return player->getPlayerId();
         }
     }
@@ -1227,10 +1229,8 @@ static bool mayHaveAttackRequirementStatics(Server_Game *game,
     if (!game->getEffectStatics().isEmpty() || !game->textBoxSwaps().isEmpty()) {
         return true;
     }
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
-        if (!buff.addStatics.isEmpty()) {
-            return true;
-        }
+    if (hasAnyGrantedLines(game, GrantedLineKind::Statics)) {
+        return true;
     }
     for (const Server_Player *player : livePlayers) {
         // The battlefield plus the zones a static can work from (`EffectZone$`, read by ContinuousWalk).
@@ -1614,13 +1614,11 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     }
                     const Server_Player *candidatePlayer =
                         qobject_cast<Server_Player *>(game->getPlayers().value(activePlayer, nullptr));
-                    const Server_CardZone *candidateTable =
-                        candidatePlayer ? candidatePlayer->getZones().value(ZoneNames::TABLE) : nullptr;
-                    if (!candidateTable) {
+                    if (!candidatePlayer) {
                         continue;
                     }
-                    for (const Server_Card *candidate : candidateTable->getCards()) {
-                        if (!serverrules::exists(candidate) || candidate->getFaceDown() ||
+                    for (const Server_Card *candidate : serverrules::permanentsOf(candidatePlayer)) {
+                        if (candidate->getFaceDown() ||
                             declared.contains({activePlayer, candidate->getId()}) ||
                             (ctx.attackersConfirmed &&
                              !ctx.unmetAtConfirm.contains({activePlayer, candidate->getId()})) ||
@@ -1685,12 +1683,9 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         bool hitsRequired = restriction.defenderMask == rules::CombatRestriction::AnyDefender;
                         if (!hitsRequired && attack.defenderPlayerId == controllerId) {
                             // The controller or a planeswalker they control, not a battle.
-                            const Server_Player *defendingPlayer = qobject_cast<Server_Player *>(
-                                game->getPlayers().value(attack.defenderPlayerId, nullptr));
-                            Server_CardZone *defendingTable =
-                                defendingPlayer ? defendingPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
-                            const Server_Card *target = attack.defenderCardId >= 0 && defendingTable
-                                                            ? defendingTable->getCard(attack.defenderCardId)
+                            const Server_Card *target = attack.defenderCardId >= 0
+                                                            ? tableCard(game, attack.defenderPlayerId,
+                                                                        attack.defenderCardId)
                                                             : nullptr;
                             hitsRequired = attack.defenderCardId < 0 ||
                                            (target && serverrules::factsOf(library, target, true, true)
@@ -1703,10 +1698,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     }
                     const Server_Player *activeOwner =
                         qobject_cast<Server_Player *>(game->getPlayers().value(activePlayer, nullptr));
-                    const Server_CardZone *activeTable =
-                        activeOwner ? activeOwner->getZones().value(ZoneNames::TABLE) : nullptr;
-                    for (const Server_Card *candidate :
-                         activeTable ? activeTable->getCards() : QList<Server_Card *>()) {
+                    for (const Server_Card *candidate : serverrules::permanentsOf(activeOwner)) {
                         const rules::CardFacts facts = serverrules::factsOf(library, candidate, true, true);
                         // A creature declared against someone else is tapped now, but could have attacked the
                         // controller.
@@ -2193,8 +2185,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                     }
                     for (Server_Player *candidatePlayer : serverrules::livePlayers(game)) {
                         const int candidateId = candidatePlayer->getPlayerId();
-                        const Server_CardZone *candidateTable = candidatePlayer->getZones().value(ZoneNames::TABLE);
-                        if (candidateId == activePlayer || !candidateTable) {
+                        if (candidateId == activePlayer) {
                             continue;
                         }
                         for (const Server_Card *candidate : serverrules::permanentsOf(candidatePlayer)) {
@@ -2712,10 +2703,6 @@ QHash<const Server_Card *, AttackRequirementMarker> attackRequirementMarkers(Ser
     }
     const serverrules::BoardEvalScope evalScope(game, library);
     const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
-    QHash<int, Server_CardZone *> tableByPlayer;
-    for (Server_Player *player : livePlayers) {
-        tableByPlayer.insert(player->getPlayerId(), player->getZones().value(ZoneNames::TABLE));
-    }
     Context ctx{game, library, {}, 0};
     auto addGoad = [&](const Server_Card *card, int goaderId) {
         if (!card || card->getFaceDown() || !serverrules::exists(card)) {
@@ -2731,13 +2718,11 @@ QHash<const Server_Card *, AttackRequirementMarker> attackRequirementMarkers(Ser
     // Goad buffs and MustAttackPlayer$ buffs, read directly without walking every static per player.
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
         if (buff.goadedBy >= 0) {
-            Server_CardZone *table = tableByPlayer.value(buff.targetPlayerId, nullptr);
-            addGoad(table ? table->getCard(buff.targetCardId) : nullptr, buff.goadedBy);
+            addGoad(tableCard(game, buff.targetPlayerId, buff.targetCardId), buff.goadedBy);
         }
         if (buff.mustAttackPlayerId >= 0) {
-            Server_CardZone *table = tableByPlayer.value(buff.targetPlayerId, nullptr);
-            const Server_Card *card = table ? table->getCard(buff.targetCardId) : nullptr;
-            if (card && !card->getFaceDown() && serverrules::exists(card)) {
+            const Server_Card *card = tableCard(game, buff.targetPlayerId, buff.targetCardId);
+            if (card && !card->getFaceDown()) {
                 markers[card].mustAttack = true;
             }
         }
@@ -2757,12 +2742,8 @@ QHash<const Server_Card *, AttackRequirementMarker> attackRequirementMarkers(Ser
     if (anyGoadStatic) {
         // Goad statics are rare; walk them through the shared Goad reader (which also re-adds identical buffs).
         for (Server_Player *player : livePlayers) {
-            Server_CardZone *table = tableByPlayer.value(player->getPlayerId(), nullptr);
-            if (!table) {
-                continue;
-            }
             for (const auto &[cardId, goaderId] : goadedCreatures(ctx, player->getPlayerId())) {
-                addGoad(table->getCard(cardId), goaderId);
+                addGoad(tableCard(game, player->getPlayerId(), cardId), goaderId);
             }
         }
     }
@@ -2794,12 +2775,8 @@ QHash<const Server_Card *, AttackRequirementMarker> attackRequirementMarkers(Ser
             }
             for (Server_Player *candidatePlayer : livePlayers) {
                 const int candidatePlayerId = candidatePlayer->getPlayerId();
-                Server_CardZone *table = candidatePlayer->getZones().value(ZoneNames::TABLE);
-                if (!table) {
-                    continue;
-                }
-                for (const Server_Card *candidate : table->getCards()) {
-                    if (candidate->getFaceDown() || !serverrules::exists(candidate)) {
+                for (const Server_Card *candidate : serverrules::permanentsOf(candidatePlayer)) {
+                    if (candidate->getFaceDown()) {
                         continue;
                     }
                     if (!matches(ctx, restriction.attacker, candidate, source, candidatePlayerId, controllerId,
@@ -3030,9 +3007,7 @@ bool combatAttacksAsThoughHaste(Server_Game *game,
     if (defenderCardId >= 0) {
         // ValidTarget$ Opponent,Planeswalker.OppCtrl names no battle (CR 310): among permanents only a planeswalker
         // passes. A static with no target filter reads no defender.
-        const auto *defender = qobject_cast<Server_Player *>(game->getPlayers().value(defenderPlayerId, nullptr));
-        Server_CardZone *table = defender ? defender->getZones().value(ZoneNames::TABLE) : nullptr;
-        const Server_Card *target = table ? table->getCard(defenderCardId) : nullptr;
+        const Server_Card *target = tableCard(game, defenderPlayerId, defenderCardId);
         if (!target ||
             !serverrules::factsOf(library, target, true, true).types.contains(QStringLiteral("Planeswalker"))) {
             defenderPlayerId = -1;

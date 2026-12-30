@@ -165,6 +165,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     void TearDown() override
@@ -455,6 +456,23 @@ TEST_F(GameStateSnapshotTest, DiffThenApplyEqualsCapture)
 
     // A diff of equal snapshots is empty.
     EXPECT_TRUE(GameStateDelta::diff(before, GameStateSnapshot::capture(game)).isEmpty());
+}
+
+TEST(CombatAttackSame, DeclineBandingAndDeclaredBlockersAreCompared)
+{
+    CombatAttack a;
+    a.attackerPlayerId = 0;
+    a.attackerCardId = 1;
+    a.defenderPlayerId = 1;
+    CombatAttack b = a;
+    EXPECT_TRUE(gamestate::rsame(a, b));
+
+    b.declineBanding = true;
+    EXPECT_FALSE(gamestate::rsame(a, b));
+
+    b = a;
+    b.declaredBlockers.append({1, 2});
+    EXPECT_FALSE(gamestate::rsame(a, b));
 }
 
 TEST_F(GameStateSnapshotTest, TwoCapturesOfAnIdleGameAreTheSame)

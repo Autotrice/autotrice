@@ -2,6 +2,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "effect_handler.h"
 #include "server_arrow.h"
 #include "server_cant_actions.h"
 #include "server_card.h"
@@ -80,10 +81,7 @@ void notePhasing(Server_Card *card, bool phasedOut)
     event.kind = phasedOut ? rules::TriggerSpec::Event::PhaseOut : rules::TriggerSpec::Event::PhaseIn;
     event.subject = card;
     event.subjectZoneChanges = card->getZoneChanges();
-    event.name = card->getName();
-    event.activeFace = card->getActiveFace();
-    event.providerId = card->getProviderId();
-    event.faceDown = card->getFaceDown();
+    serverrules::applyPublicIdentity(event, card);
     event.controllerId = player->getPlayerId();
     const rules::CardScriptLibrary *library =
         game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
@@ -117,10 +115,8 @@ void notePhaseOutAll(const QList<Server_Card *> &changed)
         ZoneBatchCard entry;
         entry.card = card;
         entry.leftBattlefield = true; // phased out: a watcher of its own, as it is no longer seen by the board scan
-        entry.cardKey = quintptr(card);
-        entry.name = card->getName();
-        entry.activeFace = card->getActiveFace();
-        entry.providerId = card->getProviderId();
+        entry.cardKey = card->getSerial();
+        serverrules::applyPublicIdentity(entry, card);
         entry.controllerId = player->getPlayerId();
         entry.ownerId = player->getPlayerId();
         if (library) {
@@ -224,7 +220,7 @@ int phaseInForPlayer(Server_Game *game, Server_Player *player, GameEventStorage 
     if (!changed.isEmpty()) {
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::PHASED_IN);
-        notice.set_card_name(changed.first()->getName().toStdString());
+        notice.set_card_name(effecthandlers::nameOf(changed.first()).toStdString());
         notice.set_value(static_cast<int>(changed.size()) - 1);
         ges.enqueueGameEvent(notice, player->getPlayerId());
         Q_UNUSED(game);
@@ -270,7 +266,7 @@ int phaseOutKeywordForPlayer(Server_Game *game,
         notePhaseOutAll(changed);
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::PHASED_OUT);
-        notice.set_card_name(changed.first()->getName().toStdString());
+        notice.set_card_name(effecthandlers::nameOf(changed.first()).toStdString());
         notice.set_value(static_cast<int>(changed.size()) - 1);
         ges.enqueueGameEvent(notice, player->getPlayerId());
         Q_UNUSED(game);

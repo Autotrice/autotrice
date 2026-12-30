@@ -21,6 +21,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -95,12 +96,13 @@ const char *kScripts[][2] = {
     {"giant", "Name:Test Giant\nManaCost:4 R\nTypes:Creature Giant\nPT:5/5\n"},
     {"blade", "Name:Test Blade\nManaCost:2\nTypes:Artifact Equipment\n"},
     {"blade2", "Name:Test Blade Two\nManaCost:2\nTypes:Artifact Equipment\n"},
+    {"shatter", "Name:Test Shatter\nManaCost:1 R\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Permanent\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Giant", "Test Blade", "Test Blade Two"}) {
+    for (const char *name : {"Test Bear", "Test Giant", "Test Blade", "Test Blade Two", "Test Shatter"}) {
         for (int i = 0; i < 15; ++i) {
             deck.addCard(name, "main");
         }
@@ -177,6 +179,7 @@ public:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -221,6 +224,29 @@ public:
         Command_UndoResolve cmd;
         ResponseContainer rc(0);
         return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, const Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static void endTurn(Server_Game *game)
+    {
+        serverrules::DurationMoment moment;
+        moment.kind = serverrules::DurationMoment::TurnEnd;
+        moment.activePlayer = game->getActivePlayer();
+        GameEventStorage ges;
+        game->sweepDurations(moment, ges);
     }
 };
 
@@ -311,6 +337,27 @@ TEST_F(T8506Test, BladeCopyEndsWhenTheEquipmentIsMovedToAnotherCreature)
     EXPECT_FALSE(bear->isTempCopy());
 }
 
+TEST_F(T8506Test, BladeCopySurvivesEndOfTurnAndEndsWhenUnattached)
+{
+    startGame();
+    Server_Card *blade = put(players[0], "Test Blade");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *giant = put(players[1], "Test Giant");
+    blade->setParentCard(bear);
+    QList<ResolveUndoStep> steps;
+    copyWhileAttached(*this, blade, bear, giant, steps);
+    ASSERT_EQ(bear->getCopyOf(), QString("Test Giant"));
+    ASSERT_TRUE(bear->isTempCopyTiedToSource());
+    endTurn(game);
+    EXPECT_EQ(bear->getCopyOf(), QString("Test Giant")) << "the Blade is still attached: the copy still lasts";
+    EXPECT_TRUE(bear->isTempCopy());
+    GameEventStorage ges;
+    blade->setParentCard(nullptr);
+    game->recomputeStatics(ges);
+    EXPECT_TRUE(bear->getCopyOf().isEmpty());
+    EXPECT_FALSE(bear->isTempCopy());
+}
+
 TEST_F(T8506Test, BladeCopyEndsWhenTheEquipmentIsUnattachedOrBounced)
 {
     startGame();
@@ -375,7 +422,7 @@ TEST_F(T8506Test, BladeCopyUndoPutsTheCopyStateBack)
     EffectHandlerRegistry::instance().find("Clone")->undo(game, steps.first(), ges);
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
     EXPECT_FALSE(bear->isTempCopy());
-    EXPECT_EQ(bear->getTempCopySource(), nullptr);
+    EXPECT_FALSE(bear->getTempCopyDuration().tiedToSource());
 }
 
 TEST_F(T8506Test, ASecondTemporaryCopyOnTheSameCreatureStaysManual)
@@ -421,6 +468,74 @@ TEST_F(T8506Test, UntilHostLeavesPlayEndsWhenTheSourceLeavesTheBattlefield)
               Response::RespOk);
     game->recomputeStatics(ges);
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
+}
+
+TEST_F(T8506Test, UntilHostLeavesPlaySurvivesEndOfTurnAndEndsWhenTheSourceLeaves)
+{
+    startGame();
+    Server_Card *blade = put(players[0], "Test Blade");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *giant = put(players[1], "Test Giant");
+    EffectPlan plan;
+    ASSERT_EQ(
+        planLine(*this,
+                 "DB$ Clone | ValidTgts$ Creature.Other | CloneTarget$ ParentTarget | Duration$ UntilHostLeavesPlay",
+                 blade, giant, {bear}, plan)
+            .toStdString(),
+        std::string());
+    ASSERT_EQ(plan.effects.size(), 1);
+    GameEventStorage ges;
+    QList<ResolveUndoStep> steps;
+    plan.effects.first()->execute(ges, steps);
+    ASSERT_EQ(bear->getCopyOf(), QString("Test Giant"));
+    endTurn(game);
+    EXPECT_EQ(bear->getCopyOf(), QString("Test Giant")) << "the source is still on the battlefield";
+    EXPECT_TRUE(bear->isTempCopy());
+    CardToMove move;
+    move.set_card_id(blade->getId());
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
+              Response::RespOk);
+    game->recomputeStatics(ges);
+    EXPECT_TRUE(bear->getCopyOf().isEmpty());
+    EXPECT_FALSE(bear->isTempCopy());
+}
+
+TEST_F(T8506Test, UndoingASpellThatRemovesTheSourceBringsTheCopyBack)
+{
+    startGame();
+    Server_Card *blade = put(players[0], "Test Blade");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *giant = put(players[1], "Test Giant");
+    blade->setParentCard(bear);
+    QList<ResolveUndoStep> steps;
+    copyWhileAttached(*this, blade, bear, giant, steps);
+    blade->setOfferedTrigger(-1, nullptr); // the helper's stand-in for the Attached trigger's offer record
+    ASSERT_EQ(bear->getCopyOf(), QString("Test Giant"));
+    ASSERT_TRUE(bear->isTempCopyTiedToSource());
+    Server_Card *spell = put(players[0], "Test Shatter", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrow(players[0], spell, blade), Response::RespOk);
+    GameEventStorage ges;
+    const Response::ResponseCode resolved = resolve(players[0], spell, ges);
+    QString refusal;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext)) {
+            refusal = QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+        }
+    }
+    ASSERT_EQ(resolved, Response::RespOk) << refusal.toStdString();
+    EXPECT_TRUE(bear->getCopyOf().isEmpty());
+    EXPECT_FALSE(bear->isTempCopy());
+    EXPECT_EQ(blade->getZone()->getName(), QLatin1String(ZoneNames::GRAVE));
+    EXPECT_EQ(blade->getParentCard(), nullptr);
+    EXPECT_TRUE(blade->getAttachedCards().isEmpty());
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolveUnused(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(blade->getZone()->getName(), QLatin1String(ZoneNames::TABLE));
+    EXPECT_EQ(bear->getCopyOf(), QString("Test Giant"));
+    EXPECT_TRUE(bear->isTempCopyTiedToSource());
 }
 
 TEST_F(T8506Test, ATokenHostCanBecomeTheCopy)

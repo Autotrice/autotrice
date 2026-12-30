@@ -34,6 +34,7 @@ Numbers reserved by unmerged branches are not listed here; check open PRs before
 | | 1368 | `Command_CommanderParty` |
 | | 1370, 1371 | `Command_AddTestPlayer`, `Command_RemoveTestPlayer` (TEST-PLAYERS) |
 | | 1372 | `Command_KeepHandSize` |
+| | 1373 | `Command_KeepHand` |
 | `extend Response` | 1300 | `Response_ValidTargets` |
 | | 1305 | `Response_CardSupport` |
 | | 1310 | `Response_TapForMana` (`TAP_FOR_MANA`) |
@@ -83,6 +84,7 @@ Numbers reserved by unmerged branches are not listed here; check open PRs before
 | | 64 | `ALT_COST_PAID` |
 | `CardAttribute` | 1-8 | `AttrTapped` through `AttrDamage` |
 | | 10 | `AttrActiveFace` |
+| `Command_MoveCard` field | 9 | `intent` (explicit move intent: cast, plot, foretell, companion) |
 | `CardToMove` field | 5 | `active_face` |
 | | 10, 11 | `free_x`, `free_y` (FREEFORM) |
 | `ServerInfo_Card` fields | 18 | `damage` |
@@ -107,6 +109,7 @@ Numbers reserved by unmerged branches are not listed here; check open PRs before
 | | 19, 20 | `test_player`, `test_player_controller_id` (TEST-PLAYERS) |
 | | 40 | `commander_party` |
 | | 41 | `resolve_history` (QOL-UNDO-TO-POINT) |
+| | 23 | `kept_opening_hand` |
 | `Command_ResolveCard` field | 2 | `face_name` |
 | `Command_UndoResolve` field | 1 | `to_record_id` (QOL-UNDO-TO-POINT) |
 | `Command_FlipCard` field | 5 | `pay_cost` (KW-MORPH) |
@@ -194,3 +197,4 @@ extendee, so the same number may appear under different extendees.
 - OPPONENT-RESOLVES (opp-resolve, 2026-12-27): message-local only: Command_ResolveCard fields 5 `player_id`, 6 `expected_offer_count`; StackEntry field 3 `resolver_player_id`; Event_GameLogNotice field 11 `resolved_by_player_id`; ServerInfo_ResolveHistoryEntry field 13 `resolved_by_player_id`. No global numbers.
 - ATTACK-REQ (attack-requirements-4306, 2026-12-27): ServerInfo_Card fields 51 `goaded_by` (repeated string), 52 `must_attack`; Event_CardEffectsChanged.CardEffects fields 5 `goaded_by`, 6 `must_attack`; Command_NextTurn field 1 `force`; Command_SetActivePhase field 2 `force`. No global numbers.
 - PLAY-DURATION (play-duration, 2026-12-27): message-local only: ServerInfo_PlayPermission.Duration values 5 `UNTIL_YOUR_NEXT_END_STEP`, 6 `UNTIL_END_OF_COMBAT_OF_YOUR_NEXT_TURN`. No global numbers.
+- AUTO-TAP (feat/auto-tap, 2026-12-29): message-local only: Command_PayCost field 15 excluded_source_ids; Response_PayCost field 22 auto_tap (AutoTapPlan / AutoTapStep). No global numbers.

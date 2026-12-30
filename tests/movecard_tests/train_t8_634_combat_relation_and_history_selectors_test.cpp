@@ -182,6 +182,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -306,7 +307,7 @@ TEST_F(T8634Test, DealtDamageToYouReadWithoutASource)
     Server_Card *idle = put(players[1], "Test Bear");
     ASSERT_TRUE(hitter && idle);
     rules::TurnDamageEvent event;
-    event.source = qMakePair(quintptr(hitter), hitter->getZoneChanges());
+    event.source = qMakePair(hitter->getSerial(), hitter->getZoneChanges());
     event.recipientPlayerId = players[0]->getPlayerId();
     event.amount = 2;
     auto history = std::make_shared<rules::TurnHistory>(*game->getTurnHistory());
@@ -334,7 +335,7 @@ TEST_F(T8634Test, CombatDamageToYouIsKnownThroughFillCombatRelations)
     Server_Card *idle = put(players[1], "Test Bear");
     ASSERT_TRUE(hitter && idle);
     rules::TurnDamageEvent event;
-    event.source = qMakePair(quintptr(hitter), hitter->getZoneChanges());
+    event.source = qMakePair(hitter->getSerial(), hitter->getZoneChanges());
     event.recipientPlayerId = players[0]->getPlayerId();
     event.amount = 2;
     event.combat = true;

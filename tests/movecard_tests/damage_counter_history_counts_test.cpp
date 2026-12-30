@@ -186,6 +186,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *p, const char *name)
@@ -236,7 +237,7 @@ count(Server_Game *game, const char *text, int viewer, int opponent, const Serve
     board.opponentIds = {opponent};
     board.targetPlayerId = opponent;
     if (source) {
-        board.sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
+        board.sourceKey = qMakePair(source->getSerial(), source->getZoneChanges());
     }
     return expr.evaluate(board);
 }

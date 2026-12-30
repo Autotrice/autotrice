@@ -655,11 +655,19 @@ bool isContinuousLine(const ScriptAbility &ability)
     return ability.kind == QLatin1String("Mode") &&
            ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts).contains(QLatin1String("Continuous"));
 }
+
+bool isCostLine(const ScriptAbility &ability)
+{
+    return ability.kind == QLatin1String("Mode") &&
+           (ability.api == QLatin1String("ReduceCost") || ability.api == QLatin1String("RaiseCost") ||
+            ability.api == QLatin1String("SetCost"));
+}
 } // namespace
 
 bool StaticCondition::isGateKey(const QString &key, const ScriptAbility &ability)
 {
-    return isGateKey(key) || (key == QLatin1String("Phases") && isContinuousLine(ability));
+    return isGateKey(key) || (key == QLatin1String("Phases") && (isContinuousLine(ability) || isCostLine(ability))) ||
+           (key == QLatin1String("PlayerTurn") && isCostLine(ability));
 }
 
 StaticCondition StaticCondition::parse(const ScriptAbility &ability)
@@ -715,11 +723,22 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
             result.reasons.append(QStringLiteral("condition:") + name);
         }
     }
-    // PHASES-GATE: `Phases$ <name>[,<name>...]` on a Continuous static holds only while the game is in one of those
-    // phases ("End of Turn" for Zurgo's token-sacrifice static). Other readers own the same key on their own lines
-    // (CastRestrictionStatic reads the `BeginCombat->EndCombat` combat window), so only a Continuous mode reads it
+    // `PlayerTurn$ You` on a cost line ("costs {1} less to cast during your turn"): the turn of the line's controller.
+    if (isCostLine(ability) && ability.has(QStringLiteral("PlayerTurn"))) {
+        const QString yourTurn = QStringLiteral("PlayerTurn");
+        result.conditional = true;
+        if (ability.param(yourTurn).trimmed() == QLatin1String("You") &&
+            (result.named.isEmpty() || result.named == yourTurn)) {
+            result.named = yourTurn;
+        } else {
+            result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:PlayerTurn")));
+        }
+    }
+    // PHASES-GATE: `Phases$ <name>[,<name>...]` on a Continuous static or a cost line holds only while the game is in
+    // one of those phases ("End of Turn" for Zurgo's token-sacrifice static). Other readers own the same key on their
+    // own lines (CastRestrictionStatic reads the `BeginCombat->EndCombat` combat window), so only those modes read it
     // here; a word the gate can't place in the game's phase list keeps the line manual.
-    if (isContinuousLine(ability) && ability.has(QStringLiteral("Phases"))) {
+    if ((isContinuousLine(ability) || isCostLine(ability)) && ability.has(QStringLiteral("Phases"))) {
         result.conditional = true;
         for (const QString &raw : ability.param(QStringLiteral("Phases")).split(QLatin1Char(','))) {
             const QString word = raw.trimmed();

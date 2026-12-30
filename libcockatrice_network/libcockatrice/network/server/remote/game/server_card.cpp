@@ -38,6 +38,7 @@
 #include <QSharedPointer>
 #include <QVariant>
 #include <QtGlobal>
+#include <atomic>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
@@ -47,11 +48,20 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <string>
 
+namespace
+{
+quintptr nextCardSerial()
+{
+    static std::atomic<quintptr> next{1};
+    return next.fetch_add(1, std::memory_order_relaxed);
+}
+} // namespace
+
 Server_Card::Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone)
-    : zone(_zone), id(_id), coord_x(_coord_x), coord_y(_coord_y), cardRef(cardRef), tapped(false), attacking(false),
-      facedown(false), ptOverride(false), destroyOnZoneChange(false), doesntUntap(false), commander(false),
-      parentCard(nullptr), enchantedPlayerId(-1), enchantedGraveCardId(-1), enchantedGraveOwnerId(-1),
-      stashedCard(nullptr)
+    : zone(_zone), id(_id), serial(nextCardSerial()), coord_x(_coord_x), coord_y(_coord_y), cardRef(cardRef),
+      tapped(false), attacking(false), facedown(false), ptOverride(false), destroyOnZoneChange(false),
+      doesntUntap(false), commander(false), parentCard(nullptr), enchantedPlayerId(-1), enchantedGraveCardId(-1),
+      enchantedGraveOwnerId(-1), stashedCard(nullptr)
 {
 }
 
@@ -212,6 +222,11 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     departedZoneChanges = zoneChanges;
     copyOf.clear();
     copyMods = {};
+    tempCopy = false;
+    tempCopyDuration = {};
+    tempBeforeCopyOf.clear();
+    tempBeforeNote.clear();
+    tempBeforeMods = {};
     etbReplacementApplied = false;
     etbCountersApplied = false;
     enteredWith.clear();
@@ -285,6 +300,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     if (fromZone != toZone) {
         exileInsteadOfGrave = false;
         escapeCast = false;
+        spellResolved = false;
     }
     // KW-ETBCOUNTER: what a permanent was cast from survives the resolve (castFromZone is cleared just below).
     if (toTable && fromZone == ZoneNames::STACK) {
@@ -654,6 +670,9 @@ QList<RememberedObject> records(const QList<Server_Card *> &cards)
 Server_Card *sameObject(const RememberedObject &object)
 {
     auto *card = object.recorded ? qobject_cast<Server_Card *>(object.object.data()) : nullptr;
+    if (card && object.serial != 0 && card->getSerial() != object.serial) {
+        return nullptr;
+    }
     const Server_CardZone *zone = card ? card->getZone() : nullptr;
     if (!zone || zone->getName() != object.zone ||
         (object.zoneChanges >= 0 && card->getZoneChanges() != object.zoneChanges)) {
@@ -671,6 +690,7 @@ RememberedObject recordObject(Server_Card *card)
     out.zoneChanges = card->getZoneChanges();
     out.object = card;
     out.recorded = true;
+    out.serial = card->getSerial();
     return out;
 }
 
@@ -1104,10 +1124,7 @@ void Server_Card::setParentCard(Server_Card *_parentCard)
             event.kind = rules::TriggerSpec::Event::Unattached;
             event.subject = this;
             event.subjectZoneChanges = getZoneChanges();
-            event.name = getName();
-            event.activeFace = getActiveFace();
-            event.providerId = getProviderId();
-            event.faceDown = getFaceDown();
+            serverrules::applyPublicIdentity(event, this);
             event.controllerId = zone->getPlayer()->getPlayerId();
             event.attachedTo = parentCard;
             event.attachedToZoneChanges = parentCard->getZoneChanges();

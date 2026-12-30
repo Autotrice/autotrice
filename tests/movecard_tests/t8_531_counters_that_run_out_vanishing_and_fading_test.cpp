@@ -22,6 +22,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
@@ -97,9 +98,21 @@ public:
     }
 };
 
+/// The real script of @p file ("p/parallax_wave.txt"), or an empty string when FORGE_CARDSFOLDER is unset.
+QString realScript(const QString &file)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + "/" + file);
+    return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
 const char *kScripts[][2] = {
     {"vwall", "Name:Test Vanishing Wall\nManaCost:1\nTypes:Creature Wall\nPT:0/4\nK:Vanishing:2\n"},
     {"fwall", "Name:Test Fading Wall\nManaCost:1\nTypes:Creature Wall\nPT:0/4\nK:Fading:3\n"},
+    {"fwave", "Name:Test Fading Wave\nManaCost:2 W W\nTypes:Enchantment\nK:Fading:5\n"
+              "A:AB$ ChangeZone | Cost$ SubCounter<1/FADE> | ValidTgts$ Creature | Origin$ Battlefield | Destination$ "
+              "Exile | SpellDescription$ Exile target creature.\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"bare", "Name:Test Bare Vanisher\nManaCost:1\nTypes:Creature Wall\nPT:0/4\nK:etbCounter:TIME:2\nK:Vanishing\n"},
     {"drain", "Name:Test Time Drain\nManaCost:1\nTypes:Creature Wall\nPT:0/4\nK:Vanishing:2\n"
               "A:AB$ RemoveCounter | Cost$ 0 | Defined$ Self | CounterType$ TIME | CounterNum$ 2 | "
@@ -110,7 +123,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Vanishing Wall", "Test Fading Wall", "Test Bare Vanisher", "Test Time Drain"}) {
+    for (const char *name : {"Test Vanishing Wall", "Test Fading Wall", "Test Bare Vanisher", "Test Time Drain",
+                             "Test Fading Wave", "Test Bear", "Parallax Wave"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -136,6 +150,10 @@ protected:
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
+        }
+        const QString parallaxWave = realScript(QStringLiteral("p/parallax_wave.txt"));
+        if (!parallaxWave.isEmpty()) {
+            server.library.addScript(QStringLiteral("parallax_wave"), parallaxWave);
         }
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -188,6 +206,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
     }
 
@@ -279,6 +298,30 @@ protected:
         cmd->set_ability_index(abilityIndex);
         cmd->set_pay_cost(true);
         return send(player, command);
+    }
+
+    Response::ResponseCode arrowTo(Server_Player *player, Server_Card *source, Server_Card *target)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::STACK);
+        cmd->set_start_card_id(source->getId());
+        cmd->set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd->set_target_zone(target->getZone()->getName().toStdString());
+        cmd->set_target_card_id(target->getId());
+        return send(player, command);
+    }
+
+    static Server_Card *activatedToken(Server_Player *player)
+    {
+        const QList<Server_Card *> stack = zone(player, ZoneNames::STACK)->getCards();
+        for (int i = stack.size() - 1; i >= 0; --i) {
+            if (stack[i]->isOfferedAbility()) {
+                return stack[i];
+            }
+        }
+        return nullptr;
     }
 
     static QList<Server_Card *> offers(Server_Player *player)
@@ -392,26 +435,30 @@ TEST(VanishingFadingParse, VanishingExpandsToEtbCountersUpkeepRemovalAndSacrific
     }
 }
 
-TEST(VanishingFadingParse, FadingExpandsToEtbCountersAndGatedUpkeepTriggersThatCheckBeforeRemoving)
+TEST(VanishingFadingParse, FadingExpandsToEtbCountersAndOneUpkeepTriggerBranchingOnResolution)
 {
     const rules::CardScript script =
         rules::CardScript::parse(QStringLiteral("Name:X\nTypes:Creature\nPT:1/1\nK:Fading:3\n"));
     ASSERT_EQ(script.faces.size(), 1);
     const rules::CardFace &face = script.faces[0];
     EXPECT_TRUE(face.keywords.contains(QStringLiteral("etbCounter:FADE:3"))) << face.keywords.join(",").toStdString();
-    ASSERT_EQ(face.triggers.size(), 2) << "one removes while there is a counter, one sacrifices when there is none";
+    ASSERT_EQ(face.triggers.size(), 1) << "one upkeep trigger decides on resolution, not when offered";
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("Phase")), QStringLiteral("Upkeep"));
-    EXPECT_EQ(face.triggers[0].param(QStringLiteral("CheckSVar")), QStringLiteral("FadingLeft"));
-    EXPECT_EQ(face.triggers[0].param(QStringLiteral("SVarCompare")), QStringLiteral("GE1"));
-    EXPECT_EQ(face.triggers[1].param(QStringLiteral("CheckSVar")), QStringLiteral("FadingLeft"));
-    EXPECT_EQ(face.triggers[1].param(QStringLiteral("SVarCompare")), QStringLiteral("LT1"));
+    EXPECT_EQ(face.triggers[0].param(QStringLiteral("ValidPlayer")), QStringLiteral("You"));
+    EXPECT_EQ(face.triggers[0].param(QStringLiteral("TriggerZones")), QStringLiteral("Battlefield"));
+    EXPECT_FALSE(face.triggers[0].has(QStringLiteral("CheckSVar")));
     EXPECT_EQ(face.svars.value(QStringLiteral("FadingLeft")), QStringLiteral("Count$CardCounters.FADE"));
-    const rules::ScriptAbility remove =
+    const rules::ScriptAbility branch =
         rules::ScriptAbility::parse(face.svars.value(face.triggers[0].param(QStringLiteral("Execute"))));
+    EXPECT_EQ(branch.api, QStringLiteral("Branch"));
+    EXPECT_EQ(branch.param(QStringLiteral("BranchConditionSVar")), QStringLiteral("FadingLeft"));
+    EXPECT_EQ(branch.param(QStringLiteral("BranchConditionSVarCompare")), QStringLiteral("GE1"));
+    const rules::ScriptAbility remove =
+        rules::ScriptAbility::parse(face.svars.value(branch.param(QStringLiteral("TrueSubAbility"))));
     EXPECT_EQ(remove.api, QStringLiteral("RemoveCounter"));
     EXPECT_EQ(remove.param(QStringLiteral("CounterType")), QStringLiteral("FADE"));
     const rules::ScriptAbility sacrifice =
-        rules::ScriptAbility::parse(face.svars.value(face.triggers[1].param(QStringLiteral("Execute"))));
+        rules::ScriptAbility::parse(face.svars.value(branch.param(QStringLiteral("FalseSubAbility"))));
     EXPECT_EQ(sacrifice.api, QStringLiteral("Sacrifice"));
 
     const rules::FaceSupport support = rules::checkSupport(face);
@@ -488,18 +535,131 @@ TEST_F(VanishingFadingTest, FadingChecksBeforeRemovingAndSacrificesOnlyTheNextUp
 
     ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
     for (int left = 2; left >= 0; --left) {
-        ASSERT_EQ(offers(players[0]).size(), 1);
+        ASSERT_EQ(offers(players[0]).size(), 1) << "one upkeep trigger";
         ASSERT_EQ(resolveOfferOf(players[0], wall), Response::RespOk);
         EXPECT_EQ(countersOf(wall, "FADE"), left);
         EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, wall)) << "still there with " << left << " left";
-        toNextUpkeepOfPlayerZero();
+        if (left > 0) {
+            toNextUpkeepOfPlayerZero();
+        }
     }
 
     // With none left the branch takes its sacrifice arm instead of removing.
+    toNextUpkeepOfPlayerZero();
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(resolveOfferOf(players[0], wall), Response::RespOk);
     EXPECT_EQ(find(players[0], ZoneNames::TABLE, "Test Fading Wall"), nullptr);
     EXPECT_NE(find(players[0], ZoneNames::GRAVE, "Test Fading Wall"), nullptr);
+
+    undoResolve(players[0]);
+    Server_Card *back = find(players[0], ZoneNames::TABLE, "Test Fading Wall");
+    ASSERT_NE(back, nullptr) << "the sacrifice undoes as one unit";
+    EXPECT_EQ(countersOf(back, "FADE"), 0) << "the last removal stands, only the sacrifice is undone";
+}
+
+TEST_F(VanishingFadingTest, FadingUpkeepRemovalUndoes)
+{
+    startGame();
+    Server_Card *wall = put(players[0], "Test Fading Wall");
+    ASSERT_NE(wall, nullptr);
+    ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveOfferOf(players[0], wall), Response::RespOk);
+    EXPECT_EQ(countersOf(wall, "FADE"), 2);
+    undoResolve(players[0]);
+    EXPECT_EQ(countersOf(wall, "FADE"), 3) << "the removed fade counter comes back";
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, wall));
+}
+
+/// A fading permanent that spends its last fade counter in response to its upkeep trigger has none to remove when
+/// the trigger resolves, so it is sacrificed in that same upkeep (CR 702.32a).
+TEST_F(VanishingFadingTest, FadingWaveSpendingItsLastCounterInResponseIsSacrificed)
+{
+    startGame();
+    Server_Card *wave = put(players[0], "Test Fading Wave");
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_NE(wave, nullptr);
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(countersOf(wave, "FADE"), 5);
+    ASSERT_TRUE(wave->setCounterByType(QStringLiteral("FADE"), 1));
+    ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "one upkeep trigger, offered while the counter is still there";
+
+    ASSERT_EQ(activateCmd(players[0], wave, 0), Response::RespOk);
+    EXPECT_EQ(countersOf(wave, "FADE"), 0) << "the activation cost removed the last fade counter";
+    Server_Card *ability = activatedToken(players[0]);
+    ASSERT_NE(ability, nullptr);
+    ASSERT_EQ(arrowTo(players[0], ability, bear), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], ability), Response::RespOk);
+    EXPECT_NE(find(players[1], ZoneNames::EXILE, "Test Bear"), nullptr) << "the response exiled the creature";
+
+    ASSERT_EQ(resolveOfferOf(players[0], wave), Response::RespOk);
+    EXPECT_EQ(find(players[0], ZoneNames::TABLE, "Test Fading Wave"), nullptr);
+    EXPECT_NE(find(players[0], ZoneNames::GRAVE, "Test Fading Wave"), nullptr);
+
+    undoResolve(players[0]);
+    Server_Card *back = find(players[0], ZoneNames::TABLE, "Test Fading Wave");
+    ASSERT_NE(back, nullptr);
+    EXPECT_EQ(countersOf(back, "FADE"), 0);
+}
+
+/// Two counters with one spent in response leaves one to remove when the trigger resolves: the permanent survives.
+TEST_F(VanishingFadingTest, FadingWaveWithTwoCountersAndOneSpentInResponseRemovesTheOther)
+{
+    startGame();
+    Server_Card *wave = put(players[0], "Test Fading Wave");
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_NE(wave, nullptr);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_TRUE(wave->setCounterByType(QStringLiteral("FADE"), 2));
+    ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+
+    ASSERT_EQ(activateCmd(players[0], wave, 0), Response::RespOk);
+    EXPECT_EQ(countersOf(wave, "FADE"), 1);
+    Server_Card *ability = activatedToken(players[0]);
+    ASSERT_NE(ability, nullptr);
+    ASSERT_EQ(arrowTo(players[0], ability, bear), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], ability), Response::RespOk);
+
+    ASSERT_EQ(resolveOfferOf(players[0], wave), Response::RespOk);
+    EXPECT_EQ(countersOf(wave, "FADE"), 0);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, wave)) << "a counter was there, so it was removed instead";
+    EXPECT_EQ(find(players[0], ZoneNames::GRAVE, "Test Fading Wave"), nullptr);
+}
+
+/// The real Parallax Wave script with one fade counter, its last counter spent in response to the upkeep trigger.
+TEST_F(VanishingFadingTest, RealParallaxWaveSpendingItsLastCounterInResponseIsSacrificed)
+{
+    if (realScript(QStringLiteral("p/parallax_wave.txt")).isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *wave = put(players[0], "Parallax Wave");
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_NE(wave, nullptr);
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(countersOf(wave, "FADE"), 5) << "Parallax Wave enters with five fade counters";
+    ASSERT_TRUE(wave->setCounterByType(QStringLiteral("FADE"), 1));
+    ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "one upkeep trigger for Fading:5";
+
+    ASSERT_EQ(activateCmd(players[0], wave, 0), Response::RespOk);
+    EXPECT_EQ(countersOf(wave, "FADE"), 0) << "Parallax Wave's cost removed its last fade counter";
+    Server_Card *ability = activatedToken(players[0]);
+    ASSERT_NE(ability, nullptr);
+    ASSERT_EQ(arrowTo(players[0], ability, bear), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], ability), Response::RespOk);
+    EXPECT_NE(find(players[1], ZoneNames::EXILE, "Test Bear"), nullptr) << "the creature was exiled";
+
+    ASSERT_EQ(resolveOfferOf(players[0], wave), Response::RespOk);
+    EXPECT_EQ(find(players[0], ZoneNames::TABLE, "Parallax Wave"), nullptr);
+    EXPECT_NE(find(players[0], ZoneNames::GRAVE, "Parallax Wave"), nullptr);
+
+    undoResolve(players[0]);
+    Server_Card *back = find(players[0], ZoneNames::TABLE, "Parallax Wave");
+    ASSERT_NE(back, nullptr);
+    EXPECT_EQ(countersOf(back, "FADE"), 0);
 }
 
 TEST_F(VanishingFadingTest, BareVanishingUsesTheCardsOwnCounters)

@@ -458,7 +458,8 @@ bool isDefinedManaValueProtection(const ScriptAbility &ability, const QString &k
 KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
                                  const QMap<QString, QString> &svars,
                                  bool battlefieldStatic,
-                                 bool anyZone)
+                                 bool anyZone,
+                                 bool buffGrant)
 {
     KeywordGrant result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
@@ -590,14 +591,30 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
                  isYourChosenNameProtection(ability, keyword) || isOwnChosenValueProtection(ability, keyword, svars) ||
                  isVariableWard(keyword, svars) || grantedCostKeywordReadable(keyword, svars) ||
                  isDefinedManaValueProtection(ability, keyword));
-        if (!readable &&
+        const bool shapeRefused =
+            !readable &&
             ((!isFixedWard(keyword) && keyword.contains(QLatin1Char(':'))) || keyword.contains(QLatin1Char('.')) ||
-             keyword.startsWith(QLatin1String("Protection")) || keyword.startsWith(QLatin1String("MustBe")))) {
-            result.unsupported.append(QStringLiteral("keyword:") + keyword);
+             keyword.startsWith(QLatin1String("Protection")) || keyword.startsWith(QLatin1String("MustBe")));
+        const QString manual = grantedKeywordManualFamily(keyword, svars, buffGrant);
+        if (shapeRefused) {
+            // A cost-bearing family the static grant does not read (Casualty:2, Offspring:2, ...) keeps the
+            // keyword-grant shape reason when it is malformed; a known Pump-grantable shape reports its manual family.
+            QStringList pumpBad;
+            const bool knownPumpShape =
+                !manual.isEmpty() && pumpKeywords(keyword, &pumpBad).contains(keyword) && pumpBad.isEmpty();
+            if (knownPumpShape) {
+                result.manualReasons.append(QStringLiteral("granted-kw-manual:") + manual);
+            } else {
+                result.unsupported.append(QStringLiteral("keyword:") + keyword);
+            }
+        } else if (!manual.isEmpty()) {
+            // GRANTED-KW-MANUAL: the keyword is shown but its trigger/permission/cost is not run from the granted copy.
+            result.manualReasons.append(QStringLiteral("granted-kw-manual:") + manual);
         }
         result.keywords.append(keyword);
     }
     result.unsupported.removeDuplicates();
+    result.manualReasons.removeDuplicates();
     return result;
 }
 
@@ -697,30 +714,6 @@ KeywordRemoval KeywordRemoval::parse(const ScriptAbility &ability)
     return result;
 }
 
-/// GRANTED-INFO: keywords a zone grant may carry without a reader (the player applies them by hand), the same way a
-/// printed `K:` line of them is informational: checkKeywords never vetoes a face. A printed line's rules run from the
-/// card itself (an alternative cost, a cost payment, a cast trigger); a granted copy does not re-create them and no
-/// server reader is wired to it, so the grant changes nothing the server runs and is shown on the card. The keywords a
-/// zone reader does run are judged before this check: Cycling / TypeCycling / Miracle in hand, Convoke / Affinity /
-/// Cascade / Lifelink on the stack, Unearth / Escape in a graveyard, and a bare or costed Flashback by
-/// PlayPermissionStatic. Deathtouch is still read from a stack grant by the damage planner, which leaves the damaging
-/// spell to the players.
-static bool isGrantedInfoKeyword(const QString &keyword)
-{
-    static const QSet<QString> names = {
-        // Families with no granted reader at all.
-        "Replicate", "Demonstrate", "Conspire", "Casualty", "Split second", "Scavenge", "Encore", "Retrace", "Ripple",
-        "Prowl", "Mayhem",
-        // Cost and cast-permission families: the printed line pays or announces them while the granted copy is the
-        // player's to apply by hand. A cost-payment or trigger reader that takes granted keywords is a separate
-        // feature (granted Improvise/Delve/Assist, granted Storm/Rebound).
-        "Assist", "Beam me up", "Blitz", "Delve", "Dredge", "Emerge", "Evoke", "Flashback", "Freerunning", "Improvise",
-        "Miracle", "Ninjutsu", "Offspring", "Rebound", "Storm", "Warp", "Web-slinging",
-        // A damage keyword the stack damage planner already reads (it refuses the damaging spell by hand).
-        "Deathtouch"};
-    return names.contains(keyword.section(QLatin1Char(':'), 0, 0).trimmed());
-}
-
 ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     ZoneKeywordGrant result;
@@ -790,37 +783,49 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
             continue;
         }
         result.keywords.append(keyword);
-        // GRANTED-INFO: a printed `K:` line of these keywords never vetoes a face (checkKeywords); the granted copy
-        // gets the same treatment. The line is supported, the keyword is informational and the player applies it by
-        // hand. No reader is wired to the granted copy. A costed keyword matches on its name before the first `:`.
-        if (isGrantedInfoKeyword(keyword)) {
-            continue;
-        }
+        const QString family = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
         if (result.stack) {
-            // Convoke is read by the cast payment; Affinity:<Valid> by the cast cost (the server adds the granted
-            // keyword to the spell's own, CR 702.41). A plain Cascade is the spell's own cast trigger (STACK-CASCADE:
-            // the server offers it as a trigger of the grantor). Replicate has no stack reader yet.
+            // STACK readers: Convoke, Improvise and Delve are read by the cast payment; Affinity:<Valid> and Undaunted
+            // by the cast cost; a plain Cascade and Storm are the spell's own cast triggers (STACK-CASCADE /
+            // STACK-STORM); Lifelink and Deathtouch by the stack damage planner (which leaves a damaging spell to the
+            // players); Blitz is left to the player with a notice at cast. Every other keyword used to be carried as
+            // informational and silently did nothing: it is now refused with `zone-keyword:<family>`.
             bool affinity = false;
             const CostModifier mod = CostModifier::fromAffinityKeyword(keyword, &affinity);
-            // Lifelink on a damaging spell is refused at resolve (the server gains no life), so it stays by hand there.
-            if (keyword != QLatin1String("Convoke") && keyword != QLatin1String("Lifelink") &&
-                keyword != QLatin1String("Cascade") && keyword != QLatin1String("Undaunted") &&
-                !(affinity && mod.isSupported())) {
-                result.unsupported.append(QStringLiteral("zone-keyword:") + keyword.section(QLatin1Char(':'), 0, 0));
+            const bool read = keyword == QLatin1String("Convoke") || keyword == QLatin1String("Improvise") ||
+                              keyword == QLatin1String("Delve") || keyword == QLatin1String("Lifelink") ||
+                              keyword == QLatin1String("Deathtouch") || keyword == QLatin1String("Cascade") ||
+                              keyword == QLatin1String("Storm") || keyword == QLatin1String("Undaunted") ||
+                              family == QLatin1String("Blitz") || isDamagePreventionSentence(keyword) ||
+                              (affinity && mod.isSupported());
+            if (!read) {
+                result.unsupported.append(QStringLiteral("zone-keyword:") + family);
             }
             continue;
         }
         if (result.graveyard) {
-            // GRAVEYARD-KEYWORDS: Unearth and Escape run from a granted keyword; `CardManaCost` is the card's own cost.
+            // GRAVEYARD-KEYWORDS: the keywords the cast path runs from a granted graveyard keyword are kept;
+            // `CardManaCost` is the card's own cost. The others used to pass as informational and did nothing.
             QString priced = keyword;
             priced.replace(QStringLiteral("CardManaCost"), QStringLiteral("1"));
             const AltCastSpec grave = AltCastSpec::parse(priced);
-            // Jump-start is bare: the server prices it with the card's own cost plus a discard
-            // (grantedGraveyardAltOf, as for a Pump grant).
-            const bool bareJumpStart = grave.kind == AltCastSpec::JumpStart && !keyword.contains(QLatin1Char(':'));
-            if (!bareJumpStart && (!keyword.contains(QLatin1Char(':')) || !grave.isSupported() ||
-                                   (grave.kind != AltCastSpec::Unearth && grave.kind != AltCastSpec::Escape))) {
-                result.unsupported.append(QStringLiteral("zone-keyword:") + keyword.section(QLatin1Char(':'), 0, 0));
+            const bool bare = !keyword.contains(QLatin1Char(':'));
+            const bool read =
+                (family == QLatin1String("Flashback") &&
+                 (keyword.trimmed() == QLatin1String("Flashback") ||
+                  (grave.kind == AltCastSpec::Flashback && grave.isSupported() && grave.cost.parts.isEmpty() &&
+                   grave.cost.mana.xCount() == 0))) ||
+                (family == QLatin1String("Unearth") && grave.kind == AltCastSpec::Unearth && grave.isSupported()) ||
+                (family == QLatin1String("Escape") && grave.kind == AltCastSpec::Escape && grave.isSupported()) ||
+                (family == QLatin1String("Harmonize") &&
+                 (keyword.trimmed() == QLatin1String("Harmonize") ||
+                  (grave.kind == AltCastSpec::Harmonize && grave.isSupported()))) ||
+                (family == QLatin1String("Jump-start") && bare) || (family == QLatin1String("Retrace") && bare) ||
+                (family == QLatin1String("Beam me up") &&
+                 (keyword.trimmed() == QLatin1String("Beam me up") ||
+                  (grave.kind == AltCastSpec::BeamMeUp && grave.isSupported())));
+            if (!read) {
+                result.unsupported.append(QStringLiteral("zone-keyword:") + family);
             }
             continue;
         }
@@ -832,8 +837,12 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
         switch (spec.kind) {
             case AltCastSpec::Cycling:
             case AltCastSpec::TypeCycling:
-            case AltCastSpec::Miracle:
                 read = spec.isSupported();
+                break;
+            case AltCastSpec::Miracle:
+                // The hand reader carries a granted Miracle even when its cost can't be read: it tells the drawer the
+                // cost must be paid by hand (miracleKeywordInHand sets `unsure`) instead of dropping the keyword.
+                read = true;
                 break;
             case AltCastSpec::Foretell:
                 read = keyword.section(QLatin1Char(':'), 1).trimmed().isEmpty() || spec.isSupported();

@@ -20,43 +20,45 @@
 
 #include <QFile>
 #include <QList>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
-#include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-
 
 namespace
 {
@@ -121,6 +123,9 @@ const char *kScripts[][2] = {
      "Name:Test Storm Bolt\nManaCost:R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\nK:Storm\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"giver", "Name:Test Storm Giver\nManaCost:2 U\nTypes:Creature Wizard\nPT:2/2\n"
+              "S:Mode$ Continuous | Affected$ Instant.YouCtrl,Sorcery.YouCtrl | AffectedZone$ Stack | "
+              "AddKeyword$ Storm | Description$ Instant and sorcery spells you cast have storm.\n"},
 };
 
 std::string makeDeck()
@@ -130,6 +135,7 @@ std::string makeDeck()
         deck.addCard("Test Storm Bolt", "main");
     }
     deck.addCard("Grapeshot", "main");
+    deck.addCard("Test Storm Giver", "main");
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bolt", "main");
         deck.addCard("Test Bear", "main");
@@ -216,6 +222,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
     }
 
@@ -292,8 +299,8 @@ protected:
     }
 
     /// A client's Command_MoveCard of @p cards in one command, from @p from to the same player's @p to.
-    Response::ResponseCode moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from,
-                                   const char *to)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from, const char *to)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -407,6 +414,44 @@ protected:
     ASSERT_EQ(moveCmd(players[0], {var}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);                        \
     ASSERT_EQ(arrowTo(players[0], var, players[1], nullptr), Response::RespOk)
 
+TEST(StormScript, RealStormGrantorsCarryTheStackStormTrigger)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    int checked = 0;
+    for (const char *path :
+         {"r/ral_crackling_wit.txt", "s/storm_force_of_nature.txt", "c/crackling_spellslinger.txt"}) {
+        QFile file(folder + QLatin1Char('/') + QLatin1String(path));
+        if (!file.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        ++checked;
+        const rules::CardScript script = rules::CardScript::parse(QString::fromUtf8(file.readAll()));
+        ASSERT_FALSE(script.faces.isEmpty()) << path;
+        const rules::CardFace &face = script.faces[0];
+        EXPECT_TRUE(face.svars.contains(QString::fromLatin1(rules::kStackStormTrigger))) << path;
+        EXPECT_TRUE(face.svars.contains(QString::fromLatin1(rules::kStackStormRun))) << path;
+        if (face.svars.contains(QString::fromLatin1(rules::kStackStormTrigger))) {
+            EXPECT_TRUE(rules::checkTriggerLine(face, rules::effectTriggerLine(face.svars.value(
+                                                          QString::fromLatin1(rules::kStackStormTrigger))))
+                            .isEmpty())
+                << path;
+        }
+        // The Storm grant is read, not reported as a manual keyword on the stack.
+        const rules::FaceSupport support = rules::checkSupport(face);
+        for (const rules::AbilitySupport &ability : support.abilities) {
+            for (const QString &why : ability.reasons) {
+                EXPECT_NE(why, QStringLiteral("static:keyword:zone-keyword:Storm")) << path;
+            }
+        }
+    }
+    if (checked == 0) {
+        GTEST_SKIP() << "no real storm grantor scripts in FORGE_CARDSFOLDER";
+    }
+}
+
 TEST(StormScript, ExpandsToASupportedSelfTrigger)
 {
     const rules::CardScript script = rules::CardScript::parse(QString::fromUtf8(kScripts[0][1]));
@@ -519,6 +564,59 @@ TEST_F(StormTest, NothingHappensWithAutomationOff)
     CAST_BOLTS(players[0], 2);
     CAST_STORM(storm, "Test Storm Bolt");
     EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_TRUE(copiesOn(players[0]).isEmpty());
+}
+
+TEST_F(StormTest, GrantedStormFromAStaticOffersTheTriggerAndCopiesOncePerEarlierSpell)
+{
+    startGame();
+    CAST_BOLTS(players[0], 2);
+    // The giver arrives after the earlier spells (their history still counts); the storm spell is the one it grants.
+    ASSERT_NE(place(players[0], "Test Storm Giver", ZoneNames::TABLE), nullptr);
+    CAST_STORM(spell, "Test Bolt");
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1) << "the stack Storm grant offers the spell's Storm trigger";
+    EXPECT_EQ(mine[0]->getName(), "Test Storm Giver") << "the offer is named for the granting card";
+    ASSERT_EQ(resolveCmd(players[0], mine[0]), Response::RespOk);
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 2) << "two spells came before it";
+    for (Server_Card *copy : copies) {
+        EXPECT_EQ(copy->getName(), "Test Bolt");
+        const QList<Server_Arrow *> arrows = arrowsFrom(players[0], copy);
+        ASSERT_EQ(arrows.size(), 1);
+        EXPECT_EQ(arrows.first()->getTargetItem(), players[1]);
+    }
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    for (Server_Card *copy : copies) {
+        ASSERT_EQ(resolveCmd(players[0], copy), Response::RespOk);
+    }
+    EXPECT_EQ(life(players[1]), 31);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "a copy is not cast, so it has no granted Storm trigger";
+}
+
+TEST_F(StormTest, GrantedStormUndoTakesTheCopiesBackAndOffersAgain)
+{
+    startGame();
+    CAST_BOLTS(players[0], 1);
+    ASSERT_NE(place(players[0], "Test Storm Giver", ZoneNames::TABLE), nullptr);
+    CAST_STORM(spell, "Test Bolt");
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    ASSERT_EQ(copiesOn(players[0]).size(), 1);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_TRUE(copiesOn(players[0]).isEmpty());
+    ASSERT_EQ(offers(players[0]).size(), 1) << "the granted Storm trigger is offered again";
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(copiesOn(players[0]).size(), 1);
+}
+
+TEST_F(StormTest, GrantedStormFirstSpellOfTheTurnMakesNoCopies)
+{
+    startGame();
+    ASSERT_NE(place(players[0], "Test Storm Giver", ZoneNames::TABLE), nullptr);
+    CAST_STORM(spell, "Test Bolt");
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
     EXPECT_TRUE(copiesOn(players[0]).isEmpty());
 }
 

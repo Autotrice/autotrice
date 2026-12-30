@@ -251,6 +251,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -826,6 +827,7 @@ TEST_F(WhatHappenedThisTurnTest, ANewGameStartsWithNoCastsFromTheOneBefore)
     }
     QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
     ASSERT_TRUE(game->getGameStarted());
+    keepAllOpeningHands(game);
     EXPECT_EQ(castsSinceLastTurn(players[0]), 0);
     EXPECT_EQ(castsSinceLastTurn(players[1]), 0);
 }

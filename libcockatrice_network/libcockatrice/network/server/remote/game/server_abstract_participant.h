@@ -64,6 +64,7 @@ class Command_UndoResolve;
 class Command_ActivateAbility;
 class Command_TapForMana;
 class Command_UndoMana;
+class Command_KeepHand;
 class Command_KeepHandSize;
 class Command_RewindVote;
 class Command_SetPhaseStops;
@@ -227,6 +228,8 @@ public:
     cmdRemoveTestPlayer(const Command_RemoveTestPlayer &cmd, ResponseContainer &rc, GameEventStorage &ges);
     /// UNDO-S4: an answer to (or the withdrawal of) the pending rewind request.
     Response::ResponseCode cmdRewindVote(const Command_RewindVote &cmd, ResponseContainer &rc, GameEventStorage &ges);
+    virtual Response::ResponseCode
+    cmdKeepHand(const Command_KeepHand &cmd, ResponseContainer &rc, GameEventStorage &ges);
     Response::ResponseCode
     cmdKeepHandSize(const Command_KeepHandSize &cmd, ResponseContainer &rc, GameEventStorage &ges);
     virtual int getManaActionsRecorded() const

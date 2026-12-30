@@ -88,6 +88,7 @@ struct EnterPlan
     QString chosenCopyName;
     QString copySourceCard;
     QString copySourceFace;
+    QList<int> effectCopyRetireIds; ///< One-shot enter-as-a-copy Effects this entry used (retired once per batch)
     QList<QPair<bool, QString>> chosenValues;
     int enterControllerId = -1; ///< an "enters under the control of an opponent of your choice" line chose this player
     int chosenPlayerId = -1;    ///< an "as it enters, choose a player" line was answered with this player
@@ -175,13 +176,17 @@ public:
 
     /// S4-4: Plans CR 616.1a-g entry replacements for @p items BEFORE moving any card or creating any token.
     /// Returns false when @p ask stopped on an open prompt or a buffered answer became stale.
+    /// @p alreadyUsedEffectCopies are the one-shot enter-as-a-copy Effects an earlier enter batch of this resolve
+    /// already used; this batch leaves them out. The Effects this batch uses are added to @p usedEffectCopiesOut.
     static bool planPreMove(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             const QList<PreMoveEnterItem> &items,
                             const AskFn &ask,
                             QList<EnterPlan> &outPlans,
                             const QSet<const Server_Card *> &excludedFromBoard = {},
-                            QString *errorOut = nullptr);
+                            QString *errorOut = nullptr,
+                            const QSet<int> *alreadyUsedEffectCopies = nullptr,
+                            QSet<int> *usedEffectCopiesOut = nullptr);
 
     /// The mana cost @p item has once it entered as @p plan says (CR 707.2: a copy has the copied one), in Forge form,
     /// `no cost` when it has none. Nothing when the plan leaves open what it enters as.

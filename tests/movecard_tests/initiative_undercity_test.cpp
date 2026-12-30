@@ -267,6 +267,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         for (int i = 0; i < 3; ++i) {
             Command_CreateCounter cmd;
             cmd.set_counter_name("life");

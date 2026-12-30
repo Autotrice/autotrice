@@ -642,6 +642,11 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             for (const QString &reason : parsed.unsupported) {
                 refuse(spec, reason);
             }
+            for (const QString &reason : parsed.manualReasons) {
+                if (!spec.manualReasons.contains(reason)) {
+                    spec.manualReasons.append(reason);
+                }
+            }
             for (const QString &keyword : parsed.keywords) {
                 QStringList &into = playerTurnOnly ? spec.controllerTurnKeywords : spec.keywords;
                 if (!into.contains(keyword)) {
@@ -1119,7 +1124,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 // T6-KW-COMBAT-TEXT: the animation puts the keywords on a battlefield permanent, so the
                 // parameterised keywords the keyword walk reads from the board (Bushido:1, Toxic:9, ...) are as
                 // readable as on a permanent's own static line.
-                const KeywordGrant parsed = KeywordGrant::parse(grant, {}, true);
+                const KeywordGrant parsed = KeywordGrant::parse(grant, {}, true, false, true);
                 for (const QString &keyword : parsed.keywords) {
                     if (!spec.keywords.contains(keyword)) {
                         spec.keywords.append(keyword);
@@ -1127,6 +1132,11 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 }
                 for (const QString &reason : parsed.unsupported) {
                     refuse(spec, reason);
+                }
+                for (const QString &reason : parsed.manualReasons) {
+                    if (!spec.manualReasons.contains(reason)) {
+                        spec.manualReasons.append(reason);
+                    }
                 }
                 // Keywords that put counters on a card as it enters (CR 702.44a Sunburst and kin) are read from the
                 // printed keywords only; a granted one would do nothing, so it stays manual.

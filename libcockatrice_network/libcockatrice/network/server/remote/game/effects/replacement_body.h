@@ -104,9 +104,16 @@ struct ReplacementBodyRequest
     /// S2b: the replaced damage is combat damage, so the redirected damage stays combat for `IsCombat$` lines and
     /// `Mode$ DamageDone | IsCombat$ True` watchers.
     bool combat = false;
+    /// S6: the replaced damage can't be prevented (CR 615.12), so its redirect stays unpreventable.
+    bool unpreventable = false;
     /// S2b: the damage's source card, so the redirected damage can be prevented, note DamageDone triggers and be
     /// judged for infect or commander damage.
     Server_Card *replacedSourceCard = nullptr;
+    /// Combat's redirect routing: name the destination instead of planning a RedirectDamageEffect.
+    bool captureRedirect = false;
+    Server_Player **redirectPlayerOut = nullptr;
+    Server_Card **redirectCardOut = nullptr;
+    int *redirectAmountOut = nullptr;
     /// S5b: what a replacing Effect remembers, when the line is held by an Effect (@ref hasRemembered). A permanent's
     /// own line leaves it false and its memory is read from the card.
     QList<Server_Card *> rememberedCards;
@@ -154,6 +161,9 @@ struct DamageRedirectBodyPlan
     int retireEffectId = -1;
     QString refusal; ///< why the damage stays manual (already in the gap log)
     QList<std::shared_ptr<PlannedEffect>> effects;
+    /// S2b: where a Redirect body sends the damage, when planDamageRedirectBody was asked to capture it.
+    Server_Player *redirectPlayer = nullptr;
+    Server_Card *redirectCard = nullptr;
 };
 
 /// S2b: plans the `ReplaceEffect | VarName$ Affected` or `ReplaceSplitDamage` body of the permanent-hosted
@@ -175,7 +185,9 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
                                               int amount,
                                               bool combat,
                                               const Server_Card *damageSource,
-                                              const QList<int> &spent = {});
+                                              const QList<int> &spent = {},
+                                              bool unpreventable = false,
+                                              bool captureRedirect = false);
 
 /// S2b: true when a permanent holds a redirect DamageBodyLine (and no Effect holds one, which stays manual). Callers
 /// use it to decide whether the damage gate may let the event through to planDamageRedirectBody.

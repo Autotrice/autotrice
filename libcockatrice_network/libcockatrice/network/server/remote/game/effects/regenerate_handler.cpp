@@ -178,6 +178,10 @@ public:
     /// identity (ids are reused).
     static Server_Card *recordedCard(Server_Game *game, const ResolveUndoStep &step)
     {
+        const quintptr serial = quintptr(step.data.value(QStringLiteral("cardSerial")).toULongLong());
+        if (Server_Card *bySerial = serverrules::findCardBySerial(game, serial)) {
+            return bySerial;
+        }
         const auto recorded = step.data.value(QStringLiteral("card")).value<QPointer<QObject>>();
         const auto *object = qobject_cast<Server_Card *>(recorded.data());
         return object ? serverrules::findCardByObject(game, object) : nullptr;

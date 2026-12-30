@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <string>
 
 using namespace rules;
 
@@ -89,6 +90,8 @@ TEST(T8CostPartsManaCost, OtherPartsStillNameTheirReason)
     // The pack's other keys stay manual until a later slice of the mechanism pays them.
     EXPECT_EQ(reasonsOf("AB$ Mana | Cost$ T CollectEvidence<X> | Produced$ Any"),
               QStringList{QStringLiteral("mana-cost:CollectEvidence<X>")});
+    EXPECT_EQ(reasonsOf("AB$ Mana | Cost$ T CollectEvidence<3> | Produced$ Any"),
+              QStringList{QStringLiteral("mana-cost:CollectEvidence<3>")});
     EXPECT_EQ(reasonsOf("AB$ Mana | Cost$ T Forage | Produced$ Combo Any | Amount$ 2"),
               QStringList{QStringLiteral("mana-cost:Forage")});
 }
@@ -105,13 +108,27 @@ TEST(T8CostPartsManaCost, UntapYTypeIsAPickOfTappedPermanents)
               QStringList{QStringLiteral("mana-cost:untapYType<1/Land.noSuchFilter/land>")});
 }
 
-TEST(T8CostPartsManaCost, CollectEvidenceIsAGraveyardPickByManaValue)
+TEST(T8CostPartsManaCost, CollectEvidenceStaysManualBecauseOnePickCannotPayIt)
 {
-    // t8-432: collect evidence N exiles any number of graveyard cards whose mana values total N.
-    const ManaAbility ability = abilityOf("AB$ Mana | Cost$ T CollectEvidence<3> | Produced$ Any");
-    EXPECT_TRUE(ability.isSupported()) << ability.unsupported.join(',').toStdString();
-    EXPECT_EQ(ability.cardPick.kind, QStringLiteral("ExileFromGrave"));
-    EXPECT_EQ(ability.cardPick.amount, 3);
-    EXPECT_TRUE(ability.cardPick.totalManaValue);
-    EXPECT_FALSE(ability.cardPick.wholeHand);
+    // #2666: collect evidence N exiles any number of graveyard cards whose mana values total N, but the tap command
+    // carries one picked card id, so the mana path refuses the cost part.
+    EXPECT_TRUE(manaAbilities(faceOf("AB$ Mana | Cost$ T CollectEvidence<3> | Produced$ Any")).isEmpty());
+    EXPECT_EQ(reasonsOf("AB$ Mana | Cost$ T CollectEvidence<3> | Produced$ Any"),
+              QStringList{QStringLiteral("mana-cost:CollectEvidence<3>")});
+}
+
+TEST(T8CostPartsManaCost, MultiCardPicksStayManualWhileSingleCardPicksRun)
+{
+    for (const char *part : {"ExileFromGrave<2/Card>", "ExileFromHand<2/Card>", "Discard<2/Card>"}) {
+        const std::string line = std::string("AB$ Mana | Cost$ T ") + part + " | Produced$ C";
+        const QStringList expected{QStringLiteral("mana-cost:") + QString::fromLatin1(part)};
+        EXPECT_EQ(reasonsOf(line.c_str()), expected) << part;
+        EXPECT_TRUE(manaAbilities(faceOf(line.c_str())).isEmpty()) << part;
+    }
+    for (const char *line :
+         {"AB$ Mana | Cost$ T ExileFromGrave<1/Card> | Produced$ C",
+          "AB$ Mana | Cost$ T ExileFromHand<1/Card> | Produced$ C", "AB$ Mana | Cost$ Discard<1/Card> | Produced$ C"}) {
+        EXPECT_TRUE(reasonsOf(line).isEmpty()) << line;
+        EXPECT_FALSE(manaAbilities(faceOf(line)).isEmpty()) << line;
+    }
 }

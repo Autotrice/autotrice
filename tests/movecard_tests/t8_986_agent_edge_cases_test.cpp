@@ -27,6 +27,7 @@ TEST_F(AgentEdgeCasesTest, WithTwoAgentsTheLatestControlsTheSearchAndItsControll
     startGame();
     ASSERT_NE(place(a, "Opposition Agent", ZoneNames::TABLE), nullptr);
     ASSERT_NE(place(c, "Opposition Agent", ZoneNames::TABLE), nullptr); // entered later
+    ASSERT_NE(place(b, "Test Bear", ZoneNames::HAND), nullptr) << "a known card in the searcher's hand";
     Server_Card *bear = inLibrary(b, "Test Bear");
     ASSERT_NE(bear, nullptr);
     ASSERT_EQ(castSeek(b), c->getPlayerId()) << "the latest Agent's controller makes the searcher's choices";
@@ -37,6 +38,20 @@ TEST_F(AgentEdgeCasesTest, WithTwoAgentsTheLatestControlsTheSearchAndItsControll
     ASSERT_NE(choice, nullptr) << reasons().toStdString();
     EXPECT_EQ(choice->responderId, c->getPlayerId());
     ASSERT_EQ(choice->spec.options.size(), 2);
+    EXPECT_TRUE(game->controlsSearchOf(c, b->getPlayerId())) << "the two-Agent question keeps the search control";
+    EXPECT_EQ(game->searchControlledBy(c), b->getPlayerId());
+    EXPECT_FALSE(game->controlsSearchOf(a, b->getPlayerId()));
+    const auto lastPromptOptions = [](const Server_Player *player) {
+        const auto *ui = static_cast<const RecordingUserInterface *>(player->getUserInterface());
+        return !ui || ui->prompts.isEmpty() ? -1 : ui->prompts.last().options_size();
+    };
+    EXPECT_EQ(lastPromptOptions(c), 2) << "the chooser sees both replacement choices";
+    EXPECT_EQ(lastPromptOptions(b), 2)
+        << "the searcher still sees the choices while the two-Agent question is open";
+    EXPECT_EQ(lastPromptOptions(a), 0) << "the other Agent's controller gets the stripped question";
+    ServerInfo_Zone searcherHand;
+    zone(b, ZoneNames::HAND)->getInfo(&searcherHand, c, false);
+    EXPECT_EQ(searcherHand.card_list_size(), 1) << "the chooser keeps the searcher's view during the move choice";
     ASSERT_EQ(answer(c, optionFor(nullptr, nameOf(c))), Response::RespOk) << reasons().toStdString();
     EXPECT_EQ(bear->getZone(), zone(b, ZoneNames::EXILE)) << reasons().toStdString();
     EXPECT_TRUE(permitted(c).contains(bear->getId()));

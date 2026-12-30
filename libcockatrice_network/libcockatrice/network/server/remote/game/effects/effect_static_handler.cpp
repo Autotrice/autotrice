@@ -135,31 +135,6 @@ QString resolveOwners(const QString &word,
     return reason;
 }
 
-EffectStatic entryOf(const ResolveUndoStep &step)
-{
-    EffectStatic entry;
-    entry.controllerId = step.playerId;
-    entry.sourcePlayerId = step.data.value(QStringLiteral("sourcePlayerId")).toInt();
-    entry.sourceCardId = step.cardId;
-    entry.statics = step.data.value(QStringLiteral("svar")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
-    entry.replacements =
-        step.data.value(QStringLiteral("replacements")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
-    entry.id = step.data.value(QStringLiteral("effectId")).toInt();
-    entry.faceScript = step.data.value(QStringLiteral("faceScript")).toString();
-    entry.faceName = step.data.value(QStringLiteral("faceName")).toString();
-    entry.triggers = step.data.value(QStringLiteral("triggers")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
-    entry.abilities =
-        step.data.value(QStringLiteral("abilities")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
-    if (step.data.contains(QStringLiteral("duration"))) {
-        entry.duration = serverrules::durationFrom(step.data.value(QStringLiteral("duration")));
-    } else if (step.data.value(QStringLiteral("permanent")).toBool()) { // a step written before durations were recorded
-        entry.duration = serverrules::Duration::permanent();
-    } else if (step.data.value(QStringLiteral("untilNextTurn")).toBool()) {
-        entry.duration = serverrules::Duration::untilTurnOf(entry.controllerId);
-    }
-    return entry; // the remembered set is not part of an entry's identity: the id is
-}
-
 /// What a MayPlay static of an Effect grants: the permission's own spec, and how long it lasts.
 struct MayPlayGrant
 {
@@ -748,10 +723,12 @@ public:
         }
         // The card whose script the computes will read the static from: the spell itself, or for an offered
         // trigger the permanent it came from.
-        const Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
+        const Server_Card *source = effectsupport::scriptSourceOf(ctx);
+        // CR 113.7a: the ability resolves without its source; the event's card is another card, not where it came from.
+        const bool sourceGone = effectsupport::offeredSourceState(ctx) == effectsupport::ObjectState::Gone;
         // A spell's own cast trigger (`SpellCast | ValidCard$ Card.Self`) is offered with no source permanent: the
         // spell on the stack that set it off is the card whose script holds the lines.
-        if (!source && ctx.spell && ctx.spell->isOfferedTrigger() &&
+        if (!source && !sourceGone && ctx.spell && ctx.spell->isOfferedTrigger() &&
             !rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
             const Server_Card *cast = ctx.spell->getOfferedEventSpell() ? ctx.spell->getOfferedEventSpell()
                                                                         : ctx.spell->getOfferedEventCard();
@@ -779,9 +756,23 @@ public:
                 }
             }
         }
-        // CR 113.7a: the source's own dies or leaves trigger still makes its Effect. Only one that carries triggers
-        // alone (a boon): nothing in it reads the departed card again, so it is held like a detached source's.
+        // CR 113.7a: the source's own dies or leaves trigger still makes its Effect, and so does any ability whose
+        // source has ceased to exist or is a new object. Only one that carries triggers alone (a boon): nothing in it
+        // reads the departed card again, so it is held like a detached source's.
         EffectStatic departed;
+        const bool triggersOnly = !spec.triggers.isEmpty() && spec.statics.isEmpty() && spec.replacements.isEmpty() &&
+                                  spec.effectAbilities.isEmpty() && !spec.tiedToSource() && spec.atEot == 0;
+        // The card a departed source has become goes its own way: exiled, back in play or shuffled away, or gone with
+        // its owner. An effect that can do without it doesn't hold it. Another one keeps a snapshot below, which ends
+        // with its owner's game, so a source of another player stays by hand.
+        const bool sourceLeft = ctx.spell && ctx.spell->isOfferedTrigger() &&
+                                !rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger()) &&
+                                (sourceGone || ctx.spell->getOfferedEvent().cardIsSource);
+        if (sourceLeft && source &&
+            (spec.imprintOnHost || triggersOnly || !source->getZone() ||
+             source->getZone()->getPlayer() != ctx.caster)) {
+            source = nullptr;
+        }
         // `ImprintOnHost$` (a play-until-you-exile-another permission): the host's own ability still makes its Effect
         // when the host is a token copy that ceased to exist before the ability resolved. The ability on the stack
         // names the host, so its printed face is read by name.
@@ -796,12 +787,13 @@ public:
             source = nullptr;
         }
         if (!source && !detachedParent && ctx.caster && ctx.spell && ctx.spell->isOfferedTrigger() &&
-            ctx.spell->getOfferedEvent().cardIsSource && !spec.triggers.isEmpty() && spec.statics.isEmpty() &&
-            spec.replacements.isEmpty() && spec.effectAbilities.isEmpty() && !spec.tiedToSource() && spec.atEot == 0) {
+            (sourceGone || ctx.spell->getOfferedEvent().cardIsSource) && triggersOnly) {
             departed.detachedSource = true;
-            departed.sourceName = ctx.spell->getName();
+            departed.sourceName = !ctx.spell->getCopyOf().isEmpty() ? ctx.spell->getCopyOf() : ctx.spell->getName();
             departed.sourceProviderId = ctx.spell->getProviderId();
             departed.sourceActiveFace = ctx.spell->getActiveFace();
+            departed.sourceCopyOf = ctx.spell->getCopyOf();
+            departed.sourceTokenScript = ctx.spell->getTokenScript();
             departed.sourcePlayerId = ctx.caster->getPlayerId();
             detachedParent = &departed;
         }
@@ -965,10 +957,15 @@ public:
         if (source && source->getDestroyOnZoneChange() && entry.hostZoneChanges < 0) {
             spellCopy = serverrules::snapshotSpellCopy(source);
         }
+        // A departed source is read from a snapshot from the start: whatever the card becomes next is another object.
+        const bool keepsNoCard = sourceLeft && source && !spec.watchesEffectSource;
+        if (keepsNoCard) {
+            spellCopy = serverrules::snapshotSpellCopy(source);
+        }
         if (spellCopy) {
             entry.spellCopy = spellCopy;
-            entry.sourceCard = source;
-            entry.sourceObject = const_cast<Server_Card *>(source);
+            entry.sourceCard = keepsNoCard ? spellCopy.get() : source;
+            entry.sourceObject = keepsNoCard ? spellCopy.get() : const_cast<Server_Card *>(source);
             entry.sourceRecorded = true;
         }
         QList<MayPlayGrant> mayPlay; // IMPULSE: these are permissions, not statics the computes read
@@ -1401,24 +1398,16 @@ public:
         // step applies (server_card_effects.cpp builds `steps` first), so the card is still in place and the pointer
         // valid here; the name is copied and no card pointer is held. `entry.remembers` stays true on purpose: the
         // cast-restriction reader (server_cast_restrictions.cpp) only reads rememberedNames when it is set, and the
-        // empty card list means no live card is ever read.
+        // empty card list means no live card is ever read. A face-down permanent has no name (CR 708.2) and a copy's
+        // name isn't tracked here: the bounce still resolves, and with no name remembered the "can't cast spells with
+        // the same name" part simply bars nothing (left to the players).
         if (spec.remembersTargetedNames) {
-            if (!ctx.library || cards.isEmpty()) {
-                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell),
-                                       {}, link.api, QStringLiteral("param:Effect.RememberObjects.Targeted:name"),
-                                       QStringLiteral("resolve"));
-                return QStringLiteral("the name of the card this effect remembers is not known; apply it by hand");
-            }
-            for (const Server_Card *card : cards) {
-                const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, false);
-                if (!facts.nameKnown) {
-                    gaplog::noteResolveGap(
-                        ctx.game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(ctx.spell), {}, link.api,
-                        QStringLiteral("param:Effect.RememberObjects.Targeted:name"), QStringLiteral("resolve"));
-                    return QStringLiteral("the name of the card this effect remembers is not known; apply it by hand");
-                }
-                if (!entry.rememberedNames.contains(facts.name)) {
-                    entry.rememberedNames.append(facts.name);
+            if (ctx.library) {
+                for (const Server_Card *card : cards) {
+                    const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, false);
+                    if (facts.nameKnown && !entry.rememberedNames.contains(facts.name)) {
+                        entry.rememberedNames.append(facts.name);
+                    }
                 }
             }
             cards.clear();
@@ -1490,7 +1479,8 @@ public:
                                     step.data.value(QStringLiteral("endStepDutySource")).toString());
         }
         if (!step.data.value(QStringLiteral("deduped")).toBool()) {
-            game->removeEffectStatic(entryOf(step)); // a deduplicated resolve added nothing to take back
+            // A deduplicated resolve added nothing to take back.
+            game->removeEffectStaticById(step.data.value(QStringLiteral("effectId")).toInt());
         }
         if (step.data.contains(QStringLiteral("emblemCard"))) {
             auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(step.playerId, nullptr));

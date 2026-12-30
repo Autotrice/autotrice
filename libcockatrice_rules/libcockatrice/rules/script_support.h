@@ -28,6 +28,10 @@ struct AbilitySupport
     QString api;
     bool supported = false;
     QStringList reasons;
+    /// Support-only reasons (`pump-kw-manual:<family>`, `granted-kw-manual:<family>`) for keywords the link grants
+    /// while their trigger, permission or cost stays with the players. They make the support badge partial but do
+    /// not refuse the link. See FaceSupport.
+    QStringList manualReasons;
 };
 
 /**
@@ -57,6 +61,9 @@ struct FaceSupport
     bool vetoedByStatic = false;
     bool vetoedByReplacement = false;
     QStringList vetoReasons;
+    /// Support-only reasons for a granted keyword whose trigger, permission or cost stays with the players. They do
+    /// not veto the face (the grant still runs and `supported()` is unchanged): only the support badge reports them.
+    QStringList manualReasons;
     QList<AbilitySupport> abilities;
     /// `K:` lines in order. Reporting only; see KeywordSupport.
     QList<KeywordSupport> keywordLines;
@@ -291,10 +298,19 @@ QString hiddenPumpKeyword(const QString &keyword);
 QStringList pumpKeywords(const QString &kw, QStringList *unsupported = nullptr);
 
 /// KW-COST-FORMS: whether a cost-bearing keyword (`Equip:0`, `Crew:2`, `Outlast:GW`, `Ward:Sac<1/Permanent>`, ...)
-/// has a shape the cost readers understand. A granted copy is shown on the card and the mechanic behind it stays with
-/// the players (KCOV), so only the shape is judged. A granted Cumulative upkeep is never read: nothing runs its upkeep
-/// trigger (#2459). @p svars resolves `X` and a `ReduceCost$` amount.
+/// has a shape the cost readers understand. @p svars resolves `X` and a `ReduceCost$` amount.
 bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QString> &svars = {});
+
+/// PUMP-COST-KW: the manual reason `pump-kw-manual:<family>` for a Pump/PumpAll `KW$` keyword whose rules the
+/// server does not run from the granted copy in this ability's context, or empty when the keyword is read (a combat
+/// keyword, a Pump Zone: Graveyard cast permission, a battlefield Equip, ...) or is not a cost-bearing keyword.
+QString pumpKeywordManualReason(const ScriptAbility &ability, const QString &keyword);
+
+/// GRANTED-KW-MANUAL: the family of a keyword a battlefield static or buff grants whose trigger, permission or cost
+/// the server does not run from the granted copy (`Afterlife`, `Storm`, `Equip`, ...), or empty when the granted
+/// copy is read. @p buffGrant is true for an Animate/Pump until-end-of-turn buff (which runs a granted Equip).
+QString
+grantedKeywordManualFamily(const QString &keyword, const QMap<QString, QString> &svars = {}, bool buffGrant = false);
 
 /// ACTIVATION-GATES: the server phase numbers an `ActivationPhases$` list names (`Upkeep->BeginCombat`,
 /// `Declare Attackers`, comma separated); empty when any name is unknown or a range runs backwards. Forge's Cleanup

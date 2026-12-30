@@ -214,6 +214,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static QList<Server_Card *> cards(Server_Player *player, const char *zone)
@@ -330,8 +331,8 @@ protected:
     void setLife(Server_Player *player, int life)
     {
         GameEventStorage ges;
-        ResolveUndoStep step;
-        mutators::changeLife(player, ges, life - player->getLifeTotal(), &step);
+        QList<ResolveUndoStep> steps;
+        mutators::changeLife(player, ges, life - player->getLifeTotal(), &steps);
         ASSERT_EQ(player->getLifeTotal(), life);
     }
 

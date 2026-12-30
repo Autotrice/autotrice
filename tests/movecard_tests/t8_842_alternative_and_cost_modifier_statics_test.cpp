@@ -18,6 +18,7 @@
 
 #include <QList>
 #include <QString>
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -98,6 +99,7 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"charm", "Name:Test Charm\nManaCost:3 W\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"sorc", "Name:Test Sorcery\nManaCost:3 W\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
+    {"blacksorc", "Name:Test Black Sorcery\nManaCost:3 B\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     // Battlefield Thaumaturge shape: one less for each creature on the battlefield the spell targets.
     {"thaum", "Name:Test Thaumaturge\nManaCost:1 U\nTypes:Creature Human Wizard\nPT:1/1\n"
               "S:Mode$ ReduceCost | ValidCard$ Instant.YouCtrl,Sorcery.YouCtrl | Relative$ True | Type$ Spell | "
@@ -137,9 +139,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Charm", "Test Sorcery", "Test Thaumaturge", "Test Thaumaturge You", "Test Fist",
-          "Test Giver", "Test Frog", "Test Torch", "Hurkyl's Final Meditation", "Drought", "Kaervek's Torch"}) {
+    for (const char *name : {"Test Bear", "Test Charm", "Test Sorcery", "Test Thaumaturge", "Test Thaumaturge You",
+                             "Test Fist", "Test Giver", "Test Frog", "Test Torch", "Hurkyl's Final Meditation",
+                             "Drought", "Kaervek's Torch", "Test Black Sorcery"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -219,6 +221,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -303,6 +306,23 @@ protected:
         const auto *re = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
         return re ? re->cost() : "none";
     }
+
+    /// Whether the payer of @p spell is told that @p source changes its cost in a way the server doesn't price.
+    static bool toldToCheck(Server_Player *player, const Server_Card *spell, const QString &source)
+    {
+        Command_PayCost cmd;
+        cmd.set_card_id(spell->getId());
+        cmd.set_preview(true);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        if (player->cmdPayCost(cmd, rc, ges) != Response::RespOk) {
+            return false;
+        }
+        const auto *re = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
+        return re && std::any_of(re->issues().begin(), re->issues().end(), [&](const std::string &issue) {
+                   return QString::fromStdString(issue).contains(QStringLiteral("changed by ") + source);
+               });
+    }
 };
 } // namespace
 
@@ -377,9 +397,14 @@ TEST_F(T8842Game, DroughtOnTheStackAddsNoCost)
     startGame();
     Server_Card *spell = put(players[1], "Test Charm", ZoneNames::STACK);
     put(players[0], "Drought", ZoneNames::STACK);
+    Server_Card *black = put(players[1], "Test Black Sorcery", ZoneNames::STACK);
     EXPECT_EQ(price(players[1], spell), "3 W");
+    EXPECT_EQ(price(players[1], black), "3 B");
+    EXPECT_FALSE(toldToCheck(players[1], black, "Drought"));
     put(players[0], "Drought");
-    EXPECT_NE(price(players[1], spell), "3 W") << "on the battlefield the payer is told to check it";
+    EXPECT_TRUE(toldToCheck(players[1], black, "Drought")) << "on the battlefield the payer is told to check it";
+    EXPECT_EQ(price(players[1], spell), "3 W") << "a cost without a black mana symbol gets nothing added";
+    EXPECT_FALSE(toldToCheck(players[1], spell, "Drought"));
 }
 
 TEST_F(T8842Game, KaerveksTorchStillTaxesTheSpellsThatTargetIt)

@@ -78,11 +78,14 @@ inline bool hasHandler(const rules::ScriptAbility &link)
 /// @p remembering: a "sacrifice this" may remember what it sacrificed (`RememberSacrificed$ True`). Only the resolver's
 /// guarded-gate path passes it, and laterLinksAgree then holds every later reader of that memory to the guard (a bound
 /// reflexive trigger, see reflexiveRememberedGate).
+/// @p branchArm: a Branch arm carries its own `ConditionCheckSVar$` gate (moved under hidden keys by BranchPlan); only
+/// that caller may ignore the gate keys here, since an ordinary gated Sacrifice is planned with its gate read once.
 inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
                             const QMap<QString, QString> *svars = nullptr,
                             bool rememberedGate = false,
                             bool remembering = false,
-                            bool memoryReadable = false)
+                            bool memoryReadable = false,
+                            bool branchArm = false)
 {
     static const QSet<QString> apis = {"Draw",      "GainLife", "LoseLife",   "Mill",     "PutCounter", "RemoveCounter",
                                        "Token",     "Pump",     "PumpAll",    "Destroy",  "DestroyAll", "ChangeZone",
@@ -133,8 +136,9 @@ inline bool canGuardBuiltIn(const rules::ScriptAbility &link,
         // gate when the step is reached.
         for (const auto &pair : rules::LinkGate::without(link).params) {
             const QString value = pair.second.trimmed();
-            if (pair.first == QLatin1String("SubAbility") || pair.first.endsWith(QLatin1String("Description")) ||
-                pair.first == QLatin1String("AILogic")) {
+            if (pair.first == QLatin1String("SubAbility") ||
+                (branchArm && pair.first.startsWith(QLatin1String("Condition"))) ||
+                pair.first.endsWith(QLatin1String("Description")) || pair.first == QLatin1String("AILogic")) {
                 continue;
             }
             if ((pair.first == QLatin1String("SacValid") &&
@@ -260,7 +264,7 @@ inline bool canGuardArm(const rules::ScriptAbility &link,
     const bool plainFormOutsideHandler = link.api == QLatin1String("PutCounter") ||
                                          link.api == QLatin1String("RemoveCounter") ||
                                          link.api == QLatin1String("Token") || link.api == QLatin1String("Draw");
-    return canGuardBuiltIn(link, svars, false, false, memoryReadable) || canGuardArmForm(link) ||
+    return canGuardBuiltIn(link, svars, false, false, memoryReadable, true) || canGuardArmForm(link) ||
            (hasHandler(link) && !plainFormOutsideHandler && !link.has(QStringLiteral("ValidTgts")) &&
             !link.has(QStringLiteral("Optional")) && !link.has(QStringLiteral("UnlessCost")) &&
             !rules::branchArmAsks(link, svars) && canGuardHandlerArm(link, svars, memoryReadable));
@@ -289,33 +293,35 @@ inline bool remembersCards(const rules::ScriptAbility &link)
     return false;
 }
 
-/// REFLEX-BOUND: true when the SVar @p name (an Execute$ or SubAbility$ body) or anything it names (a SubAbility$, an
-/// Execute$, an amount SVar) mentions the remembered set. Unknown names count as reading it, so an unreadable chain
-/// is refused, never bound.
-inline bool executeReadsRemembered(const QString &name, const QMap<QString, QString> *svars, int depth = 0)
+/// True when @p link is gated on the size of the resolve's remembered set (`ConditionCheckSVar$ X` with
+/// `X:Count$RememberedSize`, compared by `ConditionSVarCompare$`) and reads that memory in no other way. When the only
+/// writer is a guarded remembering step, a skipped step leaves the set empty, so this gate reads 0 at its step.
+inline bool rememberedSizeGate(const rules::ScriptAbility &link, const QMap<QString, QString> *svars = nullptr)
 {
-    if (name.isEmpty()) {
+    if (!svars || !link.has(QStringLiteral("ConditionCheckSVar"))) {
         return false;
     }
-    if (!svars || !svars->contains(name) || depth > 8) {
-        return true;
+    const QString body = svars->value(link.param(QStringLiteral("ConditionCheckSVar")).trimmed()).trimmed();
+    if (body != QLatin1String("Count$RememberedSize") && body != QLatin1String("Remembered$Amount")) {
+        return false;
     }
-    for (const QString &part : svars->value(name).split(QLatin1Char('|'))) {
-        const int dollar = part.indexOf(QLatin1Char('$'));
-        const QString value = dollar < 0 ? part.trimmed() : part.mid(dollar + 1).trimmed();
-        const QString named = svars->value(value);
-        if (value.contains(QLatin1String("Remembered")) || named.contains(QLatin1String("Remembered"))) {
-            return true;
+    for (const auto &pair : link.params) {
+        if (pair.first == QLatin1String("ConditionCheckSVar") || pair.first == QLatin1String("ConditionSVarCompare") ||
+            pair.first == QLatin1String("OrOtherConditionSVarCompare") || pair.first == QLatin1String("SubAbility") ||
+            pair.first.endsWith(QLatin1String("Description"))) {
+            continue;
         }
-        const QString key = dollar < 0 ? QString() : part.left(dollar).trimmed();
-        if ((key == QLatin1String("SubAbility") || key == QLatin1String("Execute")) &&
-            executeReadsRemembered(value, svars, depth + 1)) {
-            return true;
+        const QString value = pair.second.trimmed() + QLatin1Char(' ') + svars->value(pair.second.trimmed());
+        if (pair.first.startsWith(QLatin1String("Condition")) ||
+            pair.first.startsWith(QLatin1String("OrOtherCondition")) ||
+            pair.first.startsWith(QLatin1String("Remember")) || pair.first.startsWith(QLatin1String("Imprint")) ||
+            pair.first.startsWith(QLatin1String("Forget")) || value.contains(QLatin1String("Remembered")) ||
+            value.contains(QLatin1String("Imprinted")) || value.contains(QLatin1String("ChosenCard"))) {
+            return false;
         }
     }
-    return false;
+    return true;
 }
-
 /// REFLEX-BOUND: a reflexive "when you do" trigger gated only on there being a card in what the resolve remembered
 /// (`ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card`, compare absent or GE1), carrying at
 /// most that memory and reading no remembered number. When the only writer of the memory is a guarded step before it,
@@ -324,35 +330,14 @@ inline bool executeReadsRemembered(const QString &name, const QMap<QString, QStr
 /// with it. Every other spelling (a filter, a zone, EQ0, RememberEach, TriggerAmount$, ...) is not bound and stays
 /// refused after a guarded remembering step, as is a trigger whose Execute$ chain (@p svars) reads the memory in any
 /// way, e.g. `NumDmg$ X` with `SVar:X:Remembered$Amount`: that number was planned from the memory, not measured.
+/// The shared rules check reads the gate and the chain; only this narrow context binds.
 inline bool reflexiveRememberedGate(const rules::ScriptAbility &link, const QMap<QString, QString> *svars = nullptr)
 {
-    if (link.api != QLatin1String("ImmediateTrigger") ||
-        link.param(QStringLiteral("ConditionDefined")).trimmed() != QLatin1String("Remembered") ||
-        link.param(QStringLiteral("ConditionPresent")).trimmed() != QLatin1String("Card")) {
+    if (link.api != QLatin1String("ImmediateTrigger")) {
         return false;
     }
-    const QString compare = link.param(QStringLiteral("ConditionCompare")).trimmed();
-    if (link.has(QStringLiteral("ConditionCompare")) && compare != QLatin1String("GE1")) {
-        return false;
-    }
-    static const QSet<QString> conditionKeys = {"ConditionDefined", "ConditionPresent", "ConditionCompare"};
-    static const QSet<QString> refused = {"IsPresent",    "PresentDefined", "PresentCompare",     "PresentZone",
-                                          "RememberEach", "TriggerAmount",  "RememberSVarAmount", "RememberDiscarded"};
-    for (const auto &pair : link.params) {
-        if ((pair.first.startsWith(QLatin1String("Condition")) && !conditionKeys.contains(pair.first)) ||
-            refused.contains(pair.first)) {
-            return false;
-        }
-    }
-    for (const QString &raw :
-         link.param(QStringLiteral("RememberObjects")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
-        const QString form = raw.trimmed();
-        if (form != QLatin1String("Remembered") && form != QLatin1String("RememberedCard") &&
-            form != QLatin1String("RememberedLKI")) {
-            return false;
-        }
-    }
-    return !executeReadsRemembered(link.param(QStringLiteral("Execute")).trimmed(), svars);
+    return rules::checkImmediateTriggerInContext(link, false, svars, rules::immediateTriggerGuardedContext())
+        .reasons.isEmpty();
 }
 
 /// REFLEX-BOUND: a name or copy step gated only on there being a card in what the resolve remembered, bound to the
@@ -427,6 +412,7 @@ inline bool rememberedReadersBound(const QList<rules::ScriptAbility> &links,
 {
     bool cleared = false;
     bool bound = false;
+    bool sizeGated = false;
     for (int later = index + 1; later < links.size(); ++later) {
         const rules::ScriptAbility &next = links.at(later);
         if (next.api == QLatin1String("Cleanup")) {
@@ -443,12 +429,16 @@ inline bool rememberedReadersBound(const QList<rules::ScriptAbility> &links,
             rules::linkfacts::Writes::independentTail(links.at(index), next)) {
             continue;
         }
+        if (!cleared && hasHandler(next) && rememberedSizeGate(next, svars)) {
+            sizeGated = true; // reads only the size: empty (0) when the step was skipped
+            continue;
+        }
         if (cleared || (!reflexiveRememberedGate(next, svars) && !boundRememberedStep(next))) {
             return false; // a later link reads or writes the memory without the guard
         }
         bound = true;
     }
-    for (int earlier = 0; bound && earlier < index; ++earlier) {
+    for (int earlier = 0; (bound || sizeGated) && earlier < index; ++earlier) {
         if (remembersCards(links.at(earlier))) {
             return false;
         }
@@ -613,6 +603,7 @@ struct BranchGate
     QString check;               ///< BranchConditionSVar$
     QString compare;             ///< BranchConditionSVarCompare$ as written (the true arm's)
     bool memoryReadable = false; ///< the plan hands the guard the cards an earlier link remembered
+    bool precomputed = false;    ///< no earlier link disturbs the count: read the verdict once at planning
     Reader reader;               ///< set when the first linked step is planned
     std::optional<Verdict> cached;
     bool partialReported = false;
@@ -917,7 +908,9 @@ private:
 
 /// A reader for `ConditionCheckSVar$` / `ConditionSVarCompare$` of @p link (the same two reads the resolver makes at
 /// planning, against the live board).
-inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlanContext &planning)
+inline Reader checkSvarReader(const rules::ScriptAbility &link,
+                              const EffectPlanContext &planning,
+                              const VerdictCell &guardedStep = nullptr)
 {
     auto svars = std::make_shared<QMap<QString, QString>>(planning.svars ? *planning.svars : QMap<QString, QString>());
     // The remembered set as planned: the planning record is gone when the step runs, and later links of the chain
@@ -929,12 +922,25 @@ inline Reader checkSvarReader(const rules::ScriptAbility &link, const EffectPlan
                          readsPowerOrToughness(link.param(QStringLiteral("OrOtherConditionSVarCompare")), *svars);
     const auto lastKnown = lastKnownTarget(planning);
     const auto spellTargets = lastKnownSpellTargets(planning);
-    return [link, svars, remembered, statics, planning, lastKnown, spellTargets](GameEventStorage &ges) {
+    return [link, svars, remembered, statics, planning, lastKnown, spellTargets, guardedStep](GameEventStorage &ges) {
         if (statics && planning.game) {
             planning.game->recomputeStatics(ges);
         }
+        RememberedCards emptyMemory;
+        RememberedCards *memory = remembered.get();
+        if (guardedStep) {
+            if (!*guardedStep || **guardedStep == Verdict::Unreadable) {
+                return Verdict::Unreadable;
+            }
+            if (**guardedStep == Verdict::Skip) {
+                // The guarded remembering step was skipped, so the set it would have filled is empty.
+                emptyMemory.produced = true;
+                emptyMemory.amount = 0;
+                memory = &emptyMemory;
+            }
+        }
         EffectPlanContext fresh = freshContext(planning);
-        fresh.remembered = remembered.get();
+        fresh.remembered = memory;
         fresh.targetLastKnown = lastKnown;
         fresh.targetedByTargetLastKnown = spellTargets;
         fresh.svars = svars.get();

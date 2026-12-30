@@ -137,7 +137,7 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
              "server_mana.cpp|notice.set_reason(QStringLiteral(\"no mana; another card still makes this free "
              "spell cost {%1}: pay it by hand\")"),
          QStringLiteral("a rules outcome: a free spell still owes a cost another card adds; the cost isn't a gap")},
-        {QStringLiteral("server_card_effects.cpp|dropNotice.set_reason(QStringLiteral(\"%1: %2\")"),
+        {QStringLiteral("resolve_segment.cpp|dropNotice.set_reason(QStringLiteral(\"%1: %2\")"),
          QStringLiteral("fizzle / illegal-target / lapsed-condition notice is a rules outcome")},
         // A static offer's chain resolved with a warning (the resolve wrapper already records refused:static when
         // the chain refuses): a completed resolve with a partial warning is the same rules outcome as above.
@@ -172,8 +172,9 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
                         "%1\").arg(reason).toStdString());"),
          QStringLiteral(
              "608.3b: the Aura fizzles and is binned by the server; the rule is applied, nothing is left by hand")},
-        {QStringLiteral("zone_handler.cpp|notice.set_reason(kSourceGone);"),
-         QStringLiteral("CR 400.7: the ability's source has left, so its move does nothing; nothing is left by hand")},
+        {QStringLiteral("zone_handler.cpp|notice.set_reason(reason);"),
+         QStringLiteral("CR 400.7 / 702.26b: the ability's source has left or phased out, so its move does nothing; "
+                        "nothing is left by hand")},
         {QStringLiteral(
              "server_player.cpp|notice.set_reason(\"companion action already used this game; nothing was paid "
              "for this move\");"),
@@ -229,6 +230,8 @@ TEST(GapGuardTest, RefusalHelpersLiveOnlyWhereTheWrappersRecord)
     const QMap<QString, QString> allowed = {
         {QStringLiteral("server_card_effects.cpp"),
          QStringLiteral("CardEffectResolver::resolve wrapper records refused:resolve")},
+        {QStringLiteral("link_expand.cpp"), QStringLiteral("runs inside resolve (the wrapper records)")},
+        {QStringLiteral("resolve_segment.cpp"), QStringLiteral("runs inside resolve (the wrapper records)")},
         {QStringLiteral("server_abilities.cpp"), QStringLiteral("activateAbility wrapper records refused:activate")},
         {QStringLiteral("server_player.cpp"), QStringLiteral("unearth refusal records refused:unearth")},
         {QStringLiteral("server_morph.cpp"),
@@ -240,6 +243,9 @@ TEST(GapGuardTest, RefusalHelpersLiveOnlyWhereTheWrappersRecord)
          QStringLiteral("refusal = \"asked\" is a pending question, not a refusal; the resolver reports it")},
         {QStringLiteral("damage_counter_removal.cpp"),
          QStringLiteral("the resolve wrapper records it for spells, CombatResolver::deal for combat damage")},
+        {QStringLiteral("damage_planner.cpp"),
+         QStringLiteral("returns the plan's refusal to the resolve wrapper, CombatResolver::deal or "
+                        "RedirectDamageEffect, which record it")},
         {QStringLiteral("server_rules_capabilities.cpp"),
          QStringLiteral("checkAbility reason codes, recorded by callers via recordGaps")},
         {QStringLiteral("effect_support.cpp"),
@@ -339,4 +345,70 @@ TEST(GapGuardTest, MatchUnknownProducersReport)
     }
     EXPECT_TRUE(bad.isEmpty()) << "Match::Unknown returned without a reportGap just before it:\n"
                                << bad.join(QLatin1Char('\n')).toStdString();
+}
+
+// GRANTED-LINES (#4261): an `EndOfTurnBuff`'s granted lines (triggers, abilities, statics, damage lines) are read
+// through the shared accessor in server_lost_abilities.cpp and nowhere else, so every reader filters them for ability
+// loss the same way (CR 613.1f, 613.7).
+TEST(GapGuardTest, EndOfTurnBuffGrantedLinesAreReadOnlyThroughTheSharedAccessor)
+{
+    const QStringList fields = {QStringLiteral("addTriggers"), QStringLiteral("addAbilities"),
+                                QStringLiteral("addStatics"), QStringLiteral("addDamageLines")};
+    const QMap<QString, QString> allowed = {
+        {QStringLiteral("effects/animate_handler.cpp"), QStringLiteral("writes the buff's granted lines")},
+        {QStringLiteral("effects/target_only_handler.cpp"), QStringLiteral("writes the buff's granted lines")},
+        {QStringLiteral("effects/zone_handler.cpp"), QStringLiteral("writes the buff's granted lines")},
+        {QStringLiteral("server_enter_event.cpp"), QStringLiteral("writes the buff's granted lines")},
+        {QStringLiteral("server_lost_abilities.cpp"), QStringLiteral("the shared accessor itself")},
+        {QStringLiteral("server_lost_abilities.h"), QStringLiteral("the shared accessor's declaration")},
+        {QStringLiteral("server_card_effects.h"), QStringLiteral("EndOfTurnBuff's fields and value equality")},
+        {QStringLiteral("game_state_rules.h"), QStringLiteral("snapshot/undo equality")},
+    };
+    const QDir gameDir(QDir(guard::repoRoot()).filePath(guard::kGameDir));
+    QStringList bad;
+    QStringList scanned;
+    QDirIterator it(gameDir.absolutePath(), QStringList() << QStringLiteral("*.cpp") << QStringLiteral("*.h"),
+                    QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString path = it.next();
+        const QString relative = gameDir.relativeFilePath(path);
+        scanned << relative;
+        if (allowed.contains(relative)) {
+            continue;
+        }
+        for (const QString &raw : guard::linesOf(path)) {
+            QString code = raw;
+            const qsizetype comment = code.indexOf(QLatin1String("//"));
+            if (comment >= 0) {
+                code.truncate(comment);
+            }
+            code = code.trimmed();
+            if (code.isEmpty() || code.startsWith(QLatin1String("/*")) || code.startsWith(QLatin1Char('*'))) {
+                continue;
+            }
+            for (const QString &field : fields) {
+                const QRegularExpression word(QStringLiteral("\\b") + field + QStringLiteral("\\b"));
+                if (word.match(code).hasMatch()) {
+                    bad << relative + QLatin1Char('|') + code;
+                }
+            }
+        }
+    }
+    EXPECT_FALSE(scanned.isEmpty()) << "granted-lines guard scanned no sources";
+    EXPECT_TRUE(bad.isEmpty()) << "EndOfTurnBuff granted lines read outside liveGrantedLines/grantedLinesOf:\n"
+                               << bad.join(QLatin1Char('\n')).toStdString();
+    // The readers the guard covers must actually go through the accessor.
+    const QStringList readers = {
+        QStringLiteral("effect_support.cpp"),       QStringLiteral("effects/replacement_body.cpp"),
+        QStringLiteral("server_mana.cpp"),          QStringLiteral("server_granted_abilities.cpp"),
+        QStringLiteral("server_pt_statics.cpp"),    QStringLiteral("server_play_permissions.cpp"),
+        QStringLiteral("server_rules_support.cpp"), QStringLiteral("server_trigger_offers.cpp"),
+    };
+    for (const QString &reader : readers) {
+        const QString text = guard::linesOf(gameDir.filePath(reader)).join(QLatin1Char('\n'));
+        EXPECT_TRUE(text.contains(QLatin1String("liveGrantedLines")) ||
+                    text.contains(QLatin1String("hasAnyGrantedLines")) ||
+                    text.contains(QLatin1String("grantedLinesOf")))
+            << reader.toStdString() << " must read the buff's granted lines through the shared accessor";
+    }
 }

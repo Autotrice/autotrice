@@ -5,12 +5,15 @@
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/undo_entries.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -33,8 +36,11 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_arrow.pb.h>
@@ -83,9 +89,13 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &item) override
     {
+        for (const GameEvent &event : item.event_list()) {
+            sent.append(event);
+        }
     }
+    QList<GameEvent> sent;
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -129,6 +139,12 @@ std::string makeDeck()
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Creature Bravo", "main");
     }
+    for (const char *name : {"Dark Ritual", "Night's Whisper", "Switcheroo", "Banisher Priest", "Test Swamp",
+                             "Test Coast", "Test Forest", "Test Vent", "Test Restricted"}) {
+        for (int i = 0; i < 2; ++i) {
+            deck.addCard(name, "main");
+        }
+    }
     return deck.writeToString_Native().toStdString();
 }
 
@@ -157,6 +173,26 @@ protected:
             }
             server.library.addScript(name, text);
         }
+        for (const auto &[path, file] :
+             QList<QPair<const char *, const char *>>{{"dark_ritual", "d/dark_ritual.txt"},
+                                                      {"nights_whisper", "n/nights_whisper.txt"},
+                                                      {"switcheroo", "s/switcheroo.txt"},
+                                                      {"banisher_priest", "b/banisher_priest.txt"}}) {
+            const QString text = realScript(file);
+            if (!text.isEmpty()) {
+                server.library.addScript(path, text);
+            }
+        }
+        server.library.addScript("test_swamp", "Name:Test Swamp\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ B\n");
+        server.library.addScript("test_forest", "Name:Test Forest\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G\n");
+        server.library.addScript("test_coast",
+                                 "Name:Test Coast\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<1> | Produced$ G\n");
+        server.library.addScript("test_vent",
+                                 "Name:Test Vent\nManaCost:R\nTypes:Instant\nA:SP$ Mana | Produced$ R | Amount$ 6 | "
+                                 "PersistentMana$ True\n");
+        server.library.addScript("test_restricted",
+                                 "Name:Test Restricted\nManaCost:G\nTypes:Instant\nA:SP$ Mana | Produced$ G | "
+                                 "RestrictValid$ Spell.Creature\n");
         server.library.addScript("bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 2\n");
         server.library.addScript("shuffle",
                                  "Name:Test Shuffle\nManaCost:U\nTypes:Sorcery\nA:SP$ Shuffle | Defined$ You\n");
@@ -243,6 +279,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -322,6 +359,62 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode run(Server_Player *player, const GameCommand &command)
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->processGameCommand(command, rc, ges);
+    }
+
+    static Response::ResponseCode resolveViaCommand(Server_Player *player, Server_Card *card)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+        return run(player, command);
+    }
+
+    static Response::ResponseCode undoViaCommand(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
+        return run(player, command);
+    }
+
+    static Response::ResponseCode tap(Server_Player *player, Server_Card *land)
+    {
+        GameCommand command;
+        auto *tapped = command.MutableExtension(Command_TapForMana::ext);
+        tapped->set_card_id(land->getId());
+        tapped->set_ability_index(0);
+        return run(player, command);
+    }
+
+    static Response::ResponseCode undoMana(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoMana::ext);
+        return run(player, command);
+    }
+
+    static int manaCount(Server_Player *player, const char *name)
+    {
+        for (const Server_Counter *counter : player->getCounters()) {
+            if (counter->getName() == QLatin1String(name)) {
+                return counter->getCount();
+            }
+        }
+        return -1;
+    }
+
+    static int stateChanges(const QuietUserInterface *ui)
+    {
+        int n = 0;
+        for (const GameEvent &event : ui->sent) {
+            n += event.HasExtension(Event_GameStateChanged::ext) ? 1 : 0;
+        }
+        return n;
     }
 
     static Response::ResponseCode
@@ -750,6 +843,332 @@ TEST_F(UndoFidelityTest, UndoOfAPauseBeforeALateUnlessUndoesBothSegments)
     ASSERT_EQ(zoneOf(p, ZoneNames::STACK)->getCards().size(), 1) << "the spell is back on the stack, once";
     EXPECT_EQ(zoneOf(p, ZoneNames::STACK)->getCards().first()->getId(), spellId);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
+}
+
+/// #3695 case 1: a card moved by hand while a prompt is open gets an entry of its own; answering the prompt pushes the
+/// resolve record after it, so undoing both takes back both in order and neither is refused.
+TEST_F(UndoFidelityTest, UndoOfAHandMoveDuringAPromptAndTheAnswerBothWork)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Creature Bravo", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = put(p, "Test Search", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest pick = requestOf(ges);
+    ASSERT_EQ(pick.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+
+    const int bearId = bear->getId();
+    GameCommand move;
+    auto *mc = move.MutableExtension(Command_MoveCard::ext);
+    mc->set_start_player_id(0);
+    mc->set_start_zone(ZoneNames::HAND);
+    mc->mutable_cards_to_move()->add_card()->set_card_id(bearId);
+    mc->set_target_player_id(0);
+    mc->set_target_zone(ZoneNames::TABLE);
+    mc->set_x(0);
+    mc->set_y(0);
+    GameEventStorage moved;
+    ResponseContainer rc(0);
+    ASSERT_EQ(p->processGameCommand(move, rc, moved), Response::RespOk);
+    ASSERT_EQ(zoneOf(p, ZoneNames::TABLE)->getCards().size(), 1);
+
+    GameEventStorage answered;
+    ASSERT_EQ(answer(p, pick.prompt().prompt_id(), {0}, answered), Response::RespOk)
+        << refusalOf(answered).toStdString();
+    ASSERT_EQ(zoneOf(p, ZoneNames::TABLE)->getCards().size(), 1);
+
+    ASSERT_EQ(undoResolve(p), Response::RespOk) << "the prompt answer";
+    ASSERT_EQ(undoResolve(p), Response::RespOk) << "the hand move";
+    EXPECT_TRUE(zoneOf(p, ZoneNames::TABLE)->getCards().isEmpty());
+    EXPECT_NE(zoneOf(p, ZoneNames::HAND)->getCard(bearId), nullptr);
+}
+
+/// A resolve command keeps its before-capture on the record: after undo every captured field is the same as before,
+/// and after redo the same as the first after-state.
+TEST_F(UndoFidelityTest, UndoAndRedoOfAResolveMatchTheCapturedStates)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bolt = put(p, "Test Bolt", ZoneNames::STACK);
+    ASSERT_NE(bolt, nullptr);
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, bolt, ges), Response::RespOk);
+    const gamestate::GameStateSnapshot after = gamestate::GameStateSnapshot::capture(game);
+    ASSERT_EQ(life(p), 40 + 2);
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_TRUE(gamestate::GameStateSnapshot::capture(game).sameAs(before));
+    ASSERT_EQ(resolve(p, bolt, ges), Response::RespOk);
+    EXPECT_TRUE(gamestate::GameStateSnapshot::capture(game).sameAs(after));
+}
+
+/// #3695 case 1 with a paused prompt: a hand move made while the resolve waits joins the record the answer makes, so
+/// undoing that record takes both the answer and the hand move back.
+TEST_F(UndoFidelityTest, UndoOfAHandMoveDuringAPausedPromptTakesBothBack)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Creature Bravo", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = put(p, "Test Search Vote", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int bearId = bear->getId();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest pick = requestOf(ges);
+    ASSERT_EQ(pick.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
+    GameEventStorage searched;
+    ASSERT_EQ(answer(p, pick.prompt().prompt_id(), {0}, searched), Response::RespOk)
+        << refusalOf(searched).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the vote waits for an answer";
+
+    GameCommand move;
+    auto *mc = move.MutableExtension(Command_MoveCard::ext);
+    mc->set_start_player_id(0);
+    mc->set_start_zone(ZoneNames::HAND);
+    mc->mutable_cards_to_move()->add_card()->set_card_id(bearId);
+    mc->set_target_player_id(0);
+    mc->set_target_zone(ZoneNames::TABLE);
+    mc->set_x(0);
+    mc->set_y(0);
+    GameEventStorage moved;
+    ResponseContainer rc(0);
+    ASSERT_EQ(p->processGameCommand(move, rc, moved), Response::RespOk);
+    ASSERT_EQ(zoneOf(p, ZoneNames::TABLE)->getCards().size(), 1);
+
+    for (int guard = 0; guard < 4 && game->getPendingResolve(); ++guard) {
+        const PendingResolve *pending = game->getPendingResolve();
+        Server_Player *responder = pending->responderId == players[1]->getPlayerId() ? players[1] : players[0];
+        GameEventStorage answered;
+        ASSERT_EQ(answer(responder, pending->promptId, {0}, answered), Response::RespOk)
+            << refusalOf(answered).toStdString();
+    }
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+
+    ASSERT_EQ(undoResolve(p), Response::RespOk);
+    EXPECT_TRUE(zoneOf(p, ZoneNames::TABLE)->getCards().isEmpty());
+    EXPECT_NE(zoneOf(p, ZoneNames::HAND)->getCard(bearId), nullptr);
+}
+
+/// #4364 review: reconcile restores card ids in place after Switcheroo's steps exchanged control back; the clients
+/// must be sent the restored state, not keep the ids the steps gave the creatures.
+TEST_F(UndoFidelityTest, UndoOfSwitcherooResyncsClientsAndPutsBackTheOldCardIds)
+{
+    NEED_FORGE();
+    startGame();
+    Server_Card *bearA = put(players[0], "Test Creature Bravo", ZoneNames::TABLE);
+    Server_Card *bearB = put(players[1], "Test Creature Bravo", ZoneNames::TABLE);
+    ASSERT_NE(bearA, nullptr);
+    ASSERT_NE(bearB, nullptr);
+    const int idA = bearA->getId();
+    const int idB = bearB->getId();
+    Server_Card *swap = put(players[0], "Switcheroo", ZoneNames::STACK);
+    ASSERT_NE(swap, nullptr);
+    ASSERT_EQ(arrow(players[0], swap, bearA), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], swap, bearB), Response::RespOk);
+    ASSERT_EQ(resolveViaCommand(players[0], swap), Response::RespOk);
+    ASSERT_EQ(bearA->getZone(), zoneOf(players[1], ZoneNames::TABLE));
+    ASSERT_EQ(bearB->getZone(), zoneOf(players[0], ZoneNames::TABLE));
+    for (auto *ui : uis) {
+        ui->sent.clear();
+    }
+
+    ASSERT_EQ(undoViaCommand(players[0]), Response::RespOk);
+    EXPECT_EQ(bearA->getZone(), zoneOf(players[0], ZoneNames::TABLE));
+    EXPECT_EQ(bearB->getZone(), zoneOf(players[1], ZoneNames::TABLE));
+    EXPECT_EQ(bearA->getId(), idA);
+    EXPECT_EQ(bearB->getId(), idB);
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_EQ(stateChanges(uis[i]), 1) << "player " << i << " must be resynced after reconcile changed the ids";
+    }
+}
+
+/// #4364 review: Dark Ritual's undo step takes its three mana off the pool; the Swamp tapped after it must stay
+/// tapped with its one mana.
+TEST_F(UndoFidelityTest, UndoOfDarkRitualKeepsTheManaMadeAfterIt)
+{
+    NEED_FORGE();
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *swamp = put(p, "Test Swamp", ZoneNames::TABLE);
+    Server_Card *ritual = put(p, "Dark Ritual", ZoneNames::STACK);
+    ASSERT_NE(swamp, nullptr);
+    ASSERT_NE(ritual, nullptr);
+    ASSERT_EQ(resolveViaCommand(p, ritual), Response::RespOk);
+    ASSERT_EQ(manaCount(p, "b"), 3);
+    ASSERT_EQ(tap(p, swamp), Response::RespOk);
+    ASSERT_EQ(manaCount(p, "b"), 4);
+
+    ASSERT_EQ(undoViaCommand(p), Response::RespOk);
+    EXPECT_EQ(manaCount(p, "b"), 1) << "the Swamp's mana stays";
+    EXPECT_TRUE(swamp->getTapped());
+    ASSERT_EQ(undoMana(p), Response::RespOk);
+    EXPECT_EQ(manaCount(p, "b"), 0);
+    EXPECT_FALSE(swamp->getTapped());
+}
+
+/// #4364 review: Night's Whisper's life loss is put back by its step; the life paid for a land tapped after it stays
+/// paid until that mana is undone.
+TEST_F(UndoFidelityTest, UndoOfNightsWhisperKeepsTheLifePaidAfterIt)
+{
+    NEED_FORGE();
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *coast = put(p, "Test Coast", ZoneNames::TABLE);
+    Server_Card *whisper = put(p, "Night's Whisper", ZoneNames::STACK);
+    ASSERT_NE(coast, nullptr);
+    ASSERT_NE(whisper, nullptr);
+    ASSERT_EQ(resolveViaCommand(p, whisper), Response::RespOk);
+    ASSERT_EQ(life(p), 38);
+    ASSERT_EQ(tap(p, coast), Response::RespOk);
+    ASSERT_EQ(life(p), 37);
+    ASSERT_EQ(manaCount(p, "g"), 1);
+
+    ASSERT_EQ(undoViaCommand(p), Response::RespOk);
+    EXPECT_EQ(life(p), 39) << "the life paid for the Coast stays paid";
+    EXPECT_EQ(manaCount(p, "g"), 1);
+    EXPECT_TRUE(coast->getTapped());
+    ASSERT_EQ(undoMana(p), Response::RespOk);
+    EXPECT_EQ(life(p), 40);
+    EXPECT_EQ(manaCount(p, "g"), 0);
+    EXPECT_FALSE(coast->getTapped());
+}
+
+/// #4364 review: persistent mana is put back once, and the history and pool of a later tap stay.
+TEST_F(UndoFidelityTest, UndoOfPersistentManaKeepsALaterTapAndIsNotTakenBackTwice)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *swamp = put(p, "Test Swamp", ZoneNames::TABLE);
+    Server_Card *vent = put(p, "Test Vent", ZoneNames::STACK);
+    ASSERT_NE(swamp, nullptr);
+    ASSERT_NE(vent, nullptr);
+    ASSERT_EQ(resolveViaCommand(p, vent), Response::RespOk);
+    EXPECT_EQ(p->getPersistentMana().total(), 6);
+    ASSERT_EQ(tap(p, swamp), Response::RespOk);
+    ASSERT_EQ(p->getManaActionsRecorded(), 1);
+    ASSERT_EQ(manaCount(p, "b"), 1);
+
+    ASSERT_EQ(undoViaCommand(p), Response::RespOk);
+    EXPECT_EQ(manaCount(p, "r"), 0);
+    EXPECT_EQ(manaCount(p, "b"), 1) << "the Swamp's mana stays";
+    EXPECT_EQ(p->getPersistentMana().total(), 0);
+    EXPECT_EQ(p->getManaActionsRecorded(), 1);
+    ASSERT_EQ(undoMana(p), Response::RespOk);
+    EXPECT_EQ(manaCount(p, "b"), 0);
+    EXPECT_FALSE(swamp->getTapped());
+}
+
+/// #4364 review should-fix: undoing the second of two resolved persistent-mana spells leaves the first spell's kept
+/// mana (reconcile restores 6; takeBackPersistentMana must not subtract it a second time).
+TEST_F(UndoFidelityTest, UndoingTheSecondPersistentManaKeepsTheFirst)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *first = put(p, "Test Vent", ZoneNames::STACK);
+    ASSERT_NE(first, nullptr);
+    ASSERT_EQ(resolveViaCommand(p, first), Response::RespOk);
+    ASSERT_EQ(p->getPersistentMana().total(), 6);
+    Server_Card *second = put(p, "Test Vent", ZoneNames::STACK);
+    ASSERT_NE(second, nullptr);
+    ASSERT_EQ(resolveViaCommand(p, second), Response::RespOk);
+    ASSERT_EQ(p->getPersistentMana().total(), 12);
+
+    ASSERT_EQ(undoViaCommand(p), Response::RespOk);
+    EXPECT_EQ(p->getPersistentMana().total(), 6) << "the first vent's kept mana stays";
+    EXPECT_EQ(manaCount(p, "r"), 6);
+    ASSERT_EQ(undoViaCommand(p), Response::RespOk);
+    EXPECT_EQ(p->getPersistentMana().total(), 0);
+    EXPECT_EQ(manaCount(p, "r"), 0);
+}
+
+/// #4364 review: the restricted-mana ledger puts back only the record's lot, keeping the one a later tap made.
+TEST_F(UndoFidelityTest, UndoOfRestrictedManaKeepsALaterTap)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *forest = put(p, "Test Forest", ZoneNames::TABLE);
+    Server_Card *spell = put(p, "Test Restricted", ZoneNames::STACK);
+    ASSERT_NE(forest, nullptr);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolveViaCommand(p, spell), Response::RespOk);
+    const int green = rules::ManaPool::indexOf(QLatin1Char('G'));
+    ASSERT_EQ(manaCount(p, "g"), 1);
+    ASSERT_EQ(p->restrictedMana().total(green), 1);
+    ASSERT_EQ(tap(p, forest), Response::RespOk);
+    ASSERT_EQ(manaCount(p, "g"), 2);
+    ASSERT_EQ(p->getManaActionsRecorded(), 1);
+
+    ASSERT_EQ(undoViaCommand(p), Response::RespOk);
+    EXPECT_EQ(manaCount(p, "g"), 1) << "the Forest's mana stays";
+    EXPECT_EQ(p->getManaActionsRecorded(), 1) << "the Forest's action stays in the history";
+    EXPECT_EQ(p->restrictedMana().total(green), 0) << "only the record's restricted lot is gone";
+    ASSERT_EQ(undoMana(p), Response::RespOk);
+    EXPECT_EQ(manaCount(p, "g"), 0);
+    EXPECT_FALSE(forest->getTapped());
+}
+
+/// #4364 review nit: releasing a folded record releases the holds of its members too.
+TEST_F(UndoFidelityTest, ReleasingAFoldedRecordReleasesItsMembersHolds)
+{
+    startGame();
+    const Server_Card *key = reinterpret_cast<const Server_Card *>(quintptr(0x123456));
+    auto outerDelta = std::make_shared<gamestate::GameStateDelta>();
+    auto memberDelta = std::make_shared<gamestate::GameStateDelta>();
+    ResolveRecord outer;
+    outer.delta = outerDelta;
+    ResolveRecord member;
+    member.delta = memberDelta;
+    outer.members.push_back(member);
+    game->snapshotRegistry().hold(outerDelta.get(), {key});
+    game->snapshotRegistry().hold(memberDelta.get(), {key});
+    ASSERT_TRUE(game->snapshotRegistry().isReferenced(key));
+
+    game->releaseEntry(outer);
+    EXPECT_FALSE(game->snapshotRegistry().isReferenced(key)) << "the member's hold is released with the outer entry";
+}
+
+/// #4364 review nit: two records of one command each change life, then the server advances a step. Undoing the second
+/// record leaves the first's loss to undo once, not the second record's loss a second time.
+TEST_F(UndoFidelityTest, UndoingTwoLifeRecordsOfOneCommandBeforeAStepAdvanceRestoresLife)
+{
+    startGame();
+    Server_Player *p = players[0];
+    ASSERT_EQ(life(p), 40);
+    const int phaseBefore = game->getActivePhase();
+    {
+        undoentries::Scope scope(game, p->getPlayerId(), QStringLiteral("Resolve two life records"));
+        GameEventStorage ges;
+        ResolveRecord first;
+        first.noSpell = true;
+        first.spellName = QStringLiteral("First life loss");
+        first.casterPlayerId = p->getPlayerId();
+        first.beforeCapture = undoentries::recordBeforeForCapture(game);
+        p->changeLife(-2, ges);
+        game->pushResolveRecord(first);
+
+        ResolveRecord second;
+        second.noSpell = true;
+        second.spellName = QStringLiteral("Second life loss");
+        second.casterPlayerId = p->getPlayerId();
+        second.beforeCapture = undoentries::recordBeforeForCapture(game);
+        p->changeLife(-3, ges);
+        game->pushResolveRecord(second);
+        game->offerTriggers(ges); // what a command does after its work, before the server's step advance
+
+        game->autoPassSteps(ges, false, false, true);
+        ASSERT_NE(game->getActivePhase(), phaseBefore) << "the server must advance a step";
+        scope.finish();
+    }
+    ASSERT_EQ(life(p), 35);
+
+    ASSERT_EQ(undoViaCommand(p), Response::RespOk);
+    EXPECT_EQ(life(p), 38) << "undoing the second record puts back its 3 life";
+    ASSERT_EQ(undoViaCommand(p), Response::RespOk);
+    EXPECT_EQ(life(p), 40) << "undoing the first record puts back its 2 life, not the second record's as well";
 }
 
 } // namespace

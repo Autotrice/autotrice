@@ -289,7 +289,7 @@ public:
                     known = ctx.spell && !ctx.spell->getPaidSacrificedObjects().isEmpty();
                     if (known) {
                         for (const RememberedObject &object : ctx.spell->getPaidSacrificedObjects()) {
-                            namedCards.append(sameObject(object));
+                            namedCards.append(serverrules::sameObject(ctx.game, object));
                         }
                     }
                 }
@@ -717,7 +717,7 @@ public:
                     }
                     for (const RememberedObject &object : objects) {
                         // Same object only (CR 400.7): a card that moved again since the cost is not it.
-                        Server_Card *card = sameObject(object);
+                        Server_Card *card = serverrules::sameObject(ctx.game, object);
                         if (!card) {
                             return refuse(QStringLiteral("the %1 card has moved since it was paid; resolve it by "
                                                          "hand")

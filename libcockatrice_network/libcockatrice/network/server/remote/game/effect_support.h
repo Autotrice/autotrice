@@ -32,6 +32,7 @@ class Server_Card;
 class Server_CardZone;
 class Server_Game;
 class Server_Player;
+struct EffectStatic;
 
 namespace rules
 {
@@ -74,6 +75,20 @@ enum class ObjectState
 /// another zone, so its last-known information is read from the card in that zone. Null when the source is not gone,
 /// has ceased to exist (a token), or is a new object on a battlefield or the stack (CR 400.7).
 [[nodiscard]] Server_Card *departedOfferedSource(const Server_Card *spell);
+
+/// CR 113.7a: the card whose script the resolving ability's lines come from: the spell itself, the ability's source
+/// permanent, that source where it went when it left, or the card the source's own leaves event became. Null when no
+/// such object is left (a token that ceased to exist, a new object by CR 400.7): the ability on the stack still names
+/// it.
+[[nodiscard]] Server_Card *scriptSourceOf(const EffectPlanContext &ctx);
+
+/// CR 603.7: fills in where the delayed trigger @p entry, made by the resolving ability, reads its line @p svar from.
+/// With a script source (scriptSourceOf) the entry follows that object; without one it is detached and keeps the name
+/// and face of the ability on the stack. False when the face that holds @p svar as @p svars does isn't found.
+[[nodiscard]] bool bindDelayedTriggerSource(const EffectPlanContext &ctx,
+                                            const QMap<QString, QString> &svars,
+                                            const QString &svar,
+                                            EffectStatic &entry);
 
 /// CHOOSE-TYPE-SPELLS: lets `ChosenType` / `IsNotChosenType` read the type an earlier ChooseType link of this resolve
 /// chose for an instant or sorcery. Without such a choice the facts are left alone, so the selector stays unanswerable.
@@ -361,6 +376,9 @@ bool hasRepeatStop(const rules::ScriptAbility &link);
 
 /// The most passes an optional Repeat runs, one more than a Commander library has cards. The passes made stay.
 constexpr int kMaxOptionalPasses = 100;
+/// The most links a RepeatEach expansion may splice. Large enough for a board-wide loop (Ezuri's Predation is
+/// three links per opposing creature), while still bounding a runaway script.
+constexpr int kMaxRepeatLinks = 1024;
 
 enum class RepeatVerdict
 {
@@ -429,10 +447,6 @@ Response::ResponseCode moveCards(GameEventStorage &ges,
                                  int x,
                                  const QString &activeFace = QString());
 
-/// True while @ref moveCards runs: the server moves the card to pay a cost or carry out an effect, not a player by
-/// hand.
-[[nodiscard]] bool serverIsMovingCards();
-
 /// The card with @p id in @p zone, searched by id (a library addresses its cards by position, not id). Null when
 /// @p zone is null, @p id is negative or no card has it.
 [[nodiscard]] Server_Card *cardInZone(const Server_CardZone *zone, int id);
@@ -465,6 +479,12 @@ void restoreCardState(Server_Player *owner,
                       Server_Card *card,
                       const ResolveSnapshotCard &snap,
                       GameEventStorage &ges);
+
+/// The shared last act of the undo of a move: @p card has just moved back into @p origin, where it had id @p fromId
+/// before the move. A move can give the card a new id (a face-down move between zones, or a move to another
+/// player's zone), and then the undo can too; restoring @p fromId keeps earlier undo entries, redo and clients
+/// pointing at the card. Marks the game for a final resync when the id changed.
+void restoreMovedCardId(Server_Game *game, Server_Card *card, const Server_CardZone *origin, int fromId);
 
 /// Makes a token again from its snapshot (undo of a token that left). Returns it, or nullptr.
 Server_Card *
@@ -860,7 +880,8 @@ bool askMoveChoice(MoveVerdict &verdict,
                    const Server_Card *card,
                    int chooserId,
                    bool hidden,
-                   const std::function<bool(const PromptSpec &, QStringList &)> &ask);
+                   const std::function<bool(const PromptSpec &, QStringList &)> &ask,
+                   int searchSearcherId = -1);
 
 /// True when @p card on @p controller's battlefield was granted "if this would leave the battlefield, exile it
 /// instead" (EndOfTurnBuff::exileIfLeaves).
