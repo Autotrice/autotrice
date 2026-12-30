@@ -2367,7 +2367,8 @@ void Server_Game::noteEntered(QObject *card)
 void Server_Game::noteTokenBatch(const TriggerEvent &entered)
 {
     auto *token = qobject_cast<Server_Card *>(entered.subject.data());
-    if (!automateCardEffects || !entered.token || entered.faceDown || !serverrules::onBattlefield(token)) {
+    const Server_CardZone *zone = token ? token->getZone() : nullptr;
+    if (!automateCardEffects || !entered.token || entered.faceDown || !zone || zone->getName() != ZoneNames::TABLE) {
         return;
     }
     // A copy of a permanent spell was moved from the stack: that move's own batch has it already.
@@ -2398,7 +2399,8 @@ void Server_Game::noteDoorUnlocked(QObject *cardObject)
 {
     auto *card = qobject_cast<Server_Card *>(cardObject);
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
-    if (!automateCardEffects || !library || !serverrules::onBattlefield(card) || card->getFaceDown() ||
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    if (!automateCardEffects || !library || !zone || zone->getName() != ZoneNames::TABLE || card->getFaceDown() ||
         card->isOfferedTrigger() || !card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty() ||
         card->getActiveFace().isEmpty() || card->getUnlockedDoors().contains(card->getActiveFace())) {
         return;
@@ -2422,7 +2424,8 @@ void Server_Game::noteTransformed(QObject *cardObject, const QString &oldFace, b
 {
     auto *card = qobject_cast<Server_Card *>(cardObject);
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
-    if (!automateCardEffects || !library || !serverrules::onBattlefield(card) || card->getFaceDown() ||
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    if (!automateCardEffects || !library || !zone || zone->getName() != ZoneNames::TABLE || card->getFaceDown() ||
         card->isOfferedTrigger() || !card->getCopyOf().isEmpty()) {
         return;
     }
@@ -4847,7 +4850,8 @@ void Server_Game::nameReturned(EndOfTurnBuff &buff, int returnsBefore) const
     const auto end = returnedAs.crend() - returnsBefore;
     const auto onTable = [](const ReturnedAs &each) -> Server_Card * {
         auto *card = qobject_cast<Server_Card *>(each.now.data());
-        return serverrules::onBattlefield(card) && card->getZone()->getPlayer() ? card : nullptr;
+        const Server_CardZone *zone = card ? card->getZone() : nullptr;
+        return zone && zone->getPlayer() && zone->getName() == QLatin1String(ZoneNames::TABLE) ? card : nullptr;
     };
     for (auto it = returnedAs.crbegin(); buff.duration.sourceKey != 0 && it != end; ++it) {
         if (it->key == buff.duration.sourceKey && it->zoneChanges == buff.duration.sourceZoneChanges) {
@@ -11630,17 +11634,22 @@ void Server_Game::noteBlocksLocked(bool locked)
 {
     rules::TurnHistory &history = editTurnHistory();
     const int combat = history.combatsBegun;
+    auto onTable = [this](int playerId, int cardId) -> Server_Card * {
+        Server_AbstractPlayer *owner = getPlayers().value(playerId, nullptr);
+        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+        return table ? table->getCard(cardId) : nullptr;
+    };
     // BLOCKED-SINCE-UPKEEP: both parties of a block, each under its own controller.
     auto eachBlocked = [&](auto &&visit) {
         for (const CombatAttack &attack : getCombat().getAttacks()) {
             if (attack.blockers.isEmpty()) {
                 continue;
             }
-            if (Server_Card *attacker = serverrules::tableCard(this, attack.attackerPlayerId, attack.attackerCardId)) {
+            if (Server_Card *attacker = onTable(attack.attackerPlayerId, attack.attackerCardId)) {
                 visit(attack.attackerPlayerId, qMakePair(attacker->getSerial(), attacker->getZoneChanges()));
             }
             for (const auto &entry : attack.blockers) {
-                if (Server_Card *blocker = serverrules::tableCard(this, entry.first, entry.second)) {
+                if (Server_Card *blocker = onTable(entry.first, entry.second)) {
                     visit(entry.first, qMakePair(blocker->getSerial(), blocker->getZoneChanges()));
                 }
             }
@@ -11664,7 +11673,7 @@ void Server_Game::noteBlocksLocked(bool locked)
     QSet<QPair<quintptr, int>> &blockers = history.blockersByCombat[combat];
     for (const auto &attack : getCombat().getAttacks()) {
         for (const auto &entry : attack.blockers) {
-            if (Server_Card *blocker = serverrules::tableCard(this, entry.first, entry.second)) {
+            if (Server_Card *blocker = onTable(entry.first, entry.second)) {
                 blockers.insert(qMakePair(blocker->getSerial(), blocker->getZoneChanges()));
             }
         }
