@@ -21,6 +21,7 @@
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -30,24 +31,6 @@ namespace definedresolver
 
 namespace
 {
-/// The server's zone name for a zone word of a `Valid<Zone>` form (`ValidLibrary` reads the deck).
-QString zoneKeyOf(const QString &zoneWord)
-{
-    if (zoneWord == QLatin1String("Exile")) {
-        return QString::fromLatin1(ZoneNames::EXILE);
-    }
-    if (zoneWord == QLatin1String("Hand")) {
-        return QString::fromLatin1(ZoneNames::HAND);
-    }
-    if (zoneWord == QLatin1String("Library")) {
-        return QString::fromLatin1(ZoneNames::DECK);
-    }
-    if (zoneWord == QLatin1String("Graveyard")) {
-        return QString::fromLatin1(ZoneNames::GRAVE);
-    }
-    return {};
-}
-
 /// DELAYED-REFS: whether @p card was remembered on the battlefield by the delayed trigger now resolving and has left it
 /// since, even if it came back (rules 400.7 and 603.7c). A change of controller is no zone change.
 bool leftSinceRemembered(const EffectPlanContext &ctx, const Server_Card *card)
@@ -1013,7 +996,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             // their zone outright, and `ValidAll` names every zone of the game.
             const bool everyZone = kind == Kind::AllCards;
             const QString scanZone = kind == Kind::ValidGraveyard ? QString::fromLatin1(ZoneNames::GRAVE)
-                                     : kind == Kind::ValidZone    ? zoneKeyOf(spec.zone)
+                                     : kind == Kind::ValidZone    ? rules::ZoneMoveSpec::serverZoneName(spec.zone)
                                                                   : QString::fromLatin1(ZoneNames::TABLE);
             // A caller that reads anywhere (a combined `Defined$` that moves the card from wherever it is) does not
             // know the zone: each form scans the zone it names itself (the battlefield for a plain `Valid`).
