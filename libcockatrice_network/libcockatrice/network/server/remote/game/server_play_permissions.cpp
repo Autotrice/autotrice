@@ -685,7 +685,7 @@ void addKeywordCasts(Server_Game *game,
             } else if (has(printed(Alt::Harmonize)) || has(granted(Alt::Harmonize))) {
                 add(ZoneNames::GRAVE, card, PlayReason::Harmonize);
             } else if (has(printed(Alt::Mayhem)) && game->getTurnHistory() &&
-                       game->getTurnHistory()->wasDiscarded(quintptr(card))) {
+                       game->getTurnHistory()->wasDiscarded(card->getSerial())) {
                 add(ZoneNames::GRAVE, card, PlayReason::Mayhem);
             }
         }
@@ -848,9 +848,8 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
             }
             if (zone->getName() == member.zone && member.zoneChanges >= 0 &&
                 card->getZoneChanges() != member.zoneChanges) {
-                const bool milledAgain =
-                    history && !history->movesTruncated &&
-                    history->entered.value(reinterpret_cast<quintptr>(card)) == QLatin1String(ZoneNames::DECK);
+                const bool milledAgain = history && !history->movesTruncated &&
+                                         history->entered.value(card->getSerial()) == QLatin1String(ZoneNames::DECK);
                 if (!milledAgain) {
                     member.spent = true;
                 }

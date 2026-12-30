@@ -789,7 +789,7 @@ TEST_F(MorphTest, TurnFaceUpPaysMorphCostAndUndoes)
     EXPECT_EQ(pool(p, "w"), 0);
     EXPECT_EQ(pool(p, "x"), 0);
     EXPECT_EQ(angel->getPT(), QStringLiteral("4/5"));
-    const auto turnedKey = qMakePair(quintptr(angel), angel->getZoneChanges());
+    const auto turnedKey = qMakePair(angel->getSerial(), angel->getZoneChanges());
     ASSERT_TRUE(game->getTurnHistory() && game->getTurnHistory()->turnedFaceUp.contains(turnedKey));
 
     GameEventStorage ges;

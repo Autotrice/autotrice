@@ -204,7 +204,7 @@ QString planPumpArm(PlanArmContext &arm,
             if (!sourcePermanent || !handlerContext.game) {
                 return QStringLiteral("this pump lasts only while its source does; apply it by hand");
             }
-            proto.duration.sourceKey = reinterpret_cast<quintptr>(sourcePermanent);
+            proto.duration.sourceKey = sourcePermanent->getSerial();
             proto.duration.sourceZoneChanges = sourcePermanent->getZoneChanges();
             durationOver = !handlerContext.game->buffSourceHolds(proto);
         } else if (duration == QLatin1String("UntilYourNextTurn") || duration == QLatin1String("UntilYourNextUpkeep")) {
@@ -223,7 +223,7 @@ QString planPumpArm(PlanArmContext &arm,
                 return QStringLiteral("this pump lasts only while its source does; apply it by hand");
             }
             proto.duration = serverrules::Duration::permanent();
-            proto.duration.sourceKey = reinterpret_cast<quintptr>(sourcePermanent);
+            proto.duration.sourceKey = sourcePermanent->getSerial();
             proto.duration.sourceZoneChanges = sourcePermanent->getZoneChanges();
             proto.duration.sourceTapped = duration == QLatin1String("UntilUntaps");
             if (duration == QLatin1String("AsLongAsControl")) {

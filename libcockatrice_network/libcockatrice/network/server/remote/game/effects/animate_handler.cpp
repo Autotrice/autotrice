@@ -697,7 +697,7 @@ public:
                 return QStringLiteral("this animation lasts only while its source does; apply it by hand");
             }
             buff.duration = serverrules::Duration::permanent();
-            buff.duration.sourceKey = reinterpret_cast<quintptr>(ctx.sourcePermanent);
+            buff.duration.sourceKey = ctx.sourcePermanent->getSerial();
             buff.duration.sourceZoneChanges = ctx.sourcePermanent->getZoneChanges();
             buff.duration.sourceTapped = spec.duration == rules::AnimateSpec::UntilUntaps;
             if (spec.duration == rules::AnimateSpec::AsLongAsControl) {

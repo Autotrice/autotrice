@@ -115,7 +115,7 @@ void notePhaseOutAll(const QList<Server_Card *> &changed)
         ZoneBatchCard entry;
         entry.card = card;
         entry.leftBattlefield = true; // phased out: a watcher of its own, as it is no longer seen by the board scan
-        entry.cardKey = quintptr(card);
+        entry.cardKey = card->getSerial();
         serverrules::applyPublicIdentity(entry, card);
         entry.controllerId = player->getPlayerId();
         entry.ownerId = player->getPlayerId();

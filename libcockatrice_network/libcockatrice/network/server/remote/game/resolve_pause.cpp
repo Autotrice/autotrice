@@ -5,11 +5,13 @@
 #include "../server_room.h"
 #include "effect_handler.h"
 #include "effect_support.h"
+#include "game_state_snapshot.h"
 #include "server_abstract_player.h"
 #include "server_combat.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_player.h"
+#include "undo_entries.h"
 
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
@@ -18,6 +20,13 @@ using effecthandlers::findLivePlayer;
 
 namespace resolvepause
 {
+
+PausedDeltaHold::~PausedDeltaHold()
+{
+    if (delta && game && game->findSnapshotRegistry()) {
+        game->findSnapshotRegistry()->release(delta.get());
+    }
+}
 
 bool forgetOwnToken(QList<ResolveUndoStep> &steps, int controllerId, int cardId)
 {
@@ -97,6 +106,19 @@ void askPausedPick(Server_Game *game, PendingResolve pending, GameEventStorage &
             pending.revealsDraw = true; // Server_Game::closePrompt hands unanswered to Server_Player::drawThenManual
             pending.spec = cursor.needed;
             pending.answers.clear();
+            // The state the executed segments left, before the question is in it: undo while waiting reconciles
+            // against this delta so a step's own work is not applied twice and a later mana action stays.
+            if (paused.record.beforeCapture) {
+                auto segment = gamestate::GameStateDelta::diff(*paused.record.beforeCapture,
+                                                               gamestate::GameStateSnapshot::capture(game));
+                auto delta = std::make_shared<const gamestate::GameStateDelta>(
+                    paused.committedDelta ? paused.committedDelta->mergedWith(segment) : segment);
+                auto hold = std::make_shared<PausedDeltaHold>();
+                hold->game = game;
+                hold->delta = delta;
+                game->snapshotRegistry().hold(delta.get(), delta->referencedCards());
+                paused.pausedDelta = std::move(hold);
+            }
             // A batch of events has one private recipient. Sent apart, hidden cards stay hidden to other players.
             ges.flushToGame(game);
             game->openPrompt(pending, ges);
@@ -229,6 +251,9 @@ void finishPausedResolve(Server_Game *game,
     } else {
         paused.record.noSpell = true; // undo takes back what ran and leaves the spell where it is
     }
+    if (paused.committedDelta) {
+        paused.record.delta = paused.committedDelta;
+    }
     game->pushResolveRecord(paused.record);
 
     // The resolve is over, finished or not: what earlier parts triggered goes on the stack now (CR 603.3b).
@@ -295,11 +320,26 @@ QString undoPausedResolve(Server_Game *game, GameEventStorage &ges)
     }
     ResolveRecord record = paused->record;
     record.noSpell = true; // the spell still waits on the stack
-    const QString reason = CardEffectResolver::undo(game, record, ges);
+    const gamestate::GameStateSnapshot beforeSteps = gamestate::GameStateSnapshot::capture(game);
+    QString reason = CardEffectResolver::undo(game, record, ges);
     if (!reason.isEmpty()) {
         return reason; // checked before anything moved
     }
-    game->restoreTurnHistory(record.turnHistoryBefore, record.turnHistoryEpoch); // as popResolveRecord does
+    if (record.beforeCapture) {
+        record.delta = paused->pausedDelta && paused->pausedDelta->delta
+                           ? paused->pausedDelta->delta
+                           : std::make_shared<const gamestate::GameStateDelta>(
+                                 gamestate::GameStateDelta::diff(*record.beforeCapture, beforeSteps));
+        bool changed = false;
+        reason = undoentries::reconcileRecord(game, record, &beforeSteps, &changed);
+        if (!reason.isEmpty()) {
+            return reason;
+        }
+        // A paused undo closed a question the clients still show and may have moved cards by its steps: resync them.
+        game->markRewindResync();
+    } else {
+        game->restoreTurnHistory(record.turnHistoryBefore, record.turnHistoryEpoch); // as popResolveRecord does
+    }
     paused->undone = true;
     game->closePrompt(Event_PromptClosed::CANCELLED, {}, ges); // reaches finishPausedResolve
     return {};

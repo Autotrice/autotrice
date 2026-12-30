@@ -258,7 +258,7 @@ public:
                     exiledRecord.insert(QStringLiteral("sourcePlayerId"), entry.sourcePlayerId);
                     exiledRecord.insert(QStringLiteral("sourceCardId"), entry.sourceCardId);
                     exiledRecord.insert(QStringLiteral("sourceCard"),
-                                        qulonglong(reinterpret_cast<quintptr>(entry.sourceCard)));
+                                        qulonglong(entry.sourceCard ? entry.sourceCard->getSerial() : 0));
                     exiledRecord.insert(QStringLiteral("duration"), serverrules::toVariant(entry.duration));
                     exiledRecord.insert(QStringLiteral("sourceZoneChanges"), entry.sourceZoneChanges);
                     break;
@@ -1292,6 +1292,10 @@ public:
         const Server_AbstractPlayer::CrossOwnerMoves cross(p);
         moveCards(ges, p, stack, {card}, origZone, slot);
         if (origZone->getCards().contains(card)) {
+            if (step.data.contains(QStringLiteral("fromId"))) {
+                effectsupport::restoreMovedCardId(game, card, origZone,
+                                                  step.data.value(QStringLiteral("fromId")).toInt());
+            }
             card->restoreRules(step.countered.rules);
         }
         const QVariantMap record = step.data.value(QStringLiteral("exiledRecord")).toMap();
@@ -1306,8 +1310,8 @@ public:
             entry.controllerId = record.value(QStringLiteral("controllerId")).toInt();
             entry.sourcePlayerId = record.value(QStringLiteral("sourcePlayerId")).toInt();
             entry.sourceCardId = record.value(QStringLiteral("sourceCardId")).toInt();
-            entry.sourceCard = reinterpret_cast<const Server_Card *>(
-                quintptr(record.value(QStringLiteral("sourceCard")).toULongLong()));
+            entry.sourceCard =
+                serverrules::findCardBySerial(game, quintptr(record.value(QStringLiteral("sourceCard")).toULongLong()));
             entry.exiledWith = true;
             entry.sourceZoneChanges = record.value(QStringLiteral("sourceZoneChanges"), -1).toInt();
             // A record written before durations were recorded has only the flag.

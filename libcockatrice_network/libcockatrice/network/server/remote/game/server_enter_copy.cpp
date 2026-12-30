@@ -690,7 +690,7 @@ bool finishPayBefore(Server_Game *game,
             }
             // The other cards of a batch still moved (two tokens made together, one of them not paid for).
             const bool wasBatch = !event.batch.isEmpty();
-            event.batch.removeIf([card](const ZoneBatchCard &entry) { return entry.cardKey == quintptr(card); });
+            event.batch.removeIf([card](const ZoneBatchCard &entry) { return entry.cardKey == card->getSerial(); });
             if (!wasBatch || !event.batch.isEmpty()) {
                 kept.append(event);
             }

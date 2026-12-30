@@ -387,10 +387,22 @@ bool equipFirstFree(Server_Game *game,
     if (!history || history->activationsTruncated) {
         return false;
     }
-    const quintptr self = reinterpret_cast<quintptr>(token);
-    for (const rules::TurnActivation &activation : history->activations) {
-        if (activation.token != self && activation.playerId == payer->getPlayerId() &&
-            activation.kinds.contains(QStringLiteral("Equip"))) {
+    // Find this activation's own entry by identity (the newest one if the same token was noted more than once) and
+    // look only at entries before it: a later equipment's activation never makes an earlier one not the first.
+    const quintptr self = token->getSerial();
+    int own = -1;
+    for (int i = int(history->activations.size()) - 1; i >= 0; --i) {
+        if (history->activations.at(i).token == self) {
+            own = i;
+            break;
+        }
+    }
+    if (own < 0) {
+        return false; // no entry of its own: it cannot be shown to be the first
+    }
+    for (int i = 0; i < own; ++i) {
+        const rules::TurnActivation &activation = history->activations.at(i);
+        if (activation.playerId == payer->getPlayerId() && activation.kinds.contains(QStringLiteral("Equip"))) {
             return false;
         }
     }
@@ -1318,6 +1330,21 @@ ManaTapResult refused(const QString &reason, bool unsupported = false)
     r.reason = reason;
     r.unsupported = unsupported;
     return r;
+}
+
+/// Why a face with no runnable mana ability has none: a printed `AB$ Mana` line the mana path refuses names its cost
+/// part (`mana-cost:...`) instead of the generic "no mana ability" answer.
+QString noManaAbilityReason(const rules::CardFace &face)
+{
+    QStringList reasons;
+    for (int i = 0; i < face.abilities.size(); ++i) {
+        reasons += rules::manaAbilityReasons(face, i);
+    }
+    reasons.removeDuplicates();
+    if (reasons.isEmpty()) {
+        return QStringLiteral("this card has no mana ability the server knows");
+    }
+    return QStringLiteral("not automated yet (%1)").arg(reasons.join(QStringLiteral(", ")));
 }
 
 void addToCounter(Server_Player *player, int counterId, int delta, GameEventStorage &ges)
@@ -2379,7 +2406,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             }
             return refused(QStringLiteral("%1 has lost all abilities").arg(card->getName()), false);
         }
-        return refused(QStringLiteral("this card has no mana ability the server knows"), true);
+        return refused(noManaAbilityReason(checkFace), true);
     }
     if (!abilityKey.isEmpty()) {
         // A granted ability is addressed by its key, never by a position that drifts when a grant changes.
@@ -3566,7 +3593,7 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
             }
             return refused(QStringLiteral("%1 has lost all abilities").arg(card->getName()), false);
         }
-        return refused(QStringLiteral("this card has no mana ability the server knows"), true);
+        return refused(noManaAbilityReason(face), true);
     }
     auto keyAt = [&](int i) { return isGranted(abilities[i]) ? abilities[i].source : QString(); };
     if (abilities.size() == 1) {
@@ -3866,6 +3893,375 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
                 }
             }
             result.append(source);
+        }
+    }
+    return result;
+}
+
+static bool tapBlockedBySickness(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+
+QList<rules::AutoTapPermanent>
+ManaTapper::autoTapSources(const rules::SpendPurpose *purpose, const QSet<int> &excludedIds, bool *hasManualOnly) const
+{
+    if (hasManualOnly) {
+        *hasManualOnly = false;
+    }
+    serverrules::BoardEvalScope evalScope(game, library);
+    QList<rules::AutoTapPermanent> result;
+    if (!manaSpendRestriction(game, library).isEmpty()) {
+        if (hasManualOnly) {
+            for (const Server_Card *card : serverrules::permanentsOf(player)) {
+                if (card->getFaceDown() || card->getTapped() || excludedIds.contains(card->getId())) {
+                    continue;
+                }
+                const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card);
+                if (chosen && !manaAbilitiesOf(game, library, card, chosen.script->faces[chosen.face]).isEmpty()) {
+                    *hasManualOnly = true;
+                    break;
+                }
+            }
+        }
+        return result; // a board-wide ManaConvert that restricts how mana is spent
+    }
+    for (const Server_Card *card : serverrules::permanentsOf(player)) {
+        if (card->getFaceDown() || card->getTapped() || excludedIds.contains(card->getId())) {
+            continue;
+        }
+        const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card);
+        if (!chosen) {
+            continue;
+        }
+        const rules::CardFace &face = chosen.script->faces[chosen.face];
+        const AbilityLoss loss = game->getAutomateCardEffects() ? abilityLossOf(game, library, card) : AbilityLoss{};
+        if (loss.kind == AbilityLossKind::Unknown) {
+            if (hasManualOnly && !manaAbilitiesOf(game, library, card, face).isEmpty()) {
+                *hasManualOnly = true;
+            }
+            continue;
+        }
+        const QList<rules::ManaAbility> abilities = manaAbilitiesOf(game, library, card, face);
+        if (abilities.isEmpty()) {
+            continue;
+        }
+        if (!manaChangingStatic(game, library, card).isEmpty()) {
+            if (hasManualOnly) {
+                *hasManualOnly = true;
+            }
+            continue; // an unreadable static changes what this permanent taps for
+        }
+        const bool sickBlocked = tapBlockedBySickness(game, library, card);
+        const rules::CardFacts sourceFacts = serverrules::factsOf(library, card, true, false, false, nullptr);
+        if (purpose && !purpose->sourceRules.isEmpty()) {
+            bool allowed = true;
+            for (const rules::SpendSourceRule &rule : purpose->sourceRules) {
+                allowed = allowed && rule.allows(sourceFacts) == rules::Match::Yes;
+            }
+            if (!allowed) {
+                continue;
+            }
+        }
+        // CR 305.7: a land that lost its printed abilities to a basic type loses their tap triggers too.
+        const int tapTrigDmg =
+            (serverrules::losesIntrinsicAbilities(library, card) || loss.kind == AbilityLossKind::Lost)
+                ? 0
+                : selfTapTriggerDamage(face);
+
+        rules::AutoTapPermanent perm;
+        perm.cardId = card->getId();
+        perm.cardName = card->getName();
+        perm.isLand = sourceFacts.typesKnown && sourceFacts.types.contains(QStringLiteral("Land"));
+        perm.isCreature = sourceFacts.typesKnown && sourceFacts.types.contains(QStringLiteral("Creature"));
+        perm.isBasic = sourceFacts.typesKnown && sourceFacts.types.contains(QStringLiteral("Basic"));
+        perm.isSnow = sourceFacts.typesKnown && sourceFacts.types.contains(QStringLiteral("Snow"));
+        for (const rules::ScriptAbility &ab : face.abilities) {
+            if (ab.kind == QLatin1String("AB") && ab.api != QLatin1String("Mana") &&
+                ab.api != QLatin1String("ManaReflected") && rules::Cost::parse(ab.param(QStringLiteral("Cost"))).tap) {
+                perm.hasNonManaTapAbility = true;
+                break;
+            }
+        }
+
+        for (int i = 0; i < abilities.size(); ++i) {
+            const rules::ManaAbility &ability = abilities[i];
+            if (!ability.isSupported()) {
+                continue;
+            }
+            if (ability.taps && sickBlocked) {
+                continue; // CR 302.6: summoning-sick creatures cannot {T} for mana
+            }
+            bool sorceryOnly = false;
+            if (ability.sorcerySpeed) {
+                const int phase = game->getActivePhase();
+                const bool isOwnMain = game->getActivePlayer() == player->getPlayerId() && (phase == 3 || phase == 9);
+                if (!isOwnMain || !game->getStackOrder().isEmpty()) {
+                    continue;
+                }
+                sorceryOnly = true;
+            }
+            if (!ability.activationPhases.isEmpty() && !ability.activationPhases.contains(game->getActivePhase())) {
+                continue;
+            }
+            if (conditionHolds(ability, face, card, player, game, library) != rules::Match::Yes) {
+                continue;
+            }
+            if (ability.restricted &&
+                (!purpose || restrictionAnswer(ability.restriction, *purpose, card) != rules::Match::Yes)) {
+                continue;
+            }
+            if (ability.taps &&
+                !serverrules::activationRefusal(game, library, player->getPlayerId(), card, nullptr, true).isEmpty()) {
+                continue; // CAST-RESTRICT: a `{T}` ability the auto-payer may not activate
+            }
+            const bool manualOnly = ability.hasManaCost || ability.sacrificesSelf || !ability.sacValid.isEmpty() ||
+                                    !ability.tapValid.isEmpty() || !ability.cardPick.kind.isEmpty() || !ability.taps ||
+                                    !ability.riderSvar.isEmpty() || ability.exhaust || ability.exerts ||
+                                    ability.doesntUntap || ability.returnsAtUntap || ability.activationLimit > 0 ||
+                                    !ability.xCounter.isEmpty() || !ability.counterCostType.isEmpty() ||
+                                    ability.anyDifferent || ability.singleColor || ability.doublePool ||
+                                    nonManaCostOf(face, ability).any();
+            if (manualOnly) {
+                if (hasManualOnly) {
+                    *hasManualOnly = true;
+                }
+                continue;
+            }
+            if (ability.lifeCost > 0 &&
+                (!serverrules::canLoseLife(player) ||
+                 serverrules::payableLife(player, rules::LifePayment::ManaAbility) < ability.lifeCost)) {
+                continue;
+            }
+
+            const std::optional<int> counted = amountOf(ability, card, player, game, library);
+            if (!counted || *counted < 1) {
+                continue;
+            }
+            int amount = *counted;
+            bool isChoose = ability.choose;
+            QString options;
+            if (ability.reflected) {
+                bool known = true;
+                options = reflectedOptions(ability, card, player, game, library, known);
+                if (!known) {
+                    continue;
+                }
+            } else if (ability.eachColor) {
+                bool known = true;
+                options = eachColorLetters(ability, player, game, library, known);
+                if (!known) {
+                    continue;
+                }
+                amount = options.size();
+            } else {
+                options = ability.choose ? optionsOf(ability, card, player, library) : ability.fixed;
+                if (ability.counted && !ability.choose && !options.isEmpty()) {
+                    options = QString(*counted, options.at(0));
+                }
+            }
+            if (options.isEmpty()) {
+                continue;
+            }
+            if (isChoose && options.size() == 1) {
+                isChoose = false;
+                options = QString(amount, options.at(0));
+            }
+
+            const int lifeLoss = ability.lifeCost + ability.selfDamage + (ability.taps ? tapTrigDmg : 0);
+            QString warning;
+            if (lifeLoss > 0) {
+                if (ability.selfDamage + (ability.taps ? tapTrigDmg : 0) > 0 && ability.lifeCost == 0) {
+                    warning = QStringLiteral("%1 deals %2 damage to you").arg(card->getName()).arg(lifeLoss);
+                } else {
+                    warning = QStringLiteral("%1 costs %2 life").arg(card->getName()).arg(lifeLoss);
+                }
+            }
+            bool grantsUseful = false;
+            bool grantsUnused = false;
+            if (!ability.addsKeywords.isEmpty()) {
+                if (purpose && purpose->kind == rules::SpendPurpose::Spell &&
+                    (ability.addsKeywordsValidText.isEmpty() ||
+                     rules::ValidSelector::parse(ability.addsKeywordsValidText, false, false, false, false, true)
+                             .matches(purpose->facts) == rules::Match::Yes)) {
+                    grantsUseful = true;
+                } else {
+                    grantsUnused = true;
+                }
+            }
+
+            auto makeBaseOption = [&]() {
+                rules::AutoTapOption opt;
+                opt.abilityIndex = i;
+                opt.abilityKey = isGranted(ability) ? ability.source : QString();
+                opt.lifeLoss = lifeLoss;
+                opt.restricted = ability.restricted;
+                opt.grantsUsefulKeyword = grantsUseful;
+                opt.grantsUnusedKeyword = grantsUnused;
+                opt.sorcerySpeedOnly = sorceryOnly;
+                opt.warning = warning;
+                return opt;
+            };
+
+            if (!isChoose) {
+                QStringList noPicks;
+                QList<std::tuple<int, int, QString>> bonusRiders;
+                const TapManaOutcome resolved =
+                    resolveTapMana(game, library, player, card, /*tapsForMana=*/true, /*plainPick=*/true, options,
+                                   /*bonusBaseExact=*/true, options, std::optional<int>(amount), noPicks, bonusRiders);
+                if (resolved.status != TapManaOutcome::Done || !bonusRiders.isEmpty() || resolved.produced.isEmpty()) {
+                    continue;
+                }
+                if (purpose && purpose->limitMana) {
+                    bool allowed = true;
+                    for (const QChar letter : resolved.produced) {
+                        allowed = allowed && purpose->onlyMana.contains(letter);
+                    }
+                    if (!allowed) {
+                        continue;
+                    }
+                }
+                rules::AutoTapOption opt = makeBaseOption();
+                for (const QChar letter : resolved.produced) {
+                    const int idx = rules::ManaPool::indexOf(letter);
+                    if (idx >= 0) {
+                        opt.fixed.at(idx) += 1;
+                    }
+                }
+                if (opt.fixed.total() > 0) {
+                    perm.options.append(std::move(opt));
+                }
+            } else {
+                QList<QChar> validPicks;
+                for (const QChar pick : options) {
+                    if (validPicks.contains(pick)) {
+                        continue;
+                    }
+                    if (purpose && purpose->limitMana && !purpose->onlyMana.contains(pick)) {
+                        continue;
+                    }
+                    if (rules::ManaPool::indexOf(pick) >= 0) {
+                        validPicks.append(pick);
+                    }
+                }
+                if (validPicks.isEmpty()) {
+                    continue;
+                }
+                QList<rules::ManaPool> pickPools;
+                bool picksSettle = true;
+                for (const QChar pick : validPicks) {
+                    QStringList noPicks;
+                    QList<std::tuple<int, int, QString>> bonusRiders;
+                    const TapManaOutcome resolved = resolveTapMana(game, library, player, card, /*tapsForMana=*/true,
+                                                                   /*plainPick=*/false, QString(pick),
+                                                                   /*bonusBaseExact=*/true, QString(amount, pick),
+                                                                   std::optional<int>(amount), noPicks, bonusRiders);
+                    if (resolved.status != TapManaOutcome::Done || !bonusRiders.isEmpty() ||
+                        resolved.produced.isEmpty()) {
+                        picksSettle = false;
+                        break;
+                    }
+                    rules::ManaPool poolForPick;
+                    for (const QChar letter : resolved.produced) {
+                        const int idx = rules::ManaPool::indexOf(letter);
+                        if (idx >= 0) {
+                            poolForPick.at(idx) += 1;
+                        }
+                    }
+                    pickPools.append(poolForPick);
+                }
+                if (!picksSettle) {
+                    continue;
+                }
+                if (validPicks.size() == 1) {
+                    const int idx = rules::ManaPool::indexOf(validPicks.first());
+                    if (pickPools[0].at(idx) >= amount) {
+                        rules::AutoTapOption opt = makeBaseOption();
+                        opt.chooseCount = amount;
+                        opt.chooseMask = (1 << idx);
+                        opt.fixed = pickPools[0];
+                        opt.fixed.at(idx) -= amount;
+                        perm.options.append(std::move(opt));
+                    }
+                    continue;
+                }
+                const int idx0 = rules::ManaPool::indexOf(validPicks[0]);
+                const int diff = pickPools[0].at(idx0) - pickPools[1].at(idx0);
+                int reflectCopies = -1;
+                rules::ManaPool commonFixed;
+                bool uniform = false;
+                if (diff > 0 && diff % amount == 0) {
+                    const int mult = diff / amount;
+                    reflectCopies = mult - 1;
+                    commonFixed = pickPools[0];
+                    commonFixed.at(idx0) -= mult * amount;
+                    uniform = true;
+                    for (int k = 0; k < validPicks.size(); ++k) {
+                        const int idxK = rules::ManaPool::indexOf(validPicks[k]);
+                        if (pickPools[k].at(idxK) < mult * amount) {
+                            uniform = false;
+                            break;
+                        }
+                        rules::ManaPool extra = pickPools[k];
+                        extra.at(idxK) -= mult * amount;
+                        if (!(extra == commonFixed)) {
+                            uniform = false;
+                            break;
+                        }
+                    }
+                }
+                if (uniform && amount >= 2 && validPicks.size() >= 2) {
+                    const QString mixedProduced = QString(1, validPicks.at(0)) + QString(amount - 1, validPicks.at(1));
+                    QStringList noPicks;
+                    QList<std::tuple<int, int, QString>> mixedBonusRiders;
+                    const TapManaOutcome mixedResolved = resolveTapMana(
+                        game, library, player, card, /*tapsForMana=*/true, /*plainPick=*/false, mixedProduced,
+                        /*bonusBaseExact=*/true, mixedProduced, std::optional<int>(amount), noPicks, mixedBonusRiders);
+                    if (mixedResolved.status != TapManaOutcome::Done || !mixedBonusRiders.isEmpty()) {
+                        uniform = false;
+                    } else {
+                        rules::ManaPool expectedMixed = commonFixed;
+                        expectedMixed.at(idx0) += 1 + reflectCopies;
+                        expectedMixed.at(rules::ManaPool::indexOf(validPicks.at(1))) +=
+                            (amount - 1) * (1 + reflectCopies);
+                        rules::ManaPool actualMixed;
+                        for (const QChar letter : mixedResolved.produced) {
+                            const int idx = rules::ManaPool::indexOf(letter);
+                            if (idx >= 0) {
+                                actualMixed.at(idx) += 1;
+                            }
+                        }
+                        if (!(actualMixed == expectedMixed)) {
+                            uniform = false;
+                        }
+                    }
+                }
+                if (uniform) {
+                    rules::AutoTapOption opt = makeBaseOption();
+                    opt.chooseCount = amount;
+                    for (const QChar pick : validPicks) {
+                        opt.chooseMask |= (1 << rules::ManaPool::indexOf(pick));
+                    }
+                    opt.fixed = commonFixed;
+                    opt.reflectBonusCopies = reflectCopies;
+                    opt.reflectBonusChoiceCount = 0;
+                    perm.options.append(std::move(opt));
+                } else {
+                    for (int k = 0; k < validPicks.size(); ++k) {
+                        const int idxK = rules::ManaPool::indexOf(validPicks[k]);
+                        if (pickPools[k].at(idxK) < amount) {
+                            continue;
+                        }
+                        rules::AutoTapOption opt = makeBaseOption();
+                        opt.chooseCount = amount;
+                        opt.chooseMask = (1 << idxK);
+                        opt.fixed = pickPools[k];
+                        opt.fixed.at(idxK) -= amount;
+                        perm.options.append(std::move(opt));
+                    }
+                }
+            }
+        }
+
+        if (!perm.options.isEmpty()) {
+            result.append(std::move(perm));
         }
     }
     return result;
@@ -5476,7 +5872,7 @@ void considerCostStatic(CostChanges &out,
         // The spell being priced is its card's latest cast; it passed both filters above, with its targets.
         qsizetype own = -1;
         for (qsizetype i = 0; i < history->casts.size(); ++i) {
-            if (history->casts.at(i).card == reinterpret_cast<quintptr>(spell)) {
+            if (history->casts.at(i).card == spell->getSerial()) {
                 own = i;
             }
         }
@@ -6072,8 +6468,7 @@ QList<Server_Card *> beholdCards(Server_Game *game,
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     for (Server_Card *card : serverrules::permanentsOf(player)) {
         Server_Player *owner = nullptr;
-        if (card == spell ||
-            behold.selector.matches(serverrules::factsOf(library, card, true)) != rules::Match::Yes ||
+        if (card == spell || behold.selector.matches(serverrules::factsOf(library, card, true)) != rules::Match::Yes ||
             !effectsupport::findOwner(game, card, player, owner).isEmpty() ||
             effectsupport::blockingReplacer(library, players, rules::ReplacementSpec::MoveEvent, card,
                                             QStringLiteral("Battlefield"), QStringLiteral("Exile"))) {
@@ -6510,10 +6905,10 @@ bool altOptionHolds(Server_Game *game,
     } else if (alt.freerunning) {
         holds = rules::freerunningHolds(*game->getTurnHistory(), player->getPlayerId());
     } else if (alt.surge) {
-        holds = rules::surgeHolds(*game->getTurnHistory(), player->getPlayerId(), reinterpret_cast<quintptr>(spell),
+        holds = rules::surgeHolds(*game->getTurnHistory(), player->getPlayerId(), spell->getSerial(),
                                   spell->getZoneChanges());
     } else if (alt.mayhem) {
-        holds = game->getTurnHistory()->wasDiscarded(quintptr(spell)) ? rules::Match::Yes : rules::Match::No;
+        holds = game->getTurnHistory()->wasDiscarded(spell->getSerial()) ? rules::Match::Yes : rules::Match::No;
     } else if (alt.sneak) {
         if (game->getActivePhase() != combat::DECLARE_BLOCKERS_PHASE ||
             sneakAttackers(game, const_cast<Server_Player *>(player)).isEmpty()) {
@@ -7126,10 +7521,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                                   : selectedOption->reason);
             }
             if (!selectedOption->available) {
-                return refusedPayment(result,
-                                      selectedOption->reason.isEmpty()
-                                          ? QStringLiteral("that cast option is not possible now: pay by hand")
-                                          : selectedOption->reason);
+                return refusedPayment(result, selectedOption->reason.isEmpty()
+                                                  ? QStringLiteral("that cast option is not possible now: pay by hand")
+                                                  : selectedOption->reason);
             }
         } else if (!options.isEmpty()) {
             if (request.altCost) {
@@ -7167,8 +7561,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         possible.append(o);
                     }
                 }
-                const auto pickOption = [&](bool (*wanted)(const serverrules::CastOption &))
-                    -> std::optional<serverrules::CastOption> {
+                const auto pickOption =
+                    [&](bool (*wanted)(const serverrules::CastOption &)) -> std::optional<serverrules::CastOption> {
                     for (const serverrules::CastOption &o : possible) {
                         if (wanted(o)) {
                             return o;
@@ -8018,11 +8412,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             } else if (alt.surge) {
                 // KW-SURGE: an earlier spell was cast this turn by the caster (or a teammate; the server keeps no
                 // teams). The spell being cast is skipped by its identity.
-                holds = rules::surgeHolds(*game->getTurnHistory(), player->getPlayerId(),
-                                          reinterpret_cast<quintptr>(spell), spell->getZoneChanges());
+                holds = rules::surgeHolds(*game->getTurnHistory(), player->getPlayerId(), spell->getSerial(),
+                                          spell->getZoneChanges());
             } else if (alt.mayhem) {
                 // KW-MAYHEM: cast from a graveyard only if the card was discarded this turn.
-                holds = game->getTurnHistory()->wasDiscarded(quintptr(spell)) ? rules::Match::Yes : rules::Match::No;
+                holds = game->getTurnHistory()->wasDiscarded(spell->getSerial()) ? rules::Match::Yes : rules::Match::No;
             } else if (alt.sneak) {
                 // KW-SNEAK: only during the declare blockers step, and only by returning an unblocked attacker.
                 if (game->getActivePhase() != combat::DECLARE_BLOCKERS_PHASE) {
@@ -9835,6 +10229,43 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             result.plan = withUnknown;
             result.plan.status = rules::PaymentPlan::NeedsChoice;
             result.issues << QStringLiteral("some of the mana has a restriction the server can't judge: confirm it");
+        }
+    }
+    if (!request.hasPayment && costProblems.isEmpty() && library &&
+        result.plan.status == rules::PaymentPlan::Insufficient) {
+        rules::AutoTapFloating floating;
+        rules::ManaPool remaining = sure;
+        for (const rules::ManaLot &lot : ledger.lots()) {
+            if (rules::RestrictedMana::lotAllows(lot, purpose) == rules::Match::Yes && lot.type >= 0 &&
+                lot.type < rules::ManaPool::TypeCount) {
+                const int take = qMin(lot.count, remaining.at(lot.type));
+                floating.restricted.at(lot.type) += take;
+                remaining.at(lot.type) -= take;
+            }
+        }
+        const rules::ManaPool &persistent = player->getPersistentMana();
+        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+            const int take = qMin(qMax(0, persistent.at(i)), remaining.at(i));
+            floating.persistent.at(i) = take;
+            remaining.at(i) -= take;
+        }
+        floating.temporary = remaining;
+
+        QSet<int> excluded = request.excludedSourceIds;
+        excluded.unite(tapIds);
+        excluded.unite(tappedForCost);
+        if (result.plan.needsTap && spell->isOfferedAbility() && spell->getOfferedTriggerSource()) {
+            excluded.insert(spell->getOfferedTriggerSource()->getId());
+        }
+        const QList<rules::AutoTapPermanent> autoSources =
+            ManaTapper(game, player, *library).autoTapSources(&purpose, excluded, &result.autoTapHasManualOnly);
+        const int maxPayLife = serverrules::canLoseLife(player) ? serverrules::payableLife(player, lifeCause) : 0;
+        result.autoTap =
+            rules::planAutoTap(result.plan.effectiveCost, floating, autoSources, conversion, player->getLifeTotal(),
+                               serverrules::canLoseLife(player), /*allowCostedTaps=*/true, maxPayLife);
+        result.hasAutoTap = true;
+        if (result.costMayChange && result.autoTap.feasible) {
+            result.autoTap.warnings.append(QStringLiteral("Cost may be modified; verify before confirming"));
         }
     }
     const rules::PaymentPlan &plan = result.plan;

@@ -59,6 +59,7 @@ struct DepartedEventCard
     QPair<quintptr, int> key{0, -1}; ///< its identity then (card, zone changes); only compared, never followed
     rules::CardFacts facts;          ///< last-known facts
     int controllerId = -1;
+    bool operator==(const DepartedEventCard &) const = default;
 };
 
 /// FIZZLE-SINGLE-TARGET: one target a stack object had that left (or phased out, or whose controller left) while it
@@ -950,6 +951,9 @@ private:
     /// Fell off a permanent that left the battlefield (#1179); see getHostLeftBattlefield.
     bool hostLeftBattlefield = false;
     int id;
+    /// Never-reused identity of this object: survives an undo that makes a token again, so old records still
+    /// name the same game object even if its address or id is reused.
+    quintptr serial;
     /// #4501: the id this object had while controlled by a player, by that player's id, kept across a battlefield or
     /// stack control change so a return to that player can give the old id back. Cleared on any zone change.
     QMap<int, int> previousCardIds;
@@ -1103,6 +1107,18 @@ public:
     int getId() const
     {
         return id;
+    }
+    /// Never-reused identity of this card (or ability token), used by turn history, undo entries and put-back effects.
+    quintptr getSerial() const
+    {
+        return serial;
+    }
+    /// Undo making a token again: the new object takes over the identity of the one it replaces.
+    void adoptSerial(quintptr oldSerial)
+    {
+        if (oldSerial != 0) {
+            serial = oldSerial;
+        }
     }
     CardRef getCardRef() const
     {
@@ -3160,6 +3176,13 @@ public:
     /// isOfferedSourcePublic() is false.
     void getInfo(ServerInfo_Card *info, bool revealFaceDown = false, bool knowsAbilitySource = false);
 };
+
+/// The serial of @p object when it is a Server_Card, else 0 (null, a deleted QPointer or someone else).
+inline quintptr objectSerial(const QObject *object)
+{
+    const auto *card = qobject_cast<const Server_Card *>(object);
+    return card ? card->getSerial() : 0;
+}
 
 inline Server_Card *TriggerEventRecord::cardPtr() const
 {

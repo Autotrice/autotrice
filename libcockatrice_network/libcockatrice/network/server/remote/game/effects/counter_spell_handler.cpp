@@ -1,5 +1,6 @@
-// Counter a spell: the resolve side of Step::Counter (the spell leaves the stack for its destination zone) and the
-// check and undo of the ResolveUndoStep::CounterSpell it records. The support side is in libcockatrice/rules.
+// Counter a spell: the plan of a Counter link, the resolve side of Step::Counter (the spell leaves the stack for its
+// destination zone) and the check and undo of the ResolveUndoStep::CounterSpell it records. The support side is in
+// libcockatrice/rules.
 
 #include "../defined_resolver.h"
 #include "../effect_support.h"
@@ -10,6 +11,7 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "resolve_arms.h"
+#include "resolve_internal.h"
 
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -24,9 +26,352 @@ using effectsupport::moveCards;
 using effectsupport::recreateToken;
 using effectsupport::restoreCardState;
 using effectsupport::snapshotCard;
+using namespace resolveinternal;
 
 namespace resolvearms
 {
+
+QString planCounterSpellArm(PlanArmContext &arm,
+                            const rules::ScriptAbility &link,
+                            const QString &api,
+                            const QString &defined,
+                            bool targeted,
+                            bool &skipLink)
+{
+    Server_Game *game = arm.handlerContext.game;
+    const rules::CardScriptLibrary &library = arm.library;
+    Server_Card *card = arm.card;
+    Server_Player *caster = arm.caster;
+    Server_Card *sourcePermanent = arm.sourcePermanent;
+    const QList<Server_Player *> &players = arm.players;
+    const EffectPlanContext &handlerContext = arm.handlerContext;
+    const QList<Target> &allTargets = arm.allTargets;
+    RememberedCards &remembered = arm.remembered;
+    QList<Step> &steps = arm.steps;
+    int &supportedEffects = arm.supportedEffects;
+    // S1b: every arrow of a `TargetMax$` above 1 is countered; one that became illegal was dropped when the
+    // targets were read (CR 608.2b).
+    // RememberSplicedOntoCounteredSpell$ True (Minamo's Meddling): the cards spliced onto the spell, filled in
+    // below. Set before any target is judged: with nothing spliced the set is a known empty one, so a later
+    // `sharesNameWith Remembered` matches nothing.
+    const bool rememberSpliced =
+        link.param(QStringLiteral("RememberSplicedOntoCounteredSpell")).trimmed() == QLatin1String("True");
+    if (rememberSpliced) {
+        remembered.produced = true;
+    }
+    QList<Target> counterSet = allTargets;
+    if (!targeted) {
+        // STACK-OBJECTS: the subject is a spell or ability on a stack, named by Defined$.
+        const rules::DefinedSpec definedSpec = rules::DefinedSpec::parse(defined);
+        if (defined == QLatin1String("Targeted")) {
+            // The targets an earlier link chose are countered, like this link's own arrows. Only stack
+            // objects: a targeted permanent is not a spell (Forge maps target spells to stack instances).
+            counterSet.clear();
+            for (const Target &each : allTargets) {
+                Server_CardZone *eachZone = each.card ? each.card->getZone() : nullptr;
+                if (eachZone && eachZone->getName() == QLatin1String(ZoneNames::STACK)) {
+                    counterSet.append(each);
+                }
+            }
+            if (counterSet.isEmpty()) {
+                ++supportedEffects;
+                skipLink = true;
+                return {}; // no earlier target is still a spell on the stack: the counter does nothing (608.2b)
+            }
+        } else if (definedSpec.kind == rules::DefinedSpec::StackObject &&
+                   definedSpec.stackRef == rules::DefinedSpec::StackRef::ValidStack) {
+            // Every stack object the selector names, on every player's stack.
+            counterSet.clear();
+            std::optional<QList<Server_Card *>> rememberedForSelector;
+            if (definedSpec.form.contains(QLatin1String("IsRemembered"))) {
+                if (remembered.produced) {
+                    rememberedForSelector = remembered.cards;
+                } else if (sourcePermanent && sourcePermanent->isRememberedKnown()) {
+                    // An unknown memory (a chain resolved by hand, a missed write) is not an empty one:
+                    // leave the set unset so the selector is refused instead of judged against a guess.
+                    rememberedForSelector = sourcePermanent->getRememberedCards();
+                }
+            }
+            // MEMORY-REFS `shares...With ExiledWithSource`: the reference set is the cards the source
+            // exiled that are still in exile, read once for the whole scan. When the record can't be
+            // trusted the whole effect is refused rather than judged against a guessed set.
+            rules::CardFacts::CardSetRef exiledWithRef;
+            bool readsExiledWithSource = false;
+            if (definedSpec.form.contains(QLatin1String("ExiledWithSource"))) {
+                QSet<const Server_Card *> exiledWithSource;
+                const QString reason = effecthandlers::exiledWithSourceCards(handlerContext, exiledWithSource);
+                if (!reason.isEmpty()) {
+                    gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, reason,
+                                           QStringLiteral("resolve"));
+                    return reason;
+                }
+                bool namesKnown = true;
+                bool typesKnown = true;
+                exiledWithRef.names.manaValues.known = true;
+                for (const Server_Card *exiledCard : exiledWithSource) {
+                    const rules::CardFacts cf =
+                        serverrules::factsOf(library, const_cast<Server_Card *>(exiledCard), false, false, false);
+                    rules::CardFacts::NameRef one;
+                    serverrules::fillNameRefFromFacts(cf, one);
+                    namesKnown = namesKnown && one.known;
+                    for (const QString &name : one.names) {
+                        if (!exiledWithRef.names.names.contains(name)) {
+                            exiledWithRef.names.names.append(name);
+                        }
+                    }
+                    exiledWithRef.names.manaValues.known = exiledWithRef.names.manaValues.known && one.manaValues.known;
+                    for (const int value : one.manaValues.values) {
+                        if (!exiledWithRef.names.manaValues.values.contains(value)) {
+                            exiledWithRef.names.manaValues.values.append(value);
+                        }
+                    }
+                    typesKnown = typesKnown && cf.typesKnown;
+                    exiledWithRef.types.typesMutable = exiledWithRef.types.typesMutable || cf.typesMutable;
+                    exiledWithRef.types.changeling = exiledWithRef.types.changeling || cf.changeling;
+                    for (const QString &t : cf.types) {
+                        if (!exiledWithRef.types.types.contains(t)) {
+                            exiledWithRef.types.types.append(t);
+                        }
+                    }
+                }
+                exiledWithRef.names.known = namesKnown;
+                exiledWithRef.types.known = typesKnown;
+                readsExiledWithSource = true;
+            }
+            for (Server_Player *stackOwner : players) {
+                Server_CardZone *stackZone = stackOwner->getZones().value(ZoneNames::STACK);
+                for (Server_Card *object : stackZone ? stackZone->getCards() : QList<Server_Card *>()) {
+                    if (!serverrules::exists(object)) {
+                        continue;
+                    }
+                    rules::CardFacts facts =
+                        serverrules::factsOf(library, object, stackOwner == caster, object == card, false);
+                    if (definedSpec.form.contains(QLatin1String("IsRemembered"))) {
+                        facts.rememberedKnown = rememberedForSelector.has_value();
+                        facts.isRemembered = rememberedForSelector && rememberedForSelector->contains(object);
+                    }
+                    if (readsExiledWithSource) {
+                        facts.exiledRef = exiledWithRef;
+                    }
+                    const rules::Match m = definedSpec.selector.matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        const QString why = QStringLiteral("can't tell whether %1 matches %2; resolve it by hand")
+                                                .arg(nameOf(object), defined);
+                        gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
+                                               QStringLiteral("resolve"));
+                        return why;
+                    }
+                    if (m != rules::Match::Yes) {
+                        continue;
+                    }
+                    QString why;
+                    Server_Player *objectController = nullptr;
+                    // The selector already told spells and ability tokens apart, so the counter may take
+                    // any of them (an ability on the stack is counterable, CR 701.6a).
+                    const rules::CounterKinds counterKinds =
+                        rules::CounterKinds::parse(QStringLiteral("Spell,Activated,Triggered"));
+                    const Legality legality = stackTargetLegality(
+                        library, caster, rules::TargetSpec::parse(QStringLiteral("Card")), QStringLiteral("Card"),
+                        object, card, objectController, why, std::nullopt, &counterKinds);
+                    if (legality == Legality::Unknown) {
+                        gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
+                                               QStringLiteral("resolve"));
+                        return why;
+                    }
+                    if (legality == Legality::Legal) {
+                        Target matched;
+                        matched.card = object;
+                        matched.controller = objectController;
+                        matched.zone = QString::fromLatin1(ZoneNames::STACK);
+                        counterSet.append(matched);
+                    }
+                }
+            }
+            if (counterSet.isEmpty()) {
+                ++supportedEffects;
+                skipLink = true;
+                return {}; // nothing on the stack is counterable: the counter resolves and does nothing
+            }
+        } else {
+            // A2: `Defined$ TriggeredSpellAbility` counters the spell the SpellCast trigger is about;
+            // `TriggeredSourceSA` the source spell ability of the trigger's event. No arrow.
+            Server_Card *named = defined == QLatin1String("TriggeredSourceSA") ? handlerContext.triggeredSourceSa
+                                                                               : handlerContext.triggeredSpell;
+            const bool stackForm =
+                defined == QLatin1String("TriggeredSpellAbility") || defined == QLatin1String("TriggeredSourceSA");
+            if (!stackForm || !named || !named->getZone() ||
+                named->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+                if (stackForm) {
+                    ++supportedEffects;
+                    skipLink = true;
+                    return {}; // CR 608.2b: the spell has left the stack: the counter does nothing
+                }
+                const QString why = QStringLiteral("the spell this counters is no longer on the stack; resolve "
+                                                   "it by hand");
+                gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
+                                       QStringLiteral("resolve"));
+                return why;
+            }
+            QString why;
+            Server_Player *namedController = nullptr;
+            // TriggeredSpellAbility is always the SpellCast trigger's spell, so keep it spell-only. A
+            // TriggeredSourceSA is the event's source spell ability, which may be an ability (BecomesTarget,
+            // AbilityActivated): the trigger's own ValidSource$ limits it, so a counter on it may counter
+            // either.
+            const rules::CounterKinds counterKinds = rules::CounterKinds::parse(
+                defined == QLatin1String("TriggeredSpellAbility") ? QStringLiteral("Spell")
+                                                                  : QStringLiteral("Spell,Activated,Triggered"));
+            const Legality namedLegality = stackTargetLegality(
+                library, caster, rules::TargetSpec::parse(QStringLiteral("Card")), QStringLiteral("Card"), named, card,
+                namedController, why, std::nullopt, &counterKinds);
+            if (namedLegality == Legality::Unknown) {
+                gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
+                                       QStringLiteral("resolve"));
+                return why;
+            }
+            if (namedLegality == Legality::Illegal) {
+                ++supportedEffects;
+                skipLink = true;
+                return {}; // a spell that can't be countered is left alone; the rest of the ability still
+                // happens
+            }
+            Target namedTarget;
+            namedTarget.card = named;
+            namedTarget.controller = namedController;
+            namedTarget.zone = QString::fromLatin1(ZoneNames::STACK);
+            counterSet = {namedTarget};
+        }
+    }
+    for (const Target &ctr : counterSet) {
+        if (!ctr.card) {
+            return QStringLiteral("this spell targets a spell, not a player");
+        }
+        if (rememberSpliced && !ctr.card->getSplicedCardIds().isEmpty()) {
+            // The spliced cards stay in their owner's hand (CR 702.47a). Read before the shield below: the rest
+            // of the effect happens even when the spell can't be countered (CR 101.2). The spell keeps only
+            // ids, so the name of a card that has left the hand since is unknown: refuse rather than miss it.
+            Server_CardZone *spliceHand =
+                ctr.controller ? ctr.controller->getZones().value(ZoneNames::HAND, nullptr) : nullptr;
+            for (const int splicedId : ctr.card->getSplicedCardIds()) {
+                Server_Card *spliced = spliceHand ? spliceHand->getCard(splicedId) : nullptr;
+                if (!spliced) {
+                    const QString why = QStringLiteral("a card spliced onto %1 has left the hand; resolve it by hand")
+                                            .arg(nameOf(ctr.card));
+                    gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
+                                           QStringLiteral("resolve"));
+                    return why;
+                }
+                if (!remembered.cards.contains(spliced)) {
+                    remembered.cards.append(spliced);
+                }
+            }
+        }
+        // A spell that can't be countered now is not countered: the counterspell still resolves and does
+        // nothing to it. Every shield condition is judged here, as the counter resolves (CR 101.2).
+        const rules::Match shield = effectsupport::counterShieldMatch(game, library, players, ctr.card, card);
+        if (shield == rules::Match::Yes) {
+            ++supportedEffects;
+            continue;
+        }
+        if (shield == rules::Match::Unknown) {
+            const QString why =
+                QStringLiteral("can't tell whether %1 can be countered; resolve it by hand").arg(nameOf(ctr.card));
+            gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
+                                   QStringLiteral("resolve"));
+            return why;
+        }
+        if (const effectsupport::EventGateResult gate =
+                effectsupport::eventGate(game, library, players, rules::ReplacementSpec::CounterEvent, ctr.card, {}, {},
+                                         false, false, nameOf(card), api, QStringLiteral("resolve"), card);
+            !gate.allowed()) {
+            return gate.reason;
+        }
+        QString destination = link.has(QStringLiteral("Destination"))
+                                  ? link.param(QStringLiteral("Destination")).trimmed()
+                                  : QStringLiteral("Graveyard");
+        int destinationX = link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") ? -1 : 0;
+        // TopOfLibrary / BottomOfLibrary name the library's top and bottom without a LibraryPosition$.
+        if (destination == QLatin1String("TopOfLibrary")) {
+            destination = QStringLiteral("Library");
+            destinationX = 0;
+        } else if (destination == QLatin1String("BottomOfLibrary")) {
+            destination = QStringLiteral("Library");
+            destinationX = -1;
+        }
+        Step step{Step::Counter, {}, 0};
+        if (link.param(QStringLiteral("RememberCounteredCMC")).trimmed() == QLatin1String("True")) {
+            // The countered spell's mana value, read while it is still on the stack, for
+            // `Count$RememberedNumber`. An ability on the stack has none, so the number stays unrecorded and a
+            // later read refuses.
+            remembered.amount.reset();
+            if (!ctr.card->isOfferedTrigger()) {
+                const rules::CardFacts countered = serverrules::factsOf(library, ctr.card, ctr.controller == caster);
+                if (countered.cmcKnown) {
+                    remembered.amount = countered.cmc;
+                }
+            }
+        }
+        if (ctr.card->isOfferedTrigger()) {
+            // CR 701.6a: a countered ability just ceases to exist. Its token leaves the stack and is destroyed;
+            // it never reaches a graveyard, so Destination$ and the graveyard replacers don't apply, and undo
+            // brings the token back from its snapshot.
+            step.destination = QString::fromLatin1(ZoneNames::GRAVE);
+            step.card = ctr.card;
+            step.controller = ctr.controller;
+            steps.append(step);
+            ++supportedEffects;
+        } else {
+            step.destination = zoneFor(destination);
+            if (step.destination.isEmpty()) {
+                return QStringLiteral("Counter to %1 is not resolved by the server yet").arg(destination);
+            }
+            step.x = destinationX;
+            // CAST-OTHERS: a spell cast from another player's zone goes to its owner's zone.
+            Server_Player *owner = nullptr;
+            const QString reason = findOwner(game, ctr.card, ctr.controller, owner);
+            if (!reason.isEmpty()) {
+                return reason;
+            }
+            // A graveyard redirect (Rest in Peace) sends a countered spell to its owner's exile instead; a
+            // replacer the server can't apply, or a redirect into the library (undo can't find the new id), is
+            // manual.
+            effectsupport::AutomatedMoveOptions moveOptions;
+            moveOptions.cause = effectsupport::DiscardCause::Countered;
+            const effectsupport::AutomatedMoveResult counterMove =
+                effectsupport::automatedMove(library, players, ctr.card, ctr.controller, owner, QStringLiteral("Stack"),
+                                             forgeZone(step.destination), moveOptions);
+            const effectsupport::MoveVerdict &counterVerdict = counterMove.verdict;
+            if (const Server_Card *replacer = counterVerdict.blocker ? counterVerdict.blocker
+                                              : counterVerdict.zone == QLatin1String(ZoneNames::DECK)
+                                                  ? counterVerdict.redirector
+                                                  : nullptr) {
+                return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+            }
+            if (counterVerdict.redirector) {
+                step.destination = counterVerdict.zone;
+                step.x = counterVerdict.libraryPosition;
+                step.redirector = counterVerdict.redirector;
+            }
+            step.card = ctr.card;
+            step.controller = ctr.controller;
+            steps.append(step);
+            ++supportedEffects;
+        }
+        // RememberTargets$ True: the countered spell is the chain's remembered card (a later DelayedTrigger
+        // reads its controller or the card itself as `Remembered`).
+        // RememberCountered$ / RememberForCounter$ / RememberCounteredSA$ True keep the same stack object
+        // for the later links (`Defined$ Remembered`, `Count$RememberedSize`).
+        bool remembersThis = link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True");
+        for (const char *key : {"RememberCountered", "RememberForCounter", "RememberCounteredSA"}) {
+            remembersThis = remembersThis || link.param(QLatin1String(key)).trimmed() == QLatin1String("True");
+        }
+        if (remembersThis && !remembered.cards.contains(ctr.card)) {
+            remembered.cards.append(ctr.card);
+            remembered.produced = true;
+        }
+    }
+    return {};
+}
 
 void executeCounterStep(Server_Game *game,
                         const rules::CardScriptLibrary &library,
@@ -170,6 +515,9 @@ Server_Card *undoCounterSpellStep(Server_Game *game, const ResolveUndoStep &step
                 restored = c;
                 break;
             }
+        }
+        if (restored) {
+            effectsupport::restoreMovedCardId(game, restored, holderStack, snap.cardId);
         }
     }
     if (restored) {
