@@ -606,7 +606,7 @@ TEST_F(CopyTest, NewNameIsKeptAsACopyException)
     EXPECT_TRUE(token->getAnnotation().contains("named Test Impostor"));
 }
 
-TEST_F(CopyTest, ACopyOfACopyStaysManual)
+TEST_F(CopyTest, ACopyOfACopyKeepsItsCopiableValues)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
@@ -614,8 +614,15 @@ TEST_F(CopyTest, ACopyOfACopyStaysManual)
     Server_Card *spell = put(players[1], "Test Duplicate", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[1], spell, bear), Response::RespOk);
     GameEventStorage ges2;
-    EXPECT_NE(resolve(players[1], spell, ges2), Response::RespOk);
-    EXPECT_TRUE(players[1]->getZones().value(ZoneNames::TABLE)->getCards().isEmpty());
+    ASSERT_EQ(resolve(players[1], spell, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    Server_CardZone *table = players[1]->getZones().value(ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 2);
+    for (const Server_Card *token : table->getCards()) {
+        EXPECT_EQ(token->getCopyOf(), QString("Test Shell"));
+        EXPECT_EQ(token->getPT(), QString("0/0"));
+    }
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
+    EXPECT_TRUE(table->getCards().isEmpty());
 }
 
 TEST_F(CopyTest, CloneBecomesACopyReadsTheCopiedScriptAndUndoRestores)
