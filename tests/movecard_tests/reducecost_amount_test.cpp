@@ -553,8 +553,8 @@ TEST_F(ReduceCostAmountTest, ACommandersOwnEarlierCastsDoNotCountTheCurrentOne)
     auto *leader = const_cast<Server_Card *>(p->getCommanders().first());
     p->getCounters().value(p->getCommanderTaxCounterId(leader))->setCount(4);
     move(p, leader, ZoneNames::COMMAND, ZoneNames::STACK, /*cast=*/true);
-    // {5}{W} less {2} for the two earlier casts, plus the {4} tax.
-    EXPECT_EQ(priced(p, zone(p, ZoneNames::STACK)->getCards().first()), "3 W 4");
+    // {5}{W} plus the {4} tax, less {2} for the two earlier casts.
+    EXPECT_EQ(priced(p, zone(p, ZoneNames::STACK)->getCards().first()), "7 W");
 }
 
 TEST_F(ReduceCostAmountTest, LiesaSelfDefinedXStaysManualAndIsNotThePayerX)

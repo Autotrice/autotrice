@@ -108,13 +108,9 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
     }
     if (part.kind == QLatin1String("GainLife")) {
         // t8-317: the payer picks an opponent to gain the life; without one there is no pick.
-        const Server_Game *game = payer->getGame();
-        for (const Server_AbstractPlayer *other : game ? game->getPlayers() : QMap<int, Server_AbstractPlayer *>()) {
-            if (other != payer) {
-                return true;
-            }
-        }
-        return false;
+        // CR 800.4a: a player who has left the game is no opponent to pick.
+        Server_Game *game = payer->getGame();
+        return game && !serverrules::liveOpponents(game, payer).isEmpty();
     }
     if (part.kind == QLatin1String("DamageYou")) {
         return true;

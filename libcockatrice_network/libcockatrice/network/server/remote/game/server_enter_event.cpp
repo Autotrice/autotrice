@@ -5102,10 +5102,8 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         return false;
                     }
                     QList<int> options;
-                    for (Server_Player *p : serverrules::livePlayers(game)) {
-                        if (p != controller) {
-                            options.append(p->getPlayerId());
-                        }
+                    for (Server_Player *p : serverrules::liveOpponents(game, controller)) {
+                        options.append(p->getPlayerId());
                     }
                     if (options.isEmpty()) {
                         gaplog::noteResolveGap(game, QStringLiteral("refused:enter-under-chosen-control"), cardLabel,
@@ -5354,12 +5352,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         bool paidKeysRead = false;
                         if (spec.opponentChooses()) {
                             // KW-TRIBUTE: the one opponent answers; with several, the controller picks which.
-                            QList<Server_Player *> opponents;
-                            for (Server_Player *p : serverrules::livePlayers(game)) {
-                                if (p != controller) {
-                                    opponents.append(p);
-                                }
-                            }
+                            const QList<Server_Player *> opponents = serverrules::liveOpponents(game, controller);
                             if (opponents.isEmpty()) {
                                 plan.usedLines.insert(chooseKey);
                                 plan.manualFallback = true;

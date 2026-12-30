@@ -111,18 +111,6 @@ QList<Server_Card *> candidatesFor(Server_Game *game,
     return candidates;
 }
 
-/// KW-TRIBUTE: the opponents of @p controller still in the game.
-QList<Server_Player *> liveOpponents(Server_Game *game, const Server_Player *controller)
-{
-    QList<Server_Player *> found;
-    for (Server_Player *p : serverrules::livePlayers(game)) {
-        if (p != controller) {
-            found.append(p);
-        }
-    }
-    return found;
-}
-
 /// Per-card enter work joins the batch or resolve record it belongs to; a prompt answer outside one keeps its own
 /// record.
 void recordChoiceWork(Server_Game *game, const ResolveRecord &record)
@@ -286,7 +274,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         // KW-TRIBUTE: the controller named which opponent decides; that opponent now gets the pay-or-not question.
         if (spec.opponentChooses() && pending.spec.kind == PromptSpec::PickPlayer) {
             int chosenId = -1;
-            for (Server_Player *p : liveOpponents(game, controller)) {
+            for (Server_Player *p : serverrules::liveOpponents(game, controller)) {
                 if (keys.first() == QStringLiteral("p%1").arg(p->getPlayerId())) {
                     chosenId = p->getPlayerId();
                 }
@@ -1434,7 +1422,7 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         PendingResolve pending = questionFor(controller, card);
         if (spec.opponentChooses()) {
             // KW-TRIBUTE: the opponent answers. With several opponents the controller first picks which one decides.
-            const QList<Server_Player *> opponents = liveOpponents(game, controller);
+            const QList<Server_Player *> opponents = serverrules::liveOpponents(game, controller);
             if (opponents.isEmpty()) {
                 refuse(game, controller, card, QStringLiteral("there is no opponent to choose"), ges, what);
                 settled = true;

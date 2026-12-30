@@ -8,6 +8,8 @@
 #   DRY_RUN     "true" prints what would happen and changes nothing
 set -euo pipefail
 
+LABEL="manual review requested"
+
 say() {
   echo "$1"
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "$1" >> "$GITHUB_STEP_SUMMARY"; fi
@@ -76,3 +78,8 @@ gh api "repos/$GH_REPO/git/refs" -f ref="refs/heads/$branch" -f sha="$commit" > 
 url="$(gh pr create --base main --head "$branch" --title "chore(release): merge develop into main ($name)" --body "$body")"
 finished=true
 say "Tagged $short as $tag and opened $url"
+
+# The label pings on-call in Discord (docs/labels.md). The PR stays open if this fails.
+if ! gh api "repos/$GH_REPO/issues/${url##*/}/labels" -f "labels[]=$LABEL" > /dev/null; then
+  echo "::warning::Could not add the label \"$LABEL\" to $url, so nobody was pinged about it."
+fi
