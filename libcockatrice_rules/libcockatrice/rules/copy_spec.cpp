@@ -657,6 +657,14 @@ struct Parser
         // copied spell, tokens for a targeted player, or attacking tokens (one question per target).
         const bool each = spec.api == CopySpec::Api::CopyPermanent && !spec.validTgts.isEmpty() &&
                           !spec.targetsController() && !spec.attacking;
+        if (spec.targetMinIsExpr || spec.targetMaxIsExpr) {
+            // The resolver reads the bound and checks the arrows against it; only the per-target CopyPermanent form
+            // can act on more than one arrow without knowing the bound here.
+            if (!each) {
+                refuse(QStringLiteral("targets:many"));
+            }
+            return;
+        }
         const int max = spec.targetMax < 0 ? 1 : spec.targetMax; // -1: not written
         if (max < 1 || spec.targetMin > max || (max > 1 && !each)) {
             refuse(QStringLiteral("targets:many"));
@@ -771,10 +779,23 @@ struct Parser
             }
         } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
             int n = 0;
-            if (!parseInt(value, n)) {
-                refuse(QStringLiteral("expr:%1.%2").arg(api, key));
+            const bool isMin = key == QLatin1String("TargetMin");
+            if (parseInt(value, n)) {
+                (isMin ? spec.targetMin : spec.targetMax) = n;
             } else {
-                (key == QLatin1String("TargetMin") ? spec.targetMin : spec.targetMax) = n;
+                // A bound the server can count at resolve (`X`, `Count$...`), the same shape script_support's
+                // targetBoundIsComputable accepts. It must not read a target, and it is only allowed for an effect that
+                // acts on every arrow (targets() checks that).
+                const CountExpr expr = CountExpr::parseAmount(value, svars);
+                if (!expr.isSupported() || expr.usesTarget()) {
+                    refuse(QStringLiteral("expr:%1.%2").arg(api, key));
+                } else if (isMin) {
+                    spec.targetMinIsExpr = true;
+                    spec.targetMinExpr = expr;
+                } else {
+                    spec.targetMaxIsExpr = true;
+                    spec.targetMaxExpr = expr;
+                }
             }
         } else if (key == QLatin1String("TargetValidTargeting")) {
             // Read as written: the shared filter reader judges the value in effects/copy_spell.cpp.
@@ -1293,8 +1314,7 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
                                !out.removeCardTypes && !out.removeSubTypes && !line.has(QStringLiteral("AddTypes")) &&
                                !out.populate && out.definedName.isEmpty() && out.api == Api::CopyPermanent &&
                                !out.numCopiesIsExpr && out.numCopies == 1 && !out.tokensReadAfterLoop &&
-                               !line.has(QStringLiteral("Optional")) &&
-                               line.param(QStringLiteral("TargetMin")) != QLatin1String("0");
+                               !line.has(QStringLiteral("Optional")) && !out.targetMinIsExpr && out.targetMin != 0;
         if (gated && typesKept) {
             out.tokensGatedLater = true;
         } else if (gated) {
@@ -1323,6 +1343,13 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     if (out.defined.isEmpty() && out.definedName.isEmpty() && out.validTgts.isEmpty() && out.choices.isEmpty() &&
         out.validSupportedCopy.isEmpty() && !out.populate) {
         p.refuse(QStringLiteral("source:%1").arg(p.api));
+    }
+    // Forge's Clone with `Choices$` and `ValidTgts$` (and no `CloneTarget$`) makes the spell's target the permanent
+    // that becomes a copy of the chosen card (Cytoshape, Duplication Device): the same shape as
+    // `CloneTarget$ Targeted`. Record it explicitly so the check and the handler agree.
+    if (out.api == Api::Clone && out.cloneTarget.isEmpty() && !out.choices.isEmpty() && !out.validTgts.isEmpty() &&
+        out.defined.isEmpty()) {
+        out.cloneTarget = QStringLiteral("Targeted");
     }
     return true;
 }

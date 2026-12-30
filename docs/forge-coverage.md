@@ -1,18 +1,18 @@
-Generated 2026-12-27 from develop c598a9503 (FORGE_COVERAGE_SHA) against the Forge cardsfolder. Regenerate with FORGE_CARDSFOLDER, FORGE_COVERAGE_SHA and FORGE_COVERAGE_OUT=docs/forge-coverage.md set, running forge_coverage_test.
+Generated 2026-12-28 from develop b41ad99a8 (FORGE_COVERAGE_SHA) against the Forge cardsfolder. Regenerate with FORGE_CARDSFOLDER, FORGE_COVERAGE_SHA and FORGE_COVERAGE_OUT=docs/forge-coverage.md set, running forge_coverage_test.
 
 ## Totals
 
-- Fully automated (no blocking reason; includes faces with nothing to do): 33933 (95.6%)
-- Partly automated (something automated, something blocked): 471 (1.3%)
-- Manual (nothing automated, something blocked): 1076 (3.0%)
-- Honest keyword figure: 33933 full faces minus 77 keyword-blocked faces (80 faces flagged, 77 not already blocked) = 33856 of 35480 faces (95.4%)
-- Files: 34491, faces: 35480
-- Faces with anything automated: 32299 (91.0%)
+- Fully automated (no blocking reason; includes faces with nothing to do): 33901 (95.6%)
+- Partly automated (something automated, something blocked): 463 (1.3%)
+- Manual (nothing automated, something blocked): 1107 (3.1%)
+- Honest keyword figure: 33901 full faces minus 77 keyword-blocked faces (80 faces flagged, 77 not already blocked) = 33824 of 35471 faces (95.4%)
+- Files: 34482, faces: 35471
+- Faces with anything automated: 32259 (90.9%)
 - Faces with no abilities, statics or replacements: 2102 (5.9%)
-- Faces with abilities, all automated: 31831 (89.7%)
-- Faces vetoed by a static or replacement: 201 (0.6%)
-- Abilities supported: 36746 / 38361 (95.8%)
-- Spell abilities (SP$) supported: 7472 / 7774 (96.1%)
+- Faces with abilities, all automated: 31799 (89.6%)
+- Faces vetoed by a static or replacement: 236 (0.7%)
+- Abilities supported: 36714 / 38336 (95.8%)
+- Spell abilities (SP$) supported: 7475 / 7774 (96.2%)
 
 ## Top 25 refusal reasons by card face
 
@@ -48,7 +48,7 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 
 ## Sole blockers
 
-919 faces have exactly one blocking reason (fixing it automates the face); 628 have two or more. A reason is counted once per face. Counts only, no card names.
+944 faces have exactly one blocking reason (fixing it automates the face); 626 have two or more. A reason is counted once per face. Counts only, no card names.
 
 ### Top 40: Spells (SP$ abilities)
 
@@ -81,6 +81,7 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 2 | `replacement:DamageDone.body:ReplaceSplitDamage` |
 | 2 | `replacement:chosen-source-imprint` |
 | 1 | `amount:after-charm` |
+| 1 | `amount:after-repeat` |
 | 1 | `amount:after-twopiles` |
 | 1 | `api:ExchangeControlVariant` |
 | 1 | `api:FlipOntoBattlefield` |
@@ -93,13 +94,12 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 1 | `count:PlayerCountPropertyYou` |
 | 1 | `count:TargetedObjects` |
 | 1 | `count:ValidHand` |
-| 1 | `defined:Pump.RevealedCards.!Self` |
 
 ### Top 40: Activated abilities and triggers (A: non-SP, T:)
 
 | Faces | Reason |
 |---:|---|
-| 87 | `trigger:ChaosEnsues` |
+| 82 | `trigger:ChaosEnsues` |
 | 82 | `trigger:SetInMotion` |
 | 45 | `trigger:CrankContraption` |
 | 39 | `trigger:Specializes` |
@@ -107,15 +107,14 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 15 | `api:Abandon` |
 | 14 | `trigger:PlaneswalkedTo` |
 | 12 | `api:AssembleContraption` |
-| 11 | `api:OpenAttraction` |
+| 12 | `api:OpenAttraction` |
 | 6 | `api:Heist` |
-| 6 | `condition:after-putcounter` |
 | 6 | `trigger:StickerPlaced` |
 | 6 | `unless:cost:ChosenNumber` |
+| 4 | `condition:after-putcounter` |
 | 4 | `controlPlayer:no-client` |
 | 4 | `param:AnimateAll.Zone` |
 | 4 | `param:ChangeZone.AttachedTo` |
-| 4 | `param:CopyPermanent.RememberTokens` |
 | 4 | `param:Mana.TriggersWhenSpent` |
 | 4 | `trigger-param:ChangesZone.OptionalDecider` |
 | 4 | `trigger:NewGame` |
@@ -124,6 +123,7 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 3 | `param:AddOrRemoveCounter.RemoveConditionSVar` |
 | 3 | `param:Assimilate.Defined` |
 | 3 | `param:ChangeZone.StaticEffect` |
+| 3 | `param:CopyPermanent.RememberTokens` |
 | 3 | `param:DealDamage.DamageSource` |
 | 3 | `param:ReduceCost` |
 | 3 | `trigger-param:AbilityCast.ValidSA` |
@@ -147,8 +147,13 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 7 | `replacement:Moved.ChangeZone` |
 | 6 | `static:ReduceCost:cond:Relative` |
 | 5 | `static:AlternativeCost` |
+| 5 | `zone-keyword:Replicate` |
+| 4 | `zone-keyword:Demonstrate` |
 | 3 | `replacement:DamageDone.body:ReplaceEffect` |
 | 3 | `replacement:Untap` |
+| 3 | `zone-keyword:Casualty` |
+| 3 | `zone-keyword:Conspire` |
+| 3 | `zone-keyword:Encore` |
 | 2 | `replacement:AddCounter.ReplaceCounter` |
 | 2 | `replacement:DamageDone.body:ReplaceDamage` |
 | 2 | `replacement:Draw.DiscardOne` |
@@ -156,7 +161,9 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 2 | `replacement:Draw.PeekAndReveal` |
 | 2 | `static-param:Continuous.AddAbility` |
 | 2 | `static:Continuous,CantAttack,CantBlock,CantBeActivated:param:Continuous.IgnoreEffectCost` |
-| 2 | `static:RollDiceReroll` |
+| 2 | `zone-keyword:Ninjutsu` |
+| 2 | `zone-keyword:Scavenge` |
+| 2 | `zone-keyword:Split second` |
 | 1 | `count:CardNumAttacksThisGame` |
 | 1 | `count:CardStickers` |
 | 1 | `keyword:Protection:Creature.NotedType` |
@@ -177,13 +184,6 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 1 | `replacement:Moved.Animate` |
 | 1 | `replacement:Moved.ChooseCard` |
 | 1 | `replacement:Moved.Clone` |
-| 1 | `replacement:Moved.Discard` |
-| 1 | `replacement:Moved.PutCounter` |
-| 1 | `replacement:Moved.Tap` |
-| 1 | `replacement:PayLife.ChangeZoneAll` |
-| 1 | `replacement:Planeswalk.Dig` |
-| 1 | `replacement:ProduceMana.ReplaceMana` |
-| 1 | `replacement:RemoveCounter.ReplaceEffect` |
 
 ### Sole blockers grouped by effect API
 
@@ -191,28 +191,29 @@ Spells, abilities, triggers and statics combined; grouped by the API named in th
 
 | Faces | API | Reasons |
 |---:|---|---|
-| 301 | `(trigger)` | `trigger:ChaosEnsues` 87, `trigger:SetInMotion` 82, `trigger:CrankContraption` 45 |
+| 296 | `(trigger)` | `trigger:ChaosEnsues` 82, `trigger:SetInMotion` 82, `trigger:CrankContraption` 45 |
 | 80 | `(replacement)` | `replacement:Moved.ChangeZone` 9, `replacement:DamageDone.body:ReplaceDamage` 6, `replacement:DamageDone.body:ReplaceEffect` 5 |
-| 45 | `(static)` | `static:ReduceCost:cond:Relative` 6, `static:AlternativeCost` 5, `static:Continuous,CantAttack,CantBlock,CantBeActivated:param:Continuous.IgnoreEffectCost` 2 |
+| 44 | `(static)` | `static:ReduceCost:cond:Relative` 6, `static:AlternativeCost` 5, `static:Continuous,CantAttack,CantBlock,CantBeActivated:param:Continuous.IgnoreEffectCost` 2 |
 | 40 | `(duration)` | `duration:Perpetual` 40 |
 | 39 | `(valid)` | `valid:Player` 2, `valid:TriggeredCrew` 2, `valid:!sharesCreatureTypeWith Convoked` 1 |
+| 34 | `(zone-keyword)` | `zone-keyword:Replicate` 5, `zone-keyword:Demonstrate` 4, `zone-keyword:Casualty` 3 |
 | 26 | `(count)` | `count:CardStickers` 3, `count:ValidHand` 3, `count:CastSA` 2 |
 | 22 | `(trigger-param)` | `trigger-param:ChangesZone.OptionalDecider` 4, `trigger-param:AbilityCast.ValidSA` 3, `trigger-param:LosesGame.ValidPlayer` 2 |
-| 22 | `ChangeZone` | `param:ChangeZone.AttachedTo` 5, `param:ChangeZone.StaticEffect` 5, `param:ChangeZone.DefinedPlayer` 4 |
-| 21 | `(repeat)` | `repeat:Bookkeeping.RememberObjects` 2, `repeat:LoseLife.LifeAmount.after-effect` 2, `repeat:LoseLife.LifeAmount.expr` 2 |
+| 21 | `ChangeZone` | `param:ChangeZone.AttachedTo` 5, `param:ChangeZone.StaticEffect` 5, `param:ChangeZone.DefinedPlayer` 4 |
 | 20 | `(defined)` | `defined:Clone.Targeted-moved` 2, `defined:Collected` 2, `defined:ChangeTargets.SourceFirstSpell` 1 |
+| 20 | `(repeat)` | `repeat:Bookkeeping.RememberObjects` 2, `repeat:LoseLife.LifeAmount.after-effect` 2, `repeat:LoseLife.LifeAmount.expr` 2 |
 | 19 | `AssembleContraption` | `api:AssembleContraption` 19 |
 | 16 | `RepeatEach` | `param:RepeatEach.RepeatCards:memory` 8, `param:RepeatEach.nested` 2, `param:RepeatEach.ClearRemembered` 1 |
 | 15 | `Abandon` | `api:Abandon` 15 |
-| 13 | `OpenAttraction` | `api:OpenAttraction` 13 |
+| 14 | `OpenAttraction` | `api:OpenAttraction` 14 |
 | 11 | `(unless)` | `unless:cost:ChosenNumber` 9, `unless:cost:Sac<3/Creature> PayLife<3> Draw<3/Player.targetedBy>` 1, `unless:cost:X` 1 |
 | 11 | `(zone)` | `zone:ChangeZone.Origin.Exile` 2, `zone:Hand` 2, `zone:ChangeZone.Destination.Ante` 1 |
-| 10 | `(condition)` | `condition:after-putcounter` 6, `condition:after-changezone` 2, `condition:after-choosecard` 1 |
 | 10 | `(expr)` | `expr:CopyPermanent.WithCountersAmount` 2, `expr:Dig.DigNum` 2, `expr:GainLife.LifeAmount` 2 |
 | 9 | `(prompt)` | `prompt:after-changezone` 3, `prompt:after-sacrifice` 2, `prompt:after-discard` 1 |
 | 9 | `(trigger-valid)` | `trigger-valid:Card.Creature+!sharesCreatureTypeWith Valid Creature.YouCtrl+!sharesCreatureTypeWith ValidGraveyard Creature.YouOwn` 1, `trigger-valid:Card.Creature+!sharesCreatureTypeWith ValidLibrary Creature.YouOwn` 1, `trigger-valid:ValidSource.Ability.Backup` 1 |
-| 8 | `CopyPermanent` | `param:CopyPermanent.RememberTokens` 4, `param:CopyPermanent.AttachedTo` 1, `param:CopyPermanent.TokenAttacking` 1 |
+| 8 | `(condition)` | `condition:after-putcounter` 4, `condition:after-changezone` 2, `condition:after-choosecard` 1 |
 | 8 | `Heist` | `api:Heist` 8 |
+| 7 | `CopyPermanent` | `param:CopyPermanent.RememberTokens` 3, `param:CopyPermanent.AttachedTo` 1, `param:CopyPermanent.TokenAttacking` 1 |
 | 7 | `Effect` | `param:Effect.Abilities` 3, `param:Effect.RememberObjects.ExiledWithSource` 2, `param:Effect.EffectOwner` 1 |
 | 7 | `Mana` | `param:Mana.TriggersWhenSpent` 4, `param:Mana.SubAbility` 2, `param:Mana.Activator` 1 |
 | 6 | `(controlPlayer)` | `controlPlayer:no-client` 6 |
@@ -228,13 +229,12 @@ Spells, abilities, triggers and statics combined; grouped by the API named in th
 | 4 | `Assimilate` | `param:Assimilate.Defined` 4 |
 | 4 | `DealDamage` | `param:DealDamage.DamageSource` 3, `param:DealDamage.NoRedirection` 1 |
 | 4 | `RollDice` | `param:RollDice.Modifier` 3, `param:RollDice.ToVisitYourAttractions` 1 |
+| 3 | `(amount)` | `amount:after-charm` 1, `amount:after-repeat` 1, `amount:after-twopiles` 1 |
 | 3 | `(dig)` | `dig:destination` 3 |
-| 3 | `(keyword)` | `keyword:Bloodthirst:3` 1, `keyword:Protection:Creature.NotedType` 1, `keyword:Sunburst` 1 |
-| 3 | `(mode)` | `mode:Unspecialize` 3 |
 
 ## Keyword lines (`K:`)
 
-18764 `K:` lines on 14640 faces; 8355 have a spec parser, 8130 of those parse completely. Informational: these never veto a face or count toward the automated totals.
+18765 `K:` lines on 14640 faces; 8357 have a spec parser, 8132 of those parse completely. Informational: these never veto a face or count toward the automated totals.
 
 | Lines | Parsed | Keyword | Parser reasons |
 |---:|---:|---|---|
@@ -402,6 +402,8 @@ Spells, abilities, triggers and statics combined; grouped by the API named in th
 | 2 | 2 | `CARDNAME can't attack or block.` |  |
 | 2 | 2 | `Fortify` |  |
 | 2 | 2 | `MustBeBlockedByAll` |  |
+| 1 | 1 | `After you roll a die, you may pay 1 life. If you do, increase or decrease the result by 1. Do this only once each turn.` |  |
+| 1 | 1 | `After you roll a die, you may remove a +1/+1 counter from Xenosquirrels. If you do, increase or decrease the result by 1.` |  |
 | 1 | 1 | `As an additional cost to cast creature spells, you may pay any amount of mana. If you do, that creature enters with that many additional +1/+1 counters on it.` |  |
 | 1 | 1 | `CARDNAME can only attack alone.` |  |
 | 1 | 1 | `CARDNAME can't attack unless a black or green creature also attacks.` |  |
@@ -432,11 +434,11 @@ Rows of `keywordAutomationTable()`; the level is that table's status.
 | 696 | Read | `Haste` | `Haste` |
 | 645 | Read | `Flash` | `Flash` |
 | 451 | Read | `Reach` | `Reach` |
-| 432 | Read | `Menace` | `Menace` |
+| 431 | Read | `Menace` | `Menace` |
 | 396 | Read | `First Strike` | `First Strike` |
 | 393 | Read | `Lifelink` | `Lifelink` |
 | 359 | Read | `Deathtouch` | `Deathtouch` |
-| 314 | Read | `Defender` | `Defender` |
+| 313 | Read | `Defender` | `Defender` |
 | 248 | Read | `Chapter` | `Chapter` |
 | 133 | Read | `Double Strike` | `Double Strike` |
 | 114 | Read | `Indestructible` | `Indestructible` |
@@ -487,7 +489,7 @@ Rows of `keywordAutomationTable()`; the level is that table's status.
 | 1 | Ignored | `Your minimum deck size is reduced by five.` | `Your minimum deck size is reduced by five.` |
 | 1 | Ignored | `Your starting hand size is five.` | `Your starting hand size is five.` |
 
-25 further `K:` lines (5 keyword names) have no spec parser yet.
+26 further `K:` lines (6 keyword names) have no spec parser yet.
 
 ### Top 25 keyword names without a spec parser
 
@@ -495,6 +497,7 @@ Rows of `keywordAutomationTable()`; the level is that table's status.
 |---:|---|
 | 21 | `Starting intensity` |
 | 1 | `Before drawing your opening hand, choose 1, 2, or 3.` |
+| 1 | `Once each turn, you may pay {1} to reroll one or more dice you rolled.` |
 | 1 | `Prize` |
 | 1 | `Space sculptor` |
 | 1 | `The number of loyalty counters on CARDNAME is equal to the number of Beebles you control.` |
@@ -558,7 +561,7 @@ From `keywordAutomationTable()`, `stillManualNotes()` and `knownProblems()` in k
 | `Deathtouch` | Read | 352 | nothing |
 | `Decayed` | Read | 1 | nothing |
 | `DeckLimit` | Ignored | 5 | nothing |
-| `Defender` | Read | 314 | nothing |
+| `Defender` | Read | 313 | nothing |
 | `Delve` | Read | 29 | nothing |
 | `Demonstrate` | Read | 6 | make the copies / free casts |
 | `Dethrone` | Read | 9 | nothing |
@@ -625,7 +628,7 @@ From `keywordAutomationTable()`, `stillManualNotes()` and `knownProblems()` in k
 | `MayFlashCost` | Read | 11 | nothing |
 | `MayFlashSac` | Read | 10 | nothing |
 | `Melee` | Read | 13 | nothing |
-| `Menace` | Read | 426 | nothing |
+| `Menace` | Read | 425 | nothing |
 | `Mentor` | Read | 19 | nothing |
 | `Miracle` | Read | 17 | nothing |
 | `Modular` | Read | 24 | nothing |
