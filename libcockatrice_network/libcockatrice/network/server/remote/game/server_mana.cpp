@@ -2,6 +2,7 @@
 
 #include "effect_handler.h"
 #include "effect_support.h"
+#include "effects/exiled_with.h"
 #include "server_abilities.h"
 #include "server_arrow.h"
 #include "server_cant_actions.h"
@@ -4789,6 +4790,9 @@ QString ManaTapper::undo(Server_Game *game,
         Server_CardZone *exileZone = player->getZones().value(ZoneNames::EXILE, nullptr);
         Server_CardZone *graveZoneBack = player->getZones().value(ZoneNames::GRAVE, nullptr);
         Server_CardZone *handZone = player->getZones().value(ZoneNames::HAND, nullptr);
+        for (const int id : record.exiledWithIds) {
+            game->removeEffectStaticById(id);
+        }
         for (auto it = record.altExiled.crbegin(); it != record.altExiled.crend(); ++it) {
             Server_CardZone *fromZone = it->discarded && !it->redirected ? graveZoneBack : exileZone;
             if (it->discarded && it->redirected && exileZone) {
@@ -11241,6 +11245,19 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             spell->setPaidReturned(std::optional<QList<rules::CardFacts>>(paidCards.returned));
         }
         record.paidRecorded = true;
+    }
+    if (!paidCards.exiledObjects.isEmpty()) {
+        // EXILED-WITH (CR 607.2a): a card exiled to pay the cost is exiled with the spell (or the source of the
+        // ability), so `Defined$ ExiledWith` finds it. The record follows the spell onto the battlefield.
+        const bool offered = spell->isOfferedTrigger() || spell->isOfferedAbility();
+        Server_Card *host = offered ? spell->getOfferedTriggerSource() : spell;
+        if (host && effecthandlers::hostReadsExiledWith(*library, host)) {
+            for (const RememberedObject &object : paidCards.exiledObjects) {
+                if (Server_Card *exiled = serverrules::sameObject(game, object)) {
+                    record.exiledWithIds.append(effecthandlers::addExiledWithRecord(game, host, player, exiled));
+                }
+            }
+        }
     }
     if (!paidCards.revealed.isEmpty()) {
         // PAID-REVEALED: a reveal moves nothing, so there is nothing to undo, but what was shown is remembered for

@@ -12426,6 +12426,15 @@ void Server_Game::removeEffectStaticById(int id)
     }
 }
 
+void Server_Game::carryExiledWithRecords(const Server_Card *card, int zoneChangesBefore)
+{
+    for (EffectStatic &entry : rules->effectStatics) {
+        if (entry.exiledWith && entry.sourceCard == card && entry.sourceZoneChanges == zoneChangesBefore) {
+            entry.sourceZoneChanges = card->getZoneChanges();
+        }
+    }
+}
+
 QList<serverrules::DurationMoment> Server_Game::turnEndMoments() const
 {
     QList<serverrules::DurationMoment> moments{

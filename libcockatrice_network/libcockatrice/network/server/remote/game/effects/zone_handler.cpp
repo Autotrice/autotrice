@@ -588,19 +588,9 @@ public:
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         const auto record = [&](Server_Card *card) {
-            EffectStatic entry;
-            entry.controllerId = controller->getPlayerId();
-            entry.sourcePlayerId = controller->getPlayerId();
-            entry.sourceCardId = host->getId();
-            entry.sourceCard = host;
-            entry.exiledWith = true;
-            entry.sourceZoneChanges = host->getZoneChanges();
-            entry.duration = serverrules::Duration::permanent();
-            if (card) {
-                entry.remembered.append({card, card->getId(), ZoneNames::EXILE});
-            }
             ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), -1);
-            undoStep.data.insert(QStringLiteral("exileLinkId"), game->addEffectStatic(entry));
+            undoStep.data.insert(QStringLiteral("exileLinkId"),
+                                 effecthandlers::addExiledWithRecord(game, host, controller, card));
             undoSteps.append(undoStep);
         };
         for (Server_Card *card : cardsInExile(game)) {
@@ -7248,6 +7238,30 @@ QString effecthandlers::planRecordingExile(const rules::ScriptAbility &link,
     const QString reason = planMove();
     out.effects.append(std::make_shared<ExiledWithRecordEffect>(ctx.game, host, ctx.caster, before, tokensBefore));
     return reason;
+}
+
+bool effecthandlers::hostReadsExiledWith(const rules::CardScriptLibrary &library, const Server_Card *host)
+{
+    return host && readsExiledWith(serverrules::printedFaceOf(library, host));
+}
+
+int effecthandlers::addExiledWithRecord(Server_Game *game,
+                                        Server_Card *host,
+                                        Server_Player *controller,
+                                        Server_Card *card)
+{
+    EffectStatic entry;
+    entry.controllerId = controller->getPlayerId();
+    entry.sourcePlayerId = controller->getPlayerId();
+    entry.sourceCardId = host->getId();
+    entry.sourceCard = host;
+    entry.exiledWith = true;
+    entry.sourceZoneChanges = host->getZoneChanges();
+    entry.duration = serverrules::Duration::permanent();
+    if (card) {
+        entry.remembered.append({card, card->getId(), ZoneNames::EXILE});
+    }
+    return game->addEffectStatic(entry);
 }
 
 std::shared_ptr<PlannedEffect> exilelinks::makeLink(Server_Game *game, Server_Card *host, Server_Card *card)

@@ -175,6 +175,7 @@ struct ManaRecord
         quint64 timestamp = 0;
     };
     QList<UnattachedForCost> unattachedForCost;
+    QList<int> exiledWithIds; ///< PayCost: ids of the exiled-with records the cost's exiled cards got; undo removes them
     bool optionalCostRecorded = false; ///< PayCost: the payment made the bargain or casualty sacrifice or the teamwork
                                        ///< or conspire tap; undoing it clears that
     bool giftRecorded =

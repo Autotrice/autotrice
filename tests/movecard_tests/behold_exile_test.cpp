@@ -101,6 +101,12 @@ const char *kScripts[][2] = {
     {"champion",
      "Name:Test Champion\nManaCost:G\nTypes:Creature Elf\nPT:3/3\nS:Mode$ RaiseCost | ValidCard$ Card.Self | "
      "Activator$ You | Type$ Spell | Cost$ BeholdExile<1/Elf> | EffectZone$ All | Description$ x\n"},
+    {"keeper",
+     "Name:Test Keeper\nManaCost:G\nTypes:Creature Elf\nPT:3/3\nS:Mode$ RaiseCost | ValidCard$ Card.Self | "
+     "Activator$ You | Type$ Spell | Cost$ BeholdExile<1/Elf> | EffectZone$ All | Description$ x\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigReturn | "
+     "TriggerDescription$ When this leaves the battlefield, return the exiled card to its owner's hand.\n"
+     "SVar:TrigReturn:DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Hand\n"},
 };
 
 std::string makeDeck()
@@ -109,6 +115,7 @@ std::string makeDeck()
     deck.addCard("Test Elf", "main");
     deck.addCard("Test Elf", "main");
     deck.addCard("Test Champion", "main");
+    deck.addCard("Test Keeper", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -379,6 +386,7 @@ protected:
     Server_Player *p = players[0];                                                                                     \
     emptyHandOf(p, "Test Elf");                                                                                        \
     emptyHandOf(p, "Test Champion");                                                                                   \
+    emptyHandOf(p, "Test Keeper");                                                                                     \
     setPool(p, "g", 1)
 
 TEST_F(BeholdExileTest, AHandCardIsAskedForExiledAndUndone)
@@ -434,6 +442,63 @@ TEST_F(BeholdExileTest, RefusedWithNothingToBeholdAndNothingChanges)
     EXPECT_FALSE(refused.response.paid());
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(pool(p, "g"), 1);
+}
+
+/// #4594: the card a cost exiled is exiled with the spell, and the record follows it onto the battlefield, so the
+/// leaves-the-battlefield trigger returns it (CR 607.2a, CR 400.7).
+TEST_F(BeholdExileTest, TheBeheldCardReturnsWhenTheCreatureLeaves)
+{
+    SETUP(p);
+    Server_Card *elf = put(p, "Test Elf", ZoneNames::HAND);
+    Server_Card *spell = put(p, "Test Keeper", ZoneNames::STACK);
+    ASSERT_TRUE(elf && spell);
+    GameEventStorage ges;
+    pay(p, spell, ges);
+    answer(p, 0);
+    ASSERT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 1);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_TRUE(game->getEffectStatics().first().exiledWith);
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    ASSERT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 1);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_EQ(game->getEffectStatics().first().sourceZoneChanges, spell->getZoneChanges());
+
+    GameCommand command;
+    auto *dies = command.MutableExtension(Command_MoveCard::ext);
+    dies->set_start_player_id(p->getPlayerId());
+    dies->set_start_zone(ZoneNames::TABLE);
+    dies->mutable_cards_to_move()->add_card()->set_card_id(spell->getId());
+    dies->set_target_player_id(p->getPlayerId());
+    dies->set_target_zone(ZoneNames::GRAVE);
+    dies->set_x(0);
+    dies->set_y(0);
+    ResponseContainer rc(0);
+    ASSERT_EQ(p->processGameCommand(command, rc, ges), Response::RespOk);
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : zone(p, ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            offer = card;
+        }
+    }
+    ASSERT_NE(offer, nullptr);
+    const int hand = handSize(p);
+    ASSERT_EQ(resolve(p, offer, ges), Response::RespOk);
+    EXPECT_EQ(handSize(p), hand + 1);
+    EXPECT_TRUE(zone(p, ZoneNames::EXILE)->getCards().isEmpty());
+}
+
+TEST_F(BeholdExileTest, UndoOfThePaymentDropsTheExiledWithRecord)
+{
+    SETUP(p);
+    Server_Card *elf = put(p, "Test Elf", ZoneNames::HAND);
+    Server_Card *spell = put(p, "Test Keeper", ZoneNames::STACK);
+    ASSERT_TRUE(elf && spell);
+    GameEventStorage ges;
+    pay(p, spell, ges);
+    answer(p, 0);
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
 } // namespace
