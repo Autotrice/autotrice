@@ -176,7 +176,7 @@ QString damageCounterKind(const rules::CardScriptLibrary &library, const Server_
 
 /// The counter damage removes from @p card (CR 120.3c, 120.3h): the one named by damageCounterKind, found by name
 /// whatever other counters it carries. False for anything else (a creature, a face-down permanent) or when it has no
-/// such counter.
+/// such counter, except that a lone unnamed counter (set by plain id) counts as it.
 bool loyaltyCounterOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &counterId);
 
 /// Whether @p face is a permanent card (anything but an instant or sorcery).

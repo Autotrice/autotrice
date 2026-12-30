@@ -1069,6 +1069,12 @@ bool loyaltyCounterOf(const rules::CardScriptLibrary &library, const Server_Card
             return true;
         }
     }
+    // A client that sets counters by plain id leaves them unnamed: its one counter on the permanent is the loyalty
+    // or defense counter.
+    if (card->getCounters().size() == 1 && card->getCounterType(card->getCounters().cbegin().key()).isEmpty()) {
+        counterId = card->getCounters().cbegin().key();
+        return true;
+    }
     return false;
 }
 
