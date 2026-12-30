@@ -935,6 +935,7 @@ public:
         const bool tiedEntry = spec.tiedToSource() && spec.mayPlay.isEmpty() && fromAbility;
         if (source && ((spec.untilHostLeaves && fromAbility) || tiedEntry)) {
             entry.sourceCard = source;
+            entry.sourceSerial = source->getSerial();
             entry.hostZoneChanges = source->getZoneChanges();
         }
         if (source) {

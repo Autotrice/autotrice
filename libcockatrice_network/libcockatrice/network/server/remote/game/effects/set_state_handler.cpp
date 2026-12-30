@@ -454,6 +454,7 @@ public:
         entry.sourcePlayerId = playerId;
         entry.sourceCardId = source->getId();
         entry.sourceCard = source;
+        entry.sourceSerial = source->getSerial();
         entry.exiledWith = true;
         entry.melded = true;
         entry.sourceZoneChanges = source->getZoneChanges();

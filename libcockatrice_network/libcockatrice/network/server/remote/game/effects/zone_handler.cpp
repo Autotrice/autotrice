@@ -410,6 +410,7 @@ public:
         entry.sourcePlayerId = hostController->getPlayerId();
         entry.sourceCardId = host->getId();
         entry.sourceCard = host;
+        entry.sourceSerial = host->getSerial();
         entry.sourceZoneChanges = host->getZoneChanges();
         entry.duration = serverrules::Duration::permanent();
         entry.remembered.append(exiled);
@@ -586,6 +587,7 @@ public:
             entry.sourcePlayerId = controller->getPlayerId();
             entry.sourceCardId = host->getId();
             entry.sourceCard = host;
+            entry.sourceSerial = host->getSerial();
             entry.exiledWith = true;
             // The object whose ability this is, not what the host is now (CR 400.7, 607.2a). addEffectStatic adds the
             // host's serial.
