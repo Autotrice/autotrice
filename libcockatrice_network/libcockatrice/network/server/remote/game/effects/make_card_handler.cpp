@@ -256,13 +256,13 @@ public:
             link.param(QStringLiteral("Conjure")).trimmed() != QLatin1String("True")) {
             return manual;
         }
-        int amount = 1;
-        if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) || amount < 1 ||
-            amount > 20) {
+        const auto read = effectsupport::readCount(link, QStringLiteral("Amount"), ctx, QStringLiteral("1"));
+        if (!read || *read > 20) {
             return manual;
         }
-        if (noNameLeft) {
-            return {}; // every name is already chosen: there is nothing to conjure (#2806)
+        const int amount = *read;
+        if (noNameLeft || amount == 0) {
+            return {}; // every name is already chosen (#2806), or no copies: there is nothing to conjure
         }
         if (chosenNames.size() > 1 && !rememberedNames) {
             return manual; // one effect per name is not planned yet

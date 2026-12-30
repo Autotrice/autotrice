@@ -20,6 +20,7 @@ class Server_Card;
 class Server_ArrowTarget;
 class Server_CardZone;
 struct DepartedEventCard;
+struct EffectStatic;
 class Server_Game;
 class Server_Player;
 struct CombatBlockSnapshot;
@@ -244,8 +245,8 @@ const rules::CardFace *swappedTextBoxFaceOf(Server_Game *game, const Server_Card
 /// EXCHANGE-TEXT-BOX LKI: the printed face whose text box @p card read when it left the battlefield at zone-change
 /// count @p zoneChangesThen, or nullptr. The swap must have been in force then: its source still on the battlefield
 /// (or the card itself) and, for a swap with no source, the partner still there.
-/// @p cardKey is the card's address (ZoneBatchCard::cardKey), never dereferenced; @p sameEvent is the batch of the
-/// command's other leavers as (address, zone-change count) pairs; one of them counts as still there.
+/// @p cardKey is the card's serial (ZoneBatchCard::cardKey); @p sameEvent is the batch of the command's other leavers
+/// as (serial, zone-change count) pairs; one of them counts as still there. Nothing the swap recorded is dereferenced.
 const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game,
                                                     quintptr cardKey,
                                                     int zoneChangesThen,
@@ -503,6 +504,11 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
                           const rules::CardScriptLibrary &library,
                           int youId,
                           const Server_Card *source = nullptr);
+
+/// EXILED-WITH: the id and zone-change count of the last object @p host was that exiled a card, from the records in
+/// @p entries. Records are not in that order: an ability of an older object can resolve after one of a newer object
+/// (CR 400.7). Leaves both alone when there is no record.
+void lastExilingObject(const QList<EffectStatic> &entries, const Server_Card *host, int &hostId, int &hostChanges);
 
 /// EXILED-WITH: the cards recorded as exiled with @p host, from the effect statics that recorded each one. Empty
 /// when nothing was recorded (a host whose ability never exiled a card, or a record that left the game): the caller

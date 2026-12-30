@@ -950,6 +950,36 @@ TEST_F(EtbCountersTest, BackupCanTargetAnOpponentsCreature)
     EXPECT_TRUE(combatKeywordsOf(server.library, bear).contains("Flying"));
 }
 
+// CR 702.165a: Backup targets "target creature", any creature on the battlefield. Card ids are per player, so a
+// creature of each player with the same id is two creatures, and both may be targeted (#4648).
+TEST_F(EtbCountersTest, BackupOffersCreaturesOfDifferentPlayersThatShareACardId)
+{
+    Server_Card *ownBear = put(players[0], "Test Bear");
+    ASSERT_NE(ownBear, nullptr);
+    Server_Card *theirBear = put(players[1], "Test Bear");
+    ASSERT_NE(theirBear, nullptr);
+    if (theirBear->getId() != ownBear->getId()) {
+        for (const Server_Card *other : zone(players[1], ZoneNames::TABLE)->getCards()) {
+            ASSERT_NE(other->getId(), ownBear->getId());
+        }
+        theirBear->setId(ownBear->getId());
+    }
+    ASSERT_EQ(theirBear->getId(), ownBear->getId());
+    Server_Card *bird = put(players[0], "Test Backup Fly");
+    ASSERT_NE(bird, nullptr);
+    ASSERT_NE(bird->getId(), ownBear->getId());
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    ASSERT_EQ(pending->spec.options.size(), 3); // the source, its controller's bear, then the opponent's bear
+    EXPECT_EQ(pending->spec.options[0].label, QString("Test Backup Fly"));
+    EXPECT_EQ(pending->spec.options[1].label, QString("Test Bear"));
+    EXPECT_EQ(pending->spec.options[2].label, QString("Test Bear"));
+    ASSERT_EQ(answer(players[0], {2}), Response::RespOk);
+    EXPECT_EQ(theirBear->getCounter(theirBear->counterIdForType("P1P1")), 1);
+    EXPECT_EQ(ownBear->getCounter(ownBear->counterIdForType("P1P1")), 0);
+    EXPECT_TRUE(combatKeywordsOf(server.library, theirBear).contains("Flying"));
+}
+
 TEST_F(EtbCountersTest, BackupGrantsTheSVarTrigger)
 {
     ASSERT_NE(put(players[0], "Test Bear"), nullptr);

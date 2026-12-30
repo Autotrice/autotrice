@@ -66,6 +66,10 @@ bool sameCard(const Server_CardState &a, const Server_CardState &b)
 
 bool CardZoneState::operator==(const CardZoneState &other) const
 {
+    // Binds every field, so one added or removed fails to compile here: compare it below.
+    [[maybe_unused]] const auto &[cards_, coordinateMap_, freePilesMap_, freeSpaceMap_, cardsBeingLookedAt_,
+                                  playersWithWritePermission_, alwaysRevealTopCard_, alwaysLookAtTopCard_,
+                                  staticRevealTopCard_, staticLookAtTopCard_] = *this;
     return same(cards, other.cards) && same(coordinateMap, other.coordinateMap) &&
            same(freePilesMap, other.freePilesMap) && same(freeSpaceMap, other.freeSpaceMap) &&
            cardsBeingLookedAt == other.cardsBeingLookedAt &&
@@ -76,6 +80,10 @@ bool CardZoneState::operator==(const CardZoneState &other) const
 
 bool ArrowValue::operator==(const ArrowValue &other) const
 {
+    // Binds every field, so one added or removed fails to compile here: compare it below.
+    // targetCard is targetItem when that is a card (captureArrows), so it is not compared on its own.
+    [[maybe_unused]] const auto &[id_, startCard_, targetItem_, targetCard_, arrowColor_, phaseCreated_, phaseDeleted_,
+                                  legality_, legalLinks_] = *this;
     return id == other.id && startCard == other.startCard && targetItem == other.targetItem &&
            same(arrowColor, other.arrowColor) && phaseCreated == other.phaseCreated &&
            phaseDeleted == other.phaseDeleted && legality == other.legality && legalLinks == other.legalLinks;
@@ -83,12 +91,17 @@ bool ArrowValue::operator==(const ArrowValue &other) const
 
 bool CounterValue::operator==(const CounterValue &other) const
 {
+    // Binds every field, so one added or removed fails to compile here: compare it below.
+    [[maybe_unused]] const auto &[id_, name_, counterColor_, radius_, count_] = *this;
     return id == other.id && name == other.name && same(counterColor, other.counterColor) && radius == other.radius &&
            count == other.count;
 }
 
 bool AbstractPlayerScalars::operator==(const AbstractPlayerScalars &other) const
 {
+    // Binds every field, so one added or removed fails to compile here: compare it below.
+    [[maybe_unused]] const auto &[nextCardId_, nextTokenMark_, nextTokenId_, releasedTokenIds_, freeformBattlefield_,
+                                  crossOwnerMoves_, restoringSpell_, borrowedCasts_] = *this;
     return nextCardId == other.nextCardId && same(nextTokenMark, other.nextTokenMark) &&
            nextTokenId == other.nextTokenId && releasedTokenIds == other.releasedTokenIds &&
            freeformBattlefield == other.freeformBattlefield && crossOwnerMoves == other.crossOwnerMoves &&
@@ -97,6 +110,10 @@ bool AbstractPlayerScalars::operator==(const AbstractPlayerScalars &other) const
 
 bool PlayerScalars::operator==(const PlayerScalars &other) const
 {
+    // Binds every field, so one added or removed fails to compile here: compare it below.
+    [[maybe_unused]] const auto &[lastDrawList_, commanders_, commanderTaxCounters_, commanderDamageCounters_,
+                                  detachedCommanderDamage_, poisonCounterId_, completedDungeons_, speedCounterId_,
+                                  speedRaisedTurn_, speedRaisedTo_, madnessQueue_, madnessHold_, miracleCasts_] = *this;
     return lastDrawList == other.lastDrawList && same(commanders, other.commanders) &&
            same(commanderTaxCounters, other.commanderTaxCounters) &&
            same(commanderDamageCounters, other.commanderDamageCounters) &&
@@ -109,9 +126,16 @@ bool PlayerScalars::operator==(const PlayerScalars &other) const
 
 bool ManaState::operator==(const ManaState &other) const
 {
+    // Binds every field, so one added or removed fails to compile here: compare it below.
+    [[maybe_unused]] const auto &[history_, actionsRecorded_, restricted_, persistent_, combat_, companionActionUsed_] =
+        *this;
+    // Records are edited in place after they are pushed, by a later command (markRiderAsked, clearTappedNote), so the
+    // length alone misses those edits: compare the records too. A history still shared with the other one (the common
+    // case: nothing wrote to it since the capture) is equal without a look.
     return actionsRecorded == other.actionsRecorded && history.size() == other.history.size() &&
            same(restricted, other.restricted) && persistent == other.persistent && combat == other.combat &&
-           companionActionUsed == other.companionActionUsed;
+           companionActionUsed == other.companionActionUsed &&
+           (history.isSharedWith(other.history) || rsame(history, other.history));
 }
 
 // ---- Access: reading and writing private state --------------------------------------------------------------------
@@ -1858,9 +1882,8 @@ GameStateDelta GameStateDelta::withoutGone(const Server_Game *game) const
             continue;
         }
         CardZoneState &zone = it.value();
-        zone.cards.removeIf([&live](const Server_Card *card) {
-            return !card || !live.contains(const_cast<Server_Card *>(card));
-        });
+        zone.cards.removeIf(
+            [&live](const Server_Card *card) { return !card || !live.contains(const_cast<Server_Card *>(card)); });
         for (auto row = zone.coordinateMap.begin(); row != zone.coordinateMap.end();) {
             for (auto cell = row.value().begin(); cell != row.value().end();) {
                 if (!cell.value() || !live.contains(cell.value())) {
@@ -1881,9 +1904,8 @@ GameStateDelta GameStateDelta::withoutGone(const Server_Game *game) const
         if (zoneGone(it.key())) {
             it = out.zoneCardsAfter.erase(it);
         } else {
-            it.value().removeIf([&live](const Server_Card *card) {
-                return !card || !live.contains(const_cast<Server_Card *>(card));
-            });
+            it.value().removeIf(
+                [&live](const Server_Card *card) { return !card || !live.contains(const_cast<Server_Card *>(card)); });
             ++it;
         }
     }
@@ -1956,7 +1978,8 @@ GameStateDelta GameStateDelta::withoutGone(const Server_Game *game) const
             player.ps->commanders.removeIf(goneCard);
             for (auto counters = player.ps->commanderTaxCounters.begin();
                  counters != player.ps->commanderTaxCounters.end();) {
-                counters = goneCard(counters.key()) ? player.ps->commanderTaxCounters.erase(counters) : std::next(counters);
+                counters =
+                    goneCard(counters.key()) ? player.ps->commanderTaxCounters.erase(counters) : std::next(counters);
             }
             for (auto counters = player.ps->commanderDamageCounters.begin();
                  counters != player.ps->commanderDamageCounters.end();) {
@@ -2244,7 +2267,7 @@ reconcileGame(const GameScalars &before, const GameScalars &after, const GameSca
     out.startingPlayerId =
         reconcileField(before.startingPlayerId, after.startingPlayerId, base.startingPlayerId, now.startingPlayerId);
     out.pregameStartingPlayerId = reconcileField(before.pregameStartingPlayerId, after.pregameStartingPlayerId,
-                                                  base.pregameStartingPlayerId, now.pregameStartingPlayerId);
+                                                 base.pregameStartingPlayerId, now.pregameStartingPlayerId);
     out.turnsTaken = reconcileField(before.turnsTaken, after.turnsTaken, base.turnsTaken, now.turnsTaken);
     out.rolledFirstPlayer = reconcileField(before.rolledFirstPlayer, after.rolledFirstPlayer, base.rolledFirstPlayer,
                                            now.rolledFirstPlayer);

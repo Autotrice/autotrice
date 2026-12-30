@@ -976,11 +976,12 @@ QList<Server_Card *> backupCandidates(Server_Game *game,
                                       Server_Player *controller)
 {
     QList<Server_Card *> out;
-    QSet<int> seen;
+    // Card ids are per player (every player's cards start at 0), so the same id on two battlefields is two creatures.
+    QSet<const Server_Card *> seen;
     const rules::ValidSelector creature = rules::ValidSelector::parse(QStringLiteral("Creature"));
     auto consider = [&](Server_Player *owner, Server_Card *candidate) {
         if (!candidate || !owner || candidate->getFaceDown() || !serverrules::exists(candidate) ||
-            candidate->isOfferedTrigger() || seen.contains(candidate->getId())) {
+            candidate->isOfferedTrigger() || seen.contains(candidate)) {
             return;
         }
         const rules::CardFacts facts =
@@ -993,26 +994,19 @@ QList<Server_Card *> backupCandidates(Server_Game *game,
             TargetKeywordVerdict::Allowed) {
             return;
         }
-        seen.insert(candidate->getId());
+        seen.insert(candidate);
         out.append(candidate);
     };
     consider(controller, source);
-    for (Server_Player *p : serverrules::livePlayers(game)) {
-        if (p != controller) {
-            continue;
-        }
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        for (Server_Card *candidate : table ? table->getCards() : QList<Server_Card *>()) {
-            consider(p, candidate);
+    const QList<serverrules::Permanent> permanents = serverrules::permanentsInPlay(game);
+    for (const auto &[holder, candidate] : permanents) {
+        if (holder == controller) {
+            consider(holder, candidate);
         }
     }
-    for (Server_Player *p : serverrules::livePlayers(game)) {
-        if (p == controller) {
-            continue;
-        }
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        for (Server_Card *candidate : table ? table->getCards() : QList<Server_Card *>()) {
-            consider(p, candidate);
+    for (const auto &[holder, candidate] : permanents) {
+        if (holder != controller) {
+            consider(holder, candidate);
         }
     }
     return out;
@@ -2409,6 +2403,24 @@ void EnterPromptQueue::finishEntry(Server_Game *game, Entry &entry, GameEventSto
     }
 }
 
+namespace
+{
+/// Whether @p pending asks about a spell or ability on its caster's stack that is no longer there. A resolve that has
+/// run its first part (paused) is not counted: it goes on without its card.
+bool stackCardGone(const Server_Game *game, const PendingResolve &pending)
+{
+    const bool aboutStackCard = pending.cardId >= 0 && !pending.paused && !pending.enterCopy &&
+                                !pending.optionalUntap && !pending.openingHand && pending.enterTapUnlessLife <= 0 &&
+                                !pending.enterTapUnlessReveal && !pending.madness && !pending.miracle;
+    if (!aboutStackCard) {
+        return false;
+    }
+    const Server_AbstractPlayer *caster = game->getPlayer(pending.casterId);
+    Server_CardZone *stack = caster ? caster->getZones().value(ZoneNames::STACK) : nullptr;
+    return !stack || !stack->getCard(pending.cardId);
+}
+} // namespace
+
 void EnterPromptQueue::advance(Server_Game *game, GameEventStorage &ges)
 {
     if (advancing) {
@@ -2421,6 +2433,11 @@ void EnterPromptQueue::advance(Server_Game *game, GameEventStorage &ges)
             !cardOf(game, *open)) {
             game->closePrompt(Event_PromptClosed::CANCELLED, {}, ges); // its card has left or was taken back
             open = nullptr;
+        }
+        if (open && stackCardGone(game, *open)) {
+            // Moved off the stack by hand (#4596). Left open, it would keep the card's own enter question waiting.
+            game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the spell is no longer on the stack"), ges);
+            open = game->getPendingResolve();
         }
         if (open && resolvepause::isPaused(game)) {
             break; // no trigger is put on the stack in the middle of a resolve

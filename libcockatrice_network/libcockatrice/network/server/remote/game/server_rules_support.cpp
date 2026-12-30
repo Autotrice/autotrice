@@ -1202,18 +1202,18 @@ bool hasReadableStrippedCda(const rules::CardFace &printed)
 namespace
 {
 
-/// Whether @p object is a permanent on some battlefield now, as the same object (zone-change count @p zoneChanges).
-/// Found by identity: a change of controller changes its table slot, not the object. Only cards on a table are
-/// dereferenced.
-bool tableObjectLive(Server_Game *game, const Server_Card *object, int zoneChanges)
+/// Whether the object with @p serial is a permanent on some battlefield now, as the same object (zone-change count
+/// @p zoneChanges). Found by serial: a change of controller changes its table slot, not the object. Only cards on a
+/// table are dereferenced, never a recorded one (#4643: a token partner may be deleted by now).
+bool tableObjectLive(Server_Game *game, quintptr serial, int zoneChanges)
 {
-    if (!object) {
+    if (!serial) {
         return false;
     }
     for (const Server_Player *player : livePlayers(game)) { // a conceded player's permanents are gone
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         for (const Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
-            if (c == object) {
+            if (c->getSerial() == serial) {
                 return c->getZoneChanges() == zoneChanges;
             }
         }
@@ -1229,16 +1229,16 @@ const rules::CardFace *swappedTextBoxOf(Server_Game *game, const Server_Card *ca
     const QList<TextBoxSwap> &swaps = game->textBoxSwaps();
     for (int i = swaps.size() - 1; i >= 0; --i) {
         const TextBoxSwap &swap = swaps[i];
-        const bool isA = swap.objectA == card && swap.zoneChangesA == card->getZoneChanges();
-        const bool isB = swap.objectB == card && swap.zoneChangesB == card->getZoneChanges();
+        const bool isA = swap.serialA == card->getSerial() && swap.zoneChangesA == card->getZoneChanges();
+        const bool isB = swap.serialB == card->getSerial() && swap.zoneChangesB == card->getZoneChanges();
         if (!isA && !isB) {
             continue;
         }
-        if (swap.sourceObject && !tableObjectLive(game, swap.sourceObject, swap.sourceZoneChanges)) {
+        if (swap.sourceSerial && !tableObjectLive(game, swap.sourceSerial, swap.sourceZoneChanges)) {
             continue;
         }
-        if (swap.endsWithEither && (!tableObjectLive(game, swap.objectA, swap.zoneChangesA) ||
-                                    !tableObjectLive(game, swap.objectB, swap.zoneChangesB))) {
+        if (swap.endsWithEither && (!tableObjectLive(game, swap.serialA, swap.zoneChangesA) ||
+                                    !tableObjectLive(game, swap.serialB, swap.zoneChangesB))) {
             continue;
         }
         return isA ? swap.facesForA : swap.facesForB;
@@ -1297,31 +1297,31 @@ const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game,
     if (!game || !cardKey || zoneChangesThen < 0) {
         return nullptr;
     }
-    // Objects are compared by address and zone-change count only: a departed token may already be deleted.
-    const auto sameObject = [](const Server_Card *object, quintptr key) { return object->getSerial() == key; };
+    // #4643: objects are compared by stored serial and zone-change count only: a departed token may already be
+    // deleted, so nothing the swap recorded is dereferenced.
     const QList<TextBoxSwap> &swaps = game->textBoxSwaps();
     for (int i = swaps.size() - 1; i >= 0; --i) {
         const TextBoxSwap &swap = swaps[i];
-        const bool isA = sameObject(swap.objectA, cardKey) && swap.zoneChangesA == zoneChangesThen;
-        const bool isB = sameObject(swap.objectB, cardKey) && swap.zoneChangesB == zoneChangesThen;
+        const bool isA = swap.serialA == cardKey && swap.zoneChangesA == zoneChangesThen;
+        const bool isB = swap.serialB == cardKey && swap.zoneChangesB == zoneChangesThen;
         if (!isA && !isB) {
             continue;
         }
         // The source or partner counted when the card left only if it was on the battlefield still, or left in this
         // very event (they die together): a batch entry at exactly the count the swap saw. An earlier departure,
         // from a previous command, does not count.
-        const auto stillThere = [&](const Server_Card *object, int zoneChanges) {
-            if (tableObjectLive(game, object, zoneChanges)) {
+        const auto stillThere = [&](quintptr serial, int zoneChanges) {
+            if (tableObjectLive(game, serial, zoneChanges)) {
                 return true;
             }
-            return sameEvent.contains({object->getSerial(), zoneChanges});
+            return serial != 0 && sameEvent.contains({serial, zoneChanges});
         };
-        if (swap.sourceObject && !sameObject(swap.sourceObject, cardKey) &&
-            !stillThere(swap.sourceObject, swap.sourceZoneChanges)) {
+        if (swap.sourceSerial && swap.sourceSerial != cardKey &&
+            !stillThere(swap.sourceSerial, swap.sourceZoneChanges)) {
             continue;
         }
         if (swap.endsWithEither &&
-            !stillThere(isA ? swap.objectB : swap.objectA, isA ? swap.zoneChangesB : swap.zoneChangesA)) {
+            !stillThere(isA ? swap.serialB : swap.serialA, isA ? swap.zoneChangesB : swap.zoneChangesA)) {
             continue;
         }
         return isA ? swap.facesForA : swap.facesForB;
@@ -2267,8 +2267,9 @@ void applySelfColorCdas(const rules::CardScriptLibrary &library,
                 continue;
             }
             const QList<Server_Player *> players = livePlayers(game);
-            const rules::BoardView board =
-                buildBoard(players, library, player, card, anyTypeChangingStatic(players, library));
+            const std::shared_ptr<const rules::BoardView> boardShared =
+                buildBoardShared(players, library, player, card, anyTypeChangingStatic(players, library));
+            const rules::BoardView &board = *boardShared;
             if (color.condition.evaluate(color.condition.measure(board, face->svars)) != rules::Match::Yes) {
                 continue;
             }
@@ -5550,7 +5551,7 @@ Server_Card *graveyardHostCard(const Server_Game *game, const Server_Card *aura)
     Server_Card *host = nullptr;
     if (const quintptr object = aura->getEnchantedGraveHostObject(); object != 0) {
         for (Server_Card *card : grave->getCards()) {
-            if (reinterpret_cast<quintptr>(card) == object) {
+            if (card->getSerial() == object) {
                 host = card;
                 break;
             }
@@ -5565,6 +5566,18 @@ Server_Card *graveyardHostCard(const Server_Game *game, const Server_Card *aura)
     return recorded < 0 || host->getZoneChanges() == recorded ? host : nullptr;
 }
 
+void lastExilingObject(const QList<EffectStatic> &entries, const Server_Card *host, int &hostId, int &hostChanges)
+{
+    bool found = false;
+    for (const EffectStatic &entry : entries) {
+        if (entry.exiledWith && entry.sourceCard == host && (!found || entry.sourceZoneChanges >= hostChanges)) {
+            found = true;
+            hostId = entry.sourceCardId;
+            hostChanges = entry.sourceZoneChanges;
+        }
+    }
+}
+
 QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *host)
 {
     QSet<const Server_Card *> out;
@@ -5572,14 +5585,12 @@ QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *h
         return out;
     }
     const QList<EffectStatic> entries = game->getEffectStatics();
-    // The host's id and zone-change count: its own while it is on a battlefield, else the last record it made.
+    // The host's id and zone-change count: its own while it is on a battlefield, else those of the last object it was
+    // that exiled a card.
     int hostId = host->getZone() && host->getZone()->getName() == QLatin1String(ZoneNames::TABLE) ? host->getId() : -1;
     int hostChanges = hostId >= 0 ? host->getZoneChanges() : -1;
-    for (int i = entries.size() - 1; i >= 0 && hostId < 0; --i) {
-        if (entries[i].exiledWith && entries[i].sourceCard == host) {
-            hostId = entries[i].sourceCardId;
-            hostChanges = entries[i].sourceZoneChanges;
-        }
+    if (hostId < 0) {
+        lastExilingObject(entries, host, hostId, hostChanges);
     }
     for (const EffectStatic &entry : entries) {
         if (!entry.exiledWith || entry.remembered.isEmpty() || entry.sourceCard != host) {
@@ -7199,7 +7210,13 @@ rules::Match staticConditionMatch(Server_Game *game,
     if (!game || !controller || !condition.measurable(face.svars)) {
         return rules::Match::Unknown;
     }
-    rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
+    const std::shared_ptr<const rules::BoardView> shared =
+        buildBoardShared(players, library, controller, source, anyTypeChangingStatic(players, library));
+    // buildBoard already reads yourTurn from the controller's own game; only copy when @p game is a different one.
+    if (controller->getGame() == game) {
+        return condition.evaluate(condition.measure(*shared, face.svars));
+    }
+    rules::BoardView board = *shared;
     board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
     return condition.evaluate(condition.measure(board, face.svars));
 }

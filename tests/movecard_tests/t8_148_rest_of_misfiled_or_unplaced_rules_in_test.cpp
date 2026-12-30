@@ -423,6 +423,7 @@ TEST_F(T8148MisfiledRulesTest, AGrantedManaRiderIsReadFromTheGrantorAndUndoneWit
     startGame();
     Server_Card *spring = put(players[0], "Test Spring");
     Server_Card *forest = put(players[0], "Test Bear");
+    forest->setSummoningSick(false);
     const int life = players[0]->getLifeTotal();
     GameEventStorage ges;
     ASSERT_EQ(tapGranted(players[0], forest, spring, "ABGain", nullptr, ges), Response::RespOk);

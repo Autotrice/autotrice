@@ -44,7 +44,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -221,7 +220,9 @@ protected:
     }
 
     /// Asks as @p asker through processGameCommand, the way a client does. Checks no events are queued.
-    Response::ResponseCode query(const QString &card, const QString &face, Response_CardSupport &out,
+    Response::ResponseCode query(const QString &card,
+                                 const QString &face,
+                                 Response_CardSupport &out,
                                  Server_AbstractParticipant *asker = nullptr)
     {
         GameCommand command;
@@ -265,9 +266,9 @@ TEST_F(RulesIntegrationTest, GameInfoAdvertisesCapabilitiesWhenScriptsAreLoaded)
     ASSERT_TRUE(info.has_rules_capabilities());
     const quint64 mask = info.rules_capabilities();
     using namespace serverrules;
-    for (RulesCapability bit : {CapForgeScriptsLoaded, CapActiveFace, CapValidTargets, CapPromptProtocol,
-                                CapCombatModel, CapStackOrder, CapCardSupportQuery, CapCreatureDamage,
-                                CapNamedCounters, CapManaCosts}) {
+    for (RulesCapability bit :
+         {CapForgeScriptsLoaded, CapActiveFace, CapValidTargets, CapPromptProtocol, CapCombatModel, CapStackOrder,
+          CapCardSupportQuery, CapCreatureDamage, CapNamedCounters, CapManaCosts}) {
         EXPECT_TRUE(mask & capabilityBit(bit)) << "bit " << bit;
     }
     // Priority passing has not merged here must not claim their bits.
@@ -384,8 +385,9 @@ TEST_F(RulesIntegrationTest, ParsedSpecsAreBuiltOnceAndMatchTheParser)
     ASSERT_EQ(face.triggers.size(), 1);
     ASSERT_EQ(face.replacements.size(), 1);
 
-    const rules::ParsedSpecs &first = rules::parsedSpecs(face);
-    EXPECT_EQ(&first, &rules::parsedSpecs(face)) << "second call must reuse the cache";
+    const std::shared_ptr<const rules::ParsedSpecs> specs = rules::parsedSpecs(face);
+    EXPECT_EQ(specs, rules::parsedSpecs(face)) << "second call must reuse the cache";
+    const rules::ParsedSpecs &first = *specs;
     ASSERT_EQ(first.triggers.size(), 1);
     ASSERT_EQ(first.replacements.size(), 1);
 
@@ -400,8 +402,8 @@ TEST_F(RulesIntegrationTest, ParsedSpecsAreBuiltOnceAndMatchTheParser)
     // A copy carries no cache, so editing it cannot serve the original's specs.
     rules::CardFace copy = face;
     copy.triggers.clear();
-    EXPECT_TRUE(rules::parsedSpecs(copy).triggers.isEmpty());
-    EXPECT_EQ(rules::parsedSpecs(face).triggers.size(), 1);
+    EXPECT_TRUE(rules::parsedSpecs(copy)->triggers.isEmpty());
+    EXPECT_EQ(rules::parsedSpecs(face)->triggers.size(), 1);
     // A line that is not on the face is parsed directly.
     const rules::ScriptAbility stray = face.triggers[0];
     EXPECT_EQ(rules::cachedTriggerSpec(face, stray).event, fresh.event);

@@ -15,9 +15,9 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
 #include <QString>
-#include <QFile>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -115,7 +115,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bloom", "Test Elder", "Test Red", "Test Blue", "Test Rock", "Test Exiled", "Test Faeburrow"}) {
+    for (const char *name :
+         {"Test Bloom", "Test Elder", "Test Red", "Test Blue", "Test Rock", "Test Exiled", "Test Faeburrow"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -329,10 +330,11 @@ TEST_F(ManaTest, AddsOneManaOfEachColourAmongMyPermanentsAndUndoRestores)
 {
     startGame();
     Server_Card *bloom = put(players[0], "Test Bloom"); // green
+    bloom->setSummoningSick(false);
     put(players[0], "Test Red");
     put(players[0], "Test Blue");
-    put(players[0], "Test Rock");  // colourless: adds nothing
-    put(players[1], "Test Red");   // not mine
+    put(players[0], "Test Rock"); // colourless: adds nothing
+    put(players[1], "Test Red");  // not mine
     GameEventStorage ges;
     EXPECT_EQ(tap(players[0], bloom, ges).code, Response::RespOk);
     EXPECT_EQ(pool(players[0], "g"), 1);
@@ -352,6 +354,7 @@ TEST_F(ManaTest, TheSelectorLimitsWhichPermanentsCount)
 {
     startGame();
     Server_Card *elder = put(players[0], "Test Elder"); // colourless creature
+    elder->setSummoningSick(false);
     Server_Card *rock = put(players[0], "Test Rock");
     put(players[0], "Test Blue");
     GameEventStorage ges;
@@ -378,6 +381,7 @@ TEST_F(ManaTest, ColorsAmongPermanentsFeedsThePtStaticAndTheTapAddsOnlyThoseColo
 {
     startGame();
     Server_Card *elder = put(players[0], "Test Faeburrow"); // green and white
+    elder->setSummoningSick(false);
     EXPECT_EQ(ptOf(elder), "2/2");
     put(players[1], "Test Blue"); // not mine: the opponent's colours do not count
     Server_Card *red = put(players[0], "Test Red");
@@ -424,6 +428,7 @@ TEST_F(ManaTest, RealFaeburrowElderScript)
     server.library.addScript("f/real_faeburrow.txt", text);
     startGame();
     Server_Card *elder = put(players[0], "Test Faeburrow");
+    elder->setSummoningSick(false);
     EXPECT_EQ(ptOf(elder), "2/2");
     put(players[0], "Test Blue");
     EXPECT_EQ(ptOf(elder), "3/3");
