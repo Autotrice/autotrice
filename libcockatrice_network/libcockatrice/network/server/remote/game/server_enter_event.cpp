@@ -4480,16 +4480,17 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 }
                 bool applied = false;
                 for (const QString &counterType : read.counterTypes) {
-                    QString key =
-                        QStringLiteral("rememberedCounters:%1:%2:%3")
-                            .arg(reinterpret_cast<quintptr>(heldByPermanent ? static_cast<const void *>(source.card)
-                                                                            : static_cast<const void *>(source.face)))
-                            .arg(rIdx)
-                            .arg(counterType);
+                    // #4643: a permanent holder by serial; an effect's lines by their face in the script library (a
+                    // face is never deleted mid-game, unlike a token).
+                    const QString holder =
+                        heldByPermanent
+                            ? QStringLiteral("c%1").arg(source.card ? source.card->getSerial() : quintptr(0))
+                            : QString::asprintf("f%p", static_cast<const void *>(source.face));
+                    QString key = QStringLiteral("rememberedCounters:%1:%2:%3").arg(holder).arg(rIdx).arg(counterType);
                     if (grantedOrigin.contains(sourceIdx)) {
                         const auto &origin = grantedOrigin.value(sourceIdx);
                         key += QStringLiteral(":granted:%1:%2")
-                                   .arg(reinterpret_cast<quintptr>(origin.first))
+                                   .arg(origin.first ? origin.first->getSerial() : quintptr(0))
                                    .arg(origin.second);
                     }
                     if (plan.usedLines.contains(key)) {
@@ -4698,7 +4699,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 }
                 const QString key = QStringLiteral("grantedSelfCounters:%1:%2:%3")
                                         .arg(prof)
-                                        .arg(reinterpret_cast<quintptr>(granted.grantor))
+                                        .arg(granted.grantor ? granted.grantor->getSerial() : quintptr(0))
                                         .arg(granted.svar);
                 if (plan.usedLines.contains(key)) {
                     continue;
