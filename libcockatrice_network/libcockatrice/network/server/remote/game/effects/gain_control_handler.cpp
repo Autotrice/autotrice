@@ -956,7 +956,8 @@ public:
             }
             out.effects.append(std::make_shared<ControlSpellEffect>(ctx.game, spell, holder, taker, exchangeWith));
             if (ctx.plannedSpellController) {
-                ctx.plannedSpellController->insert(spell, taker); // a later link sees the spell under its new controller
+                ctx.plannedSpellController->insert(spell,
+                                                   taker); // a later link sees the spell under its new controller
             }
             if (spec.remember || spec.rememberTargets) {
                 if (!ctx.remembered) {
