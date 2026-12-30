@@ -82,10 +82,7 @@ public:
         if (changed.isEmpty()) {
             return;
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = caster->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, caster->getPlayerId(), -1);
         step.data.insert(QStringLiteral("cards"), changed);
         step.data.insert(QStringLiteral("tapped"), tap);
         undoSteps.append(step);

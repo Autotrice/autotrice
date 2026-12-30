@@ -2380,20 +2380,12 @@ void EnterPromptQueue::finishEntry(Server_Game *game, Entry &entry, GameEventSto
             }
         }
         if (card->getTapped() != tappedBefore) {
-            ResolveUndoStep tapStep;
-            tapStep.kind = ResolveUndoStep::Handler;
-            tapStep.handler = QStringLiteral("TapUntap");
-            tapStep.playerId = playerId;
-            tapStep.cardId = card->getId();
+            ResolveUndoStep tapStep = effecthandlers::handlerStep(QStringLiteral("TapUntap"), playerId, card->getId());
             tapStep.tappedBefore = tappedBefore;
             steps.append(tapStep);
         }
         if (!preparedBefore && card->isPrepared()) {
-            ResolveUndoStep prepStep;
-            prepStep.kind = ResolveUndoStep::Handler;
-            prepStep.handler = QStringLiteral("AlterAttribute");
-            prepStep.playerId = playerId;
-            prepStep.cardId = card->getId();
+            ResolveUndoStep prepStep = effecthandlers::handlerStep(QStringLiteral("AlterAttribute"), playerId, card->getId());
             prepStep.data.insert(QStringLiteral("attribute"), QStringLiteral("Prepared"));
             prepStep.data.insert(QStringLiteral("before"), false);
             steps.append(prepStep);

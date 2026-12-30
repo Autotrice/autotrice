@@ -940,11 +940,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 if (card && card->isBestowed() && card->getParentCard()) {
                     // The host is still there but can't be enchanted any more: unattach, and undo can put it back.
                     const Server_Card *host = card->getParentCard();
-                    ResolveUndoStep step;
-                    step.kind = ResolveUndoStep::Handler;
-                    step.handler = QStringLiteral("Attach");
-                    step.playerId = finding.playerId;
-                    step.cardId = card->getId();
+                    ResolveUndoStep step = effecthandlers::handlerStep(QStringLiteral("Attach"), finding.playerId, card->getId());
                     step.data.insert(QStringLiteral("mode"), QStringLiteral("unattach"));
                     step.data.insert(QStringLiteral("bestowed"), true);
                     step.data.insert(QStringLiteral("beforePlayer"), host->getZone()->getPlayer()->getPlayerId());
@@ -958,11 +954,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 // A bestowed mark left on a permanent with nothing attached ends the same way (CR 702.103f); undo
                 // puts the mark back (no host to re-attach to).
                 if (card && card->isBestowed() && !card->getParentCard()) {
-                    ResolveUndoStep step;
-                    step.kind = ResolveUndoStep::Handler;
-                    step.handler = QStringLiteral("Attach");
-                    step.playerId = finding.playerId;
-                    step.cardId = card->getId();
+                    ResolveUndoStep step = effecthandlers::handlerStep(QStringLiteral("Attach"), finding.playerId, card->getId());
                     step.data.insert(QStringLiteral("mode"), QStringLiteral("unattach"));
                     step.data.insert(QStringLiteral("bestowed"), true);
                     card->setBestowed(false);
@@ -1010,11 +1002,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                         if (!badEquipment && !badFortification) {
                             continue;
                         }
-                        ResolveUndoStep step;
-                        step.kind = ResolveUndoStep::Handler;
-                        step.handler = QStringLiteral("Attach");
-                        step.playerId = owner->getPlayerId();
-                        step.cardId = card->getId();
+                        ResolveUndoStep step = effecthandlers::handlerStep(QStringLiteral("Attach"), owner->getPlayerId(), card->getId());
                         step.data.insert(QStringLiteral("mode"), QStringLiteral("unattach"));
                         step.data.insert(QStringLiteral("beforePlayer"), host->getZone()->getPlayer()->getPlayerId());
                         step.data.insert(QStringLiteral("beforeCard"), host->getId());

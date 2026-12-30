@@ -84,10 +84,7 @@ public:
             return;
         }
         const int playerId = caster->getPlayerId();
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = playerId;
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, playerId, -1);
 
         Server_Card *bearer = effectsupport::cardInZone(table, bearerId);
         const QString bearerName = bearer ? nameOf(bearer) : QStringLiteral("none");

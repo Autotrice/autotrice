@@ -1262,10 +1262,7 @@ void applyEnterTap(Server_Player *controller,
     if (card->getTapped()) {
         return;
     }
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = QStringLiteral("Tap");
-    step.playerId = controller->getPlayerId();
+    ResolveUndoStep step = effecthandlers::handlerStep(QStringLiteral("Tap"), controller->getPlayerId(), -1);
     if (mutators::setCardTapped(controller, ges, card, true, true, undoSteps ? &step : nullptr) && undoSteps) {
         undoSteps->append(step);
     }
