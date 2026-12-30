@@ -397,8 +397,9 @@ private:
                 facts.youOwn = owner == entry.controllerId;
                 facts.offBattlefield = true; // Permanent must match permanent types, not instants/sorceries
                 const auto in = [card](const QList<RememberedObject> &list) {
-                    return std::any_of(list.cbegin(), list.cend(),
-                                       [card](const RememberedObject &o) { return serverrules::isRememberedCard(o, card); });
+                    return std::any_of(list.cbegin(), list.cend(), [card](const RememberedObject &o) {
+                        return serverrules::isRememberedCard(o, card);
+                    });
                 };
                 if (entry.remembers) {
                     facts.rememberedKnown = true;
