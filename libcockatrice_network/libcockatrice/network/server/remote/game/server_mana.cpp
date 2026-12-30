@@ -6503,6 +6503,58 @@ bool canImprovise(Server_Player *player, const rules::CardScriptLibrary &library
     return facts.typesKnown && facts.types.contains(QStringLiteral("Artifact"));
 }
 
+/// KW-CONVOKE (CR 702.51) / KW-IMPROVISE (CR 702.126) / KW-DELVE (CR 702.66) / HAND-EXILE-DISCOUNT: which
+/// object-picking payment keywords a spell has. Built once per payment by altPayKeywordsOf; the pick prompt and the
+/// answer check both read it, so they can't disagree about what the spell offers.
+struct AltPayKeywords
+{
+    bool convoke = false;
+    bool improvise = false;
+    bool delve = false;
+    bool handExile = false;
+    bool any() const
+    {
+        return convoke || improvise || delve || handExile;
+    }
+};
+
+/// The keywords of @p spell (printed, plus any a battlefield static grants it on the stack: STACK-CONVOKE, Hogaak).
+/// @p handExilePick receives the hand-exile discount's card filter when that keyword is present.
+AltPayKeywords altPayKeywordsOf(Server_Game *game,
+                                const rules::CardScriptLibrary *library,
+                                Server_Card *spell,
+                                const rules::CardFace &face,
+                                rules::AltCostPick &handExilePick)
+{
+    AltPayKeywords result;
+    for (const QString &line : face.keywords) {
+        static const QString handExileKeyword = QStringLiteral("HandExileDiscount:");
+        if (!line.startsWith(handExileKeyword)) {
+            continue;
+        }
+        const rules::Cost handCost =
+            rules::Cost::parse(QStringLiteral("ExileFromHand<1/%1>").arg(line.mid(handExileKeyword.size())));
+        QStringList why;
+        result.handExile = handCost.parts.size() == 1 &&
+                           rules::AltCostPick::fromAbilityCostPart(handCost.parts.first(), handExilePick, why);
+    }
+    const auto noteKeyword = [&](const QString &line) {
+        const QString word = line.trimmed().section(QLatin1Char(':'), 0, 0);
+        result.convoke = result.convoke || word == QLatin1String("Convoke");
+        result.improvise = result.improvise || word == QLatin1String("Improvise");
+        result.delve = result.delve || word == QLatin1String("Delve");
+    };
+    for (const QString &line : face.keywords) {
+        noteKeyword(line);
+    }
+    if (library && !spell->getFaceDown()) {
+        for (const QString &granted : grantedStackKeywordsOf(game, *library, spell).keywords) {
+            noteKeyword(granted);
+        }
+    }
+    return result;
+}
+
 /// KW-SNEAK: the unblocked attackers @p player controls, the cards a Sneak cost may return to hand. Empty outside a
 /// combat whose blocks are confirmed (before that, `unblocked` isn't settled).
 QList<Server_Card *> sneakAttackers(Server_Game *game, Server_Player *player)
@@ -9621,44 +9673,17 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // cost. Convoke taps a creature and adds {1} or one mana of its colour to the pool; Improvise taps an artifact and
     // Delve exiles a graveyard card, each paying exactly {1} generic (never a coloured or {C} pip). All three arrive
     // as picks in convokePicks, through the convoke-shaped optional prompt.
-    bool hasConvoke = false;
-    bool hasImprovise = false;
-    bool hasDelve = false;
     // HAND-EXILE-DISCOUNT (the March cycle): `K:HandExileDiscount:<valid>`, any number of matching cards exiled from
     // the hand, each covering {2} of the generic cost.
-    bool hasHandExile = false;
+    AltPayKeywords alt;
     rules::AltCostPick handExilePick;
     if (spellFace && !spell->isOfferedAbility() && !request.hasCost) {
-        for (const QString &line : spellFace->keywords) {
-            static const QString handExileKeyword = QStringLiteral("HandExileDiscount:");
-            if (!line.startsWith(handExileKeyword)) {
-                continue;
-            }
-            const rules::Cost handCost =
-                rules::Cost::parse(QStringLiteral("ExileFromHand<1/%1>").arg(line.mid(handExileKeyword.size())));
-            QStringList why;
-            hasHandExile = handCost.parts.size() == 1 &&
-                           rules::AltCostPick::fromAbilityCostPart(handCost.parts.first(), handExilePick, why);
-        }
+        alt = altPayKeywordsOf(game, library, spell, *spellFace, handExilePick);
     }
-    if (spellFace && !spell->isOfferedAbility() && !request.hasCost) {
-        const auto noteKeyword = [&](const QString &line) {
-            const QString word = line.trimmed().section(QLatin1Char(':'), 0, 0);
-            hasConvoke = hasConvoke || word == QLatin1String("Convoke");
-            hasImprovise = hasImprovise || word == QLatin1String("Improvise");
-            hasDelve = hasDelve || word == QLatin1String("Delve");
-        };
-        for (const QString &line : spellFace->keywords) {
-            noteKeyword(line);
-        }
-        // STACK-CONVOKE / granted Improvise or Delve (Hogaak): a battlefield static may give the spell the keyword
-        // while it is on the stack.
-        if (library && !spell->getFaceDown()) {
-            for (const QString &granted : grantedStackKeywordsOf(game, *library, spell).keywords) {
-                noteKeyword(granted);
-            }
-        }
-    }
+    const bool hasConvoke = alt.convoke;
+    const bool hasImprovise = alt.improvise;
+    const bool hasDelve = alt.delve;
+    const bool hasHandExile = alt.handExile;
     // F4-S2: what the payment is for, so restricted sources are judged against it. A keyword cost (`hasCost`) says
     // what it is through `purposeKind` (F4-S7); one that does not stays Other and every restriction answers Unknown.
     rules::SpendPurpose purpose;
@@ -9884,7 +9909,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         return result;
     };
     QList<CostPayRequest::Tap> requestedTaps = request.taps;
-    if (hasConvoke || hasImprovise || hasDelve || hasHandExile) {
+    if (alt.any()) {
         // KW-CONVOKE / KW-IMPROVISE / KW-DELVE: the objects chosen in the pick prompt. A harmonize tap also arrives
         // in convokePicks (an optional answer), but it is no mana tap: it is handled with the payment itself.
         for (const int id : request.convokePicks) {
@@ -9948,7 +9973,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         tapIds.insert(tap.cardId);
         const bool pickTap = tap.abilityIndex == CostPayRequest::kConvokeAbilityIndex;
-        if (pickTap && !hasConvoke && !hasImprovise && !hasDelve && !hasHandExile) {
+        if (pickTap && !alt.any()) {
             return refusedPayment(result, QStringLiteral("this spell has no convoke, improvise or delve"));
         }
         if (pickTap && graveSource) {
@@ -10673,10 +10698,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // KW-CONVOKE / KW-IMPROVISE / KW-DELVE: asked once (any number, none included) when the payment is ready, or short
     // by no more than the objects that could be picked. A payment sent explicitly, or picks already sent, is never
     // asked.
-    if ((hasConvoke || hasImprovise || hasDelve || hasHandExile) && !request.convokeAnswered && convokeCount == 0 &&
-        handExileIds.isEmpty() && !request.preview && !request.hasPayment && !altNeeded.needed && !altPickSpec &&
-        !behold && costProblems.isEmpty() && library && table && !result.costMayChange && loyaltyProblem.isEmpty() &&
-        millProblem.isEmpty() && harmonizeTapId < 0) {
+    if (alt.any() && !request.convokeAnswered && convokeCount == 0 && handExileIds.isEmpty() && !request.preview &&
+        !request.hasPayment && !altNeeded.needed && !altPickSpec && !behold && costProblems.isEmpty() && library &&
+        table && !result.costMayChange && loyaltyProblem.isEmpty() && millProblem.isEmpty() && harmonizeTapId < 0) {
         CostPayResult::AltPickNeeded convokeNeeded;
         if (hasConvoke) {
             for (Server_Card *candidate : serverrules::permanentsOf(player)) {
