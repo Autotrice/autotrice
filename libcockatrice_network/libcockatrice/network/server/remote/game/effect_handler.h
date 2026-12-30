@@ -518,25 +518,28 @@ public:
 };
 
 /**
- * Effect handlers by API and by family. Built-in families register in the constructor (effect_handler.cpp),
- * one line each; tests may add and remove their own.
+ * Effect handlers by API and by family. Every family registers in the constructor (effect_handler.cpp), one line
+ * each, and nothing changes the registry afterwards: games on several threads read it without a lock. A handler is
+ * shared by all those games too, so it keeps nothing of its own. Only tests add and remove handlers, through
+ * EffectHandlerTestAccess.
  */
 class EffectHandlerRegistry
 {
 public:
-    static EffectHandlerRegistry &instance();
+    static const EffectHandlerRegistry &instance();
 
-    /// Registers @p handler for each of its APIs and its family, replacing earlier registrations.
-    void add(const std::shared_ptr<const EffectHandler> &handler);
-    /// Drops the handler of @p family and its APIs.
-    void remove(const QString &family);
     [[nodiscard]] const EffectHandler *find(const QString &api) const;
     [[nodiscard]] const EffectHandler *findFamily(const QString &family) const;
     /// Every API a handler is registered for (what a guard test must cover).
     [[nodiscard]] QStringList apis() const;
 
 private:
+    friend struct EffectHandlerTestAccess; // tests/movecard_tests/effect_handler_test_access.h
     EffectHandlerRegistry();
+    /// Registers @p handler for each of its APIs and its family, replacing earlier registrations.
+    void add(const std::shared_ptr<const EffectHandler> &handler);
+    /// Drops the handler of @p family and its APIs.
+    void remove(const QString &family);
     QHash<QString, std::shared_ptr<const EffectHandler>> byApi;
     QHash<QString, std::shared_ptr<const EffectHandler>> byFamily;
 };

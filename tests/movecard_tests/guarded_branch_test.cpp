@@ -6,6 +6,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "effect_handler_test_access.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -229,7 +230,7 @@ protected:
         check.check = [](const rules::ScriptAbility &, bool) { return QStringList{}; };
         check.changesBoard = true;
         rules::EffectRegistry::instance().add(QStringLiteral("TestStep"), check);
-        EffectHandlerRegistry::instance().add(std::make_shared<StepHandler>());
+        EffectHandlerTestAccess::add(std::make_shared<StepHandler>());
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
@@ -246,7 +247,7 @@ protected:
     void TearDown() override
     {
         rules::EffectRegistry::instance().remove(QStringLiteral("TestStep"));
-        EffectHandlerRegistry::instance().remove(QStringLiteral("TestStepFamily"));
+        EffectHandlerTestAccess::remove(QStringLiteral("TestStepFamily"));
         delete game;
         for (auto *ui : uis) {
             delete ui;

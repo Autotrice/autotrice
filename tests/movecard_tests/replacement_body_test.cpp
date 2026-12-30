@@ -14,6 +14,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "effect_handler_test_access.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -399,7 +400,7 @@ protected:
     void SetUp() override
     {
         ReplacementBodyTest::SetUp();
-        EffectHandlerRegistry::instance().add(std::make_shared<ProbeHandler>(&probeLog));
+        EffectHandlerTestAccess::add(std::make_shared<ProbeHandler>(&probeLog));
         startGame();
         playerList = {players[0], players[1], players[2]};
         source = put(players[0], "Test Bear");
@@ -416,7 +417,7 @@ protected:
 
     void TearDown() override
     {
-        EffectHandlerRegistry::instance().remove(QStringLiteral("BodyProbe"));
+        EffectHandlerTestAccess::remove(QStringLiteral("BodyProbe"));
         ReplacementBodyTest::TearDown();
     }
 
@@ -1523,12 +1524,12 @@ protected:
     void SetUp() override
     {
         OptionalDrawTest::SetUp();
-        EffectHandlerRegistry::instance().add(std::make_shared<ProbeHandler>(&probeLog));
+        EffectHandlerTestAccess::add(std::make_shared<ProbeHandler>(&probeLog));
         effectsupport::setDrawBodiesTrustedForTest(true);
     }
     void TearDown() override
     {
-        EffectHandlerRegistry::instance().remove(QStringLiteral("BodyProbe"));
+        EffectHandlerTestAccess::remove(QStringLiteral("BodyProbe"));
         OptionalDrawTest::TearDown();
     }
     int graveyard()
