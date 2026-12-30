@@ -6,15 +6,38 @@
  *  @ingroup Tests
  */
 
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_effect_statics.h"
+#include "game/server_exile_links.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
+#include <QEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QMap>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QStringList>
 #include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -114,15 +137,10 @@ TEST(SerialIdentityGuard, TextBoxSwapHoldsNoCardPointer)
 }
 
 // An EffectStatic's sourceCard may be a deleted token by the time a trigger is offered: compare sourceSerial.
-// The listed files dereference it only after finding it in a live zone, or for an exile link the game prunes when its
-// source is deleted. Their counts may only go down.
+// #4660: no file dereferences it: readers resolve the source by serial (findEffectSource).
 TEST(SerialIdentityGuard, EffectStaticSourceCardIsNotDereferencedOutsideTheAllowlist)
 {
-    const QMap<QString, int> allowed = {
-        {QStringLiteral("effects/set_state_handler.cpp"), 1}, // after finding it in a live zone
-        {QStringLiteral("effects/zone_handler.cpp"), 1},      // exile link, after finding it on a live table
-        {QStringLiteral("server_game.cpp"), 1},               // addEffectStatic, while the source is still live
-    };
+    const QMap<QString, int> allowed = {}; // #4660: every reader resolves it through findEffectSource
     const auto sites = sitesOf(QRegularExpression(QStringLiteral("\\b(entry|link)\\.sourceCard->")));
     QStringList bad;
     for (auto it = sites.constBegin(); it != sites.constEnd(); ++it) {
@@ -131,8 +149,8 @@ TEST(SerialIdentityGuard, EffectStaticSourceCardIsNotDereferencedOutsideTheAllow
             bad.append(it.value());
         }
     }
-    EXPECT_TRUE(bad.isEmpty()) << "an EffectStatic's sourceCard dereferenced where it may be a deleted token (compare "
-                                  "sourceSerial instead; an allowlisted file's count may only go down):\n"
+    EXPECT_TRUE(bad.isEmpty()) << "an EffectStatic's sourceCard dereferenced where it may be a deleted token (use "
+                                  "findEffectSource / sourceSerial instead):\n"
                                << bad.join(QLatin1Char('\n')).toStdString();
 }
 
@@ -148,4 +166,228 @@ TEST(SerialIdentityGuard, NoObjectAddressIsCastToAnIntegerKey)
     }
     EXPECT_TRUE(bad.isEmpty()) << "object addresses cast to integer keys (use Server_Card::getSerial()):\n"
                                << bad.join(QLatin1Char('\n')).toStdString();
+}
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class RecordingUserInterface : public Server_AbstractUserInterface
+{
+public:
+    RecordingUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+std::string tinyDeck()
+{
+    DeckList deck;
+    for (int i = 0; i < 20; ++i) {
+        deck.addCard("Island", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+/// A started two-player game with a token on player 0's battlefield; the token's record is made, then it is deleted.
+class DeletedTokenSourceTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[2];
+    RecordingUserInterface *uis[2] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[2] = {};
+
+    void SetUp() override
+    {
+        static int argc = 1; // deleteLater is only carried out while there is an application
+        static char name[] = "serial_identity_guard_test";
+        static char *argv[] = {name, nullptr};
+        static QCoreApplication app(argc, argv);
+        rng = &testRng;
+        for (int i = 0; i < 2; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new RecordingUserInterface(&server, users[i]);
+        }
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 2; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(tinyDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    Server_Card *makeToken()
+    {
+        Command_CreateToken cmd;
+        cmd.set_zone(ZoneNames::TABLE);
+        cmd.set_card_name("Test Token");
+        cmd.set_pt("1/1");
+        cmd.set_destroy_on_zone_change(true);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->cmdCreateToken(cmd, rc, ges), Response::RespOk);
+        return players[0]->getZones().value(ZoneNames::TABLE)->getCards().last();
+    }
+
+    /// The token leaves the battlefield and is deleted for good.
+    void deleteToken(Server_Card *token, QPointer<Server_Card> &gone)
+    {
+        gone = token;
+        game->clearResolveHistory(); // no undo snapshot left to park the token
+        Server_CardZone *from = token->getZone();
+        CardToMove move;
+        move.set_card_id(token->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->moveCard(ges, from, {&move}, players[0]->getZones().value(ZoneNames::EXILE), 0, 0),
+                  Response::RespOk);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        ASSERT_TRUE(gone.isNull()) << "the token is really gone";
+    }
+
+    /// An effect whose source is @p token, with @p other's address standing in for a reused one once it is gone.
+    EffectStatic entryFor(const Server_Card *token, const Server_Card *other)
+    {
+        EffectStatic entry;
+        entry.controllerId = 0;
+        entry.sourcePlayerId = 0;
+        entry.sourceCardId = token->getId();
+        entry.sourceCard = other; // a stale address that now belongs to another card
+        entry.sourceSerial = token->getSerial();
+        entry.sourceRecorded = true;
+        entry.sourceObject = const_cast<Server_Card *>(token);
+        return entry;
+    }
+};
+} // namespace
+
+// EffectStatic::sourceCard: a deleted token source is not found, and a card at its old address is not taken for it.
+TEST_F(DeletedTokenSourceTest, EffectStaticSourceIsNotFoundOnceItsTokenIsDeleted)
+{
+    Server_Card *token = makeToken();
+    Server_Card *other = makeToken();
+    ASSERT_NE(token, nullptr);
+    ASSERT_NE(other, nullptr);
+    EffectStatic entry = entryFor(token, other);
+    ASSERT_EQ(serverrules::findEffectSource(game, entry), token);
+    ASSERT_TRUE(serverrules::isEffectSource(entry, token));
+    EXPECT_FALSE(serverrules::isEffectSource(entry, other)) << "the stale address names a different card";
+
+    QPointer<Server_Card> gone;
+    deleteToken(token, gone);
+    EXPECT_EQ(serverrules::findEffectSource(game, entry), nullptr) << "the card at the stale address is not the source";
+    EXPECT_FALSE(serverrules::isEffectSource(entry, other));
+    EXPECT_EQ(serverrules::effectSourceCard(game, entry), nullptr);
+}
+
+// exilelinks::hostStays: a link whose host token is deleted does not hold, even with another card at its address.
+TEST_F(DeletedTokenSourceTest, AnExileLinkWhoseHostTokenIsDeletedDoesNotHold)
+{
+    Server_Card *token = makeToken();
+    Server_Card *other = makeToken();
+    EffectStatic link = entryFor(token, other);
+    link.exileLink = true;
+    link.sourceZoneChanges = token->getZoneChanges();
+    EXPECT_TRUE(exilelinks::hostStays(game, link));
+
+    QPointer<Server_Card> gone;
+    deleteToken(token, gone);
+    EXPECT_FALSE(exilelinks::hostStays(game, link));
+}
+
+// RememberedObject::card: a recorded card that is deleted is not found through the address another card now holds.
+TEST_F(DeletedTokenSourceTest, ARememberedTokenThatIsDeletedIsNotFoundAtItsOldAddress)
+{
+    Server_Card *token = makeToken();
+    Server_Card *other = makeToken();
+    RememberedObject object = ::recordObject(token);
+    object.card = other; // a stale address that now belongs to another card
+    ASSERT_EQ(serverrules::rememberedCard(game, object), token);
+    EXPECT_FALSE(serverrules::isRememberedCard(object, other));
+
+    QPointer<Server_Card> gone;
+    deleteToken(token, gone);
+    EXPECT_EQ(serverrules::rememberedCard(game, object), nullptr);
+    EXPECT_FALSE(serverrules::isRememberedCard(object, other));
 }

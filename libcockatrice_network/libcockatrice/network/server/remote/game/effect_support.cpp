@@ -871,14 +871,14 @@ static std::optional<QList<rules::CardFacts>> exiledWithFacts(const EffectPlanCo
     int hostId = host->getZone() && host->getZone()->getName() == QLatin1String(ZoneNames::TABLE) ? host->getId() : -1;
     int hostChanges = hostId >= 0 ? host->getZoneChanges() : -1;
     for (int i = entries.size() - 1; i >= 0 && hostId < 0; --i) {
-        if (entries[i].exiledWith && entries[i].sourceCard == host) {
+        if (entries[i].exiledWith && serverrules::isEffectSource(entries[i], host)) {
             hostId = entries[i].sourceCardId;
             hostChanges = entries[i].sourceZoneChanges;
         }
     }
     QList<rules::CardFacts> out;
     for (const EffectStatic &entry : entries) {
-        if (!entry.exiledWith || entry.remembered.isEmpty() || entry.sourceCard != host) {
+        if (!entry.exiledWith || entry.remembered.isEmpty() || !serverrules::isEffectSource(entry, host)) {
             continue;
         }
         const bool sameObject = hostChanges >= 0 && entry.sourceZoneChanges >= 0

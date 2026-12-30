@@ -7033,14 +7033,11 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeZoneHandler()
 
 bool exilelinks::hostStays(const Server_Game *game, const EffectStatic &link)
 {
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        const Server_CardZone *table = each->getZones().value(ZoneNames::TABLE);
-        if (table && table->getCards().contains(const_cast<Server_Card *>(link.sourceCard))) {
-            // one that left and came back is a new object (CR 400.7): the one that exiled the card is gone
-            return link.sourceZoneChanges < 0 || link.sourceCard->getZoneChanges() == link.sourceZoneChanges;
-        }
-    }
-    return false;
+    const Server_Card *host = serverrules::findEffectSource(const_cast<Server_Game *>(game), link);
+    const Server_CardZone *table = host ? host->getZone() : nullptr;
+    // one that left and came back is a new object (CR 400.7): the one that exiled the card is gone
+    return table && table->getName() == QLatin1String(ZoneNames::TABLE) &&
+           (link.sourceZoneChanges < 0 || host->getZoneChanges() == link.sourceZoneChanges);
 }
 
 /// t8-777: the `ReturnAbility$` trigger for @p card, just returned: offered to the player who exiled it when the card

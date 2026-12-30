@@ -367,7 +367,7 @@ private:
         QList<const Server_Card *> held;
         for (const QList<RememberedObject> *list : {&entry.remembered, &entry.imprinted}) {
             for (const RememberedObject &object : *list) {
-                if (const Server_Card *found = serverrules::findCardByObject(game, object.card);
+                if (const Server_Card *found = serverrules::rememberedCard(game, object);
                     found && !held.contains(found)) {
                     held.append(found);
                 }
@@ -398,7 +398,7 @@ private:
                 facts.offBattlefield = true; // Permanent must match permanent types, not instants/sorceries
                 const auto in = [card](const QList<RememberedObject> &list) {
                     return std::any_of(list.cbegin(), list.cend(),
-                                       [card](const RememberedObject &o) { return o.card == card; });
+                                       [card](const RememberedObject &o) { return serverrules::isRememberedCard(o, card); });
                 };
                 if (entry.remembers) {
                     facts.rememberedKnown = true;

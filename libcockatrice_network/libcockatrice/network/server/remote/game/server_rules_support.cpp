@@ -5591,7 +5591,7 @@ QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *h
         if (!sameObject || !rememberedObjectPresent(game, entry.remembered.first())) {
             continue;
         }
-        if (const Server_Card *card = findCardByObject(game, entry.remembered.first().card)) {
+        if (const Server_Card *card = rememberedCard(game, entry.remembered.first())) {
             out.insert(card);
         }
     }

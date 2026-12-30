@@ -2288,7 +2288,7 @@ void offerTriggers(Server_Game *game,
                     context.facts.hauntedBySourceKnown = watcher.card != nullptr;
                     context.facts.hauntedBySource = false;
                     for (const EffectStatic &entry : game->getEffectStatics()) {
-                        if (!entry.hauntLink || !watcher.card || entry.sourceCard != subject) {
+                        if (!entry.hauntLink || !watcher.card || !serverrules::isEffectSource(entry, subject)) {
                             continue;
                         }
                         for (const RememberedObject &held : entry.remembered) {

@@ -5050,7 +5050,7 @@ void Server_Game::keepEndedEffects(ResolveRecord &record, const EffectsBeforeDea
         const bool kept = endedEffectNoted(record, effect.id);
         // Without its source an effect can't run. A token's is gone for good, so that one is left to the check below.
         const bool hasSource =
-            !effect.sourceCard || effect.detachedSource || serverrules::findCardByObject(this, effect.sourceCard);
+            !effect.sourceCard || effect.detachedSource || serverrules::findEffectSource(this, effect);
         if (!running && !kept && hasSource) {
             record.endedEffects.push_back({std::make_shared<const EffectStatic>(effect), before.effectsNextMoment});
         }
@@ -12369,7 +12369,10 @@ int Server_Game::addEffectStatic(EffectStatic entry)
         entry.timestamp = nextTimestamp();
     }
     if (entry.sourceSerial == 0 && entry.sourceCard && (!entry.sourceRecorded || !entry.sourceObject.isNull())) {
-        entry.sourceSerial = entry.sourceCard->getSerial();
+        // The address is only a hint: read the serial off the card found in a live zone, never off the pointer.
+        if (const Server_Card *source = serverrules::findCardByObject(this, entry.sourceCard)) {
+            entry.sourceSerial = source->getSerial();
+        }
     }
     rules->effectStatics.append(entry);
     if (entry.emblemCardId >= 0 && !entry.isPermanent()) {
