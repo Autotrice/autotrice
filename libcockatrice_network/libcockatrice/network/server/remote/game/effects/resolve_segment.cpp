@@ -636,42 +636,6 @@ QString runResolveSegment(SegmentContext &seg,
     bool repeatLimitHit = false;      // #2900: an optional Repeat stopped at kMaxOptionalPasses
     bool gateMeasuredAtPause = false; // P1a: the paused link's gate was read when the pause was planned
     QString pauseApiName;
-    // TOKEN-MEMORY: whether @p link reads tokens an earlier Token link of this chain made (`Remembered`) or imprinted
-    // (`Imprinted`). The shapes already planned while the tokens are pending (a counter on them, the token-tail
-    // attach, the sweeps and pumps that spare them) are left to those paths.
-    const auto readsPendingTokenMemory = [&face](const rules::ScriptAbility &link, bool imprintedPending) {
-        bool reads = false;
-        for (const auto &[key, value] : link.params) {
-            if (rules::isIgnoredParam(key)) {
-                continue;
-            }
-            reads = reads || value.contains(QLatin1String("Remembered")) ||
-                    (imprintedPending && value.contains(QLatin1String("Imprinted")));
-        }
-        if (!reads) {
-            // A gate's SVar reads the same list under another name (`ConditionCheckSVar$ X`, `X:Remembered$Amount`).
-            for (const auto &[key, value] : link.params) {
-                if (rules::isIgnoredParam(key) || !key.startsWith(QLatin1String("Condition"))) {
-                    continue;
-                }
-                const QString svar = value.trimmed();
-                if (!svar.isEmpty() && face.svars.value(svar).contains(QLatin1String("Remembered"))) {
-                    reads = true;
-                    break;
-                }
-            }
-        }
-        if (!reads) {
-            return false;
-        }
-        static const QSet<QString> alreadyPlanned = {"Attach", "DestroyAll", "Pump", "PumpAll", "PutCounterAll"};
-        if (alreadyPlanned.contains(link.api)) {
-            return false;
-        }
-        return !(link.api == QLatin1String("PutCounter") &&
-                 link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
-                 !link.has(QStringLiteral("ValidTgts")));
-    };
     // IMPRINT-TOKENS: whether @p link reads the source's imprinted cards, which the tokens an earlier Token link's
     // `ImprintTokens$ True` adds only join once its CreateTokens step runs.
     const auto readsImprinted = [](const rules::ScriptAbility &link) {
@@ -1559,10 +1523,11 @@ QString runResolveSegment(SegmentContext &seg,
             // Only the first segment does this; a resumed one reads the board after earlier links ran and keeps
             // refusing.
             if (!shouldPause && !seg.repeatPass.contains(linkIndex) &&
-                (!remembered.pendingTokenGroups.isEmpty() || tokenImprintPending ||
-                 !remembered.pendingImprintGroups.isEmpty()) &&
-                readsPendingTokenMemory(linkGates.at(linkIndex),
-                                        tokenImprintPending || !remembered.pendingImprintGroups.isEmpty())) {
+                rules::linkfacts::readsPendingTokens(
+                    linkGates.at(linkIndex), face.svars,
+                    !remembered.pendingTokenGroups.isEmpty() || tokenImprintPending ||
+                        !remembered.pendingImprintGroups.isEmpty(),
+                    tokenImprintPending || !remembered.pendingImprintGroups.isEmpty(), tokensPlanned > 0)) {
                 // The tokens an earlier Token link of this chain makes exist only once its steps run, so this link
                 // is planned in the resumed segment, on the real board (the remembered list then holds them).
                 shouldPause = true;
