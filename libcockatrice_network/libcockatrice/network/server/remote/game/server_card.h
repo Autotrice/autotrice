@@ -428,7 +428,8 @@ struct CardRulesState
     /// R: no; U: yes (the Choose undo step restores it with the parity).
     quint64 chosenParitySequence = 0;
     /// t8-765: a random number drawn while planning an entry that may be re-planned after another prompt. Kept so the
-    /// re-plan reuses the draw; cleared when the choice is committed. Z: any reset; R: no; U: not needed (not state).
+    /// re-plan reuses the draw; cleared when the choice is committed. Z: any zone change and any reset; R: no; U: not
+    /// needed (not state).
     std::optional<int> pendingEnterDraw;
     /// E3: the mode a GenericChoice with `SetChosenMode$ True` recorded, as it entered or by a resolving ability
     /// (statics and triggers read `ChosenMode<Name>`).
@@ -624,7 +625,8 @@ struct CardRulesState
     /// The creatures tapped to convoke it, as the objects they are (`Defined$ Convoked`). Empty with `convoked`.
     QList<RememberedObject> convokedObjects;
     /// Server-only: the mana spent is the printed cost exactly (no conversion, cost modifier, tax, convoke or
-    /// alternative cost), so Count$xColorPaid may split X by colour. Undoing the PayCost clears it.
+    /// alternative cost), so Count$xColorPaid may split X by colour. Undoing the PayCost clears it. Z: as manaSpent
+    /// (clearCastPayment).
     bool spendMatchesPrintedCost = false;
     /// CS8, server-only: where the mana CostPayer spent came from (Treasure, creature, ...) as a range per fact. Z, R,
     /// U: as manaSpent.
@@ -911,6 +913,11 @@ struct CardRulesState
     void resetPermanent(bool keepAnnotations);
     /// The zone-dependent clearing for a move from @p fromZone to @p toZone (names from ZoneNames).
     void resetOnZoneChange(const QString &fromZone, const QString &toZone);
+    /// What paying for a cast recorded (X, mana spent, convoke, alternative and additional costs, the objects paid
+    /// with, spendMatchesPrintedCost): cleared for a new cast and when the card leaves the stack and battlefield.
+    void clearCastPayment();
+    /// The modes, announced numbers and splices chosen for a cast: cleared for a new cast and off the stack.
+    void clearCastChoices();
     /// A permanent entering the battlefield under the rules engine: no loyalty ability used, no activations counted.
     void resetOnEnterBattlefield();
     /// Zeroes the activation counts for every turn.
