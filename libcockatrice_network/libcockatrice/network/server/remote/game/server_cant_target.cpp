@@ -317,7 +317,7 @@ playerKeywordHolder(Server_Game *game,
             return false;
         }
         if (spec.condition.conditional) {
-            if (!spec.condition.isSupported() || !spec.condition.unmeasurable(face->svars).isEmpty()) {
+            if (!spec.condition.measurable(face->svars)) {
                 return false;
             }
             rules::BoardView board =

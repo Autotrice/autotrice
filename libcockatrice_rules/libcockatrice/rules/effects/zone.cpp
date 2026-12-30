@@ -2458,7 +2458,7 @@ checkChangeZoneWithSvars(const ScriptAbility &ability, bool playerChosen, const 
     if (ability.kind == QLatin1String("AB") &&
         (ability.has(QStringLiteral("CheckSVar")) || ability.has(QStringLiteral("SVarCompare")))) {
         const StaticCondition gate = StaticCondition::parseParams(ability);
-        if (svars && gate.conditional && gate.isSupported() && gate.unmeasurable(*svars).isEmpty()) {
+        if (svars && gate.conditional && gate.measurable(*svars)) {
             reasons.removeAll(QStringLiteral("param:ChangeZone.CheckSVar"));
             reasons.removeAll(QStringLiteral("param:ChangeZone.SVarCompare"));
         }

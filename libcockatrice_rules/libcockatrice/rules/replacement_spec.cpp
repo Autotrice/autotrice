@@ -2561,7 +2561,7 @@ static void applyPreventionCondition(const CardFace &face, const ScriptAbility &
         return;
     }
     p.reasons.append(QStringLiteral("prevent:condition"));
-    if (!condition.isSupported() || !condition.unmeasurable(face.svars).isEmpty()) {
+    if (!condition.measurable(face.svars)) {
         p.permanentReasons.append(QStringLiteral("prevent:condition"));
         return;
     }
@@ -3065,7 +3065,7 @@ static bool parseLifeGainAmount(const CardFace &face, const ScriptAbility &r, Re
         return false;
     }
     out.condition = StaticCondition::parseParams(r);
-    if (!out.condition.isSupported() || !out.condition.unmeasurable(face.svars).isEmpty()) {
+    if (!out.condition.measurable(face.svars)) {
         return false;
     }
     // `ValidSource$ SpellAbility` (Rain of Gore): only a gain a spell or ability causes. The server knows the cause
@@ -3529,7 +3529,7 @@ static bool parseDamageRedirect(const CardFace &face, const ScriptAbility &r, Re
     // measured from the holder when the damage is matched.
     const StaticCondition gate = StaticCondition::parseParams(filterLine);
     if (gate.conditional) {
-        if (!gate.isSupported() || !gate.unmeasurable(face.svars).isEmpty()) {
+        if (!gate.measurable(face.svars)) {
             return false;
         }
         out.filter.condition = gate;
@@ -3637,7 +3637,7 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         gate.named = QStringLiteral("Delirium");
     }
     if (gate.conditional) {
-        if (!gate.isSupported() || !gate.unmeasurable(face.svars).isEmpty()) {
+        if (!gate.measurable(face.svars)) {
             return false;
         }
         out.filter.condition = gate;
@@ -3981,7 +3981,7 @@ static bool parseDamageBody(const CardFace &face, const ScriptAbility &r, Replac
     // "while equipped"). The server measures the gate from the holder; an Effect's line has no board of its own.
     const StaticCondition gate = StaticCondition::parseParams(filterLine);
     if (gate.conditional) {
-        if (effectHost || !gate.isSupported() || !gate.unmeasurable(face.svars).isEmpty()) {
+        if (effectHost || !gate.measurable(face.svars)) {
             return false;
         }
         out.filter.condition = gate;
@@ -4768,8 +4768,7 @@ parseUntapCounterRemoval(const CardFace &face, const ScriptAbility &r, Replaceme
     out.counterType = type;
     out.amount = num == QLatin1String("All") ? 0 : amount;
     out.condition = StaticCondition::parseParams(r);
-    if (out.condition.conditional &&
-        (!out.condition.isSupported() || !out.condition.unmeasurable(face.svars).isEmpty())) {
+    if (out.condition.conditional && !out.condition.measurable(face.svars)) {
         return false;
     }
     return out.validCard.isSupported();
@@ -5279,7 +5278,7 @@ bool parseGameEndShield(const CardFace &face,
     }
     // The gate is measured by the server from the holder's side of the board.
     out.condition = StaticCondition::parseParams(r);
-    if (!out.condition.isSupported() || !out.condition.unmeasurable(face.svars).isEmpty()) {
+    if (!out.condition.measurable(face.svars)) {
         return false;
     }
     out.reason = r.param(reasonKey).trimmed();
@@ -5347,7 +5346,7 @@ bool parseLifeReduced(const CardFace &face, const ScriptAbility &r, ReplacementS
     }
     // IsPresent$ / CheckSVar$ gates are measured by the server from the holder's side of the board.
     out.condition = StaticCondition::parseParams(r);
-    if (!out.condition.isSupported() || !out.condition.unmeasurable(face.svars).isEmpty()) {
+    if (!out.condition.measurable(face.svars)) {
         return false;
     }
     // Archon of Coronation: "as long as you're the monarch, damage doesn't cause you to lose life."

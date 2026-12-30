@@ -1833,8 +1833,7 @@ AddColorStatic parseAddColorStatic(const rules::ScriptAbility &ability, const QM
         return result;
     }
     result.condition = rules::StaticCondition::parse(ability);
-    if (result.condition.conditional &&
-        (!result.condition.isSupported() || !result.condition.unmeasurable(svars).isEmpty())) {
+    if (result.condition.conditional && !result.condition.measurable(svars)) {
         return result;
     }
     result.supported = true;

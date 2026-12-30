@@ -328,8 +328,7 @@ void checkContinuous(const CardFace &face,
     // condition is measurable and one of those readers is on the line, the gate is not the line's blocker: the
     // reader's other reasons are. Without such a reader the gate stays named, because nothing would enforce it.
     const StaticCondition condition = StaticCondition::parse(ability);
-    const bool conditionOk =
-        !condition.conditional || (condition.isSupported() && condition.unmeasurable(face.svars).isEmpty());
+    const bool conditionOk = !condition.conditional || condition.measurable(face.svars);
     // The granted-abilities walk reads a gate on any Add* line, whatever zone hosts it (the granted mana / activated
     // / static / replacement readers call walk.gate); AbilityGrant itself only takes battlefield-hosted ones.
     const bool grantedAbilities =

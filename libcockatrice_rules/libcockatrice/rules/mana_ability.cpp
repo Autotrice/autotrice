@@ -820,7 +820,7 @@ bool parseExclusiveHalves(const ScriptAbility &ability, const QMap<QString, QStr
         return false;
     }
     const StaticCondition gate = halfGate(sub);
-    if (!gate.isSupported() || !gate.unmeasurable(svars).isEmpty()) {
+    if (!gate.measurable(svars)) {
         return false;
     }
     ScriptAbility first = ability;

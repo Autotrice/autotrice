@@ -74,8 +74,7 @@ AbilityChangeSpec AbilityChangeSpec::parse(const CardFace &face, const ScriptAbi
     change.affected = ValidSelector::parse(continuousAffectedSelector(ability, why));
     change.condition = StaticCondition::parse(ability);
     change.readable = why.isEmpty() && change.affected.isSupported() &&
-                      (!change.condition.conditional ||
-                       (change.condition.isSupported() && change.condition.unmeasurable(svars).isEmpty()));
+                      (!change.condition.conditional || change.condition.measurable(svars));
     change.needKeywords = !change.affected.keywordsRead().isEmpty();
     change.gains =
         ability.has(QStringLiteral("GainsAbilitiesOf")) || ability.has(QStringLiteral("GainsAbilitiesOfDefined"));
