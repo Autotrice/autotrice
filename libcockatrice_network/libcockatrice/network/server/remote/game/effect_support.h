@@ -32,6 +32,7 @@ class Server_Card;
 class Server_CardZone;
 class Server_Game;
 class Server_Player;
+struct EffectStatic;
 
 namespace rules
 {
@@ -74,6 +75,20 @@ enum class ObjectState
 /// another zone, so its last-known information is read from the card in that zone. Null when the source is not gone,
 /// has ceased to exist (a token), or is a new object on a battlefield or the stack (CR 400.7).
 [[nodiscard]] Server_Card *departedOfferedSource(const Server_Card *spell);
+
+/// CR 113.7a: the card whose script the resolving ability's lines come from: the spell itself, the ability's source
+/// permanent, that source where it went when it left, or the card the source's own leaves event became. Null when no
+/// such object is left (a token that ceased to exist, a new object by CR 400.7): the ability on the stack still names
+/// it.
+[[nodiscard]] Server_Card *scriptSourceOf(const EffectPlanContext &ctx);
+
+/// CR 603.7: fills in where the delayed trigger @p entry, made by the resolving ability, reads its line @p svar from.
+/// With a script source (scriptSourceOf) the entry follows that object; without one it is detached and keeps the name
+/// and face of the ability on the stack. False when the face that holds @p svar as @p svars does isn't found.
+[[nodiscard]] bool bindDelayedTriggerSource(const EffectPlanContext &ctx,
+                                            const QMap<QString, QString> &svars,
+                                            const QString &svar,
+                                            EffectStatic &entry);
 
 /// CHOOSE-TYPE-SPELLS: lets `ChosenType` / `IsNotChosenType` read the type an earlier ChooseType link of this resolve
 /// chose for an instant or sorcery. Without such a choice the facts are left alone, so the selector stays unanswerable.
