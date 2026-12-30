@@ -1231,6 +1231,13 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         effectsupport::repeatPasses(
             link, repeatContext, players, &halted, &prompts.refusal,
             [&](const rules::ScriptAbility &pass) { expandLink(state, pass, depth + 1); }, &lazy);
+        if (!halted && link.has(QStringLiteral("MaxRepeat"))) {
+            repeatContext.players = players;
+            if (effectsupport::readCount(link, QStringLiteral("MaxRepeat"), repeatContext) == 0) {
+                choiceResolvedToNoOp = true; // no pass runs, and no marker asks about a later one
+                lazy = false;
+            }
+        }
         QList<rules::ScriptAbility> raw;
         if (lazy && !halted) {
             for (QString key = link.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty();) {
@@ -1740,7 +1747,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     });
                 }
             }
-        } else if (!ask(spec, keys)) {
+        } else if (spec.max > 0 && !ask(spec, keys)) { // with no mode to choose nobody is asked
             return;
         }
         if (keys.isEmpty()) {
@@ -2223,6 +2230,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         if (diceCount + extraDice > 40) {
             refuseRoll(QStringLiteral("this roll has too many dice; resolve it by hand"));
             return;
+        }
+        if (maxFlips == 0) {
+            choiceResolvedToNoOp = true; // no coin is flipped (an amount of 0, or no opponent to flip for)
         }
         QMap<int, int> onceCounts; // COIN-COUNT-X: flips per result, when the branches run once after all flips
         for (int flip = 0; flip < maxFlips; ++flip) {
@@ -3534,10 +3544,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                 prompts.refusal = gate.reason;
                                 return;
                             }
-                            int rawAdded = 0;
-                            if (!effectsupport::amountOf(earlier, QStringLiteral("CounterNum"), unlessContext,
-                                                         &rawAdded, QStringLiteral("1")) ||
-                                rawAdded <= 0) {
+                            const auto rawAdded = effectsupport::readCount(earlier, QStringLiteral("CounterNum"),
+                                                                           unlessContext, QStringLiteral("1"));
+                            if (!rawAdded) {
                                 halted = true;
                                 const QString reason =
                                     QStringLiteral("this effect has no counter amount the server can read");
@@ -3548,7 +3557,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                             }
                             const int landing = effectsupport::replacedCounterCount(
                                 library, players, sourcePermanent, sourceController,
-                                earlier.param(QStringLiteral("CounterType")).trimmed(), rawAdded, caster);
+                                earlier.param(QStringLiteral("CounterType")).trimmed(), *rawAdded, caster);
                             perCounterTimes += qMax(0, landing);
                         }
                     }

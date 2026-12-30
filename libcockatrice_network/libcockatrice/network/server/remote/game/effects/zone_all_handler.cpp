@@ -809,7 +809,11 @@ public:
                     return QStringLiteral("ChangeZoneAll can't work out the counter amount; resolve it by hand");
                 }
                 if (counterAmount < 1) {
-                    return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+                    if (spec.withCountersAmountExpr.isEmpty()) {
+                        return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+                    }
+                    counterType.clear(); // the amount came to 0: the cards move and enter with no counters
+                    counterAmount = 0;
                 }
             }
             valid = spec.changeType;
@@ -1335,7 +1339,7 @@ public:
             if (destination != ZoneNames::EXILE || (!fromBattlefield && originZone != ZoneNames::GRAVE)) {
                 return QStringLiteral("this ChangeZoneAll duration is not resolved by the server yet");
             }
-            if (!host || !host->getZone() || host->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+            if (!effectsupport::sourceStaysOnBattlefield(ctx)) {
                 return QStringLiteral("the source has left the battlefield, so nothing is exiled (it would never "
                                       "return); resolve it by hand");
             }

@@ -21,9 +21,13 @@ QString planRecordingExile(const rules::ScriptAbility &link,
 bool hostReadsExiledWith(const rules::CardScriptLibrary &library, const Server_Card *host);
 
 /// EXILED-WITH: the one writer of an exiled-with record: @p card (null: a token that ceased to exist, CR 111.7) was
-/// exiled with @p host (CR 607.2a), keyed by host serial and zone-change count (CR 400.7). Returns the record's id; the
+/// exiled with @p host (CR 607.2a), keyed by host serial and @p hostZoneChanges (CR 400.7). Returns the record's id; the
 /// caller owns its undo (removeEffectStaticById).
-int addExiledWithRecord(Server_Game *game, Server_Card *host, Server_Player *controller, Server_Card *card);
+int addExiledWithRecord(Server_Game *game,
+                        Server_Card *host,
+                        int hostZoneChanges,
+                        Server_Player *controller,
+                        Server_Card *card);
 
 /// `ExiledWithSource` in a selector: the cards the source's exiled-with records name, for the pick or sweep out of
 /// exile. A non-empty return is why the server can't tell (the source exiles by a route that isn't recorded).

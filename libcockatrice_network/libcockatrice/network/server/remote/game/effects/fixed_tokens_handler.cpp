@@ -130,11 +130,18 @@ public:
                 return QStringLiteral("%1 for %2 names no single player; resolve it by hand").arg(link.api, defined);
             }
         }
-        int amount = 1;
-        if (link.has(QString::fromLatin1(maker->amountParam)) &&
-            !effectsupport::amountOf(link, QString::fromLatin1(maker->amountParam), ctx, &amount,
-                                     QStringLiteral("1"))) {
+        const auto read =
+            effectsupport::readCount(link, QString::fromLatin1(maker->amountParam), ctx, QStringLiteral("1"));
+        if (!read) {
             return QStringLiteral("%1 with a computed amount is not resolved by the server yet").arg(link.api);
+        }
+        const int amount = *read;
+        if (amount == 0) {
+            if (link.param(QStringLiteral("RememberInvestigatingPlayers")).trimmed() == QLatin1String("True") &&
+                ctx.remembered) {
+                ctx.remembered->playersProduced = true; // nobody investigated
+            }
+            return {};
         }
         for (Server_Player *tokenMaker : makers) {
             // RememberInvestigatingPlayers$ True: the investigating player joins this resolve's remembered players,
