@@ -256,11 +256,70 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     harnessed = false; // nor harnessed
     cloaked = false;   // KW-CLOAK: a new object is not cloaked; a turn-face-up keeps it so undo restores the ward
     unlockedDoors.clear();
+    pendingEnterDraw.reset();
     offeredSourceFacts.reset();
     offeredSourceOnBattlefield = false;
     offeredSourceSerial = 0;
     timestamp = 0;
     defaultControllerId = -1;
+}
+
+void CardRulesState::clearCastPayment()
+{
+    xPaid = -1;
+    costCountersRemoved = -1;
+    costRollResult = -1;
+    costRollName.clear();
+    manaSpent.clear();
+    convoked = -1;
+    convokedObjects.clear();
+    spentFrom = {};
+    altCostPaid = -1;
+    cleaveCast = false;
+    altCostKind.clear();
+    timesKicked = -1;
+    timesReplicated = -1;
+    timesCostRepeated = -1;
+    optionalCostPaid = -1;
+    bargained = -1;
+    teamwork = -1;
+    giftPromisedTo = -2;
+    buybackPaid = false;
+    evoked = false;
+    surged = false;
+    blitzed = false;
+    mayFlashSacrificed = false;
+    dashed = false;
+    impended = false;
+    bestowed = false;
+    warped = false;
+    webSlinged = false;
+    prototyped = false;
+    overloaded = false;
+    mutateCast = false;
+    paidSacrificed.reset();
+    paidDiscarded.reset();
+    paidExiled.reset();
+    paidRevealed.reset();
+    paidReturned.reset();
+    paidTapped.reset();
+    paidTappedObjects.clear();
+    paidSacrificedObjects.clear();
+    paidDiscardedObjects.clear();
+    paidExiledObjects.clear();
+    spendMatchesPrintedCost = false; // #4649: a new object's spend says nothing about the printed cost
+}
+
+void CardRulesState::clearCastChoices()
+{
+    castModes.clear();
+    castModesChosen = false;
+    extraCostChoice = -1;
+    announcedNumber = -1;
+    announcedCounts.clear();
+    splicedCardIds.clear();
+    splicedCardNames.clear();
+    spliceChosen = false;
 }
 
 void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &toZone)
@@ -281,6 +340,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         surveilledEpoch = -1;
         exhausted.clear();              // EXHAUST: the new object has activated nothing
         mayLookFaceDownPlayers.clear(); // DIG-WITHMAYLOOK: a look permission lasts only where it was granted
+        pendingEnterDraw.reset();       // #4649: a draw planned for one entry is not the new object's (rule 400.7)
     }
     // KW-MADNESS: waiting in exile ends with any move; a madness cast lasts while the card stays on the stack.
     if (!toStack || (fromZone != toZone && madness == 1)) {
@@ -316,68 +376,14 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     // A card put on a stack from elsewhere is a new cast: X and the kicker are paid again. (The cast info itself is
     // set by Server_Player once the commander tax is known; any other destination clears it.)
     if (toStack && fromZone != ZoneNames::STACK) {
-        xPaid = -1;
-        costCountersRemoved = -1;
-        costRollResult = -1;
-        costRollName.clear();
+        clearCastPayment();
+        clearCastChoices();
         castInOwnMainPhase = -1;
         castOption.clear();
         castOptionExilesOnLeave = false;
         castOptionLeaveReason.clear();
-        manaSpent.clear();
-        convoked = -1;
-        convokedObjects.clear();
-        spentFrom = {};
-        altCostPaid = -1;
-        cleaveCast = false;
-        altCostKind.clear();
-        timesKicked = -1;
-        timesReplicated = -1;
-        timesCostRepeated = -1;
-        optionalCostPaid = -1;
-        bargained = -1;
-        teamwork = -1;
-        giftPromisedTo = -2;
-        buybackPaid = false;
-        evoked = false;
-        surged = false;
-        blitzed = false;
-        mayFlashSacrificed = false;
-        dashed = false;
-        impended = false;
-        bestowed = false;
-        warped = false;
-        webSlinged = false;
-        prototyped = false;
-        overloaded = false;
-        mutateCast = false;
-        paidSacrificed.reset();
-        paidDiscarded.reset();
-        paidExiled.reset();
-        paidRevealed.reset();
-        paidReturned.reset();
-        paidTapped.reset();
-        paidTappedObjects.clear();
-        paidSacrificedObjects.clear();
-        paidDiscardedObjects.clear();
-        paidExiledObjects.clear();
-        castModes.clear();
-        castModesChosen = false;
-        extraCostChoice = -1;
-        announcedNumber = -1;
-        announcedCounts.clear();
-        splicedCardIds.clear();
-        splicedCardNames.clear();
-        spliceChosen = false;
     } else if (!toStack) {
-        castModes.clear();
-        castModesChosen = false;
-        extraCostChoice = -1;
-        announcedNumber = -1;
-        announcedCounts.clear();
-        splicedCardIds.clear();
-        splicedCardNames.clear();
-        spliceChosen = false;
+        clearCastChoices();
         castFromZone.clear();
         castTaxOwed = 0;
         castInOwnMainPhase = -1;
@@ -385,48 +391,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         castOptionExilesOnLeave = false;
         castOptionLeaveReason.clear();
     }
+    // The X it was cast with and what was paid are only read while it is on the stack or the battlefield.
     if (!toTable && !toStack) {
-        costCountersRemoved = -1;
-        costRollResult = -1;
-        costRollName.clear();
-        xPaid = -1; // the X it was cast with is only read while it is on the stack or the battlefield
-        manaSpent.clear();
-        convoked = -1;
-        convokedObjects.clear();
-        spentFrom = {};
-        altCostPaid = -1;
-        cleaveCast = false;
-        altCostKind.clear();
-        timesKicked = -1;
-        timesReplicated = -1;
-        timesCostRepeated = -1;
-        optionalCostPaid = -1;
-        bargained = -1;
-        teamwork = -1;
-        giftPromisedTo = -2;
-        buybackPaid = false;
-        evoked = false;
-        surged = false;
-        blitzed = false;
-        mayFlashSacrificed = false;
-        dashed = false;
-        impended = false;
-        bestowed = false;
-        warped = false;
-        webSlinged = false;
-        prototyped = false;
-        overloaded = false;
-        mutateCast = false;
-        paidSacrificed.reset();
-        paidDiscarded.reset();
-        paidExiled.reset();
-        paidRevealed.reset();
-        paidReturned.reset();
-        paidTapped.reset();
-        paidTappedObjects.clear();
-        paidSacrificedObjects.clear();
-        paidDiscardedObjects.clear();
-        paidExiledObjects.clear();
+        clearCastPayment();
     }
     if (!toTable) {
         unearthed = false;
