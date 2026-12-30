@@ -375,7 +375,8 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
                         bool dropIllegal,
                         bool allowX = false,
                         std::optional<int> xValue = std::nullopt,
-                        Server_Player *parentTargetController = nullptr);
+                        Server_Player *parentTargetController = nullptr,
+                        QList<const Server_Arrow *> *keptArrows = nullptr);
 
 void collectLegalTargets(const rules::CardScriptLibrary &library,
                          Server_Player *caster,

@@ -3900,6 +3900,9 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
     }
     game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
     spell->setCastModes(chosenKeys);
+    if (game->getAutomateCardEffects()) {
+        rejudgeArrows(game, this, spell);
+    }
     // The chosen modes are shown to everyone through the card's annotation (cleared with the card's other state when
     // it leaves the stack).
     static const QString prefix = QStringLiteral("Chosen mode: ");

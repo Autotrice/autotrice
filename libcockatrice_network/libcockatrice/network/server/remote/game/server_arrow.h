@@ -1,6 +1,7 @@
 #ifndef SERVER_ARROW_H
 #define SERVER_ARROW_H
 
+#include <QtGlobal>
 #include <libcockatrice/protocol/pb/color.pb.h>
 
 class Server_Card;
@@ -29,6 +30,8 @@ public:
 
 private:
     DrawnLegality drawnLegality = DrawnLegality::Unknown;
+    /// Bit i: the target was a legal one for the i-th targeted link of the spell/ability when the arrow was drawn.
+    quint64 drawnLegalLinks = 0;
 
 public:
 
@@ -86,6 +89,19 @@ public:
     void setDrawnLegality(DrawnLegality legality)
     {
         drawnLegality = legality;
+    }
+    quint64 getDrawnLegalLinks() const
+    {
+        return drawnLegalLinks;
+    }
+    void setDrawnLegalLinks(quint64 links)
+    {
+        drawnLegalLinks = links;
+    }
+    /// Whether the target was legal when drawn for the targeted link at @p ordinal in the spell/ability's chain.
+    bool wasDrawnLegalForLink(int ordinal) const
+    {
+        return ordinal >= 0 && ordinal < 64 && (drawnLegalLinks & (quint64{1} << ordinal)) != 0;
     }
     /// Whether the stack object remembers this target once it leaves (Server_Card::getVanishedTargets): a target that
     /// was legal when drawn, or any target of an ability or trigger, whose legality isn't read as the arrow is drawn.

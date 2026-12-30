@@ -78,7 +78,7 @@ bool ArrowValue::operator==(const ArrowValue &other) const
 {
     return id == other.id && startCard == other.startCard && targetItem == other.targetItem &&
            same(arrowColor, other.arrowColor) && phaseCreated == other.phaseCreated &&
-           phaseDeleted == other.phaseDeleted && legality == other.legality;
+           phaseDeleted == other.phaseDeleted && legality == other.legality && legalLinks == other.legalLinks;
 }
 
 bool CounterValue::operator==(const CounterValue &other) const
@@ -213,6 +213,7 @@ PlayerState Access::capturePlayer(const Server_AbstractPlayer &player)
         value.phaseCreated = arrow->getPhaseCreated();
         value.phaseDeleted = arrow->getPhaseDeleted();
         value.legality = arrow->getDrawnLegality();
+        value.legalLinks = arrow->getDrawnLegalLinks();
         state.arrows.append(value);
     }
     if (const auto *p = qobject_cast<const Server_Player *>(&player)) {
@@ -264,6 +265,7 @@ void Access::restoreArrows(Server_AbstractPlayer &player, const QList<ArrowValue
         auto *arrow = new Server_Arrow(value.id, value.startCard, value.targetItem, value.arrowColor,
                                        value.phaseCreated, value.phaseDeleted);
         arrow->setDrawnLegality(value.legality);
+        arrow->setDrawnLegalLinks(value.legalLinks);
         player.arrows.insert(value.id, arrow);
     }
 }

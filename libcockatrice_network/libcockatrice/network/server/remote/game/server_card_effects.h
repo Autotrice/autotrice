@@ -411,7 +411,8 @@ struct ResolveArrowSnapshot
     color arrowColor;
     int phaseCreated = 0;
     int phaseDeleted = 0;
-    int drawnLegality = 0; ///< Server_Arrow::DrawnLegality, as an int (FIZZLE-SINGLE-TARGET)
+    int drawnLegality = 0;       ///< Server_Arrow::DrawnLegality, as an int (FIZZLE-SINGLE-TARGET)
+    quint64 drawnLegalLinks = 0; ///< Server_Arrow::getDrawnLegalLinks() (which targeted links accepted it when drawn)
 };
 
 /// One reversible step performed during CardEffectResolver::resolve().
@@ -725,7 +726,8 @@ void rejudgeArrows(Server_Game *game, Server_Player *caster, Server_Card *spell)
 Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
                                                 Server_AbstractPlayer *startPlayer,
                                                 Server_Card *startCard,
-                                                Server_ArrowTarget *target);
+                                                Server_ArrowTarget *target,
+                                                quint64 *legalLinksOut = nullptr);
 
 /// The arrows starting at @p card, as undo snapshots (a move of the card deletes them). Appends to @p out; an arrow
 /// whose target can't be told is left out.

@@ -18,6 +18,7 @@
 #include "../server_cant_actions.h"
 #include "../server_cant_target.h"
 #include "../server_card.h"
+#include "../server_card_effects.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
@@ -299,6 +300,16 @@ public:
                 }
                 auto *made = new Server_Arrow(game->generateArrowId(), copy, target, drawColor, game->getActivePhase(),
                                               game->getActivePhase());
+                if (fixedTarget) {
+                    // COPY-FOR-EACH: this copy gets a new target chosen now, so judge it as of now.
+                    quint64 legalLinks = 0;
+                    made->setDrawnLegality(arrowLegalityAtDraw(game, caster, copy, target, &legalLinks));
+                    made->setDrawnLegalLinks(legalLinks);
+                } else {
+                    // CR 707.10: a copy inherits the original's targets as chosen when the original was cast/drawn.
+                    made->setDrawnLegality(arrow->getDrawnLegality());
+                    made->setDrawnLegalLinks(arrow->getDrawnLegalLinks());
+                }
                 caster->addArrow(made);
                 Event_CreateArrow event;
                 ServerInfo_Arrow *info = event.mutable_arrow_info();

@@ -28,6 +28,7 @@
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -118,6 +119,26 @@ const char *kScripts[][2] = {
                "DividedAsYouChoose$ 2 | NumDmg$ 2\n"},
     {"counter", "Name:Test Counter\nManaCost:1 U\nTypes:Instant\nA:SP$ Counter | TargetType$ Spell | TgtZone$ Stack | "
                 "ValidTgts$ Card\n"},
+    {"veil", "Name:Test Veil\nManaCost:1 G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | KW$ Hexproof\n"},
+    {"decimate", "Name:Test Decimate\nManaCost:2 R G\nTypes:Sorcery\n"
+                 "A:SP$ Destroy | ValidTgts$ Artifact | SubAbility$ DBDestroyCreature\n"
+                 "SVar:DBDestroyCreature:DB$ Destroy | ValidTgts$ Creature | SubAbility$ DBDestroyEnchantment\n"
+                 "SVar:DBDestroyEnchantment:DB$ Destroy | ValidTgts$ Enchantment | SubAbility$ DBDestroyLand\n"
+                 "SVar:DBDestroyLand:DB$ Destroy | ValidTgts$ Land\n"},
+    {"twin", "Name:Test Twin\nManaCost:U U\nTypes:Instant\n"
+             "A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell | MayChooseTarget$ True\n"},
+    {"shared", "Name:Test Shared\nManaCost:1 R\nTypes:Sorcery\n"
+               "A:SP$ Destroy | ValidTgts$ Artifact | SubAbility$ DBDmgAny\n"
+               "SVar:DBDmgAny:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2\n"},
+    {"herald",
+     "Name:Test Herald\nManaCost:2 R\nTypes:Creature Herald\nPT:2/2\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigBoth\n"
+     "SVar:TrigBoth:DB$ Destroy | ValidTgts$ Artifact | SubAbility$ DBDmgCreature\n"
+     "SVar:DBDmgCreature:DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 2\n"},
+    {"automaton", "Name:Test Automaton\nManaCost:2\nTypes:Artifact Creature Construct\nPT:2/2\n"},
+    {"relic", "Name:Test Relic\nManaCost:1\nTypes:Artifact\n"},
+    {"idol", "Name:Test Idol\nManaCost:1 W\nTypes:Enchantment\n"},
+    {"grove", "Name:Test Grove\nTypes:Land\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
 };
@@ -129,6 +150,14 @@ std::string makeDeck()
          {"Test Volley", "Test Pair", "Test Split", "Test X Targets", "Test Tapper", "Test Same Controller",
           "Test Count X", "Test Strike", "Test Flex", "Test Flex Req", "Test Crown", "Test Divide", "Test Counter"}) {
         deck.addCard(name, "main");
+    }
+    for (const char *name :
+         {"Test Decimate", "Test Twin", "Test Shared", "Test Herald", "Test Automaton", "Test Relic", "Test Idol",
+          "Test Grove"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 2; ++i) {
+        deck.addCard("Test Veil", "main");
     }
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
@@ -493,7 +522,9 @@ TEST_F(MultiTargetsTest, TwoTargetedLinksNeedAnArrowForEach)
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
 }
 
-TEST_F(MultiTargetsTest, AnIllegalTargetIsDroppedAndTheLegalOneStillResolves)
+// A mandatory link left with no legal target after its illegal arrow is dropped, and with no vanished target to
+// excuse the shortfall, refuses the spell instead of resolving the other link alone (CR 601.2c).
+TEST_F(MultiTargetsTest, AnIllegalTargetLeavingAMandatoryLinkShortIsRefused)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE); // own creature: not a legal Destroy target
@@ -501,14 +532,254 @@ TEST_F(MultiTargetsTest, AnIllegalTargetIsDroppedAndTheLegalOneStillResolves)
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     ASSERT_EQ(arrow(players[0], spell, players[2]), Response::RespOk);
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains("usable arrows")) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
-    EXPECT_EQ(life(players[2]), 37);
-    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Strike"), 1);
     EXPECT_EQ(life(players[2]), 40);
 }
 
-TEST_F(MultiTargetsTest, EveryTargetIllegalFizzles)
+// CR 608.2b: a target that became illegal after its arrow was drawn is dropped and the spell still resolves for the
+// targets that are left (the Kolaghan's Command shape: creature hexproof in response, player still takes the damage).
+TEST_F(MultiTargetsTest, TargetGainingHexproofInResponseStillResolvesRemainingTargets)
+{
+    startGame();
+    Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Strike", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, players[2]), Response::RespOk);
+    Server_Card *veil = put(players[1], "Test Veil", ZoneNames::STACK);
+    ASSERT_NE(veil, nullptr);
+    ASSERT_EQ(arrow(players[1], veil, golem), Response::RespOk);
+    GameEventStorage veilGes;
+    ASSERT_EQ(resolve(players[1], veil, veilGes), Response::RespOk) << refusalOf(veilGes).toStdString();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
+    EXPECT_EQ(life(players[2]), 37);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Strike"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(life(players[2]), 40);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
+}
+
+// CR 608.2b: every target became illegal after its arrow was drawn, so the spell leaves the stack without resolving.
+TEST_F(MultiTargetsTest, EveryTargetGainingHexproofInResponseLeavesTheStackWithoutResolving)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Pair", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    for (Server_Card *target : {bear, golem}) {
+        Server_Card *veil = put(players[1], "Test Veil", ZoneNames::STACK);
+        ASSERT_NE(veil, nullptr);
+        ASSERT_EQ(arrow(players[1], veil, target), Response::RespOk);
+        GameEventStorage veilGes;
+        ASSERT_EQ(resolve(players[1], veil, veilGes), Response::RespOk) << refusalOf(veilGes).toStdString();
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Pair"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Pair"), 0);
+}
+
+// The PickMode branch excuses a shortfall when the only arrow that fits the link became illegal after it was drawn:
+// the optional creature link takes nothing and the mandatory player link still resolves (CR 608.2b).
+TEST_F(MultiTargetsTest, PickModePromptExcusesATargetThatBecameIllegalAfterTheArrowWasDrawn)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Flex", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, players[2]), Response::RespOk);
+    Server_Card *veil = put(players[1], "Test Veil", ZoneNames::STACK);
+    ASSERT_NE(veil, nullptr);
+    ASSERT_EQ(arrow(players[1], veil, bear), Response::RespOk);
+    GameEventStorage veilGes;
+    ASSERT_EQ(resolve(players[1], veil, veilGes), Response::RespOk) << refusalOf(veilGes).toStdString();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[2]), 37);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Flex"), 1);
+}
+
+// CR 608.2b: a copied spell's arrows carry their drawn legality and link mask too. A copy of Decimate with one target
+// gaining hexproof drops that target and resolves the other three links instead of being refused.
+TEST_F(MultiTargetsTest, CopyOfDecimateWithATargetGainingHexproofStillResolvesRemainingTargets)
+{
+    startGame();
+    Server_Card *relic = put(players[1], "Test Relic", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *idol = put(players[1], "Test Idol", ZoneNames::TABLE);
+    Server_Card *grove = put(players[1], "Test Grove", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Decimate", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, relic), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, idol), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, grove), Response::RespOk);
+    put(players[0], "Test Twin", ZoneNames::STACK);
+    Server_Card *twin = nullptr;
+    Server_Card *copy = nullptr;
+    for (Server_Card *each : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (each->getName() == "Test Twin") {
+            twin = each;
+        }
+    }
+    ASSERT_NE(twin, nullptr);
+    ASSERT_EQ(arrow(players[0], twin, spell), Response::RespOk);
+    GameEventStorage twinGes;
+    ASSERT_EQ(resolve(players[0], twin, twinGes), Response::RespOk) << refusalOf(twinGes).toStdString();
+    for (Server_Card *each : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (each->getName() == "Test Decimate" && each != spell) {
+            copy = each;
+        }
+    }
+    ASSERT_NE(copy, nullptr);
+    Server_Card *veil = put(players[1], "Test Veil", ZoneNames::STACK);
+    ASSERT_NE(veil, nullptr);
+    ASSERT_EQ(arrow(players[1], veil, bear), Response::RespOk);
+    GameEventStorage veilGes;
+    ASSERT_EQ(resolve(players[1], veil, veilGes), Response::RespOk) << refusalOf(veilGes).toStdString();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], copy, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Relic"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Idol"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Grove"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Decimate"), 1); // the original is still there
+}
+
+// CR 707.10, 608.2b: a copy inherits the original's targets as drawn on cast, not re-judged when the copy spell
+// resolves. If a Decimate target gains hexproof BEFORE the copy spell resolves, the copy still resolves the other
+// three links instead of being refused.
+TEST_F(MultiTargetsTest, CopyOfDecimateAfterHexproofResolvesBeforeCopyStillResolvesRemainingTargets)
+{
+    startGame();
+    Server_Card *relic = put(players[1], "Test Relic", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *idol = put(players[1], "Test Idol", ZoneNames::TABLE);
+    Server_Card *grove = put(players[1], "Test Grove", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Decimate", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, relic), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, idol), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, grove), Response::RespOk);
+    put(players[0], "Test Twin", ZoneNames::STACK);
+    Server_Card *twin = nullptr;
+    for (Server_Card *each : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (each->getName() == "Test Twin") {
+            twin = each;
+        }
+    }
+    ASSERT_NE(twin, nullptr);
+    ASSERT_EQ(arrow(players[0], twin, spell), Response::RespOk);
+    put(players[1], "Test Veil", ZoneNames::STACK);
+    Server_Card *veil = nullptr;
+    for (Server_Card *each : players[1]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (each->getName() == "Test Veil") {
+            veil = each;
+        }
+    }
+    ASSERT_NE(veil, nullptr);
+    ASSERT_EQ(arrow(players[1], veil, bear), Response::RespOk);
+    GameEventStorage veilGes;
+    ASSERT_EQ(resolve(players[1], veil, veilGes), Response::RespOk) << refusalOf(veilGes).toStdString();
+    GameEventStorage twinGes;
+    ASSERT_EQ(resolve(players[0], twin, twinGes), Response::RespOk) << refusalOf(twinGes).toStdString();
+    Server_Card *copy = nullptr;
+    for (Server_Card *each : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (each->getName() == "Test Decimate" && each != spell) {
+            copy = each;
+        }
+    }
+    ASSERT_NE(copy, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], copy, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Relic"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Idol"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Grove"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Decimate"), 1);
+}
+
+// CR 601.2c: one lost arrow that was legal at draw for two links cannot excuse both short links alongside an arrow
+// that was illegal at draw for all links.
+TEST_F(MultiTargetsTest, OneSharedLostArrowWithIllegalArrowIsRefused)
+{
+    startGame();
+    Server_Card *automaton = put(players[1], "Test Automaton", ZoneNames::TABLE);
+    Server_Card *grove = put(players[1], "Test Grove", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Shared", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, automaton), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, grove), Response::RespOk);
+    Server_Card *veil = put(players[1], "Test Veil", ZoneNames::STACK);
+    ASSERT_NE(veil, nullptr);
+    ASSERT_EQ(arrow(players[1], veil, automaton), Response::RespOk);
+    GameEventStorage veilGes;
+    ASSERT_EQ(resolve(players[1], veil, veilGes), Response::RespOk) << refusalOf(veilGes).toStdString();
+    GameEventStorage ges;
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains("usable arrows")) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Automaton"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Grove"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Shared"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Shared"), 0);
+}
+
+// CR 608.2b: a multi-link offered trigger whose arrows are unjudged at draw still resolves its remaining legal
+// target when another target gains hexproof in response.
+TEST_F(MultiTargetsTest, MultiLinkTriggerWithTargetGainingHexproofResolvesRemainingTarget)
+{
+    startGame();
+    Server_Card *relic = put(players[1], "Test Relic", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *herald = put(players[0], "Test Herald", ZoneNames::HAND);
+    ASSERT_NE(herald, nullptr);
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(players[0]->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(herald->getId());
+        cmd->set_target_player_id(players[0]->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage moveGes;
+        ASSERT_EQ(players[0]->processGameCommand(command, rc, moveGes), Response::RespOk);
+    }
+    Server_Card *trigger = nullptr;
+    for (Server_Card *each : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (each->isOfferedTrigger() && !each->isOfferedAbility()) {
+            trigger = each;
+        }
+    }
+    ASSERT_NE(trigger, nullptr);
+    ASSERT_EQ(arrow(players[0], trigger, relic), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], trigger, bear), Response::RespOk);
+    Server_Card *veil = put(players[1], "Test Veil", ZoneNames::STACK);
+    ASSERT_NE(veil, nullptr);
+    ASSERT_EQ(arrow(players[1], veil, bear), Response::RespOk);
+    GameEventStorage veilGes;
+    ASSERT_EQ(resolve(players[1], veil, veilGes), Response::RespOk) << refusalOf(veilGes).toStdString();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Relic"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(bear->getDamage(), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Relic"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+// Every mandatory link short after its illegal arrows are dropped, with no vanished target: refused, not fizzled.
+TEST_F(MultiTargetsTest, EveryTargetIllegalIsRefusedRatherThanFizzling)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
@@ -517,9 +788,11 @@ TEST_F(MultiTargetsTest, EveryTargetIllegalFizzles)
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     ASSERT_EQ(arrow(players[0], spell, second), Response::RespOk);
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains("usable arrows")) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2);
-    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Strike"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Strike"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Strike"), 1);
     EXPECT_EQ(life(players[2]), 40);
 }
 
@@ -535,7 +808,10 @@ TEST_F(MultiTargetsTest, AnOpenSplitAsksWhichArrowsGoToTheFirstLink)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 2);
+    // Only the two creature arrows fit the first (creature) link; the player arrow belongs to the second link.
+    ASSERT_EQ(game->getPendingResolve()->spec.options.size(), 2);
+    EXPECT_EQ(game->getPendingResolve()->spec.options.at(0).label, QStringLiteral("Test Bear"));
+    EXPECT_EQ(game->getPendingResolve()->spec.options.at(1).label, QStringLiteral("Test Golem"));
     Command_PromptResponse reply;
     reply.set_prompt_id(game->getPendingResolve()->promptId);
     reply.add_option(0);

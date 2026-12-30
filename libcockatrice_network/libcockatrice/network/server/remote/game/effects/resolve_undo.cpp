@@ -1044,6 +1044,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         auto *arrow = new Server_Arrow(arrowId, spell, targetItem, arrowSnap.arrowColor, arrowSnap.phaseCreated,
                                        arrowSnap.phaseDeleted);
         arrow->setDrawnLegality(static_cast<Server_Arrow::DrawnLegality>(arrowSnap.drawnLegality));
+        arrow->setDrawnLegalLinks(arrowSnap.drawnLegalLinks);
         drawer->addArrow(arrow);
         Event_CreateArrow event;
         ServerInfo_Arrow *arrowInfo = event.mutable_arrow_info();
