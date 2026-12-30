@@ -168,6 +168,47 @@ TEST(SerialIdentityGuard, NoObjectAddressIsCastToAnIntegerKey)
                                << bad.join(QLatin1Char('\n')).toStdString();
 }
 
+// An object address compared as identity: a later card can reuse a deleted source's address. Compare by serial through
+// isEffectSource (server_effect_statics.cpp holds the one address fallback, for an entry with no serial yet).
+TEST(SerialIdentityGuard, EffectStaticSourceCardIsNeverComparedByAddress)
+{
+    const auto sites = sitesOf(QRegularExpression(QStringLiteral("\\bsourceCard\\s*[!=]=")));
+    QStringList bad;
+    for (auto it = sites.constBegin(); it != sites.constEnd(); ++it) {
+        if (it.key() != QLatin1String("server_effect_statics.cpp")) {
+            bad.append(it.value());
+        }
+    }
+    EXPECT_TRUE(bad.isEmpty()) << "sourceCard compared by address (use isEffectSource):\n"
+                               << bad.join(QLatin1Char('\n')).toStdString();
+}
+
+// addEffectStatic reads the serial only from a source still in a live zone. A maker that holds the live host (a token
+// that has since left, its trigger still waiting) must record the serial where it sets sourceCard.
+TEST(SerialIdentityGuard, EveryMakerThatSetsSourceCardRecordsItsSerial)
+{
+    const QRegularExpression assign(QStringLiteral("\\bentry\\.sourceCard\\s*=\\s*([A-Za-z_]+)\\s*;"));
+    QStringList bad;
+    for (const QString &path : gameSources()) {
+        const QString relative = QDir(gameDir()).relativeFilePath(path);
+        const QStringList lines = codeLines(readFile(path));
+        for (qsizetype i = 0; i < lines.size(); ++i) {
+            if (!assign.match(lines.at(i)).hasMatch()) {
+                continue;
+            }
+            bool recorded = false;
+            for (qsizetype j = i; j < qMin(lines.size(), i + 6); ++j) {
+                recorded = recorded || lines.at(j).contains(QStringLiteral("sourceSerial"));
+            }
+            if (!recorded) {
+                bad.append(QStringLiteral("%1:%2: %3").arg(relative).arg(i + 1).arg(lines.at(i).trimmed()));
+            }
+        }
+    }
+    EXPECT_TRUE(bad.isEmpty()) << "entry.sourceCard set without entry.sourceSerial:\n"
+                               << bad.join(QLatin1Char('\n')).toStdString();
+}
+
 namespace
 {
 
