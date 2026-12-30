@@ -1,6 +1,7 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
 #include "game/server_counter.h"
@@ -429,9 +430,10 @@ TEST_F(LethalTest, TwoSourcesAddingUpToLethalLeaveItAndAreFlagged)
     ASSERT_EQ(cast(players[0], "Test Sweep Two", nullptr, ges), Response::RespOk);
     GameEventStorage second;
     ASSERT_EQ(cast(players[0], "Test Sweep Two", nullptr, second), Response::RespOk);
-    // 4 damage in total, none of it lethal from one source: the server doesn't destroy it, and says so.
+    // 4 damage in total, none of it lethal from one source: the server doesn't destroy it. The 2 marked first
+    // survived the last state-based check, so no single source in it was lethal: no notice is needed (CR 120.6).
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Ogre"), 1);
-    EXPECT_EQ(noticeCount(second, Event_GameLogNotice::LETHAL_DAMAGE), 1);
+    EXPECT_EQ(noticeCount(second, Event_GameLogNotice::LETHAL_DAMAGE), 0);
 }
 
 TEST_F(LethalTest, PriorDamageDoesNotStopANewSingleLethalSource)
@@ -458,4 +460,47 @@ TEST_F(LethalTest, UnchosenBranchArmDoesNotCountAsASource)
     ASSERT_EQ(cast(players[0], "Test Branch Sweep", nullptr, ges), Response::RespOk);
     // The chosen (false) arm deals only 2; the unchosen 4-damage arm must not leak in.
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Ogre"), 1);
+}
+
+TEST_F(LethalTest, DamageOfUnknownSourceThatAlreadyReachedToughnessIsLeftToPlayers)
+{
+    startGame();
+    Server_Card *ogre = put(players[1], "Test Ogre", ZoneNames::TABLE);
+    ASSERT_NE(ogre, nullptr);
+    setDamage(players[1], ogre, 4);
+    ASSERT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Ogre"), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(cast(players[0], "Test Sweep Two", nullptr, ges), Response::RespOk);
+    // The 4 already on it may have come from one source (it could have been indestructible): flagged, not decided.
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Ogre"), 1);
+    EXPECT_EQ(noticeCount(ges, Event_GameLogNotice::LETHAL_DAMAGE), 1);
+}
+
+TEST_F(LethalTest, LethalVerdictDecidesTheOgreCaseAndCountsPlannedToughness)
+{
+    startGame();
+    Server_Card *ogre = put(players[1], "Test Ogre", ZoneNames::TABLE);
+    ASSERT_NE(ogre, nullptr);
+    using creaturedamage::LethalVerdict;
+    const rules::CardScriptLibrary &lib = server.library;
+    // 2 earlier + 2 new: lethal in total, no single source of 4.
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, ogre, 4, 4, 2, false, 2), LethalVerdict::SingleSourceShort);
+    // Earlier damage that alone reached the toughness has an unknown source.
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, ogre, 6, 4, 2, false, 4), LethalVerdict::SourceUnknown);
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, ogre, 6, 4, 4, false, 2), LethalVerdict::Lethal);
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, ogre, 1, 4, 1, true, 0), LethalVerdict::Lethal);
+    // Planned toughness: +1 from a planned counter saves 4 damage on a 4/4; a counter taken off makes 3 lethal.
+    creaturedamage::PlannedToughness planned;
+    planned.ptDelta = [](const Server_Card *, int &power, int &toughness, bool) {
+        power += 1;
+        toughness += 1;
+    };
+    int effective = 0;
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, ogre, 4, 4, 4, false, 0, &planned, &effective),
+              LethalVerdict::Survives);
+    EXPECT_EQ(effective, 5);
+    planned.counterLoss = 2;
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, ogre, 3, 4, 3, false, 0, &planned, &effective),
+              LethalVerdict::SingleSourceShort);
+    EXPECT_EQ(effective, 3);
 }

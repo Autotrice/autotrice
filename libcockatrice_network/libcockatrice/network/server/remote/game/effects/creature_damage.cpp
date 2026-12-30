@@ -766,8 +766,24 @@ creaturedamage::LethalVerdict creaturedamage::lethalVerdict(const rules::CardScr
                                                             int damage,
                                                             int toughness,
                                                             int largestSingle,
-                                                            bool deathtouch)
+                                                            bool deathtouch,
+                                                            int priorDamage,
+                                                            const PlannedToughness *planned,
+                                                            int *effectiveToughness)
 {
+    if (planned) {
+        if (planned->ptDelta) {
+            // A +1/+1 counter or a pump an earlier link of this resolve planned counts.
+            int power = 0;
+            int plannedToughness = 0;
+            planned->ptDelta(creature, power, plannedToughness, true);
+            toughness += plannedToughness;
+        }
+        toughness -= planned->counterLoss;
+    }
+    if (effectiveToughness) {
+        *effectiveToughness = toughness;
+    }
     if (deathtouch) {
         return LethalVerdict::Lethal;
     }
@@ -778,7 +794,7 @@ creaturedamage::LethalVerdict creaturedamage::lethalVerdict(const rules::CardScr
             .contains(QStringLiteral("CARDNAME can't be destroyed by lethal damage unless lethal damage dealt by a "
                                      "single source is marked on it.")) &&
         largestSingle < toughness) {
-        return LethalVerdict::SingleSourceShort;
+        return priorDamage >= toughness ? LethalVerdict::SourceUnknown : LethalVerdict::SingleSourceShort;
     }
     return LethalVerdict::Lethal;
 }
@@ -835,14 +851,16 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
         int toughness = 0;
         const bool known = ::toughnessOf(library, m.card, toughness);
         const LethalVerdict verdict = known ? lethalVerdict(library, m.card, m.card->getDamage(), toughness,
-                                                            largestSingle.value(m.card), m.deathtouch)
+                                                            largestSingle.value(m.card), m.deathtouch,
+                                                            qMax(0, m.card->getDamage() - m.dealt))
                                             : (m.deathtouch ? LethalVerdict::Lethal : LethalVerdict::Survives);
+        if (verdict == LethalVerdict::SourceUnknown) {
+            // Ogre Enforcer: only one source's damage counts, and damage marked before this action reached the
+            // toughness with no recorded source, so that case is left to the players with a notice.
+            flags.append({m.card, QStringLiteral("the source of the damage already on it is not known")});
+            continue;
+        }
         if (verdict == LethalVerdict::SingleSourceShort) {
-            // Ogre Enforcer: only one source's damage counts. Damage marked before this action has no recorded
-            // source, so that case is left to the players with a notice.
-            if (m.card->getDamage() > m.dealt) {
-                flags.append({m.card, QStringLiteral("the source of the damage already on it is not known")});
-            }
             continue;
         }
         if (verdict != LethalVerdict::Lethal) {
