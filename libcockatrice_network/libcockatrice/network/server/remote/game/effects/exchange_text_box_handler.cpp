@@ -8,13 +8,13 @@
 // creature they were granted to. Fewer than two legal targets: nothing is exchanged. Undo removes the record.
 
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
-#include "../effect_support.h"
 #include "../server_rules_support.h"
 #include "../server_text_box_swap.h"
 

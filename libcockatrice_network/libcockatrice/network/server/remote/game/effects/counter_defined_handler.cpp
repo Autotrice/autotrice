@@ -1157,8 +1157,8 @@ public:
                 return planExistingOnPlayer(link, ctx, named.first().player, count, rememberAmount, !eachExisting, out);
             }
             QList<EffectTarget> live;
-            if (const QString reason = effectsupport::liveSubjects(
-                    ctx, named, effectsupport::LeavingPolicy::Refuse, QStringLiteral("put the counters on"), live);
+            if (const QString reason = effectsupport::liveSubjects(ctx, named, effectsupport::LeavingPolicy::Refuse,
+                                                                   QStringLiteral("put the counters on"), live);
                 !reason.isEmpty()) {
                 return reason;
             }

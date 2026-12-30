@@ -140,8 +140,8 @@ public:
         if (ctx.targeted) {
             QList<EffectTarget> named = effectsupport::linkTargets(ctx, true);
             QList<EffectTarget> live;
-            if (const QString reason = effectsupport::liveSubjects(
-                    ctx, named, effectsupport::LeavingPolicy::Refuse, QStringLiteral("change the counters"), live);
+            if (const QString reason = effectsupport::liveSubjects(ctx, named, effectsupport::LeavingPolicy::Refuse,
+                                                                   QStringLiteral("change the counters"), live);
                 !reason.isEmpty()) {
                 return reason;
             }

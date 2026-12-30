@@ -18,6 +18,7 @@
 #include "../../server_room.h"
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"
@@ -25,7 +26,6 @@
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
-#include "../effect_support.h"
 #include "../server_rules_support.h"
 
 #include <libcockatrice/rules/card_script.h>

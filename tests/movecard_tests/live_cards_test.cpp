@@ -1,7 +1,8 @@
-#include <cstdint>
 #include "game/effect_handler.h"
 #include "game/effect_support.h"
 #include "game/server_card.h"
+
+#include <cstdint>
 #include <gtest/gtest.h>
 #include <libcockatrice/rng/rng_abstract.h>
 
@@ -12,7 +13,8 @@ namespace
 
 Server_Card *fakeCard(std::uintptr_t address)
 {
-    // A card is never dereferenced by the helpers under test unless the refusal names it, so a stand-in address is enough.
+    // A card is never dereferenced by the helpers under test unless the refusal names it, so a stand-in address is
+    // enough.
     return reinterpret_cast<Server_Card *>(address);
 }
 

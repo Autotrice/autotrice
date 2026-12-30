@@ -7,12 +7,12 @@
 // reports an untapped creature that could block the attacker and doesn't. Undo removes the buffs.
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
-#include "../effect_support.h"
 #include "../server_rules_support.h"
 #include "defined_choosers.h"
 
