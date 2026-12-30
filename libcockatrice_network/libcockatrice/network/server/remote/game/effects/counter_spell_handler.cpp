@@ -59,6 +59,18 @@ QString planCounterSpellArm(PlanArmContext &arm,
     if (rememberSpliced) {
         remembered.produced = true;
     }
+    // RememberTargets$ / RememberCountered$ / RememberForCounter$ / RememberCounteredSA$: the countered stack
+    // objects are the chain's remembered set. Mark it produced even when nothing on the stack is countered:
+    // the set is then a known empty one, so a later `Remembered$Amount` reads 0 instead of refusing (Swift
+    // Silence with no other spell on the stack).
+    const bool remembersCounter =
+        link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True") ||
+        link.param(QStringLiteral("RememberCountered")).trimmed() == QLatin1String("True") ||
+        link.param(QStringLiteral("RememberForCounter")).trimmed() == QLatin1String("True") ||
+        link.param(QStringLiteral("RememberCounteredSA")).trimmed() == QLatin1String("True");
+    if (remembersCounter) {
+        remembered.produced = true;
+    }
     QList<Target> counterSet = allTargets;
     if (!targeted) {
         // STACK-OBJECTS: the subject is a spell or ability on a stack, named by Defined$.
@@ -358,11 +370,7 @@ QString planCounterSpellArm(PlanArmContext &arm,
         // reads its controller or the card itself as `Remembered`).
         // RememberCountered$ / RememberForCounter$ / RememberCounteredSA$ True keep the same stack object
         // for the later links (`Defined$ Remembered`, `Count$RememberedSize`).
-        bool remembersThis = link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True");
-        for (const char *key : {"RememberCountered", "RememberForCounter", "RememberCounteredSA"}) {
-            remembersThis = remembersThis || link.param(QLatin1String(key)).trimmed() == QLatin1String("True");
-        }
-        if (remembersThis && !remembered.cards.contains(ctr.card)) {
+        if (remembersCounter && !remembered.cards.contains(ctr.card)) {
             remembered.cards.append(ctr.card);
             remembered.produced = true;
         }

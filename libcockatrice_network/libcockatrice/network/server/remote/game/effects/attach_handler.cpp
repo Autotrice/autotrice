@@ -1336,9 +1336,12 @@ public:
                         continue;
                     }
                 }
-                const rules::CardFacts candidateFacts = serverrules::factsOf(
+                rules::CardFacts candidateFacts = serverrules::factsOf(
                     *ctx.library, card, p == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+                candidateFacts.rememberedKnown =
+                    ctx.remembered && ctx.remembered->produced && ctx.remembered->pendingTokenGroups.isEmpty();
+                candidateFacts.isRemembered = candidateFacts.rememberedKnown && ctx.remembered->cards.contains(card);
                 rules::Match m = rules::Match::No;
                 if (sameTypeAsHost.isEmpty()) {
                     m = selector.matches(candidateFacts);
@@ -1398,6 +1401,24 @@ public:
         }
         if (prompt.options.isEmpty()) {
             return {}; // nothing legal to choose: the step does nothing
+        }
+        // A deferred RepeatEach pass skips expandLink, so its `Optional$ True` was not asked yet; ask now that a legal
+        // choice exists (no pointless question when nothing can be attached).
+        if (link.has(QStringLiteral("OptionalChoiceUnasked"))) {
+            PromptSpec may;
+            may.kind = PromptSpec::Confirm;
+            may.responderId = chooser ? chooser->getPlayerId() : ctx.caster->getPlayerId();
+            const QString desc = link.param(QStringLiteral("SpellDescription")).trimmed();
+            may.text = QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? QStringLiteral("attach") : desc);
+            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                           {QStringLiteral("no"), QStringLiteral("No")}};
+            QStringList mayKeys;
+            if (!ctx.ask || !ctx.ask(may, mayKeys)) {
+                return {}; // asked: the resolver reports the question
+            }
+            if (mayKeys.value(0) != QLatin1String("yes")) {
+                return {}; // declined: nothing attached, nothing remembered
+            }
         }
         QString chosenKey;
         if (prompt.options.size() == 1) {

@@ -427,6 +427,20 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
         return refuseRepeat(QStringLiteral("repeat:RepeatEach.unspliced"),
                             QStringLiteral("this repeated effect can't be planned; resolve it by hand"));
     }
+    if (plan.fromRemembered && !plan.fromChosen && !plan.fromImprinted && !remembered.pendingTokenGroups.isEmpty()) {
+        // A remembered loop after a `Token | RememberTokens$ True` link (Goldwardens' Gambit): the tokens
+        // exist only once that link's steps run. Pause before the loop where the plan can stop, then splice
+        // its passes in the resumed segment once the real tokens are remembered.
+        if (allowPause) {
+            pausedAtLink = linkIndex;
+            pauseApiName = QStringLiteral("RepeatEach");
+            *stop = true;
+            return std::nullopt;
+        }
+        return refuseRepeat(QStringLiteral("repeat:RepeatEach.remembered-tokens"),
+                            QStringLiteral("the cards this effect repeats for can't be worked out before the "
+                                           "earlier effects run; resolve it by hand"));
+    }
     if (plan.fromImprinted && !steps.isEmpty()) {
         // `RepeatCards$ Card.IsImprinted` after a dig: the found cards are only where they landed (and under
         // their live controller) once the earlier steps have run, so the resolve pauses here and the marker
@@ -704,6 +718,11 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
                                                  : std::function<int(const QString &)>())) {
             if (plan.amountFromVotes) {
                 eachLink = voteexpand::withVotes(eachLink, remembered.voteCounts.value(each));
+            }
+            // Deferred RepeatEach skips expandLink, so an optional Attach choice has not been asked yet.
+            if (eachLink.api == QLatin1String("Attach") && eachLink.has(QStringLiteral("Choices")) &&
+                eachLink.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) {
+                eachLink.params.append({QStringLiteral("OptionalChoiceUnasked"), QStringLiteral("1")});
             }
             spliced.append(eachLink);
             passOf.append(pass);

@@ -342,11 +342,18 @@ public:
             }
         }
         Server_Card *source = spellChoice ? ctx.spell : ctx.sourcePermanent;
-        if (!spellChoice && (!source || !source->getZone() || source->getZone()->getName() != ZoneNames::TABLE ||
-                             !source->getZone()->getPlayer())) {
+        const bool sourceOnBattlefield = source && source->getZone() &&
+                                         source->getZone()->getName() == ZoneNames::TABLE &&
+                                         source->getZone()->getPlayer();
+        // A NameCard whose source left the battlefield as a cost (The Stone Brain exiles itself): the ability's
+        // controller still chooses, and the name lasts for this resolve only (plannedChosenName), like a spell's.
+        const bool sourceGoneName = isName && !spellChoice && source && !sourceOnBattlefield;
+        if (!spellChoice && !sourceOnBattlefield && !sourceGoneName) {
             return QStringLiteral("the permanent that makes the choice is not on the battlefield; choose by hand");
         }
-        auto *controller = spellChoice ? ctx.caster : qobject_cast<Server_Player *>(source->getZone()->getPlayer());
+        auto *controller = spellChoice           ? ctx.caster
+                           : sourceOnBattlefield ? qobject_cast<Server_Player *>(source->getZone()->getPlayer())
+                                                 : ctx.caster;
         if (!controller) {
             return QStringLiteral("the permanent that makes the choice has no controller; choose by hand");
         }
@@ -372,7 +379,8 @@ public:
         // EXCLUDE-CHOSEN: the names this permanent has already chosen are not offered again. With none left the
         // link does nothing and asks nothing (Garth One-Eye after its sixth name).
         if (isName && spec.excludeChosen) {
-            for (const QString &chosen : source->getChosenNames()) {
+            const QStringList alreadyChosen = source ? source->getChosenNames() : QStringList();
+            for (const QString &chosen : alreadyChosen) {
                 spec.options.removeAll(chosen);
             }
             if (spec.options.isEmpty()) {
@@ -591,9 +599,14 @@ public:
         if (isName && ctx.remembered) {
             ctx.remembered->plannedChosenName = value; // E7: later links of this resolve read it as `NamedCard`
         }
-        if (isName && ctx.remembered && ctx.sourcePermanent && ctx.isLeaving && ctx.isLeaving(ctx.sourcePermanent)) {
-            // An earlier link of this chain sacrifices the source, so there is no permanent left to keep the name on:
-            // it lasts for this resolve only, like a spell's name (The Heron Moon).
+        if (isName && (sourceGoneName || (ctx.remembered && ctx.sourcePermanent && ctx.isLeaving &&
+                                          ctx.isLeaving(ctx.sourcePermanent)))) {
+            // An earlier link of this chain sacrifices the source, or its cost already moved it off the battlefield,
+            // so there is no permanent left to keep the name on: it lasts for this resolve only, like a spell's name
+            // (The Heron Moon, The Stone Brain).
+            if (!ctx.remembered) {
+                return QStringLiteral("the chosen name can't be kept for this resolve; choose by hand");
+            }
             if (!rules::chosenNameSpellReaderReasons(link, svars).isEmpty()) {
                 return QStringLiteral(
                     "a later part of this effect reads the chosen name in a way the server can't give "

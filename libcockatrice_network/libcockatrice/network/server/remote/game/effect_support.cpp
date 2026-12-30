@@ -2168,6 +2168,13 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.remembered = list;
         // The stored memory keeps its players with its cards; they are part of the set's size too.
         board.rememberedPlayerCount = static_cast<int>(source->getRememberedPlayers().size());
+    } else if (ctx.remembered && !(ctx.sourcePermanent && source == ctx.sourcePermanent && source->getZone() &&
+                                   source->getZone()->getName() == ZoneNames::TABLE && !source->isRememberedKnown())) {
+        // No battlefield source can hold stored memory for this resolve: its remembered set starts empty, so a
+        // count over it is a real zero (The Stone Brain's `4 - Remembered$Amount` cap before its first exile). Only a
+        // source permanent on the battlefield with unknown stored memory leaves the list unset (refused).
+        board.remembered = QList<rules::CardFacts>();
+        board.rememberedPlayerCount = 0;
     }
     // ChosenCard$...: the cards Defined$ ChosenCard names, resolved by the same reader (a ChooseCard link's picks,
     // else the ones the source permanent keeps). An empty list is a real zero; a refusal leaves it unknown.

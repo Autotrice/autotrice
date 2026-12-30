@@ -2608,7 +2608,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         int pass = 0;
         for (const Target &each : subjects) {
             Server_Player *const eachController = each.card ? each.controller : each.player;
-            passSubjectCards.append(mixedTargets ? each.card : nullptr);
+            passSubjectCards.append(each.card);
             passSubjectPlayers.append(mixedTargets && !each.card ? each.player : nullptr);
             QList<rules::ScriptAbility> passLinks = plan.instantiateCard(eachController->getPlayerId());
             if (mixedTargets && !each.card) {
@@ -2676,8 +2676,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             newPass.insert(marker + i, {group, passOf.at(i).second});
         }
         repeatPass = newPass;
+        // Frame each pass on its own target card: a body link of a targeted loop reads it as `Remembered` /
+        // `RememberedLKI` (Luminate Primordial's life gain equal to the exiled target's power).
+        repeatPassCards[group] = passSubjectCards;
         if (mixedTargets) {
-            repeatPassCards[group] = passSubjectCards;
             repeatPassPlayers[group] = passSubjectPlayers;
         }
         resolvesegment::spliceLateLinks(supportedLate, marker, int(spliced.size()) - 1);
