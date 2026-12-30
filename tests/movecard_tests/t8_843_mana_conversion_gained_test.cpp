@@ -269,6 +269,7 @@ TEST_F(GainedManaConversionTest, AGainedManaCostIsPaidWithTheStaticsConversion)
     put(players[0], "Mana Source");
     Server_Card *thief = put(players[0], "Convert Thief");
     ASSERT_NE(thief, nullptr);
+    thief->setSummoningSick(false);
     const std::string key = keyFrom(thief, thief);
     ASSERT_FALSE(key.empty());
     setPool(players[0], "u", 1);
@@ -283,6 +284,7 @@ TEST_F(GainedManaConversionTest, WithoutManaConversionTheColouredCostStillNeedsI
     put(players[0], "Mana Source");
     Server_Card *thief = put(players[0], "Plain Thief");
     ASSERT_NE(thief, nullptr);
+    thief->setSummoningSick(false);
     const std::string key = keyFrom(thief, thief);
     ASSERT_FALSE(key.empty());
     setPool(players[0], "u", 1);
@@ -298,6 +300,7 @@ TEST_F(GainedManaConversionTest, OnlyTheStaticThatGaveTheAbilityConverts)
     Server_Card *receiver = put(players[0], "Receiver");
     Server_Card *plain = put(players[0], "Plain Lord");
     ASSERT_NE(receiver, nullptr);
+    receiver->setSummoningSick(false);
     const std::string plainKey = keyFrom(receiver, plain);
     ASSERT_FALSE(plainKey.empty());
     Server_Card *converting = put(players[0], "Convert Lord");

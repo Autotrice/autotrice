@@ -3159,14 +3159,6 @@ void Server_Game::notePlayerEvent(rules::TriggerSpec::Event kind,
     if (!automateCardEffects) {
         return;
     }
-    // One dilemma per chooser: a choice's plan may be rebuilt (after its own prompt answer) without facing it twice.
-    if (kind == rules::TriggerSpec::Event::FacesDilemma) {
-        for (const TriggerEvent &pending : pendingTriggerEvents) {
-            if (pending.kind == kind && pending.controllerId == playerId && pending.eventAmount == amount) {
-                return;
-            }
-        }
-    }
     TriggerEvent event;
     event.kind = kind;
     event.controllerId = playerId;
