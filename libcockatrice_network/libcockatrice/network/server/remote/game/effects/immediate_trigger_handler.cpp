@@ -26,6 +26,12 @@
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 
+namespace effecthandlers
+{
+/// The stack annotation of an offered trigger; a face-down source reads as "a face-down card" (CR 708.2).
+QString triggerAnnotation(const EffectPlanContext &ctx, const QString &desc);
+} // namespace effecthandlers
+
 namespace
 {
 
@@ -822,11 +828,8 @@ public:
 
         const rules::ScriptAbility execLink = rules::ScriptAbility::parse(ctx.svars->value(execute));
         const QString desc = execLink.param(QStringLiteral("SpellDescription")).trimmed();
-        const QString sourceName = ctx.sourceLabel();
-        const QString annotation =
-            (desc.isEmpty() ? QStringLiteral("Trigger: %1. Resolve it, or move it away to decline.").arg(sourceName)
-                            : QStringLiteral("Trigger: %1 — %2").arg(sourceName, desc))
-                .left(kMaxAnnotationLength);
+        const QString sourceName = ctx.spell->getName(); // the stack object's own name, not a label
+        const QString annotation = effecthandlers::triggerAnnotation(ctx, desc);
 
         std::optional<rules::CardFacts> sourceFacts;
         if (ctx.sourcePermanent && ctx.library && ctx.sourcePermanent->getZone() &&
@@ -896,6 +899,13 @@ public:
 
 namespace effecthandlers
 {
+QString triggerAnnotation(const EffectPlanContext &ctx, const QString &desc)
+{
+    const QString sourceName = ctx.sourceLabelOr(QStringLiteral("a face-down card"));
+    return (desc.isEmpty() ? QStringLiteral("Trigger: %1. Resolve it, or move it away to decline.").arg(sourceName)
+                           : QStringLiteral("Trigger: %1 — %2").arg(sourceName, desc))
+        .left(kMaxAnnotationLength);
+}
 
 std::shared_ptr<const EffectHandler> makeImmediateTriggerHandler()
 {

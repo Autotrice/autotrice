@@ -12,6 +12,11 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rng/rng_abstract.h>
 
+namespace effecthandlers
+{
+QString triggerAnnotation(const EffectPlanContext &ctx, const QString &desc);
+}
+
 RNG_Abstract *rng = nullptr;
 
 TEST(SourceLabelTest, NoSpellGivesNoLabelAndTheFallback)
@@ -38,4 +43,18 @@ TEST(SourceLabelTest, AFaceDownSpellNeverNamesItself)
     ctx.spell = &spell;
     EXPECT_TRUE(ctx.sourceLabel().isEmpty());
     EXPECT_EQ(ctx.sourceLabelOr(QStringLiteral("The effect")), QStringLiteral("The effect"));
+}
+
+TEST(SourceLabelTest, ATriggerAnnotationNamesAFaceUpSourceAndNeverReadsBlankForAFaceDownOne)
+{
+    Server_Card spell({QStringLiteral("Test Spell"), QStringLiteral("x")}, 1, 0, 0);
+    EffectPlanContext ctx;
+    ctx.spell = &spell;
+    EXPECT_EQ(effecthandlers::triggerAnnotation(ctx, {}),
+              QStringLiteral("Trigger: Test Spell. Resolve it, or move it away to decline."));
+    spell.setFaceDown(true);
+    EXPECT_EQ(effecthandlers::triggerAnnotation(ctx, {}),
+              QStringLiteral("Trigger: a face-down card. Resolve it, or move it away to decline."));
+    EXPECT_EQ(effecthandlers::triggerAnnotation(ctx, QStringLiteral("draw")),
+              QStringLiteral("Trigger: a face-down card \u2014 draw"));
 }
