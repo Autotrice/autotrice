@@ -469,9 +469,12 @@ TEST_F(ReplMovedTest, ShelteredValleySacrificesTheOtherOneAsItEntersAndUndoes)
     ASSERT_NE(second, nullptr);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Sheltered Valley"), 1);
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Sheltered Valley"), 1);
+    // The sacrifice is part of the enter event, so one undo takes back both: the first Valley stands, the second is in
+    // hand again.
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
-    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Sheltered Valley"), 2);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Sheltered Valley"), 1);
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Sheltered Valley"), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Sheltered Valley"), 1);
 }
 
 // A card that resolves onto the battlefield takes the planned enter path, not the hand-move one.
