@@ -21,11 +21,15 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QCoreApplication>
+#include <QEvent>
+#include <QPointer>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -258,6 +262,13 @@ const char *kScripts[][2] = {
     {"watcher", "Name:Test Watcher\nManaCost:1\nTypes:Artifact\n"
                 "A:AB$ DelayedTrigger | Cost$ 0 | Mode$ AbilityCast | ValidActivatingPlayer$ You | "
                 "ValidSA$ SpellAbility.!ManaAbility | ThisTurn$ True | Execute$ Heal\n"
+                "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+    // #4643: a token whose ability registers a delayed dies-trigger on its target; the token is gone before the
+    // target dies.
+    {"mourner", "Name:Test Mourner\nManaCost:1 B\nTypes:Creature Spirit\nPT:1/1\n"
+                "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ +1 | SubAbility$ Delay\n"
+                "SVar:Delay:DB$ DelayedTrigger | Mode$ ChangesZone | RememberObjects$ Targeted | "
+                "ValidCard$ Card.IsTriggerRemembered | Origin$ Battlefield | Destination$ Graveyard | Execute$ Heal\n"
                 "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
     {"tapper", "Name:Test Tapper\nManaCost:1\nTypes:Artifact\n"
                "A:AB$ Draw | Cost$ 0 | NumCards$ 1\n"},
@@ -1356,4 +1367,53 @@ TEST_F(DelayedTriggerTest, AttackersDeclaredModeFiresOnce)
     GameEventStorage rec;
     game->recomputeStatics(rec);
     EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "it fires once";
+}
+
+// #4643: a delayed trigger outlives the token that registered it. When another creature dies, offerTriggers asks
+// whether the mover is the delayed trigger's own source: it compares the stored serial and never reads the deleted
+// token through sourceCard.
+TEST_F(DelayedTriggerTest, ADelayedTriggerWhoseTokenSourceWasDeletedComparesBySerial)
+{
+    int argc = 1;
+    char name[] = "delayed_trigger_test";
+    char *argv[] = {name, nullptr};
+    QCoreApplication app(argc, argv); // deleteLater is only carried out while there is one
+    startGame();
+    Command_CreateToken tokenCmd;
+    tokenCmd.set_zone(ZoneNames::TABLE);
+    tokenCmd.set_card_name("Test Mourner");
+    tokenCmd.set_pt("1/1");
+    tokenCmd.set_destroy_on_zone_change(true);
+    ResponseContainer rc(0);
+    GameEventStorage setup;
+    ASSERT_EQ(players[0]->cmdCreateToken(tokenCmd, rc, setup), Response::RespOk);
+    QPointer<Server_Card> token = players[0]->getZones().value(ZoneNames::TABLE)->getCards().last();
+    ASSERT_EQ(token->getName(), QStringLiteral("Test Mourner"));
+    const quintptr tokenSerial = token->getSerial();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+
+    ASSERT_EQ(activate(players[0], token), Response::RespOk);
+    Server_Card *ability = offeredAbility(players[0]);
+    ASSERT_NE(ability, nullptr);
+    ASSERT_EQ(arrow(players[0], ability, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    ASSERT_TRUE(game->getEffectStatics()[0].delayed);
+    EXPECT_EQ(game->getEffectStatics()[0].sourceSerial, tokenSerial) << "the delayed trigger records its source";
+
+    game->clearResolveHistory();                       // no undo snapshot left to park the token: it is deleted
+    moveTo(game, players[0], token, ZoneNames::EXILE); // a token leaving the battlefield ceases to exist
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    ASSERT_TRUE(token.isNull()) << "the token is really gone";
+    ASSERT_EQ(game->getEffectStatics().size(), 1) << "the delayed trigger outlives its source";
+    ASSERT_EQ(offersOn(players[0]), 0);
+
+    moveTo(game, players[0], bear, ZoneNames::GRAVE);
+    ASSERT_EQ(offersOn(players[0]), 1) << "the Bear dying sets the delayed trigger off";
+    const int before = life(players[0]);
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], firstOffer(players[0]), done), Response::RespOk) << refusalOf(done).toStdString();
+    EXPECT_EQ(life(players[0]), before + 2);
 }

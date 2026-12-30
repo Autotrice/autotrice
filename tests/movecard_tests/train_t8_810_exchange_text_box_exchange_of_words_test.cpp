@@ -20,6 +20,9 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QCoreApplication>
+#include <QEvent>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <gtest/gtest.h>
@@ -518,7 +521,7 @@ TEST_F(ExchangeTextBoxTest, exchange_of_words_chained_exchange_stores_the_receiv
 
     ASSERT_EQ(game->textBoxSwaps().size(), 2);
     const TextBoxSwap &second = game->textBoxSwaps().last();
-    const rules::CardFace *forBear = second.objectA == bear ? second.facesForA : second.facesForB;
+    const rules::CardFace *forBear = second.serialA == bear->getSerial() ? second.facesForA : second.facesForB;
     ASSERT_NE(forBear, nullptr);
     EXPECT_EQ(forBear->name, QStringLiteral("Test Brute")) << "the Bear's triggers are looked up under the Brute";
 }
@@ -687,7 +690,7 @@ TEST_F(ExchangeTextBoxTest, a_new_text_box_at_an_old_address_is_read)
     received.statics = {rules::ScriptAbility::parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1")};
     TextBoxSwap swap;
     swap.id = 1;
-    swap.objectA = bear;
+    swap.serialA = bear->getSerial();
     swap.zoneChangesA = bear->getZoneChanges();
     swap.facesForA = &received;
     game->textBoxSwaps().append(swap);
@@ -757,6 +760,56 @@ TEST_F(ExchangeTextBoxTest, departed_holder_survives_a_deleted_token_partner)
     ASSERT_EQ(offerOn(players[1]), nullptr);
     dies(players[1], flier);
     EXPECT_EQ(offerOn(players[1]), nullptr) << "the deleted token is never read; the swap is long over";
+}
+
+// #4643: a swap that lasts for its source outlives a token partner. When the token is deleted, the survivor leaving
+// must still find its swap by stored serial: nothing the swap recorded is dereferenced (the token's memory is gone).
+TEST_F(ExchangeTextBoxTest, source_tied_swap_outlives_a_deleted_token_partner_by_serial)
+{
+    int argc = 1;
+    char name[] = "exchange_text_box_test";
+    char *argv[] = {name, nullptr};
+    QCoreApplication app(argc, argv); // deleteLater is only carried out while there is one
+    startGame();
+    ResponseContainer rc(0);
+    GameEventStorage setup;
+    Command_CreateToken tokenCmd;
+    tokenCmd.set_zone(ZoneNames::TABLE);
+    tokenCmd.set_card_name("Test Reaper");
+    tokenCmd.set_pt("2/2");
+    tokenCmd.set_destroy_on_zone_change(true);
+    ASSERT_EQ(players[0]->cmdCreateToken(tokenCmd, rc, setup), Response::RespOk);
+    QPointer<Server_Card> token = players[0]->getZones().value(ZoneNames::TABLE)->getCards().last();
+    Server_Card *flier = put(players[1], "Test Flier", ZoneNames::TABLE);
+    const quintptr tokenSerial = token->getSerial();
+    const quintptr flierSerial = flier->getSerial();
+    exchange("Test Exchange", {token, flier});
+    ASSERT_EQ(game->textBoxSwaps().size(), 1);
+    const TextBoxSwap &swap = game->textBoxSwaps().first();
+    EXPECT_TRUE((swap.serialA == tokenSerial && swap.serialB == flierSerial) ||
+                (swap.serialA == flierSerial && swap.serialB == tokenSerial))
+        << "the swap holds both permanents by serial";
+    EXPECT_NE(swap.sourceSerial, quintptr(0)) << "Duration$ AsLongAsInPlay: tied to the enchantment";
+
+    // A token leaving the battlefield ceases to exist. With no undo history left to name it, it is deleted, not
+    // parked; it is moved directly so no new command snapshot holds it either.
+    game->clearResolveHistory();
+    {
+        CardToMove move;
+        move.set_card_id(token->getId());
+        GameEventStorage ges;
+        Server_CardZone *from = token->getZone();
+        ASSERT_EQ(players[0]->moveCard(ges, from, {&move}, players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+        game->offerTriggers(ges);
+    }
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    ASSERT_TRUE(token.isNull()) << "the token is really gone";
+    ASSERT_EQ(offerOn(players[1]), nullptr);
+    ASSERT_EQ(game->textBoxSwaps().size(), 1) << "the swap lasts while the enchantment stays";
+
+    dies(players[1], flier);
+    EXPECT_NE(offerOn(players[1]), nullptr) << "the Flier still read the Reaper's leaves-trigger when it left";
 }
 
 TEST_F(ExchangeTextBoxTest, a_conceded_players_permanent_does_not_keep_a_swap_alive)

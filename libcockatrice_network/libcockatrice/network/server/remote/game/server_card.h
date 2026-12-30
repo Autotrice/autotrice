@@ -1019,8 +1019,9 @@ private:
     /// GRAVE-HOST: the graveyard card's zone-change count when recorded, so a card that left that graveyard and
     /// came back (CR 400.7) is not taken for the same object (-1: not recorded).
     int enchantedGraveZoneChanges = -1;
-    /// GRAVE-HOST: the host card's object address when recorded (0: unknown). The card keeps its address when it
-    /// changes zones under another player's control and only its id changes, so an undo can follow it.
+    /// GRAVE-HOST: the host card's serial (getSerial()) when recorded (0: unknown). The card keeps its serial when it
+    /// changes zones under another player's control and only its id changes, so an undo can follow it (#4643: a
+    /// serial, never an address, so a deleted host's address reused by a new card is not taken for it).
     quintptr enchantedGraveHostObject = 0;
     Server_Card *stashedCard;
     // Merged permanents (mutate, CR 702.140 / 730): the cards merged into this one, oldest first, owned by it and in
@@ -2287,13 +2288,13 @@ public:
     {
         return enchantedGraveZoneChanges;
     }
-    /// GRAVE-HOST: the recorded host's object address, or 0 when not recorded.
+    /// GRAVE-HOST: the recorded host's serial (getSerial()), or 0 when not recorded.
     quintptr getEnchantedGraveHostObject() const
     {
         return enchantedGraveHostObject;
     }
     /// GRAVE-HOST: sets (or with -1, -1 clears) the graveyard card this Aura enchants, with its zone-change count
-    /// and object address.
+    /// and serial.
     void setEnchantedGraveHost(int cardId, int ownerId, int zoneChanges = -1, quintptr hostObject = 0)
     {
         enchantedGraveCardId = cardId;

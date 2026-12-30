@@ -133,13 +133,13 @@ public:
             return refuse(QStringLiteral("a chosen creature has no script; exchange the text boxes by hand"));
         }
         TextBoxSwap swap;
-        swap.objectA = legal[0];
+        swap.serialA = legal[0]->getSerial();
         swap.zoneChangesA = legal[0]->getZoneChanges();
-        swap.objectB = legal[1];
+        swap.serialB = legal[1]->getSerial();
         swap.zoneChangesB = legal[1]->getZoneChanges();
         swap.endsWithEither = !lastsWithSource;
         if (lastsWithSource) {
-            swap.sourceObject = source;
+            swap.sourceSerial = source->getSerial();
             swap.sourceZoneChanges = source->getZoneChanges();
         }
         swap.facesForA = faceB;
