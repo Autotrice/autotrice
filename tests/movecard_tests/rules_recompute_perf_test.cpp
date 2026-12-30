@@ -38,6 +38,7 @@
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
@@ -255,6 +256,33 @@ const char *kScripts[][2] = {
                    "AddStaticAbility$ TemurStatic\n"
                    "SVar:TemurStatic:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | "
                    "AddKeyword$ Trample & Haste\n"},
+    // #4595: grantors that name only themselves, one that names other cards, and an enchantment that does nothing.
+    {"test_relic", "Name:Test Relic\nManaCost:1 U R\nTypes:Enchantment\n"},
+    {"test_mode_siege", "Name:Test Mode Siege\nManaCost:1 U R\nTypes:Enchantment\n"
+                        "K:ETBReplacement:Other:PickMode\n"
+                        "SVar:PickMode:DB$ GenericChoice | Choices$ Jeskai,Temur | Defined$ You | SetChosenMode$ True\n"
+                        "SVar:Jeskai:DB$ Nothing | SpellDescription$ Jeskai\n"
+                        "SVar:Temur:DB$ Nothing | SpellDescription$ Temur\n"
+                        "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.ChosenModeJeskai | "
+                        "AddStaticAbility$ JeskaiStatic\n"
+                        "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.ChosenModeTemur | "
+                        "AddStaticAbility$ TemurStatic\n"
+                        "SVar:JeskaiStatic:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Vigilance\n"
+                        "SVar:TemurStatic:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | "
+                        "AddKeyword$ Trample & Haste\n"},
+    {"test_ward_siege", "Name:Test Ward Siege\nManaCost:1 W\nTypes:Enchantment\n"
+                        "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.ChosenModeTemur | "
+                        "AddReplacementEffect$ TappedLands\n"
+                        "SVar:TappedLands:Event$ Moved | ValidCard$ Land.OppCtrl | Destination$ Battlefield | "
+                        "ReplaceWith$ ETBTapped | ReplacementResult$ Updated | ActiveZones$ Battlefield\n"
+                        "SVar:ETBTapped:DB$ Tap | ETB$ True | Defined$ ReplacedCard\n"},
+    {"test_unsure_siege", "Name:Test Unsure Siege\nManaCost:1 W\nTypes:Enchantment\n"
+                          "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.Paired | "
+                          "AddStaticAbility$ Boost\n"
+                          "SVar:Boost:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1\n"},
+    {"test_teacher", "Name:Test Teacher\nManaCost:2 G\nTypes:Enchantment\n"
+                     "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ Lesson\n"
+                     "SVar:Lesson:Mode$ Continuous | Affected$ Card.Self | AddPower$ 1\n"},
     {"test_goader", "Name:Test Goader\nManaCost:2 R\nTypes:Enchantment\n"
                     "S:Mode$ Continuous | Affected$ Creature.OppCtrl | Goad$ True\n"},
     {"test_goad_lender", "Name:Test Goad Lender\nManaCost:2 R\nTypes:Enchantment\n"
@@ -2488,6 +2516,168 @@ TEST_F(RulesRecomputePerfTest, AttackersAreJudgedBeforeAnyOfThemTaps)
     ASSERT_EQ(confirmAttackers(), Response::RespOk);
     EXPECT_TRUE(captain->getTapped());
     EXPECT_FALSE(bear->getTapped()) << "the Captain was untapped when both were declared";
+}
+
+// #4595: a Siege whose mode is not chosen gives nothing to anyone, so the combat damage step works out no more facts
+// than with an enchantment that has no abilities in its place.
+TEST_F(RulesRecomputePerfTest, SelfOnlyGrantorWithoutItsModeCostsNoFactsInCombatDamage)
+{
+    const auto damageFacts = [&](const char *enchantment) -> quint64 {
+        Server_Card *attacker = putQuiet(players[0], QStringLiteral("Test Bear"));
+        for (int p = 0; p < 4; ++p) {
+            for (int i = 0; i < 8; ++i) {
+                makeCard(players[p], QStringLiteral("Test Bear"));
+            }
+        }
+        makeCard(players[0], QString::fromLatin1(enchantment));
+        if (!attacker) {
+            return 0;
+        }
+        beginDeclareAttackers();
+        EXPECT_EQ(declareAttack(attacker), Response::RespOk);
+        EXPECT_EQ(confirmAttackers(), Response::RespOk);
+        game->setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
+        GameCommand blocks;
+        blocks.MutableExtension(Command_ConfirmCombat::ext)->set_step(Command_ConfirmCombat::BLOCKERS);
+        EXPECT_EQ(send(players[1], blocks), Response::RespOk);
+        GameCommand damage;
+        damage.MutableExtension(Command_DealCombatDamage::ext)->set_preview(false);
+        const int life = players[1]->getLifeTotal();
+        const quint64 before = serverrules::factsBuiltCount();
+        EXPECT_EQ(send(players[0], damage), Response::RespOk);
+        const quint64 built = serverrules::factsBuiltCount() - before;
+        EXPECT_EQ(players[1]->getLifeTotal(), life - 2);
+        return built;
+    };
+    const quint64 plain = damageFacts("Test Relic");
+    delete game;
+    game = nullptr;
+    ASSERT_NO_FATAL_FAILURE(startGame());
+    const quint64 withSiege = damageFacts("Test Siege");
+    std::cerr << "[PERF] SelfOnlyGrantorWithoutItsModeCostsNoFactsInCombatDamage: facts built: plain=" << plain
+              << ", with the Siege=" << withSiege << "\n";
+    EXPECT_GT(plain, 0U);
+    EXPECT_LE(withSiege, plain);
+}
+
+// #4595: which cards a grantor's selector is judged for, for both kinds of grant. Only the grantor itself can match a
+// Self-only selector; every other selector is still judged for every receiver.
+TEST_F(RulesRecomputePerfTest, OnlyASelectorThatNamesOtherCardsIsJudgedForEveryReceiver)
+{
+    for (int p = 0; p < 4; ++p) {
+        ASSERT_NE(makeCard(players[p], QStringLiteral("Test Bear")), nullptr);
+        ASSERT_NE(makeCard(players[p], QStringLiteral("Test Bear")), nullptr);
+    }
+    struct Read
+    {
+        QStringList receivers; ///< the names of the cards that got a line, `?` behind an uncertain one
+        quint64 bearFacts = 0; ///< facts built while asking for the bears
+        bool empty = false;
+    };
+    const auto readGrants = [&](bool replacements, bool cached) {
+        serverrules::setEvalCacheEnabledForTest(cached);
+        Read read;
+        {
+            const serverrules::BoardEvalScope scope(game, server.library);
+            const StaticGrants grants(game, server.library, false, false, false, false, replacements);
+            read.empty = grants.empty();
+            for (Server_Player *player : players) {
+                for (const Server_Card *receiver : zone(player, ZoneNames::TABLE)->getCards()) {
+                    const quint64 before = serverrules::factsBuiltCount();
+                    for (const GrantedStatic &line : grants.of(receiver)) {
+                        read.receivers.append(receiver->getName() + (line.uncertain ? QStringLiteral("?") : QString()));
+                    }
+                    if (receiver->getName() == QLatin1String("Test Bear")) {
+                        read.bearFacts += serverrules::factsBuiltCount() - before;
+                    }
+                }
+            }
+        }
+        serverrules::setEvalCacheEnabledForTest(true);
+        read.receivers.sort();
+        return read;
+    };
+    const auto check = [&](bool replacements, const QStringList &receivers) {
+        for (const bool cached : {true, false}) {
+            const Read read = readGrants(replacements, cached);
+            EXPECT_EQ(read.receivers, receivers) << read.receivers.join(QLatin1Char('|')).toStdString() << cached;
+            EXPECT_EQ(read.bearFacts, 0U) << cached;
+            EXPECT_EQ(read.empty, receivers.isEmpty()) << cached;
+        }
+    };
+    Server_Card *siege = makeCard(players[0], QStringLiteral("Test Siege"));
+    Server_Card *ward = makeCard(players[0], QStringLiteral("Test Ward Siege"));
+    ASSERT_TRUE(siege && ward);
+    for (const char *mode : {"", "Jeskai", "Temur", "Jeskai", ""}) {
+        SCOPED_TRACE(mode);
+        siege->setChosenMode(QString::fromLatin1(mode));
+        ward->setChosenMode(QString::fromLatin1(mode));
+        const bool temur = siege->getChosenMode() == QLatin1String("Temur");
+        check(false, temur ? QStringList{"Test Siege"} : QStringList{});
+        check(true, temur ? QStringList{"Test Ward Siege"} : QStringList{});
+    }
+
+    // A test the server can't answer stays a maybe.
+    ASSERT_NE(makeCard(players[1], QStringLiteral("Test Unsure Siege")), nullptr);
+    check(false, {"Test Unsure Siege?"});
+
+    ASSERT_NE(makeCard(players[0], QStringLiteral("Test Teacher")), nullptr);
+    for (const bool cached : {true, false}) {
+        const Read read = readGrants(false, cached);
+        EXPECT_EQ(read.receivers, (QStringList{"Test Bear", "Test Bear", "Test Unsure Siege?"})) << cached;
+        EXPECT_GE(read.bearFacts, 8U) << cached;
+    }
+}
+
+// #4595: the mode as the game sets it: open, chosen, taken back by undo, chosen again and changed.
+TEST_F(RulesRecomputePerfTest, SelfOnlyGrantorFollowsItsModeCachedAndUncached)
+{
+    Server_Card *flyer = putQuiet(players[0], QStringLiteral("Test Flyer"));
+    Server_Card *theirs = putQuiet(players[1], QStringLiteral("Test Flyer"));
+    Server_Card *siege = makeCard(players[0], QStringLiteral("Test Mode Siege"), ZoneNames::STACK);
+    ASSERT_TRUE(flyer && theirs && siege);
+    const QStringList plain{"2/1", "Flying", "not goaded"};
+    const QStringList temur{"3/1", "Flying", "Haste", "Trample", "not goaded"};
+    const QStringList jeskai{"2/1", "Flying", "Vigilance", "not goaded"};
+    const auto expectState = [&](const QStringList &expected) {
+        for (const bool cached : {true, false}) {
+            const QStringList state = stateOf(flyer, cached);
+            EXPECT_EQ(state, expected) << state.join(QLatin1Char('|')).toStdString() << cached;
+            EXPECT_EQ(stateOf(theirs, cached), plain) << cached;
+        }
+    };
+    const auto choose = [&](const QString &mode) {
+        GameCommand resolve;
+        resolve.MutableExtension(Command_ResolveCard::ext)->set_card_id(siege->getId());
+        ASSERT_EQ(send(players[0], resolve), Response::RespOk);
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr);
+        GameCommand command;
+        auto *answer = command.MutableExtension(Command_PromptResponse::ext);
+        answer->set_prompt_id(pending->promptId);
+        for (int i = 0; i < pending->spec.options.size(); ++i) {
+            if (pending->spec.options[i].label == mode) {
+                answer->add_option(i);
+            }
+        }
+        ASSERT_EQ(answer->option_size(), 1);
+        ASSERT_EQ(send(players[0], command), Response::RespOk);
+        ASSERT_EQ(siege->getChosenMode(), mode);
+    };
+    expectState(plain);
+    ASSERT_NO_FATAL_FAILURE(choose(QStringLiteral("Temur")));
+    expectState(temur);
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    ASSERT_TRUE(siege->getChosenMode().isEmpty());
+    expectState(plain);
+    ASSERT_NO_FATAL_FAILURE(choose(QStringLiteral("Jeskai")));
+    expectState(jeskai);
+    siege->setChosenMode(QStringLiteral("Temur"));
+    expectState(temur);
+    siege->setChosenMode(QString());
+    expectState(plain);
 }
 
 } // namespace

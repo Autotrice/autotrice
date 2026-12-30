@@ -106,6 +106,12 @@ private:
         const rules::ScriptAbility *line;
         rules::AbilityGrant grant;
         bool uncertain = false;
+        bool onlyItself = false; ///< the selector names the grantor alone (ValidSelector::namesOnlySource)
+
+        [[nodiscard]] bool mayReach(const Server_Card *receiver) const
+        {
+            return !onlyItself || source == receiver;
+        }
     };
     Server_Game *game;
     const rules::CardScriptLibrary &library;
