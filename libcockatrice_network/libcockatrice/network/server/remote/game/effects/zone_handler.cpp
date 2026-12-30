@@ -2506,14 +2506,12 @@ public:
             }
             bool useAlternative = spec.destAltSVarCompare.test(value, spec.destAltSVarCompare.value);
             if (useAlternative && !spec.destAltSVarMandatory) {
-                PromptSpec prompt;
-                prompt.kind = PromptSpec::PickMode;
-                prompt.responderId = ctx.caster ? ctx.caster->getPlayerId() : 0;
+                PromptSpec prompt =
+                    twoOptionPrompt(PromptSpec::PickMode, ctx.caster ? ctx.caster->getPlayerId() : 0,
+                                    QStringLiteral("Put the card into the alternative zone?"), QStringLiteral("yes"),
+                                    QStringLiteral("no"), QStringLiteral("Yes"), QStringLiteral("No"));
                 prompt.min = 1;
                 prompt.max = 1;
-                prompt.text = QStringLiteral("Put the card into the alternative zone?");
-                prompt.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                                  {QStringLiteral("no"), QStringLiteral("No")}};
                 QStringList keys;
                 if (!ctx.ask(prompt, keys)) {
                     return {}; // the question is pending
@@ -3900,12 +3898,7 @@ public:
                 link.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("TargetedController");
             if (!targets.isEmpty() && allCards && ctx.caster && !controllerAnswered &&
                 (optional == QLatin1String("True") || optional == QLatin1String("You"))) {
-                PromptSpec may;
-                may.kind = PromptSpec::Confirm;
-                may.responderId = ctx.caster->getPlayerId();
-                may.text = QStringLiteral("Move the targeted card(s)?");
-                may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                               {QStringLiteral("no"), QStringLiteral("No")}};
+                PromptSpec may = confirmPrompt(ctx.caster->getPlayerId(), QStringLiteral("Move the targeted card(s)?"));
                 QStringList keys;
                 if (!ctx.ask(may, keys)) {
                     return {}; // the resolver reports the question
@@ -6358,12 +6351,7 @@ private:
                 return {}; // no creature to encode on: skip the "may", the card stays in the graveyard
             }
             if (link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) {
-                PromptSpec may;
-                may.kind = PromptSpec::Confirm;
-                may.responderId = ctx.caster->getPlayerId();
-                may.text = QStringLiteral("Do you want to ChangeZone?");
-                may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                               {QStringLiteral("no"), QStringLiteral("No")}};
+                PromptSpec may = confirmPrompt(ctx.caster->getPlayerId(), QStringLiteral("Do you want to ChangeZone?"));
                 QStringList mayKeys;
                 if (!ctx.ask(may, mayKeys)) {
                     return {}; // the resolver reports the question

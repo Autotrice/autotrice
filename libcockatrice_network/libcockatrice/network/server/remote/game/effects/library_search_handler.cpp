@@ -677,15 +677,13 @@ QString planSearchBy(const rules::ScriptAbility &link,
         }
         bool useAlternative = spec.destAltSVarCompare.test(value, spec.destAltSVarCompare.value);
         if (useAlternative && !spec.destAltSVarMandatory) {
-            PromptSpec prompt;
-            prompt.kind = PromptSpec::PickMode;
-            prompt.responderId = searcher ? searcher->getPlayerId() : 0;
+            PromptSpec prompt = twoOptionPrompt(PromptSpec::PickMode, searcher ? searcher->getPlayerId() : 0,
+                                                QStringLiteral("Put the found card(s) into the alternative zone?"),
+                                                QStringLiteral("yes"), QStringLiteral("no"), QStringLiteral("Yes"),
+                                                QStringLiteral("No"));
             markSearchPrompt(prompt);
             prompt.min = 1;
             prompt.max = 1;
-            prompt.text = QStringLiteral("Put the found card(s) into the alternative zone?");
-            prompt.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                              {QStringLiteral("no"), QStringLiteral("No")}};
             QStringList keys;
             if (!ctx.ask(prompt, keys)) {
                 return {}; // the question is pending
@@ -1588,14 +1586,12 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
         }
         bool useAlternative = spec.destAltSVarCompare.test(value, spec.destAltSVarCompare.value);
         if (useAlternative && !spec.destAltSVarMandatory) {
-            PromptSpec prompt;
-            prompt.kind = PromptSpec::PickMode;
-            prompt.responderId = ctx.caster ? ctx.caster->getPlayerId() : 0;
+            PromptSpec prompt =
+                twoOptionPrompt(PromptSpec::PickMode, ctx.caster ? ctx.caster->getPlayerId() : 0,
+                                QStringLiteral("Put the cards into the alternative zone?"), QStringLiteral("yes"),
+                                QStringLiteral("no"), QStringLiteral("Yes"), QStringLiteral("No"));
             prompt.min = 1;
             prompt.max = 1;
-            prompt.text = QStringLiteral("Put the cards into the alternative zone?");
-            prompt.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                              {QStringLiteral("no"), QStringLiteral("No")}};
             QStringList keys;
             if (!ctx.ask(prompt, keys)) {
                 return {}; // the question is pending
@@ -1652,21 +1648,21 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
     // FORGET-PLAYED: a conditional "you may" move is asked here, once there is a card to move. "No" moves and forgets
     // nothing.
     if (rules::movesRememberedFromLibraryIf(link) && paramTrue(link, QStringLiteral("Optional")) && !moving.isEmpty()) {
-        PromptSpec spec;
-        spec.kind = PromptSpec::Confirm;
         QStringList names;
+        bool hidesAmounts = false;
         for (const Server_Card *card : moving) {
             names.append(card->getName());
             // #3761: a library card that isn't shown to everyone is named only to the player who is asked.
-            spec.hidesAmounts = spec.hidesAmounts || !effectsupport::isPublicCard(card);
+            hidesAmounts = hidesAmounts || !effectsupport::isPublicCard(card);
         }
-        spec.text = QStringLiteral("Move %1 from your library to %2?")
-                        .arg(names.join(QStringLiteral(", ")), destination == QLatin1String(ZoneNames::TABLE)
-                                                                   ? QStringLiteral("the battlefield")
-                                                               : destination == QLatin1String(ZoneNames::DECK)
-                                                                   ? QStringLiteral("the bottom of your library")
-                                                                   : forgeZone(destination).toLower());
-        spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
+        const QString question =
+            QStringLiteral("Move %1 from your library to %2?")
+                .arg(names.join(QStringLiteral(", ")),
+                     destination == QLatin1String(ZoneNames::TABLE)  ? QStringLiteral("the battlefield")
+                     : destination == QLatin1String(ZoneNames::DECK) ? QStringLiteral("the bottom of your library")
+                                                                     : forgeZone(destination).toLower());
+        PromptSpec spec = confirmPrompt(-1, question);
+        spec.hidesAmounts = hidesAmounts;
         QStringList keys;
         if (!ctx.ask || !ctx.ask(spec, keys) || keys.value(0) != QLatin1String("yes")) {
             return {};

@@ -287,12 +287,9 @@ public:
                     .arg(effecthandlers::nameOf(replacer));
             }
             // CR 616.1: a replacement of "would learn" that the holder may decline; accepting replaces the learn.
-            PromptSpec ask;
-            ask.kind = PromptSpec::Confirm;
-            ask.responderId = player->getPlayerId();
-            ask.text = QStringLiteral("Return %1 to the battlefield instead of learning?").arg(holder->getName());
-            ask.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                           {QStringLiteral("no"), QStringLiteral("No")}};
+            PromptSpec ask = confirmPrompt(
+                player->getPlayerId(),
+                QStringLiteral("Return %1 to the battlefield instead of learning?").arg(holder->getName()));
             QStringList answer;
             if (!ctx.ask(ask, answer)) {
                 return {}; // the resolver reports the question

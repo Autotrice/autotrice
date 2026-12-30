@@ -1186,9 +1186,9 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
         const int promptPrivateId =
             pending.spec.searchSearcherId >= 0 ? pending.spec.searchSearcherId : pending.responderId;
         const bool fullPrompt =
-            recipient && (canSeePrivateEventsFor(recipient, promptPrivateId) ||
-                          (pending.spec.searchSearcherId >= 0 &&
-                           canSeePrivateEventsFor(recipient, pending.responderId)));
+            recipient &&
+            (canSeePrivateEventsFor(recipient, promptPrivateId) ||
+             (pending.spec.searchSearcherId >= 0 && canSeePrivateEventsFor(recipient, pending.responderId)));
         fillPrompt(event.mutable_pending_prompt(), pending, omniscient || fullPrompt);
     } else {
         // A splice offer is in the state of those who may know of it, and in nobody else's (not even stripped).
@@ -7071,13 +7071,12 @@ void Server_Game::askOptionalUntaps(GameEventStorage &ges)
         pending.cardName = card->getName();
         pending.optionalUntap = true;
         pending.deadline = promptDeadline();
-        pending.spec.kind = PromptSpec::PickMode;
-        pending.spec.responderId = activePlayer;
+        pending.spec =
+            twoOptionPrompt(PromptSpec::PickMode, activePlayer, QStringLiteral("Untap %1?").arg(card->getName()),
+                            QStringLiteral("untap"), QStringLiteral("keep"), QStringLiteral("Untap it"),
+                            QStringLiteral("Keep it tapped"));
         pending.spec.min = 1;
         pending.spec.max = 1;
-        pending.spec.text = QStringLiteral("Untap %1?").arg(card->getName());
-        pending.spec.options = {{QStringLiteral("untap"), QStringLiteral("Untap it")},
-                                {QStringLiteral("keep"), QStringLiteral("Keep it tapped")}};
         openPrompt(pending, ges);
         return;
     }
@@ -9176,8 +9175,7 @@ void Server_Game::suspendOpeningHandQuestionForMulligan(int playerId, GameEventS
 {
     QMutexLocker locker(&gameMutex);
     rules->openingHandAsk.removeIf([playerId](const QPair<int, int> &ask) { return ask.first == playerId; });
-    if (rules->pendingResolve && rules->pendingResolve->openingHand &&
-        rules->pendingResolve->casterId == playerId) {
+    if (rules->pendingResolve && rules->pendingResolve->openingHand && rules->pendingResolve->casterId == playerId) {
         closePrompt(Event_PromptClosed::CANCELLED, QStringLiteral("the player took a mulligan"), ges);
     }
     rules->keptHandCardIds.remove(playerId);

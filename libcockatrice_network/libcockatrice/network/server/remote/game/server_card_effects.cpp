@@ -201,11 +201,11 @@ QString resolvePermanentSpellImpl(Server_Game *game,
             return QStringLiteral("mutate: %1; resolve it by hand").arg(problem);
         }
         if (candidate && problem.isEmpty()) {
-            PromptSpec spec;
-            spec.kind = PromptSpec::Confirm;
-            spec.text = QStringLiteral("Put %1 on top of %2?").arg(card->getName(), candidate->getName());
-            spec.options = {{QStringLiteral("over"), QStringLiteral("On top")},
-                            {QStringLiteral("under"), QStringLiteral("Underneath")}};
+            PromptSpec spec =
+                twoOptionPrompt(PromptSpec::Confirm, -1,
+                                QStringLiteral("Put %1 on top of %2?").arg(card->getName(), candidate->getName()),
+                                QStringLiteral("over"), QStringLiteral("under"), QStringLiteral("On top"),
+                                QStringLiteral("Underneath"));
             QStringList keys;
             if (!ask(spec, keys)) {
                 return prompts.refusal;
@@ -222,11 +222,9 @@ QString resolvePermanentSpellImpl(Server_Game *game,
         game->getAutomateCardEffects()) {
         const serverrules::FaceChoice askFace = serverrules::chooseFace(library, card);
         if (askFace && rules::readsOptionalCostPaid(askFace.script->faces[askFace.face])) {
-            PromptSpec spec;
-            spec.kind = PromptSpec::PickMode;
-            spec.text = QStringLiteral("Was the additional cost of %1 paid?").arg(card->getName());
-            spec.options = {{QStringLiteral("paid"), QStringLiteral("Paid")},
-                            {QStringLiteral("unpaid"), QStringLiteral("Not paid")}};
+            PromptSpec spec = twoOptionPrompt(
+                PromptSpec::PickMode, -1, QStringLiteral("Was the additional cost of %1 paid?").arg(card->getName()),
+                QStringLiteral("paid"), QStringLiteral("unpaid"), QStringLiteral("Paid"), QStringLiteral("Not paid"));
             QStringList keys;
             if (!ask(spec, keys)) {
                 return prompts.refusal;
@@ -453,8 +451,7 @@ Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
                     return;
                 }
                 if (link.api == QLatin1String("GenericChoice") || link.api == QLatin1String("Branch") ||
-                    link.api == QLatin1String("RepeatEach") ||
-                    rules::giftGateOf(link) != rules::GiftGate::None ||
+                    link.api == QLatin1String("RepeatEach") || rules::giftGateOf(link) != rules::GiftGate::None ||
                     rules::optionalPaidGateOf(link) != rules::OptionalPaidGate::None) {
                     unknown = true;
                     return;
@@ -1435,14 +1432,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             const rules::UnlessSpec wardSpec = rules::UnlessSpec::parse(
                 rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ %1").arg(wardCost)));
             QStringList keys;
-            PromptSpec spec;
-            spec.kind = PromptSpec::UnlessPay;
-            spec.responderId = payer->getPlayerId();
             const QString costWords = wardSpec.manaOnly() ? wardCost : wardSpec.partText();
-            spec.text = QStringLiteral("Pay %1, or %2 is countered (Ward of %3)?")
-                            .arg(costWords, nameOf(wardedSpell), wardName);
-            spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costWords)},
-                            {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
+            PromptSpec spec = twoOptionPrompt(PromptSpec::UnlessPay, payer->getPlayerId(),
+                                              QStringLiteral("Pay %1, or %2 is countered (Ward of %3)?")
+                                                  .arg(costWords, nameOf(wardedSpell), wardName),
+                                              QStringLiteral("pay"), QStringLiteral("decline"),
+                                              QStringLiteral("Pay %1").arg(costWords), QStringLiteral("Don't pay"));
             // The payer is the spell's controller: "you" in the cost is them, so their own cards are counted.
             if (!wardSpec.manaOnly() &&
                 !unlessPartPayable(wardSpec, library, payer, payer, sourcePermanent, offerEvent)) {
@@ -1473,11 +1468,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         // as the spell resolves; the links read the answer (rules::optionalPaidGateOf, Count$OptionalGenericCostPaid).
         if (!card->isOfferedAbility() && !card->isOfferedTrigger() && !prompts.castProbe &&
             rules::readsOptionalCostPaid(face)) {
-            PromptSpec spec;
-            spec.kind = PromptSpec::PickMode;
-            spec.text = QStringLiteral("Was the additional cost of %1 paid?").arg(nameOf(card));
-            spec.options = {{QStringLiteral("paid"), QStringLiteral("Paid")},
-                            {QStringLiteral("unpaid"), QStringLiteral("Not paid")}};
+            PromptSpec spec = twoOptionPrompt(
+                PromptSpec::PickMode, -1, QStringLiteral("Was the additional cost of %1 paid?").arg(nameOf(card)),
+                QStringLiteral("paid"), QStringLiteral("unpaid"), QStringLiteral("Paid"), QStringLiteral("Not paid"));
             QStringList keys;
             if (!ask(spec, keys)) {
                 return prompts.refusal;
@@ -1491,12 +1484,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         const bool askTeamwork = !rules::teamworkPaid(face.keywords, card->getTeamwork()).has_value();
         if (!card->isOfferedAbility() && !card->isOfferedTrigger() && !prompts.castProbe &&
             (askBargain || askTeamwork)) {
-            PromptSpec spec;
-            spec.kind = PromptSpec::PickMode;
-            spec.text = QStringLiteral("Was the %1 cost of %2 paid?")
-                            .arg(askBargain ? QStringLiteral("bargain") : QStringLiteral("teamwork"), nameOf(card));
-            spec.options = {{QStringLiteral("paid"), QStringLiteral("Paid")},
-                            {QStringLiteral("unpaid"), QStringLiteral("Not paid")}};
+            PromptSpec spec = twoOptionPrompt(
+                PromptSpec::PickMode, -1,
+                QStringLiteral("Was the %1 cost of %2 paid?")
+                    .arg(askBargain ? QStringLiteral("bargain") : QStringLiteral("teamwork"), nameOf(card)),
+                QStringLiteral("paid"), QStringLiteral("unpaid"), QStringLiteral("Paid"), QStringLiteral("Not paid"));
             QStringList keys;
             if (!ask(spec, keys)) {
                 return prompts.refusal;
@@ -2939,13 +2931,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         // Ask first, as the Ward offer does: an empty plan only means the server can't choose the
                         // payment (a short pool with untapped lands, a colour or hybrid choice, mana conversion),
                         // and then the payer pays by hand. CR 118.3 is for them to judge, not for the pool to.
-                        PromptSpec spec;
-                        spec.kind = PromptSpec::UnlessPay;
-                        spec.responderId = caster->getPlayerId();
-                        spec.text = QStringLiteral("Pay %1, or %2 is countered (Ward of %3)?")
-                                        .arg(costText, nameOf(card), nameOf(subject));
-                        spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costText)},
-                                        {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
+                        PromptSpec spec =
+                            twoOptionPrompt(PromptSpec::UnlessPay, caster->getPlayerId(),
+                                            QStringLiteral("Pay %1, or %2 is countered (Ward of %3)?")
+                                                .arg(costText, nameOf(card), nameOf(subject)),
+                                            QStringLiteral("pay"), QStringLiteral("decline"),
+                                            QStringLiteral("Pay %1").arg(costText), QStringLiteral("Don't pay"));
                         QStringList keys;
                         if (!ask(spec, keys)) {
                             return prompts.refusal; // empty when cursor->needed holds the question to ask
@@ -3078,23 +3069,22 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     .arg(withUnless.param(QStringLiteral("UnlessCost")).trimmed());
             }
             const QString what = paidFor.card ? nameOf(paidFor.card) : payer->getPlayerName();
-            PromptSpec spec;
-            spec.kind = PromptSpec::UnlessPay;
-            spec.responderId = payer->getPlayerId();
-            spec.hidesAmounts = hiddenPrice;
+            QString promptText;
             if (withUnless.api == QLatin1String("Counter")) {
-                spec.text = unless.switched
-                                ? QStringLiteral("Pay %1 to have %2 countered (%3)?").arg(costText, what, nameOf(card))
-                                : QStringLiteral("Pay %1, or %2 is countered (%3)?").arg(costText, what, nameOf(card));
+                promptText = unless.switched
+                                 ? QStringLiteral("Pay %1 to have %2 countered (%3)?").arg(costText, what, nameOf(card))
+                                 : QStringLiteral("Pay %1, or %2 is countered (%3)?").arg(costText, what, nameOf(card));
             } else {
-                spec.text =
+                promptText =
                     unless.switched
                         ? QStringLiteral("Pay %1 to get the effect of %2 on %3?").arg(costText, nameOf(card), what)
                         : QStringLiteral("Pay %1, or the effect of %2 happens to %3?")
                               .arg(costText, nameOf(card), what);
             }
-            spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costText)},
-                            {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
+            PromptSpec spec = twoOptionPrompt(PromptSpec::UnlessPay, payer->getPlayerId(), promptText,
+                                              QStringLiteral("pay"), QStringLiteral("decline"),
+                                              QStringLiteral("Pay %1").arg(costText), QStringLiteral("Don't pay"));
+            spec.hidesAmounts = hiddenPrice;
             QStringList keys;
             if (owedUnpayable) {
                 keys = QStringList{QStringLiteral("decline")}; // the priced card has no cost: it can't be paid

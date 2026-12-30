@@ -791,12 +791,8 @@ public:
                     if (!ctx.caster || !ctx.ask) {
                         return QStringLiteral("can't ask whether to turn %1 face up; do it by hand").arg(nameOf(card));
                     }
-                    PromptSpec may;
-                    may.kind = PromptSpec::Confirm;
-                    may.responderId = ctx.caster->getPlayerId();
-                    may.text = QStringLiteral("Turn %1 face up?").arg(nameOf(card));
-                    may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                                   {QStringLiteral("no"), QStringLiteral("No")}};
+                    PromptSpec may =
+                        confirmPrompt(ctx.caster->getPlayerId(), QStringLiteral("Turn %1 face up?").arg(nameOf(card)));
                     QStringList keys;
                     if (!ctx.ask(may, keys)) {
                         return {}; // asked: the resolver plans again with the answer
@@ -1263,14 +1259,12 @@ private:
         }
         QString mode = link.param(QStringLiteral("Mode")).trimmed();
         if (mode == QLatin1String("LockOrUnlock")) {
-            PromptSpec spec;
-            spec.kind = PromptSpec::PickMode;
-            spec.responderId = ctx.caster->getPlayerId();
+            PromptSpec spec = twoOptionPrompt(PromptSpec::PickMode, ctx.caster->getPlayerId(),
+                                              QStringLiteral("Lock or unlock a door of %1?").arg(nameOf(card)),
+                                              QStringLiteral("unlock"), QStringLiteral("lock"),
+                                              QStringLiteral("Unlock a door"), QStringLiteral("Lock a door"));
             spec.min = 1;
             spec.max = 1;
-            spec.text = QStringLiteral("Lock or unlock a door of %1?").arg(nameOf(card));
-            spec.options = {{QStringLiteral("unlock"), QStringLiteral("Unlock a door")},
-                            {QStringLiteral("lock"), QStringLiteral("Lock a door")}};
             QStringList keys;
             if (!ctx.ask(spec, keys)) {
                 return {};

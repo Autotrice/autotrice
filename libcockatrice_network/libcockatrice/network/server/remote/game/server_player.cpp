@@ -6098,13 +6098,13 @@ void Server_Player::openMadnessPrompt(Server_Card *card, GameEventStorage &ges)
     pending.cardId = card->getId();
     pending.cardName = card->getName();
     pending.madness = true;
-    pending.spec.kind = PromptSpec::UnlessPay;
-    pending.spec.responderId = playerId;
+    pending.spec =
+        twoOptionPrompt(PromptSpec::UnlessPay, playerId,
+                        QStringLiteral("Cast %1 for its madness cost (%2)?").arg(card->getName(), cost),
+                        QStringLiteral("pay"), QStringLiteral("decline"), QStringLiteral("Cast it for %1").arg(cost),
+                        QStringLiteral("Put it into the graveyard"));
     pending.spec.min = 1;
     pending.spec.max = 1;
-    pending.spec.text = QStringLiteral("Cast %1 for its madness cost (%2)?").arg(card->getName(), cost);
-    pending.spec.options = {{QStringLiteral("pay"), QStringLiteral("Cast it for %1").arg(cost)},
-                            {QStringLiteral("decline"), QStringLiteral("Put it into the graveyard")}};
     pending.deadline = game->promptDeadline();
     game->openPrompt(pending, ges);
 }

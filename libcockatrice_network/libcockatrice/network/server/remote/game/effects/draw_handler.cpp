@@ -372,12 +372,8 @@ private:
                 result = st.refuse(QStringLiteral("this draw is up to an opponent, but you would draw; draw by hand"));
                 return false;
             }
-            PromptSpec may;
-            may.kind = PromptSpec::Confirm;
-            may.responderId = p->getPlayerId();
-            may.text = QStringLiteral("Do you want to draw a card for %1?").arg(nameOf(ctx.spell));
-            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                           {QStringLiteral("no"), QStringLiteral("No")}};
+            PromptSpec may = confirmPrompt(p->getPlayerId(),
+                                           QStringLiteral("Do you want to draw a card for %1?").arg(nameOf(ctx.spell)));
             QStringList mayKeys;
             if (!ctx.ask(may, mayKeys)) {
                 result = {}; // the resolver reports the question and plans again with the answer
