@@ -1,6 +1,14 @@
 name: Server Tests setup
 description: Installs the build dependencies, restores the compiler cache and configures the headless build.
 
+inputs:
+  cmake-args:
+    description: More cmake arguments, separated by spaces. They override the ones below.
+    default: ''
+  ccache-name:
+    description: Start of the compiler cache's key, so that builds with other compiler flags keep a cache of their own.
+    default: server-tests-ccache
+
 runs:
   using: composite
   steps:
@@ -72,8 +80,8 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .ccache
-        key: server-tests-ccache-${{ runner.os }}-none
-        restore-keys: server-tests-ccache-${{ runner.os }}-
+        key: ${{ inputs.ccache-name }}-${{ runner.os }}-none
+        restore-keys: ${{ inputs.ccache-name }}-${{ runner.os }}-
 
     # LINKER_LAUNCHER: linking about 160 programs is most of a shard's build when the cache has every object.
     # AUTOGEN_ORIGIN_DEPENDS=OFF: otherwise compiling one library first builds the libraries it links, and the
@@ -85,6 +93,8 @@ runs:
     # functions, which doubled the time of the sim games.
     - name: "Configure"
       shell: bash
+      env:
+        EXTRA_CMAKE_ARGS: ${{ inputs.cmake-args }}
       run: |
         ccache -z
         echo "BUILD_STARTED=$(date +%s)" >> "$GITHUB_ENV"
@@ -95,4 +105,5 @@ runs:
           -DCMAKE_CXX_LINKER_LAUNCHER="$PWD/.ci/link_fast.sh" \
           -DCMAKE_AUTOGEN_ORIGIN_DEPENDS=OFF \
           -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DCOCKATRICE_TEST_PRECOMPILE_HEADERS=ON \
-          -DCOCKATRICE_TEST_OPTIMIZATION=-O1
+          -DCOCKATRICE_TEST_OPTIMIZATION=-O1 \
+          $EXTRA_CMAKE_ARGS
