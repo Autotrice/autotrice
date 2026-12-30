@@ -1016,18 +1016,43 @@ bool isCreature(const rules::CardScriptLibrary &library, const Server_Card *card
     return face ? hasType(face, QStringLiteral("Creature")) : !card->getPT().isEmpty();
 }
 
+int loyaltyCountersOn(const Server_Card *card)
+{
+    int sum = 0;
+    for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
+        const QString type = card->getCounterType(it.key());
+        if (type == QLatin1String("loyalty") || type == QLatin1String("defense")) {
+            sum += it.value();
+        }
+    }
+    return sum;
+}
+
 bool loyaltyCounterOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &counterId)
 {
+    // A face-down permanent is a 2/2 creature with no other characteristics (CR 708.2), so it is neither a
+    // planeswalker nor a battle; damage to it is creature damage (CR 120.3e) whatever counters it carries.
     const rules::CardFace *face = card->getFaceDown() ? nullptr : printedFaceOf(library, card);
-    if (!face || hasType(face, QStringLiteral("Creature")) ||
-        !(hasType(face, QStringLiteral("Planeswalker")) || hasType(face, QStringLiteral("Battle")))) {
+    if (!face || hasType(face, QStringLiteral("Creature"))) {
         return false;
     }
-    if (card->getCounters().size() != 1) {
+    // CR 120.3c: damage to a planeswalker removes that many loyalty counters; CR 120.3h: damage to a battle removes
+    // that many defense counters. Counters of any other kind on the permanent are not touched.
+    QString wanted;
+    if (hasType(face, QStringLiteral("Planeswalker"))) {
+        wanted = QStringLiteral("loyalty");
+    } else if (hasType(face, QStringLiteral("Battle"))) {
+        wanted = QStringLiteral("defense");
+    } else {
         return false;
     }
-    counterId = card->getCounters().cbegin().key();
-    return true;
+    for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
+        if (card->getCounterType(it.key()) == wanted) {
+            counterId = it.key();
+            return true;
+        }
+    }
+    return false;
 }
 
 bool isPermanentFace(const rules::CardFace &face)

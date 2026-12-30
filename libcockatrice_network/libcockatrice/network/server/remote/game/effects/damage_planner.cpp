@@ -1327,7 +1327,7 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
         permanent->getFaceDown() ? nullptr : serverrules::printedFaceOf(library, permanent);
     if (permanentFace &&
         (hasType(permanentFace, QStringLiteral("Planeswalker")) || hasType(permanentFace, QStringLiteral("Battle")))) {
-        return QStringLiteral("%1 needs exactly one kind of counter to take damage; resolve it by hand")
+        return QStringLiteral("%1 has no loyalty or defense counter to take damage; resolve it by hand")
             .arg(nameOf(permanent));
     }
     return QStringLiteral("%1 is not a creature, planeswalker or battle; resolve it by hand").arg(nameOf(permanent));

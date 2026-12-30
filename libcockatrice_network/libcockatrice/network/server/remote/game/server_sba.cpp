@@ -400,20 +400,6 @@ int cancelCounters(Server_Game *game,
     return firstController;
 }
 
-/// The loyalty and defense counters on @p card, by name (counters of any other name don't count): what a planeswalker
-/// or a battle is tracked by.
-int loyaltyCountersOf(const Server_Card *card)
-{
-    int sum = 0;
-    for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
-        const QString type = card->getCounterType(it.key());
-        if (type == QLatin1String("loyalty") || type == QLatin1String("defense")) {
-            sum += it.value();
-        }
-    }
-    return sum;
-}
-
 /// CR 704.5i, 704.5v: face-up planeswalkers that had loyalty counters, and battles that had defense counters, last pass
 /// and have none now.
 QList<QPair<Server_Player *, Server_Card *>>
@@ -426,7 +412,7 @@ zeroLoyaltyWalkers(Server_Game *game, const rules::CardScriptLibrary &library, c
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
             if (state.loyaltySeen.contains(card) && !card->getFaceDown() && serverrules::exists(card) &&
-                loyaltyCountersOf(card) <= 0) {
+                serverrules::loyaltyCountersOn(card) <= 0) {
                 zeroed.append({player, card});
             }
         }
@@ -1172,7 +1158,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     for (Server_Player *player : serverrules::livePlayers(game)) {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            if (!card->getCounters().isEmpty() && loyaltyCountersOf(card) > 0) {
+            if (!card->getCounters().isEmpty() && serverrules::loyaltyCountersOn(card) > 0) {
                 state.loyaltySeen.insert(card);
             }
         }
