@@ -1726,10 +1726,21 @@ bool GameStateDelta::reconcile(Server_Game *game,
     if (const PendingResolve *open = game->getPendingResolve()) {
         openPrompt = *open;
     }
+    const QSet<Server_Card *> live = liveCards(game);
+    const QList<Server_Card *> noRetire;
+    const CardsMadeAgain madeAgain(game, live, noRetire);
+    QHash<Server_Card *, Server_Card *> madeAgainByOld;
     GameStateDelta remaining;
     for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
         const auto cur = now.cards.constFind(it.key());
         if (cur == now.cards.constEnd()) {
+            // A hand-written undo step may have recreated a destroyed token under the same serial. Like a card moved
+            // back by a step (below), the recreated object is authoritative (it may carry a new id when the old one
+            // was taken, or a different ownerPlayerId after a give/steal).
+            if (Server_Card *again = madeAgain.current(it.key(), it.value().zone)) {
+                madeAgainByOld.insert(it.key(), again);
+                continue;
+            }
             remaining.cards.insert(it.key(), it.value());
             continue;
         }
@@ -1773,6 +1784,18 @@ bool GameStateDelta::reconcile(Server_Game *game,
             remaining.added.append(card);
         }
     }
+    const auto resolveMadeAgain = [&](Server_Card *card) -> Server_Card * {
+        if (auto cached = madeAgainByOld.constFind(card); cached != madeAgainByOld.constEnd()) {
+            return cached.value();
+        }
+        if (Server_Card *again = madeAgain.current(card, nullptr)) {
+            if (again != card) {
+                madeAgainByOld.insert(card, again);
+            }
+            return again;
+        }
+        return card;
+    };
     for (auto it = zones.constBegin(); it != zones.constEnd(); ++it) {
         const auto cur = now.zones.constFind(it.key());
         if (cur == now.zones.constEnd()) {
@@ -1784,10 +1807,15 @@ bool GameStateDelta::reconcile(Server_Game *game,
         QList<const Server_CardState *> restoredMissing;
         QSet<quintptr> missingTokenSerials;
         for (Server_Card *card : target.cards) {
-            if (cur.value().cards.contains(card)) {
-                cards.append(card);
+            Server_Card *resolved = resolveMadeAgain(card);
+            if (cur.value().cards.contains(resolved)) {
+                if (!cards.contains(resolved)) {
+                    cards.append(resolved);
+                }
             } else if (remaining.cards.contains(card)) {
-                cards.append(card);
+                if (!cards.contains(card)) {
+                    cards.append(card);
+                }
                 restoredMissing.append(&remaining.cards[card]);
                 if (remaining.cards[card].destroyOnZoneChange) {
                     missingTokenSerials.insert(card->getSerial());
@@ -1823,7 +1851,9 @@ bool GameStateDelta::reconcile(Server_Game *game,
         target.cards = cards;
         for (auto row = target.coordinateMap.begin(); row != target.coordinateMap.end(); ++row) {
             for (auto card = row.value().begin(); card != row.value().end();) {
-                if (cards.contains(card.value())) {
+                Server_Card *resolved = resolveMadeAgain(card.value());
+                if (cards.contains(resolved)) {
+                    card.value() = resolved;
                     ++card;
                 } else {
                     card = row.value().erase(card);

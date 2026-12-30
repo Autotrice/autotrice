@@ -69,6 +69,24 @@ bool leftSinceRemembered(const EffectPlanContext &ctx, const Server_Card *card)
     return false;
 }
 
+/// CR 400.7: whether the delayed trigger now resolving has a recorded source that has changed zones since.
+bool delayedSourceChanged(const EffectPlanContext &ctx)
+{
+    if (!ctx.game || !ctx.spell || !ctx.spell->isOfferedTrigger() ||
+        !rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
+        return false;
+    }
+    const int effectId = rules::effectIdOfOffer(ctx.spell->getOfferedTrigger());
+    for (const EffectStatic &entry : ctx.game->getEffectStatics()) {
+        if (!entry.delayed || entry.id != effectId) {
+            continue;
+        }
+        const Server_Card *source = serverrules::effectSourceCard(ctx.game, entry);
+        return source && entry.sourceZoneChanges >= 0 && source->getZoneChanges() != entry.sourceZoneChanges;
+    }
+    return false;
+}
+
 /// F3-5: the permanent whose stored memory a link with no earlier producer reads: the source, on the battlefield, with
 /// a memory the server knows. Null otherwise (a source that left, or a memory a player resolved by hand).
 const Server_Card *memoryHolder(const EffectPlanContext &ctx)
@@ -278,6 +296,9 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             const bool sourceGone = ctx.spell && ctx.spell->isOfferedTrigger() &&
                                     effectsupport::offeredSourceState(ctx.spell) == effectsupport::ObjectState::Gone;
             if (sourceGone && !anywhere && zoneName != ZoneNames::GRAVE && zoneName != ZoneNames::EXILE) {
+                return {};
+            }
+            if (!ctx.sourcePermanent && !spec.effectSource && delayedSourceChanged(ctx)) {
                 return {};
             }
             Server_Card *self = ctx.sourcePermanent;

@@ -1024,8 +1024,8 @@ TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
         {"proliferate_handler.cpp|addedCounters", {1, "plan() asks for every counter"}},
         {"proliferate_handler.cpp|execute", {1, "plan() asks for every player counter"}},
         {"zone_handler.cpp|effecthandlers::enterCounterCount", {1, "enterCountersRefusal() asks at plan time"}},
-        {"server_card_effects.cpp|expandLink", {1, "only foresees energy for a payment and puts none"}},
-        {"server_card_effects.cpp|runResolveSegment", {1, "the token link asks at plan time"}},
+        {"link_expand.cpp|expandLink", {1, "only foresees energy for a payment and puts none"}},
+        {"resolve_segment.cpp|runResolveSegment", {1, "the token link asks at plan time"}},
     };
     const QString game =
         QDir(repoRoot()).filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"));
@@ -1116,10 +1116,10 @@ TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
         {"server_abstract_player.cpp|Server_AbstractPlayer::cmdIncCardCounter", {1, byHand}},
         {"server_abstract_player.cpp|Server_AbstractPlayer::processMoveCard",
          {2, "keeps the counters a card moves with"}},
-        {"server_card_effects.cpp|moveSpellOffStack", {1, offBoard}},
-        {"server_card_effects.cpp|runResolveSegment",
+        {"resolve_segment_support.cpp|moveSpellOffStack", {1, offBoard}},
+        {"resolve_segment.cpp|runResolveSegment",
          {4, "three are counted when planned, one is for a card in another zone"}},
-        {"server_card_effects.cpp|CardEffectResolver::undo", {2, undo}},
+        {"resolve_undo.cpp|CardEffectResolver::undo", {2, undo}},
         {"server_combat.cpp|CombatResolver::deal", {2, counted}},
         {"server_combat.cpp|CombatResolver::undo", {1, undo}},
         {"server_etb_counters.cpp|applyEtbCounters", {1, "Phyrexian mana lowers the loyalty"}},
