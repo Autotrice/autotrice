@@ -448,14 +448,17 @@ TEST_F(ChangeZoneReturnUntilTest, OnlyTheCardReturningUnderTheExilersControlTrig
     EXPECT_EQ(plusCounters(back), 2);
     EXPECT_EQ(plusCounters(zoneCards(players[1], ZoneNames::TABLE).first()), 0);
 
-    // Undo of the trigger restores it; undo of the return withdraws it and exiles both cards again.
+    // Undo of the trigger restores it; undo of the return withdraws it, exiles both cards again
+    // and puts Lagrella back, whose leaving returned them.
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(gamedump::firstDifference(returned, gamedump::dumpState(game)).toStdString(), "");
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(offers(players[0]), 0);
     EXPECT_EQ(zoneCards(players[0], ZoneNames::EXILE).size(), 1);
     EXPECT_EQ(zoneCards(players[1], ZoneNames::EXILE).size(), 1);
-    EXPECT_EQ(zoneCards(players[0], ZoneNames::TABLE).size(), 0);
+    ASSERT_EQ(zoneCards(players[0], ZoneNames::TABLE).size(), 1);
+    EXPECT_EQ(zoneCards(players[0], ZoneNames::TABLE).first()->getName(), QString("Lagrella, the Magpie"));
+    EXPECT_EQ(zoneCards(players[0], ZoneNames::GRAVE).size(), 0);
     EXPECT_EQ(zoneCards(players[1], ZoneNames::TABLE).size(), 0);
 }
 
