@@ -668,6 +668,37 @@ TEST_F(CombatDamageTest, BlockedAttackersDamageTheirBlockersInsteadOfThePlayer)
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
+TEST_F(CombatDamageTest, PreviewDoesNotFlagEarlierPlusNewDamageOnASingleSourceCreatureAsLethal)
+{
+    // Ogre Enforcer text: lethal damage must come from one source (CR 120.6, 704.5g). The 1 marked earlier survived
+    // the last state-based check, so no single source in it was lethal; 1 + 2 from the bear is not lethal either.
+    server.library.addScript("ogre", "Name:Test Ogre\nManaCost:3 R\nTypes:Creature Ogre\nPT:3/3\n"
+                                     "K:CARDNAME can't be destroyed by lethal damage unless lethal damage dealt by a "
+                                     "single source is marked on it.\n");
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *ogre = put(players[1], "Test Ogre");
+    ogre->setDamage(1);
+    attackAndAdvance({bear});
+    GameEventStorage b;
+    ASSERT_EQ(block(players[1], ogre, 0, bear->getId(), b), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    ASSERT_EQ(dealRaw(players[0], ges, rc, true), Response::RespOk);
+    const auto *plan = static_cast<const Response_CombatDamagePlan *>(rc.getResponseExtension());
+    bool seen = false;
+    for (const auto &a : plan->assignment()) {
+        if (a.source_card_id() == bear->getId() && a.target_card_id() == ogre->getId()) {
+            seen = true;
+            EXPECT_EQ(a.amount(), 2);
+            EXPECT_FALSE(a.lethal());
+        }
+    }
+    EXPECT_TRUE(seen);
+}
+
 TEST_F(CombatDamageTest, CreaturesWithLethalDamageDieInsideTheUnitAndComeBackOnUndo)
 {
     startGame();
@@ -869,7 +900,6 @@ TEST_F(CombatDamageTest, OneShieldCounterPreventsAllTheDamageOfAStep)
 TEST_F(CombatDamageTest, TrampleAssignsLethalToBlockersAndTheRestToThePlayer)
 {
     startGame();
-    Server_Card *trampler = put(players[0], "Test Trampler");
     Server_Card *bear = put(players[1], "Test Bear");
     attackAndAdvance({trampler});
     GameEventStorage b;
@@ -887,7 +917,6 @@ TEST_F(CombatDamageTest, TrampleAssignsLethalToBlockersAndTheRestToThePlayer)
 TEST_F(CombatDamageTest, TrampleRemainderNeedsLethalOnEveryBlocker)
 {
     startGame();
-    Server_Card *trampler = put(players[0], "Test Trampler"); // 4/4 trample
     Server_Card *bear = put(players[1], "Test Bear");         // 2/2: lethal 2
     Server_Card *spider = put(players[1], "Test Spider");     // 1/3: lethal 3
     attackAndAdvance({trampler});
@@ -1016,7 +1045,6 @@ TEST_F(CombatDamageTest, ABlockerMovedAwayByHandLeavesTheAttackerBlocked)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
-    Server_Card *trampler = put(players[0], "Test Trampler");
     Server_Card *wall = put(players[1], "Test Wall");
     Server_Card *spider = put(players[1], "Test Spider");
     attackAndAdvance({bear, trampler});
