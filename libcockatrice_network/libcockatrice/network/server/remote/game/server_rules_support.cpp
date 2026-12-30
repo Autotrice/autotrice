@@ -6220,6 +6220,31 @@ std::optional<int>
 countPermanentsOfType(const rules::CardScriptLibrary &library, const Server_Player *who, const QString &type);
 } // namespace
 
+rules::CardFacts sacrificedFactsOf(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    rules::CardFacts facts = factsOf(library, card, true, false);
+    if (card->getFaceDown()) {
+        // CR 708.2: a face-down permanent has no name, types or mana cost, and its printed face is hidden: the last
+        // known facts carry none of them (the 2/2 body is not read from the printed card either).
+        facts.typesKnown = false;
+        facts.types.clear();
+        facts.powerKnown = false;
+        facts.cmcKnown = false;
+    }
+    return facts;
+}
+
+void noteSacrificeHistory(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          Server_Player *controller,
+                          Server_Player *owner,
+                          const Server_Card *card,
+                          const rules::CardFacts *captured)
+{
+    game->noteSacrificed(controller->getPlayerId(), owner->getPlayerId(),
+                         captured ? *captured : sacrificedFactsOf(library, card), card);
+}
+
 void noteSacrificeHistory(Server_Game *game, Server_Player *controller, const Server_Card *card)
 {
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
@@ -6227,13 +6252,17 @@ void noteSacrificeHistory(Server_Game *game, Server_Player *controller, const Se
     if (!library || !effectsupport::findOwner(game, card, controller, owner).isEmpty()) {
         return;
     }
-    rules::CardFacts facts = factsOf(*library, card, true, false);
-    game->noteSacrificed(controller->getPlayerId(), owner->getPlayerId(), facts, card);
+    noteSacrificeHistory(game, *library, controller, owner, card);
+}
+
+void noteSacrificeEvent(Server_Game *game, Server_Player *controller, Server_Card *card)
+{
+    game->noteSacrificed(card, controller->getPlayerId());
 }
 
 void noteSacrifice(Server_Game *game, Server_Player *controller, Server_Card *card)
 {
-    game->noteSacrificed(card, controller->getPlayerId());
+    noteSacrificeEvent(game, controller, card);
     noteSacrificeHistory(game, controller, card);
 }
 

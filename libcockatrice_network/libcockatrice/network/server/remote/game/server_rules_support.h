@@ -380,8 +380,23 @@ private:
     const TriggeredObjectsScope *previous;
 };
 
-/// Records in the turn history that @p controller sacrificed @p card; call before it moves.
+/// The last-known facts of a sacrificed @p card, read before it moves. A face-down permanent's types, power and mana
+/// value are unknown (CR 708.2: it has no types or mana cost, and its printed face stays hidden).
+rules::CardFacts sacrificedFactsOf(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// Records in the turn history that @p controller sacrificed @p card; call before it moves. Finds the owner itself.
 void noteSacrificeHistory(Server_Game *game, Server_Player *controller, const Server_Card *card);
+
+/// The same with the owner known, and with @p captured (from sacrificedFactsOf) when the site read the facts earlier.
+void noteSacrificeHistory(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          Server_Player *controller,
+                          Server_Player *owner,
+                          const Server_Card *card,
+                          const rules::CardFacts *captured = nullptr);
+
+/// The trigger event half of noteSacrifice (Mode$ Sacrificed), for a site that runs something between the two.
+void noteSacrificeEvent(Server_Game *game, Server_Player *controller, Server_Card *card);
 
 /// Notes that @p controller sacrificed @p card, both ways: the trigger event (Mode$ Sacrificed) and the turn history.
 /// Call before the card moves, while it is what it was.

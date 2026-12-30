@@ -1964,11 +1964,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
             effectsupport::snapshotCard(sacCard, player->getPlayerId(), owner->getPlayerId(), leftZone, 0));
         step.leftBattlefield.last().damage = sacCard->getDamage();
     }
-    rules::CardFacts sacFacts = serverrules::factsOf(library, card, true, false);
-    if (card->getFaceDown()) {
-        sacFacts.typesKnown = false;
-        sacFacts.types.clear();
-    }
+    const rules::CardFacts sacFacts = serverrules::sacrificedFactsOf(library, card);
     checked.record.turnHistoryBefore = game->getTurnHistory();
     checked.record.turnHistoryEpoch = game->getTurnHistoryEpoch();
     for (Server_Card *sacCard : std::as_const(allSacrificed)) {
@@ -1981,7 +1977,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
     }
     if (!leavesElsewhere) {
         for (Server_Card *sacCard : std::as_const(allSacrificed)) {
-            game->noteSacrificed(sacCard, player->getPlayerId());
+            serverrules::noteSacrificeEvent(game, player, sacCard);
         }
     }
     applyKeepingLifeLost(checked, ges);
@@ -1989,12 +1985,8 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
     runBonusRider(checked, ges);
     if (!leavesElsewhere) {
         for (Server_Card *sacCard : std::as_const(allSacrificed)) {
-            rules::CardFacts facts = sacCard == card ? sacFacts : serverrules::factsOf(library, sacCard, true, false);
-            if (sacCard != card && sacCard->getFaceDown()) {
-                facts.typesKnown = false;
-                facts.types.clear();
-            }
-            game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), facts, sacCard);
+            const rules::CardFacts facts = sacCard == card ? sacFacts : serverrules::sacrificedFactsOf(library, sacCard);
+            serverrules::noteSacrificeHistory(game, library, player, owner, sacCard, &facts);
         }
     }
     effectsupport::leaveBattlefield(ges, player, owner, allSacrificed, leftZone, 0);
@@ -6719,13 +6711,7 @@ void applyAltPicks(Server_Game *game,
                                                  player->getPlayerId(), card->getId(), attached->isBestowed()});
             }
         }
-        rules::CardFacts sacFacts = serverrules::factsOf(library, card, true, false);
-        if (card->getFaceDown()) {
-            sacFacts.typesKnown = false;
-            sacFacts.types.clear();
-            sacFacts.powerKnown = false;
-            sacFacts.cmcKnown = false;
-        }
+        const rules::CardFacts sacFacts = serverrules::sacrificedFactsOf(library, card);
         const bool returned = !sacrifice && !toExile;
         if (paid) {
             (sacrifice ? paid->sacrificed : returned ? paid->returned : paid->exiled).append(sacFacts);
@@ -6736,8 +6722,8 @@ void applyAltPicks(Server_Game *game,
                 record.turnHistoryBefore = game->getTurnHistory();
                 record.turnHistoryEpoch = game->getTurnHistoryEpoch();
             }
-            game->noteSacrificed(card, player->getPlayerId());
-            game->noteSacrificed(player->getPlayerId(), owner->getPlayerId(), sacFacts, card);
+            serverrules::noteSacrificeEvent(game, player, card);
+            serverrules::noteSacrificeHistory(game, library, player, owner, card, &sacFacts);
         }
         effectsupport::leaveBattlefield(ges, player, owner, {card}, destination, 0);
         if (paid && sacrifice) {

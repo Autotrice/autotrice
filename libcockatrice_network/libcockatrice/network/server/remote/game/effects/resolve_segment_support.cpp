@@ -544,7 +544,7 @@ void resolvearms::runLeaveStep(Server_Game *game,
     if (step.sacrificed) {
         for (auto it = leavingCards.cbegin(); it != leavingCards.cend(); ++it) {
             for (Server_Card *permanent : it.value()) {
-                game->noteSacrificed(permanent, it.key().first->getPlayerId());
+                serverrules::noteSacrificeEvent(game, it.key().first, permanent);
                 if (step.exploiter) {
                     noteExploited(game, library, permanent, it.key().first->getPlayerId(), step.exploiter);
                 }
@@ -558,12 +558,7 @@ void resolvearms::runLeaveStep(Server_Game *game,
         QList<QPair<int, Server_Card *>> snapped; // where each card's snapshot is
         for (Server_Card *permanent : it.value()) {
             if (step.sacrificed) {
-                rules::CardFacts sacFacts = factsOf(library, permanent, true, false);
-                if (permanent->getFaceDown()) {
-                    sacFacts.typesKnown = false;
-                    sacFacts.types.clear();
-                }
-                game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts, permanent);
+                serverrules::noteSacrificeHistory(game, library, battlefield, owner, permanent);
             }
             if (forget && forget(battlefield->getPlayerId(), permanent->getId())) {
                 continue;
