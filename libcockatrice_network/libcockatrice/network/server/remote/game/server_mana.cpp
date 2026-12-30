@@ -313,24 +313,22 @@ QList<rules::AlternativeCostStatic> grantedAltCostsFor(Server_Game *game,
     if (!game || !caster || !spell) {
         return result;
     }
-    for (Server_Player *owner : serverrules::livePlayers(game)) {
-        for (const Server_Card *card : serverrules::permanentsOf(owner)) {
-            if (card->getFaceDown()) {
+    for (const auto &[owner, card] : serverrules::permanentsInPlay(game)) {
+        if (card->getFaceDown()) {
+            continue;
+        }
+        const rules::CardFace *face = serverrules::textBoxFaceOf(library, card);
+        if (!face) {
+            continue;
+        }
+        for (const rules::ScriptAbility &line : face->statics) {
+            // `ValidPlayer$ You` is the source's controller; no ValidPlayer names every player.
+            if (line.has(QStringLiteral("ValidPlayer")) && owner != caster) {
                 continue;
             }
-            const rules::CardFace *face = serverrules::textBoxFaceOf(library, card);
-            if (!face) {
-                continue;
-            }
-            for (const rules::ScriptAbility &line : face->statics) {
-                // `ValidPlayer$ You` is the source's controller; no ValidPlayer names every player.
-                if (line.has(QStringLiteral("ValidPlayer")) && owner != caster) {
-                    continue;
-                }
-                const auto alt = grantedAltCost(library, line, *face, spell);
-                if (alt && abilityLossOf(game, library, card).kind == AbilityLossKind::None) {
-                    result.append(*alt);
-                }
+            const auto alt = grantedAltCost(library, line, *face, spell);
+            if (alt && abilityLossOf(game, library, card).kind == AbilityLossKind::None) {
+                result.append(*alt);
             }
         }
     }
@@ -416,22 +414,20 @@ QString manaSpendRestriction(Server_Game *game, const rules::CardScriptLibrary &
     if (!game) {
         return {};
     }
-    for (Server_Player *other : serverrules::livePlayers(game)) {
-        for (const Server_Card *permanent : serverrules::permanentsOf(other)) {
-            if (permanent->getFaceDown()) {
-                continue;
-            }
-            const rules::CardFace *face = serverrules::textBoxFaceOf(library, permanent);
-            if (!face) {
-                continue;
-            }
-            for (const rules::ScriptAbility &s : face->statics) {
-                // MANA-CONVERT: how mana is spent, not what is made. One that takes ways to spend away (or can't be
-                // read) could make an ability's own mana cost unpayable.
-                const rules::ManaConvertStatic convert = rules::ManaConvertStatic::parse(s);
-                if (convert.present && (convert.conversion.isIdentity() || convert.restricts)) {
-                    return permanent->getName();
-                }
+    for (const auto &[other, permanent] : serverrules::permanentsInPlay(game)) {
+        if (permanent->getFaceDown()) {
+            continue;
+        }
+        const rules::CardFace *face = serverrules::textBoxFaceOf(library, permanent);
+        if (!face) {
+            continue;
+        }
+        for (const rules::ScriptAbility &s : face->statics) {
+            // MANA-CONVERT: how mana is spent, not what is made. One that takes ways to spend away (or can't be
+            // read) could make an ability's own mana cost unpayable.
+            const rules::ManaConvertStatic convert = rules::ManaConvertStatic::parse(s);
+            if (convert.present && (convert.conversion.isIdentity() || convert.restricts)) {
+                return permanent->getName();
             }
         }
     }
@@ -918,10 +914,8 @@ QString reflectedOptions(const rules::ManaAbility &ability,
             scanPermanent(picked, controller ? controller : player);
         }
     } else {
-        for (Server_Player *other : serverrules::livePlayers(game)) {
-            for (const Server_Card *card : serverrules::permanentsOf(other)) {
-                scanPermanent(card, other);
-            }
+        for (const auto &[other, card] : serverrules::permanentsInPlay(game)) {
+            scanPermanent(card, other);
         }
     }
     QString ordered;
@@ -943,26 +937,24 @@ QString eachColorLetters(const rules::ManaAbility &ability,
 {
     known = true;
     QStringList names;
-    for (Server_Player *other : serverrules::livePlayers(game)) {
-        for (const Server_Card *card : serverrules::permanentsOf(other)) {
-            const rules::CardFacts facts = serverrules::factsOf(library, card, other == player, false);
-            const rules::Match match = ability.eachColorValid.matches(facts);
-            if (match == rules::Match::Unknown) {
-                known = false;
-                continue;
-            }
-            if (match != rules::Match::Yes) {
-                continue;
-            }
-            if (card->getFaceDown()) {
-                continue; // a face-down permanent is colourless
-            }
-            if (!facts.colorsKnown) {
-                known = false;
-                continue;
-            }
-            names += facts.colors;
+    for (const auto &[other, card] : serverrules::permanentsInPlay(game)) {
+        const rules::CardFacts facts = serverrules::factsOf(library, card, other == player, false);
+        const rules::Match match = ability.eachColorValid.matches(facts);
+        if (match == rules::Match::Unknown) {
+            known = false;
+            continue;
         }
+        if (match != rules::Match::Yes) {
+            continue;
+        }
+        if (card->getFaceDown()) {
+            continue; // a face-down permanent is colourless
+        }
+        if (!facts.colorsKnown) {
+            known = false;
+            continue;
+        }
+        names += facts.colors;
     }
     QString letters;
     const QList<QPair<QString, QChar>> order = {
@@ -1456,20 +1448,18 @@ QList<MayApply> gather(Server_Game *game,
                        MadeBy madeBy)
 {
     QList<MayApply> out;
-    for (Server_Player *holder : serverrules::livePlayers(game)) {
-        for (const Server_Card *card : serverrules::permanentsOf(holder)) {
-            const rules::CardFace *face =
-                card->getFaceDown() || card->isOfferedTrigger() ? nullptr : serverrules::faceOf(library, card);
-            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
-                const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, r);
-                if (!spec.manaProduce.present || !activeIn(spec, QStringLiteral("Battlefield"))) {
-                    continue;
-                }
-                const Verdict verdict =
-                    lineVerdict(spec, library, holder, card, nullptr, source, activator, amount, madeBy);
-                if (verdict != Verdict::No) {
-                    out.append({card->getName(), spec.manaProduce, verdict});
-                }
+    for (const auto &[holder, card] : serverrules::permanentsInPlay(game)) {
+        const rules::CardFace *face =
+            card->getFaceDown() || card->isOfferedTrigger() ? nullptr : serverrules::faceOf(library, card);
+        for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+            const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, r);
+            if (!spec.manaProduce.present || !activeIn(spec, QStringLiteral("Battlefield"))) {
+                continue;
+            }
+            const Verdict verdict =
+                lineVerdict(spec, library, holder, card, nullptr, source, activator, amount, madeBy);
+            if (verdict != Verdict::No) {
+                out.append({card->getName(), spec.manaProduce, verdict});
             }
         }
     }
@@ -3519,16 +3509,14 @@ QList<Server_Card *> ManaTapper::tapCandidates(const rules::ManaAbility &ability
     if (ability.tapUntaps) {
         // MANA-UNTAP-PICK: `untapYType<N/Valid>` takes permanents that are tapped already, and its selector may name
         // another player's (Benthic Explorers untaps an opponent's land).
-        for (Server_Player *controller : serverrules::livePlayers(game)) {
-            for (Server_Card *candidate : serverrules::permanentsOf(controller)) {
-                if (!candidate->getTapped() || candidate == source) {
-                    continue;
-                }
-                const rules::CardFacts facts =
-                    serverrules::factsOf(library, candidate, controller == player, candidate == source);
-                if (ability.tapSelector.matches(facts) == rules::Match::Yes) {
-                    result.append(candidate);
-                }
+        for (const auto &[controller, candidate] : serverrules::permanentsInPlay(game)) {
+            if (!candidate->getTapped() || candidate == source) {
+                continue;
+            }
+            const rules::CardFacts facts =
+                serverrules::factsOf(library, candidate, controller == player, candidate == source);
+            if (ability.tapSelector.matches(facts) == rules::Match::Yes) {
+                result.append(candidate);
             }
         }
         return result;
@@ -6253,22 +6241,20 @@ CostChanges costChanges(Server_Game *game,
     {
         const StaticGrants grants(game, library, true);
         if (!grants.empty()) {
-            for (Server_Player *other : serverrules::livePlayers(game)) {
-                for (const Server_Card *card : serverrules::permanentsOf(other)) {
-                    if (card->getFaceDown() || card == spell) {
-                        continue;
-                    }
-                    for (const GrantedStatic &entry : grants.of(card)) {
-                        considerCostStatic(out, game, pricedFor, library, entry.ability, *entry.face, card,
-                                           ZoneNames::TABLE, other, subject, caster, false, std::nullopt, castFacts);
-                        // A special action is only put in doubt by a grant that prices special actions.
-                        const rules::CostModifier parsed = rules::CostModifier::parse(entry.ability, entry.face->svars);
-                        const bool relevant = pricedFor != PricedFor::SpecialAction ||
-                                              parsed.applies == rules::CostModifier::Applies::SpecialAction;
-                        if (entry.uncertain && relevant) {
-                            out.veto(card->getName(), false,
-                                     parsed.validSpellSelector.namesCastMode(QStringLiteral("isCastFaceDown")));
-                        }
+            for (const auto &[other, card] : serverrules::permanentsInPlay(game)) {
+                if (card->getFaceDown() || card == spell) {
+                    continue;
+                }
+                for (const GrantedStatic &entry : grants.of(card)) {
+                    considerCostStatic(out, game, pricedFor, library, entry.ability, *entry.face, card,
+                                       ZoneNames::TABLE, other, subject, caster, false, std::nullopt, castFacts);
+                    // A special action is only put in doubt by a grant that prices special actions.
+                    const rules::CostModifier parsed = rules::CostModifier::parse(entry.ability, entry.face->svars);
+                    const bool relevant = pricedFor != PricedFor::SpecialAction ||
+                                          parsed.applies == rules::CostModifier::Applies::SpecialAction;
+                    if (entry.uncertain && relevant) {
+                        out.veto(card->getName(), false,
+                                 parsed.validSpellSelector.namesCastMode(QStringLiteral("isCastFaceDown")));
                     }
                 }
             }
