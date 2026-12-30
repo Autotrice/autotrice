@@ -67,4 +67,6 @@ message Command_PayCost {
     // never guessed; only an unresolved choice between several options is refused ("choose how to cast it, or pay it
     // by hand"). `alt_cost` remains a shorthand for the sole alternative cost when there is exactly one.
     optional string cast_option = 14;
+    // AUTO-TAP: permanent card IDs the caster pinned/excluded from the server's auto-tap suggestion (preview only).
+    repeated sint32 excluded_source_ids = 15;
 }
