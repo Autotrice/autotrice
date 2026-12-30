@@ -119,7 +119,6 @@ TEST(SerialIdentityGuard, TextBoxSwapHoldsNoCardPointer)
 TEST(SerialIdentityGuard, EffectStaticSourceCardIsNotDereferencedOutsideTheAllowlist)
 {
     const QMap<QString, int> allowed = {
-        {QStringLiteral("effects/play_handler.cpp"), 1},      // exiledWith entry: pruned with its source
         {QStringLiteral("effects/set_state_handler.cpp"), 1}, // after finding it in a live zone
         {QStringLiteral("effects/zone_handler.cpp"), 1},      // exile link, after finding it on a live table
         {QStringLiteral("server_game.cpp"), 1},               // addEffectStatic, while the source is still live
