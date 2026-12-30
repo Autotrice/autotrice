@@ -713,15 +713,22 @@ bool refusalIsByTheRules(const QString &detail, bool arrowFromServerList = false
 }
 
 /// First command-log line of a probe that records a refusal the rules do not require, or empty when none does.
-/// Skips two expected probe paths:
+/// Skips three expected probe paths:
 /// - a refused Command_UndoResolve (`-> code 11` with no `[refused: ...]`), which probeResolve() already judges
 ///   (unchanged state counts as probeUndoRefused; a multi-record partial rewind counts as probeUndoPartial; a
 ///   single-record state change raises a finding);
+/// - an intermediate Command_PromptResponse (`-> code 11` with no `[refused: ...]`) when a contiguous subsequent
+///   non-cancel Command_PromptResponse for the same `prompt_id` succeeds (`-> code 1`), as happens when
+///   answerPrompts() probes candidates for an open prompt (e.g. PICK_TEXT filtered by nameFilter);
 /// - the initial `Command_ResolveCard` refusal asking to "draw an arrow" when resolveStack() retries it with
 ///   "(arrow drawn)" (if the retry itself is refused, that later line is still reported).
 QString firstProbeRefusal(const QStringList &commands, bool arrowFromServerList = false)
 {
     static const QRegularExpression refusedLine(QStringLiteral("\\[refused: (.*)\\] -> code \\d+$|-> code 11$"));
+    static const QRegularExpression promptIdRe(
+        QStringLiteral("\\[Command_PromptResponse\\.ext\\] \\{[^}]*\\bprompt_id: (\\d+)\\b"));
+    static const QRegularExpression cancelTrueRe(
+        QStringLiteral("\\[Command_PromptResponse\\.ext\\] \\{[^}\"]*\\bcancel: true\\b"));
     for (int i = 0; i < commands.size(); ++i) {
         const QString &line = commands[i];
         const QRegularExpressionMatch m = refusedLine.match(line);
@@ -731,6 +738,27 @@ QString firstProbeRefusal(const QStringList &commands, bool arrowFromServerList 
         const QString reason = m.captured(1);
         if (reason.isEmpty() && line.contains(QLatin1String("[Command_UndoResolve.ext]"))) {
             continue;
+        }
+        if (reason.isEmpty()) {
+            const QRegularExpressionMatch pm = promptIdRe.match(line);
+            if (pm.hasMatch()) {
+                const QString promptId = pm.captured(1);
+                bool retriedOk = false;
+                for (int j = i + 1; j < commands.size(); ++j) {
+                    const QString &next = commands[j];
+                    const QRegularExpressionMatch nm = promptIdRe.match(next);
+                    if (!nm.hasMatch() || nm.captured(1) != promptId) {
+                        break;
+                    }
+                    if (!refusedLine.match(next).hasMatch() && next.endsWith(QLatin1String(" -> code 1"))) {
+                        retriedOk = !cancelTrueRe.match(next).hasMatch();
+                        break;
+                    }
+                }
+                if (retriedOk) {
+                    continue;
+                }
+            }
         }
         if (reason.contains(QLatin1String("draw an arrow"), Qt::CaseInsensitive)) {
             const int noteAt = line.indexOf(QLatin1String("  # resolve "));
@@ -5428,7 +5456,8 @@ TEST(ProbeLimitTest, RefusedMultiRecordUndoIsPartialRewind)
 }
 
 /// Command-log classification turns unlogged/late refusals into "refused" while skipping rules-required refusals,
-/// arrow-drawing retries in resolveStack(), and refused Command_UndoResolve probes handled by probeResolve().
+/// arrow-drawing retries in resolveStack(), intermediate Command_PromptResponse candidate retries, and refused
+/// Command_UndoResolve probes handled by probeResolve().
 TEST(ProbeLimitTest, FirstProbeRefusalFiltersExpectedProbePaths)
 {
     const QString okLine = "[t1 A main1] A [Command_ResolveCard.ext] { card_id: 42 }  # resolve Bear -> code 1";
@@ -5481,6 +5510,32 @@ TEST(ProbeLimitTest, FirstProbeRefusalFiltersExpectedProbePaths)
     const QString undoWithReason =
         "[t1 A main1] A [Command_UndoResolve.ext] { }  # probe: undo Foo  [refused: unexpected] -> code 11";
     EXPECT_EQ(firstProbeRefusal({undoWithReason}), undoWithReason);
+
+    // Intermediate Command_PromptResponse candidate retries (e.g. PICK_TEXT nameFilter rejections) are skipped when a
+    // contiguous non-cancel response for the same prompt_id succeeds with code 1.
+    const QString pickTry1 =
+        "[t1 A main1] A [Command_PromptResponse.ext] { prompt_id: 7 text: \"Lightning Bolt\" }  # prompt kind 5 -> code 11";
+    const QString pickTry2 =
+        "[t1 A main1] A [Command_PromptResponse.ext] { prompt_id: 7 text: \"UnknownCard\" }  # prompt kind 5 -> code 3";
+    const QString pickTry3 =
+        "[t1 A main1] A [Command_PromptResponse.ext] { prompt_id: 7 text: \"Grizzly Bears\" }  # prompt kind 5 -> code 1";
+    const QString pickCancel =
+        "[t1 A main1] A [Command_PromptResponse.ext] { prompt_id: 7 cancel: true }  # prompt kind 5 -> code 1";
+    const QString otherPromptOk =
+        "[t1 A main1] A [Command_PromptResponse.ext] { prompt_id: 8 text: \"Forest\" }  # prompt kind 5 -> code 1";
+    const QString pickWithReason =
+        "[t1 A main1] A [Command_PromptResponse.ext] { prompt_id: 7 option: 0 }  # prompt kind 1  "
+        "[refused: resolve it by hand] -> code 11";
+    const QString pickReasonNextOk =
+        "[t1 A main1] A [Command_PromptResponse.ext] { prompt_id: 7 option: 1 }  # prompt kind 1 -> code 1";
+    EXPECT_TRUE(firstProbeRefusal({pickTry1, pickTry3}).isEmpty());
+    EXPECT_TRUE(firstProbeRefusal({pickTry1, pickTry2, pickTry3}).isEmpty());
+    EXPECT_EQ(firstProbeRefusal({pickTry1, pickTry3, byHand}), byHand);
+    EXPECT_EQ(firstProbeRefusal({pickTry1}), pickTry1);
+    EXPECT_EQ(firstProbeRefusal({pickTry1, okLine, pickTry3}), pickTry1);
+    EXPECT_EQ(firstProbeRefusal({pickTry1, otherPromptOk}), pickTry1);
+    EXPECT_EQ(firstProbeRefusal({pickTry1, pickTry2, pickCancel}), pickTry1);
+    EXPECT_EQ(firstProbeRefusal({pickWithReason, pickReasonNextOk}), pickWithReason);
 
     // Truncated at 400 characters.
     const QString longRefusal =
