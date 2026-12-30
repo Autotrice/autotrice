@@ -660,8 +660,10 @@ public:
             }
         }
         QList<EffectTarget> kept;
-        for (const EffectTarget &each : subjects) {
-            if (!each.card || !serverrules::exists(each.card) || (ctx.isLeaving && ctx.isLeaving(each.card))) {
+        QList<EffectTarget> live;
+        effectsupport::liveSubjects(ctx, subjects, effectsupport::LeavingPolicy::Skip, QString(), live);
+        for (const EffectTarget &each : live) {
+            if (!each.card || !serverrules::exists(each.card)) {
                 continue; // phased out already, or leaving: there is nothing to phase out
             }
             kept.append(each);

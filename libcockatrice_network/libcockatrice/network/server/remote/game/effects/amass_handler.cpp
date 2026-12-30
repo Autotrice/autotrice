@@ -241,10 +241,7 @@ public:
         for (Server_Player *player : players) {
             Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
             QList<Server_Card *> creatures;
-            for (Server_Card *card : serverrules::permanentsOf(player)) {
-                if (ctx.isLeaving && ctx.isLeaving(card)) {
-                    continue;
-                }
+            for (Server_Card *card : effectsupport::livePermanentsOf(ctx, player)) {
                 if (card->getFaceDown()) {
                     return QStringLiteral("a face-down permanent is a creature; blight by hand");
                 }
@@ -343,8 +340,8 @@ public:
         // The amassing player's Armies, from the live board.
         Server_CardZone *table = actor->getZones().value(ZoneNames::TABLE);
         QList<Server_Card *> armies;
-        for (Server_Card *card : serverrules::permanentsOf(actor)) {
-            if (card->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(card))) {
+        for (Server_Card *card : effectsupport::livePermanentsOf(ctx, actor)) {
+            if (card->getFaceDown()) {
                 continue;
             }
             const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true);

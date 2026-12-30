@@ -8,6 +8,7 @@
 // creature they were granted to. Fewer than two legal targets: nothing is exchanged. Undo removes the record.
 
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_eval_cache.h"
@@ -98,10 +99,11 @@ public:
             return refuse(QStringLiteral("no card scripts are loaded; exchange the text boxes by hand"));
         }
         QList<Server_Card *> legal;
-        for (const EffectTarget &target : ctx.targets) {
+        QList<EffectTarget> liveTargets;
+        effectsupport::liveSubjects(ctx, ctx.targets, effectsupport::LeavingPolicy::Skip, QString(), liveTargets);
+        for (const EffectTarget &target : liveTargets) {
             Server_Card *card = target.card;
-            if (!card || !serverrules::onBattlefield(card) || (ctx.isLeaving && ctx.isLeaving(card)) ||
-                legal.contains(card)) {
+            if (!card || !serverrules::onBattlefield(card) || legal.contains(card)) {
                 continue;
             }
             legal.append(card);

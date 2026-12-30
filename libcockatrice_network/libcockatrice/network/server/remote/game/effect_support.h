@@ -1589,6 +1589,15 @@ QString liveSubjects(const EffectPlanContext &ctx,
                      const QString &verb,
                      QList<EffectTarget> &kept);
 
+/// The cards of @p in that no earlier link of this resolve sends off the battlefield (CR 400.7: a card that changed
+/// zones is a new object, so a later instruction does nothing to it). Order kept; the Skip policy of liveSubjects for
+/// plain card lists.
+QList<Server_Card *> liveCards(const EffectPlanContext &ctx, const QList<Server_Card *> &in);
+
+/// @p player's permanents that exist (not phased out) and that no earlier link of this resolve sends off the
+/// battlefield: serverrules::permanentsOf through liveCards.
+QList<Server_Card *> livePermanentsOf(const EffectPlanContext &ctx, const Server_Player *player);
+
 /// What kind of stack object @p card is, as TargetType$ names it: Triggered, Activated or Spell.
 QString stackKindOf(const Server_Card *card);
 
