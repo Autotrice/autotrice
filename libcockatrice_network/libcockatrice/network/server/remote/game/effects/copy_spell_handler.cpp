@@ -177,7 +177,11 @@ public:
             }
             if (original->isOfferedTrigger()) {
                 copy->setOfferedTriggerSvar(original->getOfferedTriggerSvar());
-                copy->setOfferedEvent(original->getOfferedEvent()); // the whole record, every Triggered* field
+                // The whole record, every Triggered* field; the copy is controlled by the player who copied it,
+                // not by the original trigger's controller.
+                TriggerEventRecord event = original->getOfferedEvent();
+                event.abilityController = caster->getPlayerId();
+                copy->setOfferedEvent(event);
                 if (original->hasSpawnerEvent()) {
                     copy->setSpawnerEvent(original->getSpawnerEvent()); // and what its `Spawner>` subjects read
                 }
@@ -331,10 +335,8 @@ public:
                 event.kind = rules::TriggerSpec::Event::SpellCopy;
                 event.subject = original;
                 event.subjectZoneChanges = original->getZoneChanges();
+                serverrules::applyPublicIdentity(event, original);
                 event.controllerId = caster->getPlayerId(); // who copied
-                event.name = original->getName();
-                event.activeFace = original->getActiveFace();
-                event.providerId = original->getProviderId();
                 // IsSingleTarget$: the copied spell has exactly one target (its arrows), so a reselect has one to
                 // change.
                 event.spellOnlyTarget = originalArrows.size() == 1;

@@ -164,17 +164,8 @@ public:
                 continue;
             }
             if (hit.player) {
-                const int lifeBefore = hit.player->getLifeTotal();
                 // S5c: this is damage, so `IsDamage$ True` life-loss replacements (Worship) apply.
-                mutators::changeLife(hit.player, ges, -hit.damage, nullptr, true);
-                const int lifeDelta = hit.player->getLifeTotal() - lifeBefore;
-                if (lifeDelta != 0) {
-                    ResolveUndoStep undoStep;
-                    undoStep.kind = ResolveUndoStep::Life;
-                    undoStep.playerId = hit.player->getPlayerId();
-                    undoStep.lifeDelta = lifeDelta;
-                    undoSteps.append(undoStep);
-                }
+                mutators::changeLife(hit.player, ges, -hit.damage, &undoSteps, true);
                 addLifelink(hit, lifelinkGains);
                 continue;
             }
@@ -192,11 +183,7 @@ public:
             addLifelink(hit, lifelinkGains);
         }
         for (const Hit &gain : lifelinkGains) {
-            ResolveUndoStep undoStep;
-            mutators::changeLife(gain.sourceController, ges, gain.damage, &undoStep);
-            if (undoStep.lifeDelta != 0) {
-                undoSteps.append(undoStep);
-            }
+            mutators::changeLife(gain.sourceController, ges, gain.damage, &undoSteps);
         }
     }
 

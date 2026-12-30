@@ -267,6 +267,13 @@ struct PlayerSpec
     {
         return kind == Kind::Opponents;
     }
+    /// review-G1 (#4426): true for a form built on the opponents and narrowed by a property
+    /// (`Opponent.withMoreLandsThanYou`, `Opponent.IsCorrupted`, `OppNonRememberedController`), not the plain
+    /// every-opponent words: the chooser gates and the server's chooser reader both refuse it.
+    bool isNarrowedOpponents() const
+    {
+        return !isOpponentsOnly() && (opponentsOnly || base == Kind::Opponents);
+    }
     /// True for the Triggered* kinds, which read the offered trigger's event record.
     bool usesTriggered() const;
     /// True when the form names at most one player an effect can act for: not a form the parser does not know,

@@ -20,8 +20,8 @@ namespace rules
 
 /**
  * What one `S:Mode$ ReduceCost` or `S:Mode$ RaiseCost` line does to what a spell or ability costs
- * (plan-wave3.md, CM-S1). Parsing and pure arithmetic only: deciding which modifiers apply to which
- * spell, and showing the result in PayCost, is CM-S2. A modifier with reasons is not safe to apply
+ * (docs/forge-rules.md, "Mana and costs"). Parsing and pure arithmetic only: deciding which modifiers apply to
+ * which spell, and showing the result in PayCost, is the server's job. A modifier with reasons is not safe to apply
  * blindly (conditions, amounts counted at cast time); the caller leaves its cards manual.
  */
 struct CostModifier
@@ -115,6 +115,10 @@ struct CostModifier
     bool scaleAddMana = false;
     /// Raise: the non-mana parts of `Cost$` (`PayLife<3>`) added as written.
     QList<CostPart> extraParts;
+    /// The X in `colors`, `addMana` or `extraParts` is the payer's announced X (`SVar:X` is absent or
+    /// `Count$xPaid`, as on Foggy Swamp Visions). False when the card works X out itself (Liesa's
+    /// `PayLife<X>` with `Count$CommanderCastFromCommandZone`): that X is not announced and stays for the player.
+    bool xPartsAreAnnounced = true;
     bool ignoreGeneric = false; ///< `IgnoreGeneric$ True`: coloured reduction never reduces generic mana
     int minMana = 0;            ///< `MinMana$`: the result keeps at least this much mana value
     /// SetCost RaiseTo$ True | Amount$ N: every spell costs at least N, applied after all other cost changes.
@@ -148,6 +152,12 @@ struct CostModifier
     bool validTargetEnchantedPlayer = false;
     /// `ValidTarget$ You,...`: the target may be the static's controller (a player word, matched on player arrows).
     bool validTargetController = false;
+    /// `UnlessValidTarget$ True`: the other way round, the modifier applies when no target matches ValidTarget$
+    /// (Mavinda: {8} more unless the spell targets a creature you control).
+    bool unlessValidTarget = false;
+    /// `ForEachShard$ Black` (Drought): once for each symbol of this colour letter in the cost being priced. How often
+    /// isn't worked out (the line keeps its reason); a cost without such a symbol isn't touched. Empty for none.
+    QString forEachShard;
     /// Why this can't be applied unconditionally: `amount:X`, `cond:IsPresent`, `valid:cmcLE3`, ...
     QStringList reasons;
 
@@ -162,7 +172,8 @@ struct CostModifier
     }
 
     /// Parses an `S:` line with `Mode$ ReduceCost` or `RaiseCost`. kind-less (not valid) otherwise: check
-    /// isCostModifier first. @p svars resolves `Amount$ X` when the SVar is a plain integer.
+    /// isCostModifier first. @p svars resolves `Amount$ X` when the SVar is a plain integer. A parameter that isn't
+    /// read here is a reason: it may be a condition.
     static CostModifier parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 
     /// Parses the supported `SetCost RaiseTo$ True | Type$ Spell | Amount$ N` form (Trinisphere). Other forms get

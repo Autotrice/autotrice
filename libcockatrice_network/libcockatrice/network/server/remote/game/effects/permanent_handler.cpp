@@ -137,7 +137,7 @@ public:
         Event_CreateToken event;
         event.set_zone_name(stack->getName().toStdString());
         event.set_card_id(card->getId());
-        event.set_card_name(card->getName().toStdString());
+        event.set_card_name(serverrules::publicIdentityOf(card).name.toStdString());
         event.set_card_provider_id(card->getProviderId().toStdString());
         event.set_x(0);
         event.set_y(0);

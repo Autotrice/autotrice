@@ -19,7 +19,8 @@
 #include <optional>
 
 /**
- * Mana abilities read from a Forge face (plan-mana-costs.md, decision 5): `AB$ Mana` lines whose `Cost$` is `T`
+ * Mana abilities read from a Forge face (docs/forge-rules.md, "Mana and costs"): `AB$ Mana` lines whose `Cost$`
+ * is `T`
  * with optional `PayLife<N>`, `Sac<1/CARDNAME>`, `tapXType<1/Valid>` and a plain mana part (MANA-S9: `1 T`, `T
  * Sac<1/CARDNAME>`, `Sac<1/CARDNAME>` alone), plus the intrinsic ability of each basic land subtype in `Types:`.
  * Parsing only; the server decides whether the board allows it (Blood Moon and friends) and does the tapping and
@@ -123,7 +124,7 @@ struct ManaAbility
         ValidSelector selector;
         int amount = 1;
         /// `CollectEvidence<N>`: `amount` is the least summed mana value of the picks (any number of cards), not the
-        /// count of them.
+        /// count of them. Not produced by the parser while the tap command carries only one picked card (#2666).
         bool totalManaValue = false;
         /// `Discard<0/Hand>`: the whole hand is discarded, with nothing to pick.
         bool wholeHand = false;

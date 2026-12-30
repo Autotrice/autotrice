@@ -2,7 +2,7 @@
  *  @brief Hands-off 4-player Commander simulation. Every action goes through Server_Player::processGameCommand with the
  *  protobuf commands a client sends: setup is Command_DeckSelect + Command_ReadyStart, the bot discovers plays with
  *  Command_QueryCardSupport / Command_QueryValidTargets and pays only through Command_TapForMana + Command_PayCost.
- *  See docs/sim-runner.md and the design in cockatrice-plans/design-4p-simulator.md.
+ *  See docs/sim-runner.md for the simulator design and docs/sim-telemetry.md for telemetry and flags.
  *
  *  Usage (one game): sim_runner --decks a.cod b.cod c.cod d.cod [--cards <cardsfolder>] [--seed N] [--turns N]
  *                               [--transcripts <dir>]
@@ -63,6 +63,7 @@
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
+#include <libcockatrice/protocol/pb/command_keep_hand.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
@@ -1686,6 +1687,13 @@ private:
             initialCards[i] = n;
             if (n != decks[i].size()) {
                 return fail("2 card conservation", QString("seat %1 has %2 cards at start, deck has %3").arg(seatName(i)).arg(n).arg(decks[i].size()));
+            }
+        }
+        for (int i = 0; i < SEATS; ++i) {
+            GameCommand keep;
+            keep.MutableExtension(Command_KeepHand::ext);
+            if (send(i, keep, "keep") != Response::RespOk) {
+                return fail("setup", "Command_KeepHand refused");
             }
         }
         // Randomise libraries from the seed, then deal seven.

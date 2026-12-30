@@ -40,6 +40,11 @@ TEST(ChooserPlayerParamsA, DigChoserOpponentIsOneOpponent)
                                          "DestinationZone$ Exile | DestinationZone2$ Hand")));
     EXPECT_TRUE(supported(QStringLiteral("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | Choser$ Player.Opponent | "
                                          "DestinationZone$ Graveyard")));
+    EXPECT_TRUE(supported(QStringLiteral("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | Choser$ Player.Other | "
+                                         "DestinationZone$ Graveyard")));
+    EXPECT_TRUE(reasons(QStringLiteral("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | Choser$ Opponent.withMoreLandsThanYou | "
+                                       "DestinationZone$ Graveyard"))
+                    .contains(kDigChoser));
 }
 
 TEST(ChooserPlayerParamsA, DigChoserTargetedNeedsAValidPlayerTarget)

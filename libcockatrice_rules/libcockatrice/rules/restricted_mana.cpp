@@ -729,7 +729,8 @@ void widen(SpentProvenance &out, const QList<ProvenanceLot> &lots, int used, int
     for (const ProvenanceLot &lot : lots) {
         SpentProvenance::Source *entry = nullptr;
         for (SpentProvenance::Source &have : out.sources) {
-            if (have.id == lot.sourceId && have.zoneChanges == lot.sourceZoneChanges && have.spentSvar == lot.spentSvar) {
+            if (have.id == lot.sourceId && have.zoneChanges == lot.sourceZoneChanges &&
+                have.spentSvar == lot.spentSvar) {
                 entry = &have;
             }
         }
@@ -877,8 +878,9 @@ Match SpentProvenance::atLeastFromSource(int id, int zoneChanges, int atLeast) c
     int lo = 0, hi = 0;
     for (const Source &s : sources) {
         if (s.id == id && s.zoneChanges == zoneChanges) {
-            lo = s.low;
-            hi = s.high;
+            // One host can have an entry per spent-trigger SVar: add them up instead of keeping only the last.
+            lo += s.low;
+            hi += s.high;
         }
     }
     // Unknown-origin mana (not tapped through the server) could still be this permanent's.

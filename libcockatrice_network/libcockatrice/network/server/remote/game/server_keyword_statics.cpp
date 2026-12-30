@@ -158,8 +158,7 @@ bool otherSourceOf(Server_Game *game, const QString &name)
         }
     }
     for (const Server_Player *player : serverrules::livePlayers(game)) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        for (const Server_Card *card : serverrules::permanentsOf(player)) {
             QStringList list = card->getCopyMods().addKeywords;
             addCounterKeywords(card, list);
             if (card->isSuspected()) {
@@ -932,14 +931,13 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         const bool sameLine = !line.effect && line.ability && line.ability->has(QStringLiteral("RemoveAllAbilities"));
         const GrantedSurvival survival = grantedSurvives(loss, line.timestamp, sameLine);
         if (!grant.supported()) {
-            result.unknown = true;
-            if (!secondPass && !grant.keywords.isEmpty() && survival != GrantedSurvival::Lost) {
-                bool unused = false;
-                const QStringList given = resolveGiven(line, grant.keywords, unused);
-                const bool mayAffect = grant.affected.source.isEmpty() || !grant.affected.isSupported() ||
-                                       walk.affects(line, grant.affected, nullptr, false) != rules::Match::No;
-                if (mayAffect) {
-                    addUncertain(given);
+            const bool mayAffect = grant.affected.source.isEmpty() || !grant.affected.isSupported() ||
+                                   walk.affects(line, grant.affected, nullptr, false) != rules::Match::No;
+            if (mayAffect) {
+                result.unknown = true;
+                if (!secondPass && !grant.keywords.isEmpty() && survival != GrantedSurvival::Lost) {
+                    bool unused = false;
+                    addUncertain(resolveGiven(line, grant.keywords, unused));
                 }
             }
             return;
@@ -1364,6 +1362,10 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
                     result.cascadeGrantors.append(line.source);
                     result.cascadeFaces.append(line.face); // each grantor is its own trigger (CR 702.85)
                 }
+                if (keyword == QLatin1String("Storm") && line.source) {
+                    result.stormGrantors.append(line.source);
+                    result.stormFaces.append(line.face); // each grant is its own Storm trigger (CR 702.40a)
+                }
                 if (!result.keywords.contains(keyword)) {
                     result.keywords.append(keyword);
                 } else if (keyword.startsWith(QLatin1String("Affinity")) ||
@@ -1473,13 +1475,9 @@ void syncHasteStatics(Server_Game *game, const rules::CardScriptLibrary &library
     {
         serverrules::BoardEvalScope evalScope(game, library);
         for (Server_Player *player : serverrules::livePlayers(game)) {
-            Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-            if (!table) {
-                continue;
-            }
-            for (Server_Card *card : table->getCards()) {
+            for (Server_Card *card : serverrules::permanentsOf(player)) {
                 bool haste = false;
-                if (!card->getFaceDown() && serverrules::exists(card)) {
+                if (!card->getFaceDown()) {
                     for (const QString &keyword : combatKeywordsOf(library, card, nullptr)) {
                         if (keyword.compare(QStringLiteral("Haste"), Qt::CaseInsensitive) == 0) {
                             haste = true;
@@ -1688,12 +1686,9 @@ rules::Match protectedFrom(const rules::CardScriptLibrary &library,
                 }
             }
         }
-        const Server_CardZone *table = you->getZones().value(ZoneNames::TABLE);
-        holder.youColorsKnown = youKnown && table;
-        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            if (!serverrules::exists(card)) {
-                continue; // CR 702.26b: a phased-out permanent is treated as though it doesn't exist
-            }
+        holder.youColorsKnown = youKnown && you->getZones().value(ZoneNames::TABLE);
+        // CR 702.26b: a phased-out permanent is treated as though it doesn't exist.
+        for (const Server_Card *card : serverrules::permanentsOf(youPlayer)) {
             const rules::CardFacts f = serverrules::factsOf(library, card, true, false);
             if (!f.colorsKnown) {
                 holder.youColorsKnown = false;

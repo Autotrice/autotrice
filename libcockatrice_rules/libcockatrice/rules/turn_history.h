@@ -29,6 +29,7 @@ struct TurnMove
     /// A created token's identity and zone-change count ({0, 0}: not a created token). It is noted before its script is
     /// set, so its facts are filled in again when its enters replacements apply.
     QPair<quintptr, int> token = {0, 0};
+    bool operator==(const TurnMove &) const = default;
 };
 
 /// An attacking creature this turn, as it was when it was declared (`Count$CreaturesAttackedThisTurn <sel>`).
@@ -39,6 +40,7 @@ struct TurnAttacker
     QPair<quintptr, int> card = {0, 0}; ///< identity and zone-change count
     CardFacts facts;                    ///< the attacker as declared
     int combat = 0;                     ///< the combat it was declared in (TurnHistory::combatsBegun)
+    bool operator==(const TurnAttacker &) const = default;
 };
 
 /// A spell cast this turn.
@@ -50,6 +52,7 @@ struct TurnCast
     quintptr card = 0;
     /// That card's zone-change count while it was this spell, so a later cast of the same card is told apart.
     int cardZoneChanges = -1;
+    bool operator==(const TurnCast &) const = default;
 };
 
 /// One activated ability this turn, as its source was when it was activated (`Count$ThisTurnActivated_<sel>`, and the
@@ -62,6 +65,7 @@ struct TurnActivation
     QStringList kinds;
     CardFacts facts;    ///< the source as it was then
     quintptr token = 0; ///< the ability on the stack (identity only; 0 when none), so a take-back can drop it
+    bool operator==(const TurnActivation &) const = default;
 };
 
 /// One land played this turn, as it was in the zone it came from (`PlayerCountPropertyYou$LandsPlayed <sel>`).
@@ -71,6 +75,7 @@ struct TurnLandPlay
     int ownerId = -1; ///< -1 when not known
     QString fromZone;
     CardFacts facts;
+    bool operator==(const TurnLandPlay &) const = default;
 };
 
 /// The spells cast, by anyone, since one player's own last turn began (`Count$CastSinceBeginningOfYourLastTurn_`).
@@ -79,6 +84,7 @@ struct TurnCastWindow
 {
     QList<TurnCast> casts;
     bool truncated = false;
+    bool operator==(const TurnCastWindow &) const = default;
 };
 
 /// A permanent sacrificed this turn, as it was when sacrificed (last-known facts).
@@ -88,6 +94,7 @@ struct TurnSacrifice
     int ownerId = -1;                 ///< -1 when not known
     CardFacts facts;                  ///< typesKnown is false when hidden (face-down)
     QPair<quintptr, int> card{0, -1}; ///< the object sacrificed (card, zone changes then); only compared
+    bool operator==(const TurnSacrifice &) const = default;
 };
 
 /// Noncombat damage one source dealt this turn, with the source as it was when it dealt it (last-known facts).
@@ -96,6 +103,7 @@ struct TurnDamage
     int controllerId = -1; ///< who controlled the source then
     int amount = 0;        ///< damage actually dealt (prevented damage is not recorded)
     CardFacts facts;
+    bool operator==(const TurnDamage &) const = default;
 };
 
 /// One source's combat damage to a player this turn (PROWL, FREERUNNING): who controlled the source, whether it was a
@@ -108,6 +116,7 @@ struct TurnCombatHit
     bool isCommander = false;
     bool commanderKnown = false;
     QSet<QString> types;
+    bool operator==(const TurnCombatHit &) const = default;
 };
 
 /// One damage event this turn, with both sides as they were when it happened: the source (identity, controller and
@@ -130,6 +139,7 @@ struct TurnDamageEvent
     /// when excessKnown is false.
     int excess = 0;
     bool excessKnown = false;
+    bool operator==(const TurnDamageEvent &) const = default;
 };
 
 /// Counters put on a permanent this turn, with the permanent as it was then.
@@ -141,6 +151,7 @@ struct TurnCounters
     int amount = 0;
     QPair<quintptr, int> card; ///< identity and zone-change count
     CardFacts facts;
+    bool operator==(const TurnCounters &) const = default;
 };
 
 /// The trigger objects a resolving ability is about, as identities (card addresses, only compared), for the
@@ -154,6 +165,7 @@ struct TriggeredObjectIds
     quintptr newCard = 0;
     quintptr target = 0;
     bool targetKnown = false;
+    bool operator==(const TriggeredObjectIds &) const = default;
 };
 
 /**
@@ -184,8 +196,8 @@ struct TurnHistory
     /// Each player's life total as this turn began, for `TriggeredPlayer$LifeStartedThisTurnWith` (kept even after a
     /// player leaves the game, so a "when another player loses" trigger can still read it).
     QHash<int, int> lifeStarted;
-    /// Untapped lands the active player controlled as their upkeep began (after the untap step), for
-    /// `TriggeredPlayer$NumPowerSurgeLands`; no other player has an entry.
+    /// Untapped lands the active player controlled as the turn began (before the untap step, which is what Power
+    /// Surge counts), for `TriggeredPlayer$NumPowerSurgeLands`; no other player has an entry.
     QHash<int, int> untappedLandsAtTurnStart;
     /// Every player's hand size as this turn began (`Player.CardsInHandAtBeginningOfTurn`, Mindstorm Crown).
     QHash<int, int> handStarted;
@@ -347,6 +359,7 @@ struct TurnHistory
     bool damageTruncated = false;
     bool countersTruncated = false;
     bool attackersTruncated = false;
+    bool operator==(const TurnHistory &) const = default;
 
     void addMove(const TurnMove &move);
     void addAttacker(const TurnAttacker &attacker);

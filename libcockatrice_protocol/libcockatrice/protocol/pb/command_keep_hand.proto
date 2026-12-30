@@ -1,0 +1,10 @@
+syntax = "proto2";
+import "game_commands.proto";
+
+// The sender has finished mulliganing and keeps their opening hand. Once every player has kept, the pregame ends:
+// opening hands and the starting player are fixed, and opening-hand effects are offered from the starting player.
+message Command_KeepHand {
+    extend GameCommand {
+        optional Command_KeepHand ext = 1373;
+    }
+}

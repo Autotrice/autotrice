@@ -31,6 +31,10 @@ struct GrantedKeywords
     /// Parallel to `cascadeGrantors`: the face of the card whose script holds the grant (its SVars hold the trigger).
     /// For an Effect-hosted grant (Bigger on the Inside) the grantor is the receiver but the face is the Effect's.
     QList<const rules::CardFace *> cascadeFaces;
+    /// STACK-STORM: the same for a stack grant of Storm (Ral, Crackling Wit; Storm, Force of Nature; Crackling
+    /// Spellslinger), one per grant line. The server offers the spell's Storm trigger for each.
+    QList<const Server_Card *> stormGrantors;
+    QList<const rules::CardFace *> stormFaces;
     /// Newest Layer 6 timestamp seen for each granted keyword (0 when unknown/printed).
     QHash<QString, quint64> keywordTimestamps;
 };

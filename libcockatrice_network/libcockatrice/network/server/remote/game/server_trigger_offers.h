@@ -25,6 +25,8 @@ struct ZoneBatchCard
     QString name;
     QString activeFace;
     QString providerId;
+    bool faceDown = false;
+    bool nameless = false;
     bool leftBattlefield = false; ///< face-up and moved off a battlefield: a watcher of its own, like a dies leaver
     bool abilitiesLost = false;
     bool abilitiesLossUnknown = false;
@@ -124,6 +126,7 @@ struct TriggerEvent
     QList<ZoneBatchCard> batch;  ///< ChangesZoneAll events: every card moved together
     QString originZone;          ///< ChangesZone (ZoneChanged) / ChangesZoneAll events: the zone name left
     QString destinationZone;     ///< ChangesZone (ZoneChanged) / ChangesZoneAll events: the zone name arrived in
+    bool spellResolved = false;  ///< ChangesZone (ZoneChanged): the spell resolved off the stack (SpellResolved$)
     int sourceControllerId = -1; ///< BecomesTarget events: who controls the spell or ability that targets; -1 unknown
     bool playerSubject = false;  ///< BecomesTarget events: the target is a player (controllerId), not a permanent
     QPointer<QObject>

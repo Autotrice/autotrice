@@ -256,6 +256,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
     }
 
@@ -930,7 +931,7 @@ TEST_F(AltCostDiscardTapTest, MayhemCastsFromTheGraveyardForItsCostAfterADiscard
     emptyHandOf(p, "Test Mayhem");
     Server_Card *mayhem = discardForAltCost(p, "Test Mayhem");
     ASSERT_NE(mayhem, nullptr);
-    EXPECT_TRUE(game->getTurnHistory()->wasDiscarded(quintptr(mayhem)));
+    EXPECT_TRUE(game->getTurnHistory()->wasDiscarded(mayhem->getSerial()));
     move(p, mayhem, ZoneNames::GRAVE, ZoneNames::STACK);
     setPool(p, "r", 1);
     GameEventStorage ges;
@@ -998,11 +999,11 @@ TEST_F(AltCostDiscardTapTest, UndoingADiscardForgetsTheMayhemPermission)
     emptyHandOf(p, "Test Mayhem");
     Server_Card *mayhem = discardForAltCost(p, "Test Mayhem");
     ASSERT_NE(mayhem, nullptr);
-    ASSERT_TRUE(game->getTurnHistory()->wasDiscarded(quintptr(mayhem)));
+    ASSERT_TRUE(game->getTurnHistory()->wasDiscarded(mayhem->getSerial()));
     GameEventStorage undoGes;
     EXPECT_EQ(undoMana(p, undoGes), Response::RespOk);
     EXPECT_TRUE(zone(p, ZoneNames::HAND)->getCards().contains(mayhem));
-    EXPECT_FALSE(game->getTurnHistory()->wasDiscarded(quintptr(mayhem)));
+    EXPECT_FALSE(game->getTurnHistory()->wasDiscarded(mayhem->getSerial()));
 }
 
 } // namespace

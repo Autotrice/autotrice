@@ -9,12 +9,23 @@ using namespace rules;
 
 namespace
 {
-bool supported(const char *ability, const char *extra = "")
+FaceSupport supportOf(const char *ability, const char *extra = "")
 {
     const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + QString::fromLatin1(ability) +
                          QLatin1Char('\n') + QString::fromLatin1(extra);
-    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
+    return checkSupport(CardScript::parse(text).faces[0]);
+}
+
+bool supported(const char *ability, const char *extra = "")
+{
+    const FaceSupport s = supportOf(ability, extra);
     return s.abilities.size() == 1 && s.abilities[0].supported;
+}
+
+QStringList manualReasonsOf(const char *ability, const char *extra = "")
+{
+    const FaceSupport s = supportOf(ability, extra);
+    return s.abilities.size() == 1 ? s.abilities[0].manualReasons : QStringList();
 }
 } // namespace
 
@@ -65,10 +76,23 @@ TEST(PumpZoneSpecTest, GrantedPersistUndyingMyriadAreSupported)
     }
 }
 
-TEST(PumpZoneSpecTest, GrantedSuspendAndReboundAreShownWhileTheirRulesStayManual)
+TEST(PumpZoneSpecTest, GrantedSuspendAndReboundReportTheirManualReason)
 {
-    // PUMP-COST-KW: the keyword is granted (shown on the card); its cast permission is the player's to apply.
-    EXPECT_TRUE(supported("Pump | Defined$ Self | KW$ Suspend | PumpZone$ Exile | Duration$ Permanent"));
-    EXPECT_TRUE(supported("Pump | ValidTgts$ Creature | KW$ Rebound"));
+    // PUMP-KW-MANUAL: the keyword is granted (shown on the card); its cast permission or trigger is the player's to
+    // apply, so the support check reports the manual family while the link still runs.
+    const char *suspend = "Pump | Defined$ Self | KW$ Suspend | PumpZone$ Exile | Duration$ Permanent";
+    const char *rebound = "Pump | ValidTgts$ Creature | KW$ Rebound";
+    EXPECT_TRUE(supported(suspend));
+    EXPECT_TRUE(supported(rebound));
+    EXPECT_TRUE(manualReasonsOf(suspend).contains(QStringLiteral("pump-kw-manual:Suspend")))
+        << manualReasonsOf(suspend).join(',').toStdString();
+    EXPECT_TRUE(manualReasonsOf(rebound).contains(QStringLiteral("pump-kw-manual:Rebound")))
+        << manualReasonsOf(rebound).join(',').toStdString();
+    EXPECT_TRUE(
+        rules::checkAbilityLink(rules::ScriptAbility::parse(QStringLiteral("SP$ ") + QString::fromLatin1(suspend)))
+            .isEmpty());
+    EXPECT_TRUE(
+        rules::checkAbilityLink(rules::ScriptAbility::parse(QStringLiteral("SP$ ") + QString::fromLatin1(rebound)))
+            .isEmpty());
     EXPECT_FALSE(supported("Pump | ValidTgts$ Creature | KW$ NotAKeyword"));
 }

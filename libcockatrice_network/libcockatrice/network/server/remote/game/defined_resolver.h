@@ -34,7 +34,8 @@ inline const QString kNoExiledWithRecord =
 QString resolveCards(const rules::DefinedSpec &spec,
                      const EffectPlanContext &ctx,
                      const QString &zoneName,
-                     QList<EffectTarget> &out);
+                     QList<EffectTarget> &out,
+                     bool includePhasedOut = false);
 
 /// The same reader for a link that shows the cards wherever they are (`Reveal | RevealDefined$`): a named card is
 /// accepted in any zone it is in (hand, graveyard, exile, library, the stack...), not only one expected zone. Forms

@@ -11,6 +11,7 @@
 #include "../game_state_snapshot.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_enter_event.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_player.h"
@@ -89,6 +90,9 @@ public:
                                   : (library ? (onTop ? 0 : int(rng->rand(0, size))) : size);
             Server_Card *card = player->createTokenCard(zone, {name, QString()}, x, onTable ? gridRow : 0, QString(),
                                                         false, ges, hidden);
+            if (!card) {
+                break;
+            }
             if (onTable && tapped) {
                 // TAPPED: a conjured permanent that enters tapped. The undo step deletes it, so the tap needs no
                 // undo of its own.
@@ -295,6 +299,15 @@ public:
                 return QStringLiteral("the card database has no card named %1; make it by hand").arg(each);
             }
             const int faceIndex = found.face >= 0 && found.face < found.script->faces.size() ? found.face : 0;
+            if (zoneName == ZoneNames::TABLE && !found.script->faces.isEmpty() &&
+                EnterBatch::faceEntersUnderChosenControl(found.script->faces[faceIndex])) {
+                const QString reason = QStringLiteral("%1 enters under an opponent's control of its caster's choice; "
+                                                      "make it by hand")
+                                           .arg(each);
+                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
+                                       reason, QStringLiteral("resolve"));
+                return reason;
+            }
             const int gridRow = found.script->faces.isEmpty()
                                     ? 0
                                     : rules::tableGridRow(rules::parseTypeLine(found.script->faces[faceIndex].types));

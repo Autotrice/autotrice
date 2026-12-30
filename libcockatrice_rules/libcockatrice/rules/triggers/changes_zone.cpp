@@ -73,9 +73,9 @@ bool parseEventPhases(const QString &text, QList<int> &out)
 void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     static const QSet<QString> known = {
-        "Destination",  "ValidCard",         "Origin",    "Execute",   "OptionalDecider",      "TriggerZones",
-        "Static",       "TriggerController", "Phase",     "ManaSpent", "ExcludedDestinations", "NotThisAbility",
-        "ManaNotSpent", "ExcludedOrigins",   "ValidCards"};
+        "Destination",  "ValidCard",         "Origin",     "Execute",      "OptionalDecider",      "TriggerZones",
+        "Static",       "TriggerController", "Phase",      "ManaSpent",    "ExcludedDestinations", "NotThisAbility",
+        "ManaNotSpent", "ExcludedOrigins",   "ValidCards", "SpellResolved"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
@@ -197,6 +197,16 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.NotThisAbility"));
         }
     }
+    // SpellResolved$ True: only a spell that finished resolving and left the stack, not one countered or fizzled
+    // (CR 702.99a: only a resolved Cipher spell is encoded).
+    if (trigger.has(QStringLiteral("SpellResolved"))) {
+        if (trigger.param(QStringLiteral("SpellResolved")).trimmed() == QLatin1String("True") &&
+            spec.event == TriggerSpec::Event::ZoneChanged) {
+            spec.requiresResolvedSpell = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.SpellResolved"));
+        }
+    }
     spec.selfOnly = valid == QLatin1String("Card.Self");
     // COMBAT-REFS: a card that changes zone is judged with the combat-reference forms the facts can answer
     // (blocked this turn, ...); a form no server fact fills yet (goaded, enlisted, had to attack) keeps its reason
@@ -278,7 +288,7 @@ bool movedCardMatches(const TriggerSpec &spec, const TriggerContext &context)
 
 bool zoneChangedMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
-    if (spec.staticCleanup) {
+    if (spec.staticCleanup || (spec.requiresResolvedSpell && !context.spellResolved)) {
         return false;
     }
     if (spec.excludedDestinations.contains(context.destinationZone) ||

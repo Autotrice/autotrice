@@ -480,13 +480,10 @@ public:
                     }
                 }
             }
-            if (chosen.isEmpty() && spec.zoneHand) {
-                out.counts = true;
-                return {}; // no card in hand matches: a normal no-op, not a refusal
-            }
             if (chosen.isEmpty()) {
+                // No card in hand or permanent on the battlefield matches: a normal no-op, not a refusal (CR 608.2c).
                 out.counts = true;
-                return {}; // no permanent matches: a normal no-op, not a refusal
+                return {};
             }
             if (chosen.size() > kMaxAnimated) {
                 return QStringLiteral("more than %1 permanents match; animate them by hand").arg(kMaxAnimated);
@@ -700,7 +697,7 @@ public:
                 return QStringLiteral("this animation lasts only while its source does; apply it by hand");
             }
             buff.duration = serverrules::Duration::permanent();
-            buff.duration.sourceKey = reinterpret_cast<quintptr>(ctx.sourcePermanent);
+            buff.duration.sourceKey = ctx.sourcePermanent->getSerial();
             buff.duration.sourceZoneChanges = ctx.sourcePermanent->getZoneChanges();
             buff.duration.sourceTapped = spec.duration == rules::AnimateSpec::UntilUntaps;
             if (spec.duration == rules::AnimateSpec::AsLongAsControl) {

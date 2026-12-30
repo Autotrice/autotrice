@@ -30,6 +30,7 @@
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_stack_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -233,6 +234,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         const int active = players[0]->getPlayerId() == game->getActivePlayer()   ? 0
                            : players[1]->getPlayerId() == game->getActivePlayer() ? 1
                                                                                   : 2;
@@ -341,6 +343,13 @@ protected:
     {
         GameCommand command;
         command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+        return send(player, command);
+    }
+
+    Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_UndoResolve::ext);
         return send(player, command);
     }
 
@@ -509,6 +518,54 @@ TEST_F(CastOthersCardsTest, ACounteredSpellGoesToItsOwnersGraveyard)
     ASSERT_EQ(resolve(c, deny), Response::RespOk) << uis[0]->reasons.toStdString();
     EXPECT_EQ(study->getZone(), zone(b, ZoneNames::GRAVE));
     expectStackIs({});
+}
+
+TEST_F(CastOthersCardsTest, UndoingACounteredFaceDownSpellKeepsTheStackOrderInStep)
+{
+    startGame();
+    Server_Card *bear = place(a, "Test Bear", ZoneNames::HAND);
+    GameCommand faceDown = moveCommand(a, ZoneNames::HAND, {bear}, a, ZoneNames::STACK);
+    faceDown.MutableExtension(Command_MoveCard::ext)->mutable_cards_to_move()->mutable_card(0)->set_face_down(true);
+    ASSERT_EQ(send(a, faceDown), Response::RespOk);
+    expectStackIs({bear});
+    const int faceDownId = bear->getId();
+    Server_Card *deny = place(c, "Test Deny", ZoneNames::STACK);
+    ASSERT_EQ(target(c, deny, a, ZoneNames::STACK, bear), Response::RespOk);
+    expectStackIs({bear, deny});
+    ASSERT_EQ(resolve(c, deny), Response::RespOk) << uis[0]->reasons.toStdString();
+    ASSERT_EQ(bear->getZone(), zone(a, ZoneNames::GRAVE));
+    expectStackIs({});
+
+    ASSERT_EQ(undoResolve(c), Response::RespOk) << uis[0]->reasons.toStdString();
+    ASSERT_EQ(bear->getZone(), zone(a, ZoneNames::STACK));
+    EXPECT_TRUE(bear->getFaceDown());
+    EXPECT_EQ(bear->getId(), faceDownId);
+    EXPECT_EQ(zone(a, ZoneNames::STACK)->getCard(faceDownId), bear);
+    expectStackIs({bear, deny});
+}
+
+TEST_F(CastOthersCardsTest, UndoingACounteredSpellCastFromAnotherPlayersZoneKeepsItsStackId)
+{
+    startGame();
+    (void)b->newCardId(); // make the owner's next id differ from the caster's
+    Server_Card *study = place(b, "Test Study", ZoneNames::EXILE);
+    grant(a, study);
+    ASSERT_EQ(cast(a, b, study), Response::RespOk);
+    const int stackId = study->getId();
+    expectStackIs({study});
+    Server_Card *deny = place(c, "Test Deny", ZoneNames::STACK);
+    ASSERT_EQ(target(c, deny, a, ZoneNames::STACK, study), Response::RespOk);
+    expectStackIs({study, deny});
+    ASSERT_EQ(resolve(c, deny), Response::RespOk) << uis[0]->reasons.toStdString();
+    ASSERT_EQ(study->getZone(), zone(b, ZoneNames::GRAVE));
+    EXPECT_NE(study->getId(), stackId);
+    expectStackIs({});
+
+    ASSERT_EQ(undoResolve(c), Response::RespOk) << uis[0]->reasons.toStdString();
+    ASSERT_EQ(study->getZone(), zone(a, ZoneNames::STACK));
+    EXPECT_EQ(study->getId(), stackId);
+    EXPECT_EQ(zone(a, ZoneNames::STACK)->getCard(stackId), study);
+    expectStackIs({study, deny});
 }
 
 TEST_F(CastOthersCardsTest, APermissionForAnOpponentsGraveyardCardWorksToo)

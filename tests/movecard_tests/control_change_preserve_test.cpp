@@ -197,6 +197,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -693,6 +694,41 @@ TEST_F(ControlChangePreserveTest, UndoFindsTheStolenCardAfterItChangedHandsAgain
     // The control effect is gone: the bear is back with its owner, and the spell is back on the stack.
     EXPECT_EQ(bear->getZone(), zone(players[1], ZoneNames::TABLE));
     EXPECT_EQ(steal->getZone(), zone(players[0], ZoneNames::STACK));
+}
+
+TEST_F(ControlChangePreserveTest, ManualTableToTableMoveBackGivesOldIdAndDropsOwnerNote)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    bear->setAnnotation(QStringLiteral("my note"));
+    const int originalId = bear->getId();
+    GameEventStorage there;
+    ASSERT_EQ(moveCmd(players[1], bear, players[0], ZoneNames::TABLE, 0, 0, there), Response::RespOk);
+    ASSERT_EQ(bear->getZone(), zone(players[0], ZoneNames::TABLE));
+    ASSERT_EQ(bear->getAnnotation(), QStringLiteral("Owner: B\n\nmy note"));
+    GameEventStorage back;
+    ASSERT_EQ(moveCmd(players[0], bear, players[1], ZoneNames::TABLE, 0, 0, back), Response::RespOk);
+    ASSERT_EQ(bear->getZone(), zone(players[1], ZoneNames::TABLE));
+    EXPECT_EQ(bear->getId(), originalId);
+    EXPECT_EQ(bear->getAnnotation(), QStringLiteral("my note"));
+}
+
+TEST_F(ControlChangePreserveTest, TableToTableMoveOnTheNewControllersBoardKeepsTheOldIdForTheReturn)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    const int originalId = bear->getId();
+    GameEventStorage there;
+    ASSERT_EQ(moveCmd(players[1], bear, players[0], ZoneNames::TABLE, 0, 0, there), Response::RespOk);
+    ASSERT_EQ(bear->getZone(), zone(players[0], ZoneNames::TABLE));
+    // A drag to another spot on the new controller's board is not a zone change: the id to return with must stay.
+    GameEventStorage around;
+    ASSERT_EQ(moveCmd(players[0], bear, players[0], ZoneNames::TABLE, 2, 2, around), Response::RespOk);
+    ASSERT_EQ(bear->getZone(), zone(players[0], ZoneNames::TABLE));
+    GameEventStorage back;
+    ASSERT_EQ(moveCmd(players[0], bear, players[1], ZoneNames::TABLE, 0, 0, back), Response::RespOk);
+    ASSERT_EQ(bear->getZone(), zone(players[1], ZoneNames::TABLE));
+    EXPECT_EQ(bear->getId(), originalId);
 }
 
 } // namespace

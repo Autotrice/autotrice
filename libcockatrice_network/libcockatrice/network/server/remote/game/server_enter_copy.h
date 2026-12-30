@@ -185,6 +185,10 @@ bool enterAsFlippedForm(Server_Game *game,
                         Server_Card *card,
                         QList<ResolveUndoStep> &undoSteps,
                         GameEventStorage &ges);
+/// Why a choice is refused when another line of the card keeps its whole entry manual.
+inline const QString kVetoedChoice = QStringLiteral("other enter lines of the card are not automated");
+
+/// Asks what a permanent chooses as it enters. A choice that can't be asked is @p refused with a notice.
 std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
                                                       const rules::CardScriptLibrary &library,
                                                       Server_Player *controller,

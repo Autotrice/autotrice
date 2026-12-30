@@ -22,6 +22,110 @@
 namespace rules
 {
 
+/// How a pick leaves the cards to a player when it resolves, shared by Discard `Mode$` rows and ChangeZone pick keys.
+enum class PickRule
+{
+    Asks,                   ///< a player chooses cards at resolution
+    Quiet,                  ///< nobody chooses, whatever the other parameters are
+    QuietWithLiteralParams, ///< nobody chooses, but unpromptedPick takes it only with literal parameters (Random
+                            ///< NumCards$)
+};
+
+/// One `Discard` `Mode$` row: the one table the support check, the server pick arm, unpromptedPick, pausedPick and
+/// chosenPickAtResolve/discardModeAsks read. The literal-parameter flag on the row (PickRule::QuietWithLiteralParams)
+/// is unpromptedPick's stricter rule, not a second list of modes.
+struct DiscardModeRule
+{
+    const char *mode;
+    PickRule rule;
+    bool unprompted;    ///< unpromptedPick accepts this mode after an earlier effect
+    bool paused;        ///< pausedPick may pause behind an earlier link
+    bool casterChooses; ///< server arm: the effect's controller picks from the affected player's hand
+    bool targetChooses; ///< server arm: the link's target picks from the affected player's revealed hand
+    bool revealsHand;   ///< server arm: the hand is revealed to the table
+    bool showsHand;     ///< server arm: the hand is shown to the chooser (look) or the table (reveal)
+    bool wholeHand;     ///< server arm: Hand / RevealDiscardAll moves every matching card, no pick
+    bool defined;       ///< server arm: Mode$ Defined moves the named card set
+    bool random;        ///< server arm: the server draws the cards with its RNG
+};
+
+inline const QList<DiscardModeRule> &discardModeRules()
+{
+    static const QList<DiscardModeRule> table = {
+        // mode,              rule,                               unprompted, paused, caster, target, reveals, shows,
+        // whole, defined, random
+        {"TgtChoose", PickRule::Asks, false, true, false, false, false, false, false, false, false},
+        {"Hand", PickRule::Quiet, true, false, false, false, false, false, true, false, false},
+        {"Random", PickRule::QuietWithLiteralParams, true, true, false, false, false, false, false, false, true},
+        {"RevealYouChoose", PickRule::Asks, false, true, true, false, true, true, false, false, false},
+        {"LookYouChoose", PickRule::Asks, false, false, true, false, false, true, false, false, false},
+        {"YouChoose", PickRule::Asks, false, false, true, false, false, false, false, false, false},
+        {"RevealDiscardAll", PickRule::Quiet, false, false, false, false, true, true, true, false, false},
+        {"Defined", PickRule::Quiet, false, false, false, false, false, false, false, true, false},
+        {"RevealTgtChoose", PickRule::Asks, false, true, false, true, true, true, false, false, false},
+    };
+    return table;
+}
+
+inline const DiscardModeRule *discardModeRule(const QString &mode)
+{
+    const QString trimmed = mode.trimmed();
+    for (const DiscardModeRule &rule : discardModeRules()) {
+        if (trimmed == QLatin1String(rule.mode)) {
+            return &rule;
+        }
+    }
+    return nullptr;
+}
+
+inline const DiscardModeRule *discardModeRule(const ScriptAbility &link)
+{
+    return discardModeRule(link.param(QStringLiteral("Mode")));
+}
+
+inline bool discardModeIs(const QString &mode, const char *expected)
+{
+    const DiscardModeRule *rule = discardModeRule(mode);
+    return rule && QLatin1String(rule->mode) == QLatin1String(expected);
+}
+
+inline bool discardModeIs(const ScriptAbility &link, const char *expected)
+{
+    return discardModeIs(link.param(QStringLiteral("Mode")), expected);
+}
+
+/// One `ChangeZone` pick key row: a pick key asks a player to choose while a quiet key (`Hidden`, `AtRandom`) alone
+/// does not. `ChangeType$` with `AtRandom$ True` still asks: the pick key is present even though the server draws.
+struct ChangeZonePickKeyRule
+{
+    const char *key;
+    PickRule rule;
+};
+
+inline const QList<ChangeZonePickKeyRule> &changeZonePickKeyRules()
+{
+    static const QList<ChangeZonePickKeyRule> table = {
+        {"ChangeType", PickRule::Asks}, {"Chooser", PickRule::Asks},   {"ChooseFromDefined", PickRule::Asks},
+        {"Hidden", PickRule::Quiet},    {"AtRandom", PickRule::Quiet},
+    };
+    return table;
+}
+
+/// Whether a `ChangeZone` link asks a player to pick cards when it resolves. `Hidden$` alone only says the move is not
+/// announced, so it asks nobody.
+inline bool changeZoneModeAsks(const ScriptAbility &link)
+{
+    if (link.api != QLatin1String("ChangeZone")) {
+        return false;
+    }
+    for (const ChangeZonePickKeyRule &rule : changeZonePickKeyRules()) {
+        if (rule.rule == PickRule::Asks && link.has(QLatin1String(rule.key))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// F1-6 / F1-7: links that may appear around a Level 3 pause: each runs straight through without branching, voting,
 /// dice, repeat or splicing. The parser and the resolver both read this list.
 inline bool plainBeforePause(const QString &api)
@@ -156,9 +260,9 @@ inline bool optionalDiscardPick(const ScriptAbility &link)
 {
     if (link.api != QLatin1String("Discard") ||
         link.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") ||
-        link.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose") ||
-        link.has(QStringLiteral("AnyNumber")) || link.has(QStringLiteral("ValidTgts")) ||
-        link.has(QStringLiteral("UnlessType")) || link.has(QStringLiteral("DefinedCards"))) {
+        !discardModeIs(link, "TgtChoose") || link.has(QStringLiteral("AnyNumber")) ||
+        link.has(QStringLiteral("ValidTgts")) || link.has(QStringLiteral("UnlessType")) ||
+        link.has(QStringLiteral("DefinedCards"))) {
         return false;
     }
     const QString defined = link.param(QStringLiteral("Defined")).trimmed();
@@ -173,8 +277,7 @@ inline bool optionalDiscardPick(const ScriptAbility &link)
 inline bool optionalHandDiscardEach(const ScriptAbility &link)
 {
     if (link.api != QLatin1String("Discard") ||
-        link.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") ||
-        link.param(QStringLiteral("Mode")).trimmed() != QLatin1String("Hand") ||
+        link.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True") || !discardModeIs(link, "Hand") ||
         link.has(QStringLiteral("AnyNumber")) || link.has(QStringLiteral("ValidTgts")) ||
         link.has(QStringLiteral("UnlessType")) || link.has(QStringLiteral("DefinedCards"))) {
         return false;
@@ -232,7 +335,7 @@ inline bool randomSacrificeAsksNobody(const ScriptAbility &ability)
              value == QLatin1String("True")) ||
             (pair.first == QLatin1String("Defined") &&
              (value == QLatin1String("Targeted") || value == QLatin1String("You") || value == QLatin1String("Player") ||
-              value == QLatin1String("Player.Opponent"))) ||
+              PlayerSpec::parse(value).isOpponentsOnly())) ||
             (pair.first == QLatin1String("Amount") && value.toInt(&literal) >= 0 && literal)) {
             continue;
         }
@@ -243,10 +346,17 @@ inline bool randomSacrificeAsksNobody(const ScriptAbility &ability)
 
 /// F1-4: a pick that asks nobody, so it may follow an earlier effect (the server collects the cards when the step
 /// runs): "sacrifice this", "discard your hand" and "discard N at random" with a literal N, for a fixed player group.
-/// Any other parameter keeps the pick manual (the server reads the same list; keep the two in step).
+/// Any other parameter keeps the pick manual (the server reads the same list; keep the two in step). The Discard
+/// modes come from DiscardModeRule (the shared Mode$ table); QuietWithLiteralParams carries the literal-parameter
+/// rule, so Defined and RevealDiscardAll stay prompted even though they are quiet at resolve.
 inline bool unpromptedPick(const ScriptAbility &ability)
 {
     static const QSet<QString> common = {"SubAbility", "StackDescription", "SpellDescription", "AILogic"};
+    const bool sacrifice = ability.api == QLatin1String("Sacrifice");
+    const DiscardModeRule *discardRule = ability.api == QLatin1String("Discard") ? discardModeRule(ability) : nullptr;
+    if (!sacrifice && (!discardRule || !discardRule->unprompted)) {
+        return false;
+    }
     for (const auto &pair : ability.params) {
         if (common.contains(pair.first)) {
             continue;
@@ -257,7 +367,7 @@ inline bool unpromptedPick(const ScriptAbility &ability)
             continue;
         }
         const QString value = pair.second.trimmed();
-        if (ability.api == QLatin1String("Sacrifice")) {
+        if (sacrifice) {
             // T6: a gate is read by the resolver when the step runs (LinkGate), and wording or display
             // parameters ask nothing: only the sacrificed cards matter here.
             if (pair.first.startsWith(QLatin1String("Condition")) ||
@@ -281,20 +391,18 @@ inline bool unpromptedPick(const ScriptAbility &ability)
             }
             return false;
         }
-        const QString mode = ability.param(QStringLiteral("Mode")).trimmed();
-        if (pair.first == QLatin1String("Mode") &&
-            (value == QLatin1String("Hand") || value == QLatin1String("Random"))) {
+        if (pair.first == QLatin1String("Mode") && value == QLatin1String(discardRule->mode)) {
             continue;
         }
         if (pair.first == QLatin1String("Defined") &&
             (value == QLatin1String("You") || value == QLatin1String("Player") ||
-             value == QLatin1String("Player.Opponent") || isRememberedPlayer(value))) {
+             PlayerSpec::parse(value).isOpponentsOnly() || isRememberedPlayer(value))) {
             // Q8a: a RepeatEach iteration's player is fixed, like the plain player groups.
             continue;
         }
         bool literal = false;
-        if (pair.first == QLatin1String("NumCards") && mode == QLatin1String("Random") && value.toInt(&literal) >= 0 &&
-            literal) {
+        if (pair.first == QLatin1String("NumCards") && discardRule->rule == PickRule::QuietWithLiteralParams &&
+            value.toInt(&literal) >= 0 && literal) {
             continue;
         }
         if ((pair.first == QLatin1String("RememberDiscarded") || pair.first == QLatin1String("RememberSacrificed")) &&
@@ -303,12 +411,7 @@ inline bool unpromptedPick(const ScriptAbility &ability)
         }
         return false;
     }
-    if (ability.api == QLatin1String("Sacrifice")) {
-        return true;
-    }
-    // A missing Defined$ is the effect's controller (Forge's default), as in the resolver.
-    const QString mode = ability.param(QStringLiteral("Mode")).trimmed();
-    return mode == QLatin1String("Hand") || mode == QLatin1String("Random");
+    return true;
 }
 
 /// G6-L1: an `Optional$` ("may") or an `UnlessCost$` asks its question when the step runs, whatever the link's API.
@@ -318,21 +421,19 @@ inline bool asksByModifier(const ScriptAbility &link)
 }
 
 /// G6-L1: whether a Discard's `Mode$` leaves the cards to someone's choice when it resolves (Forge's DiscardEffect).
-/// `Hand` (the whole hand), `Defined` (the named cards), `RevealDiscardAll` (every card of the revealed type) and
-/// `Random` (a random draw, whatever its `NumCards$` or `Defined$` player) choose nothing; `TgtChoose`,
+/// The shared table's `Hand`, `Defined`, `RevealDiscardAll` and `Random` rows choose nothing; `TgtChoose`,
 /// `RevealYouChoose`, `RevealTgtChoose`, `YouChoose`, `LookYouChoose` and any other or missing mode ask.
 inline bool discardModeAsks(const ScriptAbility &link)
 {
-    static const QSet<QString> quiet = {QStringLiteral("Hand"), QStringLiteral("Defined"),
-                                        QStringLiteral("RevealDiscardAll"), QStringLiteral("Random")};
-    return !quiet.contains(link.param(QStringLiteral("Mode")).trimmed());
+    const DiscardModeRule *rule = discardModeRule(link);
+    return !rule || rule->rule == PickRule::Asks;
 }
 
 /// G6-L1 (CR 608.2c): a Discard, Sacrifice or ChangeZone whose cards are chosen while it resolves: a Discard whose
 /// `Mode$` asks (discardModeAsks), a Sacrifice that is not unpromptedPick (the source itself) nor a
-/// randomSacrificeAsksNobody draw, or a ChangeZone pick (`ChangeType$`, `Chooser$` or `ChooseFromDefined$`; `Hidden$`
-/// alone only says the move is not announced, so a `Defined$` card moved with it asks nobody). It runs straight
-/// through a pause (plainBeforePause), yet asks its question when its step runs.
+/// randomSacrificeAsksNobody draw, or a ChangeZone pick (changeZoneModeAsks reads the shared key table: `ChangeType$`,
+/// `Chooser$` or `ChooseFromDefined$`; `Hidden$` alone only says the move is not announced, so a `Defined$` card moved
+/// with it asks nobody). It runs straight through a pause (plainBeforePause), yet asks its question when its step runs.
 inline bool chosenPickAtResolve(const ScriptAbility &link)
 {
     if (link.api == QLatin1String("Discard")) {
@@ -341,9 +442,7 @@ inline bool chosenPickAtResolve(const ScriptAbility &link)
     if (link.api == QLatin1String("Sacrifice")) {
         return !unpromptedPick(link) && !randomSacrificeAsksNobody(link);
     }
-    return link.api == QLatin1String("ChangeZone") &&
-           (link.has(QStringLiteral("ChangeType")) || link.has(QStringLiteral("Chooser")) ||
-            link.has(QStringLiteral("ChooseFromDefined")));
+    return changeZoneModeAsks(link);
 }
 
 /// review-G6-L4: whether an API's own effect asks nothing while it resolves, apart from its modifiers (asksByModifier)
@@ -472,16 +571,19 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
         }
         // P1b: the caster picks from the player's revealed hand (the resolver asks the caster, with the hand shown).
         // RevealTgtChoose asks the link's target instead, still one prompt. A random discard asks nobody: the resolver
-        // takes it when the step runs, against the live hand.
-        if (discard && pair.first == QLatin1String("Mode") &&
-            (value == QLatin1String("TgtChoose") || value == QLatin1String("RevealYouChoose") ||
-             value == QLatin1String("RevealTgtChoose") || value == QLatin1String("Random"))) {
-            continue;
+        // takes it when the step runs, against the live hand. The shared Mode$ table says which rows pause cleanly.
+        if (discard && pair.first == QLatin1String("Mode")) {
+            const DiscardModeRule *rule = discardModeRule(value);
+            if (rule && rule->paused) {
+                continue;
+            }
+            return false;
         }
         return false;
     }
     // T8-661: a Discard with no Defined$ or ValidTgts$ is the effect's controller's (the resolver defaults it to You).
-    return discard ? clean.has(QStringLiteral("Mode"))
+    const DiscardModeRule *discardRule = discard ? discardModeRule(clean.param(QStringLiteral("Mode"))) : nullptr;
+    return discard ? (discardRule && discardRule->paused)
                    // P6b: a Sacrifice with no SacValid$ takes the source (Forge's default Self), so it asks nobody
                    // either; the arm reads the same default.
                    : (clean.has(validKey) || !clean.has(QStringLiteral("SacValid")));

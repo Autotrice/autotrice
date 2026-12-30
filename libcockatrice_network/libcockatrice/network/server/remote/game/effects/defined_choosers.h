@@ -71,9 +71,11 @@ chooserFor(const rules::ScriptAbility &link, const EffectPlanContext &ctx, Serve
         const rules::PlayerSpec spec = rules::PlayerSpec::parse(
             who == QLatin1String("DefendingPlayer") ? QStringLiteral("TriggeredDefendingPlayer") : who);
         out = nullptr;
+        // review-G1 (#4426): a property on an opponent base (`Opponent.withMoreLandsThanYou`) names some opponents,
+        // not one chooser; the rules gates refuse it and it is decided by PlayerSpec here too.
         if (spec.kind != rules::PlayerSpec::Kind::Unsupported && spec.kind != rules::PlayerSpec::Kind::Each &&
             spec.kind != rules::PlayerSpec::Kind::Opponents &&
-            spec.kind != rules::PlayerSpec::Kind::OppNonTriggeredTarget) {
+            spec.kind != rules::PlayerSpec::Kind::OppNonTriggeredTarget && !spec.isNarrowedOpponents()) {
             QList<Server_Player *> named;
             if (const QString reason = definedresolver::resolvePlayers(spec, ctx, named); !reason.isEmpty()) {
                 return reason;

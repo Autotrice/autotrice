@@ -5,7 +5,9 @@
  */
 
 #include "game/game_config.h"
+#include "game/remembered_object.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
 #include "game/server_counter.h"
@@ -25,9 +27,11 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
@@ -145,6 +149,12 @@ const char *kScripts[][2] = {
     {"wall", "Name:Test Wall\nManaCost:1\nTypes:Artifact Fortification\nK:Fortify:1\n"},
     {"bestow", "Name:Test Bestow\nManaCost:1 W\nTypes:Enchantment Creature Spirit\nPT:1/1\nK:Bestow:3 W\n"
                "K:Enchant:Creature\n"},
+    {"drain", "Name:Test Drain\nManaCost:B\nTypes:Instant\n"
+              "A:SP$ ChangeZone | ValidTgts$ Artifact | Origin$ Battlefield | Destination$ Hand | "
+              "SubAbility$ DBDiscard\n"
+              "SVar:DBDiscard:DB$ Discard | Defined$ TargetedOwner | NumCards$ 1 | Mode$ TgtChoose | "
+              "SubAbility$ DBDrop\n"
+              "SVar:DBDrop:DB$ PumpAll | ValidCards$ Creature.YouCtrl | NumDef$ -2\n"},
 };
 
 std::string makeDeck()
@@ -154,7 +164,8 @@ std::string makeDeck()
                              "Test Other Legend", "Test Mirror", "Test Opp Mirror", "Test Aura",   "Test Aura",
                              "Test Curse",        "Test Star",   "Test Shifter",    "Test Clone",  "Test Walker",
                              "Test Vanilla Zero", "Test Warden", "Test Warden",     "Test Bestow", "Test Pyre Walker",
-                             "Test Blank Walker", "Test God",    "Test Shrine",     "Test Blade",  "Test Wall"}) {
+                             "Test Blank Walker", "Test God",    "Test Shrine",     "Test Blade",  "Test Wall",
+                             "Test Drain"}) {
         deck.addCard(name, "main");
     }
     for (const char *name :
@@ -240,6 +251,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -343,6 +355,59 @@ protected:
             }
         }
         return nullptr;
+    }
+
+    /// Takes the first card called @p name from the library to @p zoneName without a command.
+    Server_Card *putQuietIn(Server_Player *player, const QString &name, const char *zoneName)
+    {
+        Server_CardZone *deck = zone(player, ZoneNames::DECK);
+        Server_CardZone *to = zone(player, zoneName);
+        for (int i = 0; i < deck->getCards().size(); ++i) {
+            if (deck->getCards()[i]->getName() == name) {
+                const QList<Server_Card *> before = to->getCards();
+                CardToMove cardMove;
+                cardMove.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&cardMove}, to, 0, 0), Response::RespOk);
+                for (Server_Card *card : to->getCards()) {
+                    if (!before.contains(card)) {
+                        return card;
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString() << " in the library";
+        return nullptr;
+    }
+
+    int addWatchingEffect(Server_Player *controller, Server_Card *source, const QList<Server_Card *> &watched)
+    {
+        EffectStatic effect;
+        effect.controllerId = controller->getPlayerId();
+        effect.sourcePlayerId = controller->getPlayerId();
+        effect.sourceCardId = source->getId();
+        effect.sourceCard = source;
+        effect.remembers = true;
+        for (Server_Card *card : watched) {
+            effect.remembered.append(recordObject(card));
+        }
+        effect.exileOnMoved = true;
+        return game->addEffectStatic(effect);
+    }
+
+    int addWatchingEffect(Server_Player *controller, Server_Card *source, Server_Card *watched)
+    {
+        return addWatchingEffect(controller, source, QList<Server_Card *>{watched});
+    }
+
+    bool effectRuns(int id) const
+    {
+        for (const EffectStatic &effect : game->getEffectStatics()) {
+            if (effect.id == id) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// Takes the first card called @p name from hand or library to the battlefield.
@@ -1028,6 +1093,128 @@ TEST_F(SbaTest, KeywordCountersGrantTheirKeywords)
     }
     counter(players[0], bear, "flying", 0);
     EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Flying"));
+}
+
+/// #4366: a death after a player's command is theirs to undo, and an effect that ended with it goes on its record.
+TEST_F(SbaTest, ADeathAfterACommandOwnsTheEndedEffectOnItsRecord)
+{
+    Server_Card *source = putQuiet(players[0], "Test Warden");
+    Server_Card *watched = putQuiet(players[1], "Test Bear");
+    ASSERT_NE(source, nullptr);
+    ASSERT_NE(watched, nullptr);
+    rawCounter(watched, "-1/-1", 2);
+    const int effectId = addWatchingEffect(players[0], source, watched);
+    ASSERT_TRUE(effectRuns(effectId));
+
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
+    cmd->set_zone(ZoneNames::TABLE);
+    cmd->set_card_id(source->getId());
+    cmd->set_attribute(AttrTapped);
+    cmd->set_attr_value("1");
+    ASSERT_EQ(send(players[0], command), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_FALSE(effectRuns(effectId));
+    ASSERT_TRUE(game->hasResolveHistory());
+    const ResolveRecord &sba = game->lastResolveRecord();
+    EXPECT_EQ(sba.spellName, QStringLiteral("State-based actions"));
+    EXPECT_EQ(sba.casterPlayerId, players[0]->getPlayerId());
+    EXPECT_TRUE(game->endedEffectNoted(sba, effectId));
+
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_TRUE(effectRuns(effectId));
+}
+
+/// #4366: a plain command that drops one of two remembered cards notes the drop on its SBA record, so undo works.
+TEST_F(SbaTest, APlainCommandNotesTheCardAnEffectDropsOnTheSbaRecord)
+{
+    Server_Card *source = putQuiet(players[0], "Test Warden");
+    Server_Card *watched = putQuiet(players[1], "Test Bear");
+    ASSERT_NE(source, nullptr);
+    ASSERT_NE(watched, nullptr);
+    rawCounter(watched, "-1/-1", 2);
+    const int effectId = addWatchingEffect(players[0], source, QList<Server_Card *>{source, watched});
+    ASSERT_TRUE(effectRuns(effectId));
+
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
+    cmd->set_zone(ZoneNames::TABLE);
+    cmd->set_card_id(source->getId());
+    cmd->set_attribute(AttrTapped);
+    cmd->set_attr_value("1");
+    ASSERT_EQ(send(players[0], command), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    EXPECT_TRUE(effectRuns(effectId));
+    ASSERT_TRUE(game->hasResolveHistory());
+    const ResolveRecord &sba = game->lastResolveRecord();
+    EXPECT_EQ(sba.spellName, QStringLiteral("State-based actions"));
+    EXPECT_EQ(sba.casterPlayerId, players[0]->getPlayerId());
+    EXPECT_TRUE(sba.undoBlockedBy.isEmpty());
+    EXPECT_EQ(sba.droppedObjects.size(), 1);
+
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    ASSERT_TRUE(effectRuns(effectId));
+    int remembered = 0;
+    for (const EffectStatic &effect : game->getEffectStatics()) {
+        if (effect.id == effectId) {
+            remembered = int(effect.remembered.size());
+        }
+    }
+    EXPECT_EQ(remembered, 2);
+}
+
+/// #4366: a prompt answer that finishes A's resolve makes A's dying creature and ended effect A's to undo, not B's.
+TEST_F(SbaTest, APromptAnswerThatFinishesAResolveGivesTheStateBasedActionToTheCaster)
+{
+    Server_Card *source = put(players[0], "Test Shrine");
+    Server_Card *watched = put(players[0], "Test Bear");
+    Server_Card *artifact = put(players[1], "Test Mirror");
+    ASSERT_NE(source, nullptr);
+    ASSERT_NE(watched, nullptr);
+    ASSERT_NE(artifact, nullptr);
+    const int effectId = addWatchingEffect(players[0], source, watched);
+    ASSERT_NE(putQuietIn(players[1], "Forest", ZoneNames::HAND), nullptr);
+    ASSERT_NE(putQuietIn(players[1], "Forest", ZoneNames::HAND), nullptr);
+    Server_Card *spell = putQuietIn(players[0], "Test Drain", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(players[1]->getPlayerId());
+    arrow.set_target_zone(ZoneNames::TABLE);
+    arrow.set_target_card_id(artifact->getId());
+    GameEventStorage arrowGes;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, arrowGes), Response::RespOk);
+
+    GameCommand resolve;
+    resolve.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+    ASSERT_EQ(send(players[0], resolve), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameCommand answer;
+    auto *response = answer.MutableExtension(Command_PromptResponse::ext);
+    response->set_prompt_id(game->getPendingResolve()->promptId);
+    response->add_option(0);
+    ASSERT_EQ(send(players[1], answer), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_FALSE(effectRuns(effectId));
+    ASSERT_TRUE(game->hasResolveHistory());
+    const ResolveRecord &sba = game->lastResolveRecord();
+    EXPECT_EQ(sba.spellName, QStringLiteral("State-based actions"));
+    EXPECT_EQ(sba.casterPlayerId, players[0]->getPlayerId());
+    EXPECT_TRUE(game->endedEffectNoted(sba, effectId));
+
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_TRUE(effectRuns(effectId));
 }
 
 // Player report: #1226. CR 704.5i: a planeswalker with 0 loyalty goes to its owner's graveyard.

@@ -61,33 +61,13 @@ public:
                 continue;
             }
             if (amount > 0) {
-                QSet<int> before;
-                for (const Server_Card *c : hand->getCards()) {
-                    before.insert(c->getId());
-                }
-                p->drawCards(ges, amount);
-                ResolveUndoStep step;
-                step.kind = ResolveUndoStep::Draw;
-                step.playerId = p->getPlayerId();
-                for (const Server_Card *c : hand->getCards()) {
-                    if (!before.contains(c->getId())) {
-                        step.drawnCardIds.append(c->getId());
-                    }
-                }
-                if (!step.drawnCardIds.isEmpty()) {
-                    undoSteps.append(step);
-                    p->noteDrawEvents(step.drawnCardIds.size());
-                    if (reveal) {
-                        effectsupport::noteRevealedDraw(ges, p, step.drawnCardIds);
-                    }
+                const ResolveUndoStep step = p->drawCardsWithUndo(ges, amount, &undoSteps);
+                if (reveal && !step.drawnCardIds.isEmpty()) {
+                    effectsupport::noteRevealedDraw(ges, p, step.drawnCardIds);
                 }
             }
             if (loseLife > 0) {
-                ResolveUndoStep lifeStep;
-                mutators::changeLife(p, ges, -loseLife, &lifeStep);
-                if (lifeStep.lifeDelta != 0) {
-                    undoSteps.append(lifeStep);
-                }
+                mutators::changeLife(p, ges, -loseLife, &undoSteps);
             }
         }
     }

@@ -5,6 +5,7 @@
  *  @ingroup Tests
  */
 
+#include "keep_hands_test_helper.h"
 #include "game/effect_support.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_abstract_player.h"
@@ -50,6 +51,7 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/room_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
@@ -83,6 +85,7 @@ QString deckText()
     DeckList deck;
     if (gSearchDeck) {
         deck.addCard("Test Seek", "main");
+        deck.addCard("Test Self Seek", "main");
         deck.addCard("Test Agent", "main");
         for (int i = 0; i < 40; ++i) {
             deck.addCard("Forest", "main");
@@ -321,6 +324,7 @@ protected:
         // The server queues the start on the event loop; there is none here.
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         const int first = game->getActivePlayer();
         QList<int> ids;
         for (Server_AbstractParticipant *participant : game->getParticipants()) {
@@ -1135,6 +1139,10 @@ protected:
                                  "Name:Test Seek\nManaCost:1\nTypes:Sorcery\n"
                                  "A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land | "
                                  "ChangeNum$ 1 | DefinedPlayer$ Player.Opponent | Shuffle$ True\n");
+        server.library.addScript("t/test_self_seek.txt",
+                                 "Name:Test Self Seek\nManaCost:1\nTypes:Sorcery\n"
+                                 "A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land | "
+                                 "ChangeNum$ 1 | Shuffle$ True\n");
         server.library.addScript("t/test_agent.txt", agentScript());
         server.library.addScript("f/forest.txt", "Name:Forest\nTypes:Basic Land Forest\n");
         addUser("alice", 1);
@@ -1242,6 +1250,80 @@ TEST_F(SearchControlTest, TheStaticMakesItsControllerAnswerTheOpponentsSearch)
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), handBefore + 1)
         << "the found card goes where the search says: the searcher's hand";
     EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards().size(), libBefore - 1);
+}
+
+TEST_F(SearchControlTest, TheControllerOfTheAgentsControllerSeesAndAnswersTheControlledSearch)
+{
+    // CR 722.2: Carol controls Ann's turn (Mindslaver), Ann controls the Agent and answers Alice's search. Carol
+    // makes Ann's choices, so she must see the full search question and the searcher's view, and may answer for Ann.
+    startGame(3);
+    const int aliceSeat = players[0]->getPlayerId(); // searcher
+    const int annSeat = players[1]->getPlayerId();   // Agent's controller
+    const int carolSeat = players[2]->getPlayerId(); // controls Ann's turn
+    ASSERT_NE(moveTo(players[1], "Test Agent", ZoneNames::TABLE), nullptr);
+    ASSERT_NE(moveTo(players[0], "Forest", ZoneNames::HAND), nullptr);
+    game->setPendingTurnControl(annSeat, carolSeat);
+    ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
+    ASSERT_EQ(game->getActivePlayer(), annSeat);
+    ASSERT_EQ(game->turnControllerOf(annSeat), carolSeat);
+
+    Server_Card *spell = moveTo(players[0], "Test Self Seek", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    alice.gameEvents.clear();
+    bob.gameEvents.clear();
+    carol.gameEvents.clear();
+    GameCommand resolve;
+    resolve.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+    ASSERT_EQ(command(alice, resolve), Response::RespOk);
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    EXPECT_EQ(prompt->responderId, annSeat);
+
+    EXPECT_TRUE(game->controlsSearchOf(players[1], aliceSeat));
+    EXPECT_EQ(game->searchControlledBy(players[1]), aliceSeat);
+    EXPECT_TRUE(game->controlsSearchOf(players[2], aliceSeat))
+        << "the controller of the search responder acts for it";
+    EXPECT_EQ(game->searchControlledBy(players[2]), aliceSeat);
+    EXPECT_FALSE(game->controlsSearchOf(players[0], aliceSeat));
+    EXPECT_TRUE(sees(players[2], players[0], ZoneNames::HAND))
+        << "Carol sees the searcher's hand through the search Ann controls";
+
+    const auto lastPromptOptions = [](const TestHandler &h) {
+        int options = -1;
+        for (const GameEventContainer &container : h.gameEvents) {
+            for (const GameEvent &event : container.event_list()) {
+                if (event.HasExtension(Event_PromptRequest::ext)) {
+                    options = event.GetExtension(Event_PromptRequest::ext).prompt().options_size();
+                }
+            }
+        }
+        return options;
+    };
+    const auto statePendingOptions = [](const TestHandler &h) {
+        int options = -1;
+        for (const GameEventContainer &container : h.gameEvents) {
+            for (const GameEvent &event : container.event_list()) {
+                if (event.HasExtension(Event_GameStateChanged::ext)) {
+                    options = event.GetExtension(Event_GameStateChanged::ext).pending_prompt().options_size();
+                }
+            }
+        }
+        return options;
+    };
+    EXPECT_GT(lastPromptOptions(alice), 0) << "the searcher sees their own choices";
+    EXPECT_GT(lastPromptOptions(bob), 0) << "the responder Ann gets the full question";
+    EXPECT_GT(lastPromptOptions(carol), 0) << "Carol gets the full question, not the stripped one";
+    EXPECT_GT(statePendingOptions(carol), 0) << "the reconnect state shows Carol the full question";
+
+    GameCommand response;
+    auto *answer = response.MutableExtension(Command_PromptResponse::ext);
+    answer->set_prompt_id(prompt->promptId);
+    answer->add_option(0);
+    ASSERT_EQ(command(carol, response, annSeat), Response::RespOk)
+        << "Carol answers the controlled search for Ann";
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(sees(players[2], players[0], ZoneNames::HAND))
+        << "the CR 722.2 view ends with the search";
 }
 
 TEST_F(SearchControlTest, TheControllersOwnSearchIsNotControlled)

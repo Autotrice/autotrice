@@ -142,7 +142,7 @@ protected:
     int nextCardId;
     AbilityTokenMark nextTokenMark;
     int nextTokenId = -1;
-    QList<int> releasedOfferIds; ///< ids of offered tokens an undo removed, waiting for the redo
+    QList<int> releasedTokenIds; ///< ids of tokens an undo removed, waiting for the redo; read by every token creation
 
     void revealTopCardIfNeeded(Server_CardZone *zone, GameEventStorage &ges);
 
@@ -210,20 +210,33 @@ public:
         nextTokenId = id;
     }
 
-    /// An undo took the offered trigger token @p id off the stack: the next offered trigger or ability this player
-    /// is given (the redo of the same action) gets the id back, in the order the ids were released.
-    void releaseOfferId(int id)
+    /// An undo took the token @p id off the table or stack: the next token this player creates gets the id back when
+    /// it is free. Shared by offered triggers/abilities and every other token.
+    void releaseTokenId(int id)
     {
-        if (!releasedOfferIds.contains(id)) {
-            releasedOfferIds.append(id);
+        releaseTokenIdsInCreationOrder({id});
+    }
+
+    /// An undo hands @p ids back in creation/offered order. Undo runs steps last first, so they go in front of ids
+    /// released earlier, keeping the order the redone resolve creates its tokens (and offers) in.
+    void releaseTokenIdsInCreationOrder(const QList<int> &ids)
+    {
+        int at = 0;
+        for (int id : ids) {
+            if (id < 0 || releasedTokenIds.contains(id)) {
+                continue;
+            }
+            releasedTokenIds.insert(at++, id);
         }
-        while (releasedOfferIds.size() > 32) {
-            releasedOfferIds.removeFirst();
+        while (releasedTokenIds.size() > 256) {
+            releasedTokenIds.removeLast();
         }
     }
 
-    /// Creates a token in @p zone and sends the events for it. Returns the token. Color and P/T are ignored
-    /// for a face-down token.
+    /// Creates a token in @p zone and sends the events for it. Returns the token, or null when a battlefield token
+    /// that would enter under an "enters under an opponent's control" line is refused (CR 614.12: the token has no
+    /// planned enter to choose an opponent for). Color and P/T are ignored for a face-down token. @p manualToken is
+    /// true for a hand-made token with explicit types, which has no card face to judge.
     Server_Card *createTokenCard(Server_CardZone *zone,
                                  const TokenCardRef &cardRef,
                                  int xCoord,
@@ -234,7 +247,8 @@ public:
                                  bool faceDown = false,
                                  const QString &color = QString(),
                                  const QString &pt = QString(),
-                                 const AbilityTokenMark &mark = AbilityTokenMark());
+                                 const AbilityTokenMark &mark = AbilityTokenMark(),
+                                 bool manualToken = false);
 
     void addZone(Server_CardZone *zone);
     void addArrow(Server_Arrow *arrow);

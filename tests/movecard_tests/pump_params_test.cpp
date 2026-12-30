@@ -228,6 +228,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -380,10 +381,19 @@ TEST_F(PumpParamsTest, SupportCheck)
                              "SP$ PumpAll | ValidCards$ Creature | NumAtt$ +1 | Duration$ EndOfTurn"}) {
         EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(line), false, nullptr).isEmpty()) << line;
     }
-    // A cost-bearing keyword such as Suspend is granted as written, its rules left to the players (#1918).
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | KWChoice$ Flying,Suspend"),
-                                 false, nullptr)
-                    .isEmpty());
+    // A cost-bearing keyword such as Suspend is granted as written, its rules left to the players (#1918): the link
+    // still runs, and the support check reports the manual family so the support badge tells the player.
+    const ScriptAbility suspendChoice =
+        ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | KWChoice$ Flying,Suspend");
+    EXPECT_TRUE(checkAbilityLink(suspendChoice, false, nullptr).isEmpty())
+        << checkAbilityLink(suspendChoice, false, nullptr).join(',').toStdString();
+    rules::CardFace suspendFace;
+    suspendFace.abilities.append(suspendChoice);
+    const rules::FaceSupport suspendSupport = rules::checkSupport(suspendFace);
+    ASSERT_EQ(suspendSupport.abilities.size(), 1);
+    EXPECT_TRUE(suspendSupport.abilities[0].supported);
+    EXPECT_TRUE(suspendSupport.abilities[0].manualReasons.contains(QStringLiteral("pump-kw-manual:Suspend")))
+        << suspendSupport.abilities[0].manualReasons.join(',').toStdString();
     // A choice with a keyword the server can't grant names that keyword.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
                                      "SP$ Pump | ValidTgts$ Creature | KWChoice$ Flying,Protection from everything"),

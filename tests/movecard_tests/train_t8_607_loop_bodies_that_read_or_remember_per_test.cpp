@@ -113,6 +113,10 @@ const char *kScripts[][2] = {
     {"probear", "Name:Test Pro Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Protection from red\n"},
     {"dragonlink", "Name:Test Dragon Lifelink Anthem\nManaCost:2 W\nTypes:Enchantment\n"
                    "S:Mode$ Continuous | Affected$ Creature.Dragon | AddKeyword$ Lifelink\n"},
+    {"dragonpt", "Name:Test Dragon P/T Anthem\nManaCost:2 W\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Creature.Dragon | AddPower$ 2 | AddToughness$ 2\n"},
+    {"opppt", "Name:Test Opposing P/T Anthem\nManaCost:2 W\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 2 | AddToughness$ 2\n"},
     {"giant", "Name:Test Giant\nManaCost:5 G\nTypes:Creature Giant\nPT:6/6\n"},
     {"brute", "Name:Test Brute\nManaCost:3 G\nTypes:Creature Brute\nPT:3/5\n"},
     {"ogre", "Name:Test Ogre\nManaCost:3 G\nTypes:Creature Ogre\nPT:4/4\n"},
@@ -137,10 +141,14 @@ std::string makeDeck()
     for (int i = 0; i < 26; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Predation", "Test Wall", "Test Doubler", "Test Anthem", "Test Flyer Anthem",
-                             "Test Opposing Flyer Anthem", "Test Shield Wall", "Test Pro Bear", "Test Ogre", "Test Brute",
-                             "Test Damage Doubler", "Test Fog Static", "Test Opposing Lifelink Anthem",
-                             "Test Lifelink Anthem", "Test Source Fog", "Test Dragon Lifelink Anthem", "Test Giant"}) {
+    for (int i = 0; i < 28; ++i) {
+        deck.addCard("Test Wall", "main");
+    }
+    for (const char *name :
+         {"Test Predation", "Test Doubler", "Test Anthem", "Test Flyer Anthem", "Test Opposing Flyer Anthem",
+          "Test Shield Wall", "Test Pro Bear", "Test Ogre", "Test Brute", "Test Damage Doubler", "Test Fog Static",
+          "Test Opposing Lifelink Anthem", "Test Lifelink Anthem", "Test Source Fog", "Test Dragon Lifelink Anthem",
+          "Test Dragon P/T Anthem", "Test Opposing P/T Anthem", "Test Giant"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -218,6 +226,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -490,8 +499,154 @@ REFUSAL_CASE(ALifelinkStaticAffectingTheFighterRefusesTheFight,
              "keywords would change")
 REFUSAL_CASE(APreventionReplacerRefusesTheFight, "Test Fog Static", "Test Wall", "changes how damage is dealt")
 REFUSAL_CASE(APreventionKeywordOnTheFighterRefusesTheFight, "", "Test Shield Wall", "stops the token's damage")
-REFUSAL_CASE(AFighterWithPowerAboveTheTokensToughnessRefusesTheFight, "", "Test Giant", "would die in the fight")
-REFUSAL_CASE(AFighterWhosePowerReachesTheTokensToughnessRefusesTheFight, "", "Test Ogre", "would die in the fight")
+
+TEST_F(T8607Test, AFighterWithPowerAboveTheTokensToughnessKillsTheTokenAndUndoBringsItBack)
+{
+    startGame();
+    Server_Card *giant = put(players[1], "Test Giant");
+    Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(beasts(players[0]).size(), 0) << "the 4/4 token took 6 damage and died";
+    ASSERT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(giant->getDamage(), 4) << "the fighter still took the token's 4 damage";
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(giant->getDamage(), 0);
+    EXPECT_EQ(beasts(players[0]).size(), 0);
+}
+
+TEST_F(T8607Test, AFighterWhosePowerReachesTheTokensToughnessTradeAndUndoBringsAllBack)
+{
+    startGame();
+    Server_Card *ogre = put(players[1], "Test Ogre");
+    Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(beasts(players[0]).size(), 0) << "the token died in the fight";
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 0) << "the 4/4 ogre died too";
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(ogre->getDamage(), 0);
+    EXPECT_EQ(beasts(players[0]).size(), 0);
+}
+
+TEST_F(T8607Test, APtStaticThatCannotReachTheTokenOrFighterDoesNotStopTheFight)
+{
+    startGame();
+    put(players[0], "Test Dragon P/T Anthem");
+    put(players[1], "Test Dragon P/T Anthem");
+    Server_Card *wall = put(players[1], "Test Wall");
+    Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(beasts(players[0]).size(), 1);
+    EXPECT_EQ(wall->getDamage(), 4);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(wall->getDamage(), 0);
+    EXPECT_EQ(beasts(players[0]).size(), 0);
+}
+
+TEST_F(T8607Test, APtStaticThatOnlyAffectsTheFighterIsReadFromTheFightersFacts)
+{
+    startGame();
+    put(players[1], "Test Opposing P/T Anthem"); // the opponent's creatures, the Wall included, get +2/+2
+    Server_Card *wall = put(players[1], "Test Wall");
+    {
+        GameEventStorage setup;
+        game->recomputeStatics(setup);
+    }
+    ASSERT_EQ(wall->getPT(), QStringLiteral("2/11"));
+    Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(beasts(players[0]).size(), 1);
+    EXPECT_EQ(beasts(players[0]).first()->getDamage(), 2) << "the pumped Wall fights as a 2/11";
+    EXPECT_EQ(wall->getDamage(), 4);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(wall->getDamage(), 0);
+    EXPECT_EQ(beasts(players[0]).size(), 0);
+}
+
+TEST_F(T8607Test, PredationOverTwentyOneCreaturesResolvesAndUndoes)
+{
+    startGame();
+    QList<Server_Card *> walls;
+    for (int i = 0; i < 25; ++i) {
+        Server_Card *wall = put(players[1], "Test Wall");
+        ASSERT_NE(wall, nullptr);
+        walls.append(wall);
+    }
+    Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    orderAsListed(players[0], ges);
+    EXPECT_EQ(beasts(players[0]).size(), 25);
+    for (Server_Card *wall : walls) {
+        EXPECT_EQ(wall->getDamage(), 4);
+    }
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(beasts(players[0]).size(), 0);
+    for (Server_Card *wall : walls) {
+        EXPECT_EQ(wall->getDamage(), 0);
+    }
+}
+
+TEST_F(T8607Test, ARefusalComesBeforeTheOrderQuestion)
+{
+    startGame();
+    put(players[0], "Test Fog Static");
+    put(players[1], "Test Wall");
+    put(players[1], "Test Wall");
+    Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(requestOf(ges).prompt().options_size(), 0) << "the refused resolve must not ask to order the cards";
+    EXPECT_EQ(beasts(players[0]).size(), 0);
+}
+
+TEST_F(T8607Test, ATokenDoublerRefusesBeforeTheOrderQuestion)
+{
+    startGame();
+    put(players[0], "Test Doubler");
+    put(players[1], "Test Wall");
+    put(players[1], "Test Wall");
+    Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(requestOf(ges).prompt().options_size(), 0) << "the refused resolve must not ask to order the cards";
+    EXPECT_EQ(beasts(players[0]).size(), 0);
+}
+
+TEST_F(T8607Test, OnlyTheTokensThatTookLethalDamageDieAndUndoTakesItAllBack)
+{
+    startGame();
+    put(players[1], "Test Giant");
+    Server_Card *wall = put(players[1], "Test Wall");
+    Server_Card *spell = put(players[0], "Test Predation", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    orderAsListed(players[0], ges);
+    ASSERT_EQ(beasts(players[0]).size(), 1) << "only the Wall's token survived";
+    EXPECT_EQ(beasts(players[0]).first()->getDamage(), 0);
+    EXPECT_EQ(wall->getDamage(), 4);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(beasts(players[0]).size(), 0);
+    EXPECT_EQ(wall->getDamage(), 0);
+}
 
 } // namespace
 

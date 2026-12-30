@@ -34,8 +34,12 @@ bool checkAlternativeCost(const CardFace &face, const ScriptAbility &ability, QS
 /// Mode$ ManaRestriction (a spell's own spend rule), Mode$ SetCost (RaiseTo) and Mode$ Devotion.
 bool checkSpendRules(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
 
-/// Mode$ Continuous (the fall-through): appends every reason the static stays manual.
-void checkContinuous(const CardFace &face, const ScriptAbility &ability, QStringList &reasons);
+/// Mode$ Continuous (the fall-through): appends every reason the static stays manual. @p manualReasons, when given,
+/// receives the support-only reasons for granted keywords whose trigger, permission or cost is left to the players.
+void checkContinuous(const CardFace &face,
+                     const ScriptAbility &ability,
+                     QStringList &reasons,
+                     QStringList *manualReasons = nullptr);
 
 } // namespace statics
 } // namespace rules

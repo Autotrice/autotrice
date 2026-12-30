@@ -61,9 +61,28 @@ bool leftSinceRemembered(const EffectPlanContext &ctx, const Server_Card *card)
             continue;
         }
         return std::any_of(entry.remembered.cbegin(), entry.remembered.cend(), [card](const RememberedObject &object) {
-            return object.card == card && object.zone == QLatin1String(ZoneNames::TABLE) && object.zoneChanges >= 0 &&
+            const bool same = object.serial != 0 ? object.serial == card->getSerial() : object.card == card;
+            return same && object.zone == QLatin1String(ZoneNames::TABLE) && object.zoneChanges >= 0 &&
                    object.zoneChanges != card->getZoneChanges();
         });
+    }
+    return false;
+}
+
+/// CR 400.7: whether the delayed trigger now resolving has a recorded source that has changed zones since.
+bool delayedSourceChanged(const EffectPlanContext &ctx)
+{
+    if (!ctx.game || !ctx.spell || !ctx.spell->isOfferedTrigger() ||
+        !rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
+        return false;
+    }
+    const int effectId = rules::effectIdOfOffer(ctx.spell->getOfferedTrigger());
+    for (const EffectStatic &entry : ctx.game->getEffectStatics()) {
+        if (!entry.delayed || entry.id != effectId) {
+            continue;
+        }
+        const Server_Card *source = serverrules::effectSourceCard(ctx.game, entry);
+        return source && entry.sourceZoneChanges >= 0 && source->getZoneChanges() != entry.sourceZoneChanges;
     }
     return false;
 }
@@ -178,8 +197,10 @@ rules::Match filterMatch(const rules::DefinedSpec &spec, const EffectPlanContext
     rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, cardHolder == ctx.caster,
                                                   ctx.sourcePermanent && card == ctx.sourcePermanent,
                                                   ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
-    // A card that is not on the battlefield now (an OriginalHost that left) fails `inZoneBattlefield`.
-    facts.offBattlefield = !cardZone || cardZone->getName() != QLatin1String(ZoneNames::TABLE);
+    // A card that is not on the battlefield now (an OriginalHost that left, or a phased-out permanent, which does not
+    // exist) fails `inZoneBattlefield`.
+    facts.offBattlefield = !cardZone || cardZone->getName() != QLatin1String(ZoneNames::TABLE) ||
+                           !serverrules::exists(card);
     effectsupport::applySpellChosenType(facts, ctx.remembered);
     effectsupport::applyEffectTargetFacts(facts, ctx, card);
     if (ctx.remembered && (ctx.remembered->produced || ctx.remembered->cleared)) {
@@ -197,7 +218,8 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                        const EffectPlanContext &ctx,
                        const QString &zoneName,
                        bool anywhere,
-                       QList<EffectTarget> &out)
+                       QList<EffectTarget> &out,
+                       bool includePhasedOut = false)
 {
     const QString where = anywhere                                        ? QStringLiteral("game")
                           : zoneName == QLatin1String(ZoneNames::TABLE)   ? QStringLiteral("battlefield")
@@ -225,7 +247,11 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             out.append({nullptr, card, enterer});
             return {};
         }
-        if (!card || !zone || !holder || (!anywhere && zone->getName() != zoneName)) {
+        // PHASING: a phased-out permanent is treated as though it doesn't exist (CR 702.26b), so no Defined$ form can
+        // find it on the battlefield. The gate covers Defined$ Self and every other form at once.
+        if (!card || !zone || !holder || (!anywhere && zone->getName() != zoneName) ||
+            (!includePhasedOut && zone->getName() == QLatin1String(ZoneNames::TABLE) &&
+             !serverrules::onBattlefield(card))) {
             return QStringLiteral("%1 is not in the %2; resolve it by hand")
                 .arg(card ? nameOf(card) : spec.form, where);
         }
@@ -270,6 +296,9 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             const bool sourceGone = ctx.spell && ctx.spell->isOfferedTrigger() &&
                                     effectsupport::offeredSourceState(ctx.spell) == effectsupport::ObjectState::Gone;
             if (sourceGone && !anywhere && zoneName != ZoneNames::GRAVE && zoneName != ZoneNames::EXILE) {
+                return {};
+            }
+            if (!ctx.sourcePermanent && !spec.effectSource && delayedSourceChanged(ctx)) {
                 return {};
             }
             Server_Card *self = ctx.sourcePermanent;
@@ -404,7 +433,8 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 EffectPlanContext hostCtx = ctx;
                 hostCtx.isLeaving = {};
                 QList<EffectTarget> hosts;
-                if (const QString reason = resolveCardsIn(spec.parts.first(), hostCtx, zoneName, anywhere, hosts);
+                if (const QString reason =
+                        resolveCardsIn(spec.parts.first(), hostCtx, zoneName, anywhere, hosts, includePhasedOut);
                     !reason.isEmpty()) {
                     return reason;
                 }
@@ -453,7 +483,8 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral("this effect needs the card something is attached to; resolve it by hand");
             }
             QList<EffectTarget> attached;
-            if (const QString reason = resolveCardsIn(spec.parts.first(), ctx, zoneName, true, attached);
+            if (const QString reason =
+                    resolveCardsIn(spec.parts.first(), ctx, zoneName, true, attached, includePhasedOut);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -697,7 +728,9 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             // The union of the parts, in order, each card once. A part that can't be read refuses the whole value.
             for (const rules::DefinedSpec &part : spec.parts) {
                 QList<EffectTarget> found;
-                if (const QString reason = resolveCardsIn(part, ctx, zoneName, anywhere, found); !reason.isEmpty()) {
+                if (const QString reason =
+                        resolveCardsIn(part, ctx, zoneName, anywhere, found, includePhasedOut);
+                    !reason.isEmpty()) {
                     return reason;
                 }
                 for (const EffectTarget &each : found) {
@@ -757,7 +790,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral("no card was discarded to pay for this; resolve it by hand");
             }
             for (const RememberedObject &object : objects) {
-                Server_Card *card = sameObject(object);
+                Server_Card *card = serverrules::sameObject(ctx.game, object);
                 if (!card) {
                     return QStringLiteral("the discarded card has moved since it was paid; resolve it by hand");
                 }
@@ -777,7 +810,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             }
             if (!objects.isEmpty()) {
                 for (const RememberedObject &object : objects) {
-                    Server_Card *card = sameObject(object);
+                    Server_Card *card = serverrules::sameObject(ctx.game, object);
                     if (!card) {
                         return QStringLiteral("the sacrificed card has moved since it was paid; resolve it by hand");
                     }
@@ -805,7 +838,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral("no permanent was tapped to pay for this; resolve it by hand");
             }
             for (const RememberedObject &object : ctx.spell->getPaidTappedObjects()) {
-                Server_Card *card = sameObject(object);
+                Server_Card *card = serverrules::sameObject(ctx.game, object);
                 if (!card) {
                     return QStringLiteral("the permanent tapped to pay has moved since; resolve it by hand");
                 }
@@ -822,7 +855,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral("no permanent was tapped to pay for the triggering ability; resolve it by hand");
             }
             for (const RememberedObject &object : ctx.triggeredSpell->getPaidTappedObjects()) {
-                if (Server_Card *card = sameObject(object)) {
+                if (Server_Card *card = serverrules::sameObject(ctx.game, object)) {
                     if (const QString reason = add(card); !reason.isEmpty()) {
                         return reason;
                     }
@@ -838,7 +871,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral("what convoked this is not known; resolve it by hand");
             }
             for (const RememberedObject &object : spellCard->getConvokedObjects()) {
-                if (Server_Card *card = sameObject(object)) {
+                if (Server_Card *card = serverrules::sameObject(ctx.game, object)) {
                     // Only creatures convoke: one that has stopped being a creature since is left alone.
                     if (ctx.library) {
                         const rules::CardFacts facts =
@@ -896,7 +929,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             // object is read (CR 400.7). `ExiledWith` keeps reading the source's exile record below.
             if (spec.form == QLatin1String("Exiled") && ctx.spell && !ctx.spell->getPaidExiledObjects().isEmpty()) {
                 for (const RememberedObject &object : ctx.spell->getPaidExiledObjects()) {
-                    Server_Card *card = sameObject(object);
+                    Server_Card *card = serverrules::sameObject(ctx.game, object);
                     if (!card) {
                         return QStringLiteral("the exiled card has moved since it was paid; resolve it by hand");
                     }
@@ -944,22 +977,29 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                     hostChanges = entries[i].sourceZoneChanges;
                 }
             }
+            bool recorded = false;
             for (const EffectStatic &entry : entries) {
                 const bool hostMatches = delayedId >= 0 ? true : (host && entry.sourceCard == host);
                 const bool sameObject = hostChanges >= 0 && entry.sourceZoneChanges >= 0
                                             ? entry.sourceZoneChanges == hostChanges
                                             : entry.sourceCardId == hostId;
-                if (!hostMatches || !entry.exiledWith || !sameObject || entry.remembered.isEmpty() ||
-                    !serverrules::rememberedObjectPresent(ctx.game, entry.remembered.first())) {
+                if (!hostMatches || !entry.exiledWith || !sameObject) {
                     continue;
                 }
-                if (const QString reason = add(serverrules::findCardByObject(ctx.game, entry.remembered.first().card));
+                recorded = true;
+                if (entry.remembered.isEmpty()) {
+                    continue; // a known-empty record: the host exiled only tokens that ceased to exist
+                }
+                if (!serverrules::rememberedObjectPresent(ctx.game, entry.remembered.first())) {
+                    continue;
+                }
+                if (const QString reason = add(serverrules::rememberedCard(ctx.game, entry.remembered.first()));
                     !reason.isEmpty()) {
                     return reason;
                 }
             }
             if (out.isEmpty()) {
-                return kNoExiledWithRecord;
+                return recorded ? QString() : kNoExiledWithRecord;
             }
             return {};
         }
@@ -1010,9 +1050,6 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             // Judges one card of one zone; a reason stops the scan, nullopt keeps going.
             const auto scanCard = [&](Server_Player *player, Server_Card *card,
                                       bool battlefield) -> std::optional<QString> {
-                if (battlefield && !serverrules::exists(card)) {
-                    return std::nullopt;
-                }
                 rules::CardFacts facts = serverrules::factsOf(
                     *ctx.library, card, player == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card, ctx.sourcePermanent);
@@ -1099,7 +1136,12 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                     }
                     zoneKnown = true;
                     const bool battlefield = zone->getName() == QLatin1String(ZoneNames::TABLE);
-                    for (Server_Card *card : zone->getCards()) {
+                    // PHASING: battlefield scans walk permanentsOf, which leaves out phased-out permanents, except
+                    // phasing itself, which asks for them explicitly (resolveCards includePhasedOut).
+                    const QList<Server_Card *> cards = battlefield && !includePhasedOut
+                                                           ? serverrules::permanentsOf(player)
+                                                           : zone->getCards();
+                    for (Server_Card *card : cards) {
                         if (const auto reason = scanCard(player, card, battlefield)) {
                             return *reason;
                         }
@@ -1121,9 +1163,10 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
 QString resolveCards(const rules::DefinedSpec &spec,
                      const EffectPlanContext &ctx,
                      const QString &zoneName,
-                     QList<EffectTarget> &out)
+                     QList<EffectTarget> &out,
+                     bool includePhasedOut)
 {
-    return resolveCardsIn(spec, ctx, zoneName, false, out);
+    return resolveCardsIn(spec, ctx, zoneName, false, out, includePhasedOut);
 }
 
 std::optional<QList<int>> rememberedPlayerIds(const EffectPlanContext &ctx)
@@ -1841,7 +1884,7 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 return QStringLiteral("Defined$ %1 needs this turn's history; resolve it by hand").arg(spec.form);
             }
             const QSet<int> attacked = history->attackedPlayersBySource.value(
-                {quintptr(ctx.sourcePermanent), ctx.sourcePermanent->getZoneChanges()});
+                {ctx.sourcePermanent->getSerial(), ctx.sourcePermanent->getZoneChanges()});
             for (const int id : attacked) {
                 byId(id);
             }

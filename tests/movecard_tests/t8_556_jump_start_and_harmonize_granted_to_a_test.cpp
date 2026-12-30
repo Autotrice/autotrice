@@ -203,6 +203,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -479,9 +480,11 @@ TEST_F(T8556JumpStartAndHarmonizeGrantedToATest, GrantedHarmonizeTapsACreatureTo
     EXPECT_FALSE(bear->getTapped()) << "the undo untaps the creature with the rest of the cast";
     EXPECT_EQ(pool(players[0], "g"), 2);
 
-    // Pay again without the tap: the whole cost from the pool.
+    // Pay again without the tap: the whole Harmonize cost from the pool (declining the optional tap).
     addPool(players[0], "g", 2);
-    ASSERT_TRUE(pay(players[0], spell, false).paid());
+    const Paid second = pay(players[0], spell, true);
+    EXPECT_FALSE(second.paid());
+    ASSERT_EQ(answer(players[0], {}), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     EXPECT_NE(zone(players[0], ZoneNames::EXILE)->getCard(card->getId()), nullptr)
         << "exiled, not put back into the graveyard";

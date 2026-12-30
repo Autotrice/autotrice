@@ -226,6 +226,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
         game->setActivePhase(3); // the first main phase, where lands are played
         clearReceived(uis);
     }
@@ -498,8 +499,8 @@ TEST_F(UndoRewindResyncTest, TheOpponentsResyncCountsTheHandWithoutRevealingIt)
 TEST_F(UndoRewindResyncTest, AnUndoOfARecordOnlyEntrySendsNoResync)
 {
     Server_Player *p = active();
-    Server_Card *elf = put(p, "Test Elf", ZoneNames::STACK);
-    ASSERT_EQ(run(p, resolveCommand(elf)), Response::RespOk);
+    Server_Card *gain = put(p, "Test Gain1", ZoneNames::STACK);
+    ASSERT_EQ(run(p, resolveCommand(gain)), Response::RespOk);
     ASSERT_NE(newest().kind, ResolveRecord::Snapshot);
     clearReceived(uis);
 

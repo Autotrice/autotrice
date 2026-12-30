@@ -178,6 +178,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     /// Moves the top card of the library to @p zone.
@@ -238,7 +239,7 @@ protected:
         if (permanent) {
             buff.duration = serverrules::Duration::permanent();
         }
-        buff.duration.sourceKey = reinterpret_cast<quintptr>(source);
+        buff.duration.sourceKey = source->getSerial();
         buff.duration.sourceZoneChanges = source->getZoneChanges();
         buff.duration.sourceController = controller;
         buff.duration.sourceTapped = untapped;

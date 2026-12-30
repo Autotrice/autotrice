@@ -126,7 +126,10 @@ AddColorSpec parseAddColor(const ScriptAbility &ability, const QMap<QString, QSt
 } // namespace
 
 /// Mode$ Continuous: additive and characteristic-defining P/T, keyword and type grants.
-void checkContinuous(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)
+void checkContinuous(const CardFace &face,
+                     const ScriptAbility &ability,
+                     QStringList &reasons,
+                     QStringList *manualReasons)
 {
     // SEARCH-CONTROL: `Affected$ Opponent | ControlOpponentsSearchingLibrary$ You` (Opposition Agent). The server reads
     // it when a player searches their own library (Server_Game::searchControllerOf); nothing else is on the line.
@@ -180,6 +183,13 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                               !ability.has(QStringLiteral("AddToughness"));
     // A pure keyword grant (no P/T in the same line) the server evaluates from the board each call.
     const KeywordGrant grant = KeywordGrant::parse(ability, face.svars, true);
+    if (manualReasons) {
+        for (const QString &why : grant.manualReasons) {
+            if (!manualReasons->contains(why)) {
+                manualReasons->append(why);
+            }
+        }
+    }
     // A keyword grant may share its line with additive P/T ("gets +1/+1 and has flying"); PtStatic judges that half.
     bool grantOk = grant.supported() && (pt.kind == PtStatic::None || (ptOnOthers && pt.reasons.isEmpty()));
     for (const QString &keyword : grant.keywords) {
@@ -187,8 +197,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         if (grant.shared && keyword.trimmed() == QLatin1String("Landwalk")) {
             continue;
         }
-        if (!isGrantableKeyword(keyword, face.svars) && !isYourChosenNameProtection(ability, keyword) &&
-            !isDefinedManaValueProtection(ability, keyword) &&
+        const bool manualKeyword = grant.manualReasons.contains(QStringLiteral("granted-kw-manual:") +
+                                                                keyword.section(QLatin1Char(':'), 0, 0).trimmed());
+        if (!manualKeyword && !isGrantableKeyword(keyword, face.svars) &&
+            !isYourChosenNameProtection(ability, keyword) && !isDefinedManaValueProtection(ability, keyword) &&
             !(isOwnChosenValueProtection(ability, keyword, face.svars) && EtbChooseSpec::parse(face).isReadable())) {
             grantOk = false;
             if (grant.supported()) {
@@ -759,7 +771,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     // generic AffectedDefined / AddKeyword reasons would only repeat that refusal, so the card's sole blocker stays
     // the specific keyword.
     const bool keywordNamed = std::any_of(reasons.cbegin(), reasons.cend(), [](const QString &why) {
-        return why.startsWith(QLatin1String("keyword:")) || why.startsWith(QLatin1String("zone-keyword:"));
+        return why.startsWith(QLatin1String("keyword:")) || why.startsWith(QLatin1String("zone-keyword:")) ||
+               why.startsWith(QLatin1String("granted-kw-manual:")) || why.startsWith(QLatin1String("pump-kw-manual:"));
     });
     if (reasons.size() == reasonsBefore && !keywordNamed) {
         if (genericAffectedDefined) {

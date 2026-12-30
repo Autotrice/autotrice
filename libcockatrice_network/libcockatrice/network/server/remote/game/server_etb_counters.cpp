@@ -52,7 +52,7 @@ bool enteredBefore(const Server_Card *card, const Server_Card *other)
 /// The player has something to choose as a permanent with this face enters.
 bool choosesAsItEnters(const rules::CardFace &face)
 {
-    if (rules::EtbCopySpec::parse(face).present || rules::EtbChooseSpec::parse(face).present) {
+    if (rules::EtbCopySpec::parse(face).present || rules::EtbChooseSpec::parse(face).isReadable()) {
         return true;
     }
     for (const QString &keyword : face.keywords) {
@@ -109,11 +109,11 @@ void applyEtbRollPt(Server_Game *game,
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
                 notice.set_card_id(card->getId());
-                notice.set_card_name(card->getName().toStdString());
+                notice.set_card_name(effecthandlers::nameOf(card).toStdString());
                 notice.set_zone_name(ZoneNames::TABLE);
                 notice.set_reason(QStringLiteral("%1 changes how dice are rolled: roll two dice by hand for the base "
                                                  "power and toughness of %2")
-                                      .arg(other->getName(), card->getName())
+                                      .arg(effecthandlers::nameOf(other), effecthandlers::nameOf(card))
                                       .toStdString());
                 ges.enqueueGameEvent(notice, controller->getPlayerId());
                 return;
@@ -256,7 +256,7 @@ void applyEtbCounters(Server_Game *game,
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
             notice.set_card_id(card->getId());
-            notice.set_card_name(card->getName().toStdString());
+            notice.set_card_name(effecthandlers::nameOf(card).toStdString());
             notice.set_zone_name(ZoneNames::TABLE);
             notice.set_reason(
                 "Compleated by hand: lower its loyalty by 2 for each Phyrexian mana symbol paid with life");
@@ -274,7 +274,7 @@ void applyEtbCounters(Server_Game *game,
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
             notice.set_card_id(card->getId());
-            notice.set_card_name(card->getName().toStdString());
+            notice.set_card_name(effecthandlers::nameOf(card).toStdString());
             notice.set_zone_name(ZoneNames::TABLE);
             notice.set_reason(QStringLiteral("Compleated: enters with %1 fewer loyalty counters")
                                   .arg(loyalty - lowered)
@@ -499,8 +499,7 @@ void applyBackupCounters(Server_Game *game,
 {
     Server_CardZone *table = target ? target->getZone() : nullptr;
     auto *targetController = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
-    if (!controller || !target || !targetController || table->getName() != QLatin1String(ZoneNames::TABLE) ||
-        !table->getCards().contains(target) || count <= 0) {
+    if (!controller || !target || !targetController || !serverrules::onBattlefield(target) || count <= 0) {
         return;
     }
     // The counters are put as the creature enters, so the permanents entering with it do not change how many land
@@ -539,6 +538,9 @@ QList<Server_Card *> createTokens(GameEventStorage &ges,
         Server_Card *token =
             owner->createTokenCard(table, {look.name, QString(), script, look.types}, x, look.row, look.annotation,
                                    true, ges, false, look.color, pt.isEmpty() ? look.pt : pt);
+        if (!token) {
+            break;
+        }
         made.append(token);
         step.createdTokenIds.append(token->getId());
     }

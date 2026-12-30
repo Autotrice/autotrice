@@ -313,6 +313,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -674,7 +675,7 @@ TEST_F(BranchTest, BranchAfterACounterCountsTheNewCounters)
 }
 
 // T8-384: a Branch that counts what a Dig remembered is measured when its first arm is reached, from the cards the
-// plan handed the guard (design-f1-step-conditions.md): the dug card was remembered, so the true arm runs.
+// plan handed the guard (docs/forge-rules.md, "Guarded effects"): the dug card was remembered, so the true arm runs.
 TEST_F(BranchTest, BranchAfterADigReadsTheRememberedCards)
 {
     startGame();

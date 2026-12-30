@@ -211,6 +211,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
+        keepAllOpeningHands(game);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -320,10 +321,11 @@ protected:
                     CardToMove move;
                     move.set_card_id(i);
                     GameEventStorage ges;
+                    Server_Card *moved = cards[i];
                     EXPECT_EQ(players[0]->moveCard(ges, zone(players[0], from), {&move},
                                                    zone(players[0], ZoneNames::HAND), 0, 0),
                               Response::RespOk);
-                    return zone(players[0], ZoneNames::HAND)->getCards().last();
+                    return moved;
                 }
             }
         }
@@ -370,10 +372,31 @@ protected:
         game->setActivePhase(3);
     }
 
-    Server_Card *plot(const QString &name, GameEventStorage &ges)
+    Server_Card *plot(const QString &name, GameEventStorage &ges, bool expectOk = true)
     {
         Server_Card *card = toHand(name);
-        return card ? move(card, ZoneNames::HAND, ZoneNames::EXILE, false, &ges) : nullptr;
+        if (!card) {
+            return nullptr;
+        }
+        Command_MoveCard cmd;
+        cmd.set_start_player_id(players[0]->getPlayerId());
+        cmd.set_start_zone(ZoneNames::HAND);
+        cmd.set_target_player_id(players[0]->getPlayerId());
+        cmd.set_target_zone(ZoneNames::EXILE);
+        cmd.set_x(0);
+        cmd.set_y(0);
+        cmd.set_intent(Command_MoveCard::INTENT_PLOT);
+        auto *m = cmd.mutable_cards_to_move()->add_card();
+        m->set_card_id(card->getId());
+        m->set_face_down(false);
+        ResponseContainer rc(0);
+        const Response::ResponseCode code = players[0]->cmdMoveCard(cmd, rc, ges);
+        if (expectOk) {
+            EXPECT_EQ(code, Response::RespOk);
+        } else {
+            EXPECT_NE(code, Response::RespOk);
+        }
+        return card;
     }
 
     Response_PayCost preview(Server_Card *spell, Response::ResponseCode *code = nullptr)
@@ -482,17 +505,20 @@ TEST_F(PlotTest, NotPlottedOutsideTheMainPhaseOrWithoutThePlotKeyword)
     game->setActivePlayer(0);
     game->setActivePhase(4);
     GameEventStorage ges;
-    Server_Card *late = plot(QStringLiteral("Test Plotter"), ges);
+    Server_Card *late = plot(QStringLiteral("Test Plotter"), ges, /*expectOk=*/false);
     ASSERT_NE(late, nullptr);
+    EXPECT_EQ(late->getZone()->getName(), QString(ZoneNames::HAND)) << "a refused plot leaves the card in hand";
     EXPECT_EQ(late->getPlottedEpoch(), -1);
     EXPECT_FALSE(late->isPlotted());
+    EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).contains(QStringLiteral("plot")));
     mainPhase();
     setPool(players[0], "r", 2);
     GameEventStorage ges2;
-    Server_Card *plain = plot(QStringLiteral("Test Plain Creature"), ges2);
+    Server_Card *plain = plot(QStringLiteral("Test Plain Creature"), ges2, /*expectOk=*/false);
     ASSERT_NE(plain, nullptr);
+    EXPECT_EQ(plain->getZone()->getName(), QString(ZoneNames::HAND)) << "a card with no plot cost is refused";
     EXPECT_EQ(plain->getPlottedEpoch(), -1);
-    EXPECT_EQ(totalPool(players[0]), 2) << "a plain move charges nothing";
+    EXPECT_EQ(totalPool(players[0]), 2) << "a refused plot charges nothing";
 }
 
 TEST_F(PlotTest, FaceDownMoveAndAutomationOffAreNotPlots)
@@ -502,6 +528,36 @@ TEST_F(PlotTest, FaceDownMoveAndAutomationOffAreNotPlots)
     Server_Card *down = move(toHand(QStringLiteral("Test Plotter")), ZoneNames::HAND, ZoneNames::EXILE, true);
     ASSERT_NE(down, nullptr);
     EXPECT_EQ(down->getPlottedEpoch(), -1);
+}
+
+// #3208: exiling a plot card by hand to pay a cost is a plain move: it is not plotted and spends no mana.
+TEST_F(PlotTest, ExilingAPlotCardByHandToPayACostDoesNotPlotIt)
+{
+    startGame();
+    mainPhase();
+    setPool(players[0], "r", 1);
+    setPool(players[0], "x", 1);
+    Server_Card *card = toHand(QStringLiteral("Test Plotter"));
+    ASSERT_NE(card, nullptr);
+    GameEventStorage ges;
+    Command_MoveCard cmd; // a manual move: no explicit intent
+    cmd.set_start_player_id(players[0]->getPlayerId());
+    cmd.set_start_zone(ZoneNames::HAND);
+    cmd.set_target_player_id(players[0]->getPlayerId());
+    cmd.set_target_zone(ZoneNames::EXILE);
+    cmd.set_x(0);
+    cmd.set_y(0);
+    auto *m = cmd.mutable_cards_to_move()->add_card();
+    m->set_card_id(card->getId());
+    m->set_face_down(false);
+    ResponseContainer rc(0);
+    ASSERT_EQ(players[0]->cmdMoveCard(cmd, rc, ges), Response::RespOk);
+    Server_Card *exiled = zone(players[0], ZoneNames::EXILE)->getCards().last();
+    ASSERT_NE(exiled, nullptr);
+    EXPECT_FALSE(exiled->isPlotted());
+    EXPECT_EQ(exiled->getPlottedEpoch(), -1);
+    EXPECT_EQ(totalPool(players[0]), 2) << "a plain move charges nothing";
+    EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).contains(QStringLiteral("Plot")));
 }
 
 TEST_F(PlotTest, PlottedStateEndsOnAnyOtherZoneChange)

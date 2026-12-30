@@ -112,15 +112,20 @@ TEST(KeywordGrantsRestSpecTest, UnimplementedAndUnsupportedFormsStayExplicitlyRe
                                          "Protection:Card.IsRingbearer:Ring-bearers",
                                          "Protection from cardColors",
                                          "Protection from colorsYouCtrl",
+                                         "Flanking",
                                          "Afterlife:1",
                                          "Annihilator:2",
-                                         "Flanking",
                                          "Protection:Card.nonColorless:each color:Aura",
                                          "Landwalk:Land.nonBasic:Nonbasic land",
                                          "Landwalk:Land.Artifact:artifact land",
                                          "Ward:Sac<1/Permanent>"}
                                  .contains(QString::fromLatin1(k));
         EXPECT_EQ(s.vetoedByStatic, !readNow) << k;
+        if (QString::fromLatin1(k) == QLatin1String("Afterlife:1") ||
+            QString::fromLatin1(k) == QLatin1String("Annihilator:2")) {
+            const QString family = QString::fromLatin1(k).section(QLatin1Char(':'), 0, 0);
+            EXPECT_TRUE(s.manualReasons.contains(QStringLiteral("granted-kw-manual:") + family)) << k;
+        }
     }
 
     // Serra's Emissary: the player half reads the chosen type. It can't read a chosen colour, so that stays refused.

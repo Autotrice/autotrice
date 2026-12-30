@@ -60,6 +60,7 @@ void recordObjects(Server_Game *game, EffectStatic &entry)
             }
             object.object = card;
             object.recorded = true;
+            object.serial = card->getSerial();
             if (object.zoneChanges < 0 && card->getId() == object.cardId && card->getZone()->getName() == object.zone) {
                 object.zoneChanges = card->getZoneChanges();
             }
@@ -106,7 +107,34 @@ void refreshSourceLki(Server_Game *game, const rules::CardScriptLibrary &library
 
 Server_Card *rememberedCard(Server_Game *game, const RememberedObject &object)
 {
+    const auto inLiveZone = [game](const Server_Card *card) {
+        const Server_CardZone *zone = card ? card->getZone() : nullptr;
+        const Server_AbstractPlayer *player = zone ? zone->getPlayer() : nullptr;
+        return player && !player->getConceded() && player->getGame() == game;
+    };
+    if (object.recorded && !object.object.isNull()) {
+        auto *card = qobject_cast<Server_Card *>(object.object.data());
+        if (card && (object.serial == 0 || card->getSerial() == object.serial) && inLiveZone(card)) {
+            return card; // the common case: the recorded object is still in a live zone
+        }
+    }
+    if (object.serial != 0) {
+        if (Server_Card *bySerial = findCardBySerial(game, object.serial)) {
+            return bySerial;
+        }
+    }
     return object.recorded && object.object.isNull() ? nullptr : findCardByObject(game, object.card);
+}
+
+Server_Card *sameObject(Server_Game *game, const RememberedObject &object)
+{
+    Server_Card *card = game ? rememberedCard(game, object) : ::sameObject(object);
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    if (!zone || zone->getName() != object.zone ||
+        (object.zoneChanges >= 0 && card->getZoneChanges() != object.zoneChanges)) {
+        return nullptr;
+    }
+    return card;
 }
 
 bool rememberedObjectPresent(Server_Game *game, const RememberedObject &object)
@@ -190,7 +218,9 @@ void markTriggerRemembered(rules::CardFacts &facts,
         };
         const auto holds = [&](const QList<RememberedObject> &list) {
             return std::any_of(list.cbegin(), list.cend(), [&](const RememberedObject &object) {
-                return subject && object.card == subject && !(object.recorded && object.object.isNull()) &&
+                const bool sameSubject =
+                    subject && (object.serial != 0 ? object.serial == subject->getSerial() : object.card == subject);
+                return sameSubject && !(object.serial == 0 && object.recorded && object.object.isNull()) &&
                        inZone(object) &&
                        (object.zoneChanges < 0 ||
                         // The leaving event names the count the card had as it left: that is the object it
@@ -426,8 +456,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
             return cache->anyReplacementGrantor;
         }
         for (const Server_Player *player : livePlayers(game)) {
-            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-            for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+            for (const Server_Card *card : serverrules::permanentsOf(player)) {
                 const rules::CardFace *face = card->getFaceDown() ? nullptr : printedFaceOf(library, card);
                 for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
                     if (line.has(QStringLiteral("AddReplacementEffect")) ||
@@ -443,9 +472,8 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
         const StaticGrants grants(game, library, false, false, false, false, true);
         if (!grants.empty()) {
             for (Server_Player *player : livePlayers(game)) {
-                const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                for (const Server_Card *receiver : table ? table->getCards() : QList<Server_Card *>()) {
-                    if (receiver->getFaceDown() || receiver->isOfferedTrigger() || !exists(receiver)) {
+                for (const Server_Card *receiver : serverrules::permanentsOf(player)) {
+                    if (receiver->getFaceDown() || receiver->isOfferedTrigger()) {
                         continue;
                     }
                     QList<rules::ScriptAbility> lines;
@@ -488,6 +516,27 @@ Server_Card *findCardByObject(Server_Game *game, const Server_Card *card)
         for (Server_CardZone *zone : player->getZones()) {
             for (Server_Card *candidate : zone->getCards()) {
                 if (candidate == card) {
+                    return candidate;
+                }
+            }
+        }
+    }
+    return nullptr;
+}
+
+Server_Card *findCardBySerial(Server_Game *game, quintptr serial)
+{
+    if (!game || serial == 0) {
+        return nullptr;
+    }
+    for (Server_AbstractPlayer *abstractPlayer : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(abstractPlayer);
+        if (!player || player->getConceded()) {
+            continue;
+        }
+        for (Server_CardZone *zone : player->getZones()) {
+            for (Server_Card *candidate : zone->getCards()) {
+                if (candidate->getSerial() == serial) {
                     return candidate;
                 }
             }
@@ -791,7 +840,8 @@ void unbindForgetOnCast(Server_Game *game, const Server_Card *spell)
     bool changed = false;
     const QList<EffectStatic> entries = game->getEffectStatics();
     for (const EffectStatic &entry : entries) {
-        if (entry.castBound && entry.boundSpell.card == spell) {
+        if (entry.castBound && (entry.boundSpell.serial != 0 ? entry.boundSpell.serial == spell->getSerial()
+                                                             : entry.boundSpell.card == spell)) {
             replaceEntry(game, entry.id, false, {});
             changed = true;
         }
@@ -891,10 +941,11 @@ bool witherDamageActive(Server_Game *game, const rules::CardScriptLibrary &libra
 {
     for (Server_AbstractPlayer *each : game->getPlayers()) {
         auto *player = qobject_cast<Server_Player *>(each);
-        const Server_CardZone *table =
-            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
-            if (holder->getFaceDown() || !exists(holder)) {
+        if (!player || player->getConceded()) {
+            continue;
+        }
+        for (const Server_Card *holder : permanentsOf(player)) {
+            if (holder->getFaceDown()) {
                 continue;
             }
             const rules::CardFace *face = faceOf(library, holder);
