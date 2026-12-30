@@ -749,8 +749,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         // CR 702.97a (Scavenge), 702.184a (Renew) and the like: "Activate only as a sorcery" from the graveyard. The
         // cost exiles the card, so unlike the battlefield's advisory timing it is refused before anything is paid.
         const Server_Game *game = player->getGame();
-        const int phase = game->getActivePhase();
-        if (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) ||
+        if (game->getActivePlayer() != player->getPlayerId() || !Server_Game::isMainPhase(game->getActivePhase()) ||
             !game->getStackOrder().isEmpty()) {
             return refused(result,
                            QStringLiteral("%1 can only be activated as a sorcery (your main phase, empty stack)")
@@ -982,7 +981,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
             (loyaltyAbility || equipAbility) &&
             serverrules::activationHasFlash(player->getGame(), library, player->getPlayerId(), source, equipAbility);
         if (!instantSpeed &&
-            (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) || otherOnStack)) {
+            (game->getActivePlayer() != player->getPlayerId() || !Server_Game::isMainPhase(phase) || otherOnStack)) {
             result.advisory = QStringLiteral("sorcery speed: normally only in your main phase with an empty stack");
         }
     }
@@ -1147,7 +1146,7 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
         for (const StackRef &ref : game->getStackOrder()) {
             otherOnStack |= !(ref.playerId == player->getPlayerId() && ref.cardId == token->getId());
         }
-        if (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) || otherOnStack) {
+        if (game->getActivePlayer() != player->getPlayerId() || !Server_Game::isMainPhase(phase) || otherOnStack) {
             result.advisory = QStringLiteral("sorcery speed: normally only in your main phase with an empty stack");
         }
     }

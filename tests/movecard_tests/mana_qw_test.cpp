@@ -453,6 +453,7 @@ TEST_F(ManaTest, KinnanAddsOneMoreOfTheTypeANonlandPermanentProducedAndUndoResto
     put(players[0], "Kinnan, Bonder Prodigy");
     Server_Card *rock = put(players[0], "Test Rock");
     Server_Card *dork = put(players[0], "Test Dork");
+    dork->setSummoningSick(false);
     Server_Card *forest = put(players[0], "Forest");
     GameEventStorage ges;
     ASSERT_EQ(tap(players[0], rock, ges).code, Response::RespOk);
@@ -515,6 +516,7 @@ TEST_F(ManaTest, DictateOfKarametraDoublesEveryPlayersLandsAndUndoRestores)
     Server_Card *mine = put(players[0], "Forest");
     Server_Card *theirs = put(players[1], "Forest");
     Server_Card *dork = put(players[1], "Test Dork");
+    dork->setSummoningSick(false);
     GameEventStorage ges;
     ASSERT_EQ(tap(players[1], theirs, ges).code, Response::RespOk);
     EXPECT_EQ(pool(players[1], "g"), 2);
@@ -633,8 +635,7 @@ protected:
     static std::string makeSyntheticDeck()
     {
         DeckList deck;
-        for (const char *name :
-             {"Test DualRock", "Test ChoiceRock", "Test BonusEnhancer", "Test BonusEnhancer"}) {
+        for (const char *name : {"Test DualRock", "Test ChoiceRock", "Test BonusEnhancer", "Test BonusEnhancer"}) {
             deck.addCard(name, "main");
         }
         for (int i = 0; i < 12; ++i) {
@@ -647,12 +648,10 @@ protected:
     {
         rng = &testRng;
         server.library.addScript("bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
-        server.library.addScript("dualrock",
-                                 "Name:Test DualRock\nManaCost:2\nTypes:Artifact\n"
-                                 "A:AB$ Mana | Cost$ T | Produced$ W U\n");
-        server.library.addScript("choicerock",
-                                 "Name:Test ChoiceRock\nManaCost:3\nTypes:Artifact\n"
-                                 "A:AB$ Mana | Cost$ T PayLife<1> | Produced$ Combo W U | Amount$ 2\n");
+        server.library.addScript("dualrock", "Name:Test DualRock\nManaCost:2\nTypes:Artifact\n"
+                                             "A:AB$ Mana | Cost$ T | Produced$ W U\n");
+        server.library.addScript("choicerock", "Name:Test ChoiceRock\nManaCost:3\nTypes:Artifact\n"
+                                               "A:AB$ Mana | Cost$ T PayLife<1> | Produced$ Combo W U | Amount$ 2\n");
         server.library.addScript(
             "bonusenhancer",
             "Name:Test BonusEnhancer\nManaCost:2\nTypes:Artifact Creature\nPT:1/2\n"
@@ -765,7 +764,8 @@ protected:
         Response_TapForMana response;
     };
 
-    static Tapped tap(Server_Player *player, const Server_Card *card, GameEventStorage &ges, const QStringList &choice = {})
+    static Tapped
+    tap(Server_Player *player, const Server_Card *card, GameEventStorage &ges, const QStringList &choice = {})
     {
         Command_TapForMana cmd;
         cmd.set_card_id(card->getId());
@@ -816,7 +816,8 @@ TEST_F(ManaBonusPickTest, FixedDualRockChoiceRockBonusPrefixAndMultipleBonusesWi
     EXPECT_EQ(totalPool(players[0]), 0);
     EXPECT_FALSE(dual->getTapped());
 
-    // 2) Choice rock (Amount$ 2 | Produced$ Combo W U | PayLife<1>): ability choice first, then bonus:X prompt with lifeCost.
+    // 2) Choice rock (Amount$ 2 | Produced$ Combo W U | PayLife<1>): ability choice first, then bonus:X prompt with
+    // lifeCost.
     const Tapped askedAbility = tap(players[0], choiceRock, ges);
     ASSERT_EQ(askedAbility.code, Response::RespOk);
     ASSERT_TRUE(askedAbility.response.needs_choice());
@@ -863,6 +864,7 @@ TEST_F(ManaTest, MirarisWakeDoublesOnlyMyLandsAndUndoRestores)
     Server_Card *mine = put(players[0], "Forest");
     Server_Card *theirs = put(players[1], "Forest");
     Server_Card *dork = put(players[0], "Test Dork");
+    dork->setSummoningSick(false);
     GameEventStorage ges;
     ASSERT_EQ(tap(players[0], mine, ges).code, Response::RespOk);
     EXPECT_EQ(pool(players[0], "g"), 2);

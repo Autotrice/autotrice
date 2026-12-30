@@ -1000,6 +1000,7 @@ TEST_F(PayCostTest, ReturnOfTheSourceGoesToHandAndUndoPutsItBack)
 {
     startGame();
     Server_Card *beast = put(players[0], "Test Returner");
+    beast->setSummoningSick(false);
     const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
     GameEventStorage ges;
     ASSERT_EQ(tapMana(players[0], beast, ges), Response::RespOk);
