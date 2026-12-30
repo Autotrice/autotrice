@@ -2548,9 +2548,11 @@ void offerTriggers(Server_Game *game,
                             }
                             if (!lifeProps.isEmpty()) {
                                 const QList<Server_Player *> lifePlayers = serverrules::livePlayers(game);
-                                const rules::BoardView lifeBoard = serverrules::buildBoard(
-                                    lifePlayers, *library, watcher.controller, watcher.card.data(),
-                                    serverrules::anyTypeChangingStatic(lifePlayers, *library));
+                                const std::shared_ptr<const rules::BoardView> lifeBoardShared =
+                                    serverrules::buildBoardShared(
+                                        lifePlayers, *library, watcher.controller, watcher.card.data(),
+                                        serverrules::anyTypeChangingStatic(lifePlayers, *library));
+                                const rules::BoardView &lifeBoard = *lifeBoardShared;
                                 for (const QString &prop : lifeProps) {
                                     const std::optional<rules::LifeComparison> life =
                                         rules::LifeComparison::parse(prop);

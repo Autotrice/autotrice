@@ -2269,8 +2269,9 @@ void applySelfColorCdas(const rules::CardScriptLibrary &library,
                 continue;
             }
             const QList<Server_Player *> players = livePlayers(game);
-            const rules::BoardView board =
-                buildBoard(players, library, player, card, anyTypeChangingStatic(players, library));
+            const std::shared_ptr<const rules::BoardView> boardShared =
+                buildBoardShared(players, library, player, card, anyTypeChangingStatic(players, library));
+            const rules::BoardView &board = *boardShared;
             if (color.condition.evaluate(color.condition.measure(board, face->svars)) != rules::Match::Yes) {
                 continue;
             }
@@ -5607,6 +5608,18 @@ Server_Card *graveyardHostCard(const Server_Game *game, const Server_Card *aura)
     return recorded < 0 || host->getZoneChanges() == recorded ? host : nullptr;
 }
 
+void lastExilingObject(const QList<EffectStatic> &entries, const Server_Card *host, int &hostId, int &hostChanges)
+{
+    bool found = false;
+    for (const EffectStatic &entry : entries) {
+        if (entry.exiledWith && entry.sourceCard == host && (!found || entry.sourceZoneChanges >= hostChanges)) {
+            found = true;
+            hostId = entry.sourceCardId;
+            hostChanges = entry.sourceZoneChanges;
+        }
+    }
+}
+
 QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *host)
 {
     QSet<const Server_Card *> out;
@@ -5614,14 +5627,12 @@ QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *h
         return out;
     }
     const QList<EffectStatic> entries = game->getEffectStatics();
-    // The host's id and zone-change count: its own while it is on a battlefield, else the last record it made.
+    // The host's id and zone-change count: its own while it is on a battlefield, else those of the last object it was
+    // that exiled a card.
     int hostId = host->getZone() && host->getZone()->getName() == QLatin1String(ZoneNames::TABLE) ? host->getId() : -1;
     int hostChanges = hostId >= 0 ? host->getZoneChanges() : -1;
-    for (int i = entries.size() - 1; i >= 0 && hostId < 0; --i) {
-        if (entries[i].exiledWith && entries[i].sourceCard == host) {
-            hostId = entries[i].sourceCardId;
-            hostChanges = entries[i].sourceZoneChanges;
-        }
+    if (hostId < 0) {
+        lastExilingObject(entries, host, hostId, hostChanges);
     }
     for (const EffectStatic &entry : entries) {
         if (!entry.exiledWith || entry.remembered.isEmpty() || entry.sourceCard != host) {
@@ -7256,7 +7267,13 @@ rules::Match staticConditionMatch(Server_Game *game,
     if (!game || !controller || !condition.measurable(face.svars)) {
         return rules::Match::Unknown;
     }
-    rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
+    const std::shared_ptr<const rules::BoardView> shared =
+        buildBoardShared(players, library, controller, source, anyTypeChangingStatic(players, library));
+    // buildBoard already reads yourTurn from the controller's own game; only copy when @p game is a different one.
+    if (controller->getGame() == game) {
+        return condition.evaluate(condition.measure(*shared, face.svars));
+    }
+    rules::BoardView board = *shared;
     board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
     return condition.evaluate(condition.measure(board, face.svars));
 }
