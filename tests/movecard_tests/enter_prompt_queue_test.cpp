@@ -133,7 +133,7 @@ const char *kScripts[][2] = {
               "SVar:SiegeChoice:DB$ GenericChoice | Choices$ North,South | Defined$ You | SetChosenMode$ True | "
               "ShowChoice$ ExceptSelf\nSVar:North:DB$ Nothing | SpellDescription$ North\n"
               "SVar:South:DB$ Nothing | SpellDescription$ South\n"},
-    {"dye", "Name:Test Dye\nManaCost:U\nTypes:Sorcery\nA:SP$ ChooseColor | Defined$ You\n"},
+    {"boon", "Name:Test Boon\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 2 | Optional$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -832,10 +832,10 @@ TEST_F(EnterPromptQueueTest, MovingAWaitingSpellOffTheStackEndsItsQuestion)
         EXPECT_EQ(asked(), -1) << zone;
         drag(siege, ZoneNames::DECK);
     }
-    Server_Card *dye = put(players[0], "Test Dye", ZoneNames::STACK);
-    resolve(dye);
+    Server_Card *boon = put(players[0], "Test Boon", ZoneNames::STACK);
+    resolve(boon);
     ASSERT_EQ(asked(), 0);
-    drag(dye, ZoneNames::GRAVE);
+    drag(boon, ZoneNames::GRAVE);
     EXPECT_EQ(asked(), -1);
     EXPECT_FALSE(game->stepsWaitOnPlayer());
 }

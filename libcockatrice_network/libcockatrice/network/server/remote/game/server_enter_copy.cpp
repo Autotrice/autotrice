@@ -2416,7 +2416,7 @@ bool stackCardGone(const Server_Game *game, const PendingResolve &pending)
         return false;
     }
     const Server_AbstractPlayer *caster = game->getPlayer(pending.casterId);
-    const Server_CardZone *stack = caster ? caster->getZones().value(ZoneNames::STACK) : nullptr;
+    Server_CardZone *stack = caster ? caster->getZones().value(ZoneNames::STACK) : nullptr;
     return !stack || !stack->getCard(pending.cardId);
 }
 } // namespace
