@@ -269,8 +269,7 @@ public:
         if (!table) {
             return;
         }
-        const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
-        Server_Card *token = caster->createTokenCard(table, {look.name, QString(), kIncubatorScript, look.types}, x,
+        Server_Card *token = caster->createTokenCard(table, {look.name, QString(), kIncubatorScript, look.types}, -1,
                                                      look.row, look.annotation, true, ges, false, look.color, look.pt);
         if (!token) {
             return;

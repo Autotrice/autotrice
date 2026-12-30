@@ -727,4 +727,14 @@ private:
     const rules::CardScriptLibrary *library;
 };
 
+/// Canonical tap-for-mana color signature for intelligent land grid grouping: evaluates the card's own printed/copied
+/// mana abilities (plus self-matching AddType$ statics such as Urborg/Yavimaya shapes) so removable board statics like
+/// Blood Moon do not scramble land organization. Returns WUBRG-ordered colored letters (projecting WUBRG/"Any" lands
+/// onto the controller's non-empty commander color identity), "C" for colorless-only lands, or empty when the land
+/// produces no mana, has an unchosen dynamic color, or its tap mana is unreadable.
+QString landTapManaSignature(Server_Game *game,
+                             Server_Player *player,
+                             const rules::CardScriptLibrary &library,
+                             const Server_Card *card);
+
 #endif

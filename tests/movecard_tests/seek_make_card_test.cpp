@@ -42,7 +42,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -511,7 +510,7 @@ TEST_F(SeekMakeCardTest, MakeCardOntoTheBattlefieldAndUndoDeletesThem)
         EXPECT_EQ(table->getCards().at(i)->getName(), QString("Test Cheap"));
         EXPECT_FALSE(table->getCards().at(i)->getDestroyOnZoneChange());
         EXPECT_EQ(table->getCards().at(i)->getY(), 0); // creature row
-        EXPECT_EQ(table->getCards().at(i)->getX(), i - before);
+        EXPECT_EQ(table->getCards().at(i)->getX(), (i - before) * 3);
     }
     EXPECT_EQ(undoResolve(p), Response::RespOk);
     EXPECT_EQ(int(table->getCards().size()), before);

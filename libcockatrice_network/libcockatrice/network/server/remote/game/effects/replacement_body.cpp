@@ -89,9 +89,8 @@ public:
         for (const Batch &batch : batches) {
             for (int i = 0; i < batch.amount; ++i) {
                 const rules::TokenAppearance &look = batch.look;
-                const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
                 Server_Card *token =
-                    owner->createTokenCard(table, {look.name, QString(), batch.script, look.types}, x, look.row,
+                    owner->createTokenCard(table, {look.name, QString(), batch.script, look.types}, -1, look.row,
                                            look.annotation, true, ges, false, look.color, look.pt);
                 if (!token) {
                     break;
@@ -1777,8 +1776,8 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                 batches.append({script, rules::tokenAppearance(tokenFace), count});
                 for (int n = 0; n < count; ++n) {
                     if (ctx.plannedTokenFacts) {
-                        rules::CardFacts facts =
-                            effectsupport::plannedTokenFacts(*ctx.library, script, owner == ctx.caster, false, tokenPlan.pt);
+                        rules::CardFacts facts = effectsupport::plannedTokenFacts(
+                            *ctx.library, script, owner == ctx.caster, false, tokenPlan.pt);
                         facts.controllerId = owner->getPlayerId();
                         ctx.plannedTokenFacts->append(facts);
                     }

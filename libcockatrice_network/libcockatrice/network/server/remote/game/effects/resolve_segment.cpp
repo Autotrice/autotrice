@@ -4108,8 +4108,6 @@ QString runResolveSegment(SegmentContext &seg,
                 for (const auto &[name, amount] : step.tokens) {
                     const rules::TokenAppearance look = rules::tokenAppearance(library.findToken(name)->faces[0]);
                     for (int i = 0; i < amount; ++i) {
-                        int x = table->getFreeGridColumn(-1, look.row, look.name, false);
-                        x = qMax(0, x);
                         QString tokenName = look.name;
                         QString tokenTypes = look.types;
                         if (!step.tokenChosenType.isEmpty()) {
@@ -4119,7 +4117,7 @@ QString runResolveSegment(SegmentContext &seg,
                             tokenName = step.tokenChosenType + QStringLiteral(" Token");
                         }
                         Server_Card *token = owner->createTokenCard(
-                            table, {tokenName, QString(), name, tokenTypes}, x, look.row, look.annotation, true, ges,
+                            table, {tokenName, QString(), name, tokenTypes}, -1, look.row, look.annotation, true, ges,
                             false, step.tokenChosenColor.isEmpty() ? look.color : step.tokenChosenColor,
                             step.tokenPt.isEmpty() ? look.pt : step.tokenPt);
                         if (!token) {

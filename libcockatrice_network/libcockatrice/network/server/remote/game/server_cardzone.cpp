@@ -23,7 +23,6 @@
 #include "server_abstract_player.h"
 #include "server_card.h"
 #include "server_game.h"
-#include <libcockatrice/utility/zone_names.h>
 
 #include <QDebug>
 #include <QListIterator>
@@ -34,6 +33,7 @@
 #include <QSharedPointer>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/utility/zone_names.h>
 #include <qlogging.h>
 #include <string>
 
@@ -277,6 +277,16 @@ int Server_CardZone::getFreeGridColumn(int x, int y, const QString &cardName, bo
     return freeSpaceMap[y];
 }
 
+int Server_CardZone::getEmptyGridColumn(int y) const
+{
+    const QMap<int, Server_Card *> &coordMap = coordinateMap.value(y);
+    int x = (qMax(0, freeSpaceMap.value(y, 0)) / 3) * 3;
+    while (coordMap.contains(x) || coordMap.contains(x + 1) || coordMap.contains(x + 2)) {
+        x += 3;
+    }
+    return x;
+}
+
 bool Server_CardZone::isColumnStacked(int x, int y) const
 {
     if (!has_coords) {
@@ -421,8 +431,7 @@ bool Server_CardZone::mayKnowCard(const Server_Card *card, const Server_Abstract
         return false; // face down in exile: only with permission to look
     }
     return viewer == holder || game->controlsTestPlayer(viewer, holder->getPlayerId()) ||
-           game->controlsTurnOf(viewer, holder->getPlayerId()) ||
-           game->controlsSearchOf(viewer, holder->getPlayerId());
+           game->controlsTurnOf(viewer, holder->getPlayerId()) || game->controlsSearchOf(viewer, holder->getPlayerId());
 }
 
 void Server_CardZone::getInfo(ServerInfo_Zone *info, Server_AbstractParticipant *recipient, bool omniscient)
@@ -436,15 +445,15 @@ void Server_CardZone::getInfo(ServerInfo_Zone *info, Server_AbstractParticipant 
 
     // #2325: the admin controlling a test player sees its zones as that player would.
     const Server_Game *game = recipient && player ? player->getGame() : nullptr;
-    const bool controlledView =
-        game && name != QLatin1String(ZoneNames::SIDEBOARD) &&
-        // CR 722.2: the turn's controller and the controller of a search see what that player can see, but nothing
-        // outside the game.
-        (game->controlsTurnOf(recipient, player->getPlayerId()) ||
-         game->controlsSearchOf(recipient, player->getPlayerId()));
+    const bool controlledView = game && name != QLatin1String(ZoneNames::SIDEBOARD) &&
+                                // CR 722.2: the turn's controller and the controller of a search see what that player
+                                // can see, but nothing outside the game.
+                                (game->controlsTurnOf(recipient, player->getPlayerId()) ||
+                                 game->controlsSearchOf(recipient, player->getPlayerId()));
     const bool selfPlayerAsking =
         recipient == player || omniscient ||
-        (recipient && player && player->getGame()->controlsTestPlayer(recipient, player->getPlayerId())) || controlledView;
+        (recipient && player && player->getGame()->controlsTestPlayer(recipient, player->getPlayerId())) ||
+        controlledView;
     const bool zonesSelfCanSee = type != ServerInfo_Zone::HiddenZone;
     const bool otherPlayerAsking = recipient != player;
     const bool zonesOthersCanSee = type == ServerInfo_Zone::PublicZone;

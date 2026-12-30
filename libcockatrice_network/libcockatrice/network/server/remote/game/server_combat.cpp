@@ -3302,8 +3302,7 @@ void makeOwedTokens(Server_Game *game,
     for (const auto &[name, count] : plan.tokens) {
         const rules::TokenAppearance look = rules::tokenAppearance(library.findToken(name)->faces[0]);
         for (int i = 0; i < count; ++i) {
-            const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
-            Server_Card *token = owner->createTokenCard(table, {look.name, QString(), name, look.types}, x, look.row,
+            Server_Card *token = owner->createTokenCard(table, {look.name, QString(), name, look.types}, -1, look.row,
                                                         look.annotation, true, ges, false, look.color, look.pt);
             if (!token) {
                 continue;

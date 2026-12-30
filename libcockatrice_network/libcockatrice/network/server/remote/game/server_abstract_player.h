@@ -9,6 +9,7 @@
 #include <QMap>
 #include <QSharedPointer>
 #include <QString>
+#include <functional>
 #include <libcockatrice/utility/card_ref.h>
 #include <qtmetamacros.h>
 
@@ -250,7 +251,8 @@ public:
                                  const QString &color = QString(),
                                  const QString &pt = QString(),
                                  const AbilityTokenMark &mark = AbilityTokenMark(),
-                                 bool manualToken = false);
+                                 bool manualToken = false,
+                                 const std::function<void(Server_Card *)> &beforeInsert = {});
 
     void addZone(Server_CardZone *zone);
     void addArrow(Server_Arrow *arrow);
@@ -350,7 +352,8 @@ public:
                                  bool &revealTopTarget,
                                  bool isReversed,
                                  bool undoingDraw,
-                                 bool keepsCounters = false);
+                                 bool keepsCounters = false,
+                                 bool autoPlaceX = false);
 
     virtual void onCardBeingMoved(GameEventStorage &ges,
                                   const MoveCardStruct &cardStruct,
