@@ -829,6 +829,7 @@ TEST_F(TriggerModes4Test, ExertingAManaSourceOffersExerted)
     startGame();
     place(players[0], "Test Exert Watcher", ZoneNames::TABLE);
     Server_Card *elf = place(players[0], "Test Exert Creature", ZoneNames::TABLE);
+    elf->setSummoningSick(false);
     ASSERT_EQ(tapCmd(players[0], elf), Response::RespOk);
     EXPECT_TRUE(elf->getExerted());
     EXPECT_EQ(triggerOffers(players[0]).size(), 1);
@@ -839,6 +840,7 @@ TEST_F(TriggerModes4Test, UndoManaTakesTheExertBackAndWithdrawsTheOffer)
     startGame();
     place(players[0], "Test Exert Watcher", ZoneNames::TABLE);
     Server_Card *elf = place(players[0], "Test Exert Creature", ZoneNames::TABLE);
+    elf->setSummoningSick(false);
     ASSERT_EQ(tapCmd(players[0], elf), Response::RespOk);
     ASSERT_EQ(triggerOffers(players[0]).size(), 1);
     ASSERT_EQ(undoManaCmd(players[0]), Response::RespOk);

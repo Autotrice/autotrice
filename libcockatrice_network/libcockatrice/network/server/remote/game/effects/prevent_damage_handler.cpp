@@ -127,11 +127,14 @@ public:
                 return refuse(QStringLiteral("a target of this effect is gone; prevent the damage by hand"));
             }
         }
-        int total = 0;
-        if (hit.isEmpty() || !effectsupport::amountOf(link, QStringLiteral("DividedAsYouChoose"), ctx, &total) ||
-            total < 1) {
+        const auto read = effectsupport::readCount(link, QStringLiteral("DividedAsYouChoose"), ctx);
+        if (hit.isEmpty() || !read) {
             return refuse(
                 QStringLiteral("the divided amount to prevent can't be worked out; prevent the damage by hand"));
+        }
+        const int total = *read;
+        if (total == 0) {
+            return {}; // nothing to divide: no target gets a shield
         }
         if (hit.size() > total) {
             return refuse(QStringLiteral("%1 targets share only %2 damage to prevent, but each needs at least 1; "

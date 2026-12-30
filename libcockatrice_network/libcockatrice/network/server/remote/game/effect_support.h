@@ -71,6 +71,15 @@ enum class ObjectState
     return offeredSourceState(ctx.spell);
 }
 
+/// CR 400.7, 607.2a: the zone-change count of the object that @p host was when it made the resolving @p spell: the
+/// count recorded on its trigger or ability token, so a host that left and came back since is not that object. A spell
+/// (its own source), or a token that recorded no count, gives the count @p host has now. @p host must not be null.
+[[nodiscard]] int zoneChangesAsSource(const Server_Card *spell, const Server_Card *host);
+
+/// Whether the permanent the resolving ability came from is still on the battlefield as the same object (CR 400.7).
+/// `Duration$ UntilHostLeavesPlay` does nothing when it is not (CR 610.3c).
+[[nodiscard]] bool sourceStaysOnBattlefield(const EffectPlanContext &ctx);
+
 /// The source card of an offered trigger as the same object (or, for a battlefield source that left, the object it
 /// became one zone change later). Null when the token has no recorded source, it ceased to exist, or it moved again
 /// (CR 400.7: a new object, unknown). Never guessed from the event card.
@@ -325,6 +334,23 @@ inline std::optional<Amount> readAmount(const rules::ScriptAbility &link,
     }
     amount.computed = true;
     return amount;
+}
+
+/// #4493: how many times, how much or how many of something @p link does. The one rule for an amount of zero: a known
+/// amount below 1 is 0 (CR 107.1b), and an effect told to do something 0 times resolves and does nothing (CR 609.3), so
+/// an arm that gets 0 returns with no step and no refusal, having recorded a known 0 where the link remembers its
+/// amount. Empty only when the amount can't be worked out: that stays refused, with the arm's own reason. Refusing
+/// both in one condition mixes the two up; zero_amount_guard_test fails for it.
+inline std::optional<int> readCount(const rules::ScriptAbility &link,
+                                    const QString &key,
+                                    const EffectPlanContext &ctx,
+                                    const QString &fallback = {})
+{
+    int value = 0;
+    if (!amountOf(link, key, ctx, &value, fallback)) {
+        return std::nullopt;
+    }
+    return qMax(0, value);
 }
 
 /// WITH-TOTAL-CMC: reads `WithTotalCMC$` of @p link. *present says whether the key is there; returns false when it

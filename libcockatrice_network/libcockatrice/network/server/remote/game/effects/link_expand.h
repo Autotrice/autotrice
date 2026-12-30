@@ -15,6 +15,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <functional>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/mana_ability.h>
@@ -53,7 +54,10 @@ struct ExpansionState
     const TriggerEventRecord *offerEvent = nullptr;
     PromptCursor *prompts = nullptr; ///< answers are read from here; must be set
     GameEventStorage *ges = nullptr; ///< gets what a choice announces (a random Charm mode); must be set
-    bool canAsk = false;             ///< false when the caller gave no cursor, so a question refuses the resolve
+    /// #4646: trigger events and announcements the expansion planned (resolvesegment::SegmentContext::deferredNotes).
+    /// Planning can still pause or refuse, so nothing here reaches the table until the segment commits.
+    QList<std::function<void(GameEventStorage &)>> deferredNotes;
+    bool canAsk = false; ///< false when the caller gave no cursor, so a question refuses the resolve
     bool wardOffer = false;
 
     // What an offered or delayed trigger carries.
@@ -162,10 +166,14 @@ struct ExpansionState
                         bool mayAskAgain,
                         QStringList &keys,
                         bool &paid);
-    /// Takes the answers to earlier re-asks of @p question that are still stored (the pool was short on an earlier plan,
-    /// so the payer was asked to tap mana first), in order; the last one decides and ends up in @p keys as pay or
+    /// Takes the answers to earlier re-asks of @p question that are still stored (the pool was short on an earlier
+    /// plan, so the payer was asked to tap mana first), in order; the last one decides and ends up in @p keys as pay or
     /// decline. Returns false while a question is open.
-    bool takeLeftoverRetryAnswers(const PromptSpec &spec, const QString &costText, Server_Player *payer, int question, QStringList &keys);
+    bool takeLeftoverRetryAnswers(const PromptSpec &spec,
+                                  const QString &costText,
+                                  Server_Player *payer,
+                                  int question,
+                                  QStringList &keys);
     /// The players a `Defined$` value names, read with the planning state.
     QList<Server_Player *> definedPlayers(const QString &defined);
     /// Records why a trigger cost that needs the trigger's own source can't be paid.
@@ -205,6 +213,7 @@ inline void commitLate(resolvesegment::SegmentContext &seg, const ExpansionState
     if (state.halted) {
         return; // the plan stops here: what the expansion counted is not planned
     }
+    seg.deferredNotes.append(state.deferredNotes); // #4646: they run when the segment commits
     seg.rollsPlanned = state.rollsPlanned;
     seg.offersPlanned = state.offersPlanned;
     seg.randomCharmsPlanned = state.randomCharmsPlanned;

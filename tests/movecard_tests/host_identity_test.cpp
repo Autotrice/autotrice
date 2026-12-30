@@ -9,9 +9,10 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
-#include "game/server_effect_statics.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -32,7 +33,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -94,6 +94,16 @@ const char *kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigReturn\n"
      "SVar:TrigReturn:DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Battlefield\n"
      "A:AB$ ChangeZone | Cost$ T | Defined$ ExiledWith | Origin$ Exile | Destination$ Battlefield\n"},
+    {"hunter", "Name:Test Hunter\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\n"
+               "A:AB$ ChangeZone | Cost$ T | Defined$ ExiledWith | Origin$ Exile | Destination$ Battlefield\n"
+               "A:AB$ ChangeZone | Cost$ T | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature.OppCtrl\n"},
+    {"ring",
+     "Name:Test Ring\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile\n"
+     "SVar:TrigExile:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature.OppCtrl | "
+     "Duration$ UntilHostLeavesPlay\n"
+     "A:AB$ ChangeZone | Cost$ T | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature.OppCtrl | "
+     "Duration$ UntilHostLeavesPlay\n"},
 };
 
 std::string makeDeck()
@@ -101,6 +111,8 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Warden", "main");
+        deck.addCard("Test Hunter", "main");
+        deck.addCard("Test Ring", "main");
     }
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
@@ -344,6 +356,52 @@ protected:
         return resolve(by, stack->getCards().last());
     }
 
+    /// Activates ability @p index of @p source, without its cost, at @p target; returns its token on the stack.
+    Server_Card *activateAt(Server_Player *by, Server_Card *source, int index, const Server_Card *target)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(source->getId());
+        cmd.set_ability_index(index);
+        cmd.set_pay_cost(false);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(by->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+        Server_CardZone *stack = by->getZones().value(ZoneNames::STACK);
+        if (stack->getCards().isEmpty()) {
+            return nullptr;
+        }
+        Server_Card *token = stack->getCards().last();
+        EXPECT_EQ(arrow(by, token, target), Response::RespOk);
+        return token;
+    }
+
+    /// Moves @p card off the battlefield and straight back: the same card, a new object (CR 400.7).
+    Server_Card *blink(Server_Player *player, Server_Card *card)
+    {
+        card = moveTo(player, card, player, ZoneNames::TABLE, ZoneNames::EXILE);
+        return moveTo(player, card, player, ZoneNames::EXILE, ZoneNames::TABLE);
+    }
+
+    /// The offer of trigger @p index on @p player's stack, other than @p except.
+    static Server_Card *offerOf(Server_Player *player, int index, const Server_Card *except = nullptr)
+    {
+        for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card != except && card->isOfferedTrigger() && card->getOfferedTrigger() == index) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    int exileLinks() const
+    {
+        int links = 0;
+        for (const EffectStatic &entry : game->getEffectStatics()) {
+            links += entry.exileLink || entry.exiledWith ? 1 : 0;
+        }
+        return links;
+    }
+
     int count(int player, const char *zone) const
     {
         return players[player]->getZones().value(zone)->getCards().size();
@@ -396,4 +454,108 @@ TEST_F(HostIdentityTest, AHostThatLeftStillReadsWhatItsLastObjectExiled)
     ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
     EXPECT_EQ(count(1, ZoneNames::EXILE), 0);
     EXPECT_EQ(count(1, ZoneNames::TABLE), 1);
+}
+
+// #4691: the exile belongs to the object whose ability it is (CR 400.7, 607.2a), not to what the card is by then.
+TEST_F(HostIdentityTest, AnOldObjectsExileIsNotTheReturnedHosts)
+{
+    startGame();
+    Server_Card *first = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *second = put(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *warden = enter(players[0], "Test Warden");
+    Server_Card *oldTrigger = offerOf(players[0], 0);
+    ASSERT_NE(oldTrigger, nullptr);
+    ASSERT_EQ(arrow(players[0], oldTrigger, first), Response::RespOk);
+    const int oldChanges = warden->getZoneChanges();
+    warden = blink(players[0], warden);
+    ASSERT_NE(warden->getZoneChanges(), oldChanges);
+
+    Server_Card *newTrigger = offerOf(players[0], 0, oldTrigger);
+    ASSERT_NE(newTrigger, nullptr);
+    ASSERT_EQ(arrow(players[0], newTrigger, second), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], newTrigger), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], oldTrigger), Response::RespOk);
+    ASSERT_EQ(count(1, ZoneNames::EXILE), 1);
+    ASSERT_EQ(count(2, ZoneNames::EXILE), 1);
+    ASSERT_EQ(exileLinks(), 2);
+    EXPECT_EQ(game->getEffectStatics().last().sourceZoneChanges, oldChanges);
+    EXPECT_EQ(game->getEffectStatics().last().sourceSerial, warden->getSerial());
+
+    // Undo takes the old trigger's exile and its record back; it then resolves the same way again.
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(1, ZoneNames::TABLE), 1);
+    EXPECT_EQ(exileLinks(), 1);
+    oldTrigger = offerOf(players[0], 0);
+    ASSERT_NE(oldTrigger, nullptr);
+    ASSERT_EQ(resolve(players[0], oldTrigger), Response::RespOk);
+    ASSERT_EQ(exileLinks(), 2);
+    EXPECT_EQ(game->getEffectStatics().last().sourceZoneChanges, oldChanges);
+    EXPECT_EQ(serverrules::exiledWithHost(game, warden), QSet<const Server_Card *>{second});
+
+    // Only the second card returns when the host leaves; the old object's stays exiled for good.
+    dropOffers(players[0]);
+    die(players[0], warden);
+    EXPECT_EQ(serverrules::exiledWithHost(game, warden), QSet<const Server_Card *>{second});
+    Server_Card *leaves = offerOf(players[0], 1);
+    ASSERT_NE(leaves, nullptr);
+    ASSERT_EQ(resolve(players[0], leaves), Response::RespOk);
+    EXPECT_EQ(count(2, ZoneNames::TABLE), 1);
+    EXPECT_EQ(count(1, ZoneNames::EXILE), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(2, ZoneNames::EXILE), 1);
+    EXPECT_EQ(count(1, ZoneNames::EXILE), 1);
+}
+
+TEST_F(HostIdentityTest, AnOldObjectsActivatedExileIsNotTheReturnedHosts)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *hunter = enter(players[0], "Test Hunter");
+    Server_Card *token = activateAt(players[0], hunter, 1, bear);
+    ASSERT_NE(token, nullptr);
+    hunter = blink(players[0], hunter);
+    ASSERT_EQ(resolve(players[0], token), Response::RespOk);
+    ASSERT_EQ(count(1, ZoneNames::EXILE), 1);
+    EXPECT_NE(useReturn(players[0], hunter), Response::RespOk);
+    EXPECT_EQ(count(1, ZoneNames::EXILE), 1);
+}
+
+TEST_F(HostIdentityTest, AnActivatedExileOfAHostThatStaysIsItsOwn)
+{
+    startGame();
+    Server_Card *hunter = enter(players[0], "Test Hunter");
+    Server_Card *token = activateAt(players[0], hunter, 1, put(players[1], "Test Bear", ZoneNames::TABLE));
+    ASSERT_NE(token, nullptr);
+    ASSERT_EQ(resolve(players[0], token), Response::RespOk);
+    ASSERT_EQ(count(1, ZoneNames::EXILE), 1);
+    EXPECT_EQ(useReturn(players[0], hunter), Response::RespOk);
+    EXPECT_EQ(count(1, ZoneNames::TABLE), 1);
+}
+
+// CR 610.3c: "until this leaves the battlefield" exiles nothing once the object that said it has left, back or not.
+TEST_F(HostIdentityTest, UntilTheHostLeavesExilesNothingForAnObjectThatLeft)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *ring = enter(players[0], "Test Ring");
+    Server_Card *trigger = offerOf(players[0], 0);
+    ASSERT_NE(trigger, nullptr);
+    ASSERT_EQ(arrow(players[0], trigger, bear), Response::RespOk);
+    Server_Card *token = activateAt(players[0], ring, 0, bear);
+    ASSERT_NE(token, nullptr);
+    ring = blink(players[0], ring);
+    EXPECT_NE(resolve(players[0], token), Response::RespOk);
+    EXPECT_NE(resolve(players[0], trigger), Response::RespOk);
+    EXPECT_EQ(count(1, ZoneNames::TABLE), 1);
+    EXPECT_EQ(exileLinks(), 0);
+
+    // The new object's own ability works.
+    token = activateAt(players[0], ring, 0, bear);
+    ASSERT_NE(token, nullptr);
+    ASSERT_EQ(resolve(players[0], token), Response::RespOk);
+    EXPECT_EQ(count(1, ZoneNames::EXILE), 1);
+    EXPECT_EQ(exileLinks(), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(1, ZoneNames::TABLE), 1);
+    EXPECT_EQ(exileLinks(), 0);
 }

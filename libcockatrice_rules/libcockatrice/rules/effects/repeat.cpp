@@ -18,6 +18,7 @@
 #include "../link_facts.h"
 #include "../paused_pick.h"
 #include "../planned_set_zones.h"
+#include "../scoped_value.h"
 #include "../script_support.h"
 #include "../static_condition.h"
 
@@ -548,9 +549,10 @@ QStringList checkRepeat(const ScriptAbility &ability,
         }
         twice.svars.insert(keys[i], lineOf(link, i + 1 < keys.size() ? keys[i + 1] : QString()));
     }
-    ++nesting;
-    reasons.append(checkAbilityChain(twice, ScriptAbility::parse(twice.svars.value(keys.first())), triggerScope));
-    --nesting;
+    {
+        const ScopedIncrement<int> nested(nesting);
+        reasons.append(checkAbilityChain(twice, ScriptAbility::parse(twice.svars.value(keys.first())), triggerScope));
+    }
     reasons.removeDuplicates();
     return reasons;
 }

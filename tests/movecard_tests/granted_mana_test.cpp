@@ -649,6 +649,7 @@ TEST_F(GrantedManaTest, ACreatureTapsForTheGrantedManaByKeyAndUndoRestores)
     Server_Card *lord = put(players[0], "Test Lord");
     Server_Card *bear = put(players[0], "Test Bear");
     ASSERT_TRUE(lord && bear);
+    bear->setSummoningSick(false);
     GameEventStorage ges;
     // The position of a granted ability is never guessed: a bare index past the printed range is refused.
     EXPECT_NE(tap(players[0], bear, ges, 0).code, Response::RespOk);
@@ -669,6 +670,7 @@ TEST_F(GrantedManaTest, AGrantedReflectedManaAbilityAddsTheReceiversOwnColours)
     Server_Card *lord = put(players[0], "Test Reflect Lord");
     Server_Card *bear = put(players[0], "Test Bear");
     ASSERT_TRUE(lord && bear);
+    bear->setSummoningSick(false);
     GameEventStorage ges;
     // The reflected selector is `Defined.Self`: the board scan has to count the receiving permanent itself.
     const Tapped done = tap(players[0], bear, ges, 0, {}, keyOf(lord, "ReflectMana"));
@@ -720,6 +722,7 @@ TEST_F(GrantedManaTest, OnlyAffectedPermanentsHaveItAndTwoLordsGiveTwo)
     EXPECT_FALSE(theirs->getTapped());
     // Another grant on the same permanent is a second ability, found by its own key (after the printed one).
     Server_Card *mule = put(players[0], "Test Mule");
+    mule->setSummoningSick(false);
     Server_Card *patron = put(players[0], "Test Patron");
     GameEventStorage two;
     const Tapped any = tap(players[0], mule, two, -1);
@@ -743,6 +746,7 @@ TEST_F(GrantedManaTest, AnyColourGrantAsksForTheChoiceAndKeepsTheKey)
     startGame();
     Server_Card *patron = put(players[0], "Test Patron");
     Server_Card *bear = put(players[0], "Test Bear");
+    bear->setSummoningSick(false);
     GameEventStorage ges;
     const QString key = keyOf(patron, "Any");
     const Tapped ask = tap(players[0], bear, ges, 0, {}, key);
@@ -762,6 +766,7 @@ TEST_F(GrantedManaTest, AGrantedRiderRunsForTheGrantee)
     startGame();
     Server_Card *rider = put(players[0], "Test Rider");
     Server_Card *bear = put(players[0], "Test Bear");
+    bear->setSummoningSick(false);
     const int before = zone(players[0], ZoneNames::HAND)->getCards().size();
     GameEventStorage ges;
     EXPECT_EQ(tap(players[0], bear, ges, 0, {}, keyOf(rider, "Pain")).code, Response::RespOk);
@@ -776,6 +781,7 @@ TEST_F(GrantedManaTest, PayCostListsAGrantedSourceByKeyAndTapsItForTheSpell)
     Server_Card *lord = put(players[0], "Test Lord");
     Server_Card *bear = put(players[0], "Test Bear");
     ASSERT_TRUE(lord && bear);
+    bear->setSummoningSick(false);
     Server_Card *spell = nullptr;
     for (const Server_Card *candidate : zone(players[0], ZoneNames::DECK)->getCards()) {
         if (candidate->getName() == "Test Mule") {
@@ -1136,6 +1142,7 @@ TEST_F(GrantedManaTest, AnUnreadableCreatureAbilityGrantDoesNotStopAManaCreature
     put(players[0], "Test Bad Creature Grant");
     Server_Card *mule = put(players[0], "Test Mule");
     ASSERT_NE(mule, nullptr);
+    mule->setSummoningSick(false);
     GameEventStorage ges;
     const Tapped tapped = tap(players[0], mule, ges, 0);
     EXPECT_EQ(tapped.code, Response::RespOk) << reasonOf(ges, Event_GameLogNotice::MANA_REFUSED).toStdString();
