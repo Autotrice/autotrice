@@ -752,7 +752,7 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
         enqueuePromptNotice(
             pending, why,
             [](const QString &cardName, const QString &reasonText) {
-                return effecthandlers::makeNotice(Event_GameLogNotice::RESOLVE_REFUSED, cardName, reasonText);
+                return gaplog::resolveRefusedNotice(-1, cardName, {}, reasonText, true);
             },
             ges);
     }
@@ -848,8 +848,7 @@ void Server_Game::closeSpliceOffer(int promptId, int reason, const QString &why,
     closed.set_reason(static_cast<Event_PromptClosed::Reason>(reason));
     ges.enqueuePrivateAside(closed, offer.casterId, offer.responderId);
     if (!why.isEmpty()) {
-        const Event_GameLogNotice offerNotice =
-            effecthandlers::makeNotice(Event_GameLogNotice::RESOLVE_REFUSED, offer.cardName, why);
+        const Event_GameLogNotice offerNotice = gaplog::resolveRefusedNotice(-1, offer.cardName, {}, why, true);
         ges.enqueuePrivateAside(offerNotice, offer.casterId, offer.responderId);
     }
     rules->spliceOfferHidden = true;
@@ -8683,11 +8682,9 @@ void Server_Game::runEndStepHooks()
             if (plan.kind == effectsupport::OutsideDraw::Refused) {
                 gaplog::noteResolveGap(this, QStringLiteral("refused:monarch-draw"), plan.cardName, {}, plan.api,
                                        plan.reason, QStringLiteral("monarch"));
-                Event_GameLogNotice notice;
-                notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-                notice.set_card_name("Monarch draw");
-                notice.set_reason(plan.reason.toStdString());
-                ges.enqueueGameEvent(notice, rules->monarchId);
+                ges.enqueueGameEvent(
+                    gaplog::resolveRefusedNotice(-1, QStringLiteral("Monarch draw"), {}, plan.reason, true),
+                    rules->monarchId);
                 ges.sendToGame(this);
                 return;
             }

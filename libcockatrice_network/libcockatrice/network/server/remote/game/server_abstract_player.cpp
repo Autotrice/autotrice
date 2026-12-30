@@ -887,11 +887,8 @@ static void noteUnknownCastRider(Server_Game *game,
     gaplog::noteResolveGap(game, QStringLiteral("trigger:%1-unknown").arg(lower), spell->getName(), {}, {},
                            QStringLiteral("the server didn't see whether the %1 cost was paid").arg(lower),
                            QStringLiteral("trigger"));
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-    notice.set_card_name(effecthandlers::nameOf(spell).toStdString());
-    notice.set_reason(noticeReason.toStdString());
-    ges.enqueueGameEvent(notice, playerId);
+    ges.enqueueGameEvent(gaplog::resolveRefusedNotice(-1, effecthandlers::nameOf(spell), {}, noticeReason, true),
+                         playerId);
 }
 
 /// KW-BLITZ: a spell with blitz, printed or granted, is about to enter and the server didn't see what was paid for it
