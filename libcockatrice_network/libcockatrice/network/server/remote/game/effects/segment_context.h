@@ -18,6 +18,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <functional>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/zone_move_spec.h>
@@ -131,9 +132,16 @@ struct SegmentContext
     bool planOnly = false;
     bool pausedOut = false;
     int answersUsed = 0;
-    int bargainedBefore = -1;        ///< card's bargained state before resolve asked it (restored on undo)
-    int teamworkBefore = -1;         ///< the same for its teamwork state
-    bool bargainedCommitted = false; ///< true once runResolveSegment captures spellSnapshot with bargainedBefore
+    int bargainedBefore = -1;    ///< card's bargained state before resolve asked it (restored on undo)
+    int teamworkBefore = -1;     ///< the same for its teamwork state
+    int optionalCostBefore = -1; ///< #4646: its optional-cost answer before resolve asked it (restored on undo)
+    int xPaidBefore = -1;        ///< #4646: its X before an unless cost's "Choose X" set it (restored on undo)
+    /// true once runResolveSegment captures spellSnapshot with the before values above: from then on the answers stay
+    bool bargainedCommitted = false;
+    /// #4646: what planning noted for the table (trigger events such as FacesDilemma, GiveGift and
+    /// PayCumulativeUpkeep, and the chat line of a random Charm pick). Planning can still pause at a prompt or refuse,
+    /// and is then planned again, so these run only once the segment commits (flushDeferredNotes), in the order noted.
+    QList<std::function<void(GameEventStorage &)>> deferredNotes;
     std::shared_ptr<resolvepause::PausedResolve> paused;
     ResolveRecord *existingRecord = nullptr;
     /// t8-796a: what the expansion left of the unless questions (payer id -> mana pool after the payments planned so
@@ -149,6 +157,16 @@ struct SegmentContext
     /// review-G6-L3: the supportedLinks the plan expands late when it reaches them (late_link.h), by index.
     QList<LateLink> lateLinks;
 };
+
+/// #4646: runs and clears @p notes (what a plan noted for the table), now that the plan commits.
+inline void flushDeferredNotes(QList<std::function<void(GameEventStorage &)>> &notes, GameEventStorage &ges)
+{
+    const QList<std::function<void(GameEventStorage &)>> pending = std::move(notes);
+    notes.clear();
+    for (const auto &note : pending) {
+        note(ges);
+    }
+}
 
 } // namespace resolvesegment
 

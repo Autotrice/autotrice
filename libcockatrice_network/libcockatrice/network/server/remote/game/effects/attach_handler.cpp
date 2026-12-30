@@ -226,8 +226,7 @@ public:
         undoStep.data.insert(QStringLiteral("globalIndex"), globalIndex);
         undoSteps.append(undoStep);
 
-        aura->setEnchantedGraveHost(host->getId(), hostOwner->getPlayerId(), host->getZoneChanges(),
-                                    reinterpret_cast<quintptr>(host));
+        aura->setEnchantedGraveHost(host->getId(), hostOwner->getPlayerId(), host->getZoneChanges(), host->getSerial());
 
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);

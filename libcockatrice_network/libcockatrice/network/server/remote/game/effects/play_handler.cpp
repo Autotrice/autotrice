@@ -253,8 +253,7 @@ public:
                     exiledRecord.insert(QStringLiteral("controllerId"), entry.controllerId);
                     exiledRecord.insert(QStringLiteral("sourcePlayerId"), entry.sourcePlayerId);
                     exiledRecord.insert(QStringLiteral("sourceCardId"), entry.sourceCardId);
-                    exiledRecord.insert(QStringLiteral("sourceCard"),
-                                        qulonglong(entry.sourceCard ? entry.sourceCard->getSerial() : 0));
+                    exiledRecord.insert(QStringLiteral("sourceCard"), qulonglong(entry.sourceSerial));
                     exiledRecord.insert(QStringLiteral("duration"), serverrules::toVariant(entry.duration));
                     exiledRecord.insert(QStringLiteral("sourceZoneChanges"), entry.sourceZoneChanges);
                     break;

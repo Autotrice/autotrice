@@ -218,6 +218,20 @@ QString resolvePermanentSpellImpl(Server_Game *game,
     // (CastSA>Collected) asks as it resolves, as any other spell does; the trigger reads the answer off the permanent.
     // Undo returns the card to the stack, which clears the answer again (Server_Card::moveTo).
     const int optionalCostBefore = card->getOptionalCostPaid(); // what undo puts back
+    // #4646: the answer stays only if the spell resolves; a later prompt or refusal plans it again and asks again.
+    bool optionalCostCommitted = false;
+    struct OptionalCostGuard
+    {
+        QPointer<Server_Card> card;
+        int before;
+        const bool &committed;
+        ~OptionalCostGuard()
+        {
+            if (card && !committed) {
+                card->setOptionalCostPaid(before);
+            }
+        }
+    } optionalCostGuard{card, optionalCostBefore, optionalCostCommitted};
     if (!spellCopy && !card->isOfferedTrigger() && !card->isOfferedAbility() && !prompts.castProbe &&
         game->getAutomateCardEffects()) {
         const serverrules::FaceChoice askFace = serverrules::chooseFace(library, card);
@@ -274,6 +288,7 @@ QString resolvePermanentSpellImpl(Server_Game *game,
                                                 &mergeWhy)) {
             return QStringLiteral("the spell could not merge with its target (%1); use Play on it").arg(mergeWhy);
         }
+        optionalCostCommitted = true;
         if (recordOut) {
             *recordOut = std::move(record);
         }
@@ -337,6 +352,7 @@ QString resolvePermanentSpellImpl(Server_Game *game,
             record.citysBlessingGrantedTo.append(pid);
         }
     }
+    optionalCostCommitted = true;
     if (recordOut) {
         *recordOut = std::move(record);
     }
@@ -676,23 +692,42 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     } resolvingGuard(card);
     // A resolve-time Bargain answer must not stick if planning pauses or refuses, nor be saved into spellSnapshot for
     // undo (undo must restore the pre-resolve state so resolve asks again, while keeping any cast-time answer).
+    // #4646: the same holds for the optional-cost answer and for the X an unless cost's "Choose X" sets.
     const int bargainedBefore = card->getBargained();
     const int teamworkBefore = card->getTeamwork();
+    const int optionalCostBefore = card->getOptionalCostPaid();
+    const int xPaidBefore = card->getXPaid();
     bool bargainedCommitted = false;
-    struct BargainedGuard
+    // A permanent spell resolves through resolvePermanentSpellImpl, which keeps or restores the optional-cost answer
+    // itself: this guard must not undo an answer that path committed.
+    bool costAnswerOwnedByPermanentPath = false;
+    struct PlanStateGuard
     {
         QPointer<Server_Card> card;
         int before;
         int teamworkBefore;
+        int optionalCostBefore;
+        int xPaidBefore;
         bool *committed;
-        ~BargainedGuard()
+        bool *costAnswerElsewhere;
+        ~PlanStateGuard()
         {
             if (card && !*committed) {
                 card->setBargained(before);
                 card->setTeamwork(teamworkBefore);
+                if (!*costAnswerElsewhere) {
+                    card->setOptionalCostPaid(optionalCostBefore);
+                    card->setXPaid(xPaidBefore);
+                }
             }
         }
-    } bargainedGuard{card, bargainedBefore, teamworkBefore, &bargainedCommitted};
+    } planStateGuard{card,
+                     bargainedBefore,
+                     teamworkBefore,
+                     optionalCostBefore,
+                     xPaidBefore,
+                     &bargainedCommitted,
+                     &costAnswerOwnedByPermanentPath};
     std::optional<serverrules::BoardEvalScope> evalScope;
     evalScope.emplace(game, library);
     if (card->getFaceDown()) {
@@ -1222,6 +1257,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (lostTarget) {
                 card->setBestowed(false);
                 serverrules::invalidateActiveEvalCache(game);
+                costAnswerOwnedByPermanentPath = true;
                 const QString refusal =
                     resolvePermanentSpellImpl(game, library, caster, card, stack, ges, recordOut, cursor);
                 if (!refusal.isEmpty()) {
@@ -1253,6 +1289,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             firstLink = rules::ScriptAbility::parse(QStringLiteral("SP$ Destroy | ValidTgts$ Card"));
         } else if (spell == -1 && serverrules::isPermanentFace(face)) {
             // A permanent spell has no effect to run: Resolve puts it onto the battlefield, as Play does.
+            costAnswerOwnedByPermanentPath = true;
             return resolvePermanentSpellImpl(game, library, caster, card, stack, ges, recordOut, cursor);
         }
         if (spell == -1 && !auraLostTarget && !auraAttach) {
@@ -1513,9 +1550,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 linkexpand::expandLink(
                     expansion, rules::ScriptAbility::parse(expandFace->svars.value(QStringLiteral("GiftAbility"))), 0);
                 // Mode$ GiveGift: the gift promised at cast time is given to the promised opponent now. A cast probe
-                // only builds the chain, so it gives nothing.
+                // only builds the chain, so it gives nothing. #4646: noted when the plan commits, so a pause or
+                // refusal later in planning gives no gift.
                 if (game && !prompts.castProbe) {
-                    game->notePlayerEvent(rules::TriggerSpec::Event::GiveGift, caster->getPlayerId());
+                    expansion.deferredNotes.append([g = game, giverId = caster->getPlayerId()](GameEventStorage &) {
+                        g->notePlayerEvent(rules::TriggerSpec::Event::GiveGift, giverId);
+                    });
                 }
             }
         }
@@ -3270,6 +3310,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     seg.splicedSvars = splicedSvars;
     seg.bargainedBefore = bargainedBefore;
     seg.teamworkBefore = teamworkBefore;
+    seg.optionalCostBefore = optionalCostBefore;
+    seg.xPaidBefore = xPaidBefore;
+    seg.deferredNotes = std::move(expansion.deferredNotes); // #4646: they run when the segment commits
     evalScope.reset();
     const QString result = runResolveSegment(seg, ges, recordOut, warningOut, prompts);
     bargainedCommitted = seg.bargainedCommitted;

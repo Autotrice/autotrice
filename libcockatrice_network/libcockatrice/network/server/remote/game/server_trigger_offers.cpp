@@ -1356,7 +1356,7 @@ void offerTriggers(Server_Game *game,
                (!zone || zone->getName() != QLatin1String(ZoneNames::TABLE) ||
                 card->getZoneChanges() != event.subjectZoneChanges);
     };
-    // EXCHANGE-TEXT-BOX: the permanents that left a battlefield in this command, by address and count (a token may
+    // EXCHANGE-TEXT-BOX: the permanents that left a battlefield in this command, by serial and count (a token may
     // be deleted by now): a swap's source or partner among them left in the same event as the card that read it.
     QList<std::pair<quintptr, int>> leaversTogether;
     for (const TriggerEvent &event : events) {
@@ -2247,9 +2247,12 @@ void offerTriggers(Server_Game *game,
                 if (watcher.effectId >= 0 && subject) {
                     for (const EffectStatic &entry : game->getEffectStatics()) {
                         if (entry.id == watcher.effectId) {
+                            // #4643: compared by the stored serial; sourceCard may be a deleted token by now and is
+                            // never dereferenced here (address equality only for an entry with no serial).
                             delayedHostMoved =
-                                entry.delayed && entry.sourceCard && subject &&
-                                (entry.sourceCard == subject || entry.sourceCard->getSerial() == subject->getSerial());
+                                entry.delayed && subject &&
+                                (entry.sourceSerial != 0 ? entry.sourceSerial == subject->getSerial()
+                                                         : entry.sourceCard && entry.sourceCard == subject);
                             break;
                         }
                     }
