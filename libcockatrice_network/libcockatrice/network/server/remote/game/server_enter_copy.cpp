@@ -2385,7 +2385,8 @@ void EnterPromptQueue::finishEntry(Server_Game *game, Entry &entry, GameEventSto
             steps.append(tapStep);
         }
         if (!preparedBefore && card->isPrepared()) {
-            ResolveUndoStep prepStep = effecthandlers::handlerStep(QStringLiteral("AlterAttribute"), playerId, card->getId());
+            ResolveUndoStep prepStep =
+                effecthandlers::handlerStep(QStringLiteral("AlterAttribute"), playerId, card->getId());
             prepStep.data.insert(QStringLiteral("attribute"), QStringLiteral("Prepared"));
             prepStep.data.insert(QStringLiteral("before"), false);
             steps.append(prepStep);

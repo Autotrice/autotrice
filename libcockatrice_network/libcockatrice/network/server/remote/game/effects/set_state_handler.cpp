@@ -350,7 +350,8 @@ public:
         if (!zone || zone->getName() != ZoneNames::EXILE || !card->getFaceDown()) {
             return;
         }
-        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, zone->getPlayer()->getPlayerId(), card->getId());
+        ResolveUndoStep undoStep =
+            effecthandlers::handlerStep(kFamily, zone->getPlayer()->getPlayerId(), card->getId());
         undoStep.data.insert(kExileTurnedUp, true);
         // Read by the undo check: a later link that moves the card on puts it back before this step is checked.
         undoStep.data.insert(QStringLiteral("zone"), QString::fromLatin1(ZoneNames::EXILE));

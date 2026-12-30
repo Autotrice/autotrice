@@ -986,7 +986,8 @@ public:
         }
         undoSteps.append(undoStep);
         if (becameCommander) {
-            ResolveUndoStep commanderStep = effecthandlers::handlerStep(QStringLiteral("AlterAttribute"), enterer->getPlayerId(), card->getId());
+            ResolveUndoStep commanderStep =
+                effecthandlers::handlerStep(QStringLiteral("AlterAttribute"), enterer->getPlayerId(), card->getId());
             commanderStep.data.insert(QStringLiteral("attribute"), QStringLiteral("Commander"));
             undoSteps.append(commanderStep);
         }
@@ -1903,7 +1904,8 @@ public:
         for (const serverrules::PlayPermission &g : before) {
             saved.append(QVariant::fromValue(g));
         }
-        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, host->getZone() ? host->getZone()->getPlayer()->getPlayerId() : -1, host->getId());
+        ResolveUndoStep step = effecthandlers::handlerStep(
+            kFamily, host->getZone() ? host->getZone()->getPlayer()->getPlayerId() : -1, host->getId());
         step.data.insert(QStringLiteral("imprintedPermissions"), saved);
         undoSteps.append(step);
     }
