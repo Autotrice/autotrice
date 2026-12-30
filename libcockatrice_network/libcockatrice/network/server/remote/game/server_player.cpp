@@ -2874,6 +2874,10 @@ Server_Player::cmdNextTurn(const Command_NextTurn &cmd, ResponseContainer & /*rc
         return Response::RespContextError;
     }
 
+    if (game->refusePass(this, ges)) {
+        return Response::RespContextError;
+    }
+
     // ATTACK-REQ (#4306): passing the turn before the declare attackers step gives up the required attacks.
     const rules::CardScriptLibrary *library = game->getRoom() && game->getRoom()->getServer()
                                                   ? game->getRoom()->getServer()->getCardScriptLibrary()
@@ -2899,7 +2903,8 @@ Server_Player::cmdNextTurn(const Command_NextTurn &cmd, ResponseContainer & /*rc
         }
     }
 
-    game->passTurn(isJudge()); // a judge's pass is not held by an oversized hand
+    // a judge's pass, their own or made for this player, is not held by an oversized hand or a trigger
+    game->passTurn(isJudge() || ges.getForcedByJudge() != -1);
     return Response::RespOk;
 }
 
@@ -2923,6 +2928,10 @@ Server_Player::cmdSetActivePhase(const Command_SetActivePhase &cmd, ResponseCont
     // Cockatrice phases run from untap (0) to end step (10); anything else would index past the phase tables.
     if (cmd.phase() > 10) {
         return Response::RespInvalidData;
+    }
+
+    if (game->refusePass(this, ges)) {
+        return Response::RespContextError;
     }
 
     // ATTACK-REQ (#4306): leaving combat or skipping the declare attackers step gives up the required attacks.

@@ -1655,6 +1655,36 @@ private:
         return lastCode;
     }
 
+    /// Passes a step or the turn as a player does: when the server refuses because a trigger waits (#3313), resolves
+    /// what waits, moves off the stack what doesn't resolve, and passes again.
+    void sendPass(int seat, const GameCommand &pass, const QString &note)
+    {
+        for (int tries = 0; tries < 8 && !failed; ++tries) {
+            if (send(seat, pass, note) == Response::RespOk || game->waitingTriggers().isEmpty()) {
+                return;
+            }
+            phaseActions = 0;
+            resolveStack();
+            answerPrompts();
+            for (int i = 0; i < SEATS && !failed; ++i) {
+                QList<int> left;
+                for (const Server_Card *card :
+                     zone(i, ZoneNames::STACK) ? zone(i, ZoneNames::STACK)->getCards() : QList<Server_Card *>()) {
+                    // The last tries skip whatever is still there (a trigger under a spell that doesn't resolve).
+                    if (card->isOfferedTrigger() && (refusedStack.contains(card->getId()) || tries >= 6)) {
+                        left << card->getId();
+                    }
+                }
+                for (int id : left) {
+                    if (zone(i, ZoneNames::STACK)->getCard(id)) {
+                        send(i, moveCmd(i, ZoneNames::STACK, ZoneNames::GRAVE, id), "skip the trigger");
+                    }
+                }
+            }
+            phaseActions = 0;
+        }
+    }
+
     void newPhase(int phase)
     {
         phaseActions = 0;
@@ -1664,7 +1694,7 @@ private:
         }
         GameCommand c;
         c.MutableExtension(Command_SetActivePhase::ext)->set_phase(phase);
-        send(game->getActivePlayer(), c, "phase");
+        sendPass(game->getActivePlayer(), c, "phase");
         for (int i = 0; i < SEATS; ++i) {
             result.manaFloatingLost += qMax(0, poolBefore[i] - poolTotal(i)); // what the server emptied at the step change
         }
@@ -3462,7 +3492,7 @@ private:
         const int from = game->getActivePlayer() >= 0 ? game->getActivePlayer() : 0;
         GameCommand next;
         next.MutableExtension(Command_NextTurn::ext);
-        send(from, next, "pass turn");
+        sendPass(from, next, "pass turn");
         answerPrompts();
     }
 
