@@ -114,9 +114,13 @@ const char *kScripts[][2] = {
      "ManaCost:3 B\n"
      "Types:Creature Goblin Berserker\n"
      "PT:5/5\n"
-     "S:Mode$ RaiseCost | ValidCard$ Card.Self | Activator$ You | Type$ Spell | Cost$ BeholdExile<1/Goblin> | EffectZone$ All | Description$ As an additional cost to cast this spell, behold a Goblin and exile it. (Exile a Goblin you control or a Goblin card from your hand.)\n"
-     "A:AB$ Blight | Cost$ PayLife<1> Blight<2> | SorcerySpeed$ True | ValidTgts$ Opponent | Num$ 2 | SpellDescription$ Target opponent blights 2. Activate only as a sorcery.\n"
-     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigChangeZone | TriggerDescription$ When this creature leaves the battlefield, return the exiled card to its owner's hand.\n"
+     "S:Mode$ RaiseCost | ValidCard$ Card.Self | Activator$ You | Type$ Spell | Cost$ BeholdExile<1/Goblin> | "
+     "EffectZone$ All | Description$ As an additional cost to cast this spell, behold a Goblin and exile it. (Exile a "
+     "Goblin you control or a Goblin card from your hand.)\n"
+     "A:AB$ Blight | Cost$ PayLife<1> Blight<2> | SorcerySpeed$ True | ValidTgts$ Opponent | Num$ 2 | "
+     "SpellDescription$ Target opponent blights 2. Activate only as a sorcery.\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigChangeZone | "
+     "TriggerDescription$ When this creature leaves the battlefield, return the exiled card to its owner's hand.\n"
      "SVar:TrigChangeZone:DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Hand\n"
      "SVar:PlayMain1:TRUE\n"
      "DeckHints:Type$Goblin\n"},
@@ -471,7 +475,7 @@ TEST_F(BeholdExileTest, RefusedWithNothingToBeholdAndNothingChanges)
         setPool(p, "g", 3);                                                                                            \
         Server_Card *beheld = put(p, beheldName, ZoneNames::HAND);                                                     \
         Server_Card *spell = put(p, creatureName, ZoneNames::STACK);                                                   \
-        ASSERT_TRUE(beheld && spell);                                                                                  \
+        ASSERT_TRUE(beheld &&spell);                                                                                   \
         GameEventStorage ges;                                                                                          \
         pay(p, spell, ges);                                                                                            \
         answer(p, 0);                                                                                                  \
@@ -500,7 +504,7 @@ TEST_F(BeholdExileTest, RefusedWithNothingToBeholdAndNothingChanges)
         ResponseContainer rc(0);                                                                                       \
         ASSERT_EQ(p->processGameCommand(command, rc, ges), Response::RespOk);                                          \
         Server_Card *offer = nullptr;                                                                                  \
-        for (Server_Card *card : zone(p, ZoneNames::STACK)->getCards()) {                                              \
+        for (Server_Card * card : zone(p, ZoneNames::STACK)->getCards()) {                                             \
             if (card->isOfferedTrigger()) {                                                                            \
                 offer = card;                                                                                          \
             }                                                                                                          \
