@@ -461,6 +461,10 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
 /// must know whether its own exile path records before reading a No out of it.
 QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *host);
 
+/// GRAVE-HOST: the card in the graveyard @p aura enchants when it is still the same object that was recorded (its
+/// zone-change count matches the recorded one), or null when it left that graveyard (CR 400.7).
+Server_Card *graveyardHostCard(const Server_Game *game, const Server_Card *aura);
+
 /// Re-reads the `YouCtrl` / `AttachedTo You` answers of @p facts' nested attachment facts (the host and the cards
 /// attached to it, and the source's facts) for the player @p youId, after factsOf built them for the card's own
 /// controller.

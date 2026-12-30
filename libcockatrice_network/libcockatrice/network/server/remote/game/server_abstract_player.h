@@ -27,6 +27,8 @@ struct AbilityTokenMark
     /// A copy of an ability on the stack: the original's offeredSourceZoneChanges (LKI, CR 400.7 / 707.10), kept
     /// instead of the source's count now. -2 = read the source's current count.
     int sourceZoneChanges = -2;
+    /// A copy or undo of an ability on the stack: the source's never-reused serial (0 = read from @ref source).
+    quintptr sourceSerial = 0;
 };
 /// What createTokenCard makes a token from: the card ref plus, for a token made from a token script, the script (file
 /// name) and the face's type line. Both are set before the create event goes out; a face-down token gets neither.

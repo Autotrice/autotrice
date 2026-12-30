@@ -114,17 +114,12 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
     isProtected = false;
     const Server_Card *host = card->getParentCard();
     const int enchantedPlayer = card->getEnchantedPlayerId();
-    // GRAVE-HOST: an Aura enchanting a card in a graveyard (Animate Dead). Legal while that card is still there.
+    // GRAVE-HOST: an Aura enchanting a card in a graveyard (Animate Dead). Legal while that card is still the same
+    // object there (its zone-change count too); a card that left and came back is not it (CR 400.7). Not once it was
+    // attached to a permanent that has left: that permanent's card can have the recorded id (#4172).
     const Server_Card *graveHost = nullptr;
-    // Not once it was attached to a permanent that has left: that permanent's card can have the recorded id (#4172).
     if (!host && card->getEnchantedGraveCardId() >= 0 && !card->getHostLeftBattlefield()) {
-        if (Server_Player *owner =
-                game ? qobject_cast<Server_Player *>(game->getPlayers().value(card->getEnchantedGraveOwnerId()))
-                     : nullptr) {
-            if (Server_CardZone *grave = owner->getZones().value(ZoneNames::GRAVE)) {
-                graveHost = grave->getCard(card->getEnchantedGraveCardId());
-            }
-        }
+        graveHost = serverrules::graveyardHostCard(game, card);
         if (!graveHost) {
             return QStringLiteral("is not attached to anything");
         }
@@ -161,7 +156,33 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
             }
             const Server_Card *h = host ? host : graveHost;
             const bool hostYours = h->getZone() && h->getZone()->getPlayer() == you;
-            const rules::CardFacts facts = serverrules::factsOf(library, h, hostYours, false, true, card, false);
+            rules::CardFacts facts = serverrules::factsOf(library, h, hostYours, false, true, card, false);
+            if (card->isRememberedKnown()) {
+                // `Creature.IsRemembered` (Animate Dead's swapped enchant): the card the Aura remembers, by object.
+                facts.rememberedKnown = true;
+                facts.isRemembered = card->getRememberedCards().contains(const_cast<Server_Card *>(h));
+            } else if (game) {
+                // The Aura's other ability (Animate Dead's leaves-the-battlefield delayed trigger) keeps the creature
+                // it returned remembered by object; the Enchant selector reads that set.
+                for (const EffectStatic &entry : game->getEffectStatics()) {
+                    if (!entry.remembers || entry.sourceCard != card ||
+                        (entry.sourceZoneChanges >= 0 && entry.sourceZoneChanges != card->getZoneChanges()) ||
+                        (entry.sourceSerial != 0 && entry.sourceSerial != card->getSerial())) {
+                        continue;
+                    }
+                    facts.rememberedKnown = true;
+                    for (const RememberedObject &object : entry.remembered) {
+                        if (object.card == h &&
+                            serverrules::rememberedObjectPresent(const_cast<Server_Game *>(game), object)) {
+                            facts.isRemembered = true;
+                            break;
+                        }
+                    }
+                    if (facts.isRemembered) {
+                        break;
+                    }
+                }
+            }
             const rules::Match m = enchant.selector.matches(facts);
             if (m == rules::Match::Unknown) {
                 unreadable = true;
@@ -794,11 +815,14 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     }
     SbaState &state = game->getSbaState();
     // CHANGEZONE-DURATION: cards exiled "until this leaves the battlefield" return once their host has gone.
-    const int fxBefore = game->getEffectStatics().size();
-    exilelinks::returnOrphaned(game, ges);
-    exilelinks::followMelded(game, ges); // MELD: the other half follows a melded permanent that left
-    if (game->getEffectStatics().size() != fxBefore) {
-        serverrules::invalidateActiveEvalCache(game);
+    // An undo restores the link and the card's original zone-change count; leave them alone until the next command.
+    if (!afterUndo) {
+        const int fxBefore = game->getEffectStatics().size();
+        exilelinks::returnOrphaned(game, ges);
+        exilelinks::followMelded(game, ges); // MELD: the other half follows a melded permanent that left
+        if (game->getEffectStatics().size() != fxBefore) {
+            serverrules::invalidateActiveEvalCache(game);
+        }
     }
     const Server_Game::EndedEffectNotes notesBefore = game->endedEffectNotes();
     const std::shared_ptr<const EffectsBeforeDeaths> effectsBefore = game->effectsBeforeDeaths();
@@ -965,8 +989,12 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 }
                 const bool isProtected =
                     card && finding.amount == 1 && !state.declined.contains(protectedAuraKey(finding.playerId, card));
-                if (!card || !face || !(card->getHostLeftBattlefield() || isProtected) || hasBestow(*face) ||
-                    leftReasons.contains(local)) {
+                // CR 704.5m: a graveyard-host Aura whose recorded host is gone (left the graveyard, or left and came
+                // back as a new object) is put into its owner's graveyard too.
+                const bool graveHostGone = card && !card->getParentCard() && card->getEnchantedGraveCardId() >= 0 &&
+                                           !serverrules::graveyardHostCard(game, card);
+                if (!card || !face || !(card->getHostLeftBattlefield() || isProtected || graveHostGone) ||
+                    hasBestow(*face) || leftReasons.contains(local)) {
                     continue;
                 }
                 if (isProtected) {

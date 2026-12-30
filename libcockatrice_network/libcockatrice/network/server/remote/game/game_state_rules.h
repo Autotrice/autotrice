@@ -389,7 +389,8 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
            rsame(a.spawnerEvent.get(), b.spawnerEvent.get()) && rsame(a.armed, b.armed) && rsame(a.fired, b.fired) &&
            rsame(a.oneOffTriggers, b.oneOffTriggers) && rsame(a.spentTriggers, b.spentTriggers) &&
            rsame(a.sourceCard, b.sourceCard) && rsame(a.sourceObject, b.sourceObject) &&
-           rsame(a.sourceRecorded, b.sourceRecorded) && rsame(a.hostZoneChanges, b.hostZoneChanges) &&
+           rsame(a.sourceRecorded, b.sourceRecorded) && rsame(a.sourceSerial, b.sourceSerial) &&
+           rsame(a.hostZoneChanges, b.hostZoneChanges) &&
            rsame(a.exileLink, b.exileLink) && rsame(a.returnSvar, b.returnSvar) &&
            rsame(a.returnValid, b.returnValid) && rsame(a.returnText, b.returnText) &&
            rsame(a.returnName, b.returnName) && rsame(a.returnProviderId, b.returnProviderId) &&

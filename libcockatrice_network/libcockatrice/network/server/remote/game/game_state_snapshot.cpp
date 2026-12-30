@@ -51,7 +51,8 @@ inline bool same(const color &a, const color &b)
 inline bool same(const AbilityTokenMark &a, const AbilityTokenMark &b)
 {
     return a.source == b.source && a.abilityIndex == b.abilityIndex && a.triggerIndex == b.triggerIndex &&
-           a.originalHost == b.originalHost && a.sourceZoneChanges == b.sourceZoneChanges;
+           a.originalHost == b.originalHost && a.sourceZoneChanges == b.sourceZoneChanges &&
+           a.sourceSerial == b.sourceSerial;
 }
 
 bool sameCard(const Server_CardState &a, const Server_CardState &b)

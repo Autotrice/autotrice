@@ -71,6 +71,11 @@ enum class ObjectState
     return offeredSourceState(ctx.spell);
 }
 
+/// The source card of an offered trigger as the same object (or, for a battlefield source that left, the object it
+/// became one zone change later). Null when the token has no recorded source, it ceased to exist, or it moved again
+/// (CR 400.7: a new object, unknown). Never guessed from the event card.
+[[nodiscard]] Server_Card *triggerSourceFor(const Server_Card *spell);
+
 /// CR 113.7a / 608.2h: the card an offered trigger came from when it has left its battlefield or stack and is now in
 /// another zone, so its last-known information is read from the card in that zone. Null when the source is not gone,
 /// has ceased to exist (a token), or is a new object on a battlefield or the stack (CR 400.7).

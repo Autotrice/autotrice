@@ -5464,6 +5464,34 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
     }
 }
 
+Server_Card *graveyardHostCard(const Server_Game *game, const Server_Card *aura)
+{
+    if (!game || !aura || aura->getEnchantedGraveCardId() < 0) {
+        return nullptr;
+    }
+    auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(aura->getEnchantedGraveOwnerId(), nullptr));
+    Server_CardZone *grave = owner ? owner->getZones().value(ZoneNames::GRAVE) : nullptr;
+    if (!grave) {
+        return nullptr;
+    }
+    Server_Card *host = nullptr;
+    if (const quintptr object = aura->getEnchantedGraveHostObject(); object != 0) {
+        for (Server_Card *card : grave->getCards()) {
+            if (reinterpret_cast<quintptr>(card) == object) {
+                host = card;
+                break;
+            }
+        }
+    } else {
+        host = grave->getCard(aura->getEnchantedGraveCardId());
+    }
+    if (!host) {
+        return nullptr;
+    }
+    const int recorded = aura->getEnchantedGraveZoneChanges();
+    return recorded < 0 || host->getZoneChanges() == recorded ? host : nullptr;
+}
+
 QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *host)
 {
     QSet<const Server_Card *> out;

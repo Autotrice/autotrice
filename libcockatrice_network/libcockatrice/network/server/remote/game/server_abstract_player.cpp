@@ -2818,6 +2818,10 @@ Server_AbstractPlayer::cmdAttachCard(const Command_AttachCard &cmd, ResponseCont
 
         const bool becomingAttached = card->getParentCard() != targetCard;
         card->setParentCard(targetCard);
+        if (becomingAttached) {
+            // GRAVE-HOST: attached to a real host now, no longer to a card in a graveyard (CR 704.5m).
+            card->setEnchantedGraveHost(-1, -1, -1, 0);
+        }
         if (becomingAttached && startzone->getName() == ZoneNames::TABLE) {
             card->setTimestamp(game->nextTimestamp());
         }
@@ -2902,6 +2906,9 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
     if (mark.abilityIndex >= 0 || mark.triggerIndex >= 0) {
         if (mark.sourceZoneChanges != -2) {
             card->setOfferedSourceZoneChanges(mark.sourceZoneChanges);
+        }
+        if (mark.sourceSerial != 0) {
+            card->setOfferedSourceSerial(mark.sourceSerial);
         }
         // CR 113.7a: "can't be copied" is read now, while the source is still the card that made the ability.
         if (const rules::CardScriptLibrary *library =

@@ -12325,6 +12325,9 @@ int Server_Game::addEffectStatic(EffectStatic entry)
     if (entry.timestamp == 0) {
         entry.timestamp = nextTimestamp();
     }
+    if (entry.sourceSerial == 0 && entry.sourceCard && (!entry.sourceRecorded || !entry.sourceObject.isNull())) {
+        entry.sourceSerial = entry.sourceCard->getSerial();
+    }
     rules->effectStatics.append(entry);
     if (entry.emblemCardId >= 0 && !entry.isPermanent()) {
         rules->abilityEmblems.append({entry.controllerId, entry.emblemCardId});

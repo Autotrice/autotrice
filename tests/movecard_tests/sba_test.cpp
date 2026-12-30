@@ -717,7 +717,16 @@ TEST_F(SbaTest, AGraveyardAuraAttachedByHandStaysUntilItsCreatureDies)
     say(players[0]);
     EXPECT_TRUE(sbasOfKind(SbaFinding::UnattachedAura).isEmpty());
 
-    bear = move(players[0], bear, ZoneNames::TABLE);
+    // The player moves the card and attaches the Aura by hand before the next state-based check.
+    {
+        CardToMove toTable;
+        toTable.set_card_id(bear->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::GRAVE), {&toTable},
+                                       zone(players[0], ZoneNames::TABLE), 0, 0),
+                  Response::RespOk);
+    }
+    bear = zone(players[0], ZoneNames::TABLE)->getCard(bear->getId());
     ASSERT_NE(bear, nullptr);
     attach(players[0], aura, bear);
     say(players[0]);

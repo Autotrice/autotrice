@@ -50,6 +50,7 @@ void recordObjects(Server_Game *game, EffectStatic &entry)
             entry.sourceCard = source;
             entry.sourceObject = source;
             entry.sourceRecorded = true;
+            entry.sourceSerial = source->getSerial();
         }
     }
     for (QList<RememberedObject> *list : {&entry.remembered, &entry.imprinted}) {

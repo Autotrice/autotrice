@@ -749,6 +749,7 @@ public:
         const int slot = int(grave->getCards().indexOf(card));
         const QString name = card->getName();
         const int fromId = card->getId(); // an earlier step of this resolve may have recorded it
+        const int fromZoneChanges = card->getZoneChanges();
         if (faceDown) {
             // FACEDOWN: bypass moveCards() (effect_support.h), which has no way to set face_down; mirrors
             // manifest_handler.cpp's direct mutators::moveCard call for the same reason.
@@ -796,6 +797,7 @@ public:
         undoStep.playerId = owner->getPlayerId();
         undoStep.cardId = card->getId();
         undoStep.data.insert(QStringLiteral("fromId"), fromId);
+        undoStep.data.insert(QStringLiteral("fromZoneChanges"), fromZoneChanges);
         undoStep.data.insert(QStringLiteral("zone"), destination);
         undoStep.data.insert(QStringLiteral("slot"), slot);
         undoStep.data.insert(QStringLiteral("name"), name);
@@ -937,6 +939,7 @@ public:
         const int slot = int(hand->getCards().indexOf(card));
         const QString name = card->getName();
         const int fromId = card->getId(); // an earlier Draw step of this resolve may have recorded it
+        const int fromZoneChanges = card->getZoneChanges();
         const bool wasCommander = card->isCommander();
         if (faceDown) {
             // Q2c: exiled face down (the card gets a new id; the undo step names both).
@@ -993,6 +996,7 @@ public:
         undoStep.cardId = card->getId();
         undoStep.data.insert(QStringLiteral("origin"), origin);
         undoStep.data.insert(QStringLiteral("fromId"), fromId);
+        undoStep.data.insert(QStringLiteral("fromZoneChanges"), fromZoneChanges);
         undoStep.data.insert(QStringLiteral("zone"), destination);
         undoStep.data.insert(QStringLiteral("slot"), slot);
         undoStep.data.insert(QStringLiteral("name"), name);
@@ -1341,6 +1345,7 @@ public:
         }
         const int fromId =
             card->getId(); // the id it had in the zone it leaves; an earlier step of this resolve recorded that one
+        const int fromZoneChanges = card->getZoneChanges();
         // The receiver makes the move, so the card is noted as entered (see LeaveGraveyardEffect).
         // CR 701.20: a card taken from outside the game (the sideboard) is revealed before it moves only when the
         // effect says to reveal it (`Reveal$ True`); a plain pick (Death Wish) stays secret.
@@ -1404,6 +1409,7 @@ public:
         }
         undoStep.data.insert(QStringLiteral("origin"), origin);
         undoStep.data.insert(QStringLiteral("fromId"), fromId);
+        undoStep.data.insert(QStringLiteral("fromZoneChanges"), fromZoneChanges);
         undoStep.data.insert(QStringLiteral("zone"), destination);
         undoStep.data.insert(QStringLiteral("slot"), slot);
         undoStep.data.insert(QStringLiteral("name"), name);
@@ -3411,12 +3417,12 @@ public:
                        ctx.sourcePermanent->getEnchantedGraveCardId() >= 0) {
                 // GRAVE-HOST: an Aura that entered attached to a graveyard card (Animate Dead) returns that card. Once
                 // it has left that graveyard there is nothing to return, and the Aura is binned by the SBA (CR 400.7).
-                auto *hostOwner = qobject_cast<Server_Player *>(
-                    ctx.game ? ctx.game->getPlayers().value(ctx.sourcePermanent->getEnchantedGraveOwnerId()) : nullptr);
-                Server_CardZone *hostGrave = hostOwner ? hostOwner->getZones().value(ZoneNames::GRAVE) : nullptr;
                 Server_Card *hostCard =
-                    hostGrave ? hostGrave->getCard(ctx.sourcePermanent->getEnchantedGraveCardId()) : nullptr;
-                if (!hostCard) {
+                    ctx.game ? serverrules::graveyardHostCard(ctx.game, ctx.sourcePermanent) : nullptr;
+                auto *hostOwner = hostCard && hostCard->getZone()
+                                      ? qobject_cast<Server_Player *>(hostCard->getZone()->getPlayer())
+                                      : nullptr;
+                if (!hostCard || !hostOwner) {
                     forgetOthers(spec, ctx);
                     return {};
                 }
@@ -4441,6 +4447,12 @@ private:
         if (step.data.contains(QStringLiteral("fromId"))) {
             effectsupport::restoreMovedCardId(game, card, origin, step.data.value(QStringLiteral("fromId")).toInt());
         }
+        if (step.data.contains(QStringLiteral("fromZoneChanges"))) {
+            const int fromZoneChanges = step.data.value(QStringLiteral("fromZoneChanges")).toInt();
+            if (fromZoneChanges >= 0) {
+                card->setZoneChanges(fromZoneChanges);
+            }
+        }
     }
 
     /// ZO1: the card a `Defined$ TopOfLibrary` move took (its id there, or the last card of the library for a move to
@@ -5254,10 +5266,9 @@ private:
                 return reason;
             }
         }
-        // The card whose trigger this is, when it just died: it is the source of its own graveyard pick, so `Other`
-        // leaves it out (CR 400.7: the same object, found by its zone-change count).
-        const Server_Card *triggerSource =
-            ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().newCardPtr() : nullptr;
+        // The card whose trigger this is: the source recorded on the offer token, as the same object (or the object it
+        // became on leaving the battlefield), never the event's card (CR 400.7).
+        const Server_Card *triggerSource = effectsupport::triggerSourceFor(ctx.spell);
         for (Server_Card *card : pool) {
             const bool yours = holderOf(card) == caster;
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, yours, card == triggerSource);
@@ -7232,10 +7243,8 @@ QString
 effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx, QSet<const Server_Card *> &out, bool noneIsFine)
 {
     const bool offered = ctx.spell && (ctx.spell->isOfferedTrigger() || ctx.spell->isOfferedAbility());
+    // The host is always the source recorded on the offer token (CR 400.7), never the event's card or a name match.
     const Server_Card *host = offered ? ctx.spell->getOfferedTriggerSource() : ctx.spell;
-    if (offered && !host && ctx.spell->isOfferedTrigger()) {
-        host = ctx.spell->getOfferedEvent().newCardPtr(); // a "when this leaves" offer names no permanent
-    }
     if (!host) {
         // An activated ability's token may not carry its source; the permanent it came from is the host then.
         host = ctx.sourcePermanent;

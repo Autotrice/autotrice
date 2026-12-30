@@ -77,6 +77,9 @@ effectsupport::ObjectState effectsupport::objectState(const Server_Card *card, i
     if (!card || recordedZoneChanges < 0) {
         return ObjectState::Unknown;
     }
+    if (!card->getZone()) {
+        return ObjectState::Gone; // a retired token, or a card no longer in any zone
+    }
     return card->getZoneChanges() == recordedZoneChanges ? ObjectState::Same : ObjectState::Gone;
 }
 
@@ -96,18 +99,35 @@ effectsupport::ObjectState effectsupport::offeredSourceState(const Server_Card *
     return objectState(source, recorded);
 }
 
+Server_Card *effectsupport::triggerSourceFor(const Server_Card *spell)
+{
+    if (!spell || !spell->isOfferedTrigger()) {
+        return nullptr;
+    }
+    Server_Card *source = spell->getOfferedTriggerSource();
+    const int recorded = spell->getOfferedSourceZoneChanges();
+    if (!source || recorded < 0 || !source->getZone()) {
+        return nullptr;
+    }
+    if (source->getZoneChanges() == recorded) {
+        return source; // still the same object
+    }
+    // A source that was a battlefield permanent when the trigger was offered is found in its new zone only as the
+    // object it became on leaving (one zone change). Any further move is a different object (CR 400.7).
+    const QString &zone = source->getZone()->getName();
+    if (spell->isOfferedSourceOnBattlefield() && source->getZoneChanges() == recorded + 1 &&
+        zone != QLatin1String(ZoneNames::TABLE) && zone != QLatin1String(ZoneNames::STACK)) {
+        return source;
+    }
+    return nullptr;
+}
+
 Server_Card *effectsupport::departedOfferedSource(const Server_Card *spell)
 {
     if (offeredSourceState(spell) != ObjectState::Gone) {
         return nullptr;
     }
-    Server_Card *source = spell->getOfferedTriggerSource();
-    const Server_CardZone *zone = source ? source->getZone() : nullptr;
-    if (!zone || zone->getName() == QLatin1String(ZoneNames::TABLE) ||
-        zone->getName() == QLatin1String(ZoneNames::STACK)) {
-        return nullptr; // the token ceased to exist, or it is a new object (CR 400.7)
-    }
-    return source;
+    return triggerSourceFor(spell);
 }
 
 Server_Card *effectsupport::scriptSourceOf(const EffectPlanContext &ctx)
@@ -935,8 +955,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx,
         departedSource = offeredSource->departedStatsAt(ctx.spell->getOfferedSourceZoneChanges());
     }
 
-    const Server_Card *triggerSource =
-        ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().newCardPtr() : nullptr;
+    const Server_Card *triggerSource = effectsupport::triggerSourceFor(ctx.spell);
     // #1909: a card an earlier link of this resolve sends off the battlefield is gone by the time a later link's
     // amount is read (Roiling Terrain counts the land it just destroyed), so it is counted in the zone it goes to,
     // under its owner. A token ceases to exist off the battlefield and arrives nowhere; a card that comes straight
@@ -2812,7 +2831,7 @@ recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapsh
         // With the source as it was then, so the create event doesn't take a later face-down card for the same one.
         owner->setNextTokenMark(AbilityTokenMark{markSource, snap.offeredAbility >= 0 ? snap.offeredAbility : -1,
                                                  snap.offeredAbility >= 0 ? -1 : snap.offeredTrigger, nullptr,
-                                                 snap.rules.offeredSourceZoneChanges});
+                                                 snap.rules.offeredSourceZoneChanges, snap.rules.offeredSourceSerial});
     }
     ResponseContainer rc(0);
     // Back under the id and on the slot it had.
