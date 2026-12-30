@@ -8,21 +8,21 @@
 #include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
-#include "game/undo_entries.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
+#include "game/undo_entries.h"
 #include "game_state_dump.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
 #include "server_test_helpers.h"
 
-#include <functional>
 #include <QCoreApplication>
 #include <QEvent>
 #include <QPointer>
+#include <functional>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -1108,9 +1108,8 @@ TEST_F(GameStateSnapshotTest, ApplyRefusesWhenNewerManaActionNamesAMovedCardInNo
         rec.tappedIds.append(movedId);
         rec.tappedNames.append(QStringLiteral("Forest"));
     });
-    makeCase("untappedPicks", [&](ManaRecord &rec) {
-        rec.untappedPicks.append({p0, movedId, QStringLiteral("Forest")});
-    });
+    makeCase("untappedPicks",
+             [&](ManaRecord &rec) { rec.untappedPicks.append({p0, movedId, QStringLiteral("Forest")}); });
     makeCase("sacrificedCardIds", [&](ManaRecord &rec) { rec.sacrificedCardIds.append(movedId); });
     makeCase("altExiled", [&](ManaRecord &rec) {
         ManaRecord::AltExiled ex;
@@ -1128,9 +1127,7 @@ TEST_F(GameStateSnapshotTest, ApplyRefusesWhenNewerManaActionNamesAMovedCardInNo
         step.leftBattlefield.append(left);
         rec.altLeft.append(step);
     });
-    makeCase("unattachedForCost", [&](ManaRecord &rec) {
-        rec.unattachedForCost.append({p0, movedId, p0, 9998, 0});
-    });
+    makeCase("unattachedForCost", [&](ManaRecord &rec) { rec.unattachedForCost.append({p0, movedId, p0, 9998, 0}); });
     makeCase("loyaltySourceId", [&](ManaRecord &rec) {
         rec.loyaltyRecorded = true;
         rec.loyaltySourceId = movedId;
@@ -1249,7 +1246,8 @@ TEST_F(GameStateSnapshotTest, WriteBackDoesNotRePlaceCardAttachedByLaterEntry)
     Server_Card *other = put(p, ZoneNames::TABLE);
     ASSERT_GE(aura->getX(), 0);
 
-    // Entry moves `other` off TABLE so TABLE's zone snapshot is recorded; `aura` stays unattached on TABLE and untouched.
+    // Entry moves `other` off TABLE so TABLE's zone snapshot is recorded; `aura` stays unattached on TABLE and
+    // untouched.
     GameStateSnapshot before = GameStateSnapshot::capture(game);
     hold(before);
     moveTo(p, other, ZoneNames::GRAVE);
@@ -1342,4 +1340,170 @@ TEST_F(GameStateSnapshotTest, PlaceKeptGridCardDoesNotStackOnCollision)
     const CardZoneState &tableState = now.zones.value({p->getPlayerId(), QString(ZoneNames::TABLE)});
     EXPECT_EQ(tableState.coordinateMap.value(occupiedY).value(occupiedX), first);
     EXPECT_EQ(tableState.coordinateMap.value(second->getY()).value(second->getX()), second);
+}
+
+// #4644: a field the snapshot comparison left out made a change to it look like no change, so undo kept it.
+
+TEST_F(GameStateSnapshotTest, EveryEndOfTurnBuffFieldIsSeenAndRestored)
+{
+    Server_Card *land = put(players[0], ZoneNames::TABLE);
+    EndOfTurnBuff base;
+    base.targetPlayerId = 0;
+    base.targetCardId = land->getId();
+    base.addPower = 1;
+    game->addEotBuffs({base});
+    const std::vector<std::pair<const char *, std::function<void(EndOfTurnBuff &)>>> changes = {
+        {"whileFaceDown", [](EndOfTurnBuff &b) { b.whileFaceDown = true; }},
+        {"cantHaveKeywords", [](EndOfTurnBuff &b) { b.cantHaveKeywords << "Flying"; }},
+        {"mustAttackPlayerId", [](EndOfTurnBuff &b) { b.mustAttackPlayerId = 1; }},
+        {"preventAnyVictim", [](EndOfTurnBuff &b) { b.preventAnyVictim = true; }},
+    };
+    for (const auto &[what, change] : changes) {
+        const EndOfTurnBuff before = game->getEotBuffs().first();
+        GameStateDelta &delta = roundTrip(
+            [&] {
+                EndOfTurnBuff changed = game->getEotBuffs().first();
+                change(changed);
+                game->removeEotBuffs({game->getEotBuffs().first()});
+                game->putEotBuffBack(changed);
+            },
+            what);
+        ASSERT_TRUE(delta.rules && delta.rules->effects) << what;
+        ASSERT_EQ(game->getEotBuffs().size(), 1) << what;
+        EXPECT_TRUE(gamestate::rsame(game->getEotBuffs().first(), before)) << what;
+    }
+}
+
+TEST_F(GameStateSnapshotTest, EveryPlayPermissionFieldIsSeenAndRestored)
+{
+    Server_Card *card = put(players[0], ZoneNames::TABLE);
+    Server_Card *host = put(players[0], ZoneNames::TABLE);
+    serverrules::PlayPermission grant;
+    grant.playerId = 0;
+    grant.cardPlayerId = 0;
+    grant.zone = ZoneNames::TABLE;
+    grant.cardId = card->getId();
+    grant.card = card;
+    game->getPlayBook().restore({grant});
+    const std::vector<std::pair<const char *, std::function<void(serverrules::PlayPermission &)>>> changes = {
+        {"reason", [](serverrules::PlayPermission &g) { g.reason = serverrules::PlayReason::Impulse; }},
+        {"effectHost", [&](serverrules::PlayPermission &g) { g.effectHost = host; }},
+        {"faceDownCard", [](serverrules::PlayPermission &g) { g.faceDownCard = true; }},
+        {"imprintHost", [&](serverrules::PlayPermission &g) { g.imprintHost = host; }},
+        {"imprintHostChanges", [](serverrules::PlayPermission &g) { g.imprintHostChanges = 3; }},
+    };
+    for (const auto &[what, change] : changes) {
+        const QList<serverrules::PlayPermission> before = game->getPlayBook().snapshot();
+        roundTrip(
+            [&] {
+                QList<serverrules::PlayPermission> changed = game->getPlayBook().snapshot();
+                change(changed.first());
+                game->getPlayBook().restore(changed);
+            },
+            what);
+        EXPECT_TRUE(gamestate::rsame(game->getPlayBook().snapshot(), before)) << what;
+    }
+}
+
+TEST_F(GameStateSnapshotTest, CastSourcesEffectHostsAreSeenAndRestored)
+{
+    Server_Card *spell = put(players[0], ZoneNames::TABLE);
+    Server_Card *source = put(players[0], ZoneNames::TABLE);
+    game->getPlayBook().noteCastSources(spell, {QPointer<QObject>(source)});
+    roundTrip(
+        [&] { game->getPlayBook().noteCastSources(spell, {QPointer<QObject>(source)}, {QPointer<QObject>(source)}); },
+        "cast sources effect hosts");
+}
+
+TEST_F(GameStateSnapshotTest, EveryTriggerEventFieldIsSeenAndRestored)
+{
+    TriggerEvent base;
+    base.kind = rules::TriggerSpec::Event::RolledDie;
+    base.name = "Die";
+    base.batch << ZoneBatchCard{};
+    game->setTriggerEvents({base});
+    const std::vector<std::pair<const char *, std::function<void(TriggerEvent &)>>> changes = {
+        {"destroyed", [](TriggerEvent &e) { e.destroyed = true; }},
+        {"causerId", [](TriggerEvent &e) { e.causerId = 1; }},
+        {"voteVoters", [](TriggerEvent &e) { e.voteVoters << 1; }},
+        {"voteChoices", [](TriggerEvent &e) { e.voteChoices << "grace"; }},
+        {"rollNumber", [](TriggerEvent &e) { e.rollNumber = 2; }},
+        {"tappedCostPaid", [](TriggerEvent &e) { e.tappedCostPaid = true; }},
+        {"damagedMarkedAtEvent", [](TriggerEvent &e) { e.damagedMarkedAtEvent = 2; }},
+        {"upkeepPaid", [](TriggerEvent &e) { e.upkeepPaid = true; }},
+        {"batch zoneChanges", [](TriggerEvent &e) { e.batch.first().zoneChanges = 4; }},
+    };
+    for (const auto &[what, change] : changes) {
+        roundTrip(
+            [&] {
+                TriggerEvent changed = base;
+                change(changed);
+                game->setTriggerEvents({changed});
+            },
+            what);
+        const QList<TriggerEvent> now = game->takeTriggerEvents();
+        ASSERT_EQ(now.size(), 1) << what;
+        EXPECT_TRUE(gamestate::rsame(now.first(), base)) << what;
+        game->setTriggerEvents({base});
+    }
+}
+
+TEST_F(GameStateSnapshotTest, EveryPendingResolveFieldIsCompared)
+{
+    PendingResolve base;
+    base.spec.options << PromptOption{};
+    const std::vector<std::pair<const char *, std::function<void(PendingResolve &)>>> changes = {
+        {"beforeCapture", [](PendingResolve &p) { p.beforeCapture = std::make_shared<const GameStateSnapshot>(); }},
+        {"enterPayBefore", [](PendingResolve &p) { p.enterPayBefore = true; }},
+        {"spec.hidesSource", [](PendingResolve &p) { p.spec.hidesSource = true; }},
+        {"option minAmount", [](PendingResolve &p) { p.spec.options.first().minAmount = 1; }},
+    };
+    EXPECT_TRUE(gamestate::rsame(base, PendingResolve(base)));
+    for (const auto &[what, change] : changes) {
+        PendingResolve changed = base;
+        change(changed);
+        EXPECT_FALSE(gamestate::rsame(base, changed)) << what;
+    }
+}
+
+TEST_F(GameStateSnapshotTest, ManaRecordEditedInPlaceIsNotTheSameState)
+{
+    ManaState a;
+    ManaRecord record;
+    record.kind = ManaRecord::PayCost;
+    record.serial = ++a.actionsRecorded;
+    a.history << record;
+    const ManaState shared = a; // an untouched copy shares the list
+    EXPECT_TRUE(a == shared);
+    ManaState b = a;
+    b.history.first().riderAsked = true; // same size, same serial, one field changed
+    EXPECT_FALSE(a == b);
+    ManaState c = a;
+    c.history.detach(); // a copy that no longer shares the list but holds the same records
+    EXPECT_TRUE(a == c);
+}
+
+TEST_F(GameStateSnapshotTest, ManaRecordEditedInPlaceByALaterCommandIsRestored)
+{
+    Server_Player *p = players[0];
+    const int p0 = p->getPlayerId();
+    ManaState state = GameStateSnapshot::capture(game).players.value(p0).mana;
+    ManaRecord rider;
+    rider.kind = ManaRecord::PayCost;
+    rider.cardId = 42;
+    rider.riderTokenId = 42;
+    rider.tappedNoted = true;
+    rider.serial = ++state.actionsRecorded;
+    state.history << rider;
+    gamestate::Access::restoreMana(*p, state, nullptr);
+
+    roundTrip([&] { p->markRiderAsked(42, true); }, "rider asked");
+    ManaState now = GameStateSnapshot::capture(game).players.value(p0).mana;
+    ASSERT_EQ(now.history.size(), 1);
+    EXPECT_FALSE(now.history.first().riderAsked);
+
+    roundTrip([&] { p->clearTappedNote(42); }, "tapped note cleared");
+    now = GameStateSnapshot::capture(game).players.value(p0).mana;
+    ASSERT_EQ(now.history.size(), 1);
+    EXPECT_TRUE(now.history.first().tappedNoted);
 }
