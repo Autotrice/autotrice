@@ -349,8 +349,9 @@ protected:
         return card->getCounters().value(card->counterIdForType(QStringLiteral("P1P1")), 0);
     }
 
-    /// Its controller's graveyard, wherever on the battlefield it is.
-    static void dies(Server_Card *card)
+    /// Moves @p card from its own controller's battlefield. Card ids are per player: moving it by id from another
+    /// player's battlefield would take whichever card has that id there.
+    static void toGraveyard(Server_Card *card)
     {
         auto *holder = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
         CardToMove move;
@@ -368,16 +369,6 @@ protected:
         ASSERT_EQ(arrow(holder, veil, card), Response::RespOk);
         GameEventStorage ges;
         ASSERT_EQ(resolve(holder, veil, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    }
-
-    void toGraveyard(Server_Card *card)
-    {
-        CardToMove move;
-        move.set_card_id(card->getId());
-        GameEventStorage ges;
-        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move},
-                                       zone(players[0], ZoneNames::GRAVE), 0, 0),
-                  Response::RespOk);
     }
 
     /// The reason of the RESOLVE_REFUSED notice the command raised, empty when it raised none.
@@ -768,7 +759,7 @@ TEST_P(LostTargetLinkTest, TheOtherLinksKeepTheirTargets)
     }
     ASSERT_NE(object, nullptr);
     if (leaves) {
-        dies(bears[lost]);
+        toGraveyard(bears[lost]);
     } else {
         gainsHexproof(bears[lost]);
     }
@@ -803,7 +794,7 @@ TEST_F(VanishedShortfallTest, TwoLostTargetsLeaveTheThirdItsOwnEffect)
     for (const Server_Card *each : {a, b, c}) {
         ASSERT_EQ(arrow(players[0], spell, each), Response::RespOk);
     }
-    dies(a); // one left, one illegal
+    toGraveyard(a); // one left, one illegal
     gainsHexproof(b);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
@@ -839,7 +830,7 @@ TEST_F(VanishedShortfallTest, ATriggersLostFirstTargetLeavesTheSecondItsOwnEffec
         ASSERT_EQ(arrow(players[0], trigger, a), Response::RespOk);
         ASSERT_EQ(arrow(players[0], trigger, b), Response::RespOk);
         if (leaves) {
-            dies(a);
+            toGraveyard(a);
         } else {
             gainsHexproof(a);
         }
@@ -878,7 +869,7 @@ TEST_F(VanishedShortfallTest, ARedrawnTargetTakesTheLostOnesPlace)
     for (const Server_Card *each : {a, b, c}) {
         ASSERT_EQ(arrow(players[0], spell, each), Response::RespOk);
     }
-    dies(a);
+    toGraveyard(a);
     ASSERT_EQ(arrow(players[0], spell, d), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
@@ -904,7 +895,7 @@ TEST_F(VanishedShortfallTest, OneTargetChosenForTwoLinksStaysManual)
     Server_Card *boon = put(players[0], "Triple Boon", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], boon, a), Response::RespOk);
     ASSERT_EQ(arrow(players[0], boon, b), Response::RespOk); // b for two links, drawn once
-    dies(b);
+    toGraveyard(b);
     GameEventStorage boonGes;
     EXPECT_NE(resolve(players[0], boon, boonGes), Response::RespOk);
     EXPECT_EQ(plusCounters(a), 0);
