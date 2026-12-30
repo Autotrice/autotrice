@@ -6,7 +6,8 @@ name: Server Sanitizers
 # It runs on PRs that change what the headless build compiles, and once a day on develop. The daily run tests the
 # newest develop and writes the compiler cache that the PRs start from.
 #
-#   shards   each builds its share of the test programs and runs the tests in them (.ci/server_test_shards.py)
+#   shards   each builds its share of the test programs, a batch at a time, and runs the tests in them
+#            (.ci/server_test_shards.py)
 #   result   passes only if every shard did and every test ran exactly once
 #   cache    merges the shards' compiler caches and prints the size; on develop it also saves the entry
 #
@@ -86,7 +87,8 @@ jobs:
           df -h .
 
       # Debug: asserts stay on and nothing strips the symbols. -g1 keeps file and line for the reports. -O1 and
-      # compressed debug information make the programs much smaller.
+      # compressed debug information make the programs much smaller. -O1 comes after Debug's -O0 on every compile
+      # line, so it wins; the -O0 that is left on the link lines does nothing.
       - name: "Set up the build"
         uses: ./.github/actions/server-tests-setup
         with:
@@ -96,7 +98,9 @@ jobs:
             -DCOCKATRICE_DEBUG_INFO_LEVEL=1 -DCMAKE_CXX_FLAGS=-gz
             -DCMAKE_EXE_LINKER_FLAGS=-Wl,--compress-debug-sections=zlib
 
-      - name: "Build this shard"
+      # A whole shard of sanitized test programs does not fit on the disk (over 100 GB), so they are built, run and
+      # deleted a batch at a time. Each batch prints the disk use after building and after deleting.
+      - name: "Build and run the tests of this shard"
         id: build
         shell: bash
         run: |
@@ -104,27 +108,23 @@ jobs:
             --index ${{ strategy.job-index }} --count ${{ strategy.job-total }} > targets.txt
           df -h .
           status=0
-          xargs -a targets.txt ninja -C build || status=$?
+          python3 .ci/server_test_shards.py test --batch-size 20 \
+            --index ${{ strategy.job-index }} --count ${{ strategy.job-total }} || status=$?
           ccache -s
           df -h .
           du -sh build
           exit "$status"
 
-      - name: "Run tests"
-        shell: bash
-        run: |
-          python3 .ci/server_test_shards.py test \
-            --index ${{ strategy.job-index }} --count ${{ strategy.job-total }}
-
       - name: "Sim gate (sim_runner Tier A)"
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.build.outputs.has_sim == 'true' }}
+        if: ${{ !cancelled() && steps.build.outputs.built == 'true' && steps.build.outputs.has_sim == 'true' }}
         shell: bash
         run: |
           python3 .ci/server_test_shards.py gate \
             --index ${{ strategy.job-index }} --count ${{ strategy.job-total }}
 
+      # Also when some programs did not build: the report names them, and the tests of the others still count.
       - name: "Upload report"
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: report-${{ matrix.shard }}
@@ -133,14 +133,14 @@ jobs:
           overwrite: true
 
       - name: "Pack compiler cache"
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outputs.built == 'true' }}
         shell: bash
         run: |
           ccache --evict-older-than "$(( $(date +%s) - BUILD_STARTED ))s"
           tar -cf ccache.tar .ccache
 
       - name: "Upload compiler cache"
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outputs.built == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ccache-shard-${{ matrix.shard }}
