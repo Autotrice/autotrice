@@ -1279,3 +1279,67 @@ TEST_F(GameStateSnapshotTest, WriteBackDoesNotRePlaceCardAttachedByLaterEntry)
     }
     game->snapshotRegistry().release(&delta);
 }
+
+TEST_F(GameStateSnapshotTest, WriteBackPlacesCardDetachedByLaterEntry)
+{
+    Server_Player *p = players[0];
+    Server_Card *host = put(p, ZoneNames::TABLE);
+    Server_Card *equip = put(p, ZoneNames::TABLE);
+    Server_Card *other = put(p, ZoneNames::TABLE);
+    attach(p, equip, host);
+    ASSERT_EQ(equip->getParentCard(), host);
+    ASSERT_EQ(equip->getX(), -1);
+
+    // Entry moves `other` off TABLE so TABLE's zone snapshot is recorded; `equip` stays attached in `before`.
+    GameStateSnapshot before = GameStateSnapshot::capture(game);
+    hold(before);
+    moveTo(p, other, ZoneNames::GRAVE);
+    GameStateSnapshot after = GameStateSnapshot::capture(game);
+    GameStateDelta delta = GameStateDelta::diff(before, after);
+    ASSERT_TRUE(delta.zones.contains({p->getPlayerId(), QString(ZoneNames::TABLE)}));
+    ASSERT_FALSE(delta.cards.contains(equip));
+    game->snapshotRegistry().hold(&delta, delta.referencedCards());
+
+    // Later entry unattaches `equip`, placing it on the grid with non-negative coordinates.
+    {
+        GameEventStorage ges;
+        p->unattachCard(ges, equip);
+    }
+    ASSERT_EQ(equip->getParentCard(), nullptr);
+    ASSERT_GE(equip->getX(), 0);
+    ASSERT_GE(equip->getY(), 0);
+
+    QString why;
+    ASSERT_TRUE(delta.apply(game, &why)) << why.toStdString();
+    EXPECT_EQ(equip->getParentCard(), nullptr);
+    EXPECT_GE(equip->getX(), 0);
+    EXPECT_GE(equip->getY(), 0);
+    const GameStateSnapshot now = GameStateSnapshot::capture(game);
+    const CardZoneState &tableState = now.zones.value({p->getPlayerId(), QString(ZoneNames::TABLE)});
+    EXPECT_EQ(tableState.coordinateMap.value(equip->getY()).value(equip->getX()), equip);
+    game->snapshotRegistry().release(&delta);
+}
+
+TEST_F(GameStateSnapshotTest, PlaceKeptGridCardDoesNotStackOnCollision)
+{
+    Server_Player *p = players[0];
+    Server_Card *first = put(p, ZoneNames::TABLE);
+    Server_Card *second = put(p, ZoneNames::TABLE);
+    ASSERT_GE(first->getX(), 0);
+
+    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+    const int occupiedX = first->getX();
+    const int occupiedY = first->getY();
+    gamestate::Access::removeFromCoordMap(*table, second, second->getX(), second->getY());
+    second->setCoords(occupiedX, occupiedY);
+
+    gamestate::Access::placeKeptGridCard(*table, second);
+
+    EXPECT_EQ(second->getY(), occupiedY);
+    EXPECT_EQ(second->getX() % 3, 0);
+    EXPECT_NE(second->getX(), occupiedX);
+    const GameStateSnapshot now = GameStateSnapshot::capture(game);
+    const CardZoneState &tableState = now.zones.value({p->getPlayerId(), QString(ZoneNames::TABLE)});
+    EXPECT_EQ(tableState.coordinateMap.value(occupiedY).value(occupiedX), first);
+    EXPECT_EQ(tableState.coordinateMap.value(second->getY()).value(second->getX()), second);
+}

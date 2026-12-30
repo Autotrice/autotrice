@@ -162,10 +162,11 @@ void Access::placeKeptGridCard(Server_CardZone &zone, Server_Card *card)
     }
     const QMap<int, Server_Card *> &row = zone.coordinateMap.value(y);
     if (x < 0 || row.contains(x)) {
-        x = zone.getFreeGridColumn(x, y, card->getName(), true);
-        if (x < 0) {
+        // Pass -1 so getFreeGridColumn allocates an empty pile rather than stacking onto x + 1 / x + 2.
+        x = zone.getFreeGridColumn(-1, y, card->getName(), true);
+        if (x < 0 || row.contains(x) || row.contains(x + 1) || row.contains(x + 2)) {
             x = 0;
-            while (row.contains(x) || zone.coordinateMap.value(y).contains(x)) {
+            while (row.contains(x) || row.contains(x + 1) || row.contains(x + 2)) {
                 x += 3;
             }
         }
@@ -1253,6 +1254,7 @@ bool writeBack(Server_Game *game,
             Access::setZoneCards(*zone, finalCards);
         }
         // A card that didn't change itself can have left and come back to another place on the grid (Undo mana).
+        QSet<Server_Card *> placedInGrid;
         for (auto row = it.value().coordinateMap.constBegin(); row != it.value().coordinateMap.constEnd(); ++row) {
             for (auto place = row.value().constBegin(); place != row.value().constEnd(); ++place) {
                 if (perItem && place.value()->getParentCard()) {
@@ -1261,16 +1263,14 @@ bool writeBack(Server_Game *game,
                     continue;
                 }
                 place.value()->setCoords(place.key(), row.key());
+                placedInGrid.insert(place.value());
             }
         }
         if (perItem && zone->hasCoords()) {
-            QSet<Server_Card *> beforeSet;
-            for (Server_Card *card : it.value().cards) {
-                beforeSet.insert(card);
-            }
             for (Server_Card *card : finalZoneCards.value(it.key())) {
-                if (!beforeSet.contains(card)) {
-                    // A card kept from a later action gets its grid place back, or a free one.
+                if (!placedInGrid.contains(card) && !card->getParentCard()) {
+                    // A card kept from a later action, or detached since before, gets its grid place back, or a free
+                    // one.
                     Access::placeKeptGridCard(*zone, card);
                 }
             }
