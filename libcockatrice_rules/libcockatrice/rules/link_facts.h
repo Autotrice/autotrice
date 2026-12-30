@@ -6,6 +6,7 @@
 #include "card_script.h"
 #include "count_expr.h"
 #include "effect_registry.h"
+#include "rules_primitives.h"
 
 #include <QMap>
 #include <QRegularExpression>
@@ -933,7 +934,6 @@ inline QStringList basicLandsMoved(const ScriptAbility &link)
 inline bool selectorSkipsBasicLands(const QString &selector, const QStringList &moved)
 {
     static const QSet<QString> basic = {"Plains", "Island", "Swamp", "Mountain", "Forest"};
-    static const QSet<QString> colors = {"White", "Blue", "Black", "Red", "Green"};
     if (selector.trimmed().isEmpty() || moved.isEmpty()) {
         return false;
     }
@@ -948,7 +948,7 @@ inline bool selectorSkipsBasicLands(const QString &selector, const QStringList &
         }
         bool colored = false;
         for (const QString &prop : text.mid(dot + 1).split(QLatin1Char('+'))) {
-            colored = colored || colors.contains(prop);
+            colored = colored || isWubrgName(prop);
         }
         if (!colored) {
             return false;
