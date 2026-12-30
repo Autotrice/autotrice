@@ -108,14 +108,7 @@ public:
             if (!game) {
                 break;
             }
-            game->addEotBuffs({buff});
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::Handler;
-            step.handler = QStringLiteral("Dice");
-            step.playerId = buff.targetPlayerId;
-            step.cardId = buff.targetCardId;
-            step.addedBuffs = {buff};
-            undo.append(step);
+            effecthandlers::addBuffsWithUndo(game, {buff}, QStringLiteral("Dice"), undo);
         }
         if (isDie && game && game->getAutomateCardEffects()) {
             if (dice.isEmpty()) {

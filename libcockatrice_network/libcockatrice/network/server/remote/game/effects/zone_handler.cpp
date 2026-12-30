@@ -667,14 +667,7 @@ public:
         if (buffs.isEmpty()) {
             return;
         }
-        game->addEotBuffs(buffs);
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = QStringLiteral("Animate");
-        undoStep.playerId = buffs.first().targetPlayerId;
-        undoStep.cardId = buffs.first().targetCardId;
-        undoStep.addedBuffs = buffs;
-        undoSteps.append(undoStep);
+        effecthandlers::addBuffsWithUndo(game, buffs, QStringLiteral("Animate"), undoSteps);
     }
 
 private:
@@ -1663,14 +1656,7 @@ private:
         if (buffs.isEmpty()) {
             return;
         }
-        game->addEotBuffs(buffs);
-        ResolveUndoStep undo;
-        undo.kind = ResolveUndoStep::Handler;
-        undo.handler = QStringLiteral("Animate");
-        undo.playerId = buffs.first().targetPlayerId;
-        undo.cardId = buffs.first().targetCardId;
-        undo.addedBuffs = buffs;
-        undoSteps.append(undo);
+        effecthandlers::addBuffsWithUndo(game, buffs, QStringLiteral("Animate"), undoSteps);
     }
 
     Server_Game *game;
@@ -2501,7 +2487,8 @@ public:
                 forgetOthers(spec, ctx);
                 ctx.remembered->produced = true; // the move remembered nothing: the source is not there
             }
-            out.effects.append(std::make_shared<SourceGoneNoticeEffect>(ctx.caster, nameOf(ctx.spell), kSourcePhasedOut));
+            out.effects.append(
+                std::make_shared<SourceGoneNoticeEffect>(ctx.caster, nameOf(ctx.spell), kSourcePhasedOut));
             return {};
         }
         // `TargetUnique$ True` on a targeted link is enforced for every API where the targets are read, so the move
@@ -3623,8 +3610,8 @@ public:
                         : QStringLiteral("%1 were outside the zone of the player this effect names and were skipped; "
                                          "change the arrows")
                               .arg(skipped.join(QStringLiteral(", ")));
-                out.effects.append(std::make_shared<DroppedTargetNoticeEffect>(ctx.game, ctx.caster,
-                                                                               ctx.sourceLabel(), reason));
+                out.effects.append(
+                    std::make_shared<DroppedTargetNoticeEffect>(ctx.game, ctx.caster, ctx.sourceLabel(), reason));
             }
             targets = kept;
         }
@@ -4729,7 +4716,8 @@ private:
             return std::nullopt;
         }
         const Server_Card *source = ctx.spell->getOfferedTriggerSource();
-        if (serverrules::onBattlefield(source) && source->getZoneChanges() == ctx.spell->getOfferedSourceZoneChanges()) {
+        if (serverrules::onBattlefield(source) &&
+            source->getZoneChanges() == ctx.spell->getOfferedSourceZoneChanges()) {
             return std::nullopt;
         }
         if (spec.rememberChanged || spec.rememberTargets || spec.rememberLki || spec.imprint ||

@@ -266,14 +266,7 @@ private:
         buff.duration = serverrules::Duration::permanent();
         buff.sourceName = sourceName;
         const QList<EndOfTurnBuff> buffs{buff};
-        controller->getGame()->addEotBuffs(buffs);
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = QStringLiteral("Animate");
-        undoStep.playerId = buff.targetPlayerId;
-        undoStep.cardId = buff.targetCardId;
-        undoStep.addedBuffs = buffs;
-        undoSteps.append(undoStep);
+        effecthandlers::addBuffsWithUndo(controller->getGame(), buffs, QStringLiteral("Animate"), undoSteps);
     }
 
     Server_AbstractPlayer *controller;

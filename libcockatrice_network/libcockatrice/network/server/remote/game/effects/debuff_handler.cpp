@@ -56,14 +56,7 @@ public:
         } else if (untilNextTurn) {
             buff.duration = serverrules::Duration::untilTurnOf(casterId); // lapses when the caster's next turn begins
         }
-        game->addEotBuffs({buff});
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = buff.targetPlayerId;
-        undoStep.cardId = buff.targetCardId;
-        undoStep.addedBuffs = {buff};
-        undoSteps.append(undoStep);
+        effecthandlers::addBuffsWithUndo(game, {buff}, kFamily, undoSteps);
     }
 
 private:
@@ -89,14 +82,7 @@ public:
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
-        game->addEotBuffs(buffs);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kPowerFamily;
-        step.playerId = buffs.value(0).targetPlayerId;
-        step.cardId = buffs.value(0).targetCardId;
-        step.addedBuffs = buffs;
-        undoSteps.append(step);
+        effecthandlers::addBuffsWithUndo(game, buffs, kPowerFamily, undoSteps);
     }
 
 private:

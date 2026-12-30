@@ -65,15 +65,7 @@ public:
                 shield.preventFollowUpCounterType = followUp.counterType;
             }
         }
-        game->addEotBuffs({shield});
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = shield.targetPlayerId;
-        undoStep.cardId = shield.targetCardId;
-        undoStep.addedBuffs = {shield};
-        undoStep.data.insert(kMode, kGrant);
-        undoSteps.append(undoStep);
+        effecthandlers::addBuffsWithUndo(game, {shield}, kFamily, undoSteps).data.insert(kMode, kGrant);
     }
 
 private:
