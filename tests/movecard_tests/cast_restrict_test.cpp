@@ -134,6 +134,8 @@ const char *kScripts[][2] = {
     {"rule", "Name:Test Enchantment Alpha\nManaCost:2 W\nTypes:Enchantment\n"
              "S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player | NumLimitEachTurn$ 1 | Description$ Each player "
              "can't cast more than one spell each turn.\n"},
+    {"banunread", "Name:Test Unreadable Ban\nManaCost:2\nTypes:Enchantment\n"
+                  "S:Mode$ CantBeCast | ValidCard$ Creature | Caster$ Player | CheckSVar$ Nope | SVarCompare$ GE1\n"},
     {"creatureban", "Name:Test Creature Ban\nManaCost:2\nTypes:Enchantment\n"
                     "S:Mode$ CantBeCast | ValidCard$ Creature | Caster$ Player | Description$ Creature spells can't be "
                     "cast.\n"},
@@ -219,6 +221,7 @@ std::string makeDeck()
     for (const char *name : {"Test Bear",
                              "Test Bear",
                              "Test Creature Ban",
+                             "Test Unreadable Ban",
                              "Test Maze",
                              "Test Red Spell",
                              "Test Blue Spell",
@@ -540,6 +543,17 @@ TEST_F(CastRestrictTest, SecondSpellUnderACastLimitPostsAnAdvisoryAndStaysOnTheS
     EXPECT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespContextError);
     // Undo-like: the first spell leaves the stack, so the second is the only cast left and may be paid for.
     EXPECT_EQ(play(p, ZoneNames::STACK, first, ZoneNames::GRAVE), Response::RespOk);
+}
+
+TEST_F(CastRestrictTest, AnUnmeasurableConditionLeavesTheCastAllowed)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    ASSERT_NE(place(p, "Test Unreadable Ban", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    Server_Card *bear = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    // The ban's CheckSVar$ names an SVar the server can't read: Unknown never forbids a cast on a guess.
+    EXPECT_TRUE(serverrules::castRestriction(game, server.library, p->getPlayerId(), bear, ZoneNames::HAND).isEmpty());
 }
 
 TEST_F(CastRestrictTest, AFaceDownCastsAdvisoryKeepsItsNameHidden)
