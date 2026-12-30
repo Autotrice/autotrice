@@ -41,6 +41,7 @@
 #include "../player_spec.h"
 #include "../pt_static.h"
 #include "../replacement_spec.h"
+#include "../scoped_value.h"
 #include "../script_support.h"
 #include "../target_spec.h"
 #include "../token_effect.h"
@@ -2264,7 +2265,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     linkPermissionLines.append(rawLine);
                 }
             }
-            ++depth;
+            const ScopedIncrement<int> nested(depth);
             for (const QString &raw : names) {
                 const QString triggerName = raw.trimmed();
                 if (triggerName.isEmpty() || triggerName.contains(QLatin1Char(' ')) ||
@@ -2496,7 +2497,6 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                                                                chainReadsRemembered || chainReadsPlayers));
                 spec.triggers.append(triggerName);
             }
-            --depth;
         }
     }
     // A boon is one trigger that fires once: with none (or several) the removal after it has no one moment.
