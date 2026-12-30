@@ -44,6 +44,7 @@ struct Pick
     Server_Player *owner;
     Server_Card *card;
     bool fromHand;
+    QString destination; ///< where a sacrificed card goes (its owner's graveyard, or exile when redirected)
 };
 
 /// Every pick of one Balance link. Sacrifices go through the resolver's LeaveBattlefield step (the same move and
@@ -63,7 +64,7 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        QMap<std::pair<Server_Player *, Server_Player *>, QList<Server_Card *>> sacrificed;
+        QMap<QString, QMap<std::pair<Server_Player *, Server_Player *>, QList<Server_Card *>>> sacrificed;
         QList<Server_Player *> discarders;
         QHash<Server_Player *, QList<Server_Card *>> discarded;
         for (const Pick &pick : picks) {
@@ -73,14 +74,15 @@ public:
                 }
                 discarded[pick.holder].append(pick.card);
             } else {
-                sacrificed[{pick.holder, pick.owner}].append(pick.card);
+                const QString destination = pick.destination.isEmpty() ? QString(ZoneNames::GRAVE) : pick.destination;
+                sacrificed[destination][{pick.holder, pick.owner}].append(pick.card);
             }
         }
-        if (!sacrificed.isEmpty()) {
+        for (auto it = sacrificed.cbegin(); it != sacrificed.cend(); ++it) {
             resolvearms::Step step{resolvearms::Step::LeaveBattlefield, {}, 0};
             step.sacrificed = true;
-            step.destination = ZoneNames::GRAVE;
-            step.cards = sacrificed;
+            step.destination = it.key();
+            step.cards = it.value();
             QList<Event_GameLogNotice> notices;
             resolvearms::runLeaveStep(
                 game, *library, step, spellName, [](Server_Card *) { return 0; }, ges, undoSteps, notices);
@@ -206,7 +208,10 @@ public:
             // the board wrong, and the count itself already includes what can't be sacrificed.
             QList<Server_Card *> pickable;
             for (Server_Card *card : list) {
-                if (fromHand || serverrules::canSacrifice(card, false, ctx.caster)) {
+                if (fromHand ||
+                    effectsupport::moveProhibitedRefusal(card, /*sacrifice=*/true, QStringLiteral("Graveyard"),
+                                                         ctx.caster, ctx.game && ctx.game->isResolvingTriggered())
+                        .isEmpty()) {
                     pickable.append(card);
                 }
             }
@@ -261,29 +266,52 @@ public:
                 Server_Player *owner = p;
                 if (fromHand) {
                     // A discard-to-battlefield replacement (Dodecapod) the server can't apply: leave it to the player.
-                    const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-                        *ctx.library, ctx.players, card, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
-                        effectsupport::DiscardCause::Effect, false, {}, ctx.caster ? ctx.caster->getPlayerId() : -1);
-                    if (verdict.blocker) {
+                    effectsupport::AutomatedMoveOptions moveOptions;
+                    moveOptions.cause = effectsupport::DiscardCause::Effect;
+                    moveOptions.causeControllerId = ctx.caster ? ctx.caster->getPlayerId() : -1;
+                    const effectsupport::AutomatedMoveResult move =
+                        effectsupport::automatedMove(*ctx.library, ctx.players, card, p, p, QStringLiteral("Hand"),
+                                                     QStringLiteral("Graveyard"), moveOptions);
+                    if (!move.refusal.isEmpty() || move.verdict.blocker) {
                         return refuse(QStringLiteral("%1 changes where a discarded card goes; resolve it by hand")
-                                          .arg(nameOf(verdict.blocker)));
+                                          .arg(nameOf(move.verdict.blocker ? move.verdict.blocker : card)));
                     }
-                    picks.append({p, owner, card, true});
+                    picks.append({p, owner, card, true, QString()});
                     continue;
                 }
                 if (const QString reason = effectsupport::findOwner(ctx.game, card, p, owner); !reason.isEmpty()) {
                     return refuse(reason);
                 }
-                if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                        *ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, card,
-                        effectsupport::forgeZone(ZoneNames::TABLE), effectsupport::forgeZone(ZoneNames::GRAVE))) {
+                effectsupport::AutomatedMoveOptions moveOptions;
+                moveOptions.sacrifice = true;
+                moveOptions.causePlayer = ctx.caster;
+                const effectsupport::AutomatedMoveResult move = effectsupport::automatedMove(
+                    *ctx.library, ctx.players, card, p, owner, QStringLiteral("Battlefield"),
+                    effectsupport::forgeZone(ZoneNames::GRAVE), moveOptions);
+                if (move.prohibited || !move.refusal.isEmpty()) {
                     return refuse(
-                        QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer)));
+                        move.refusal.isEmpty()
+                            ? QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(card))
+                            : move.refusal);
+                }
+                if (move.verdict.blocker) {
+                    return refuse(QStringLiteral("%1 changes where cards go; resolve it by hand")
+                                      .arg(nameOf(move.verdict.blocker)));
+                }
+                QString sacrificeDestination = ZoneNames::GRAVE;
+                if (move.verdict.redirector) {
+                    // An unearthed permanent is exiled instead of going to the graveyard; the verdict says where it
+                    // goes, so apply that move and sacrifice the rest normally.
+                    if (!effectsupport::selfExileRedirect(move.verdict, card, p)) {
+                        return refuse(QStringLiteral("%1 changes where cards go; resolve it by hand")
+                                          .arg(nameOf(move.verdict.redirector)));
+                    }
+                    sacrificeDestination = move.verdict.zone;
                 }
                 if (ctx.markLeaving) {
-                    ctx.markLeaving(card, ZoneNames::GRAVE);
+                    ctx.markLeaving(card, sacrificeDestination);
                 }
-                picks.append({p, owner, card, false});
+                picks.append({p, owner, card, false, sacrificeDestination});
             }
         }
         if (!picks.isEmpty()) {

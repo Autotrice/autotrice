@@ -4718,9 +4718,13 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
     const int cycledId = card->getId();
     bool toMadness = false;
     if (exileZone && (!game->getPendingResolve() || game->getPendingResolve()->madness)) {
-        const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-            *library, serverrules::livePlayers(game), card, this, this, QStringLiteral("Hand"),
-            QStringLiteral("Graveyard"), effectsupport::DiscardCause::Unknown, /*cycled=*/true);
+        effectsupport::AutomatedMoveOptions moveOptions;
+        moveOptions.cycled = true;
+        moveOptions.forCost = true; // cycling's discard is a cost
+        const effectsupport::MoveVerdict verdict =
+            effectsupport::automatedMove(*library, serverrules::livePlayers(game), card, this, this,
+                                         QStringLiteral("Hand"), QStringLiteral("Graveyard"), moveOptions)
+                .verdict;
         toMadness = effectsupport::madnessExile(verdict, card, false);
     }
     CardToMove move;

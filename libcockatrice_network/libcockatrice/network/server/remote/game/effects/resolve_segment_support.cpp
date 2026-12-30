@@ -1568,10 +1568,19 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             return effecthandlers::planMoveBodyFollowUp(game, *libraryPtr, players, {}, body, caster, spellOwner,
                                                         spellFollowUp);
         };
-        spellVerdict = moveVerdict(
-            *libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Graveyard"),
-            fizzled ? effectsupport::DiscardCause::Countered : effectsupport::DiscardCause::Unknown, false,
-            planSpellFollowUp);
+        effectsupport::AutomatedMoveOptions moveOptions;
+        moveOptions.cause = fizzled ? effectsupport::DiscardCause::Countered : effectsupport::DiscardCause::Unknown;
+        moveOptions.planFollowUp = planSpellFollowUp;
+        moveOptions.chooserId = caster ? caster->getPlayerId() : -1; // CR 616.1: the spell's controller chooses
+        // This finish path cannot ask the player: the shared step refuses (never drops a blocker) instead.
+        const effectsupport::AutomatedMoveResult spellMove =
+            effectsupport::automatedMove(*libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"),
+                                         QStringLiteral("Graveyard"), moveOptions);
+        spellVerdict = spellMove.verdict;
+        if (!spellMove.refusal.isEmpty() || spellVerdict.blocker) {
+            pending.paused->record.noSpell = true; // the spell stays on the stack for the players to finish by hand
+            return;
+        }
         // CAST-OPTION: the spell's stored cast option (or a Play's ReplaceGraveyard$ Exile mark) decides whether it
         // exiles instead of going to the graveyard; the card's keywords are not read here.
         if ((spell->getCastOptionExilesOnLeave() || spell->getExileInsteadOfGrave()) &&
@@ -1601,11 +1610,11 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
         }
         if (st && st->spellSelfExile && !flashbackExile && !adventureExile && !omenToLibrary && !buybackToHand &&
             !fizzled && !spell->getDestroyOnZoneChange()) {
-            const effectsupport::MoveVerdict exileVerdict = moveVerdict(
+            const effectsupport::AutomatedMoveResult selfExileMove = effectsupport::automatedMove(
                 *libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
-            if (!exileVerdict.blocker && !exileVerdict.redirector) {
+            if (!selfExileMove.verdict.blocker && !selfExileMove.verdict.redirector) {
                 spellToExile = true;
-                spellVerdict = exileVerdict;
+                spellVerdict = selfExileMove.verdict;
                 spellVerdict.zone = ZoneNames::EXILE;
             }
         }
@@ -1617,11 +1626,11 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
             ((spell->getCastFromZone() == QLatin1String(ZoneNames::HAND) &&
               st->face.keywords.contains(QStringLiteral("Rebound"))) ||
              paradigmArm)) {
-            const effectsupport::MoveVerdict reboundVerdict = moveVerdict(
+            const effectsupport::AutomatedMoveResult reboundMove = effectsupport::automatedMove(
                 *libraryPtr, players, spell, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
-            if (!reboundVerdict.blocker && !reboundVerdict.redirector) {
+            if (!reboundMove.verdict.blocker && !reboundMove.verdict.redirector) {
                 spellToExile = true;
-                spellVerdict = reboundVerdict;
+                spellVerdict = reboundMove.verdict;
                 spellVerdict.zone = ZoneNames::EXILE;
                 if (!paradigmArm) {
                     exileCounters.withCountersType = QStringLiteral("REBOUND");
@@ -1629,8 +1638,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
                 }
             }
         }
-        if (spellVerdict.blocker ||
-            (spellVerdict.zone == QLatin1String(ZoneNames::DECK) && spellVerdict.shuffle && !omenToLibrary)) {
+        if (spellVerdict.zone == QLatin1String(ZoneNames::DECK) && spellVerdict.shuffle && !omenToLibrary) {
             spellVerdict.redirector = nullptr;
             spellVerdict.zone = ZoneNames::GRAVE;
             spellFollowUp.clear();

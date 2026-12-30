@@ -7,6 +7,7 @@
 #include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
@@ -92,6 +93,8 @@ const char *kScripts[][2] = {
              "Origin$ Graveyard | Destination$ Exile\n"},
     {"bounce", "Name:Test Bounce All\nManaCost:3 U\nTypes:Sorcery\nA:SP$ ChangeZoneAll | ChangeType$ Creature | "
                "Origin$ Battlefield | Destination$ Hand\n"},
+    {"unsummon", "Name:Test Unsummon\nManaCost:U\nTypes:Instant\nA:SP$ ChangeZone | ValidTgts$ Creature | "
+                 "Origin$ Battlefield | Destination$ Hand | TgtPrompt$ Select target creature\n"},
     {"sac", "Name:Test Sacrifice All\nManaCost:3 B\nTypes:Sorcery\nA:SP$ SacrificeAll | ValidCards$ Creature\n"},
     {"sacyou", "Name:Test Sacrifice Yours\nManaCost:3 B\nTypes:Sorcery\nA:SP$ SacrificeAll | ValidCards$ Creature | "
                "Controller$ You\n"},
@@ -136,6 +139,9 @@ std::string makeDeck(bool alternateTitles)
                              "Test Sacrifice Yours", "Test Rise", "Test Aura", "Mystery Card", "Test Multi Exile",
                              "Test Exile Then Sacrifice", "Test Enchantment Bear"}) {
         deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 12; ++i) {
+        deck.addCard("Test Unsummon", "main");
     }
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test EOT Rise", "main"); // one may sit in the opening hand
@@ -495,6 +501,89 @@ TEST_F(ZoneAllTest, BattlefieldToHandAndUndo)
     ASSERT_EQ(count(players[1], ZoneNames::TABLE), 1);
     EXPECT_TRUE(players[1]->getZones().value(ZoneNames::TABLE)->getCards().first()->getTapped());
     EXPECT_EQ(count(players[1], ZoneNames::HAND), hand1);
+}
+
+TEST_F(ZoneAllTest, MassBounceExilesUnearthedAndExileIfLeavesCreaturesAndReturnsRest)
+{
+    startGame();
+    Server_Card *unearthed = put(players[1], "Test Bear", ZoneNames::TABLE);
+    unearthed->setUnearthed(true);
+    Server_Card *marked = put(players[2], "Test Bear", ZoneNames::TABLE);
+    EndOfTurnBuff buff;
+    buff.targetPlayerId = players[2]->getPlayerId();
+    buff.targetCardId = marked->getId();
+    buff.exileIfLeaves = true;
+    game->addEotBuffs({buff});
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    const int hand0 = countNamed(players[0], ZoneNames::HAND, "Test Bear");
+    const int hand1 = countNamed(players[1], ZoneNames::HAND, "Test Bear");
+    const int hand2 = countNamed(players[2], ZoneNames::HAND, "Test Bear");
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Bounce All", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::EXILE, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[2], ZoneNames::EXILE, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::HAND, "Test Bear"), hand1);
+    EXPECT_EQ(countNamed(players[2], ZoneNames::HAND, "Test Bear"), hand2);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Bear"), hand0 + 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::TABLE), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
+    EXPECT_EQ(count(players[2], ZoneNames::EXILE), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::HAND, "Test Bear"), hand0);
+}
+
+TEST_F(ZoneAllTest, TargetedBounceExilesAnUnearthedCreatureAndReturnsANormalOne)
+{
+    startGame();
+    Server_Card *unearthed = put(players[1], "Test Bear", ZoneNames::TABLE);
+    unearthed->setUnearthed(true);
+    Server_Card *normal = put(players[2], "Test Bear", ZoneNames::TABLE);
+    const int hand1 = countNamed(players[1], ZoneNames::HAND, "Test Bear");
+    const int hand2 = countNamed(players[2], ZoneNames::HAND, "Test Bear");
+    auto bounce = [&](const char *name, Server_Card *target, const char *spellName) {
+        Server_Card *spell = put(players[0], spellName, ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        Command_CreateArrow arrow;
+        arrow.set_start_player_id(players[0]->getPlayerId());
+        arrow.set_start_zone(ZoneNames::STACK);
+        arrow.set_start_card_id(spell->getId());
+        arrow.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        arrow.set_target_zone(ZoneNames::TABLE);
+        arrow.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage arrowGes;
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, arrowGes), Response::RespOk) << name;
+        EXPECT_EQ(resolve(players[0], spell), Response::RespOk) << name;
+    };
+    bounce("unearthed", unearthed, "Test Unsummon");
+    EXPECT_EQ(countNamed(players[1], ZoneNames::EXILE, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::HAND, "Test Bear"), hand1);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Bear"), 0);
+    bounce("normal", normal, "Test Unsummon");
+    EXPECT_EQ(countNamed(players[2], ZoneNames::HAND, "Test Bear"), hand2 + 1);
+    EXPECT_EQ(countNamed(players[2], ZoneNames::EXILE, "Test Bear"), 0);
+}
+
+TEST_F(ZoneAllTest, SacrificeAllExilesAnUnearthedCreatureAndSacrificesTheRest)
+{
+    startGame();
+    Server_Card *unearthed = put(players[0], "Test Bear", ZoneNames::TABLE);
+    unearthed->setUnearthed(true);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Sacrifice All", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::EXILE, "Test Bear"), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE), 0);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::EXILE, "Test Bear"), 0);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Bear"), 0);
 }
 
 TEST_F(ZoneAllTest, SacrificeAllSendsCreaturesToTheGraveyardAndUndoes)

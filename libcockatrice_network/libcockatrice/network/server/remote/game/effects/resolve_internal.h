@@ -123,7 +123,6 @@ using effectsupport::blockingReplacer;
 using effectsupport::findOwner;
 using effectsupport::forgeZone;
 using effectsupport::moveCards;
-using effectsupport::moveVerdict;
 using effectsupport::recreateToken;
 using effectsupport::restoreCardState;
 using effectsupport::snapshotCard;
@@ -568,12 +567,16 @@ public:
                 chosen = chosen.mid(0, amount);
             }
             for (Server_Card *c : chosen) {
-                const effectsupport::MoveVerdict verdict =
-                    moveVerdict(*library, livePlayers(game), c, p, p, QStringLiteral("Hand"),
-                                QStringLiteral("Graveyard"), effectsupport::DiscardCause::Effect, false, {},
-                                noticePlayerId); // the caster controls the spell or ability that discards
+                effectsupport::AutomatedMoveOptions moveOptions;
+                moveOptions.cause = effectsupport::DiscardCause::Effect;
+                moveOptions.causeControllerId =
+                    noticePlayerId; // the caster controls the spell or ability that discards
+                const effectsupport::AutomatedMoveResult discardMove =
+                    effectsupport::automatedMove(*library, livePlayers(game), c, p, p, QStringLiteral("Hand"),
+                                                 QStringLiteral("Graveyard"), moveOptions);
+                const effectsupport::MoveVerdict &verdict = discardMove.verdict;
                 const bool madness = verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE);
-                if (verdict.blocker || (verdict.redirector && !madness)) {
+                if (!discardMove.refusal.isEmpty() || verdict.blocker || (verdict.redirector && !madness)) {
                     skipped(ges, QStringLiteral("a replacement effect changes where discarded cards go"));
                     return;
                 }
@@ -630,10 +633,13 @@ private:
             skipped(ges, QStringLiteral("its owner could not be found"));
             return;
         }
-        const effectsupport::MoveVerdict verdict =
-            moveVerdict(*library, livePlayers(game), source, controller, owner, QStringLiteral("Battlefield"),
-                        QStringLiteral("Graveyard"));
-        if (verdict.blocker || verdict.redirector) {
+        effectsupport::AutomatedMoveOptions moveOptions;
+        moveOptions.sacrifice = true;
+        moveOptions.causeControllerId = noticePlayerId;
+        const effectsupport::AutomatedMoveResult move =
+            effectsupport::automatedMove(*library, livePlayers(game), source, controller, owner,
+                                         QStringLiteral("Battlefield"), QStringLiteral("Graveyard"), moveOptions);
+        if (!move.refusal.isEmpty() || move.verdict.blocker || move.verdict.redirector) {
             skipped(ges, QStringLiteral("a replacement effect changes where it goes"));
             return;
         }

@@ -540,9 +540,15 @@ QString planDying(Server_Game *game,
     const effectsupport::MoveFollowUpPlanner planFollowUp = [&](const effectsupport::MoveFollowUp &body) {
         return effecthandlers::planMoveBodyFollowUp(game, library, players, {}, body, controller, owner, followUp);
     };
-    const effectsupport::MoveVerdict verdict =
-        moveVerdict(library, players, card, controller, owner, QStringLiteral("Battlefield"),
-                    QStringLiteral("Graveyard"), effectsupport::DiscardCause::Unknown, false, planFollowUp);
+    effectsupport::AutomatedMoveOptions moveOptions;
+    moveOptions.planFollowUp = planFollowUp;
+    const effectsupport::AutomatedMoveResult move =
+        effectsupport::automatedMove(library, players, card, controller, owner, QStringLiteral("Battlefield"),
+                                     QStringLiteral("Graveyard"), moveOptions);
+    const effectsupport::MoveVerdict &verdict = move.verdict;
+    if (move.prohibited) {
+        return move.refusal;
+    }
     if (verdict.blocker) {
         return QStringLiteral("%1 changes where cards go; move it by hand").arg(nameOf(verdict.blocker));
     }

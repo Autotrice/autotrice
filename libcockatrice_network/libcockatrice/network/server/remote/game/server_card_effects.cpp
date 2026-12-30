@@ -3229,13 +3229,27 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
         const QString forgeDestination = what == EndStepDuty::What::Exile          ? QStringLiteral("Exile")
                                          : what == EndStepDuty::What::ReturnToHand ? QStringLiteral("Hand")
                                                                                    : QStringLiteral("Graveyard");
-        const effectsupport::MoveVerdict verdict =
-            effectsupport::moveVerdict(*library, serverrules::livePlayers(game), token, controller, owner,
-                                       QStringLiteral("Battlefield"), forgeDestination);
-        if (verdict.blocker) {
-            skipped(duty, token, QStringLiteral("%1 changes where cards go").arg(verdict.blocker->getName()));
+        effectsupport::AutomatedMoveOptions moveOptions;
+        moveOptions.sacrifice = what == EndStepDuty::What::Sacrifice;
+        moveOptions.causePlayer = findLivePlayer(game, duty.creatorId);
+        if (!moveOptions.causePlayer) {
+            moveOptions.causePlayer = controller;
+        }
+        moveOptions.causeControllerId = duty.creatorId;
+        moveOptions.causeTriggered = true; // an end-step duty is a delayed triggered ability
+        moveOptions.causeTriggeredKnown = true;
+        const effectsupport::AutomatedMoveResult move =
+            effectsupport::automatedMove(*library, serverrules::livePlayers(game), token, controller, owner,
+                                         QStringLiteral("Battlefield"), forgeDestination, moveOptions);
+        if (!move.refusal.isEmpty()) {
+            skipped(duty, token, move.refusal);
             continue;
         }
+        if (move.verdict.blocker) {
+            skipped(duty, token, QStringLiteral("%1 changes where cards go").arg(move.verdict.blocker->getName()));
+            continue;
+        }
+        const effectsupport::MoveVerdict &verdict = move.verdict;
         QString destination = what == EndStepDuty::What::Exile          ? QString(ZoneNames::EXILE)
                               : what == EndStepDuty::What::ReturnToHand ? QString(ZoneNames::HAND)
                                                                         : QString(ZoneNames::GRAVE);

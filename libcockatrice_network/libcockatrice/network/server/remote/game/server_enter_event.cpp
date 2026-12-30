@@ -3081,7 +3081,10 @@ QList<Server_Card *> preMoveDevourCandidates(const rules::CardScriptLibrary &lib
         if (excludedFromBoard.contains(card) || card->isOfferedTrigger() || !serverrules::exists(card)) {
             continue;
         }
-        if (!serverrules::canSacrifice(card, false, controller)) {
+        if (!effectsupport::moveProhibitedRefusal(card, /*sacrifice=*/true, QStringLiteral("Graveyard"), controller,
+                                                  controller && controller->getGame() &&
+                                                      controller->getGame()->isResolvingTriggered())
+                 .isEmpty()) {
             continue;
         }
         const rules::CardFacts facts = serverrules::factsOf(library, card, true, false);

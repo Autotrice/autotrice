@@ -496,7 +496,11 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     if (m == rules::Match::Yes) {
                         // CANT-ACTION: a `Mode$ CantSacrifice` static covers it, so the effect can't sacrifice it. A
                         // Destroy$ sacrifice destroys the card instead, which that static does not stop.
-                        if (!discard && !destroy && !serverrules::canSacrifice(c, /*forCost=*/picksSources, caster)) {
+                        if (!discard && !destroy &&
+                            !effectsupport::moveProhibitedRefusal(
+                                 c, /*sacrifice=*/true, QStringLiteral("Graveyard"), caster,
+                                 handlerContext.game && handlerContext.game->isResolvingTriggered(), picksSources)
+                                 .isEmpty()) {
                             continue;
                         }
                         candidates.append(c);
@@ -715,45 +719,60 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 // F2-5: a card two replacement lines move differently (madness against exile, exile against hand):
                 // its owner picks the result now, before anything changes (the card is hidden: only the owner asks).
                 for (Server_Card *c : chosen) {
-                    effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-                        library, arm.players, c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
-                        effectsupport::DiscardCause::Effect, false, {}, step.causeControllerId);
-                    if (verdict.choices.isEmpty()) {
-                        if (verdict.blocker) {
+                    effectsupport::AutomatedMoveOptions moveOptions;
+                    moveOptions.cause = effectsupport::DiscardCause::Effect;
+                    moveOptions.causeControllerId = step.causeControllerId;
+                    moveOptions.ask = ask;
+                    moveOptions.chooserId = p->getPlayerId();
+                    moveOptions.hidden = true;
+                    moveOptions.mayAskChoice = [&](const effectsupport::MoveVerdict &verdict) {
+                        // Stays manual: an earlier step changed the board, or a result puts the card back in the hand
+                        // or somewhere in the library but the top (the discard would still count, which the undo
+                        // can't take back yet). DISCARD-LIBRARY: the top of the library, and the graveyard it is
+                        // declined to, are fine.
+                        bool refuse = false;
+                        for (const Step &earlier : steps) {
+                            refuse = refuse || (earlier.kind != Step::Draw && earlier.kind != Step::Life &&
+                                                earlier.kind != Step::Discard);
+                        }
+                        for (const effectsupport::MoveChoice &option : verdict.choices) {
+                            const bool exile = option.zone == QLatin1String(ZoneNames::EXILE);
+                            const bool grave = option.zone == QLatin1String(ZoneNames::GRAVE);
+                            const bool top =
+                                option.zone == QLatin1String(ZoneNames::DECK) && option.libraryPosition == 0;
+                            refuse = refuse || !(exile || grave || top);
+                        }
+                        if (refuse) {
+                            gaplog::noteResolveGap(caster->getGame(), QStringLiteral("refused:replacement-choice"),
+                                                   c->getName(), {}, QStringLiteral("Discard"),
+                                                   QStringLiteral("discard replacement choice"),
+                                                   QStringLiteral("resolve"));
+                        }
+                        return !refuse;
+                    };
+                    const effectsupport::AutomatedMoveResult move =
+                        effectsupport::automatedMove(library, arm.players, c, p, p, QStringLiteral("Hand"),
+                                                     QStringLiteral("Graveyard"), moveOptions);
+                    if (move.pending) {
+                        return prompts.refusal; // empty when cursor->needed holds the question to ask
+                    }
+                    if (!move.hadChoices) {
+                        if (!move.refusal.isEmpty() || move.verdict.blocker) {
                             return QStringLiteral("%1 changes where discarded cards go; resolve it by hand")
-                                .arg(nameOf(verdict.blocker));
+                                .arg(nameOf(move.verdict.blocker ? move.verdict.blocker : c));
                         }
                         continue;
                     }
-                    // Stays manual: an earlier step changed the board, or a result puts the card back in the hand or
-                    // somewhere in the library but the top (the discard would still count, which the undo can't take
-                    // back yet). DISCARD-LIBRARY: the top of the library, and the graveyard it is declined to, are
-                    // fine.
-                    bool refuse = false;
-                    for (const Step &earlier : steps) {
-                        refuse = refuse || (earlier.kind != Step::Draw && earlier.kind != Step::Life &&
-                                            earlier.kind != Step::Discard);
-                    }
-                    for (const effectsupport::MoveChoice &option : verdict.choices) {
-                        const bool exile = option.zone == QLatin1String(ZoneNames::EXILE);
-                        const bool grave = option.zone == QLatin1String(ZoneNames::GRAVE);
-                        const bool top = option.zone == QLatin1String(ZoneNames::DECK) && option.libraryPosition == 0;
-                        refuse = refuse || !(exile || grave || top);
-                    }
-                    if (refuse) {
-                        gaplog::noteResolveGap(caster->getGame(), QStringLiteral("refused:replacement-choice"),
-                                               c->getName(), {}, QStringLiteral("Discard"),
-                                               QStringLiteral("discard replacement choice"), QStringLiteral("resolve"));
-                        return QStringLiteral("%1 changes where discarded cards go; resolve it by hand")
-                            .arg(nameOf(verdict.blocker));
-                    }
-                    if (!effectsupport::askMoveChoice(verdict, c, p->getPlayerId(), true, ask)) {
-                        return prompts.refusal; // empty when cursor->needed holds the question to ask
+                    if (!move.refusal.isEmpty() || move.verdict.blocker) {
+                        return move.refusal.isEmpty()
+                                   ? QStringLiteral("%1 changes where discarded cards go; resolve it by hand")
+                                         .arg(nameOf(move.verdict.blocker))
+                                   : move.refusal;
                     }
                     DiscardRedirect redirect;
-                    redirect.zone = verdict.zone;
-                    redirect.madness = verdict.madness;
-                    redirect.reveal = verdict.reveal;
+                    redirect.zone = move.verdict.zone;
+                    redirect.madness = move.verdict.madness;
+                    redirect.reveal = move.verdict.reveal;
                     step.discardRedirects.insert(c->getId(), redirect);
                 }
                 steps.append(step);
@@ -886,15 +905,22 @@ void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &g
             continue;
         }
         if (library && exileZone) {
-            const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-                *library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"), QStringLiteral("Graveyard"),
-                effectsupport::DiscardCause::Effect, false, {}, step.causeControllerId);
-            if (!verdict.blocker && verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE)) {
+            effectsupport::AutomatedMoveOptions moveOptions;
+            moveOptions.cause = effectsupport::DiscardCause::Effect;
+            moveOptions.causeControllerId = step.causeControllerId;
+            const effectsupport::AutomatedMoveResult move =
+                effectsupport::automatedMove(*library, serverrules::livePlayers(game), c, p, p, QStringLiteral("Hand"),
+                                             QStringLiteral("Graveyard"), moveOptions);
+            const effectsupport::MoveVerdict &verdict = move.verdict;
+            if (!move.refusal.isEmpty() || verdict.blocker) {
+                continue; // a new blocker: leave the card in hand for manual play, never drop it silently
+            }
+            if (verdict.redirector == c && verdict.zone == QLatin1String(ZoneNames::EXILE)) {
                 madnessCards.append(c);
                 continue;
             }
             // Another permanent's redirect (Rest in Peace, Leyline of the Void): exiled, and still discarded.
-            if (!verdict.blocker && verdict.redirector && verdict.zone == QLatin1String(ZoneNames::EXILE)) {
+            if (verdict.redirector && verdict.zone == QLatin1String(ZoneNames::EXILE)) {
                 exiledInstead.append(c);
                 continue;
             }

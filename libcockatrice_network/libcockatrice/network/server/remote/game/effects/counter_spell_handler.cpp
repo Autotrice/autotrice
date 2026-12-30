@@ -347,9 +347,12 @@ QString planCounterSpellArm(PlanArmContext &arm,
             // A graveyard redirect (Rest in Peace) sends a countered spell to its owner's exile instead; a
             // replacer the server can't apply, or a redirect into the library (undo can't find the new id), is
             // manual.
-            const effectsupport::MoveVerdict counterVerdict =
-                moveVerdict(library, players, ctr.card, ctr.controller, owner, QStringLiteral("Stack"),
-                            forgeZone(step.destination), effectsupport::DiscardCause::Countered);
+            effectsupport::AutomatedMoveOptions moveOptions;
+            moveOptions.cause = effectsupport::DiscardCause::Countered;
+            const effectsupport::AutomatedMoveResult counterMove =
+                effectsupport::automatedMove(library, players, ctr.card, ctr.controller, owner, QStringLiteral("Stack"),
+                                             forgeZone(step.destination), moveOptions);
+            const effectsupport::MoveVerdict &counterVerdict = counterMove.verdict;
             if (const Server_Card *replacer = counterVerdict.blocker ? counterVerdict.blocker
                                               : counterVerdict.zone == QLatin1String(ZoneNames::DECK)
                                                   ? counterVerdict.redirector

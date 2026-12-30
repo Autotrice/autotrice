@@ -2216,11 +2216,11 @@ public:
         // afterwards (Server_Player::notifyCommanderZoneChange), as for any other zone change.
         const QString scriptDestination = destination;
         destination = stackLeaveDestination(ctx, spell, destination);
-        const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+        const effectsupport::AutomatedMoveResult move = effectsupport::automatedMove(
             *ctx.library, ctx.players, spell, ctx.caster, ctx.caster, QStringLiteral("Stack"), forgeZone(destination));
-        if (verdict.blocker || verdict.redirector) {
+        if (move.verdict.blocker || move.verdict.redirector) {
             return refuse(QStringLiteral("%1 changes where cards go; resolve it by hand")
-                              .arg(nameOf(verdict.blocker ? verdict.blocker : verdict.redirector)));
+                              .arg(nameOf(move.verdict.blocker ? move.verdict.blocker : move.verdict.redirector)));
         }
         const int x =
             destination == QLatin1String(ZoneNames::DECK) && spec.hasLibraryPosition && spec.libraryPosition < 0 ? -1
@@ -4822,11 +4822,11 @@ private:
         if (destination != scriptDestination) {
             x = 0;
         }
-        const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+        const effectsupport::AutomatedMoveResult move = effectsupport::automatedMove(
             *ctx.library, ctx.players, card, holder, holder, QStringLiteral("Stack"), forgeZone(destination));
-        if (verdict.blocker || verdict.redirector) {
+        if (move.verdict.blocker || move.verdict.redirector) {
             return QStringLiteral("%1 changes where cards go; resolve it by hand")
-                .arg(nameOf(verdict.blocker ? verdict.blocker : verdict.redirector));
+                .arg(nameOf(move.verdict.blocker ? move.verdict.blocker : move.verdict.redirector));
         }
         out.effects.append(
             std::make_shared<LeaveStackEffect>(ctx.game, card, holder, destination, x, counterType, counterAmount));
@@ -4864,19 +4864,9 @@ private:
             return QStringLiteral("%1 is damaged and would also leave the battlefield; resolve it by hand")
                 .arg(nameOf(card));
         }
-        if (const Server_Card *replacer =
-                effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, card,
-                                                QStringLiteral("Battlefield"), forgeZone(destination))) {
-            return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
-        }
         if (effectsupport::exiledIfLeaves(card, controller)) {
             destination = QString(ZoneNames::EXILE);
             x = 0;
-        }
-        // CantExile `ValidCause$ Triggered.YouCtrl`: a triggered ability's effect can't exile such a permanent.
-        if (destination == QLatin1String(ZoneNames::EXILE) && ctx.game && ctx.game->isResolvingTriggered() &&
-            !serverrules::canExile(card, ctx.caster, true)) {
-            return QStringLiteral("%1 can't be exiled by a triggered ability; resolve it by hand").arg(nameOf(card));
         }
         Server_Player *owner = nullptr;
         Server_Player *ownerHolder = controller;
@@ -4887,6 +4877,30 @@ private:
         }
         if (const QString reason = findOwner(ctx.game, card, ownerHolder, owner); !reason.isEmpty()) {
             return reason;
+        }
+        effectsupport::AutomatedMoveOptions moveOptions;
+        moveOptions.causePlayer = ctx.caster;
+        const effectsupport::AutomatedMoveResult move =
+            effectsupport::automatedMove(*ctx.library, ctx.players, card, controller, owner,
+                                         QStringLiteral("Battlefield"), forgeZone(destination), moveOptions);
+        if (move.pending) {
+            return {};
+        }
+        if (!move.refusal.isEmpty()) {
+            return move.refusal;
+        }
+        if (move.verdict.blocker) {
+            return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(move.verdict.blocker));
+        }
+        if (move.verdict.redirector) {
+            // A self-replacement (an unearthed permanent or "exile it if it would leave") sends this card to exile
+            // instead of the script's destination; the verdict says where it goes, so apply that move.
+            if (!effectsupport::selfExileRedirect(move.verdict, card, controller)) {
+                return QStringLiteral("%1 changes where cards go; resolve it by hand")
+                    .arg(nameOf(move.verdict.redirector));
+            }
+            destination = move.verdict.zone;
+            x = 0;
         }
         if (ctx.markLeaving) {
             ctx.markLeaving(card, destination);
