@@ -2173,7 +2173,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             QStringLiteral("Choose the targets of %1 (%2)")
                                 .arg(supportedLinks.at(range.index).api,
                                      lo == hi ? QString::number(lo) : QStringLiteral("%1 to %2").arg(lo).arg(hi));
+                        // Only arrows that can legally be this link's target are offered: an arrow drawn for a
+                        // later link (the opponent's creature for a "creature you control" link) is not a choice
+                        // this link can take, and picking it would drop it as illegal and leave the link empty.
                         for (Server_Arrow *arrow : rest) {
+                            if (!arrowFits(supportedLinks.at(range.index), arrow, range.otherZones)) {
+                                continue;
+                            }
                             Server_ArrowTarget *item = arrow->getTargetItem();
                             QString label = QStringLiteral("target");
                             if (auto *pickedCard = dynamic_cast<Server_Card *>(item)) {
@@ -2183,17 +2189,26 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             }
                             spec.options.append({QString::number(arrow->getId()), label});
                         }
-                        QStringList keys;
-                        if (!ask(spec, keys)) {
-                            return prompts.refusal;
-                        }
-                        for (Server_Arrow *arrow : rest) {
-                            if (keys.contains(QString::number(arrow->getId()))) {
-                                assigned[i].append(arrow);
+                        if (spec.options.isEmpty()) {
+                            if (lo > 0) {
+                                return QStringLiteral("this spell needs %1 targets for %2, but none of the drawn "
+                                                      "arrows fit; draw or remove arrows")
+                                    .arg(lo)
+                                    .arg(supportedLinks.at(range.index).api);
                             }
-                        }
-                        for (Server_Arrow *arrow : assigned[i]) {
-                            rest.removeOne(arrow);
+                        } else {
+                            QStringList keys;
+                            if (!ask(spec, keys)) {
+                                return prompts.refusal;
+                            }
+                            for (Server_Arrow *arrow : rest) {
+                                if (keys.contains(QString::number(arrow->getId()))) {
+                                    assigned[i].append(arrow);
+                                }
+                            }
+                            for (Server_Arrow *arrow : assigned[i]) {
+                                rest.removeOne(arrow);
+                            }
                         }
                     }
                     if (shortfallIsVanished) {
