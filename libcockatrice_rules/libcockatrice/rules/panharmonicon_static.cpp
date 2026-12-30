@@ -3,6 +3,7 @@
 #include "panharmonicon_static.h"
 
 #include "script_support.h"
+#include "zone_move_spec.h"
 
 #include <QHash>
 #include <QRegularExpression>
@@ -14,17 +15,12 @@ namespace rules
 namespace
 {
 
-/// A Forge zone name as the server's zone name ("table", "grave", ...); empty when there is no such zone.
+/// A Forge zone name as the server's zone name ("table", "grave", ...); empty when there is no such zone or the
+/// static doesn't read it (a sideboard).
 QString serverZoneName(const QString &forgeZone)
 {
-    static const QHash<QString, QString> zones = {{QStringLiteral("Battlefield"), QStringLiteral("table")},
-                                                  {QStringLiteral("Graveyard"), QStringLiteral("grave")},
-                                                  {QStringLiteral("Hand"), QStringLiteral("hand")},
-                                                  {QStringLiteral("Library"), QStringLiteral("deck")},
-                                                  {QStringLiteral("Exile"), QStringLiteral("rfg")},
-                                                  {QStringLiteral("Stack"), QStringLiteral("stack")},
-                                                  {QStringLiteral("Command"), QStringLiteral("command")}};
-    return zones.value(forgeZone);
+    const QString zone = ZoneMoveSpec::serverZoneName(forgeZone);
+    return zone == QLatin1String("sb") ? QString() : zone;
 }
 
 /// The trigger modes a Panharmonicon static may cover (each is one the trigger engine offers), and what its

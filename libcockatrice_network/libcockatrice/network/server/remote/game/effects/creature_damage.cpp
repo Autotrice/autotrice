@@ -468,20 +468,14 @@ Step umbraStep(Server_Card *card, Server_Player *controller, Server_Card *aura, 
     return step;
 }
 
-/// The zone a ChangeZone Destination$ names, or an empty string for zones not resolved yet.
+/// The zone a ChangeZone Destination$ names, or an empty string for zones not resolved yet (a countered spell is never
+/// put onto the battlefield, the stack or the command zone here).
 QString zoneFor(const QString &destination)
 {
-    if (destination == QLatin1String("Graveyard")) {
-        return ZoneNames::GRAVE;
-    }
-    if (destination == QLatin1String("Exile")) {
-        return ZoneNames::EXILE;
-    }
-    if (destination == QLatin1String("Hand")) {
-        return ZoneNames::HAND;
-    }
-    if (destination == QLatin1String("Library")) {
-        return ZoneNames::DECK;
+    const QString zone = rules::ZoneMoveSpec::serverZoneName(destination);
+    if (zone == QLatin1String(ZoneNames::GRAVE) || zone == QLatin1String(ZoneNames::EXILE) ||
+        zone == QLatin1String(ZoneNames::HAND) || zone == QLatin1String(ZoneNames::DECK)) {
+        return zone;
     }
     return {};
 }

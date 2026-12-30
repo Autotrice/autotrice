@@ -39,6 +39,7 @@
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -226,21 +227,14 @@ private:
     QString spellName;
 };
 
-QString zoneOf(const QString &forge)
+/// The server zone a DigUntil destination word names, false for a word the dig can't place cards in (Stack, Command,
+/// a typo): the dig stays manual instead of sending the cards to the library.
+bool digZoneOf(const QString &forge, QString &zone)
 {
-    if (forge == QLatin1String("Hand")) {
-        return ZoneNames::HAND;
-    }
-    if (forge == QLatin1String("Battlefield")) {
-        return ZoneNames::TABLE;
-    }
-    if (forge == QLatin1String("Exile")) {
-        return ZoneNames::EXILE;
-    }
-    if (forge == QLatin1String("Graveyard")) {
-        return ZoneNames::GRAVE;
-    }
-    return ZoneNames::DECK;
+    zone = rules::ZoneMoveSpec::serverZoneName(forge);
+    return zone == QLatin1String(ZoneNames::HAND) || zone == QLatin1String(ZoneNames::TABLE) ||
+           zone == QLatin1String(ZoneNames::EXILE) || zone == QLatin1String(ZoneNames::GRAVE) ||
+           zone == QLatin1String(ZoneNames::DECK);
 }
 
 class DigUntilHandler : public EffectHandler
@@ -378,8 +372,9 @@ public:
             link.param(QStringLiteral("RevealedDestination"), QStringLiteral("Library")).trimmed();
         DigResult result;
         result.player = player;
-        result.foundZone = zoneOf(foundForge);
-        result.restZone = zoneOf(restForge);
+        if (!digZoneOf(foundForge, result.foundZone) || !digZoneOf(restForge, result.restZone)) {
+            return manual;
+        }
         // DIG-POSITION: the rest goes to the bottom (-1, the default) or the top (0) of the library.
         const QString restPosition =
             link.param(QStringLiteral("RevealedLibraryPosition"), QStringLiteral("-1")).trimmed();
@@ -535,7 +530,9 @@ public:
         // NoneFoundDestination$ / NoneFoundLibraryPosition$: where the revealed cards go when no card matched
         // (Tunnel Vision puts them back on top instead of into the graveyard).
         if (foundCards.isEmpty() && link.has(QStringLiteral("NoneFoundDestination"))) {
-            result.restZone = zoneOf(link.param(QStringLiteral("NoneFoundDestination")).trimmed());
+            if (!digZoneOf(link.param(QStringLiteral("NoneFoundDestination")).trimmed(), result.restZone)) {
+                return manual;
+            }
             const QString nonePosition =
                 link.param(QStringLiteral("NoneFoundLibraryPosition"), QStringLiteral("-1")).trimmed();
             result.restTop = result.restZone == QLatin1String(ZoneNames::DECK) && nonePosition == QLatin1String("0");
@@ -568,7 +565,10 @@ public:
             if (answer.value(0) != QLatin1String("yes")) {
                 if (link.has(QStringLiteral("OptionalNoDestination"))) {
                     // OptionalNoDestination$: a declined found card goes there (the hand) rather than with the rest.
-                    result.foundZone = zoneOf(link.param(QStringLiteral("OptionalNoDestination")).trimmed());
+                    if (!digZoneOf(link.param(QStringLiteral("OptionalNoDestination")).trimmed(),
+                                   result.foundZone)) {
+                        return manual;
+                    }
                     result.tapped = false;
                     result.defenderPlayerId = -1;
                 } else {

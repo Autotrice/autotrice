@@ -502,6 +502,7 @@ set(MOVECARD_GROUPED_TESTS
     dice_modifiers_test
     dig_attacking_test
     dig_optional_dest_test
+    dig_until_destination_zone_test
     dig_until_params_test
     diguntil_amount_player_test
     discover_remember_test
