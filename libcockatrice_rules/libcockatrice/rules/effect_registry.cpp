@@ -8,8 +8,10 @@
 #include "static_condition.h"
 #include "target_spec.h"
 
+#include <QReadLocker>
 #include <QRegularExpression>
 #include <QSet>
+#include <QWriteLocker>
 
 namespace rules
 {
@@ -240,7 +242,7 @@ void registerRemoveFromCombatChecks(EffectRegistry &registry);
 void registerRepeatChecks(EffectRegistry &registry);   // ALTER-REPEAT
 void registerAddPhaseChecks(EffectRegistry &registry); // API-ADD-PHASE
 void registerStoreSvarChecks(EffectRegistry &registry);
-void registerPutStickerChecks(EffectRegistry &registry); // STICKERSHEET
+void registerPutStickerChecks(EffectRegistry &registry);  // STICKERSHEET
 void registerCombatBlockChecks(EffectRegistry &registry); // t5b-api-combat-small
 
 EffectRegistry::EffectRegistry()
@@ -340,24 +342,37 @@ EffectRegistry &EffectRegistry::instance()
 
 void EffectRegistry::add(const QString &api, EffectCheck check)
 {
-    checks.insert(api, std::move(check));
+    auto entry = std::make_shared<const EffectCheck>(std::move(check));
+    QWriteLocker locker(&lock);
+    if (const auto it = checks.find(api); it != checks.end()) {
+        retired.append(std::move(it.value()));
+        it.value() = std::move(entry);
+    } else {
+        checks.insert(api, std::move(entry));
+    }
     generationCount.fetch_add(1, std::memory_order_release);
 }
 
 void EffectRegistry::remove(const QString &api)
 {
-    checks.remove(api);
+    QWriteLocker locker(&lock);
+    if (const auto it = checks.find(api); it != checks.end()) {
+        retired.append(std::move(it.value()));
+        checks.erase(it);
+    }
     generationCount.fetch_add(1, std::memory_order_release);
 }
 
 const EffectCheck *EffectRegistry::find(const QString &api) const
 {
+    QReadLocker locker(&lock);
     const auto it = checks.constFind(api);
-    return it == checks.constEnd() ? nullptr : &it.value();
+    return it == checks.constEnd() ? nullptr : it.value().get();
 }
 
 QStringList EffectRegistry::apis() const
 {
+    QReadLocker locker(&lock);
     return checks.keys();
 }
 
