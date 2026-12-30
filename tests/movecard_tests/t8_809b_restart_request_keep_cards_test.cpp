@@ -12,6 +12,7 @@
 #include "game/server_play_permissions.h"
 #include "game/server_player.h"
 #include "game/server_restart.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -40,14 +41,7 @@ RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 namespace
 {
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
 class QuietUserInterface : public Server_AbstractUserInterface
 {
@@ -82,15 +76,7 @@ public:
     }
 };
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 constexpr int kPlayers = 4;
 
