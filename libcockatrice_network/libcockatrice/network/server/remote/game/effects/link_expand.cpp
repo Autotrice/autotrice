@@ -710,12 +710,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             plan.over != rules::RepeatEachPlan::Over::Types) {
             // M374: the caster's one "may" before the passes. The passes are spliced here, ahead of the generic
             // Optional$ prompt, so ask it now; a declined loop runs no pass and only its SubAbility$ goes on.
-            PromptSpec optionalSpec;
-            optionalSpec.kind = PromptSpec::Confirm;
             const QString optionalText = link.param(QStringLiteral("OptionPrompt")).trimmed();
-            optionalSpec.text = optionalText.isEmpty() ? QStringLiteral("Do you want to do this?") : optionalText;
-            optionalSpec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                                    {QStringLiteral("no"), QStringLiteral("No")}};
+            PromptSpec optionalSpec =
+                confirmPrompt(-1, optionalText.isEmpty() ? QStringLiteral("Do you want to do this?") : optionalText);
             QStringList optionalKeys;
             if (!ask(optionalSpec, optionalKeys)) {
                 return;
@@ -1187,13 +1184,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 if (plan.optionalForEachPlayer) {
                     // REPEAT-OPTIONAL: each player of the loop may decline their pass. The pass player
                     // answers, and a declined pass is simply not planned (its counter stays as it was).
-                    PromptSpec spec;
-                    spec.kind = PromptSpec::Confirm;
                     const QString text = link.param(QStringLiteral("RepeatOptionalMessage")).trimmed();
-                    spec.text = text.isEmpty() ? QStringLiteral("Do you want this effect to happen for you?") : text;
-                    spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                                    {QStringLiteral("no"), QStringLiteral("No")}};
-                    spec.responderId = p->getPlayerId();
+                    PromptSpec spec = confirmPrompt(
+                        p->getPlayerId(),
+                        text.isEmpty() ? QStringLiteral("Do you want this effect to happen for you?") : text);
                     QStringList keys;
                     if (!ask(spec, keys)) {
                         // Unanswered: the resolve pauses at the question and is planned again with the
@@ -3685,13 +3679,12 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         if (least < 0) {
                             least = most; // assume we tap all available permanents when asking
                         }
-                        PromptSpec whole;
-                        whole.kind = PromptSpec::UnlessPay;
-                        whole.responderId = payer->getPlayerId();
                         const QString raw = link.param(QStringLiteral("UnlessCost")).trimmed();
-                        whole.text = QStringLiteral("Pay %1, or the effect of %2 happens?").arg(raw, nameOf(card));
-                        whole.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(raw)},
-                                         {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
+                        PromptSpec whole = twoOptionPrompt(
+                            PromptSpec::UnlessPay, payer->getPlayerId(),
+                            QStringLiteral("Pay %1, or the effect of %2 happens?").arg(raw, nameOf(card)),
+                            QStringLiteral("pay"), QStringLiteral("decline"), QStringLiteral("Pay %1").arg(raw),
+                            QStringLiteral("Don't pay"));
                         if (askedShort) {
                             // Short pool: the one question is asked later, with the tap-your-mana-first notice, so
                             // a decline is final and a Pay answer is not stored for a later, different question.
@@ -3796,15 +3789,13 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     if (!othersPayable || (capacity < 1 && !(shortPool && poolBoundsX))) {
                         keys = QStringList{QStringLiteral("decline")}; // nothing can be paid: nothing asked
                     } else {
-                        PromptSpec whole;
-                        whole.kind = PromptSpec::UnlessPay;
-                        whole.responderId = payer->getPlayerId();
-                        whole.text =
+                        PromptSpec whole = twoOptionPrompt(
+                            PromptSpec::UnlessPay, payer->getPlayerId(),
                             unless.switched
                                 ? QStringLiteral("Pay %1 to get the effect of %2?").arg(raw, nameOf(card))
-                                : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(raw, nameOf(card));
-                        whole.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(raw)},
-                                         {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
+                                : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(raw, nameOf(card)),
+                            QStringLiteral("pay"), QStringLiteral("decline"), QStringLiteral("Pay %1").arg(raw),
+                            QStringLiteral("Don't pay"));
                         if (unless.mandatory) {
                             keys = QStringList{QStringLiteral("pay")}; // G9b: a payable Mandatory cost isn't asked
                         } else if (!ask(whole, keys)) {

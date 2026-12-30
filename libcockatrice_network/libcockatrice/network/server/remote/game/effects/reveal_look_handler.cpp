@@ -519,12 +519,10 @@ private:
             }
             bool shuffle = false;
             if (mayShuffle) {
-                PromptSpec confirm;
-                confirm.kind = PromptSpec::Confirm;
-                confirm.responderId = responder->getPlayerId();
-                confirm.text = QStringLiteral("Shuffle %1 library?").arg(whose);
-                confirm.options = {{QStringLiteral("yes"), QStringLiteral("Shuffle")},
-                                   {QStringLiteral("no"), QStringLiteral("Keep this order")}};
+                PromptSpec confirm =
+                    twoOptionPrompt(PromptSpec::Confirm, responder->getPlayerId(),
+                                    QStringLiteral("Shuffle %1 library?").arg(whose), QStringLiteral("yes"),
+                                    QStringLiteral("no"), QStringLiteral("Shuffle"), QStringLiteral("Keep this order"));
                 QStringList answer;
                 if (!ctx.ask(confirm, answer)) {
                     return {};

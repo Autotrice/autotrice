@@ -882,15 +882,12 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
                 if (hit.isEmpty() || amount <= 0) {
                     definedCards.clear(); // nothing to divide among: nobody is asked
                 } else {
-                    PromptSpec may;
-                    may.kind = PromptSpec::Confirm;
-                    may.responderId = decider->getPlayerId();
-                    may.text = QStringLiteral("Do you want to deal %1 damage divided among the remembered "
-                                              "creatures for %2?")
-                                   .arg(amount)
-                                   .arg(nameOf(card));
-                    may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                                   {QStringLiteral("no"), QStringLiteral("No")}};
+                    PromptSpec may =
+                        confirmPrompt(decider->getPlayerId(),
+                                      QStringLiteral("Do you want to deal %1 damage divided among the remembered "
+                                                     "creatures for %2?")
+                                          .arg(amount)
+                                          .arg(nameOf(card)));
                     QStringList mayKeys;
                     if (!handlerContext.ask(may, mayKeys)) {
                         return prompts.refusal; // empty when the cursor holds the question

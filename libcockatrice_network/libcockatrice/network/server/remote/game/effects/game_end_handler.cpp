@@ -347,15 +347,12 @@ private:
                 concede.append(p->getPlayerId()); // the card allows no declining
                 continue;
             }
-            PromptSpec prompt;
-            prompt.kind = PromptSpec::Confirm;
-            prompt.responderId = p->getPlayerId();
-            prompt.text =
+            PromptSpec prompt = twoOptionPrompt(
+                PromptSpec::Confirm, p->getPlayerId(),
                 wins
                     ? QStringLiteral("%1 says %2 wins the game. Concede?").arg(source, winners.first()->getPlayerName())
-                    : QStringLiteral("%1 says you lose the game. Concede?").arg(source);
-            prompt.options = {{QStringLiteral("yes"), QStringLiteral("Concede")},
-                              {QStringLiteral("no"), QStringLiteral("Keep playing")}};
+                    : QStringLiteral("%1 says you lose the game. Concede?").arg(source),
+                QStringLiteral("yes"), QStringLiteral("no"), QStringLiteral("Concede"), QStringLiteral("Keep playing"));
             QStringList keys;
             if (!ctx.ask(prompt, keys)) {
                 return {}; // the resolver reports the question, or why the stored answer no longer fits
