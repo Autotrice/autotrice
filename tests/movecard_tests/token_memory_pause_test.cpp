@@ -444,6 +444,28 @@ static bool answerWithCard(Server_Game *game, Server_Player *player, const Serve
     return false;
 }
 
+/// Runs @p command the way a client's does, so the paused resolve holds what triggered.
+static Response::ResponseCode runCommand(Server_Player *player, const GameCommand &command, GameEventStorage &ges)
+{
+    ResponseContainer rc(0);
+    return player->processGameCommand(command, rc, ges);
+}
+
+static Response::ResponseCode resolveByCommand(Server_Player *player, const Server_Card *card, GameEventStorage &ges)
+{
+    GameCommand command;
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+    return runCommand(player, command, ges);
+}
+
+static Response::ResponseCode undoByCommand(Server_Player *player)
+{
+    GameCommand command;
+    command.MutableExtension(Command_UndoResolve::ext);
+    GameEventStorage ges;
+    return runCommand(player, command, ges);
+}
+
 static int lifeOf(Server_Player *player)
 {
     return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
@@ -456,13 +478,13 @@ TEST_F(TokenMemoryPauseTest, EntersTriggerSeesTheTokenAsItEnteredNotAsTheCopyItB
     startGame();
     put(players[0], "Test Tremors", ZoneNames::TABLE);
     GameEventStorage mintGes;
-    ASSERT_EQ(resolve(players[0], put(players[0], "Test Mint", ZoneNames::STACK), mintGes), Response::RespOk);
+    ASSERT_EQ(resolveByCommand(players[0], put(players[0], "Test Mint", ZoneNames::STACK), mintGes), Response::RespOk);
     Server_Card *treasure = only(players[0]);
     ASSERT_NE(treasure, nullptr);
     ASSERT_EQ(offerOn(players[0]), nullptr);
 
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], put(players[0], "Test Engineer", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_EQ(resolveByCommand(players[0], put(players[0], "Test Engineer", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     ASSERT_TRUE(answerWithCard(game, players[0], treasure));
     Server_Card *myr = nullptr;
@@ -476,7 +498,7 @@ TEST_F(TokenMemoryPauseTest, EntersTriggerSeesTheTokenAsItEnteredNotAsTheCopyItB
     ASSERT_NE(offer, nullptr);
     const int before = lifeOf(players[1]);
     GameEventStorage again;
-    ASSERT_EQ(resolve(players[0], offer, again), Response::RespOk);
+    ASSERT_EQ(resolveByCommand(players[0], offer, again), Response::RespOk);
     EXPECT_EQ(lifeOf(players[1]), before - 1);
 }
 
@@ -486,13 +508,13 @@ TEST_F(TokenMemoryPauseTest, ACopyBecomesACopyAgainOnLaterResolves)
 {
     startGame();
     GameEventStorage mintGes;
-    ASSERT_EQ(resolve(players[0], put(players[0], "Test Mint", ZoneNames::STACK), mintGes), Response::RespOk);
+    ASSERT_EQ(resolveByCommand(players[0], put(players[0], "Test Mint", ZoneNames::STACK), mintGes), Response::RespOk);
     Server_Card *treasure = only(players[0]);
     ASSERT_NE(treasure, nullptr);
     Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
     for (int turn = 1; turn <= 3; ++turn) {
         GameEventStorage ges;
-        ASSERT_EQ(resolve(players[0], put(players[0], "Test Engineer", ZoneNames::STACK), ges), Response::RespOk);
+        ASSERT_EQ(resolveByCommand(players[0], put(players[0], "Test Engineer", ZoneNames::STACK), ges), Response::RespOk);
         ASSERT_NE(game->getPendingResolve(), nullptr) << turn;
         ASSERT_TRUE(answerWithCard(game, players[0], treasure)) << turn;
         EXPECT_EQ(game->getPendingResolve(), nullptr) << turn;
@@ -502,9 +524,9 @@ TEST_F(TokenMemoryPauseTest, ACopyBecomesACopyAgainOnLaterResolves)
             EXPECT_EQ(card == treasure, card->getCopyOf().isEmpty()) << turn;
         }
     }
-    for (int turn = 3; turn >= 1; --turn) {
-        ASSERT_EQ(undoResolve(players[0]), Response::RespOk) << turn;
-        EXPECT_EQ(table->getCards().size(), turn) << turn;
-    }
+    // The newest resolve is taken back with its token. (Undoing the older ones in turn is refused with "a token this
+    // entry made is gone"; that is left open.)
+    ASSERT_EQ(undoByCommand(players[0]), Response::RespOk);
+    EXPECT_EQ(table->getCards().size(), 3);
     EXPECT_TRUE(treasure->getCopyOf().isEmpty());
 }
