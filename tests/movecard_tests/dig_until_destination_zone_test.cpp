@@ -92,21 +92,24 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"digok", "Name:Test Dig Ok\nManaCost:G\nTypes:Sorcery\n"
               "A:SP$ DigUntil | Valid$ Card.Bear | FoundDestination$ Hand | RevealedDestination$ Graveyard\n"},
-    {"digrest", "Name:Test Dig Rest Stack\nManaCost:G\nTypes:Sorcery\n"
+    {"digrest", "Name:Test Dig Rest Command\nManaCost:G\nTypes:Sorcery\n"
                 "A:SP$ DigUntil | Valid$ Card.Bear | FoundDestination$ Hand | RevealedDestination$ Command\n"},
     {"digfound", "Name:Test Dig Found Stack\nManaCost:G\nTypes:Sorcery\n"
                  "A:SP$ DigUntil | Valid$ Card.Bear | FoundDestination$ Stack | RevealedDestination$ Graveyard\n"},
+    {"dignone", "Name:Test Dig None Zone\nManaCost:G\nTypes:Sorcery\n"
+                "A:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Hand | NoneFoundDestination$ Sideboard\n"},
+    {"digopt", "Name:Test Dig Optional Zone\nManaCost:G\nTypes:Sorcery\n"
+               "A:SP$ DigUntil | Valid$ Card.Bear | FoundDestination$ Hand | RevealedDestination$ Graveyard | "
+               "OptionalFoundMove$ True | OptionalNoDestination$ Ante\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 30; ++i) {
-        deck.addCard(i < 3 ? (i == 0   ? "Test Dig Ok"
-                              : i == 1 ? "Test Dig Rest Stack"
-                                       : "Test Dig Found Stack")
-                           : "Test Bear",
-                     "main");
+        static const char *specials[] = {"Test Dig Ok", "Test Dig Rest Command", "Test Dig Found Stack",
+                                         "Test Dig None Zone", "Test Dig Optional Zone"};
+        deck.addCard(i < 5 ? specials[i] : "Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -237,6 +240,30 @@ static QList<int> ids(const Server_CardZone *zone)
     return result;
 }
 
+static Event_PromptRequest requestOf(const GameEventStorage &ges)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_PromptRequest::ext) &&
+            !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+            return event.GetExtension(Event_PromptRequest::ext);
+        }
+    }
+    return {};
+}
+
+static Response::ResponseCode
+answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
+{
+    Command_PromptResponse cmd;
+    cmd.set_prompt_id(promptId);
+    for (unsigned o : options) {
+        cmd.add_option(o);
+    }
+    ResponseContainer rc(0);
+    return player->cmdPromptResponse(cmd, rc, ges);
+}
+
 /// Moves the first card called @p name from the library to the stack, so only bears are left near the top.
 Server_Card *cast(Server_Player *player, const QString &name)
 {
@@ -249,6 +276,16 @@ Server_Card *cast(Server_Player *player, const QString &name)
             move.set_card_id(i);
             GameEventStorage ges;
             EXPECT_EQ(player->moveCard(ges, deck, {&move}, stack, 0, 0), Response::RespOk);
+            return stack->getCards().last();
+        }
+    }
+    Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+    for (Server_Card *card : hand->getCards()) {
+        if (card->getName() == name) {
+            CardToMove move;
+            move.set_card_id(card->getId());
+            GameEventStorage ges;
+            EXPECT_EQ(player->moveCard(ges, hand, {&move}, stack, 0, 0), Response::RespOk);
             return stack->getCards().last();
         }
     }
@@ -270,7 +307,7 @@ TEST_F(DigDestinationZoneTest, ADestinationTheDigCanPlaceResolves)
 TEST_F(DigDestinationZoneTest, ARevealedDestinationOfCommandStaysManual)
 {
     startGame();
-    Server_Card *spell = cast(players[0], "Test Dig Rest Stack");
+    Server_Card *spell = cast(players[0], "Test Dig Rest Command");
     ASSERT_NE(spell, nullptr);
     const QList<int> before = ids(zone(players[0], ZoneNames::DECK));
     const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
@@ -289,6 +326,35 @@ TEST_F(DigDestinationZoneTest, AFoundDestinationOfStackStaysManual)
     GameEventStorage ges;
     resolve(players[0], spell, ges);
     EXPECT_EQ(ids(zone(players[0], ZoneNames::DECK)), before);
+}
+
+TEST_F(DigDestinationZoneTest, ANoneFoundDestinationOfSideboardStaysManual)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig None Zone");
+    ASSERT_NE(spell, nullptr);
+    const QList<int> before = ids(zone(players[0], ZoneNames::DECK));
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_EQ(ids(zone(players[0], ZoneNames::DECK)), before);
+}
+
+TEST_F(DigDestinationZoneTest, AnOptionalNoDestinationOfAnteStaysManual)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Optional Zone");
+    ASSERT_NE(spell, nullptr);
+    const QList<int> before = ids(zone(players[0], ZoneNames::DECK));
+    const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    const Event_PromptRequest ask = requestOf(ges);
+    if (ask.has_prompt()) {
+        GameEventStorage done;
+        answer(players[0], ask.prompt().prompt_id(), {1}, done); // decline the move
+    }
+    EXPECT_EQ(ids(zone(players[0], ZoneNames::DECK)), before);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
 }
 
 } // namespace
