@@ -2330,9 +2330,9 @@ TEST_F(ManaTest, SwappedTextBoxTapsForManaAndAppearsInSourcesAndAutoTap)
     ASSERT_TRUE(bearFace && elfFace);
 
     TextBoxSwap swap;
-    swap.objectA = bear;
+    swap.serialA = bear->getSerial();
     swap.zoneChangesA = bear->getZoneChanges();
-    swap.objectB = elf;
+    swap.serialB = elf->getSerial();
     swap.zoneChangesB = elf->getZoneChanges();
     swap.endsWithEither = true;
     swap.facesForA = elfFace;
