@@ -186,7 +186,20 @@
             "do": "activate",
             "index": 0,
             "pay_cost": true
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Spinal Parasite"
+        },
+        {
+            "do": "answer_prompt",
+            "pick": [
+                "Plains"
+            ],
+            "expect": {
+                "accepted": true,
+                "offers": []
+            }
         }
-    ],
-    "xfail": "c10e367a support_mismatch (Spinal Parasite): RESOLVE_REFUSED: Spinal Parasite code : Plains has counter(s) of a named kind, not ; do it by hand"
+    ]
 }

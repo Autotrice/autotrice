@@ -57,6 +57,10 @@ struct ManaCost
 
     [[nodiscard]] int manaValue() const;
     [[nodiscard]] int genericAmount() const; ///< sum of Generic shards
+    /// Adds @p n generic mana (CR 107.4, 118.7) to the first Generic shard, or as a new leading one. No-op for n <= 0.
+    void addGeneric(int n);
+    /// Folds every Generic shard into one leading shard ("2 G", not "1 G 1"); none is left when the total is 0.
+    void foldGeneric();
     [[nodiscard]] int xCount() const;        ///< number of X shards
     [[nodiscard]] int count(ManaShard::Kind kind) const;
     /// How many shards of exactly this colour letter (Colored shards only).

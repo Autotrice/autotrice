@@ -8842,20 +8842,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             } else {
                 cost = cost.plus(extra.options.at(chosen));
                 // The cost text stays readable: one generic shard ("2 G", not "1 G 1").
-                int generic = 0;
-                for (int i = cost.mana.shards.size() - 1; i >= 0; --i) {
-                    if (cost.mana.shards[i].kind == rules::ManaShard::Generic) {
-                        generic += cost.mana.shards[i].generic;
-                        cost.mana.shards.removeAt(i);
-                    }
-                }
-                if (generic > 0) {
-                    rules::ManaShard shard;
-                    shard.kind = rules::ManaShard::Generic;
-                    shard.generic = generic;
-                    shard.text = QString::number(generic);
-                    cost.mana.shards.prepend(shard);
-                }
+                cost.mana.foldGeneric();
             }
         }
     }

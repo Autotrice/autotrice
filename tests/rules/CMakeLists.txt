@@ -289,3 +289,4 @@ cockatrice_add_test(NAME card_script_test SOURCES t8_127_card_valued_references_
 cockatrice_add_test(NAME card_script_test SOURCES t8_374_effect_memory_remembered_and_imprinted_rememb_p2_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME asks_at_resolve_test SOURCES asks_at_resolve_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME asks_pick_test SOURCES asks_pick_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME fold_generic_test SOURCES fold_generic_test.cpp LIBS libcockatrice_rules)
