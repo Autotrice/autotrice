@@ -27,7 +27,7 @@ std::shared_ptr<const EffectHandler> makePutStickerHandler();
 
 QString EffectPlanContext::sourceLabel() const
 {
-    return spell && !spell->getFaceDown() ? spell->getName() : QString();
+    return effecthandlers::sourceLabelOf(spell);
 }
 
 QString EffectPlanContext::sourceLabelOr(const QString &fallback) const
@@ -209,6 +209,11 @@ Server_Player *findLivePlayer(Server_Game *game, int playerId)
 {
     auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(playerId, nullptr));
     return (player && !player->getConceded()) ? player : nullptr;
+}
+
+QString sourceLabelOf(const Server_Card *source)
+{
+    return source && !source->getFaceDown() ? source->getName() : QString();
 }
 
 QString nameOf(const Server_Card *card)

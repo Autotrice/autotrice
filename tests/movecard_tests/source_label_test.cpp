@@ -58,3 +58,12 @@ TEST(SourceLabelTest, ATriggerAnnotationNamesAFaceUpSourceAndNeverReadsBlankForA
     EXPECT_EQ(effecthandlers::triggerAnnotation(ctx, QStringLiteral("draw")),
               QStringLiteral("Trigger: a face-down card \u2014 draw"));
 }
+
+TEST(SourceLabelTest, ADamageSourceCardFollowsTheSameRule)
+{
+    EXPECT_TRUE(effecthandlers::sourceLabelOf(nullptr).isEmpty());
+    Server_Card card({QStringLiteral("Test Source"), QStringLiteral("x")}, 1, 0, 0);
+    EXPECT_EQ(effecthandlers::sourceLabelOf(&card), QStringLiteral("Test Source"));
+    card.setFaceDown(true);
+    EXPECT_TRUE(effecthandlers::sourceLabelOf(&card).isEmpty());
+}
