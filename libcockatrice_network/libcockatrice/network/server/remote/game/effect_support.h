@@ -327,6 +327,23 @@ inline std::optional<Amount> readAmount(const rules::ScriptAbility &link,
     return amount;
 }
 
+/// #4493: how many times, how much or how many of something @p link does. The one rule for an amount of zero: a known
+/// amount below 1 is 0 (CR 107.1b), and an effect told to do something 0 times resolves and does nothing (CR 609.3), so
+/// an arm that gets 0 returns with no step and no refusal, having recorded a known 0 where the link remembers its
+/// amount. Empty only when the amount can't be worked out: that stays refused, with the arm's own reason. Refusing
+/// both in one condition mixes the two up; zero_amount_guard_test fails for it.
+inline std::optional<int> readCount(const rules::ScriptAbility &link,
+                                    const QString &key,
+                                    const EffectPlanContext &ctx,
+                                    const QString &fallback = {})
+{
+    int value = 0;
+    if (!amountOf(link, key, ctx, &value, fallback)) {
+        return std::nullopt;
+    }
+    return qMax(0, value);
+}
+
 /// WITH-TOTAL-CMC: reads `WithTotalCMC$` of @p link. *present says whether the key is there; returns false when it
 /// is there but can't be worked out (the caller refuses and the effect stays manual).
 inline bool totalCmcLimit(const rules::ScriptAbility &link, const EffectPlanContext &ctx, bool *present, int *limit)

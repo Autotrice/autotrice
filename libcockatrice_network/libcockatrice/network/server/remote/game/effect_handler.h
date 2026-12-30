@@ -532,6 +532,8 @@ public:
     void remove(const QString &family);
     [[nodiscard]] const EffectHandler *find(const QString &api) const;
     [[nodiscard]] const EffectHandler *findFamily(const QString &family) const;
+    /// Every API a handler is registered for (what a guard test must cover).
+    [[nodiscard]] QStringList apis() const;
 
 private:
     EffectHandlerRegistry();

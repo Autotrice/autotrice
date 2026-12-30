@@ -391,13 +391,13 @@ TEST_F(PreventDamageParamsTest, MoreTargetsThanTheTotalIsRefusedAndChangesNothin
     EXPECT_EQ(game->preventShieldOf(2, -1), 0);
 }
 
-TEST_F(PreventDamageParamsTest, ZeroTotalIsRefusedAndChangesNothing)
+TEST_F(PreventDamageParamsTest, ZeroTotalResolvesAndChangesNothing)
 {
     startGame();
     Server_Card *ward = put(players[0], "Test Zero Ward", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], ward, players[1]), Response::RespOk);
     GameEventStorage ges;
-    EXPECT_EQ(resolve(players[0], ward, ges), Response::RespContextError);
+    EXPECT_EQ(resolve(players[0], ward, ges), Response::RespOk); // #4493
     EXPECT_EQ(game->preventShieldOf(1, -1), 0);
 }
 

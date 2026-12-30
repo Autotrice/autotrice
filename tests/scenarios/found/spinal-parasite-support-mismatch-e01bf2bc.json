@@ -187,6 +187,5 @@
             "index": 0,
             "pay_cost": true
         }
-    ],
-    "xfail": "e01bf2bc support_mismatch (Spinal Parasite): RESOLVE_REFUSED: Spinal Parasite code : Mountain has counter(s) of a named kind, not ; do it by hand"
+    ]
 }

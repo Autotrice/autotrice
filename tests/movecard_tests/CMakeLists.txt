@@ -32,6 +32,7 @@ set_source_files_properties(
   replacement_gate_retire_test.cpp
   t8_951_manifest_targeted_players_choose_from_hand_test.cpp
   fix_4374_move_intent_test.cpp
+  zero_amount_guard_test.cpp
   PROPERTIES COMPILE_DEFINITIONS "COCKATRICE_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
 )
 
