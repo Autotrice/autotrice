@@ -167,10 +167,7 @@ public:
             what += QStringLiteral(", left on top");
         }
         if (movedCardId >= 0) {
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::Handler;
-            step.handler = kFamily;
-            step.playerId = controller->getPlayerId();
+            ResolveUndoStep step = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), -1);
             step.data.insert(QStringLiteral("card"), movedCardId);
             step.data.insert(QStringLiteral("to"), movedTo);
             undoSteps.append(step);

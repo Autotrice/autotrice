@@ -188,10 +188,7 @@ public:
             player->cmdShuffle(shuffle, shuffleRc, ges); // the shuffle event, as by hand
         }
 
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = player->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, player->getPlayerId(), -1);
         step.data.insert(QStringLiteral("shuffled"), result.shuffle);
         step.data.insert(QStringLiteral("revealed"), toVariants(result.revealed));
         step.data.insert(QStringLiteral("foundIds"), toVariants(movedFound));

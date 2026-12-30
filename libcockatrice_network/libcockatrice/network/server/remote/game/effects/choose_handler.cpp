@@ -1031,11 +1031,8 @@ public:
             return; // the source left the battlefield: a new object keeps nothing
         }
         if (kind == ChosenPlayer) {
-            ResolveUndoStep undo;
-            undo.kind = ResolveUndoStep::Handler;
-            undo.handler = kStateFamily;
-            undo.playerId = controller->getPlayerId();
-            undo.cardId = source->getId();
+            ResolveUndoStep undo =
+                effecthandlers::handlerStep(kStateFamily, controller->getPlayerId(), source->getId());
             undo.data.insert(kKind, static_cast<int>(kind));
             undo.data.insert(kBeforeKnown, source->getChosenPlayerId());
             source->setChosenPlayerId(players.value(0, -1));
@@ -1102,11 +1099,7 @@ public:
             source->setChosenCards(after);
         }
         serverrules::invalidateActiveEvalCache(controller->getGame());
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kStateFamily;
-        step.playerId = controller->getPlayerId();
-        step.cardId = source->getId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kStateFamily, controller->getPlayerId(), source->getId());
         step.data.insert(kKind, static_cast<int>(kind));
         step.data.insert(kBefore, cardRefs(before));
         QStringList playerIds;
@@ -2106,11 +2099,7 @@ void applyValue(Server_Card *card,
     store(controller, ges, card, kind == ChoiceKind::Type ? value : oldType,
           kind == ChoiceKind::Color ? value : oldColor, kind == ChoiceKind::Name ? value : oldName);
 
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = kFamily;
-    step.playerId = controller->getPlayerId();
-    step.cardId = card->getId();
+    ResolveUndoStep step = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
     step.data.insert(kType, oldType);
     step.data.insert(kColor, oldColor);
     step.data.insert(kName, oldName);
@@ -2143,11 +2132,7 @@ public:
                                       annotationWith(oldAnnotation, card->chosenSummary()));
         serverrules::invalidateActiveEvalCache(controller->getGame());
 
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = controller->getPlayerId();
-        step.cardId = card->getId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
         step.data.insert(kType, card->getChosenType());
         step.data.insert(kColor, card->getChosenColor());
         step.data.insert(kName, oldName);
@@ -2206,11 +2191,7 @@ void effecthandlers::applyChosenNumber(Server_Card *card,
                                        GameEventStorage &ges,
                                        QList<ResolveUndoStep> &undoSteps)
 {
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = kFamily;
-    step.playerId = controller->getPlayerId();
-    step.cardId = card->getId();
+    ResolveUndoStep step = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
     step.data.insert(kType, card->getChosenType());
     step.data.insert(kColor, card->getChosenColor());
     step.data.insert(kName, card->getChosenName());
@@ -2235,11 +2216,7 @@ void effecthandlers::applyChosenParity(Server_Card *card,
                                        GameEventStorage &ges,
                                        QList<ResolveUndoStep> &undoSteps)
 {
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = kFamily;
-    step.playerId = controller->getPlayerId();
-    step.cardId = card->getId();
+    ResolveUndoStep step = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
     step.data.insert(kType, card->getChosenType());
     step.data.insert(kColor, card->getChosenColor());
     step.data.insert(kName, card->getChosenName());
@@ -2262,11 +2239,7 @@ void effecthandlers::applyChosenMode(Server_Card *card,
                                      GameEventStorage &ges,
                                      QList<ResolveUndoStep> &undoSteps)
 {
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = kFamily;
-    step.playerId = controller->getPlayerId();
-    step.cardId = card->getId();
+    ResolveUndoStep step = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
     step.data.insert(kType, card->getChosenType());
     step.data.insert(kColor, card->getChosenColor());
     step.data.insert(kName, card->getChosenName());

@@ -76,10 +76,7 @@ QVariantList libraryOrderOf(const Server_CardZone *deck)
 /// The undo step of a shuffle of @p player's library: it keeps the order the shuffle is about to replace.
 ResolveUndoStep shuffleUndoStep(Server_Player *player, const Server_CardZone *deck)
 {
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = kShuffleFamily;
-    step.playerId = player->getPlayerId();
+    ResolveUndoStep step = effecthandlers::handlerStep(kShuffleFamily, player->getPlayerId(), -1);
     step.data.insert(kOrderKey, libraryOrderOf(deck));
     return step;
 }
@@ -208,11 +205,8 @@ public:
                 castMove.set_card_id(castPos);
                 if (mutators::moveCard(player, ges, deck, {&castMove}, stack, int(stack->getCards().size()), 0) ==
                     Response::RespOk) {
-                    ResolveUndoStep castStep;
-                    castStep.kind = ResolveUndoStep::Handler;
-                    castStep.handler = kFamily;
-                    castStep.playerId = player->getPlayerId();
-                    castStep.cardId = spell->getId();
+                    ResolveUndoStep castStep =
+                        effecthandlers::handlerStep(kFamily, player->getPlayerId(), spell->getId());
                     castStep.data.insert(QStringLiteral("search"), true);
                     castStep.data.insert(QStringLiteral("origin"), QString(ZoneNames::DECK));
                     castStep.data.insert(QStringLiteral("zone"), QString(ZoneNames::STACK));
@@ -261,11 +255,7 @@ public:
                     continue;
                 }
                 // A face-down or cross-player move gives the card a new id, read here after the move.
-                ResolveUndoStep moveStep;
-                moveStep.kind = ResolveUndoStep::Handler;
-                moveStep.handler = kFamily;
-                moveStep.playerId = player->getPlayerId();
-                moveStep.cardId = card->getId();
+                ResolveUndoStep moveStep = effecthandlers::handlerStep(kFamily, player->getPlayerId(), card->getId());
                 moveStep.data.insert(QStringLiteral("search"), true);
                 moveStep.data.insert(QStringLiteral("origin"), origin);
                 moveStep.data.insert(QStringLiteral("zone"), destination);
@@ -471,10 +461,7 @@ public:
             }
             remembered->produced = true;
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = player->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, player->getPlayerId(), -1);
         step.data.insert(QStringLiteral("libMove"), true);
         step.data.insert(QStringLiteral("zone"), destination);
         step.data.insert(QStringLiteral("pos"), pos);

@@ -100,10 +100,7 @@ public:
         if (keys.isEmpty()) {
             return;
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = game->getActivePlayer();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, game->getActivePlayer(), -1);
         step.data.insert(QStringLiteral("grants"), keys.join(QLatin1Char(';')));
         undoSteps.append(step);
     }

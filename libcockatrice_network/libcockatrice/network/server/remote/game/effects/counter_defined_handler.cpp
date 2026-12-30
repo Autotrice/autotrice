@@ -163,11 +163,8 @@ public:
                                                                  subject.card, -1, nullptr, QString(), QString(),
                                                                  number); // TriggerCount$Amount: the N
                 }
-                ResolveUndoStep undoStep;
-                undoStep.kind = ResolveUndoStep::Handler;
-                undoStep.handler = kFamily;
-                undoStep.playerId = subject.controller->getPlayerId();
-                undoStep.cardId = subject.card->getId();
+                ResolveUndoStep undoStep =
+                    effecthandlers::handlerStep(kFamily, subject.controller->getPlayerId(), subject.card->getId());
                 undoSteps.append(undoStep);
             }
         }

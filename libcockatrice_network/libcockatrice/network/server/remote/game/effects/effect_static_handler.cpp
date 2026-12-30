@@ -315,11 +315,7 @@ public:
                          !entry.abilities.isEmpty())) {
             entry.id = game->addEffectStatic(entry);
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = entry.controllerId;
-        undoStep.cardId = entry.sourceCardId;
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, entry.controllerId, entry.sourceCardId);
         undoStep.data.insert(QStringLiteral("sourcePlayerId"), entry.sourcePlayerId);
         undoStep.data.insert(QStringLiteral("svar"), entry.statics.join(QLatin1Char(',')));
         undoStep.data.insert(QStringLiteral("replacements"), entry.replacements.join(QLatin1Char(',')));
@@ -1653,10 +1649,7 @@ public:
                 keys.append(key);
             }
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFlashbackFamily;
-        step.playerId = caster->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFlashbackFamily, caster->getPlayerId(), -1);
         step.data.insert(QStringLiteral("grants"), keys.join(QLatin1Char(';')));
         step.data.insert(QStringLiteral("castKeywords"), keywordIds.join(QLatin1Char(',')));
         undoSteps.append(step);

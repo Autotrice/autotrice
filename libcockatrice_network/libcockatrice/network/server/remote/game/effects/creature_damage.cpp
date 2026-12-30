@@ -215,11 +215,7 @@ void regenerateCard(Server_Game *game,
     // REGEN-THIS-TURN: the shield was used (or the card regenerates itself), so this permanent regenerated once more
     // this turn. The resolve's history snapshot puts it back if the resolve is undone.
     game->noteRegenerated(qMakePair(card->getSerial(), card->getZoneChanges()));
-    ResolveUndoStep undoStep;
-    undoStep.kind = ResolveUndoStep::Handler;
-    undoStep.handler = QStringLiteral("Regenerate");
-    undoStep.playerId = playerId;
-    undoStep.cardId = card->getId();
+    ResolveUndoStep undoStep = effecthandlers::handlerStep(QStringLiteral("Regenerate"), playerId, card->getId());
     undoStep.tappedBefore = card->getTapped();
     undoStep.delta = card->getDamage();
     if (found) {

@@ -85,10 +85,7 @@ public:
         if (!deduped) {
             entry.id = game->addEffectStatic(entry);
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = entry.controllerId;
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, entry.controllerId, -1);
         undoStep.data.insert(QStringLiteral("effectId"), deduped ? -1 : entry.id);
         undoSteps.append(undoStep);
     }

@@ -244,10 +244,7 @@ void executeMillStep(Server_Game *game,
             shuffleCmd.set_zone_name(ZoneNames::DECK);
             ResponseContainer shuffleRc(0);
             p->cmdShuffle(shuffleCmd, shuffleRc, ges);
-            ResolveUndoStep shuffleStep;
-            shuffleStep.kind = ResolveUndoStep::Handler;
-            shuffleStep.handler = QStringLiteral("Shuffle");
-            shuffleStep.playerId = p->getPlayerId();
+            ResolveUndoStep shuffleStep = effecthandlers::handlerStep(QStringLiteral("Shuffle"), p->getPlayerId(), -1);
             shuffleStep.data.insert(QStringLiteral("order"), order);
             record.append(shuffleStep);
         }

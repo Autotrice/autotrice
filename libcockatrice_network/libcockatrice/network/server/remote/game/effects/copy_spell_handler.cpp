@@ -348,10 +348,7 @@ public:
                 game->noteTriggerEvent(event);
             }
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = caster->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, caster->getPlayerId(), -1);
         step.data.insert(kCopyIds, ids);
         undoSteps.append(step);
     }

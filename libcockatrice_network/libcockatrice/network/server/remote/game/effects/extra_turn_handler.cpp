@@ -58,10 +58,7 @@ public:
             }
             entries.append(QString::number(id));
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = players.first();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, players.first(), -1);
         step.data.insert(QStringLiteral("players"), entries);
         step.data.insert(QStringLiteral("count"), count);
         step.data.insert(QStringLiteral("skip"), skip);
@@ -130,10 +127,7 @@ public:
         for (int id : players) {
             entries.append(QString::number(game->addPhaseSkip(id, phaseMask, span)));
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = players.first();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, players.first(), -1);
         step.data.insert(QStringLiteral("phaseSkips"), entries);
         undoSteps.append(step);
     }
@@ -162,10 +156,7 @@ public:
             return;
         }
         game->setActivePhase(phase + 1);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = playerId;
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, playerId, -1);
         step.data.insert(QStringLiteral("stepLeft"), phase);
         undoSteps.append(step);
     }

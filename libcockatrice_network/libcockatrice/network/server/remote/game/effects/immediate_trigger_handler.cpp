@@ -185,11 +185,7 @@ public:
         notice.set_card_name(name.toStdString());
         ges.enqueueGameEvent(notice, caster->getPlayerId());
 
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = caster->getPlayerId();
-        undoStep.cardId = offer->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, caster->getPlayerId(), offer->getId());
         undoSteps.append(undoStep);
     }
 
