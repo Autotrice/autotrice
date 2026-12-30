@@ -2267,8 +2267,9 @@ void applySelfColorCdas(const rules::CardScriptLibrary &library,
                 continue;
             }
             const QList<Server_Player *> players = livePlayers(game);
-            const rules::BoardView board =
-                buildBoard(players, library, player, card, anyTypeChangingStatic(players, library));
+            const std::shared_ptr<const rules::BoardView> boardShared =
+                buildBoardShared(players, library, player, card, anyTypeChangingStatic(players, library));
+            const rules::BoardView &board = *boardShared;
             if (color.condition.evaluate(color.condition.measure(board, face->svars)) != rules::Match::Yes) {
                 continue;
             }
@@ -7199,7 +7200,13 @@ rules::Match staticConditionMatch(Server_Game *game,
     if (!game || !controller || !condition.measurable(face.svars)) {
         return rules::Match::Unknown;
     }
-    rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
+    const std::shared_ptr<const rules::BoardView> shared =
+        buildBoardShared(players, library, controller, source, anyTypeChangingStatic(players, library));
+    // buildBoard already reads yourTurn from the controller's own game; only copy when @p game is a different one.
+    if (controller->getGame() == game) {
+        return condition.evaluate(condition.measure(*shared, face.svars));
+    }
+    rules::BoardView board = *shared;
     board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
     return condition.evaluate(condition.measure(board, face.svars));
 }
