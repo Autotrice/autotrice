@@ -1476,8 +1476,12 @@ TEST_F(GameStateSnapshotTest, ManaRecordEditedInPlaceIsNotTheSameState)
     const ManaState shared = a; // an untouched copy shares the list
     EXPECT_TRUE(a == shared);
     ManaState b = a;
-    b.history.first().riderAsked = true; // same size, same serial, one field changed
+    b.history.first().tappedNoted = true; // same size, same serial, one field changed
     EXPECT_FALSE(a == b);
+    // riderAsked follows the rider token, not undo (rsame(ManaRecord)): flipping it alone is the same state.
+    ManaState asked = a;
+    asked.history.first().riderAsked = true;
+    EXPECT_TRUE(a == asked);
     ManaState c = a;
     c.history.detach(); // a copy that no longer shares the list but holds the same records
     EXPECT_TRUE(a == c);
@@ -1497,13 +1501,17 @@ TEST_F(GameStateSnapshotTest, ManaRecordEditedInPlaceByALaterCommandIsRestored)
     state.history << rider;
     gamestate::Access::restoreMana(*p, state, nullptr);
 
-    roundTrip([&] { p->markRiderAsked(42, true); }, "rider asked");
-    ManaState now = GameStateSnapshot::capture(game).players.value(p0).mana;
-    ASSERT_EQ(now.history.size(), 1);
-    EXPECT_FALSE(now.history.first().riderAsked);
+    // markRiderAsked edits the record too, but its flag says whether the rider's question is open, which undo must not
+    // put back (T8148MisfiledRulesTest.UndoIsRefusedOnceTheRidersScryHasShownACard): no change for the diff.
+    const GameStateSnapshot beforeAsked = GameStateSnapshot::capture(game);
+    p->markRiderAsked(42, true);
+    const GameStateSnapshot afterAsked = GameStateSnapshot::capture(game);
+    EXPECT_TRUE(beforeAsked.sameAs(afterAsked));
+    EXPECT_TRUE(GameStateDelta::diff(beforeAsked, afterAsked).isEmpty());
+    p->markRiderAsked(42, false);
 
     roundTrip([&] { p->clearTappedNote(42); }, "tapped note cleared");
-    now = GameStateSnapshot::capture(game).players.value(p0).mana;
+    ManaState now = GameStateSnapshot::capture(game).players.value(p0).mana;
     ASSERT_EQ(now.history.size(), 1);
     EXPECT_TRUE(now.history.first().tappedNoted);
 }

@@ -513,8 +513,11 @@ inline bool rsame(const rules::ProvenanceLot &a, const rules::ProvenanceLot &b)
 }
 
 /// Every field but the undo steps of a left-the-battlefield cost (altLeft, leftStep), which have no comparison and are
-/// written once, with the record. A record is edited in place after it is pushed (Server_Player::markRiderAsked,
-/// clearTappedNote), so ManaState compares the history by its records, not by its length.
+/// written once, with the record, and riderAsked. A record is edited in place after it is pushed (clearTappedNote), so
+/// ManaState compares the history by its records, not by its length.
+/// riderAsked is left out on purpose: it says whether the waiting rider's question is open (set when it asks, cleared
+/// when it finishes, kept by a cancel), so it follows the rider token, not undo. Comparing it put the flag back to
+/// true when the rider's finished resolve was undone, and the mana could then not be undone (#4669, t8_148).
 inline bool rsame(const ManaRecord &a, const ManaRecord &b)
 {
     const auto fields = [](const ManaRecord &x) {
@@ -558,10 +561,9 @@ inline bool rsame(const ManaRecord &a, const ManaRecord &b)
             loyaltyDelta, loyaltyBefore, loyaltyPrevEpoch, counterAllRecorded, counterAllSourceId, counterAllType,
             counterAllRemoved, rollRecorded, selfCostSourceId, selfUntapped, selfCounterType, selfCounterRemoved,
             selfCounterBefore, xCounter, xRemoved, xBefore, riderSvar, riderRecord, bonusRiders, riderFace, riderAsks,
-            riderTokenId, riderAsked, notTapped, untappedSource, sacrificed, leftTo, sacrificedCardId,
-            sacrificedCardIds, xPaid, paidSacrificed, paidDiscarded, paidExiled, paidReturned, paidTapped,
-            turnHistoryBefore, turnHistoryEpoch, offeredTokens, unearthTurnEpoch, unearthZoneChanges, unearthHaste,
-            serial);
+            riderTokenId, notTapped, untappedSource, sacrificed, leftTo, sacrificedCardId, sacrificedCardIds, xPaid,
+            paidSacrificed, paidDiscarded, paidExiled, paidReturned, paidTapped, turnHistoryBefore, turnHistoryEpoch,
+            offeredTokens, unearthTurnEpoch, unearthZoneChanges, unearthHaste, serial);
     };
     return rsame(fields(a), fields(b));
 }
