@@ -680,10 +680,8 @@ public:
                             playerIds.append(target.player->getPlayerId());
                         }
                     }
-                    if (playerIds.isEmpty()) {
-                        if (ctx.targetPlayer) {
-                            playerIds.append(ctx.targetPlayer->getPlayerId());
-                        }
+                    if (playerIds.isEmpty() && ctx.targetPlayer) {
+                        playerIds.append(ctx.targetPlayer->getPlayerId());
                     }
                 }
                 if (playerIds.isEmpty()) {
