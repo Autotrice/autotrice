@@ -9224,25 +9224,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // COST-PAID-LKI: an activated ability whose cost sacrifices or discards cards, or a spell whose own cost has
     // exactly one sacrifice. The part is taken out of the cost the pool pays, the payer picks the cards (or it is the
     // source itself), and the cards' last-known facts go on the token.
-    const auto pickPartsOf = [](const rules::Cost &paid) {
-        int count = 0;
-        for (const rules::CostPart &part : paid.parts) {
-            if (part.kind == QLatin1String("Reveal") || part.kind == QLatin1String("Behold")) {
-                // Only one the server can ask for; another (`Reveal<X/Card.White>`) is left to the player.
-                rules::AltCostPick readable;
-                QStringList unread;
-                count += rules::AltCostPick::fromAbilityCostPart(part, readable, unread) ? 1 : 0;
-                continue;
-            }
-            count += (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard") ||
-                      part.kind == QLatin1String("Return") || part.kind == QLatin1String("Exile") ||
-                      part.kind == QLatin1String("ExileFromGrave") || part.kind == QLatin1String("ExileFromHand") ||
-                      part.kind == QLatin1String("tapXType") || part.kind == QLatin1String("Unattach"))
-                         ? 1
-                         : 0;
-        }
-        return count;
-    };
+    const auto pickPartsOf = [](const rules::Cost &paid) { return effecthandlers::costPickParts(paid); };
     bool spellSacPicked = false;
     if (!spell->isOfferedAbility() && !request.hasCost && !altSelected && costProblems.isEmpty() && library) {
         spellSacPicked = pickPartsOf(cost) == 1;
@@ -11353,7 +11335,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             for (const RememberedObject &object : ownCostExiled) {
                 if (Server_Card *exiled = serverrules::sameObject(game, object)) {
                     record.exiledWithIds.append(
-                        effecthandlers::addExiledWithRecord(game, host, host->getZoneChanges(), player, exiled));
+                        effecthandlers::addExiledWithRecord(game, host, effectsupport::zoneChangesAsSource(spell, host),
+                                                            player, exiled));
                 }
             }
         }

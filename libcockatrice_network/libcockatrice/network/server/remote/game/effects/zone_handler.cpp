@@ -7167,9 +7167,17 @@ static bool exilesUnrecorded(const rules::CardFace *face)
         // `ExiledMoveToGrave<...>` moves a card out of exile; it is not an exile.
         QString cost = line.param(QStringLiteral("Cost"));
         cost.remove(QRegularExpression(QStringLiteral("ExiledMoveToGrave<[^>]*>")));
-        // A pick part of the host's own cost (`Exile<1/Creature>`, `ExileFromGrave<..>`, `ExileFromHand<..>`) is exiled
-        // by CostPayer, which records it with the host (CR 607.2a).
-        cost.remove(QRegularExpression(QStringLiteral("\\bExile(?:FromGrave|FromHand)?<[^>]*>")));
+        // The exile parts of the host's own cost that CostPayer picks are recorded with the host (CR 607.2a); any
+        // other (an X amount, a second pick part) is paid by hand and not recorded.
+        const rules::Cost parsed = rules::Cost::parse(cost);
+        if (effecthandlers::costExilesArePicked(parsed)) {
+            for (const rules::CostPart &part : parsed.parts) {
+                if (part.kind == QLatin1String("Exile") || part.kind == QLatin1String("ExileFromGrave") ||
+                    part.kind == QLatin1String("ExileFromHand")) {
+                    cost.remove(part.raw);
+                }
+            }
+        }
         if (cost.contains(QLatin1String("Exile"))) {
             return true;
         }
@@ -7182,6 +7190,43 @@ static bool exilesUnrecorded(const rules::CardFace *face)
     return std::any_of(face->abilities.cbegin(), face->abilities.cend(), unrecorded) ||
            std::any_of(face->svars.cbegin(), face->svars.cend(),
                        [&](const QString &line) { return unrecorded(rules::ScriptAbility::parse(line)); });
+}
+
+int effecthandlers::costPickParts(const rules::Cost &paid)
+{
+    int count = 0;
+    for (const rules::CostPart &part : paid.parts) {
+        if (part.kind == QLatin1String("Reveal") || part.kind == QLatin1String("Behold")) {
+            // Only one the server can ask for; another (`Reveal<X/Card.White>`) is left to the player.
+            rules::AltCostPick readable;
+            QStringList unread;
+            count += rules::AltCostPick::fromAbilityCostPart(part, readable, unread) ? 1 : 0;
+            continue;
+        }
+        count += (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard") ||
+                  part.kind == QLatin1String("Return") || part.kind == QLatin1String("Exile") ||
+                  part.kind == QLatin1String("ExileFromGrave") || part.kind == QLatin1String("ExileFromHand") ||
+                  part.kind == QLatin1String("tapXType") || part.kind == QLatin1String("Unattach"))
+                     ? 1
+                     : 0;
+    }
+    return count;
+}
+
+bool effecthandlers::costExilesArePicked(const rules::Cost &cost)
+{
+    if (costPickParts(cost) != 1) {
+        return false;
+    }
+    for (const rules::CostPart &part : cost.parts) {
+        if (part.kind == QLatin1String("Exile") || part.kind == QLatin1String("ExileFromGrave") ||
+            part.kind == QLatin1String("ExileFromHand")) {
+            rules::AltCostPick readable;
+            QStringList unread;
+            return rules::AltCostPick::fromAbilityCostPart(part, readable, unread);
+        }
+    }
+    return false;
 }
 
 QString

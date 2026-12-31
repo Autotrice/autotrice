@@ -126,6 +126,22 @@ const char *kScripts[][2] = {
      "SVar:TrigChangeZone:DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Hand\n"
      "SVar:PlayMain1:TRUE\n"
      "DeckHints:Type$Goblin\n"},
+    // An exile cost CostPayer cannot pick (an X amount): paid by hand, so the server does not know what was exiled.
+    {"hand_keeper",
+     "Name:Test Hand Keeper\nManaCost:G\nTypes:Creature Elf\nPT:2/2\n"
+     "A:SP$ PermanentCreature | Cost$ G Exile<X/Creature>\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile\n"
+     "SVar:TrigExile:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature.OppCtrl\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigReturn\n"
+     "SVar:TrigReturn:DB$ ChangeZoneAll | ChangeType$ Card.ExiledWithSource | Origin$ Exile | Destination$ Hand\n"},
+    // A delve another permanent grants: not the spell's own cost.
+    {"delver",
+     "Name:Test Delver\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigReturn\n"
+     "SVar:TrigReturn:DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Hand\n"},
+    {"delve_granter",
+     "Name:Test Delve Granter\nManaCost:G\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Delve\n"},
     {"instant", "Name:Test Instant\nManaCost:U\nTypes:Instant\n"},
     {"sorcery", "Name:Test Sorcery\nManaCost:U\nTypes:Sorcery\n"},
     // The real Forge scripts of Fear of Abduction and Murktide Regent.
@@ -165,6 +181,9 @@ std::string makeDeck()
     deck.addCard("Test Goblin", "main");
     deck.addCard("Champion of the Weird", "main");
     deck.addCard("Fear of Abduction", "main");
+    deck.addCard("Test Hand Keeper", "main");
+    deck.addCard("Test Delver", "main");
+    deck.addCard("Test Delve Granter", "main");
     deck.addCard("Murktide Regent", "main");
     for (int i = 0; i < 3; ++i) {
         deck.addCard("Test Instant", "main");
@@ -662,6 +681,72 @@ TEST_F(BeholdExileTest, FearOfAbductionReturnsBothExiledCreaturesWhenItLeaves)
     EXPECT_EQ(handSize(opponent), theirHand + 1) << "the creature its trigger exiled returns";
     EXPECT_TRUE(zone(p, ZoneNames::EXILE)->getCards().isEmpty());
     EXPECT_TRUE(zone(opponent, ZoneNames::EXILE)->getCards().isEmpty());
+}
+
+/// An exile cost CostPayer does not pick (here an X amount) is paid by hand: the exile is not recorded, so the
+/// leaves trigger must refuse ("resolve it by hand") instead of returning only what the ETB exiled.
+TEST_F(BeholdExileTest, AHandPaidExileCostMakesTheReturnTriggerRefuse)
+{
+    SETUP(p);
+    emptyHandOf(p, "Test Hand Keeper");
+    Server_Player *opponent = players[1];
+    Server_Card *theirGoblin = put(opponent, "Test Goblin");
+    Server_Card *spell = put(p, "Test Hand Keeper", ZoneNames::STACK);
+    ASSERT_TRUE(theirGoblin && spell);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    game->offerTriggers(ges);
+    const auto offerOn = [&]() -> Server_Card * {
+        for (Server_Card *card : zone(p, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                return card;
+            }
+        }
+        return nullptr;
+    };
+    Server_Card *enters = offerOn();
+    ASSERT_NE(enters, nullptr);
+    ASSERT_EQ(arrow(p, enters, theirGoblin), Response::RespOk);
+    ASSERT_EQ(resolve(p, enters, ges), Response::RespOk);
+    ASSERT_EQ(zone(opponent, ZoneNames::EXILE)->getCards().size(), 1);
+    GameCommand command;
+    auto *dies = command.MutableExtension(Command_MoveCard::ext);
+    dies->set_start_player_id(p->getPlayerId());
+    dies->set_start_zone(ZoneNames::TABLE);
+    dies->mutable_cards_to_move()->add_card()->set_card_id(spell->getId());
+    dies->set_target_player_id(p->getPlayerId());
+    dies->set_target_zone(ZoneNames::GRAVE);
+    dies->set_x(0);
+    dies->set_y(0);
+    ResponseContainer rc(0);
+    ASSERT_EQ(p->processGameCommand(command, rc, ges), Response::RespOk);
+    Server_Card *leaves = offerOn();
+    ASSERT_NE(leaves, nullptr);
+    EXPECT_NE(resolve(p, leaves, ges), Response::RespOk);
+    EXPECT_EQ(zone(opponent, ZoneNames::EXILE)->getCards().size(), 1) << "nothing returned as if it were complete";
+}
+
+/// CR 607.2a: a Delve another permanent grants is not the spell's own cost, so what it exiles is not exiled with it.
+TEST_F(BeholdExileTest, AGrantedDelveExilesNothingWithTheSpell)
+{
+    SETUP(p);
+    for (const char *name : {"Test Delver", "Test Delve Granter"}) {
+        emptyHandOf(p, name);
+    }
+    ASSERT_NE(put(p, "Test Delve Granter"), nullptr);
+    Server_Card *first = put(p, "Test Instant", ZoneNames::GRAVE);
+    Server_Card *second = put(p, "Test Sorcery", ZoneNames::GRAVE);
+    Server_Card *spell = put(p, "Test Delver", ZoneNames::STACK);
+    ASSERT_TRUE(first && second && spell);
+    GameEventStorage ges;
+    Pay payment;
+    payment.hasPayment = true;
+    payment.g = 1;
+    payment.picks = {first->getId(), second->getId()};
+    const Paid paid = pay(p, spell, ges, payment);
+    ASSERT_EQ(paid.code, Response::RespOk) << paid.response.DebugString();
+    ASSERT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 2) << "the delve was paid";
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
 /// #4594, CR 607.2a: the cards Murktide Regent's own Delve exiles are exiled with it, so it enters with a counter for

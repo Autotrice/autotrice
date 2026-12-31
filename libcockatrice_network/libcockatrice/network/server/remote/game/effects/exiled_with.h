@@ -1,6 +1,7 @@
 #ifndef EXILED_WITH_H
 #define EXILED_WITH_H
 
+#include <libcockatrice/rules/cost.h>
 #include "../effect_handler.h"
 
 #include <functional>
@@ -16,6 +17,14 @@ QString planRecordingExile(const rules::ScriptAbility &link,
                            const EffectPlanContext &ctx,
                            EffectPlan &out,
                            const std::function<QString()> &planMove);
+
+/// COST-PAID-LKI: how many parts of @p cost CostPayer asks the payer to pick cards for (a sacrifice, discard, exile,
+/// return, tap, behold or reveal it can read). The one count the payment and the exiled-with check share.
+int costPickParts(const rules::Cost &cost);
+
+/// EXILED-WITH: true when every exile part of @p cost is one CostPayer picks and records with the host: it is the
+/// cost's only pick part and it can be read (not an X or "1+" amount). Anything else is left to the player.
+bool costExilesArePicked(const rules::Cost &cost);
 
 /// EXILED-WITH: whether @p host's script reads `Defined$ ExiledWith` (only such hosts keep a record).
 bool hostReadsExiledWith(const rules::CardScriptLibrary &library, const Server_Card *host);
