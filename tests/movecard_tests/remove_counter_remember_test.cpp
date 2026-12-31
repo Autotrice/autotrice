@@ -9,6 +9,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "movecard_test_fixture.h"
@@ -335,7 +336,6 @@ protected:
     }
 };
 
-
 TEST_F(RemoveCounterRememberTest, RemovedCountDrawsAndTheWholeResolveUndoes)
 {
     startGame();
@@ -379,7 +379,7 @@ TEST_F(RemoveCounterRememberTest, FixedAmountRemovesOneAndDraws)
 }
 
 /// Activates ability @p index with @p have +1/+1 counters, undoes it if @p undoes, and checks counters and cards drawn.
-#define EXPECT_REMOVE(index, have, left, drawn)                                                                       \
+#define EXPECT_REMOVE(index, have, left, drawn)                                                                        \
     do {                                                                                                               \
         startGame();                                                                                                   \
         Server_Card *card = put(players[0], QStringLiteral("Test Remover"));                                           \

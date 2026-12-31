@@ -10,6 +10,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
@@ -20,23 +21,23 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
+#include <QProcessEnvironment>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <QFile>
-#include <QProcessEnvironment>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
-#include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -47,7 +48,6 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -75,7 +75,8 @@ std::string makeDeck(bool withBanner)
     if (withBanner) {
         deck.setBannerCard(CardRef{"Test Leader"});
     }
-    for (const char *name : {"Test Convoker", "Test Plain", "Test Bear", "Test Knight", "Test Gold", "Test Golem", "Test Rock", "Aerial Boost"}) {
+    for (const char *name : {"Test Convoker", "Test Plain", "Test Bear", "Test Knight", "Test Gold", "Test Golem",
+                             "Test Rock", "Aerial Boost"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -108,9 +109,9 @@ struct Pay
     bool preview = false;
     bool hasPayment = false;
     int w = 0, u = 0, b = 0, r = 0, g = 0, c = 0;
-    QList<int> sources;          ///< card ids to tap (ability 0)
-    QList<QString> sourceChoice; ///< one choice per source, empty for none
-    QList<int> convoke;          ///< creatures to tap to convoke
+    QList<int> sources;           ///< card ids to tap (ability 0)
+    QList<QString> sourceChoice;  ///< one choice per source, empty for none
+    QList<int> convoke;           ///< creatures to tap to convoke
     QList<QString> convokeChoice; ///< one colour letter per creature, empty for the server's pick
 };
 
@@ -312,7 +313,11 @@ protected:
 };
 
 /// A fixture helper: sets the player's pool counters.
-#define POOL(p, w, g) do { setPool(p, "w", w); setPool(p, "g", g); } while (0)
+#define POOL(p, w, g)                                                                                                  \
+    do {                                                                                                               \
+        setPool(p, "w", w);                                                                                            \
+        setPool(p, "g", g);                                                                                            \
+    } while (0)
 
 TEST_F(ConvokeTest, CreaturesPayGenericAndTheSpellIsPaid)
 {
@@ -383,7 +388,8 @@ TEST_F(ConvokeTest, AColouredPipNeedsACreatureOfThatColour)
     EXPECT_EQ(paid.code, Response::RespContextError);
     // A white creature may pay {W}; a multicolour one picks.
     Server_Card *gold = put(p, "Test Gold");
-    paid = pay(p, spell, ges, Pay{.convoke = {gold->getId(), bear1->getId(), golem->getId()}, .convokeChoice = {"W", "", ""}});
+    paid = pay(p, spell, ges,
+               Pay{.convoke = {gold->getId(), bear1->getId(), golem->getId()}, .convokeChoice = {"W", "", ""}});
     EXPECT_TRUE(paid.response.paid());
     EXPECT_TRUE(gold->getTapped());
 }
@@ -439,7 +445,8 @@ TEST_F(ConvokeTest, MixesWithManaAndUndoRestoresTapsAndMana)
     Server_Card *bear = put(p, "Test Bear");
     GameEventStorage ges;
     // {2}{W}: Forest {G} + bear {1}... pays the generic; the knight pays {W}.
-    const Paid paid = pay(p, spell, ges, Pay{.sources = {forest->getId()}, .convoke = {knight->getId(), bear->getId()}});
+    const Paid paid =
+        pay(p, spell, ges, Pay{.sources = {forest->getId()}, .convoke = {knight->getId(), bear->getId()}});
     ASSERT_TRUE(paid.response.paid()) << paid.response.DebugString();
     EXPECT_TRUE(forest->getTapped());
     EXPECT_TRUE(knight->getTapped());
@@ -464,7 +471,8 @@ TEST_F(ConvokeTest, MoreCreaturesThanTheCostNeedsIsRefused)
     Server_Card *bear2 = put(p, "Test Bear");
     Server_Card *bear3 = put(p, "Test Bear");
     GameEventStorage ges;
-    const Paid paid = pay(p, spell, ges, Pay{.convoke = {knight->getId(), bear1->getId(), bear2->getId(), bear3->getId()}});
+    const Paid paid =
+        pay(p, spell, ges, Pay{.convoke = {knight->getId(), bear1->getId(), bear2->getId(), bear3->getId()}});
     EXPECT_EQ(paid.code, Response::RespContextError);
     EXPECT_FALSE(knight->getTapped());
     EXPECT_FALSE(bear3->getTapped());

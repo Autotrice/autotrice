@@ -11,6 +11,7 @@
 #include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_cast_options.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_effect_statics.h"
 #include "game/server_game.h"

@@ -218,6 +218,7 @@ add_library(
   game/server_arrow.cpp
   game/server_arrowtarget.cpp
   game/server_card.cpp
+  game/server_card_rules.cpp
   game/server_card_effects.cpp
   game/effects/link_expand.cpp
   game/effects/resolve_segment.cpp

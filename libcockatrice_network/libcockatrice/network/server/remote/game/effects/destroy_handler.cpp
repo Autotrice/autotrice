@@ -10,6 +10,7 @@
 #include "../effect_support_repeat.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_combat.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"

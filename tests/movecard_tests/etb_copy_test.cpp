@@ -10,6 +10,7 @@
 #include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_effect_statics.h"
 #include "game/server_enter_event.h"
 #include "game/server_game.h"
 #include "game/server_player.h"

@@ -1,14 +1,18 @@
 {
     "cards": [
-        "Swamp",
-        "Plains",
-        "Mountain",
-        "Forest",
         "Petty Larceny",
-        "Island"
+        "Island",
+        "Grizzly Bears",
+        "Divination",
+        "Plains",
+        "Lightning Bolt",
+        "Mountain",
+        "Swamp",
+        "Ornithopter",
+        "Forest"
     ],
     "name": "petty-larceny-undo-mismatch-b235b4fc",
-    "origin": "found by sim_runner --probe-card \"Petty Larceny\" --policy alt --seed 1: undo_mismatch (5 undo probe: redo-resolve of Petty Larceny did not restore the state:\n  - (lost) D.rfg#40 goo.gle/debugproto  id: 40 name: \"\" x: 0 y: 0 face_down: true tapped:)",
+    "origin": "found by sim_runner --probe-card \"Petty Larceny\" --policy alt --seed 1: undo_mismatch (5 undo probe: redo-resolve of Petty Larceny did not restore the state:\n  - (lost) D.rfg#40 goo.gle/debugproto  id: 40 name: \"\" x: 0 y: 0 face_down: true tapped:); re-recorded unshrunk for #4657, cut after the last undo the runner can replay",
     "setup": {
         "A": {
             "battlefield": [
@@ -31,56 +35,74 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Forest"
+                "Forest",
+                "Grizzly Bears",
+                "Ornithopter",
+                {
+                    "name": "Petty Larceny",
+                    "ready": true
+                }
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
                 "Petty Larceny"
             ],
             "library_top": [
-                "Forest",
-                "Island",
-                "Island",
-                "Forest",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
                 "Swamp",
-                "Island",
-                "Plains",
-                "Plains",
+                "Forest",
                 "Mountain",
                 "Plains",
                 "Mountain",
+                "Swamp",
                 "Forest"
             ]
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
+                "Grizzly Bears",
+                "Grizzly Bears"
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
-                "Island",
                 "Plains",
-                "Mountain",
+                "Island",
                 "Forest",
-                "Forest",
+                "Swamp",
+                "Island",
                 "Island",
                 "Swamp",
+                "Forest",
+                "Plains",
                 "Mountain",
-                "Swamp",
-                "Plains",
-                "Plains",
-                "Mountain"
+                "Mountain",
+                "Swamp"
             ]
         },
         "active": "A",
         "phase": "main1"
     },
-    "shrunk_from": {
-        "cards": 7,
-        "setup": 56,
-        "steps": 22
-    },
     "skipped_commands": [
-        "oo.gle/debugproto  [Command_CreateArrow.ext: goo.gle/debugproto  [Command_CreateArrow.ext] { start_player_id: 0 start_zone: \"stack\" start_card_id"
+        "oo.gle/debugstr  [Command_CreateArrow.ext: goo.gle/debugstr  [Command_CreateArrow.ext] { start_player_id: 0 start_zone: \"stack\" start_card_id: "
     ],
     "steps": [
         {
@@ -167,28 +189,9 @@
                 "matches_snapshot": "before-4"
             },
             "what": "mana"
-        },
-        {
-            "card": "Plains#3",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Petty Larceny",
-            "do": "pay_cost",
-            "from": "stack",
-            "payment": {
-                "b": 1,
-                "w": 3
-            }
-        },
-        {
-            "card": "Petty Larceny",
-            "do": "resolve"
         }
     ],
     "tokens": [
         "c_a_treasure_sac"
-    ],
-    "xfail": "b235b4fc undo_mismatch (Petty Larceny): undo probe: redo-resolve of Petty Larceny did not restore the state: - (lost) D.rfg id: name: \"\" x: y: face_down: true tapped: false provider_id: \"\" ..."
+    ]
 }

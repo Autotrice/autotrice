@@ -1,14 +1,18 @@
 {
     "cards": [
         "Mountain",
-        "Forest",
-        "Filigree Vector",
-        "Island",
+        "Plains",
+        "Lightning Bolt",
+        "Grizzly Bears",
+        "Ornithopter",
         "Swamp",
-        "Plains"
+        "Filigree Vector",
+        "Forest",
+        "Divination",
+        "Island"
     ],
     "name": "filigree-vector-undo-mismatch-0cc17741",
-    "origin": "found by sim_runner --probe-card \"Filigree Vector\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Filigree Vector did not restore the state:\n  - (lost) game resolve_history active_player_id: 0\n  - (lost) game resolve_history con)",
+    "origin": "found by sim_runner --probe-card \"Filigree Vector\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Filigree Vector did not restore the state:\n  - (lost) game resolve_history active_player_id: 0\n  - (lost) game resolve_history con); re-recorded unshrunk for #4657, cut after the last undo the runner can replay",
     "setup": {
         "A": {
             "battlefield": [
@@ -31,9 +35,18 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Forest"
+                "Forest",
+                "Grizzly Bears",
+                "Ornithopter",
+                {
+                    "name": "Filigree Vector",
+                    "ready": true
+                }
             ],
             "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
                 "Filigree Vector"
@@ -55,10 +68,20 @@
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
+                "Grizzly Bears",
+                "Grizzly Bears"
             ],
             "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
                 "Plains",
@@ -78,17 +101,16 @@
         "active": "A",
         "phase": "main1"
     },
-    "shrunk_from": {
-        "cards": 10,
-        "setup": 61,
-        "steps": 22
-    },
     "steps": [
         {
             "card": "Filigree Vector",
             "do": "move",
-            "from": "stack",
-            "to": "graveyard"
+            "from": "hand",
+            "to": "stack"
+        },
+        {
+            "do": "snapshot",
+            "name": "before-1"
         },
         {
             "card": "Plains",
@@ -108,6 +130,10 @@
             "index": 0
         },
         {
+            "do": "snapshot",
+            "name": "before-2"
+        },
+        {
             "card": "Plains#2",
             "do": "tap_for_mana",
             "index": 0
@@ -125,6 +151,10 @@
             "index": 0
         },
         {
+            "do": "snapshot",
+            "name": "before-3"
+        },
+        {
             "card": "Plains#3",
             "do": "tap_for_mana",
             "index": 0
@@ -140,6 +170,10 @@
             "card": "Plains#3",
             "do": "tap_for_mana",
             "index": 0
+        },
+        {
+            "do": "snapshot",
+            "name": "before-4"
         },
         {
             "card": "Plains#4",
@@ -165,7 +199,21 @@
             "payment": {
                 "w": 4
             }
+        },
+        {
+            "do": "snapshot",
+            "name": "before-5"
+        },
+        {
+            "card": "Filigree Vector",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-5"
+            },
+            "what": "resolve"
         }
-    ],
-    "xfail": "0cc17741 undo_mismatch (Filigree Vector): undo probe: undo-resolve of Filigree Vector did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game resolve_history ..."
+    ]
 }

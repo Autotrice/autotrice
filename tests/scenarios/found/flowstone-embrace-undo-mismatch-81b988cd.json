@@ -1,15 +1,18 @@
 {
     "cards": [
-        "Flowstone Embrace",
-        "Plains",
         "Swamp",
+        "Plains",
         "Grizzly Bears",
-        "Forest",
+        "Divination",
         "Island",
-        "Mountain"
+        "Mountain",
+        "Lightning Bolt",
+        "Ornithopter",
+        "Forest",
+        "Flowstone Embrace"
     ],
     "name": "flowstone-embrace-undo-mismatch-81b988cd",
-    "origin": "found by sim_runner --probe-card \"Flowstone Embrace\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Flowstone Embrace did not restore the state:\n  - (lost) A.stack#43 goo.gle/debugstr    id: 43 name: \"Flowstone Embrace\" x: 0 y: 0 )",
+    "origin": "found by sim_runner --probe-card \"Flowstone Embrace\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Flowstone Embrace did not restore the state:\n  - (lost) A.stack#43 goo.gle/debugstr    id: 43 name: \"Flowstone Embrace\" x: 0 y: 0 ); re-recorded unshrunk for #4657, cut after the last undo the runner can replay",
     "setup": {
         "A": {
             "battlefield": [
@@ -34,58 +37,69 @@
                 "Forest",
                 "Forest",
                 "Grizzly Bears",
+                "Ornithopter",
                 {
                     "name": "Flowstone Embrace",
                     "ready": true
                 }
             ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
+            ],
             "hand": [
                 "Flowstone Embrace"
             ],
             "library_top": [
-                "Forest",
-                "Island",
-                "Island",
-                "Forest",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
                 "Swamp",
                 "Forest",
-                "Island",
-                "Plains",
-                "Plains",
-                "Island",
-                "Mountain",
-                "Plains"
+                "Island"
             ]
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
                 "Grizzly Bears",
                 "Grizzly Bears"
             ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
+            ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
-                "Island",
                 "Plains",
-                "Mountain",
+                "Island",
                 "Forest",
-                "Forest",
+                "Swamp",
+                "Island",
                 "Island",
                 "Swamp",
+                "Forest",
+                "Plains",
                 "Mountain",
-                "Swamp",
-                "Plains",
-                "Plains",
-                "Mountain"
+                "Mountain",
+                "Swamp"
             ]
         },
         "active": "A",
         "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 7,
-        "setup": 56,
-        "steps": 25
     },
     "steps": [
         {
@@ -146,25 +160,25 @@
             }
         },
         {
+            "do": "snapshot",
+            "name": "before-3"
+        },
+        {
             "card": "Flowstone Embrace",
             "do": "resolve"
         },
         {
             "do": "answer_prompt",
             "options": [
-                2
+                0
             ]
         },
         {
-            "card": "Flowstone Embrace",
-            "do": "activate",
-            "index": 0,
-            "pay_cost": true
-        },
-        {
-            "do": "resolve_offer",
-            "source": "Flowstone Embrace"
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-3"
+            },
+            "what": "resolve"
         }
-    ],
-    "xfail": "81b988cd undo_mismatch (Flowstone Embrace): undo probe: undo-resolve of Flowstone Embrace did not restore the state: - (lost) A.stack id: name: \"Flowstone Embrace\" x: y: tapped: false ..."
+    ]
 }

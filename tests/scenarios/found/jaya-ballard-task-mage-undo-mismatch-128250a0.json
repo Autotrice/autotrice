@@ -1,14 +1,18 @@
 {
     "cards": [
+        "Mountain",
         "Jaya Ballard, Task Mage",
+        "Divination",
+        "Ornithopter",
         "Plains",
-        "Island",
-        "Swamp",
         "Forest",
-        "Mountain"
+        "Swamp",
+        "Island",
+        "Lightning Bolt",
+        "Grizzly Bears"
     ],
     "name": "jaya-ballard-task-mage-undo-mismatch-128250a0",
-    "origin": "found by sim_runner --probe-card \"Jaya Ballard, Task Mage\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Jaya Ballard, Task Mage did not restore the state:\n  - (lost) game resolve_history active_player_id: 0\n  - (lost) game resolve_his)",
+    "origin": "found by sim_runner --probe-card \"Jaya Ballard, Task Mage\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Jaya Ballard, Task Mage did not restore the state:\n  - (lost) game resolve_history active_player_id: 0\n  - (lost) game resolve_his); re-recorded unshrunk for #4657, cut after the last undo the runner can replay",
     "setup": {
         "A": {
             "battlefield": [
@@ -31,9 +35,18 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Forest"
+                "Forest",
+                "Grizzly Bears",
+                "Ornithopter",
+                {
+                    "name": "Jaya Ballard, Task Mage",
+                    "ready": true
+                }
             ],
             "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
                 "Jaya Ballard, Task Mage"
@@ -55,10 +68,20 @@
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
+                "Grizzly Bears",
+                "Grizzly Bears"
             ],
             "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
                 "Plains",
@@ -77,11 +100,6 @@
         },
         "active": "A",
         "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 10,
-        "setup": 61,
-        "steps": 58
     },
     "steps": [
         {
@@ -176,67 +194,6 @@
                 "matches_snapshot": "before-4"
             },
             "what": "resolve"
-        },
-        {
-            "card": "Jaya Ballard, Task Mage",
-            "do": "resolve"
-        },
-        {
-            "card": "Mountain#3",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Jaya Ballard, Task Mage",
-            "do": "activate",
-            "index": 0,
-            "pay_cost": true
-        },
-        {
-            "card": "Mountain#4",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Mountain",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Mountain#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#3",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#4",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Island",
-            "do": "tap_for_mana",
-            "index": 0
         }
-    ],
-    "xfail": "128250a0 undo_mismatch (Jaya Ballard, Task Mage): undo probe: undo-resolve of Jaya Ballard, Task Mage did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game ..."
+    ]
 }

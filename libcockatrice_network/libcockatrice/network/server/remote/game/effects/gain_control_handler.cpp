@@ -42,6 +42,8 @@
 #include "../server_arrow.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_combat.h"
+#include "../server_effect_statics.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_mutators.h"
