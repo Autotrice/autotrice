@@ -534,6 +534,27 @@ TEST_F(CloneTargetTest, UndoOfACopyOfACopyRestoresTheEarlierCopyAndItsModsExactl
     EXPECT_TRUE(bear->getCopyMods().isEmpty());
 }
 
+TEST_F(CloneTargetTest, ACopyOverARunningCopyThatEndsAtTheSameTimeIsAllowedAndEndsWithBoth)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Giant");
+    const QString line = "AB$ Clone | Cost$ 2 | CloneTarget$ Targeted | Choices$ Creature.Other | "
+                         "ValidTgts$ Creature.YouCtrl | Duration$ UntilEndOfTurn";
+    GameEventStorage ges;
+    for (int i = 0; i < 2; ++i) {
+        EffectPlan plan;
+        ASSERT_EQ(planLine(*this, line, nullptr, bear, {}, plan, nullptr).toStdString(), std::string());
+        QList<ResolveUndoStep> steps;
+        plan.effects.first()->execute(ges, steps);
+        ASSERT_TRUE(bear->isTempCopy());
+    }
+    EXPECT_FALSE(bear->getCopyOf().isEmpty());
+    game->nextTurn();
+    EXPECT_FALSE(bear->isTempCopy());
+    EXPECT_TRUE(bear->getCopyOf().isEmpty()); // back to what it was before the first copy
+}
+
 TEST_F(CloneTargetTest, ACopyOverARunningTemporaryCopyIsRefusedAndTheTemporaryCopyStillEnds)
 {
     startGame();
