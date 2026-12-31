@@ -182,8 +182,8 @@ public:
             }
             colors = facts.colors;
         } else {
-            for (const QString &part : gains.split(QLatin1Char(','))) {
-                colors.append(part.trimmed());
+            for (const QString &part : rules::splitTrimmed(gains, QLatin1Char(','), Qt::KeepEmptyParts)) {
+                colors.append(part);
             }
         }
         if (!everything && !chooser && (colors.isEmpty() || colors.first().isEmpty())) {

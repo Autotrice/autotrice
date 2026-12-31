@@ -124,8 +124,7 @@ void fillNameRefFromFacts(const rules::CardFacts &src, rules::CardFacts::NameRef
         out.names.append(src.name);
     }
     if (src.nameBothHalves && src.name.contains(QLatin1String(" // "))) {
-        for (const QString &half : src.name.split(QStringLiteral(" // "))) {
-            const QString t = half.trimmed();
+        for (const QString &t : rules::splitTrimmed(src.name, QStringLiteral(" // "), Qt::KeepEmptyParts)) {
             if (!t.isEmpty() && !out.names.contains(t)) {
                 out.names.append(t);
             }
@@ -1866,8 +1865,7 @@ bool resolveColorSpec(bool all, bool chosen, const QStringList &colors, const Se
             return false; // no colour chosen yet: nothing to set
         }
         QStringList parsed;
-        for (const QString &part : raw.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            const QString name = part.trimmed();
+        for (const QString &name : rules::splitTrimmed(raw, QLatin1Char(','))) {
             if (name.isEmpty()) {
                 continue;
             }
@@ -1934,8 +1932,7 @@ AddColorStatic parseAddColorStatic(const rules::ScriptAbility &ability, const QM
     } else if (text == QLatin1String("ChosenColor")) {
         result.chosen = true;
     } else {
-        for (const QString &part : text.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
-            const QString name = part.trimmed();
+        for (const QString &name : rules::splitTrimmed(text, QLatin1Char('&'))) {
             if (!known.contains(name)) {
                 return result;
             }
@@ -2663,8 +2660,7 @@ void appendCardName(const rules::CardScriptLibrary &library,
         out.names.append(full);
     }
     if (splitAwayFromStack(library, c) && full.contains(QLatin1String(" // "))) {
-        for (const QString &half : full.split(QStringLiteral(" // "))) {
-            const QString t = half.trimmed();
+        for (const QString &t : rules::splitTrimmed(full, QStringLiteral(" // "), Qt::KeepEmptyParts)) {
             if (!t.isEmpty() && !out.names.contains(t)) {
                 out.names.append(t);
             }
@@ -3259,9 +3255,8 @@ bool manaTypeMayBeReplaced(Server_Game *game, const rules::CardScriptLibrary &li
         }
         for (const rules::ScriptAbility &line : face.statics) {
             for (const char *key : {"AddReplacementEffect", "AddReplacementEffects"}) {
-                for (const QString &name :
-                     line.param(QLatin1String(key)).split(QStringLiteral(" & "), Qt::SkipEmptyParts)) {
-                    if (changesType(face, rules::ScriptAbility::parse(face.svars.value(name.trimmed())))) {
+                for (const QString &name : rules::splitTrimmed(line.param(QLatin1String(key)), QStringLiteral(" & "))) {
+                    if (changesType(face, rules::ScriptAbility::parse(face.svars.value(name)))) {
                         return true;
                     }
                 }
@@ -4053,21 +4048,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             const QString c = card->getColor().trimmed().toLower();
             if (c.isEmpty() || c == QLatin1String("c")) {
                 facts.colorsKnown = true;
-            } else if (c == QLatin1String("w")) {
+            } else if (const auto color = c.size() == 1 ? rules::wubrgLowerLetters().indexOf(c) : -1; color >= 0) {
                 facts.colorsKnown = true;
-                facts.colors = {QStringLiteral("White")};
-            } else if (c == QLatin1String("u")) {
-                facts.colorsKnown = true;
-                facts.colors = {QStringLiteral("Blue")};
-            } else if (c == QLatin1String("b")) {
-                facts.colorsKnown = true;
-                facts.colors = {QStringLiteral("Black")};
-            } else if (c == QLatin1String("r")) {
-                facts.colorsKnown = true;
-                facts.colors = {QStringLiteral("Red")};
-            } else if (c == QLatin1String("g")) {
-                facts.colorsKnown = true;
-                facts.colors = {QStringLiteral("Green")};
+                facts.colors = {rules::wubrgNames().at(color)};
             }
         } else if (const rules::CardFace *face = printedFaceOf(library, card)) {
             manaFace = face;
@@ -5816,8 +5799,8 @@ rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Se
     const QString &order = rules::wubrgLetters();
     QSet<QString> found;
     if (!face->colors.trimmed().isEmpty()) {
-        for (const QString &word : face->colors.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            const auto index = rules::wubrgLowerNames().indexOf(word.trimmed().toLower());
+        for (const QString &word : rules::splitTrimmed(face->colors, QLatin1Char(','))) {
+            const auto index = rules::wubrgLowerNames().indexOf(word.toLower());
             if (index >= 0) {
                 found.insert(rules::wubrgNames().at(index));
             }

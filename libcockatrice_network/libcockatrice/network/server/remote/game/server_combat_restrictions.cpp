@@ -28,6 +28,7 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/goad_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
@@ -97,8 +98,7 @@ namespace
 /// Whether a Declares* static's Affected$ player selector covers @p target, as seen from @p controller.
 bool declaresAppliesTo(const QString &affected, const Server_Player *controller, const Server_Player *target)
 {
-    for (const QString &raw : affected.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString part = raw.trimmed();
+    for (const QString &part : rules::splitTrimmed(affected, QLatin1Char(','))) {
         if (part == QLatin1String("Player")) {
             return true;
         }

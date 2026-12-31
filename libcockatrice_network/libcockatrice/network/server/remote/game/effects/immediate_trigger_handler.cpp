@@ -23,6 +23,7 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/link_specs/immediate_trigger_link_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <utility>
@@ -508,8 +509,8 @@ public:
                               rules::ImmediateTriggerLinkSpec(link).hasConditionCompare() ||
                               rules::ImmediateTriggerLinkSpec(link).hasConditionZone())) {
             QStringList zones;
-            for (const QString &raw : rules::ImmediateTriggerLinkSpec(link).conditionZone().split(QLatin1Char(','))) {
-                const QString zone = raw.trimmed();
+            for (const QString &zone : rules::splitTrimmed(rules::ImmediateTriggerLinkSpec(link).conditionZone(),
+                                                           QLatin1Char(','), Qt::KeepEmptyParts)) {
                 if (!zone.isEmpty() && !zones.contains(zone)) {
                     zones.append(zone);
                 }
@@ -527,8 +528,8 @@ public:
         }
         if (rules::ImmediateTriggerLinkSpec(link).hasIsPresent()) {
             QStringList zones;
-            for (const QString &raw : rules::ImmediateTriggerLinkSpec(link).presentZone().split(QLatin1Char(','))) {
-                const QString zone = raw.trimmed();
+            for (const QString &zone : rules::splitTrimmed(rules::ImmediateTriggerLinkSpec(link).presentZone(),
+                                                           QLatin1Char(','), Qt::KeepEmptyParts)) {
                 if (!zone.isEmpty() && !zones.contains(zone)) {
                     zones.append(zone);
                 }
@@ -606,9 +607,9 @@ public:
         bool missing = false;
         QList<int> carriedGroups;
         QString missingWhy;
-        for (const QString &raw : rememberObjects.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+        for (const QString &raw : rules::splitTrimmed(rememberObjects, QLatin1Char('&'))) {
             // `Remembered.nonLand` and kin: the filter narrows the carried objects, the base form carries them.
-            const QString form = raw.trimmed().section(QLatin1Char('.'), 0, 0);
+            const QString form = raw.section(QLatin1Char('.'), 0, 0);
             QList<Server_Card *> cards;
             QList<int> playerIds;
             if (form == QLatin1String("Remembered") || form == QLatin1String("RememberedCard") ||
@@ -618,7 +619,7 @@ public:
                     carriesPlayers = true;
                 }
                 if (ctx.remembered && ctx.remembered->hasCertainTokens()) {
-                    if (raw.trimmed() != QLatin1String("Remembered") || ctx.remembered->produced) {
+                    if (raw != QLatin1String("Remembered") || ctx.remembered->produced) {
                         return refuse(QStringLiteral("this reflexive trigger carries tokens made earlier in this "
                                                      "resolve; resolve it by hand"));
                     }
@@ -754,7 +755,7 @@ public:
                 }
             }
             // `Remembered.nonLand` and kin: keep only the cards the suffix selector matches.
-            const QString suffix = raw.trimmed().section(QLatin1Char('.'), 1);
+            const QString suffix = raw.section(QLatin1Char('.'), 1);
             if (!suffix.isEmpty() && ctx.library) {
                 const rules::ValidSelector selector = rules::ValidSelector::parse(suffix);
                 if (selector.isSupported()) {

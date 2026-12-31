@@ -38,6 +38,7 @@
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/link_specs/designation_link_spec.h>
 #include <libcockatrice/rules/panharmonicon_static.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <utility>
@@ -100,8 +101,7 @@ bool parseDungeon(const rules::CardScriptLibrary &library,
     spec.name = face.name;
     spec.isUndercity = types.contains(QStringLiteral("Undercity"));
     spec.restricted = restricted;
-    for (const QString &raw : list.split(',', Qt::SkipEmptyParts)) {
-        const QString room = raw.trimmed();
+    for (const QString &room : rules::splitTrimmed(list, ',')) {
         if (!face.svars.contains(room)) {
             return false;
         }
@@ -111,9 +111,7 @@ bool parseDungeon(const rules::CardScriptLibrary &library,
         spec.roomNames.insert(room, roomName.isEmpty() ? room : roomName);
         spec.roomDescriptions.insert(room, ability.param(QStringLiteral("SpellDescription")).trimmed());
         QStringList next;
-        for (const QString &n : ability.param(QStringLiteral("NextRoom")).split(',', Qt::SkipEmptyParts)) {
-            next.append(n.trimmed());
-        }
+        next.append(rules::splitTrimmed(ability.param(QStringLiteral("NextRoom")), ','));
         spec.nextRooms.insert(room, next);
     }
     if (spec.rooms.isEmpty()) {

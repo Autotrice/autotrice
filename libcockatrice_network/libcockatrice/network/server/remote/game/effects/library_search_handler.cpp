@@ -48,6 +48,7 @@
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/link_specs/library_search_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
@@ -286,13 +287,12 @@ public:
                 if (entered && !counterType.isEmpty() && counterAmount > 0) {
                     // `WithCountersType$`: like Tapped$, state of this battlefield visit: undo moves the card back
                     // and that clears the counters, so the step needs no counter undo of its own.
-                    for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                    for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
                         const int landing = effecthandlers::enterCounterCount(receiver->getGame(), entered, receiver,
-                                                                              eachType.trimmed(), counterAmount);
+                                                                              eachType, counterAmount);
                         if (landing > 0) {
                             (void)mutators::setCardCounterByType(ges, receiver->getPlayerId(), to,
-                                                                 const_cast<Server_Card *>(entered), eachType.trimmed(),
-                                                                 landing);
+                                                                 const_cast<Server_Card *>(entered), eachType, landing);
                         }
                     }
                 }

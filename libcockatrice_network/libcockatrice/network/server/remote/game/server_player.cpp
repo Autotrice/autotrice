@@ -127,6 +127,7 @@
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/utility/color.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -4024,9 +4025,7 @@ resolveManaPersistence(const rules::CardScriptLibrary &library, const Server_Car
                 queue.append(rules::ScriptAbility::parse(face.svars.value(svar)));
             }
         }
-        for (const QString &choiceSvar :
-             rules::PlayerLinkSpec(link).choices().split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            const QString trimmed = choiceSvar.trimmed();
+        for (const QString &trimmed : rules::splitTrimmed(rules::PlayerLinkSpec(link).choices(), QLatin1Char(','))) {
             if (!trimmed.isEmpty() && !visited.contains(trimmed) && face.svars.contains(trimmed)) {
                 visited.insert(trimmed);
                 queue.append(rules::ScriptAbility::parse(face.svars.value(trimmed)));

@@ -28,6 +28,7 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_specs/play_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -57,8 +58,7 @@ bool namesPoolPlayer(const QString &text)
 QStringList parseValidZones(const QString &raw)
 {
     QStringList zones;
-    for (const QString &part : raw.trimmed().split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString name = part.trimmed();
+    for (const QString &name : rules::splitTrimmed(raw.trimmed(), QLatin1Char(','))) {
         if (name == QLatin1String("Exile")) {
             zones.append(QString::fromLatin1(ZoneNames::EXILE));
         } else if (name == QLatin1String("Graveyard")) {
@@ -524,10 +524,7 @@ public:
         }
         QStringList allowedSAs;
         if (rules::PlayLinkSpec(link).hasValidSA()) {
-            for (const QString &part :
-                 rules::PlayLinkSpec(link).validSA().split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                allowedSAs.append(part.trimmed());
-            }
+            allowedSAs = rules::splitTrimmed(rules::PlayLinkSpec(link).validSA(), QLatin1Char(','));
         }
         QStringList allowedZones = rules::PlayLinkSpec(link).hasValidZone()
                                        ? parseValidZones(rules::PlayLinkSpec(link).validZone())
@@ -1139,11 +1136,7 @@ public:
     static QString planNamedRandom(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
         const rules::PlayLinkSpec linkSpec{link};
-        QStringList names;
-        for (const QString &part :
-             linkSpec.anySupportedCard().trimmed().mid(6).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            names.append(part.trimmed());
-        }
+        const QStringList names = rules::splitTrimmed(linkSpec.anySupportedCard().trimmed().mid(6), QLatin1Char(','));
         if (names.isEmpty() || !ctx.caster || !ctx.library ||
             linkSpec.randomCopied().trimmed() != QLatin1String("True") ||
             linkSpec.copyCard().trimmed() != QLatin1String("True") ||

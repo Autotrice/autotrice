@@ -74,12 +74,12 @@ public:
         return link.param(QStringLiteral("ImprintCards"), fallback);
     }
 
-    [[nodiscard]] bool hasNoteCardsFor() const
+    [[nodiscard]] bool hasCardsNotedFor() const
     {
         return link.has(QStringLiteral("NoteCardsFor"));
     }
 
-    [[nodiscard]] QString noteCardsFor(const QString &fallback = {}) const
+    [[nodiscard]] QString cardsNotedFor(const QString &fallback = {}) const
     {
         return link.param(QStringLiteral("NoteCardsFor"), fallback);
     }

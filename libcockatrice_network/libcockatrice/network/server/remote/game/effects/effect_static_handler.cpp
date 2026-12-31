@@ -33,6 +33,7 @@
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -67,8 +68,8 @@ QString zoneNameOf(const QString &forgeZone)
 QStringList zoneNamesOf(const QString &forgeZones)
 {
     QStringList out;
-    for (const QString &raw : forgeZones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString zone = zoneNameOf(raw.trimmed());
+    for (const QString &raw : rules::splitTrimmed(forgeZones, QLatin1Char(','))) {
+        const QString zone = zoneNameOf(raw);
         if (!zone.isEmpty() && !out.contains(zone)) {
             out.append(zone);
         }

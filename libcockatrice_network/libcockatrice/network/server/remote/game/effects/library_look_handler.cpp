@@ -42,6 +42,7 @@
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/link_specs/library_look_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
@@ -574,9 +575,9 @@ public:
         // One selector, or one per kind of a DigMultiple (`Creature,Land`).
         QList<rules::ValidSelector> kinds;
         if (multiple) {
-            for (const QString &kind : changeValid.split(QLatin1Char(','))) {
-                if (!kind.trimmed().isEmpty()) {
-                    kinds.append(rules::ValidSelector::parseWithSVars(kind.trimmed(), ctx.svars));
+            for (const QString &kind : rules::splitTrimmed(changeValid, QLatin1Char(','), Qt::KeepEmptyParts)) {
+                if (!kind.isEmpty()) {
+                    kinds.append(rules::ValidSelector::parseWithSVars(kind, ctx.svars));
                 }
             }
             if (kinds.isEmpty()) {
@@ -1498,8 +1499,9 @@ public:
                 rules::ZoneMoveSpec typeSpec;
                 typeSpec.destination = rules::ZoneMoveSpec::Zone::Battlefield;
                 typeSpec.hasDestination = true;
-                for (const QString &part : rules::LibraryLookLinkSpec(link).faceDownSetType().split(QLatin1Char('&'))) {
-                    typeSpec.faceDownSetType.append(part.trimmed());
+                for (const QString &part : rules::splitTrimmed(rules::LibraryLookLinkSpec(link).faceDownSetType(),
+                                                               QLatin1Char('&'), Qt::KeepEmptyParts)) {
+                    typeSpec.faceDownSetType.append(part);
                 }
                 QList<Server_Card *> enteredCards;
                 for (Server_Card *c : chosen) {

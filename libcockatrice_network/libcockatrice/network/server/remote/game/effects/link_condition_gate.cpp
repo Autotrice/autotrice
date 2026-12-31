@@ -678,8 +678,8 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         }
         const auto names = [](const QString &text) {
             QStringList out;
-            for (const QString &raw : text.split(QLatin1Char(','))) {
-                const QString word = raw.trimmed().toLower();
+            for (const QString &raw : rules::splitTrimmed(text, QLatin1Char(','), Qt::KeepEmptyParts)) {
+                const QString word = raw.toLower();
                 const auto index = word.size() == 1 ? rules::wubrgLetters().indexOf(word.at(0).toUpper()) : -1;
                 const QString name = index < 0 ? word : rules::wubrgLowerNames().at(index);
                 if (!name.isEmpty() && !out.contains(name)) {

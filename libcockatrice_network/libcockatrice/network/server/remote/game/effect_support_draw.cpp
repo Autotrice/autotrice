@@ -36,6 +36,7 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
@@ -150,8 +151,8 @@ bool drawPhaseMatches(const QString &activePhases, int activePhase)
         {QStringLiteral("main2"), 9},
         {QStringLiteral("end"), 10},
     };
-    for (const QString &raw : activePhases.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString token = raw.trimmed().toLower();
+    for (const QString &raw : rules::splitTrimmed(activePhases, QLatin1Char(','))) {
+        const QString token = raw.toLower();
         if (!phaseIds.contains(token) || phaseIds.value(token) == activePhase) {
             return true;
         }

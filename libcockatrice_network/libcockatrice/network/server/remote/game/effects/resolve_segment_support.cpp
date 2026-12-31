@@ -5,6 +5,7 @@
 #include "resolve_internal.h"
 
 #include <libcockatrice/rules/link_specs/resolve_segment_support_link_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 
 using namespace resolveinternal;
 
@@ -46,10 +47,10 @@ int armParadigm(Server_Game *game,
 QString selectorWithoutControllers(const QString &selector)
 {
     QStringList alts;
-    for (const QString &alt : selector.split(QLatin1Char(','))) {
+    for (const QString &alt : rules::splitTrimmed(selector, QLatin1Char(','), Qt::KeepEmptyParts)) {
         const int dot = alt.indexOf(QLatin1Char('.'));
         if (dot < 0) {
-            alts.append(alt.trimmed());
+            alts.append(alt);
             continue;
         }
         QStringList props;
@@ -380,8 +381,8 @@ bool pausableChain(const rules::CardFace &face,
             links.at(i).api != QLatin1String("GenericChoice")) {
             // t8-1034: the caster's choice was asked while the chain was planned and the branch picked is spliced in
             // its place; an optional Repeat heading it runs as if it stood in the chain, so the walk goes on there.
-            for (const QString &choice : step.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts)) {
-                const rules::ScriptAbility branch = rules::ScriptAbility::parse(face.svars.value(choice.trimmed()));
+            for (const QString &choice : rules::splitTrimmed(step.param(QStringLiteral("Choices")), ',')) {
+                const rules::ScriptAbility branch = rules::ScriptAbility::parse(face.svars.value(choice));
                 const rules::ScriptAbility pass = rules::ScriptAbility::parse(
                     face.svars.value(branch.param(QStringLiteral("RepeatSubAbility")).trimmed()));
                 if (rules::isOptionalRepeat(branch) && pass.isValid() && pass.api == links.at(i).api) {

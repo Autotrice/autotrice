@@ -39,6 +39,7 @@
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/refusal_reason.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
@@ -319,11 +320,11 @@ private:
                 m.card->getZone() == to) {
                 // `WithCountersType$`: like Tapped$, state of this battlefield visit: undo moves the card back and
                 // that clears the counters, so the step needs no counter undo of its own.
-                for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
                     // Now that the card is there, a line that may be about it leaves the counters to the players.
                     effecthandlers::addCounters(
-                        ges, destPlayer, to, m.card, eachType.trimmed(),
-                        effecthandlers::enterCounterCount(game, m.card, destPlayer, eachType.trimmed(), counterAmount));
+                        ges, destPlayer, to, m.card, eachType,
+                        effecthandlers::enterCounterCount(game, m.card, destPlayer, eachType, counterAmount));
                 }
             }
             if (origin != QLatin1String(ZoneNames::EXILE)) {
@@ -424,8 +425,7 @@ QList<SelectorAlt>
 parseSelectorAlts(const QString &valid, bool allowTargetedPlayerOwn, const QMap<QString, QString> *svars)
 {
     QList<SelectorAlt> alts;
-    for (const QString &rawAlt : valid.split(QLatin1Char(','))) {
-        const QString altText = rawAlt.trimmed();
+    for (const QString &altText : rules::splitTrimmed(valid, QLatin1Char(','), Qt::KeepEmptyParts)) {
         SelectorAlt alt;
         QString prefix = altText;
         const int plusAt = altText.indexOf(QLatin1String("+AttachedTo "));
@@ -488,11 +488,11 @@ public:
             !rules::ZoneAllLinkSpec(link).hasRandomOrder()) {
             QSet<QString> seen;
             bool shape = false;
-            const QStringList listed = rules::ZoneAllLinkSpec(link).origin().split(QLatin1Char(','));
+            const QStringList listed =
+                rules::splitTrimmed(rules::ZoneAllLinkSpec(link).origin(), QLatin1Char(','), Qt::KeepEmptyParts);
             if (listed.size() >= 2 && listed.size() <= 3) {
                 shape = true;
-                for (const QString &raw : listed) {
-                    const QString z = raw.trimmed();
+                for (const QString &z : listed) {
                     if ((z != QLatin1String("Hand") && z != QLatin1String("Graveyard") &&
                          z != QLatin1String("Battlefield")) ||
                         seen.contains(z)) {
@@ -541,7 +541,8 @@ public:
         // destination).
         if (link.api == QLatin1String("ChangeZoneAll") && !rules::ZoneAllLinkSpec(link).hasUseAllOriginZones() &&
             rules::ZoneAllLinkSpec(link).origin().contains(QLatin1Char(','))) {
-            const QStringList origins = rules::ZoneAllLinkSpec(link).origin().split(QLatin1Char(','));
+            const QStringList origins =
+                rules::splitTrimmed(rules::ZoneAllLinkSpec(link).origin(), QLatin1Char(','), Qt::KeepEmptyParts);
             return recordRefusal(effecthandlers::planRecordingExile(link, ctx, out, [&]() -> QString {
                 for (const QString &origin : origins) {
                     rules::ScriptAbility one = link;
@@ -579,13 +580,13 @@ public:
             rules::ZoneAllLinkSpec(link).hasLibraryPosition() || rules::ZoneAllLinkSpec(link).hasRandomOrder()) {
             return recordRefusal(QStringLiteral("this ChangeZoneAll is not resolved by the server yet"));
         }
-        const QStringList origins = rules::ZoneAllLinkSpec(link).origin().split(QLatin1Char(','));
+        const QStringList origins =
+            rules::splitTrimmed(rules::ZoneAllLinkSpec(link).origin(), QLatin1Char(','), Qt::KeepEmptyParts);
         if (origins.size() < 2 || origins.size() > 3) {
             return recordRefusal(QStringLiteral("this ChangeZoneAll is not resolved by the server yet"));
         }
         QSet<QString> seenOrigins;
-        for (const QString &rawOrigin : origins) {
-            const QString trimmed = rawOrigin.trimmed();
+        for (const QString &trimmed : origins) {
             if ((trimmed != QLatin1String("Hand") && trimmed != QLatin1String("Graveyard") &&
                  trimmed != QLatin1String("Battlefield")) ||
                 seenOrigins.contains(trimmed)) {
@@ -1369,12 +1370,11 @@ public:
                     continue;
                 }
                 asked.insert(enterer);
-                for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                    const effectsupport::EventGateResult gate =
-                        effectsupport::counterGate(ctx.game, *ctx.library, ctx.players,
-                                                   effectsupport::CounterPlacement::onNewPermanent(
-                                                       enterer, eachType.trimmed(), enterer, ctx.spell),
-                                                   nameOf(ctx.spell), link.api);
+                for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
+                    const effectsupport::EventGateResult gate = effectsupport::counterGate(
+                        ctx.game, *ctx.library, ctx.players,
+                        effectsupport::CounterPlacement::onNewPermanent(enterer, eachType, enterer, ctx.spell),
+                        nameOf(ctx.spell), link.api);
                     if (!gate.allowed()) {
                         return gate.reason;
                     }

@@ -42,6 +42,7 @@
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/paused_pick.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -1573,8 +1574,8 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
             return definedOne(defined);
         }
         QList<Server_Player *> result;
-        for (const QString &part : defined.split(QLatin1Char('&'))) {
-            for (Server_Player *player : definedOne(part.trimmed())) {
+        for (const QString &part : rules::splitTrimmed(defined, QLatin1Char('&'), Qt::KeepEmptyParts)) {
+            for (Server_Player *player : definedOne(part)) {
                 if (!result.contains(player)) {
                     result.append(player);
                 }
@@ -1630,14 +1631,13 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
             // C1-8: the controller picks one branch (a PickMode prompt of the branch descriptions); only that branch
             // is planned. Nothing has changed on the board yet, so an unanswered or cancelled prompt needs no cleanup.
             const QStringList names =
-                rules::ReplacementBodyLinkSpec(link).choices().split(QLatin1Char(','), Qt::SkipEmptyParts);
+                rules::splitTrimmed(rules::ReplacementBodyLinkSpec(link).choices(), QLatin1Char(','));
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickMode;
             prompt.responderId = request.controller->getPlayerId();
             prompt.text = rules::ReplacementBodyLinkSpec(link).choicePrompt(
                 QStringLiteral("Choose one for %1").arg(nameOf(request.source)));
-            for (const QString &raw : names) {
-                const QString key = raw.trimmed();
+            for (const QString &key : names) {
                 const rules::ScriptAbility branch = rules::ScriptAbility::parse(request.face.svars.value(key));
                 if (!branch.isValid() || branch.kind != QLatin1String("DB")) {
                     return refuse(request, link.api,

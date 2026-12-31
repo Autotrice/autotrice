@@ -8,6 +8,7 @@
 
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_specs/link_expand_link_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 
 using namespace resolveinternal;
 
@@ -176,8 +177,7 @@ static bool chainNamesSacrificed(const rules::ScriptAbility &link, const QMap<QS
             if (word.match(param.second).hasMatch()) {
                 return true;
             }
-            for (const QString &part : param.second.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                const QString name = part.trimmed();
+            for (const QString &name : rules::splitTrimmed(param.second, QLatin1Char(','))) {
                 const QString text = svars.value(name);
                 if (!text.startsWith(QLatin1String("DB$")) || seen.contains(name)) {
                     continue;
@@ -413,12 +413,12 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 return false;
             }
         }
-        const QStringList names = choice.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
+        const QStringList names = rules::splitTrimmed(choice.param(QStringLiteral("Choices")), ',');
         if (names.isEmpty() || choice.param(QStringLiteral("Defined")).trimmed().isEmpty()) {
             return false;
         }
         for (const QString &name : names) {
-            QString key = name.trimmed();
+            QString key = name;
             for (int depthLeft = 8; !key.isEmpty(); --depthLeft) {
                 const rules::ScriptAbility branch = rules::ScriptAbility::parse(expandFace->svars.value(key));
                 if (depthLeft == 0 || !branch.isValid() || branch.has(QStringLiteral("ValidTgts")) ||
@@ -438,9 +438,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         rules::ScriptAbility parsed = rules::ScriptAbility::parse(expandFace->svars.value(key));
         if (rawLink.api == QLatin1String("Charm") && parsed.api == QLatin1String("RepeatEach")) {
             bool siblingRemembers = false;
-            for (const QString &other : rawLink.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts)) {
-                siblingRemembers = siblingRemembers || (other.trimmed() != key.trimmed() &&
-                                                        rules::chainProducesRemembered(other, expandFace->svars));
+            for (const QString &other : rules::splitTrimmed(rawLink.param(QStringLiteral("Choices")), ',')) {
+                siblingRemembers = siblingRemembers ||
+                                   (other != key.trimmed() && rules::chainProducesRemembered(other, expandFace->svars));
             }
             if (!siblingRemembers) {
                 parsed.params.append({QString::fromLatin1(rules::kCharmModeFirst), QStringLiteral("True")});
@@ -826,10 +826,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             // again with its exact state.
             const auto tokenFightPreflight = [&]() -> QString {
                 const auto isImprintedRememberedFight = [](const rules::ScriptAbility &candidate) {
-                    QStringList pieces = candidate.param(QStringLiteral("Defined")).split(QStringLiteral(" & "));
-                    for (QString &piece : pieces) {
-                        piece = piece.trimmed();
-                    }
+                    QStringList pieces = rules::splitTrimmed(candidate.param(QStringLiteral("Defined")),
+                                                             QStringLiteral(" & "), Qt::KeepEmptyParts);
                     pieces.sort();
                     return candidate.api == QLatin1String("Fight") &&
                            pieces == QStringList{QStringLiteral("Imprinted"), QStringLiteral("Remembered")};

@@ -158,8 +158,7 @@ public:
             // One to five colours, comma separated (ChooseColor with OrColors$ True); an empty part or a name that is
             // not a colour makes the stored value unreadable, so nothing is applied.
             QStringList colors;
-            for (const QString &part : stored.split(QLatin1Char(','))) {
-                const QString name = part.trimmed();
+            for (const QString &name : rules::splitTrimmed(stored, QLatin1Char(','), Qt::KeepEmptyParts)) {
                 const QString color = name.left(1).toUpper() + name.mid(1).toLower();
                 if (!rules::isWubrgName(color)) {
                     return;

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "card_script_library.h"
 
+#include "rules_primitives.h"
+
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
@@ -52,15 +54,15 @@ QString normalizeTokenColor(const QString &raw)
         return QStringLiteral("m");
     }
 
-    static const QSet<QString> singleCodes = {QStringLiteral("w"), QStringLiteral("u"), QStringLiteral("b"),
-                                              QStringLiteral("r"), QStringLiteral("g")};
-    static const QHash<QString, QString> wordToCode = {
-        {QStringLiteral("w"), QStringLiteral("w")}, {QStringLiteral("white"), QStringLiteral("w")},
-        {QStringLiteral("u"), QStringLiteral("u")}, {QStringLiteral("blue"), QStringLiteral("u")},
-        {QStringLiteral("b"), QStringLiteral("b")}, {QStringLiteral("black"), QStringLiteral("b")},
-        {QStringLiteral("r"), QStringLiteral("r")}, {QStringLiteral("red"), QStringLiteral("r")},
-        {QStringLiteral("g"), QStringLiteral("g")}, {QStringLiteral("green"), QStringLiteral("g")},
-    };
+    static const QHash<QString, QString> wordToCode = [] {
+        QHash<QString, QString> codes;
+        for (int i = 0; i < wubrgLowerLetters().size(); ++i) {
+            const QString code = wubrgLowerLetters().mid(i, 1);
+            codes.insert(code, code);
+            codes.insert(wubrgLowerNames().at(i), code);
+        }
+        return codes;
+    }();
 
     QSet<QString> colors;
     static const QRegularExpression sep(QStringLiteral("[,/\\s]+"));
@@ -79,8 +81,7 @@ QString normalizeTokenColor(const QString &raw)
         if (token.size() >= 2) {
             bool allWubrg = true;
             for (const QChar ch : token) {
-                const QString single(ch);
-                if (!singleCodes.contains(single)) {
+                if (!wubrgLowerLetters().contains(ch)) {
                     allWubrg = false;
                     break;
                 }

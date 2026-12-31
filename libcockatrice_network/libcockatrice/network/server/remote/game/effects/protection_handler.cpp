@@ -170,8 +170,8 @@ public:
             if (chosen.isEmpty() && ctx.sourcePermanent) {
                 chosen = ctx.sourcePermanent->getChosenColor().trimmed();
             }
-            for (const QString &part : chosen.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                keywords.append(keywordFor(part.trimmed().toLower()));
+            for (const QString &part : rules::splitTrimmed(chosen, QLatin1Char(','))) {
+                keywords.append(keywordFor(part.toLower()));
             }
         } else if (gains.startsWith(QLatin1String("Defined "))) {
             // The triggered card of the event (Opal Titan): protection from each of its colours.
@@ -190,9 +190,9 @@ public:
                 return {};
             }
         } else {
-            for (const QString &part : gains.split(QLatin1Char(','))) {
-                if (!part.trimmed().isEmpty()) {
-                    keywords.append(keywordFor(part.trimmed()));
+            for (const QString &part : rules::splitTrimmed(gains, QLatin1Char(','), Qt::KeepEmptyParts)) {
+                if (!part.isEmpty()) {
+                    keywords.append(keywordFor(part));
                 }
             }
         }

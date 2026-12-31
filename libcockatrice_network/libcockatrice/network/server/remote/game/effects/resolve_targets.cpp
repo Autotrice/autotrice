@@ -5,6 +5,7 @@
 
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_specs/resolve_targets_link_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 
 using namespace resolveinternal;
 
@@ -16,8 +17,8 @@ namespace
 /// wins: the alternatives are separate target lists, and the picker filters each candidate with it.
 rules::PlayerSpec comparedPlayerOf(const QString &valid)
 {
-    for (const QString &part : valid.split(QLatin1Char(','))) {
-        const rules::PlayerSpec who = rules::PlayerSpec::parse(part.trimmed());
+    for (const QString &part : rules::splitTrimmed(valid, QLatin1Char(','), Qt::KeepEmptyParts)) {
+        const rules::PlayerSpec who = rules::PlayerSpec::parse(part);
         if (who.hasPlayerCompare()) {
             return who;
         }
@@ -600,8 +601,8 @@ struct TargetingFilter
 TargetingFilter parseTargetingFilter(const QString &filter)
 {
     TargetingFilter parsed;
-    for (const QString &raw : filter.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        QString part = raw.trimmed();
+    for (const QString &raw : rules::splitTrimmed(filter, QLatin1Char(','))) {
+        QString part = raw;
         const auto word = rules::ValidSelector::parsePlayerWord(part);
         if (word != rules::ValidSelector::PlayerWord::None) {
             parsed.players.append(word);
@@ -702,10 +703,7 @@ bool namesItselfBesideTargets(const rules::ScriptAbility &link)
     const rules::ResolveTargetsLinkSpec linkSpec{link};
     if (link.api == QLatin1String("Effect")) {
         // `RememberObjects$ Self & Targeted` with "up to one" target: the effect still remembers its own permanent.
-        QStringList parts = linkSpec.rememberObjects().split(QLatin1Char('&'));
-        for (QString &part : parts) {
-            part = part.trimmed();
-        }
+        QStringList parts = rules::splitTrimmed(linkSpec.rememberObjects(), QLatin1Char('&'), Qt::KeepEmptyParts);
         return parts.contains(QStringLiteral("Self")) && parts.contains(QStringLiteral("Targeted")) &&
                linkSpec.targetMin().trimmed() == QLatin1String("0");
     }

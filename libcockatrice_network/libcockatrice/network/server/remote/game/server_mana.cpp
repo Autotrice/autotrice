@@ -325,22 +325,11 @@ QString chosenColorLetters(const QString &stored)
 
 QString counterNameFor(QChar letter)
 {
-    switch (letter.toLatin1()) {
-        case 'W':
-            return QStringLiteral("w");
-        case 'U':
-            return QStringLiteral("u");
-        case 'B':
-            return QStringLiteral("b");
-        case 'R':
-            return QStringLiteral("r");
-        case 'G':
-            return QStringLiteral("g");
-        case 'C':
-            return QStringLiteral("x");
-        default:
-            return {};
+    if (letter == QLatin1Char('C')) {
+        return QStringLiteral("x");
     }
+    const auto color = rules::wubrgLetters().indexOf(letter);
+    return color < 0 ? QString() : rules::wubrgLowerLetters().mid(color, 1);
 }
 
 /// ALT-COST-OTHERS: the cost @p line (on @p face) lets the caster pay for @p spell instead of its mana cost, or nothing
@@ -727,7 +716,7 @@ QString optionsOf(const rules::ManaAbility &ability,
         const QList<int> spent = card ? card->getNotedMana() : QList<int>();
         for (int i = 0; i < spent.size() && i < 6; ++i) {
             if (spent.at(i) > 0) {
-                noted = QString(QChar(QLatin1Char("WUBRGC"[i])));
+                noted = QString(QChar(rules::wubrgColorlessLetters().at(i)));
                 break;
             }
         }
@@ -775,7 +764,7 @@ QString lettersOf(const rules::ManaAbility &ability,
 {
     const QString raw = ability.choose ? optionsOf(ability, card, owner, library) : ability.fixed;
     QString ordered;
-    for (const QChar c : QStringLiteral("WUBRGC")) {
+    for (const QChar c : rules::wubrgColorlessLetters()) {
         if (raw.contains(c)) {
             ordered.append(c);
         }
@@ -858,7 +847,7 @@ QString reflectedOptions(const rules::ManaAbility &ability,
             }
         }
         QString ordered;
-        for (const QChar c : QStringLiteral("WUBRGC")) {
+        for (const QChar c : rules::wubrgColorlessLetters()) {
             if (letters.contains(c) && (c != QLatin1Char('C') || ability.reflectType)) {
                 ordered.append(c);
             }
@@ -991,7 +980,7 @@ QString reflectedOptions(const rules::ManaAbility &ability,
         }
     }
     QString ordered;
-    for (const QChar c : QStringLiteral("WUBRGC")) {
+    for (const QChar c : rules::wubrgColorlessLetters()) {
         if (letters.contains(c) && (c != QLatin1Char('C') || ability.reflectType)) {
             ordered.append(c);
         }
@@ -5355,9 +5344,7 @@ QString forgeZone(const QString &zone)
 bool zoneListHas(const QString &list, const QString &zone)
 {
     const QString word = forgeZone(zone);
-    const QStringList items = list.split(QLatin1Char(','), Qt::SkipEmptyParts);
-    for (const QString &item : items) {
-        const QString trimmed = item.trimmed();
+    for (const QString &trimmed : rules::splitTrimmed(list, QLatin1Char(','))) {
         if (trimmed == QLatin1String("All") || trimmed == word) {
             return true;
         }
@@ -9325,16 +9312,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
                 // A `;` in a pick selector is Forge's "or": the first kind is the pick, the rest are alternatives
                 // the candidates are matched against too.
-                const QStringList kinds = part.selector.split(QLatin1Char(';'), Qt::SkipEmptyParts);
+                const QStringList kinds = rules::splitTrimmed(part.selector, QLatin1Char(';'));
                 if (kinds.size() > 1) {
                     rules::CostPart first = part;
-                    first.selector = kinds.first().trimmed();
+                    first.selector = kinds.first();
                     rules::AltCostPick unionPick;
                     QStringList firstWhy;
                     bool everyKind = rules::AltCostPick::fromAbilityCostPart(first, unionPick, firstWhy);
                     for (qsizetype i = 1; everyKind && i < kinds.size(); ++i) {
                         rules::CostPart next = part;
-                        next.selector = kinds[i].trimmed();
+                        next.selector = kinds[i];
                         rules::AltCostPick parsed;
                         QStringList nextWhy;
                         everyKind =

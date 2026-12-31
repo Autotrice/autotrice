@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/link_specs/pump_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -128,8 +129,7 @@ QString planPumpArm(PlanArmContext &arm,
             return QStringLiteral("this pump shares keywords the server can't read; resolve it by hand");
         }
         QStringList kept;
-        for (const QString &part : linkSpec.kw().split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
-            const QString name = part.trimmed();
+        for (const QString &name : rules::splitTrimmed(linkSpec.kw(), QLatin1Char('&'))) {
             const rules::Match has = sharedKeywordAmong(
                 handlerContext.game, library, shared.zones, shared.restrictions, caster, sourcePermanent, name,
                 handlerContext.remembered ? &handlerContext.remembered->cards : nullptr);
@@ -258,8 +258,7 @@ QString planPumpArm(PlanArmContext &arm,
     // PUMP-PERPETUAL: the buff is tied to the card object, so PumpZone$ may name cards off the battlefield.
     const bool perpetual = linkSpec.duration().trimmed() == QLatin1String("Perpetual");
     QStringList pumpZones;
-    for (const QString &name : linkSpec.pumpZone().split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString zone = name.trimmed();
+    for (const QString &zone : rules::splitTrimmed(linkSpec.pumpZone(), QLatin1Char(','))) {
         if (zone == QLatin1String("Battlefield")) {
             pumpZones.append(QLatin1String(ZoneNames::TABLE));
         } else if (zone == QLatin1String("Hand")) {

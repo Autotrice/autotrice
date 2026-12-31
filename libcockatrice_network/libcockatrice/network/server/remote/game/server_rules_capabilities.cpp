@@ -19,6 +19,7 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/keyword_automation.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/string_limits.h>
@@ -389,8 +390,8 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
             if (!ability.isValid() || !ability.has(QStringLiteral("TokenScript"))) {
                 return;
             }
-            for (const QString &part : ability.param(QStringLiteral("TokenScript")).split(QLatin1Char(','))) {
-                const QString key = part.trimmed();
+            for (const QString &key : rules::splitTrimmed(ability.param(QStringLiteral("TokenScript")),
+                                                          QLatin1Char(','), Qt::KeepEmptyParts)) {
                 if (key.isEmpty() || seenTokens.contains(key)) {
                     continue;
                 }

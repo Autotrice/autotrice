@@ -69,6 +69,7 @@
 #include <libcockatrice/rules/link_specs/zone_link_spec.h>
 #include <libcockatrice/rules/refusal_reason.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/set_state_spec.h>
@@ -265,15 +266,15 @@ void putZoneCounters(GameEventStorage &ges,
     if (amount <= 0 || !holder || !zone || !card) {
         return;
     }
-    for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        if (!mutators::setCardCounterByType(ges, holder->getPlayerId(), zone, card, eachType.trimmed(), amount)) {
+    for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
+        if (!mutators::setCardCounterByType(ges, holder->getPlayerId(), zone, card, eachType, amount)) {
             continue;
         }
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::CardCounter;
         step.playerId = holder->getPlayerId();
         step.cardId = card->getId();
-        step.counterType = Server_Card::normalizeCounterType(eachType.trimmed());
+        step.counterType = Server_Card::normalizeCounterType(eachType);
         step.delta = amount;
         step.counterZone = zone->getName();
         undoSteps.append(step);
@@ -666,10 +667,10 @@ QString enterCountersRefusal(const EffectPlanContext &ctx, const QString &destin
     if (amount <= 0 || destination != QLatin1String(ZoneNames::TABLE) || !ctx.library) {
         return {};
     }
-    for (const QString &eachType : type.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+    for (const QString &eachType : rules::splitTrimmed(type, QLatin1Char(','))) {
         if (const Server_Card *replacer = effectsupport::counterBlocker(
                 *ctx.library, ctx.players,
-                effectsupport::CounterPlacement::onNewPermanent(nullptr, eachType.trimmed(), nullptr, ctx.spell))) {
+                effectsupport::CounterPlacement::onNewPermanent(nullptr, eachType, nullptr, ctx.spell))) {
             return QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
         }
     }
@@ -750,9 +751,9 @@ public:
             // CHANGEZONE-V2: "return it with a +1/+1 counter on it". The counters are state of this battlefield
             // visit, so undo needs no step of its own: moving the card back to the graveyard clears them.
             // W13-COUNTERS-MULTI: a comma list puts the amount of each named type.
-            for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                effecthandlers::addCounters(ges, enterer, to, card, eachType.trimmed(),
-                                            enterCounterCount(game, card, enterer, eachType.trimmed(), counterAmount));
+            for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
+                effecthandlers::addCounters(ges, enterer, to, card, eachType,
+                                            enterCounterCount(game, card, enterer, eachType, counterAmount));
             }
         } else if (destination == QLatin1String(ZoneNames::EXILE)) {
             // Q2d: a card exiled with counters keeps them in exile.
@@ -946,9 +947,9 @@ public:
             // ZONE-COUNTERS: the card lands with counters (a suspend-like move). They are state of this battlefield
             // visit, so undo needs no step of its own: moving the card back to the hand clears them with the rest of
             // its state. W13-COUNTERS-MULTI: a comma list puts the amount of each named type.
-            for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                effecthandlers::addCounters(ges, enterer, to, card, eachType.trimmed(),
-                                            enterCounterCount(game, card, enterer, eachType.trimmed(), counterAmount));
+            for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
+                effecthandlers::addCounters(ges, enterer, to, card, eachType,
+                                            enterCounterCount(game, card, enterer, eachType, counterAmount));
             }
         } else if (destination == QLatin1String(ZoneNames::EXILE)) {
             // Q2d: a card exiled with counters keeps them in exile.
@@ -1332,9 +1333,9 @@ public:
             // W13-COUNTERS: "return it with a counter on it". State of this battlefield visit, so undo needs no step
             // of its own: moving the card back clears them.
             // W13-COUNTERS-MULTI: a comma list puts the amount of each named type.
-            for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                effecthandlers::addCounters(ges, enterer, to, card, eachType.trimmed(),
-                                            enterCounterCount(game, card, enterer, eachType.trimmed(), counterAmount));
+            for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
+                effecthandlers::addCounters(ges, enterer, to, card, eachType,
+                                            enterCounterCount(game, card, enterer, eachType, counterAmount));
             }
         } else if (destination == QLatin1String(ZoneNames::EXILE)) {
             // Q2d: a card exiled with counters keeps them in exile.
@@ -1420,8 +1421,7 @@ QStringList stackLinkZones(const rules::ScriptAbility &link)
     const QString written = linkSpec.hasTgtZone() ? linkSpec.tgtZone() : linkSpec.origin();
     QStringList zones;
     bool sawStack = false;
-    for (const QString &part : written.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString name = part.trimmed();
+    for (const QString &name : rules::splitTrimmed(written, QLatin1Char(','))) {
         if (name == QLatin1String("Stack")) {
             sawStack = true;
             zones.append(ZoneNames::STACK);
@@ -1440,9 +1440,9 @@ QStringList stackLinkZones(const rules::ScriptAbility &link)
 QString stackAlternatives(const QString &valid, bool mixed)
 {
     QStringList stackOnly;
-    for (const QString &alternative : valid.split(QLatin1Char(','))) {
+    for (const QString &alternative : rules::splitTrimmed(valid, QLatin1Char(','), Qt::KeepEmptyParts)) {
         if (alternative.contains(QLatin1String("inZoneStack"))) {
-            stackOnly.append(alternative.trimmed());
+            stackOnly.append(alternative);
         }
     }
     return mixed && !stackOnly.isEmpty() ? stackOnly.join(QLatin1Char(',')) : valid;
@@ -1526,9 +1526,8 @@ public:
         // them, so they need no step of their own.
         if (counterAmount > 0 && !counterType.isEmpty() && destination == QLatin1String(ZoneNames::EXILE) &&
             to->getCard(movedId) == card) {
-            for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                (void)mutators::setCardCounterByType(ges, holder->getPlayerId(), to, card, eachType.trimmed(),
-                                                     counterAmount);
+            for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
+                (void)mutators::setCardCounterByType(ges, holder->getPlayerId(), to, card, eachType, counterAmount);
             }
         }
         undoSteps.append(undoStep);
@@ -1762,8 +1761,8 @@ PreMoveEnterItem makePreMoveEnterItem(Server_Card *card,
     item.faceDown = faceDown;
     item.effectTapped = tapped;
     if (counterAmount > 0 && !counterType.isEmpty()) {
-        for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            item.effectCounters[eachType.trimmed()] += counterAmount;
+        for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
+            item.effectCounters[eachType] += counterAmount;
         }
     }
     return item;

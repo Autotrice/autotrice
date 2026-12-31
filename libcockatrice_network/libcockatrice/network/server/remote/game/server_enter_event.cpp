@@ -1934,8 +1934,7 @@ bool resolveLookaheadColors(bool all,
             return false;
         }
         QStringList parsed;
-        for (const QString &part : raw.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            const QString name = part.trimmed();
+        for (const QString &name : rules::splitTrimmed(raw, QLatin1Char(','))) {
             if (name.isEmpty()) {
                 continue;
             }
@@ -2411,8 +2410,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             } else if (text == QLatin1String("ChosenColor")) {
                 addChosen = true;
             } else {
-                for (const QString &part : text.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
-                    const QString cName = part.trimmed();
+                for (const QString &cName : rules::splitTrimmed(text, QLatin1Char('&'))) {
                     if (!knownColors.contains(cName)) {
                         noteColorUnknown(timestamp);
                         return;

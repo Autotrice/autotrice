@@ -17,6 +17,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/link_specs/target_only_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace effecthandlers
@@ -159,8 +160,8 @@ public:
                 return reason;
             }
             QStringList names;
-            for (const QString &name : grants.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                names.append(name.trimmed());
+            for (const QString &name : rules::splitTrimmed(grants, QLatin1Char(','))) {
+                names.append(name);
             }
             QList<EndOfTurnBuff> buffs;
             for (const EffectTarget &each : named) {

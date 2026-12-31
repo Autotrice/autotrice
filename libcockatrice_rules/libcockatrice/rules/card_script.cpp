@@ -1879,7 +1879,9 @@ static void expandSpecialize(CardScript &script, const QString & /*text*/)
             }
         }
         CardFace &base = script.faces[0];
-        const bool allFive = colors == QSet<QString>{"WHITE", "BLUE", "BLACK", "RED", "GREEN"};
+        const bool allFive = colors.size() == wubrgNames().size() &&
+                             std::all_of(wubrgNames().cbegin(), wubrgNames().cend(),
+                                         [&](const QString &name) { return colors.contains(name.toUpper()); });
         for (const QString &keyword : std::as_const(base.keywords)) {
             const QStringList parts = keyword.split(QLatin1Char(':'));
             if (parts.value(0) != QLatin1String("Specialize") || parts.size() != 2 || !allFive) {

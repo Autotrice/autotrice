@@ -637,7 +637,9 @@ TokenAppearance tokenAppearance(const CardFace &face)
     for (const QString &part : face.colors.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QString name = part.trimmed().toLower();
         if (name == QLatin1String("all")) {
-            colors = {"w", "u", "b", "r", "g"};
+            for (const QChar letter : wubrgLowerLetters()) {
+                colors.append(letter);
+            }
             break;
         }
         const int index = static_cast<int>(wubrgLowerNames().indexOf(name));

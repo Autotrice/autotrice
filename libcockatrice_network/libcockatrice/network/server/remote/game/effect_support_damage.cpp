@@ -38,6 +38,7 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -951,8 +952,8 @@ int replacedDamageAmount(Server_Game *game,
                 return true; // the battlefield path is unchanged
             }
             for (const QString &raw :
-                 line.param(QStringLiteral("ActiveZones")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                if (raw.trimmed() == QLatin1String("Command")) {
+                 rules::splitTrimmed(line.param(QStringLiteral("ActiveZones")), QLatin1Char(','))) {
+                if (raw == QLatin1String("Command")) {
                     return true;
                 }
             }

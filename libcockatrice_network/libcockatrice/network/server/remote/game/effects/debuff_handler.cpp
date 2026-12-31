@@ -17,6 +17,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/link_specs/debuff_link_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -221,15 +222,12 @@ public:
         }
         subjects = live;
         QStringList keywords;
-        for (const QString &part :
-             rules::DebuffLinkSpec(link).keywords().split(QStringLiteral(" & "), Qt::SkipEmptyParts)) {
-            keywords.append(part.trimmed());
-        }
+        keywords.append(rules::splitTrimmed(rules::DebuffLinkSpec(link).keywords(), QStringLiteral(" & ")));
         // AllSuffixKeywords$ walk: the shared removal matcher takes every keyword ending with the suffix, so the
         // family is stored as one marker and stays dynamic for keywords granted later.
-        for (const QString &part :
-             rules::DebuffLinkSpec(link).allSuffixKeywords().split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
-            if (const QString suffix = part.trimmed(); !suffix.isEmpty()) {
+        for (const QString &suffix :
+             rules::splitTrimmed(rules::DebuffLinkSpec(link).allSuffixKeywords(), QLatin1Char('&'))) {
+            if (!suffix.isEmpty()) {
                 keywords.append(QStringLiteral("AllSuffixKeywords:") + suffix);
             }
         }

@@ -28,6 +28,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/link_specs/fight_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -392,8 +393,9 @@ QString validateTokenFight(const EffectPlanContext &ctx,
                     // Evasion and similar keywords do not change what a fight does; anything else may.
                     static const QStringList harmless{"Flying",  "Reach",    "Vigilance",    "Haste",        "Menace",
                                                       "Trample", "Defender", "First Strike", "Double Strike"};
-                    for (const QString &word : line.param(QStringLiteral("AddKeyword")).split(QStringLiteral(" & "))) {
-                        if (!harmless.contains(word.trimmed())) {
+                    for (const QString &word : rules::splitTrimmed(line.param(QStringLiteral("AddKeyword")),
+                                                                   QStringLiteral(" & "), Qt::KeepEmptyParts)) {
+                        if (!harmless.contains(word)) {
                             keywordStatics.append({&line, player});
                             break;
                         }
@@ -493,10 +495,7 @@ public:
     /// Names exactly the pass's imprinted card and the remembered tokens (either order).
     static bool namesImprintedAndRemembered(const QString &defined)
     {
-        QStringList pieces = defined.split(QStringLiteral(" & "));
-        for (QString &piece : pieces) {
-            piece = piece.trimmed();
-        }
+        QStringList pieces = rules::splitTrimmed(defined, QStringLiteral(" & "), Qt::KeepEmptyParts);
         pieces.sort();
         return pieces == QStringList{QStringLiteral("Imprinted"), QStringLiteral("Remembered")};
     }

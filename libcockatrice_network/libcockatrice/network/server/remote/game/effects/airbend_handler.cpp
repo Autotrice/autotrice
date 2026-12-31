@@ -18,6 +18,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/link_specs/airbend_link_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using serverrules::playPermissionFromKey;
@@ -38,8 +39,7 @@ rules::ScriptAbility exileLink(const rules::ScriptAbility &link)
     QString origin = QStringLiteral("Battlefield");
     if (linkSpec.hasTgtZone()) {
         QStringList zones;
-        for (const QString &raw : linkSpec.tgtZone().split(QLatin1Char(','))) {
-            const QString zone = raw.trimmed();
+        for (const QString &zone : rules::splitTrimmed(linkSpec.tgtZone(), QLatin1Char(','), Qt::KeepEmptyParts)) {
             if (zone == QLatin1String("Stack")) {
                 zones.append(QStringLiteral("Stack"));
             } else if (zone == QLatin1String("Battlefield")) {

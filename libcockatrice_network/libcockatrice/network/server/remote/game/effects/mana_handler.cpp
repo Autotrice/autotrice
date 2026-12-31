@@ -717,9 +717,9 @@ public:
         KeywordRider keywordRider;
         if (rules::ManaLinkSpec(link).hasAddsKeywords()) {
             for (const QString &word :
-                 rules::ManaLinkSpec(link).addsKeywords().split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                if (!word.trimmed().isEmpty()) {
-                    keywordRider.keywords.append(word.trimmed());
+                 rules::splitTrimmed(rules::ManaLinkSpec(link).addsKeywords(), QLatin1Char(','))) {
+                if (!word.isEmpty()) {
+                    keywordRider.keywords.append(word);
                 }
             }
             keywordRider.valid = rules::ManaLinkSpec(link).addsKeywordsValid().trimmed();

@@ -46,6 +46,7 @@
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -113,8 +114,7 @@ inline bool changesLibraryTop(const rules::ScriptAbility &link)
     if (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) {
         // A ChangeZone only changes a library's top when one of its ends is the library (or its origin is
         // unrestricted): a graveyard-to-hand or stack-to-hand move leaves the library alone.
-        for (const QString &word : linkSpec.origin().split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            const QString origin = word.trimmed();
+        for (const QString &origin : rules::splitTrimmed(linkSpec.origin(), QLatin1Char(','))) {
             if (origin == library || origin == QLatin1String("All") || origin == QLatin1String("Any")) {
                 return true;
             }
@@ -126,9 +126,8 @@ inline bool changesLibraryTop(const rules::ScriptAbility &link)
         }
     }
     for (const char *key : {"Destination", "DestinationZone", "DestinationAlternative"}) {
-        for (const QString &word :
-             linkSpec.named(QString::fromLatin1(key)).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            if (word.trimmed().endsWith(library)) {
+        for (const QString &word : rules::splitTrimmed(linkSpec.named(QString::fromLatin1(key)), QLatin1Char(','))) {
+            if (word.endsWith(library)) {
                 return true;
             }
         }

@@ -26,6 +26,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -73,8 +74,8 @@ bool activationZoneAllows(const rules::ScriptAbility &ability, const QString &zo
         return false;
     }
     const QString value = declared.isEmpty() ? extra : declared + QLatin1Char(',') + extra;
-    for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        if (part.trimmed().compare(here, Qt::CaseInsensitive) == 0) {
+    for (const QString &part : rules::splitTrimmed(value, QLatin1Char(','))) {
+        if (part.compare(here, Qt::CaseInsensitive) == 0) {
             return true;
         }
     }

@@ -32,6 +32,7 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/land_play_static.h>
 #include <libcockatrice/rules/play_permission_static.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 
@@ -216,8 +217,7 @@ bool gateHolds(Server_Game *game, const rules::CardScriptLibrary &library, const
 /// Where a static's host may sit for the static to apply. EffectZone$ may name a list (`Exile,Graveyard`).
 bool hostZoneMatches(const QString &effectZones, const QString &zoneName)
 {
-    for (const QString &word : effectZones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString effectZone = word.trimmed();
+    for (const QString &effectZone : rules::splitTrimmed(effectZones, QLatin1Char(','))) {
         if (effectZone == QLatin1String("All")) {
             return true;
         }
@@ -273,8 +273,8 @@ void collectCandidates(Server_Game *game,
 {
     const int epoch = game->getTurnHistoryEpoch();
     // AffectedZone$ may name a list (`Graveyard,Exile`): the permission is listed from every zone it names.
-    for (const QString &zoneWord : spec.zone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString zone = zoneNameFor(zoneWord.trimmed());
+    for (const QString &zoneWord : rules::splitTrimmed(spec.zone, QLatin1Char(','))) {
+        const QString zone = zoneNameFor(zoneWord);
         for (Server_Player *owner : players) {
             const Server_CardZone *z = owner->getZones().value(zone, nullptr);
             if (!z) {
@@ -284,9 +284,8 @@ void collectCandidates(Server_Game *game,
                 continue; // an opponent's sideboard is hidden: only the host's own is "outside the game" to them
             }
             // PHASING: a phased-out permanent on the battlefield is not a card of the battlefield for rules reads.
-            QList<Server_Card *> candidates =
-                zone == ZoneNames::TABLE ? permanentsOf(owner) : z->getCards();
-            if (zoneWord.trimmed() == QLatin1String("Library")) {
+            QList<Server_Card *> candidates = zone == ZoneNames::TABLE ? permanentsOf(owner) : z->getCards();
+            if (zoneWord == QLatin1String("Library")) {
                 if (candidates.isEmpty()) {
                     continue;
                 }
@@ -397,8 +396,7 @@ void addStaticPermissions(Server_Game *game,
             }
             // PHASING: a phased-out permanent is treated as though it doesn't exist, so its static grants nothing
             // (CR 702.26b). The battlefield walk goes through permanentsOf.
-            QList<Server_Card *> hosts =
-                hostZoneName == ZoneNames::TABLE ? permanentsOf(host) : hostZone->getCards();
+            QList<Server_Card *> hosts = hostZoneName == ZoneNames::TABLE ? permanentsOf(host) : hostZone->getCards();
             if (hostZoneName == ZoneNames::DECK) {
                 // Only the top card of a library hosts anything, and only where everyone can see it.
                 if (hosts.isEmpty() || !hostZone->getAlwaysRevealTopCard()) {
@@ -1140,8 +1138,7 @@ bool castFlashThroughPriceOnlyStatic(Server_Game *game,
             // The zone the spell is cast from (on the stack: the zone it was cast from; unrecorded means no check).
             if (!spec.zone.isEmpty() && !originZone.isEmpty()) {
                 bool covered = false;
-                for (const QString &word : spec.zone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                    const QString trimmed = word.trimmed();
+                for (const QString &trimmed : rules::splitTrimmed(spec.zone, QLatin1Char(','))) {
                     const QString name = trimmed == QLatin1String("Hand")      ? QString(ZoneNames::HAND)
                                          : trimmed == QLatin1String("Command") ? QString(ZoneNames::COMMAND)
                                                                                : zoneNameFor(trimmed);
@@ -1679,8 +1676,7 @@ CastPrice castPriceThroughStatic(Server_Game *game,
             if (!hostZone) {
                 continue;
             }
-            QList<Server_Card *> hosts =
-                hostZoneName == ZoneNames::TABLE ? permanentsOf(host) : hostZone->getCards();
+            QList<Server_Card *> hosts = hostZoneName == ZoneNames::TABLE ? permanentsOf(host) : hostZone->getCards();
             if (hostZoneName == ZoneNames::DECK) {
                 if (hosts.isEmpty() || !hostZone->getAlwaysRevealTopCard()) {
                     continue;
@@ -1812,8 +1808,7 @@ QList<CastOption> castPermissionOptions(Server_Game *game,
             if (!hostZone) {
                 continue;
             }
-            QList<Server_Card *> hosts =
-                hostZoneName == ZoneNames::TABLE ? permanentsOf(host) : hostZone->getCards();
+            QList<Server_Card *> hosts = hostZoneName == ZoneNames::TABLE ? permanentsOf(host) : hostZone->getCards();
             if (hostZoneName == ZoneNames::DECK) {
                 if (hosts.isEmpty() || !hostZone->getAlwaysRevealTopCard()) {
                     continue;

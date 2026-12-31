@@ -1236,8 +1236,9 @@ public:
         // CHOICES-PICK: UpTo$ True asks how many counters to put, from zero to CounterNum$, never past MaxFromEffect$
         // counters of the kind in total on the permanent.
         if (upToLink) {
-            const QStringList kinds = rules::CounterDefinedLinkSpec(link).counterType().split(QLatin1Char(','));
-            const QString kind = kinds.size() == 1 ? kinds.first().trimmed() : QString();
+            const QStringList kinds = rules::splitTrimmed(rules::CounterDefinedLinkSpec(link).counterType(),
+                                                          QLatin1Char(','), Qt::KeepEmptyParts);
+            const QString kind = kinds.size() == 1 ? kinds.first() : QString();
             if (subjects.size() != 1 || kind.isEmpty() || kind == QLatin1String("Any") ||
                 kind == QLatin1String("All")) {
                 return QStringLiteral(
@@ -1307,9 +1308,10 @@ public:
                 }
             }
         } else if (rules::CounterDefinedLinkSpec(link).hasCounterTypes()) {
-            for (const QString &kind : rules::CounterDefinedLinkSpec(link).counterTypes().split(QLatin1Char(','))) {
-                if (kind.trimmed() != QLatin1String("ChosenFromList")) {
-                    placed[kind.trimmed()] += count;
+            for (const QString &kind : rules::splitTrimmed(rules::CounterDefinedLinkSpec(link).counterTypes(),
+                                                           QLatin1Char(','), Qt::KeepEmptyParts)) {
+                if (kind != QLatin1String("ChosenFromList")) {
+                    placed[kind] += count;
                     continue;
                 }
                 // The caster picks one kind from TypeList$ (once, whatever the number of permanents).
@@ -1323,10 +1325,11 @@ public:
                 prompt.min = 1;
                 prompt.max = 1;
                 prompt.text = QStringLiteral("Choose a kind of counter to put on");
-                for (const QString &listed : rules::CounterDefinedLinkSpec(link).typeList().split(QLatin1Char(','))) {
+                for (const QString &listed : rules::splitTrimmed(rules::CounterDefinedLinkSpec(link).typeList(),
+                                                                 QLatin1Char(','), Qt::KeepEmptyParts)) {
                     PromptOption o;
-                    o.key = listed.trimmed();
-                    o.label = listed.trimmed();
+                    o.key = listed;
+                    o.label = listed;
                     prompt.options.append(o);
                 }
                 QStringList keys;
@@ -1374,8 +1377,9 @@ public:
             QString type = kPlusCounter;
             if (!adapt && !monstrosity && !bolster) {
                 QStringList kinds;
-                for (const QString &kind : rules::CounterDefinedLinkSpec(link).counterType().split(QLatin1Char(','))) {
-                    kinds.append(kind.trimmed());
+                for (const QString &kind : rules::splitTrimmed(rules::CounterDefinedLinkSpec(link).counterType(),
+                                                               QLatin1Char(','), Qt::KeepEmptyParts)) {
+                    kinds.append(kind);
                 }
                 if (kinds.size() == 1) {
                     type = kinds.first();
@@ -1994,11 +1998,10 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                 // of the group, in the order the tokens are made. One step per token; its x is -1 - the
                 // token's index in the group (0: every token of it, as the other NamedCounter steps).
                 QStringList kinds;
-                for (const QString &kind : type.split(QLatin1Char(','))) {
-                    kinds.append(kind.trimmed());
-                    if (Server_Card::normalizeCounterType(kind.trimmed()).isEmpty()) {
-                        return QStringLiteral("the new tokens can't hold %1 counters; resolve it by hand")
-                            .arg(kind.trimmed());
+                for (const QString &kind : rules::splitTrimmed(type, QLatin1Char(','), Qt::KeepEmptyParts)) {
+                    kinds.append(kind);
+                    if (Server_Card::normalizeCounterType(kind).isEmpty()) {
+                        return QStringLiteral("the new tokens can't hold %1 counters; resolve it by hand").arg(kind);
                     }
                 }
                 for (int group : remembered.pendingTokenGroups) {

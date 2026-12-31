@@ -8199,8 +8199,7 @@ bool lossLineMayApply(const rules::ScriptAbility &line,
     const QString zones = line.param(QStringLiteral("ActiveZones")).trimmed();
     if (!zones.isEmpty()) {
         bool active = false;
-        for (const QString &zone : zones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            const QString trimmed = zone.trimmed();
+        for (const QString &trimmed : rules::splitTrimmed(zones, QLatin1Char(','))) {
             if ((heldEffect && trimmed == QLatin1String("Command")) ||
                 (!heldEffect && trimmed == QLatin1String("Battlefield"))) {
                 active = true;

@@ -12,6 +12,7 @@
 
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_specs/resolve_segment_link_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 
 using namespace resolveinternal;
 
@@ -728,10 +729,8 @@ QString runResolveSegment(SegmentContext &seg,
             if (candidate.api != QLatin1String("Fight")) {
                 return false;
             }
-            QStringList pieces = candidate.param(QStringLiteral("Defined")).split(QStringLiteral(" & "));
-            for (QString &piece : pieces) {
-                piece = piece.trimmed();
-            }
+            QStringList pieces = rules::splitTrimmed(candidate.param(QStringLiteral("Defined")), QStringLiteral(" & "),
+                                                     Qt::KeepEmptyParts);
             pieces.sort();
             return pieces == QStringList{QStringLiteral("Imprinted"), QStringLiteral("Remembered")};
         };
@@ -1817,7 +1816,7 @@ QString runResolveSegment(SegmentContext &seg,
             const QString forget = rules::ResolveSegmentLinkSpec(link).forgetObjects().trimmed();
             // Noted players: `NoteCards$ Self | NoteCardsFor$ <name>` records the Defined$ players under the name;
             // `ClearNotedCardsFor$ a,b` drops those names (the game keeps them across the chain's links).
-            if (rules::ResolveSegmentLinkSpec(link).hasNoteCardsFor() && handlerContext.game) {
+            if (rules::ResolveSegmentLinkSpec(link).hasCardsNotedFor() && handlerContext.game) {
                 QList<Server_Player *> noting;
                 const rules::PlayerSpec noteWho =
                     rules::PlayerSpec::parse(rules::ResolveSegmentLinkSpec(link).defined().trimmed());
@@ -1827,10 +1826,10 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 // __DropNotedFor (set by the choice splice): these players leave the other names first.
                 for (const QString &dropName :
-                     rules::ResolveSegmentLinkSpec(link).__DropNotedFor().split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                    QSet<int> kept = remembered.notedPlanned.contains(dropName.trimmed())
-                                         ? remembered.notedPlanned.value(dropName.trimmed())
-                                         : handlerContext.game->notedPlayers(dropName.trimmed());
+                     rules::splitTrimmed(rules::ResolveSegmentLinkSpec(link).__DropNotedFor(), QLatin1Char(','))) {
+                    QSet<int> kept = remembered.notedPlanned.contains(dropName)
+                                         ? remembered.notedPlanned.value(dropName)
+                                         : handlerContext.game->notedPlayers(dropName);
                     QList<int> dropped;
                     for (const Server_Player *each : noting) {
                         if (kept.remove(each->getPlayerId())) {
@@ -1849,7 +1848,7 @@ QString runResolveSegment(SegmentContext &seg,
                     steps.append(dropStep);
                     ++supportedEffects;
                 }
-                const QString noteName = rules::ResolveSegmentLinkSpec(link).noteCardsFor().trimmed();
+                const QString noteName = rules::ResolveSegmentLinkSpec(link).cardsNotedFor().trimmed();
                 QSet<int> now = remembered.notedPlanned.contains(noteName)
                                     ? remembered.notedPlanned.value(noteName)
                                     : handlerContext.game->notedPlayers(noteName);
@@ -1865,11 +1864,11 @@ QString runResolveSegment(SegmentContext &seg,
                 ++supportedEffects;
             }
             if (rules::ResolveSegmentLinkSpec(link).hasClearNotedCardsFor() && handlerContext.game) {
-                for (const QString &name : rules::ResolveSegmentLinkSpec(link).clearNotedCardsFor().split(
-                         QLatin1Char(','), Qt::SkipEmptyParts)) {
-                    remembered.notedPlanned.insert(name.trimmed(), {});
+                for (const QString &name :
+                     rules::splitTrimmed(rules::ResolveSegmentLinkSpec(link).clearNotedCardsFor(), QLatin1Char(','))) {
+                    remembered.notedPlanned.insert(name, {});
                     Step step{Step::Handler, {}, 0};
-                    step.effect = effecthandlers::makeNotedPlayersEffect(handlerContext.game, name.trimmed(), {}, true);
+                    step.effect = effecthandlers::makeNotedPlayersEffect(handlerContext.game, name, {}, true);
                     steps.append(step);
                     ++supportedEffects;
                 }

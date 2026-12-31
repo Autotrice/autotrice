@@ -51,6 +51,7 @@
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_specs/vote_link_spec.h>
 #include <libcockatrice/rules/repeat_each.h>
+#include <libcockatrice/rules/rules_primitives.h>
 
 namespace voteexpand
 {
@@ -297,8 +298,7 @@ bool splice(const rules::ScriptAbility &link,
     }
     QStringList keys;
     QList<PromptOption> options;
-    for (const QString &name : linkSpec.choices().split(',', Qt::SkipEmptyParts)) {
-        const QString key = name.trimmed();
+    for (const QString &key : rules::splitTrimmed(linkSpec.choices(), ',')) {
         const rules::ScriptAbility choice = rules::ScriptAbility::parse(face.svars.value(key));
         if (!choice.isValid()) {
             halted = true;

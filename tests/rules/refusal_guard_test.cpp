@@ -4,15 +4,41 @@
 
 #include <gtest/gtest.h>
 
+namespace
+{
+// Any list of refusal reasons (`reasons`, `linkReasons`, `unsupported`, `refusals`, `why`, `skippedWarnings`), and
+// any call that takes entries back out of it. removeDuplicates() changes no answer, so it stays allowed.
+const QString kList =
+    QStringLiteral("\\b[A-Za-z]*(?:[Rr]easons|[Uu]nsupported[A-Za-z]*|[Rr]efusals|[Ww]hy|[Ww]arnings)(?:\\(\\))?");
+
+QRegularExpression removal()
+{
+    return QRegularExpression(
+        kList +
+        QStringLiteral("(?:\\.|->)(?:remove(?!Duplicates)[A-Za-z]*|erase|take[A-Za-z]*|pop[A-Za-z_]*)\\s*\\(|"
+                       "\\b(?:std::)?(?:erase|erase_if|remove|remove_if)\\s*\\(\\s*(?:[A-Za-z_]+(?:\\.|->))*") +
+        kList + QStringLiteral("\\b"));
+}
+} // namespace
+
 TEST(RefusalGuard, RulesNeverRemoveAReason)
 {
-    const QRegularExpression removal(QStringLiteral("[A-Za-z]*[Rr]easons\\.remove(All|At|If)"));
-    EXPECT_EQ(sourceMatches(QStringLiteral("libcockatrice_rules/libcockatrice/rules"), removal), QStringList());
+    EXPECT_EQ(sourceMatches(QStringLiteral("libcockatrice_rules/libcockatrice/rules"), removal()), QStringList());
 }
 
-TEST(RefusalGuard, ServerNeverRemovesAnUnsupportedReason)
+TEST(RefusalGuard, ServerNeverRemovesAReason)
 {
-    const QRegularExpression removal(QStringLiteral("unsupported\\.removeAll"));
-    EXPECT_EQ(sourceMatches(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"), removal),
-              QStringList());
+    EXPECT_EQ(
+        sourceMatches(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"), removal()),
+        QStringList());
+}
+
+TEST(RefusalGuard, MatchesEveryWayToEditAList)
+{
+    for (const char *edit : {"reasons.removeAll(x)", "out.reasons.removeOne(x)", "linkReasons.removeAt(0)",
+                             "result.unsupported.removeIf(p)", "why.erase(it)", "reasons->takeLast()",
+                             "std::erase_if(unsupported, p)", "erase(result.reasons, x)", "refusals.pop_back()"}) {
+        EXPECT_TRUE(removal().match(QString::fromLatin1(edit)).hasMatch()) << edit;
+    }
+    EXPECT_FALSE(removal().match(QStringLiteral("reasons.removeDuplicates()")).hasMatch());
 }

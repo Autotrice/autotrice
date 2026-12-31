@@ -29,6 +29,7 @@
 #include <libcockatrice/rules/paused_pick.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -181,9 +182,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     // not offered for another.
     QStringList validParts;
     if (!discard && linkSpec.sacEachValid().trimmed() == QLatin1String("True")) {
-        for (const QString &part : valid.split(QLatin1Char('&'))) {
-            if (!part.trimmed().isEmpty()) {
-                validParts.append(part.trimmed());
+        for (const QString &part : rules::splitTrimmed(valid, QLatin1Char('&'), Qt::KeepEmptyParts)) {
+            if (!part.isEmpty()) {
+                validParts.append(part);
             }
         }
     }
