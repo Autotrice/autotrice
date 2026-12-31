@@ -889,11 +889,6 @@ void Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges, bool 
     }
 }
 
-bool Server_Player::isLossTally(int counterId) const
-{
-    return counterId == poisonCounterId || isCommanderDamageCounter(counterId);
-}
-
 void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, GameEventStorage &ges, bool mirrorLife)
 {
     // F4-S3: a hand edit of a pool counter. Raising adds free mana; lowering takes free mana first (the lots that no
@@ -918,7 +913,7 @@ void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, 
     }
 
     // Commander damage is also ordinary damage: mirror the change onto life so players track it once.
-    // Lowering the tally (a judge fixing a misclick) gives the life back.
+    // Lowering the tally (fixing a misclick) gives the life back.
     QList<Server_Game::GameLossReason> lossReasons;
     if (Server_Counter *life = mirrorLife ? counters.value(LIFE_COUNTER_ID, nullptr) : nullptr) {
         const int oldLife = life->getCount();
@@ -2764,10 +2759,6 @@ Server_Player::cmdIncCounter(const Command_IncCounter &cmd, ResponseContainer & 
         return Response::RespNameNotFound;
     }
 
-    if (cmd.delta() < 0 && isLossTally(counterId) && !isJudge() && ges.getForcedByJudge() == -1) {
-        return Response::RespContextError; // #4683: a seat cannot take its own loss back
-    }
-
     const int oldValue = c->getCount();
     bool didChange = c->incrementCount(cmd.delta());
     if (didChange && c->getId() == LIFE_COUNTER_ID) {
@@ -2835,10 +2826,6 @@ Server_Player::cmdSetCounter(const Command_SetCounter &cmd, ResponseContainer & 
         return Response::RespNameNotFound;
     }
 
-    if (cmd.value() < c->getCount() && isLossTally(counterId) && !isJudge() && ges.getForcedByJudge() == -1) {
-        return Response::RespContextError; // #4683, as cmdIncCounter
-    }
-
     const int oldValue = c->getCount();
     bool didChange = c->setCount(cmd.value());
     if (didChange && c->getId() == LIFE_COUNTER_ID) {
@@ -2877,9 +2864,6 @@ Server_Player::cmdDelCounter(const Command_DelCounter &cmd, ResponseContainer & 
     }
     if (counterId == LIFE_COUNTER_ID) {
         return Response::RespContextError; // CR 704.5a: without it the player never loses for life
-    }
-    if (isLossTally(counterId) && !isJudge() && ges.getForcedByJudge() == -1) {
-        return Response::RespContextError; // CR 704.5c, 704.6c: nor for poison or commander damage
     }
     counters.remove(counterId);
     delete counter;

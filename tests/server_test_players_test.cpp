@@ -1238,42 +1238,41 @@ TEST_F(ServerInputValidationTest, TheLifeCounterCannotBeDeleted)
     EXPECT_TRUE(player->getCounters().contains(life));
 }
 
-// CR 704.5c, #4683: a seat raises its own poison, but only a judge takes it back.
-TEST_F(ServerInputValidationTest, ASeatCannotTakeItsOwnPoisonBack)
+// A seat corrects its own poison and life without a judge.
+TEST_F(ServerInputValidationTest, ASeatLowersItsOwnPoisonAndAdjustsItsLife)
 {
     Server_Game *game = startThreeSeatGame();
     ASSERT_NE(game, nullptr);
     auto *player = qobject_cast<Server_Player *>(game->getPlayer(ownPlayerId(game, "plain")));
     ASSERT_NE(player, nullptr);
     const int poison = player->getPoisonCounterId();
-    GameCommand raise;
-    raise.MutableExtension(Command_IncCounter::ext)->set_counter_id(poison);
-    raise.MutableExtension(Command_IncCounter::ext)->set_delta(3);
-    ASSERT_EQ(gameCommand(plain, game, raise), Response::RespOk);
+    int life = -1;
+    for (const Server_Counter *counter : player->getCounters()) {
+        if (counter->getName() == "life") {
+            life = counter->getId();
+        }
+    }
+    ASSERT_NE(life, -1);
+    const auto add = [&](int counterId, int delta) {
+        GameCommand command;
+        command.MutableExtension(Command_IncCounter::ext)->set_counter_id(counterId);
+        command.MutableExtension(Command_IncCounter::ext)->set_delta(delta);
+        return gameCommand(plain, game, command);
+    };
 
-    GameCommand lower;
-    lower.MutableExtension(Command_IncCounter::ext)->set_counter_id(poison);
-    lower.MutableExtension(Command_IncCounter::ext)->set_delta(-1);
-    EXPECT_EQ(gameCommand(plain, game, lower), Response::RespContextError);
+    ASSERT_EQ(add(poison, 3), Response::RespOk);
+    EXPECT_EQ(add(poison, -1), Response::RespOk);
+    EXPECT_EQ(player->getCounters().value(poison)->getCount(), 2);
     GameCommand zero;
     zero.MutableExtension(Command_SetCounter::ext)->set_counter_id(poison);
     zero.MutableExtension(Command_SetCounter::ext)->set_value(0);
-    EXPECT_EQ(gameCommand(plain, game, zero), Response::RespContextError);
-    GameCommand del;
-    del.MutableExtension(Command_DelCounter::ext)->set_counter_id(poison);
-    EXPECT_EQ(gameCommand(plain, game, del), Response::RespContextError);
-    ASSERT_TRUE(player->getCounters().contains(poison));
-    EXPECT_EQ(player->getCounters().value(poison)->getCount(), 3);
-
-    // A judge still takes it back.
-    login(judge, "judge");
-    ASSERT_EQ(joinGame(judge, game, true, true), Response::RespOk);
-    GameCommand wrapped;
-    auto *judgeCmd = wrapped.MutableExtension(Command_Judge::ext);
-    judgeCmd->set_target_id(player->getPlayerId());
-    *judgeCmd->add_game_command() = zero;
-    EXPECT_EQ(gameCommand(judge, game, wrapped), Response::RespOk);
+    EXPECT_EQ(gameCommand(plain, game, zero), Response::RespOk);
     EXPECT_EQ(player->getCounters().value(poison)->getCount(), 0);
+
+    const int startingLife = player->getCounters().value(life)->getCount();
+    EXPECT_EQ(add(life, -5), Response::RespOk);
+    EXPECT_EQ(add(life, 2), Response::RespOk);
+    EXPECT_EQ(player->getCounters().value(life)->getCount(), startingLife - 3);
 }
 
 // #4683: showing a spectator cards never lets them move those cards.

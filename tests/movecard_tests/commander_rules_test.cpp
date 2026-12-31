@@ -433,7 +433,6 @@ TEST_F(CommanderRulesTest, CommanderDamageLowersLifeAndFlagsLethalOnce)
     set.set_counter_id(damageId);
     set.set_value(5);
     ResponseContainer rc(0);
-    ges.setForcedByJudge(playerB->getPlayerId());
     ASSERT_EQ(playerB->cmdSetCounter(set, rc, ges), Response::RespOk);
     EXPECT_EQ(life(playerB), 35);
 }
@@ -623,13 +622,12 @@ TEST_F(CommanderRulesTest, DeletingDamageCounterDropsMapping)
     del.set_counter_id(damageId);
     ResponseContainer rc(0);
     GameEventStorage ges;
-    ges.setForcedByJudge(playerB->getPlayerId());
     ASSERT_EQ(playerB->cmdDelCounter(del, rc, ges), Response::RespOk);
     EXPECT_EQ(playerB->getCommanderDamageCounterId(commander), -1);
 }
 
-// CR 704.6c, #4683: a seat cannot lower or delete the commander damage it has taken.
-TEST_F(CommanderRulesTest, ASeatCannotTakeItsOwnCommanderDamageBack)
+// A seat corrects its own commander damage without a judge; lowering it gives the life back.
+TEST_F(CommanderRulesTest, ASeatLowersItsOwnCommanderDamageAndGetsTheLifeBack)
 {
     startGame(true);
     const Server_Card *commander = commanderOf(playerA);
@@ -637,19 +635,19 @@ TEST_F(CommanderRulesTest, ASeatCannotTakeItsOwnCommanderDamageBack)
     ASSERT_NE(damageId, -1);
     GameEventStorage ges;
     ASSERT_EQ(incCounter(playerB, damageId, 5, ges), Response::RespOk);
+    ASSERT_EQ(life(playerB), 35);
 
-    EXPECT_EQ(incCounter(playerB, damageId, -1, ges), Response::RespContextError);
+    EXPECT_EQ(incCounter(playerB, damageId, -1, ges), Response::RespOk);
+    EXPECT_EQ(counterValue(playerB, damageId), 4);
+    EXPECT_EQ(life(playerB), 36);
+
     ResponseContainer rc(0);
     Command_SetCounter set;
     set.set_counter_id(damageId);
     set.set_value(0);
-    EXPECT_EQ(playerB->cmdSetCounter(set, rc, ges), Response::RespContextError);
-    Command_DelCounter del;
-    del.set_counter_id(damageId);
-    EXPECT_EQ(playerB->cmdDelCounter(del, rc, ges), Response::RespContextError);
-    EXPECT_EQ(playerB->getCommanderDamageCounterId(commander), damageId);
-    EXPECT_EQ(counterValue(playerB, damageId), 5);
-    EXPECT_EQ(life(playerB), 35);
+    EXPECT_EQ(playerB->cmdSetCounter(set, rc, ges), Response::RespOk);
+    EXPECT_EQ(counterValue(playerB, damageId), 0);
+    EXPECT_EQ(life(playerB), 40);
 }
 
 TEST_F(CommanderRulesTest, NoCommandZoneWithoutCommanderRules)
@@ -896,7 +894,6 @@ TEST_F(CommanderRulesTest, DetachedDamageCounterStillMirrorsLifeAndCleansUpOnDel
     // Deleting the detached damage counter forgets it, so a newly created counter reusing its id is not hijacked.
     Command_DelCounter del;
     del.set_counter_id(damageFromA);
-    ges.setForcedByJudge(playerB->getPlayerId());
     ASSERT_EQ(playerB->cmdDelCounter(del, rc, ges), Response::RespOk);
 
     Command_CreateCounter create;
