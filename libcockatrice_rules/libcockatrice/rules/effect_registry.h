@@ -20,6 +20,8 @@ namespace rules
 {
 
 struct TriggerScope;
+struct CheckContext;
+struct CheckResult;
 
 /**
  * The support side of one effect API (docs/forge-rules.md, "Effect handlers"). The resolve side lives in
@@ -53,6 +55,8 @@ struct EffectCheck
                               bool hasTarget,
                               bool loneParentTarget)>
         checkWithTargets;
+    /// The check over the whole context; set, it replaces the callbacks above.
+    std::function<void(const CheckContext &, CheckResult &)> check2;
     /// Running the link may change a player's hand or the battlefield, so a later Discard or Sacrifice pick
     /// in the same chain can't be asked up front (reported as `prompt:after-<api>`).
     bool changesHand = false;

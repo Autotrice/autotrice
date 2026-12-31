@@ -2,6 +2,9 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "script_support.h"
 
+#include "check_context.h"
+#include "refusal_reason.h"
+
 #include "alt_cast_spec.h"
 #include "animate_spec.h"
 #include "attach_spec.h"
@@ -8598,7 +8601,11 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
     }
     if (registered) {
         QStringList registeredReasons;
-        if (ability.api == QLatin1String("Branch")) { // the sides read the trigger and target
+        if (registered->check2) {
+            CheckResult result;
+            registered->check2({ability, svars, &triggerScope, playerChosen, hasTarget, loneParentTarget}, result);
+            registeredReasons = result.legacyStrings();
+        } else if (ability.api == QLatin1String("Branch")) { // the sides read the trigger and target
             registeredReasons = BranchPlan::check(ability, playerChosen, svars, triggerScope, hasTarget);
         } else if (registered->checkWithTargets) {
             registeredReasons = registered->checkWithTargets(ability, playerChosen, svars, hasTarget, loneParentTarget);
