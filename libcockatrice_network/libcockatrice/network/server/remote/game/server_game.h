@@ -21,6 +21,7 @@
 #define SERVERGAME_H
 
 #include "../server_response_containers.h"
+#include "copy_origin_ptr.h"
 #include "effect_duration.h"
 #include "libcockatrice/protocol/pb/game_event_context.pb.h"
 #include "libcockatrice/rules/trigger_spec.h"
@@ -1620,6 +1621,9 @@ public:
     /// P/T, keyword and combat-restriction computes, dropped when the turn ends and when their source or
     /// controller leaves.
     const QList<EffectStatic> &getEffectStatics() const;
+    /// CR 608.2h: @p card is about to leave the battlefield; keeps @p origin for the effects that copy it (the one
+    /// permanent they remember) after it has gone.
+    void noteLeftCopyOrigin(const Server_Card *card, const CopyOriginPtr &origin);
     /// EXCHANGE-TEXT-BOX: the live text-box exchanges (server_text_box_swap.h); entries whose permanents are gone are
     /// ignored by serverrules::faceOf.
     QList<TextBoxSwap> &textBoxSwaps();

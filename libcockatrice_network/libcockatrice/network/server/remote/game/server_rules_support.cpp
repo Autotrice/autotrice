@@ -2,6 +2,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "copy_origin.h"
 #include "effect_support_card_snapshot.h"
 #include "server_arrow.h"
 #include "server_card.h"
@@ -1034,7 +1035,35 @@ const rules::CardFace *prototypeFaceFor(const rules::CardScriptLibrary &library,
     return &cache.emplace(printed, std::move(entry))->second.out;
 }
 
+/// The face a copy of @p copyOf with @p mods has: the copied card's, or the token script's face when a token was copied
+/// (CR 707.2), with the ability the copy was given. Null when the library has no script for it.
+const rules::CardFace *copiedFace(const rules::CardScriptLibrary &library,
+                                  const QString &copyOf,
+                                  const CardRulesState::CopyMods &mods,
+                                  bool prototyped)
+{
+    const rules::CardFace *copied = nullptr;
+    if (!mods.copyTokenScript.isEmpty()) {
+        const auto token = library.findToken(mods.copyTokenScript);
+        copied = token ? &token->faces[qMax(0, token->faceIndex(mods.copyFace))] : nullptr;
+    } else if (const auto lookup = library.find(copyOf)) {
+        copied = &lookup.script->faces[lookup.face];
+    }
+    if (!copied) {
+        return nullptr;
+    }
+    if (prototyped) {
+        copied = prototypeFaceFor(library, copied);
+    }
+    return mods.grantedAbility.isEmpty() ? copied : withGrantedAbility(library, copied, mods.grantedAbility);
+}
+
 } // namespace
+
+const rules::CardFace *faceOfCopyOrigin(const rules::CardScriptLibrary &library, const CopyOrigin &origin)
+{
+    return copiedFace(library, origin.copyOf, origin.mods, false);
+}
 
 const rules::CardFace *prototypeFaceForTest(const rules::CardScriptLibrary &library, const rules::CardFace *printed)
 {
@@ -1082,29 +1111,11 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
         // COPY-S1b: a copy has the copied card's characteristics. A copied card with no script leaves it unknown; the
         // printed face of a Clone is never read in its place. A copy of a token script reads that token script's face
         // (CR 707.2: a token's copiable values come from its token script).
-        const rules::CardFace *copied = nullptr;
-        const CardRulesState::CopyMods &mods = card->getCopyMods();
-        if (!mods.copyTokenScript.isEmpty()) {
-            const auto token = library.findToken(mods.copyTokenScript);
-            if (!token) {
-                return store(nullptr);
-            }
-            copied = &token->faces[qMax(0, token->faceIndex(mods.copyFace))];
-        } else {
-            const auto lookup = library.find(card->getCopyOf());
-            if (!lookup) {
-                return store(nullptr);
-            }
-            copied = &lookup.script->faces[lookup.face];
-        }
-        const QString &granted = mods.grantedAbility;
         // A copy of a prototyped spell is prototyped too (CR 707.10, 718.3b): its copiable values are the prototype's.
         // Only a token made by copying the spell carries the flag that way; a permanent that entered as a copy of
         // something has its own cast state, which says nothing about what it copied.
-        if (card->isPrototyped() && card->getDestroyOnZoneChange()) {
-            copied = prototypeFaceFor(library, copied);
-        }
-        return store(granted.isEmpty() ? copied : withGrantedAbility(library, copied, granted));
+        return store(copiedFace(library, card->getCopyOf(), card->getCopyMods(),
+                                card->isPrototyped() && card->getDestroyOnZoneChange()));
     }
     if (!card->getManualTypes().isEmpty()) {
         return store(nullptr); // manual token with explicit/agreed types, never falls through to a cardsfolder card
