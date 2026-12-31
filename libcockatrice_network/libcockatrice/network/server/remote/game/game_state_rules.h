@@ -281,7 +281,7 @@ inline bool rsame(const TriggerEvent &a, const TriggerEvent &b)
     const auto fields = [](const TriggerEvent &x) {
         [[maybe_unused]] const auto &[departedGrants, kind, subject, subjectZoneChanges, newCardZoneChanges, name,
                                       activeFace, providerId, faceDown, abilitiesLost, abilitiesLossUnknown, token,
-                                      destroyed, causerId, enterReplaced, enterHeld, controllerId, ownerId,
+                                      destroyed, causerId, enterReplaced, enterHeld, factsFrozen, controllerId, ownerId,
                                       priorThisTurn, rollSides, voteVoters, voteChoices, rollHighest, rollNumber,
                                       eventAmount, scryBottom, firstCardInDrawStep, abilityToken, tappedCostPaid, facts,
                                       spell, spellTargetEvent, spellPaidEvent, abilityPaidEvent, target,
@@ -301,13 +301,13 @@ inline bool rsame(const TriggerEvent &a, const TriggerEvent &b)
         return std::tie(
             departedGrants, kind, subject, subjectZoneChanges, newCardZoneChanges, name, activeFace, providerId,
             faceDown, abilitiesLost, abilitiesLossUnknown, token, destroyed, causerId, enterReplaced, enterHeld,
-            controllerId, ownerId, priorThisTurn, rollSides, voteVoters, voteChoices, rollHighest, rollNumber,
-            eventAmount, scryBottom, firstCardInDrawStep, abilityToken, tappedCostPaid, spell, spellTargetEvent,
-            spellPaidEvent, abilityPaidEvent, target, spellOnlyTarget, priorTargets, eventCmc, castHistory, counterType,
-            activationKinds, phase, batch, originZone, destinationZone, spellResolved, sourceControllerId,
-            playerSubject, sourceCard, turnPlayerId, defenderPlayerId, defenderCardId, defenderIsPlaneswalker,
-            defenderIsBattle, attackAlone, declared, blockerCard, blockerControllerId, blockers, produced,
-            tappedAsAttacker, tappedForTeamwork, attachedTo, attachedToZoneChanges, attachedToControllerId,
+            factsFrozen, controllerId, ownerId, priorThisTurn, rollSides, voteVoters, voteChoices, rollHighest,
+            rollNumber, eventAmount, scryBottom, firstCardInDrawStep, abilityToken, tappedCostPaid, spell,
+            spellTargetEvent, spellPaidEvent, abilityPaidEvent, target, spellOnlyTarget, priorTargets, eventCmc,
+            castHistory, counterType, activationKinds, phase, batch, originZone, destinationZone, spellResolved,
+            sourceControllerId, playerSubject, sourceCard, turnPlayerId, defenderPlayerId, defenderCardId,
+            defenderIsPlaneswalker, defenderIsBattle, attackAlone, declared, blockerCard, blockerControllerId, blockers,
+            produced, tappedAsAttacker, tappedForTeamwork, attachedTo, attachedToZoneChanges, attachedToControllerId,
             damageToPlayer, damagedPlayerId, damagedCard, combatDamage, excessDamage, damageSourceZoneChanges,
             damagedZoneChanges, damagedMarkedAtEvent, counterPutter, subjectKey, damagedBy, damageBatch, tokenBatch,
             firstTokenBatch, expendBefore, firstCombat, upkeepPaid, originalControllerId, crewCard, crewControllerId,
@@ -329,8 +329,8 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
                      sourceCopyOf, sourceTokenScript, faceScript, faceName, spawnerEvent, spellCopy, armed, fired,
                      oneOffTriggers, spentTriggers, sourceCard, sourceObject, sourceRecorded, sourceSerial,
                      hostZoneChanges, exileLink, returnSvar, returnValid, returnText, returnName, returnProviderId,
-                     returnFace, returnPlayerId, exiledWith, hauntLink, melded, sourceZoneChanges, lkiZoneChanges,
-                     lkiPower, lkiToughness, lkiCounters, timestamp] = x;
+                     returnFace, returnPlayerId, exiledWith, fromCost, hauntLink, melded, sourceZoneChanges,
+                     lkiZoneChanges, lkiPower, lkiToughness, lkiCounters, timestamp] = x;
         return std::tie(controllerId, sourcePlayerId, sourceCardId, statics, replacements, id, triggers, abilities,
                         emblemCardId, emblemName, emblemText, duration, remembered, rememberedNames, exileOnMoved,
                         forgetOnMoved, forgetOnPhasedIn, phaseInTapped, exileOnMovedSource, exileOnMovedSourceZones,
@@ -341,8 +341,8 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
                         sourceActiveFace, sourceCopyOf, sourceTokenScript, faceScript, faceName, spawnerEvent,
                         spellCopy, armed, fired, oneOffTriggers, spentTriggers, sourceCard, sourceObject,
                         sourceRecorded, sourceSerial, hostZoneChanges, exileLink, returnSvar, returnValid, returnText,
-                        returnName, returnProviderId, returnFace, returnPlayerId, exiledWith, hauntLink, melded,
-                        sourceZoneChanges, lkiZoneChanges, lkiPower, lkiToughness, lkiCounters, timestamp);
+                        returnName, returnProviderId, returnFace, returnPlayerId, exiledWith, fromCost, hauntLink,
+                        melded, sourceZoneChanges, lkiZoneChanges, lkiPower, lkiToughness, lkiCounters, timestamp);
     };
     return rsame(fields(a), fields(b));
 }
@@ -405,10 +405,9 @@ inline bool rsame(const ControlEffect &a, const ControlEffect &b)
 inline bool rsame(const EndStepDuty &a, const EndStepDuty &b)
 {
     const auto fields = [](const EndStepDuty &x) {
-        const auto &[playerId, cardId, card, action, madeInEndStep, condition, conditionSourcePlayerId,
-                     conditionSourceCardId, conditionSourceZoneChanges, source, creatorId, zoneChanges, object,
-                     cardSerial] = x;
-        return std::tie(playerId, cardId, card, action, madeInEndStep, condition, conditionSourcePlayerId,
+        const auto &[playerId, cardId, action, madeInEndStep, condition, conditionSourcePlayerId, conditionSourceCardId,
+                     conditionSourceZoneChanges, source, creatorId, zoneChanges, object, cardSerial] = x;
+        return std::tie(playerId, cardId, action, madeInEndStep, condition, conditionSourcePlayerId,
                         conditionSourceCardId, conditionSourceZoneChanges, source, creatorId, zoneChanges, object,
                         cardSerial);
     };
@@ -521,49 +520,46 @@ inline bool rsame(const rules::ProvenanceLot &a, const rules::ProvenanceLot &b)
 inline bool rsame(const ManaRecord &a, const ManaRecord &b)
 {
     const auto fields = [](const ManaRecord &x) {
-        [[maybe_unused]] const auto &[kind, cardId, cardZoneChanges, cardName, payers, lotsAdded, lotsSpent, provAdded,
-                                      provSpent, keywordBuffs, exhaustKey, exhaustZoneChanges, exertSet,
-                                      exertZoneChanges, returnMarkSet, returnMarkZoneChanges, limitIndex, limitEpoch,
-                                      limitZoneChanges, tappedIds, tappedNames, untappedPicks, lifePaid, selfDamage,
-                                      altExiled, collectEvidence, altLeft, altLifeGains, unattachedForCost,
-                                      optionalCostRecorded, giftRecorded, mutateRecorded, overloadRecorded,
-                                      evokeRecorded, surgeRecorded, impendRecorded, bestowRecorded, webSlingRecorded,
-                                      warpRecorded, prototypeRecorded, dashRecorded, blitzRecorded, faceRecorded,
-                                      faceBefore, escapeRecorded, exileRecorded, castOptionRecorded, castOptionBefore,
-                                      castExilesBefore, castLeaveReasonBefore, turnedUpRecorded, unlockedRecorded,
-                                      unlockedDoor, doorsBefore, doorFaceBefore, ignoredControllerId, turnUpCounters,
-                                      manaSpentRecorded, altCostRecorded, cleaveLine, foretoldRecorded, plotRecorded,
-                                      plotFromLibrary, companionRecorded, kickRecorded, tappedNoted,
-                                      tappedNoteResolveId, paidRecorded, saddlersBefore, crewRecorded, ninjaRecorded,
-                                      ninjaCardId, ninjaDefenderPlayer, ninjaDefenderCard, ninjaEnteredAttacking,
-                                      xRecorded, loyaltyRecorded, loyaltySourceId, loyaltySourceName, loyaltyDelta,
-                                      loyaltyBefore, loyaltyPrevEpoch, counterAllRecorded, counterAllSourceId,
-                                      counterAllType, counterAllRemoved, rollRecorded, selfCostSourceId, selfUntapped,
-                                      selfCounterType, selfCounterRemoved, selfCounterBefore, xCounter, xRemoved,
-                                      xBefore, riderSvar, riderRecord, bonusRiders, riderFace, riderAsks, riderTokenId,
-                                      riderAsked, notTapped, untappedSource, sacrificed, leftTo, sacrificedCardId,
-                                      sacrificedCardIds, xPaid, paidSacrificed, paidDiscarded, paidExiled, paidReturned,
-                                      paidTapped, leftStep, turnHistoryBefore, turnHistoryEpoch, offeredTokens,
-                                      unearthTurnEpoch, unearthZoneChanges, unearthHaste, serial] = x;
+        [[maybe_unused]] const auto
+            &[kind, cardId, cardZoneChanges, cardName, payers, lotsAdded, lotsSpent, provAdded, provSpent, keywordBuffs,
+              exhaustKey, exhaustZoneChanges, exertSet, exertZoneChanges, returnMarkSet, returnMarkZoneChanges,
+              limitIndex, limitEpoch, limitZoneChanges, tappedIds, tappedNames, ownTapId, ownTapName, untappedPicks,
+              lifePaid, selfDamage, altExiled, collectEvidence, altLeft, altLifeGains, unattachedForCost, exiledWithIds,
+              optionalCostRecorded, giftRecorded, mutateRecorded, overloadRecorded, evokeRecorded, surgeRecorded,
+              impendRecorded, bestowRecorded, webSlingRecorded, warpRecorded, prototypeRecorded, dashRecorded,
+              blitzRecorded, faceRecorded, faceBefore, escapeRecorded, exileRecorded, castOptionRecorded,
+              castOptionBefore, castExilesBefore, castLeaveReasonBefore, turnedUpRecorded, unlockedRecorded,
+              unlockedDoor, doorsBefore, doorFaceBefore, ignoredControllerId, turnUpCounters, manaSpentRecorded,
+              altCostRecorded, cleaveLine, foretoldRecorded, plotRecorded, plotFromLibrary, companionRecorded,
+              kickRecorded, tappedNoted, tappedNoteResolveId, paidRecorded, saddlersBefore, crewRecorded, ninjaRecorded,
+              ninjaCardId, ninjaDefenderPlayer, ninjaDefenderCard, ninjaEnteredAttacking, xRecorded, loyaltyRecorded,
+              loyaltySourceId, loyaltySourceName, loyaltyDelta, loyaltyBefore, loyaltyPrevEpoch, counterAllRecorded,
+              counterAllSourceId, counterAllType, counterAllRemoved, rollRecorded, selfCostSourceId, selfUntapped,
+              selfCounterType, selfCounterRemoved, selfCounterBefore, xCounter, xRemoved, xBefore, riderSvar,
+              riderRecord, bonusRiders, riderFace, riderAsks, riderTokenId, riderAsked, notTapped, untappedSource,
+              sacrificed, leftTo, sacrificedCardId, sacrificedCardIds, xPaid, paidSacrificed, paidDiscarded, paidExiled,
+              paidReturned, paidTapped, leftStep, turnHistoryBefore, turnHistoryEpoch, offeredTokens, unearthTurnEpoch,
+              unearthZoneChanges, unearthHaste, serial] = x;
         return std::tie(
             kind, cardId, cardZoneChanges, cardName, payers, lotsAdded, lotsSpent, provAdded, provSpent, keywordBuffs,
             exhaustKey, exhaustZoneChanges, exertSet, exertZoneChanges, returnMarkSet, returnMarkZoneChanges,
-            limitIndex, limitEpoch, limitZoneChanges, tappedIds, tappedNames, untappedPicks, lifePaid, selfDamage,
-            altExiled, collectEvidence, altLifeGains, unattachedForCost, optionalCostRecorded, giftRecorded,
-            mutateRecorded, overloadRecorded, evokeRecorded, surgeRecorded, impendRecorded, bestowRecorded,
-            webSlingRecorded, warpRecorded, prototypeRecorded, dashRecorded, blitzRecorded, faceRecorded, faceBefore,
-            escapeRecorded, exileRecorded, castOptionRecorded, castOptionBefore, castExilesBefore,
-            castLeaveReasonBefore, turnedUpRecorded, unlockedRecorded, unlockedDoor, doorsBefore, doorFaceBefore,
-            ignoredControllerId, turnUpCounters, manaSpentRecorded, altCostRecorded, cleaveLine, foretoldRecorded,
-            plotRecorded, plotFromLibrary, companionRecorded, kickRecorded, tappedNoted, tappedNoteResolveId,
-            paidRecorded, saddlersBefore, crewRecorded, ninjaRecorded, ninjaCardId, ninjaDefenderPlayer,
-            ninjaDefenderCard, ninjaEnteredAttacking, xRecorded, loyaltyRecorded, loyaltySourceId, loyaltySourceName,
-            loyaltyDelta, loyaltyBefore, loyaltyPrevEpoch, counterAllRecorded, counterAllSourceId, counterAllType,
-            counterAllRemoved, rollRecorded, selfCostSourceId, selfUntapped, selfCounterType, selfCounterRemoved,
-            selfCounterBefore, xCounter, xRemoved, xBefore, riderSvar, riderRecord, bonusRiders, riderFace, riderAsks,
-            riderTokenId, notTapped, untappedSource, sacrificed, leftTo, sacrificedCardId, sacrificedCardIds, xPaid,
-            paidSacrificed, paidDiscarded, paidExiled, paidReturned, paidTapped, turnHistoryBefore, turnHistoryEpoch,
-            offeredTokens, unearthTurnEpoch, unearthZoneChanges, unearthHaste, serial);
+            limitIndex, limitEpoch, limitZoneChanges, tappedIds, tappedNames, ownTapId, ownTapName, untappedPicks,
+            lifePaid, selfDamage, altExiled, collectEvidence, altLifeGains, unattachedForCost, exiledWithIds,
+            optionalCostRecorded, giftRecorded, mutateRecorded, overloadRecorded, evokeRecorded, surgeRecorded,
+            impendRecorded, bestowRecorded, webSlingRecorded, warpRecorded, prototypeRecorded, dashRecorded,
+            blitzRecorded, faceRecorded, faceBefore, escapeRecorded, exileRecorded, castOptionRecorded,
+            castOptionBefore, castExilesBefore, castLeaveReasonBefore, turnedUpRecorded, unlockedRecorded, unlockedDoor,
+            doorsBefore, doorFaceBefore, ignoredControllerId, turnUpCounters, manaSpentRecorded, altCostRecorded,
+            cleaveLine, foretoldRecorded, plotRecorded, plotFromLibrary, companionRecorded, kickRecorded, tappedNoted,
+            tappedNoteResolveId, paidRecorded, saddlersBefore, crewRecorded, ninjaRecorded, ninjaCardId,
+            ninjaDefenderPlayer, ninjaDefenderCard, ninjaEnteredAttacking, xRecorded, loyaltyRecorded, loyaltySourceId,
+            loyaltySourceName, loyaltyDelta, loyaltyBefore, loyaltyPrevEpoch, counterAllRecorded, counterAllSourceId,
+            counterAllType, counterAllRemoved, rollRecorded, selfCostSourceId, selfUntapped, selfCounterType,
+            selfCounterRemoved, selfCounterBefore, xCounter, xRemoved, xBefore, riderSvar, riderRecord, bonusRiders,
+            riderFace, riderAsks, riderTokenId, notTapped, untappedSource, sacrificed, leftTo, sacrificedCardId,
+            sacrificedCardIds, xPaid, paidSacrificed, paidDiscarded, paidExiled, paidReturned, paidTapped,
+            turnHistoryBefore, turnHistoryEpoch, offeredTokens, unearthTurnEpoch, unearthZoneChanges, unearthHaste,
+            serial);
     };
     return rsame(fields(a), fields(b));
 }

@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -46,53 +47,11 @@
 namespace
 {
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &) override
-    {
-    }
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using movecard_test::QuietUserInterface;
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"recycler", "Name:Test Recycler\n"
@@ -156,6 +115,21 @@ const char *kScripts[][2] = {
                         "A:SP$ GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DBImm\n"
                         "SVar:DBImm:DB$ ImmediateTrigger | RememberObjects$ TargetedPlayer | Execute$ TrigDraw\n"
                         "SVar:TrigDraw:DB$ Draw | Defined$ Remembered | NumCards$ 1\n"},
+    // CR 608.2c: TargetedPlayer is the player the spell chose; a creature target is not one, so the link refuses.
+    {"card_player_reader", "Name:Test Card Player Reader\n"
+                           "ManaCost:U\n"
+                           "Types:Sorcery\n"
+                           "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DBImm\n"
+                           "SVar:DBImm:DB$ ImmediateTrigger | RememberObjects$ TargetedPlayer | Execute$ TrigDraw\n"
+                           "SVar:TrigDraw:DB$ Draw | Defined$ Remembered | NumCards$ 1\n"},
+    // CR 608.2c: the middle link has no target of its own, so the player is read from the parent link's target.
+    {"parent_player_reader", "Name:Test Parent Player Reader\n"
+                             "ManaCost:U\n"
+                             "Types:Sorcery\n"
+                             "A:SP$ GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DBMid\n"
+                             "SVar:DBMid:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SubAbility$ DBImm\n"
+                             "SVar:DBImm:DB$ ImmediateTrigger | RememberObjects$ TargetedPlayer | Execute$ TrigDraw\n"
+                             "SVar:TrigDraw:DB$ Draw | Defined$ Remembered | NumCards$ 1\n"},
     {"chosen_player", "Name:Test Chosen Player\n"
                       "ManaCost:U\n"
                       "Types:Sorcery\n"
@@ -248,11 +222,13 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Recycler", "Test Returner", "Test Powerer", "Test Cheap Bolt", "Test Target Returner", "Test Lki Biter",
-          "Test Player Returner", "Test Chosen Player", "Test Chosen Carder", "Test Sac Imm", "Test Discard Imm",
-          "Test Selector Discard", "Test Amount Mover", "Test Half Mover", "Test Amount Gapper",
-          "Test Unrelated Remembered", "Test Carried Remembered", "Test Delay Remembered"}) {
+    for (const char *name : {"Test Recycler",           "Test Returner",           "Test Powerer",
+                             "Test Cheap Bolt",         "Test Target Returner",    "Test Lki Biter",
+                             "Test Player Returner",    "Test Card Player Reader", "Test Parent Player Reader",
+                             "Test Chosen Player",      "Test Chosen Carder",      "Test Sac Imm",
+                             "Test Discard Imm",        "Test Selector Discard",   "Test Amount Mover",
+                             "Test Half Mover",         "Test Amount Gapper",      "Test Unrelated Remembered",
+                             "Test Carried Remembered", "Test Delay Remembered"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -772,6 +748,23 @@ TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerCarriesTheTargetedPlayer)
     EXPECT_EQ(handSize(p1), before + 1);
 }
 
+// CR 608.2c: the reflexive link reads the parent link's player target even when its own link has none.
+TEST_F(ImmediateTriggerRememberTest, TargetedPlayerIsReadFromTheParentLinkWhenTheOwnLinkHasNoTarget)
+{
+    Server_Player *p0 = players[0];
+    Server_Player *p1 = players[1];
+    Server_Card *reader = moveFromDeck(p0, QStringLiteral("Test Parent Player Reader"), ZoneNames::HAND);
+    ASSERT_NE(reader, nullptr);
+    Server_Card *spell = castFromHand(p0, reader);
+    ASSERT_NE(spell, nullptr);
+    drawPlayerArrow(p0, spell, p1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+    Server_Card *reflex = reflexiveOnStack(p0);
+    ASSERT_NE(reflex, nullptr);
+    EXPECT_TRUE(reflex->getRememberedPlayers().contains(p1->getPlayerId()));
+}
+
 TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerCarriesTheChosenPlayer)
 {
     Server_Player *p0 = players[0];
@@ -1061,3 +1054,22 @@ TEST_F(ImmediateTriggerRememberTest, SupportCheckReadsTriggerAmountOnlyWhenTheLi
 }
 
 } // namespace
+
+// CR 608.2c: a parent that targets only a card names no player for TargetedPlayer; the link refuses instead of
+// reading an unrelated player (the resolver's own TargetedPlayer rule).
+TEST_F(ImmediateTriggerRememberTest, TargetedPlayerRefusesWhenTheParentTargetsOnlyACard)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *bear = moveFromDeck(p0, QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *reader = moveFromDeck(p0, QStringLiteral("Test Card Player Reader"), ZoneNames::HAND);
+    ASSERT_NE(reader, nullptr);
+    Server_Card *spell = castFromHand(p0, reader);
+    ASSERT_NE(spell, nullptr);
+    drawArrow(p0, spell, p0, ZoneNames::TABLE, bear);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalReason(ges).contains(QStringLiteral("earlier target is a card")))
+        << refusalReason(ges).toStdString();
+    EXPECT_EQ(reflexiveOnStack(p0), nullptr);
+}

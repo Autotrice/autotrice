@@ -16,6 +16,7 @@
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
 #include "game/server_sba.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -44,53 +45,11 @@
 namespace
 {
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &) override
-    {
-    }
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using movecard_test::QuietUserInterface;
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"gift",
@@ -431,10 +390,10 @@ TEST_F(CopyExceptionsTest, ACopyWithAStatedNameKeepsItWhenCopiedAgain)
     int offered = 0;
     ASSERT_EQ(planClone("DB$ Clone | Choices$ Creature.Other", other, again, &offered).toStdString(), std::string());
     EXPECT_EQ(offered, 3); // the bear, the shell that copied it and the token copy of it
-    // A Clone that is itself a copy can't become another by the server either.
+    // A Clone that is itself a copy may become another copy (CR 707.2, 613.2a).
     EffectPlan third;
-    EXPECT_FALSE(planClone("DB$ Clone | Choices$ Creature.Other", shell, third).isEmpty());
-    EXPECT_TRUE(third.effects.isEmpty());
+    EXPECT_EQ(planClone("DB$ Clone | Choices$ Creature.Other", shell, third).toStdString(), std::string());
+    EXPECT_EQ(third.effects.size(), 1);
 }
 
 TEST_F(CopyExceptionsTest, NearMissesStayManual)

@@ -55,10 +55,11 @@ struct ManaReplacement
     bool needsColor = false; ///< a "colour of your choice" line applies and no colour was given: ask for one
 };
 /// Applies every ProduceMana replacement that covers @p mana, made by one ability of @p source for @p activator.
-/// @p amount: how much the ability makes, nullopt when unknown. A replacement that needs a choice among several
-/// results is refused rather than guessed. The bonus of a triggered mana ability is not made by the tapped permanent
-/// (CR 605.1b), so it takes its own call: MadeBy::Trigger, with the trigger's source (null when it is gone) and
-/// controller. Only a line about the abilities a player controls (`ValidSA$`, False Dawn) covers it.
+/// @p amount: how much the ability makes, nullopt when unknown. Of the orders the player may choose (CR 616.1), the
+/// one that makes the most is used; when the type depends on the order, it is refused rather than guessed. The bonus
+/// of a triggered mana ability is not made by the tapped permanent (CR 605.1b), so it takes its own call:
+/// MadeBy::Trigger, with the trigger's source (null when it is gone) and controller. Only a line about the abilities a
+/// player controls (`ValidSA$`, False Dawn) covers it.
 ManaReplacement replaceProduced(Server_Game *game,
                                 const rules::CardScriptLibrary &library,
                                 const Server_Card *source,
@@ -127,6 +128,10 @@ struct ManaRecord
     /// permanent a `tapXType<1/Valid>` cost tapped (`cardId` itself is listed only when its cost has no `T`).
     QList<int> tappedIds;
     QStringList tappedNames;
+    /// PayCost: the ability's own source, tapped for the {T} in its cost (-1: none). It is no mana source, so unlike
+    /// `tappedIds` it never stands in the way of an undo: a source that has left or was untapped since is left alone.
+    int ownTapId = -1;
+    QString ownTapName;
     /// TapForMana (MANA-UNTAP-PICK): the permanents an `untapYType<N/Valid>` cost untapped, which may be another
     /// player's; undo taps them again.
     struct UntappedPick
@@ -180,6 +185,8 @@ struct ManaRecord
         bool operator==(const UnattachedForCost &) const = default;
     };
     QList<UnattachedForCost> unattachedForCost;
+    QList<int>
+        exiledWithIds; ///< PayCost: ids of the exiled-with records the cost's exiled cards got; undo removes them
     bool optionalCostRecorded = false; ///< PayCost: the payment made the bargain or casualty sacrifice or the teamwork
                                        ///< or conspire tap; undoing it clears that
     bool giftRecorded =
@@ -387,6 +394,14 @@ struct ManaChoiceOption
     /// MANA-SAC: the cost also sacrifices another permanent matching this (empty: no). MANA-TAPX: or taps one; the text
     /// then starts with "untapped".
     QString sacrificeCost;
+    QString manaCost;    ///< the mana the ability itself costs (`1`, `U B`), empty when it costs none
+    QString restriction; ///< what the mana may be spent on, empty when anything
+    /// What else using the ability costs or does (counters, a rider, no untap...), only compared: never sent.
+    QString others;
+
+    /// Whether the player loses nothing when only one of the two is offered: they differ at most in which ability it
+    /// is.
+    [[nodiscard]] bool sameForPlayer(const ManaChoiceOption &other) const;
 };
 
 /// What a tap for mana did or why it did not.
@@ -419,7 +434,7 @@ struct ManaTapResult
     /// The ability's cost has more than `T` and life (mana from the pool, or a sacrifice): Command_PayCost's taps
     /// refuse it, because its payment is not part of paying a spell.
     bool extraCost = false;
-    QString produced; ///< letters added, in order (Done)
+    QString produced; ///< letters added, in order (Done; from check() also when only `spendOptions` is asked)
     ManaRecord record;
 };
 
@@ -716,6 +731,10 @@ public:
                       const QList<ManaRecord> &history,
                       GameEventStorage *ges) const;
 
+    /// Whether the cost of @p ability, an activated ability on the player's stack, is its source's {T} and nothing else
+    /// after every cost change the board makes.
+    [[nodiscard]] bool costsOnlyOwnTap(Server_Card *ability, const QList<ManaRecord> &history) const;
+
     /// The ways @p payer may spend mana "as though it were" another kind on a cost that is no spell or ability (an
     /// UnlessCost$, ward): the board's and the Effects' ManaConvert statics that cover every cost.
     static rules::ManaConversion
@@ -743,5 +762,14 @@ QString landTapManaSignature(Server_Game *game,
                              Server_Player *player,
                              const rules::CardScriptLibrary &library,
                              const Server_Card *card);
+
+namespace serverrules
+{
+
+/// Whether @p player can pay the {T} in the cost of an activated ability of @p source now: an untapped permanent on
+/// their own battlefield that summoning sickness doesn't stop (CR 302.6; one that can't be read counts as stopped).
+bool canPayOwnTap(Server_Player *player, const rules::CardScriptLibrary &library, const Server_Card *source);
+
+} // namespace serverrules
 
 #endif

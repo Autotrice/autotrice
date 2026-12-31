@@ -109,7 +109,8 @@ A server in a container needs a mount for each of the three folders (see the REA
   - Resolve side: `game/effects/<family>_handler.cpp` implements `EffectHandler` (`family()`, `apis()`, `plan()`
     returning `PlannedEffect`s that `execute()` after the whole chain is planned, and `checkUndo()`/`undo()` for the
     `ResolveUndoStep::Handler` steps it recorded, with `handler` set to its family and extra state in `data`).
-    Declare `make<Family>Handler()` in `effect_handler.h` and add it in the `EffectHandlerRegistry` constructor. Add
+    Declare `make<Family>Handler()` in `effect_handler.h` and add it in the `EffectHandlerRegistry` constructor: games on
+    several threads read the registry and share its handlers, so nothing is added later and a handler keeps no state. Add
     the handler `.cpp` to the network library's CMakeLists (the rules library globs its sources).
   - `TargetOnly` (`effects/target_only.cpp`, `effects/target_only_handler.cpp`) is the targets-only family: the link
     plans nothing and counts as no supported effect, but its `ValidTgts$` arrows are read and rechecked like any
@@ -298,7 +299,9 @@ working. Mana restrictions and source colours the stock counters cannot hold are
 `rules::ManaAbility` reads `AB$ Mana` lines with a simple `Cost$` and the intrinsic basic land abilities.
 
 Mana abilities go through `Command_TapForMana` (tap and pool counters in one batch; a needed choice replies
-`Response_TapForMana` and changes nothing) and `Command_UndoMana`. Costs are paid at cast, not at resolve:
+`Response_TapForMana` and changes nothing) and `Command_UndoMana`. A tap that names no ability lists every plain one it
+can use, granted ones by key; two that add the same mana are one option only when nothing else about them differs
+(`ManaChoiceOption::sameForPlayer`). Costs are paid at cast, not at resolve:
 `Command_PayCost` works on a card on the sender's stack and calls the pure `rules::planPayment(cost, pool,
 commanderTax, modifiers, ...)`, then `CostPayer` deducts and records the payment. Auto-pay happens only when the
 payment is forced; otherwise the server returns `Response_PayCost` with the breakdown and needs-choice flag and

@@ -1,11 +1,13 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -56,43 +58,9 @@ RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 namespace
 {
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &) override
-    {
-    }
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using movecard_test::QuietUserInterface;
 
 /// A server with a card script library, as Servatrice has when game/forge_cardsfolder is set.
 class ScriptedServer : public FakeServer
@@ -120,13 +88,17 @@ const char *kScripts[][2] = {
                "SVar:X:Count$Valid Creature.YouCtrl\n"
                "SVar:DBBig:DB$ DamageAll | ValidCards$ Creature | NumDmg$ 4\n"
                "SVar:DBSmall:DB$ DamageAll | ValidCards$ Creature | NumDmg$ 2\n"},
+    {"pumpsweep", "Name:Test Pump Sweep\nManaCost:2 R\nTypes:Sorcery\nA:SP$ PutCounterAll | ValidCards$ Creature | "
+                  "CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ DBHit\n"
+                  "SVar:DBHit:DB$ DamageAll | ValidCards$ Creature | NumDmg$ 4\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ogre", "Test Sweep Two", "Test Sweep Two", "Test Sweep Four", "Test Branch Sweep"}) {
+    for (const char *name :
+         {"Test Ogre", "Test Sweep Two", "Test Sweep Two", "Test Sweep Four", "Test Branch Sweep", "Test Pump Sweep"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -359,7 +331,7 @@ protected:
         ASSERT_EQ(send(player, command, ges), Response::RespOk);
     }
 
-    void counter(Server_Player *player, Server_Card *card, const char *type, int value)
+    void counter(Server_Player *player, Server_Card *card, const char *type, int value, GameEventStorage &ges)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_SetCardCounter::ext);
@@ -367,7 +339,6 @@ protected:
         cmd->set_card_id(card->getId());
         cmd->set_counter_type(type);
         cmd->set_counter_value(value);
-        GameEventStorage ges;
         ASSERT_EQ(send(player, command, ges), Response::RespOk);
     }
 
@@ -429,7 +400,8 @@ TEST_F(LethalTest, TwoSourcesAddingUpToLethalLeaveItAndAreFlagged)
     ASSERT_EQ(cast(players[0], "Test Sweep Two", nullptr, ges), Response::RespOk);
     GameEventStorage second;
     ASSERT_EQ(cast(players[0], "Test Sweep Two", nullptr, second), Response::RespOk);
-    // 4 damage in total, none of it lethal from one source: the server doesn't destroy it, and says so.
+    // 4 damage in total, and the server doesn't know whether the first 2 were from the same source: it doesn't destroy
+    // the creature, and tells the players.
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Ogre"), 1);
     EXPECT_EQ(noticeCount(second, Event_GameLogNotice::LETHAL_DAMAGE), 1);
 }
@@ -458,4 +430,130 @@ TEST_F(LethalTest, UnchosenBranchArmDoesNotCountAsASource)
     ASSERT_EQ(cast(players[0], "Test Branch Sweep", nullptr, ges), Response::RespOk);
     // The chosen (false) arm deals only 2; the unchosen 4-damage arm must not leak in.
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Ogre"), 1);
+}
+
+TEST_F(LethalTest, DamageOfUnknownSourceThatAlreadyReachedToughnessIsLeftToPlayers)
+{
+    startGame();
+    Server_Card *ogre = put(players[1], "Test Ogre", ZoneNames::TABLE);
+    ASSERT_NE(ogre, nullptr);
+    setDamage(players[1], ogre, 4);
+    ASSERT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Ogre"), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(cast(players[0], "Test Sweep Two", nullptr, ges), Response::RespOk);
+    // The 4 already on it may have come from one source (it could have been indestructible): flagged, not decided.
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Ogre"), 1);
+    EXPECT_EQ(noticeCount(ges, Event_GameLogNotice::LETHAL_DAMAGE), 1);
+}
+
+TEST_F(LethalTest, LethalVerdictDecidesTheOgreCaseAndCountsPlannedToughness)
+{
+    startGame();
+    Server_Card *ogre = put(players[1], "Test Ogre", ZoneNames::TABLE);
+    ASSERT_NE(ogre, nullptr);
+    using creaturedamage::LethalVerdict;
+    const rules::CardScriptLibrary &lib = server.library;
+    // 2 + 2 new from two sources, nothing earlier: no single source of 4.
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, ogre, 4, 4, 2, false, 0), LethalVerdict::SingleSourceShort);
+    // 1 earlier + 2 + 2 new: even with the earlier damage no source reached 4.
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, ogre, 5, 4, 2, false, 1), LethalVerdict::SingleSourceShort);
+    // 2 earlier + 2 new may be one source (double strike).
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, ogre, 4, 4, 2, false, 2), LethalVerdict::SourceUnknown);
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, ogre, 6, 4, 2, false, 4), LethalVerdict::SourceUnknown);
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, ogre, 6, 4, 4, false, 2), LethalVerdict::Lethal);
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, ogre, 1, 4, 1, true, 0), LethalVerdict::Lethal);
+    // Planned toughness: +1 from a planned counter saves 4 damage on a 4/4; a counter taken off makes 3 lethal.
+    creaturedamage::PlannedToughness planned;
+    planned.ptDelta = [](const Server_Card *, int &power, int &toughness, bool) {
+        power += 1;
+        toughness += 1;
+    };
+    int effective = 0;
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, ogre, 4, 4, 4, false, 0, &planned, &effective),
+              LethalVerdict::Survives);
+    EXPECT_EQ(effective, 5);
+    planned.counterLoss = 2;
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, ogre, 3, 4, 2, false, 0, &planned, &effective),
+              LethalVerdict::SingleSourceShort);
+    EXPECT_EQ(effective, 3);
+}
+
+TEST_F(LethalTest, LethalLeftIsThePlainAmountAndTheSingleSourceRuleIsSeparate)
+{
+    startGame();
+    Server_Card *ogre = put(players[1], "Test Ogre", ZoneNames::TABLE);
+    ASSERT_NE(ogre, nullptr);
+    const rules::CardScriptLibrary &lib = server.library;
+    EXPECT_TRUE(creaturedamage::needsSingleSourceLethal(lib, ogre));
+    // CR 120.6: toughness minus the damage already marked; Ogre Enforcer doesn't change that amount.
+    auto left = creaturedamage::lethalLeft(lib, ogre, false, 2);
+    EXPECT_EQ(left.status, creaturedamage::LethalLeftStatus::Known);
+    EXPECT_EQ(left.left, 2);
+    left = creaturedamage::lethalLeft(lib, ogre, false, 4);
+    EXPECT_EQ(left.status, creaturedamage::LethalLeftStatus::Known);
+    EXPECT_EQ(left.left, 0);
+    left = creaturedamage::lethalLeft(lib, ogre, true, 2);
+    EXPECT_EQ(left.left, 1);
+}
+
+TEST_F(LethalTest, UnreadPreventionExtraStyleCheckCountsEarlierDamageOfUnknownSource)
+{
+    startGame();
+    Server_Card *ogre = put(players[1], "Test Ogre", ZoneNames::TABLE);
+    ASSERT_NE(ogre, nullptr);
+    using creaturedamage::LethalVerdict;
+    // 3 marked earlier + 2 new on a 4/4 may be one source, so the "counters would save it" check (which takes Lethal
+    // and SourceUnknown) leaves it to the players.
+    EXPECT_EQ(creaturedamage::lethalVerdict(server.library, ogre, 5, 4, 2, false, 3), LethalVerdict::SourceUnknown);
+}
+
+TEST_F(LethalTest, PlannedCounterOnAnOgreSavesItFromFourDamage)
+{
+    startGame();
+    put(players[1], "Test Ogre", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(cast(players[0], "Test Pump Sweep", nullptr, ges), Response::RespOk);
+    // The planned +1/+1 counter makes it 5/5 when 4 lands: it survives and no notice is needed.
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Ogre"), 1);
+    EXPECT_EQ(noticeCount(ges, Event_GameLogNotice::LETHAL_DAMAGE), 0);
+}
+
+TEST_F(LethalTest, StateBasedPassKeepsTwoSourcesOfTwoButOneSourceOfFourDestroys)
+{
+    startGame();
+    Server_Card *ogre = put(players[1], "Test Ogre", ZoneNames::TABLE);
+    ASSERT_NE(ogre, nullptr);
+    GameEventStorage first;
+    ASSERT_EQ(cast(players[0], "Test Sweep Two", nullptr, first), Response::RespOk);
+    GameEventStorage second;
+    ASSERT_EQ(cast(players[0], "Test Sweep Two", nullptr, second), Response::RespOk);
+    // The state-based pass after the second cast: 2 + 2 from two sources is not lethal (CR 120.6, 704.5g).
+    EXPECT_EQ(ogre->getDamage(), 4);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Ogre"), 1);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Ogre"), 0);
+    // A single source of 4 destroys it.
+    GameEventStorage third;
+    ASSERT_EQ(cast(players[0], "Test Sweep Four", nullptr, third), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Ogre"), 1);
+}
+
+TEST_F(LethalTest, ToughnessDroppingToMarkedDamageIsToldToThePlayersOnce)
+{
+    startGame();
+    Server_Card *ogre = put(players[1], "Test Ogre", ZoneNames::TABLE);
+    ASSERT_NE(ogre, nullptr);
+    GameEventStorage hit;
+    ASSERT_EQ(cast(players[0], "Test Sweep Two", nullptr, hit), Response::RespOk);
+    ASSERT_EQ(noticeCount(hit, Event_GameLogNotice::LETHAL_DAMAGE), 0);
+    // Two -1/-1 counters make it 2/2 with 2 damage. One source may have marked it, but the server doesn't keep that:
+    // the creature stays and the players are told.
+    GameEventStorage drop;
+    counter(players[1], ogre, "-1/-1", 2, drop);
+    ASSERT_EQ(ogre->getPT(), QStringLiteral("2/2"));
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Ogre"), 1);
+    EXPECT_EQ(noticeCount(drop, Event_GameLogNotice::LETHAL_DAMAGE), 1);
+    // The next command doesn't say it again.
+    GameEventStorage next;
+    counter(players[1], ogre, "charge", 1, next);
+    EXPECT_EQ(noticeCount(next, Event_GameLogNotice::LETHAL_DAMAGE), 0);
 }

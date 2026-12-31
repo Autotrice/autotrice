@@ -17,6 +17,8 @@
 class GameEventStorage;
 class CombatState;
 class Server_Card;
+class Server_Arrow;
+struct VanishedTarget;
 class Server_ArrowTarget;
 class Server_CardZone;
 struct DepartedEventCard;
@@ -140,6 +142,11 @@ struct FaceChoice
 /// KW-FUSE: the one-face script of @p script's fused cast (both halves as one spell), kept alive for the thread; null
 /// when @p script is not a split card with a usable Fuse. Its only face is named by the card's whole name ("A // B").
 std::shared_ptr<const rules::CardScript> fusedScriptOf(const std::shared_ptr<const rules::CardScript> &script);
+/// #4651: how many faces built from other faces (prototype, granted ability, stripped, exchanged text box) this thread
+/// keeps for the libraries still alive. A library's go when it does. For tests.
+std::size_t derivedFaceCountForTest();
+/// The prototype face of @p printed as @p library keeps it (CR 718.3b), by the face's contents. For tests.
+const rules::CardFace *prototypeFaceForTest(const rules::CardScriptLibrary &library, const rules::CardFace *printed);
 
 /// Which face of the card's script it is: @p faceName if it names one of the script's faces, else the card's
 /// active face, else the face its own name is, else the front face of a card that is not split. A split card
@@ -165,10 +172,12 @@ QString mergeBlock(const rules::CardScriptLibrary &library, const Server_Card *h
 bool mutateLeavingSupported();
 void setMutateLeavingSupportedForTest(bool supported);
 
-/// The per-thread caches of derived faces (text box stripped, text boxes exchanged), for tests: each keeps
-/// one face per source face, rebuilt in place once a source face no longer matches.
-const rules::CardFace *strippedFaceForTest(const rules::CardFace *printed);
-const rules::CardFace *exchangedFaceForTest(const rules::CardFace *own, const rules::CardFace *received);
+/// The text box stripped and exchanged faces as @p library keeps them: one per source face (or pair), rebuilt in place
+/// once a source face's contents change. For tests.
+const rules::CardFace *strippedFaceForTest(const rules::CardScriptLibrary &library, const rules::CardFace *printed);
+const rules::CardFace *exchangedFaceForTest(const rules::CardScriptLibrary &library,
+                                            const rules::CardFace *own,
+                                            const rules::CardFace *received);
 
 /// U-MECH-MUTATE: merges @p spell into @p host, taking it out of its zone (@p over puts it on top): updates the host's
 /// annotation, notes a Mutates event on it and invalidates the eval cache. False, changing nothing, when mergeBlock
@@ -357,6 +366,9 @@ public:
     const QList<rules::CardFacts> *sacrificedFacts = nullptr;
     const QList<rules::CardFacts> *discardedFacts = nullptr;
     const QList<Server_Card *> *exiledCards = nullptr;
+    /// #4651: unique for each scope opened on this thread, so what a scope keeps can't be served to a later one at the
+    /// same address.
+    const quint64 serial;
 
 private:
     const RefCardsScope *previous;
@@ -595,6 +607,16 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
                                                          bool typesMutable,
                                                          bool includeKeywords = true);
 
+/// buildBoardShared() for a board read on behalf of @p game: the shared board when @p controller sits in @p game
+/// (buildBoard already reads yourTurn from the controller's own game), else a copy whose yourTurn is read from
+/// @p game's active player.
+std::shared_ptr<const rules::BoardView> buildBoardSharedForGame(Server_Game *game,
+                                                                const QList<Server_Player *> &players,
+                                                                const rules::CardScriptLibrary &library,
+                                                                Server_Player *controller,
+                                                                const Server_Card *source,
+                                                                bool typesMutable);
+
 /// The game's turn history as selectors see it: the game's own history, or while a trigger resolves a shallow copy
 /// carrying that trigger's objects (`TriggeredCard` and kin) for the stored move snapshots. Null when the game keeps
 /// no history.
@@ -641,15 +663,35 @@ rules::Match gateConditionHolds(Server_Game *game,
 bool isGrantingTypes();
 
 /// Facts read halfway through a keyword removal or a pair check: the card still has a keyword or a partner that it may
-/// be about to lose, and a selector can ask for either, so they (and what is judged from them) aren't kept.
+/// be about to lose, and a selector can ask for either, so they (and what is judged from them) aren't kept. Also while
+/// a name static's Affected$ is matched (#4651): the name it sets is left out of those facts.
 bool readingHalfway();
+
+/// #4651: watches one read whose answer a BoardEvalCache keeps. keep() is false when the read was halfway
+/// (readingHalfway()), or when it ran while greatestPower's board was being filled and a selector met a board
+/// comparison those facts leave out (rules::boardReadMissCount()): that answer is no answer for a plain read. Most
+/// reads under the board fill meet none, and stay cached.
+class KeepableRead
+{
+public:
+    KeepableRead();
+    [[nodiscard]] bool keep() const;
+
+private:
+    quint64 missesBefore;
+};
 
 /// The walk states above, and the others that change what factsOf answers, as one number: two reads of a board with the
 /// same number see the same facts. -1 while a resolving ability lends the facts its objects (those are never shared).
 int factsWalkFlags();
+/// #4651: factsWalkFlags() as it would be without the resolving ability's objects; never -1.
+int factsWalkFlagsBesideResolveObjects();
 
 /// How many times this thread worked out a card's facts from scratch (not served from a BoardEvalScope). For tests.
 quint64 factsBuiltCount();
+/// #4651: how many times this thread read a whole board in buildBoardShared (not served from a BoardEvalScope). For
+/// tests.
+quint64 boardsBuiltCount();
 
 /// The one evaluator of a static's condition (`IsPresent$`, `CheckSVar$`, `Condition$`...) as it stands now for
 /// @p controller: Yes when it holds or there is none, No when it certainly does not, Unknown when the server can't
@@ -714,14 +756,18 @@ std::optional<bool> playerCompareHolds(const rules::CardScriptLibrary &library,
 /// permanent.
 void checkPermanentAscend(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges);
 
-/// CR 608.2b: @p target of the stack object @p spell has left (its arrow went with it): counts it in the spell's
-/// vanished targets and remembers what it was, call before the move so the card is still in its zone. The facts decide
-/// which link of a multi-link spell it can excuse (a link's shortfall is excused only by its own vanished targets).
-/// @p leftZone is the zone @p target left when it is already out of it.
-void noteTargetVanished(Server_Game *game,
-                        Server_Card *spell,
-                        Server_ArrowTarget *target,
-                        const Server_CardZone *leftZone = nullptr);
+/// What @p target is now, as a target of the stack object @p spell. @p leftZone is the zone it left when it is already
+/// out of it.
+VanishedTarget targetFacts(Server_Game *game,
+                           const Server_Card *spell,
+                           Server_ArrowTarget *target,
+                           const Server_CardZone *leftZone = nullptr);
+
+/// CR 608.2b: the target @p arrow points to has left, and the arrow goes with it: counts it in the vanished targets of
+/// the stack object the arrow starts at and remembers what it was and which links it was chosen for. Call before the
+/// move, so the card is still in its zone, or name the zone it left in @p leftZone. A multi-link spell keeps the target
+/// on its own link, which then does nothing, so the other links keep theirs.
+void noteTargetVanished(Server_Game *game, const Server_Arrow *arrow, const Server_CardZone *leftZone = nullptr);
 
 } // namespace serverrules
 

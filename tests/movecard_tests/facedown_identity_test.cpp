@@ -13,6 +13,7 @@
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
 #include "game/server_trigger_offers.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -51,53 +52,11 @@ RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 namespace
 {
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &) override
-    {
-    }
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using movecard_test::QuietUserInterface;
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     // Echoing Truth shape: target and every other permanent sharing its name.
@@ -544,9 +503,9 @@ TEST(FaceDownIdentityGuardTest, TriggerIdentityAndNameRefsComeFromTheHelper)
 #endif
     const QString game =
         QDir(root).filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"));
-    const QRegularExpression eventField(
-        QStringLiteral(R"(\b(?:event|diesEv|zcEv|championed|connived|counteredEvent|cycled|cast|action|own|)"
-                       R"(upkeepEvent|chapterEvent|blocks)\.(?:name|activeFace|providerId|faceDown)\s*=\s*[^;\n]*get(?:Name|ActiveFace|ProviderId|FaceDown)\(\))"));
+    const QRegularExpression eventField(QStringLiteral(
+        R"(\b(?:event|diesEv|zcEv|championed|connived|counteredEvent|cycled|cast|action|own|)"
+        R"(upkeepEvent|chapterEvent|blocks)\.(?:name|activeFace|providerId|faceDown)\s*=\s*[^;\n]*get(?:Name|ActiveFace|ProviderId|FaceDown)\(\))"));
     ASSERT_TRUE(eventField.isValid()) << eventField.errorString().toStdString();
     ASSERT_TRUE(eventField.match(QStringLiteral("event.name = card->getName();")).hasMatch());
     const QRegularExpression directName(QStringLiteral(R"(\.(?:name|subjectName)\s*=\s*[^;\n]*(?:->|\.)getName\(\))"));
@@ -563,7 +522,7 @@ TEST(FaceDownIdentityGuardTest, TriggerIdentityAndNameRefsComeFromTheHelper)
         ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << path.toStdString();
         const QString name = QFileInfo(path).fileName();
         const QString text = QString::fromUtf8(file.readAll());
-        if (name == QStringLiteral("effect_support.cpp")) {
+        if (name == QStringLiteral("effect_support_board_eval.cpp")) {
             effectSupport = text;
         }
         ++scanned;

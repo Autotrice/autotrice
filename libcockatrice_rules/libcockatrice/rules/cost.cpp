@@ -297,6 +297,19 @@ Cost Cost::parse(const QString &text)
     return cost;
 }
 
+Cost Cost::withXMinRead() const
+{
+    Cost out = *this;
+    if (xMin <= 0 || mana.xCount() <= 0) {
+        return out;
+    }
+    const QString token = QStringLiteral("XMin%1").arg(xMin);
+    if (out.unknownTokens.removeAll(token) > 0) {
+        out.parts.removeIf([&](const CostPart &part) { return part.raw == token; });
+    }
+    return out;
+}
+
 Cost Cost::forSpell(const CardFace &face, const ScriptAbility &ability)
 {
     if (ability.has(QStringLiteral("Cost"))) {

@@ -818,7 +818,7 @@ public:
                 buff.targetPlayerId = each.controller->getPlayerId();
                 buff.targetCardId = each.card->getId();
                 buff.exileIfDies = true;
-                buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+                buff.sourceName = ctx.sourceLabel();
                 exileBuffs.append(buff);
                 if (ctx.markDyingExile) {
                     ctx.markDyingExile(each.card);

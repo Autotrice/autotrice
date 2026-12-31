@@ -163,12 +163,12 @@ public:
                         }
                     }
                 }
-            } else if (Server_CardZone *table = p->getZones().value(ZoneNames::TABLE)) {
-                for (Server_Card *card : table->getCards()) {
+            } else {
+                for (Server_Card *card : serverrules::permanentsOf(p)) {
                     // A card an earlier Balance link of this chain already takes leaves once (a land creature
                     // sacrificed by the Land link is not counted again by the Creature link). A permanent a
                     // CantSacrifice static covers still counts: it is controlled, it just can't be picked.
-                    if (!serverrules::exists(card) || ctx.remembered->balanceLeaving.contains(card)) {
+                    if (ctx.remembered->balanceLeaving.contains(card)) {
                         continue;
                     }
                     rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, p == ctx.caster,

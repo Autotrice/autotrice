@@ -302,8 +302,11 @@ QString rememberedRepeatBlocker(const QList<rules::ScriptAbility> &links, int ma
                 param.second.trimmed() == QLatin1String("Imprinted")) {
                 continue;
             }
-            const bool destroys = (link.api == QLatin1String("Destroy") || link.api == QLatin1String("DestroyAll")) &&
-                                  key == QLatin1String("RememberDestroyed");
+            // Soul of Emancipation: `RememberTargets$` on a Destroy remembers the chosen targets themselves, which
+            // are still on the battlefield, under their controllers, while the chain is planned (CR 608.2c).
+            const bool destroys = ((link.api == QLatin1String("Destroy") || link.api == QLatin1String("DestroyAll")) &&
+                                   key == QLatin1String("RememberDestroyed")) ||
+                                  (link.api == QLatin1String("Destroy") && key == QLatin1String("RememberTargets"));
             const bool sacrifices =
                 link.api == QLatin1String("Sacrifice") && key == QLatin1String("RememberSacrificed");
             const bool discards = link.api == QLatin1String("Discard") && key == QLatin1String("RememberDiscarded");

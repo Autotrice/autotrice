@@ -43,6 +43,7 @@
 #include "repeat_each.h"
 #include "replacement_spec.h"
 #include "roll_adjust_static.h"
+#include "rules_primitives.h"
 #include "static_condition.h"
 #include "statics/static_checks.h"
 #include "target_spec.h"
@@ -7210,16 +7211,13 @@ void checkStatic(const CardFace &face,
         // "You don't lose unspent [colour] mana as steps and phases end": the server never empties mana pools on its
         // own (counters persist until spent or changed by hand), so retention already holds. Only the known shape is
         // vouched for: ValidPlayer$ You (or absent: every player) and an optional single-colour ManaType$.
-        static const QStringList kColors = {QStringLiteral("White"), QStringLiteral("Blue"),
-                                            QStringLiteral("Black"), QStringLiteral("Red"),
-                                            QStringLiteral("Green"), QStringLiteral("Colorless")};
         for (const auto &[key, value] : ability.params) {
             if (key == QLatin1String("ValidPlayer")) {
                 if (value != QLatin1String("You") && value != QLatin1String("Player")) {
                     reasons.append(QStringLiteral("static:UnspentMana:ValidPlayer$ ") + value);
                 }
             } else if (key == QLatin1String("ManaType")) {
-                if (!kColors.contains(value)) {
+                if (!isWubrgOrColorlessName(value)) {
                     reasons.append(QStringLiteral("static:UnspentMana:ManaType$ ") + value);
                 }
             } else if (key != QLatin1String("Mode") && key != QLatin1String("Secondary") &&
@@ -7824,10 +7822,7 @@ void checkTriggerImpl(const CardFace &face,
     }
     // ACTIVATION-LIMIT: isIgnoredParam lets these through for activated abilities. A whole-number ActivationLimit$ is
     // counted per turn by the server's offers (TriggerSpec::activationLimit), and GameActivationLimit$ for the whole
-    // game (TriggerSpec::gameActivationLimit); SorcerySpeed$ and any other limit keep the trigger manual, and the
-    // final-chapter offer judges its own ActivationLimit$.
-    const bool chapter =
-        spec.event == TriggerSpec::Event::ChapterResolved || spec.event == TriggerSpec::Event::ChapterTriggered;
+    // game (TriggerSpec::gameActivationLimit); SorcerySpeed$ and any other limit keep the trigger manual.
     for (const QString &key :
          {QStringLiteral("ActivationLimit"), QStringLiteral("SorcerySpeed"), QStringLiteral("Exhaust"),
           QStringLiteral("Boast"), QStringLiteral("GameActivationLimit"), QStringLiteral("ActivationPhases"),
@@ -7835,8 +7830,7 @@ void checkTriggerImpl(const CardFace &face,
         const QString reason = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.') + key;
         const bool counted = (key == QLatin1String("ActivationLimit") && spec.activationLimit > 0) ||
                              (key == QLatin1String("GameActivationLimit") && spec.gameActivationLimit > 0);
-        if (trigger.has(key) && !counted && !(chapter && key == QLatin1String("ActivationLimit")) &&
-            !reasons.contains(reason)) {
+        if (trigger.has(key) && !counted && !reasons.contains(reason)) {
             reasons.append(reason);
         }
     }

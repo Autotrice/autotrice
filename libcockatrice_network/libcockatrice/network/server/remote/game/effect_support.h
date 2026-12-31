@@ -48,6 +48,10 @@ struct ScriptAbility;
 namespace effectsupport
 {
 
+/// Count$ResolvedThisTurn as the resolve of @p ctx begins: the resolutions already counted on the source, plus this
+/// one. Unset for an offer that isn't counted (granted, effect, Saga, Ward, ...).
+std::optional<int> resolutionNumberOf(const EffectPlanContext &ctx);
+
 /// CR 400.7 / 608.2b: whether a recorded object (a card and the zone-change count it had when recorded) is still the
 /// same object, is gone or is a new object, or the server has no record to judge it by (Unknown).
 enum class ObjectState
@@ -1537,15 +1541,25 @@ inline std::optional<bool> askYesNo(const EffectPlanContext &ctx, const PromptSp
 }
 
 /// The random rank kept on @p spell under the (negative) roll @p key: read when an earlier plan already drew it, else
-/// drawn once with rng->rand(0, @p maxRank) and stored, so a replan or an undo plans the same pick again.
+/// drawn once with rng->rand(0, @p maxRank) and stored, so a replan or an undo plans the same pick again. A null
+/// @p spell keeps nothing (the draw is fresh each time).
 inline int keptRandomRank(Server_Card *spell, int key, int maxRank)
 {
-    std::optional<int> rank = spell->getRolledResult(key);
+    std::optional<int> rank = spell ? spell->getRolledResult(key) : std::nullopt;
     if (!rank) {
         rank = static_cast<int>(rng->rand(0, maxRank));
-        spell->setRolledResult(key, *rank);
+        if (spell) {
+            spell->setRolledResult(key, *rank);
+        }
     }
     return *rank;
+}
+
+/// A kept random index below @p size (> 0): keptRandomRank(spell, key, 1000000) % size, the draw every replan reads
+/// back. The modulo bias is at most size / 1000001.
+inline int keptRandomPick(Server_Card *spell, int key, int size)
+{
+    return keptRandomRank(spell, key, 1000000) % size;
 }
 
 /// Picks @p count of @p candidates at random: each gets a kept rank (see keptRandomRank, key from @p keyOf) and the
@@ -1592,7 +1606,15 @@ inline QList<EffectTarget> parentLinkTargets(const EffectPlanContext &ctx, bool 
     return ctx.parentTargets.isEmpty() ? linkTargets(ctx, cardOnly) : ctx.parentTargets;
 }
 
-/// std::shuffle of @p items with @p gen (the caller keeps its generator).
+/// DR2c: why `Defined$ TargetedPlayer` cannot be read from @p targets (the list the site reads: linkTargets for the
+/// resolver, parentLinkTargets for a reflexive trigger), or empty when it can. It refuses when the list holds no
+/// player but does hold a card: a card target is not a player, and reading it as "nobody" would let the effect
+/// silently do nothing (CR 608.2c: the instruction uses the object the spell chose, and none is a player). @p form is
+/// the Defined$ word, for the message.
+QString targetedPlayerRefusal(const QList<EffectTarget> &targets, const QString &form);
+
+/// std::shuffle of @p items with @p gen (the caller keeps its generator): for a draw that must repeat from a seed
+/// (the Draft offer). Every other shuffle goes through randompick::shuffle on the server RNG.
 template <typename List, typename Generator> void shuffleInPlace(List &items, Generator &&gen)
 {
     std::shuffle(items.begin(), items.end(), gen);

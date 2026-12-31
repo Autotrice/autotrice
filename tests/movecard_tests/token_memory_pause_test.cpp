@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -41,14 +42,7 @@ RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 namespace
 {
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
 class QuietUserInterface : public Server_AbstractUserInterface
 {
@@ -83,15 +77,7 @@ public:
     }
 };
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 const char *kScripts[][2] = {
     {"beast",
      "Name:Test Beast\nManaCost:2 G\nTypes:Sorcery\nA:SP$ Token | TokenScript$ g_1_1_saproling | TokenOwner$ You | "
@@ -106,6 +92,23 @@ const char *kScripts[][2] = {
     {"engineer", "Name:Test Engineer\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Token | TokenScript$ g_1_1_saproling | "
                  "SubAbility$ D\nSVar:D:DB$ Clone | Choices$ Card.token+YouCtrl | ChoiceTitle$ Choose a token | "
                  "ChoiceOptional$ True | ExcludeChosen$ True | CloneTarget$ Valid Card.token+YouCtrl\n"},
+    {"mint", "Name:Test Mint\nManaCost:1\nTypes:Sorcery\nA:SP$ Token | TokenScript$ c_a_treasure_sac\n"},
+    {"tremors",
+     "Name:Test Tremors\nManaCost:1 R\nTypes:Enchantment\nT:Mode$ ChangesZone | Origin$ Any | Destination$ "
+     "Battlefield | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigDmg | "
+     "TriggerDescription$ Whenever a creature you control enters, deal 1 damage to each opponent.\nSVar:TrigDmg:DB$ "
+     "DealDamage | Defined$ Player.Opponent | NumDmg$ 1\n"},
+    // Welcoming Vampire's and Staff of the Storyteller's conditions, and the first with what the token becomes.
+    {"host",
+     "Name:Test Host\nManaCost:1 R\nTypes:Enchantment\nT:Mode$ ChangesZoneAll | ValidCards$ "
+     "Creature.powerLE2+YouCtrl+Other | Destination$ Battlefield | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
+     "SVar:TrigDmg:DB$ DealDamage | Defined$ Player.Opponent | NumDmg$ 1\n"},
+    {"teller", "Name:Test Teller\nManaCost:1 R\nTypes:Enchantment\nT:Mode$ TokenCreatedOnce | ValidToken$ "
+               "Creature.YouOwn | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
+               "SVar:TrigDmg:DB$ DealDamage | Defined$ Player.Opponent | NumDmg$ 1\n"},
+    {"hoarder", "Name:Test Hoarder\nManaCost:1 R\nTypes:Enchantment\nT:Mode$ ChangesZoneAll | ValidCards$ "
+                "Artifact.YouCtrl+Other | Destination$ Battlefield | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
+                "SVar:TrigDmg:DB$ DealDamage | Defined$ Player.Opponent | NumDmg$ 1\n"},
     {"blade", "Name:Test Blade\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -124,7 +127,8 @@ static ServerInfo_Prompt promptOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Beast", "Test Soldier", "Test Engineer", "Test Engineer", "Test Blade"}) {
+    for (const char *name : {"Test Beast", "Test Soldier", "Test Engineer", "Test Engineer", "Test Engineer",
+                             "Test Mint", "Test Tremors", "Test Host", "Test Teller", "Test Hoarder", "Test Blade"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -149,6 +153,8 @@ protected:
         rng = &testRng;
         server.library.addTokenScript("g_1_1_saproling",
                                       "Name:Saproling Token\nManaCost:no cost\nTypes:Creature Saproling\nPT:1/1\n");
+        server.library.addTokenScript("c_a_treasure_sac",
+                                      "Name:Treasure Token\nManaCost:no cost\nTypes:Artifact Treasure\n");
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
@@ -310,6 +316,8 @@ protected:
         return player->cmdPromptResponse(cmd, rc, ges);
     }
 
+    void triggersOnTheTokenAsItEntered(const char *watcher);
+
     static Server_Card *offerOn(Server_Player *player)
     {
         for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
@@ -418,4 +426,142 @@ TEST_F(TokenMemoryPauseTest, TheNewTokenIsAmongTheChoicesOfACloneChoice)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(tokenCount(players[0], "g_1_1_saproling"), 1);
     EXPECT_TRUE(older->getCopyOf().isEmpty());
+}
+
+/// Chooses the option of the open question that is the card @p chosen; false when none is open or it is not offered.
+static bool answerWithCard(Server_Game *game, Server_Player *player, const Server_Card *chosen)
+{
+    const PendingResolve *pending = game->getPendingResolve();
+    if (!pending) {
+        return false;
+    }
+    for (int i = 0; i < pending->spec.options.size(); ++i) {
+        if (pending->spec.options[i].cardId == chosen->getId()) {
+            return answerOpen(game, player, i);
+        }
+    }
+    return false;
+}
+
+/// Runs @p command the way a client's does, so the paused resolve holds what triggered.
+static Response::ResponseCode runCommand(Server_Player *player, const GameCommand &command, GameEventStorage &ges)
+{
+    ResponseContainer rc(0);
+    return player->processGameCommand(command, rc, ges);
+}
+
+static Response::ResponseCode resolveByCommand(Server_Player *player, const Server_Card *card, GameEventStorage &ges)
+{
+    GameCommand command;
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(card->getId());
+    return runCommand(player, command, ges);
+}
+
+static Response::ResponseCode undoByCommand(Server_Player *player)
+{
+    GameCommand command;
+    command.MutableExtension(Command_UndoResolve::ext);
+    GameEventStorage ges;
+    return runCommand(player, command, ges);
+}
+
+static int lifeOf(Server_Player *player)
+{
+    return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+}
+
+/// CR 603.6a, 603.10: an enters trigger is judged on the permanent as it entered. A creature token enters and becomes a
+/// Treasure copy while the resolve is paused; @p watcher, which triggers on a creature, still triggers, once.
+void TokenMemoryPauseTest::triggersOnTheTokenAsItEntered(const char *watcher)
+{
+    startGame();
+    GameEventStorage mintGes;
+    ASSERT_EQ(resolveByCommand(players[0], put(players[0], "Test Mint", ZoneNames::STACK), mintGes), Response::RespOk);
+    Server_Card *treasure = only(players[0]);
+    ASSERT_NE(treasure, nullptr);
+    put(players[0], watcher, ZoneNames::TABLE);
+    ASSERT_EQ(offerOn(players[0]), nullptr);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolveByCommand(players[0], put(players[0], "Test Engineer", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_TRUE(answerWithCard(game, players[0], treasure));
+    Server_Card *myr = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        myr = card->getTokenScript() == QLatin1String("g_1_1_saproling") ? card : myr;
+    }
+    ASSERT_NE(myr, nullptr);
+    EXPECT_FALSE(myr->getCopyOf().isEmpty());
+    // The offer is the watcher's; resolving it deals the damage.
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    const int before = lifeOf(players[1]);
+    GameEventStorage again;
+    ASSERT_EQ(resolveByCommand(players[0], offer, again), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), before - 1);
+    EXPECT_EQ(offerOn(players[0]), nullptr);
+}
+
+// Impact Tremors.
+TEST_F(TokenMemoryPauseTest, EntersTriggerSeesTheTokenAsItEnteredNotAsTheCopyItBecame)
+{
+    triggersOnTheTokenAsItEntered("Test Tremors");
+}
+
+// Welcoming Vampire: "one or more other creatures you control with power 2 or less enter".
+TEST_F(TokenMemoryPauseTest, BatchEntersTriggerSeesTheTokenAsItEntered)
+{
+    triggersOnTheTokenAsItEntered("Test Host");
+}
+
+// Staff of the Storyteller: "whenever you create one or more creature tokens".
+TEST_F(TokenMemoryPauseTest, TokenCreatedTriggerSeesTheTokenAsItEntered)
+{
+    triggersOnTheTokenAsItEntered("Test Teller");
+}
+
+// The other way round: the token was no artifact when it entered.
+TEST_F(TokenMemoryPauseTest, BatchEntersTriggerDoesNotSeeWhatTheTokenBecame)
+{
+    startGame();
+    GameEventStorage mintGes;
+    ASSERT_EQ(resolveByCommand(players[0], put(players[0], "Test Mint", ZoneNames::STACK), mintGes), Response::RespOk);
+    Server_Card *treasure = only(players[0]);
+    put(players[0], "Test Hoarder", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveByCommand(players[0], put(players[0], "Test Engineer", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_TRUE(answerWithCard(game, players[0], treasure));
+    EXPECT_EQ(offerOn(players[0]), nullptr);
+}
+
+// CR 707.2, 613.2a: a later copy effect applies over an earlier one, so a token that is already a copy becomes a copy
+// of the chosen token again.
+TEST_F(TokenMemoryPauseTest, ACopyBecomesACopyAgainOnLaterResolves)
+{
+    startGame();
+    GameEventStorage mintGes;
+    ASSERT_EQ(resolveByCommand(players[0], put(players[0], "Test Mint", ZoneNames::STACK), mintGes), Response::RespOk);
+    Server_Card *treasure = only(players[0]);
+    ASSERT_NE(treasure, nullptr);
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    for (int turn = 1; turn <= 3; ++turn) {
+        GameEventStorage ges;
+        ASSERT_EQ(resolveByCommand(players[0], put(players[0], "Test Engineer", ZoneNames::STACK), ges),
+                  Response::RespOk);
+        ASSERT_NE(game->getPendingResolve(), nullptr) << turn;
+        ASSERT_TRUE(answerWithCard(game, players[0], treasure)) << turn;
+        EXPECT_EQ(game->getPendingResolve(), nullptr) << turn;
+        EXPECT_TRUE(players[0]->getZones().value(ZoneNames::STACK)->getCards().isEmpty()) << turn;
+        ASSERT_EQ(table->getCards().size(), 1 + turn);
+        for (const Server_Card *card : table->getCards()) {
+            EXPECT_EQ(card == treasure, card->getCopyOf().isEmpty()) << turn;
+        }
+    }
+    // The newest resolve is taken back with its token. A second undo is refused on develop as well, with or without
+    // a copy of a copy ("a token this entry made is gone"): a paused resolve leaves a record naming the token the
+    // first undo removed. That is left open.
+    ASSERT_EQ(undoByCommand(players[0]), Response::RespOk);
+    EXPECT_EQ(table->getCards().size(), 3);
+    EXPECT_TRUE(treasure->getCopyOf().isEmpty());
 }

@@ -192,7 +192,7 @@ public:
                 EndStepDuty duty;
                 duty.playerId = buff.targetPlayerId;
                 duty.cardId = buff.targetCardId;
-                duty.card = subject;
+                duty.setCard(subject);
                 duty.action = static_cast<int>(atEot);
                 duty.source = buff.sourceName;
                 game->addEndStepDuty(duty);
@@ -584,7 +584,7 @@ public:
             ctx.remembered->producedExplicitly = true;
         }
         EndOfTurnBuff buff;
-        buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        buff.sourceName = ctx.sourceLabel();
         buff.addKeywords = spec.keywords;
         buff.controllerTurnKeywords = spec.controllerTurnKeywords;
         buff.enchantKeywords = spec.enchantKeywords;

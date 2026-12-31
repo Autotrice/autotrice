@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -39,58 +40,19 @@
 namespace
 {
 
-class QuietRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::QuietRng;
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &) override
-    {
-    }
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using movecard_test::QuietUserInterface;
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"duel",
      "Name:Test Duel\nManaCost:1 G\nTypes:Instant\nA:SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"ogre", "Name:Test Ogre\nManaCost:3 R R\nTypes:Creature Ogre\nPT:2/4\n"
+             "K:CARDNAME can't be destroyed by lethal damage unless lethal damage dealt by a single source is marked "
+             "on it.\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"leech", "Name:Test Leech\nManaCost:1 B\nTypes:Creature Leech\nPT:2/2\nK:Lifelink\n"},
     {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
@@ -101,10 +63,9 @@ const char *kScripts[][2] = {
     {"spark",
      "Name:Test Spark\nManaCost:1 R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 7 "
      "| ExcessSVar$ Excess | SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ Excess\n"},
-    {"sparkany",
-     "Name:Test Spark Any\nManaCost:1 R\nTypes:Sorcery\n"
-     "A:SP$ DealDamage | ValidTgts$ Creature,Planeswalker,Battle | NumDmg$ 7 | ExcessSVar$ Excess "
-     "| SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ Excess\n"},
+    {"sparkany", "Name:Test Spark Any\nManaCost:1 R\nTypes:Sorcery\n"
+                 "A:SP$ DealDamage | ValidTgts$ Creature,Planeswalker,Battle | NumDmg$ 7 | ExcessSVar$ Excess "
+                 "| SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ Excess\n"},
     {"basilisk", "Name:Test Basilisk\nManaCost:2 G\nTypes:Creature Basilisk\nPT:3/6\nK:Deathtouch\n"},
     {"sourcedspark",
      "Name:Test Sourced Spark\nManaCost:1 R\nTypes:Sorcery\n"
@@ -186,12 +147,13 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Duel",       "Test Bear",     "Test Golem",     "Test Leech",     "Test Snake",     "Test Blight",
-          "Test Phyrex",     "Test Banner",   "Test Spark",     "Test Spill",     "Test Clash",     "Test Phantom",
-          "Test Barrage",    "Test Trample",  "Test Stomp",     "Test Rampage",   "Test Magnet",    "Test Brancher",
-          "Test Torture",    "Test Boarding", "Test Headcount", "Test Lifecount", "Test Killcount", "Test Ward",
-          "Test Battleward", "Test Fury",     "Test Hydra",     "Test Spark Any", "Test Basilisk",  "Test Sourced Spark",
-          "Test Walker",     "Test Siege"}) {
+         {"Test Duel",      "Test Bear",      "Test Golem",     "Test Leech",    "Test Snake",
+          "Test Blight",    "Test Phyrex",    "Test Banner",    "Test Spark",    "Test Spill",
+          "Test Clash",     "Test Phantom",   "Test Barrage",   "Test Trample",  "Test Stomp",
+          "Test Rampage",   "Test Magnet",    "Test Brancher",  "Test Torture",  "Test Boarding",
+          "Test Headcount", "Test Lifecount", "Test Killcount", "Test Ward",     "Test Battleward",
+          "Test Fury",      "Test Hydra",     "Test Spark Any", "Test Basilisk", "Test Sourced Spark",
+          "Test Walker",    "Test Siege",     "Test Ogre"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -512,6 +474,20 @@ TEST_F(FightKeywordsTest, FightExcessIsStoredAndUndoTakesTheLifeBack)
     GameEventStorage undo;
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_EQ(life(players[0]), before);
+}
+
+TEST_F(FightKeywordsTest, FightExcessAgainstAnOgreEnforcerUsesThePlainLethalAmount)
+{
+    // Ogre Enforcer changes whether lethal damage destroys it, not how much damage is lethal: excess damage is
+    // what is past the toughness left (CR 120.4a, 120.6), and the fight isn't refused.
+    startGame();
+    Server_Card *golem = put(players[1], "Test Golem");
+    Server_Card *ogre = put(players[2], "Test Ogre");
+    ogre->setDamage(4);
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Clash", {golem, ogre}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before + 4); // 4 damage on a creature with 0 toughness left: all of it is excess
 }
 
 TEST_F(FightKeywordsTest, ExcessDamageFromADeathtouchSourceIsEverythingPastOnePoint)

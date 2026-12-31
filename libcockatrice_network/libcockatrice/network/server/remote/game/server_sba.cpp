@@ -165,14 +165,14 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
                 // The Aura's other ability (Animate Dead's leaves-the-battlefield delayed trigger) keeps the creature
                 // it returned remembered by object; the Enchant selector reads that set.
                 for (const EffectStatic &entry : game->getEffectStatics()) {
-                    if (!entry.remembers || entry.sourceCard != card ||
+                    if (!entry.remembers || !serverrules::isEffectSource(entry, card) ||
                         (entry.sourceZoneChanges >= 0 && entry.sourceZoneChanges != card->getZoneChanges()) ||
                         (entry.sourceSerial != 0 && entry.sourceSerial != card->getSerial())) {
                         continue;
                     }
                     facts.rememberedKnown = true;
                     for (const RememberedObject &object : entry.remembered) {
-                        if (object.card == h &&
+                        if (serverrules::isRememberedCard(object, h) &&
                             serverrules::rememberedObjectPresent(const_cast<Server_Game *>(game), object)) {
                             facts.isRemembered = true;
                             break;
@@ -411,7 +411,7 @@ zeroLoyaltyWalkers(Server_Game *game, const rules::CardScriptLibrary &library, c
     for (Server_Player *player : players) {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            if (state.loyaltySeen.contains(card) && !card->getFaceDown() && serverrules::exists(card) &&
+            if (state.loyaltySeen.contains(card->getSerial()) && !card->getFaceDown() && serverrules::exists(card) &&
                 serverrules::loyaltyCountersOn(card) <= 0) {
                 zeroed.append({player, card});
             }
@@ -1019,7 +1019,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
             }
             // Lethal damage: toughness dropped to the damage a creature already had marked (not damage set by hand).
             for (const DamagedCreature &d : damagedCreatures(game, library, state, false)) {
-                const auto seen = state.damageSeen.constFind(d.card);
+                const auto seen = state.damageSeen.constFind(d.card->getSerial());
                 const creaturedamage::LethalLeft left = creaturedamage::lethalLeft(library, d.card, false, d.damage);
                 if (seen == state.damageSeen.cend() || lethalHandled.contains(d.card) ||
                     left.status != creaturedamage::LethalLeftStatus::Known || left.left > 0) {
@@ -1150,7 +1150,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
             if (!card->getCounters().isEmpty() && serverrules::loyaltyCountersOn(card) > 0) {
-                state.loyaltySeen.insert(card);
+                state.loyaltySeen.insert(card->getSerial());
             }
         }
     }
@@ -1163,7 +1163,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
             const creaturedamage::LethalLeft left = creaturedamage::lethalLeft(library, d.card, false, d.damage);
             const bool standing = left.status == creaturedamage::LethalLeftStatus::Known && left.left == 0 &&
                                   serverrules::isIndestructible(library, d.card);
-            state.damageSeen.insert(d.card, {d.damage, standing ? kProtectedToughness : d.toughness});
+            state.damageSeen.insert(d.card->getSerial(), {d.damage, standing ? kProtectedToughness : d.toughness});
         }
         state.recordSeen = recordPrint(game);
         findings = needFinalFindings ? computeAdvisorySbas(game, library) : lastPassFindings;

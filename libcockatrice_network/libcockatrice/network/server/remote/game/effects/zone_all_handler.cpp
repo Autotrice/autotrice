@@ -21,7 +21,6 @@
 
 #include <QMap>
 #include <QPointer>
-#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -160,11 +159,9 @@ private:
     {
         for (const Move &m : moves) {
             Server_Player *controller = nullptr;
-            for (Server_AbstractPlayer *each : game->getPlayers()) {
-                auto *player = qobject_cast<Server_Player *>(each);
-                const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-                if (table && table->getCards().contains(m.card)) {
-                    controller = player;
+            for (const auto &[holder, onTable] : serverrules::permanentsInPlay(game, serverrules::Scan::Physical)) {
+                if (onTable == m.card) {
+                    controller = holder;
                     break;
                 }
             }
@@ -181,7 +178,7 @@ private:
             EndStepDuty duty;
             duty.playerId = controller->getPlayerId();
             duty.cardId = m.card->getId();
-            duty.card = m.card;
+            duty.setCard(m.card);
             duty.action = static_cast<int>(atEot);
             duty.source = spellName;
             game->addEndStepDuty(duty);
@@ -1266,7 +1263,7 @@ public:
             }
         }
         if (bottomRandom) {
-            effectsupport::shuffleInPlace(moves, *QRandomGenerator::global());
+            randompick::shuffle(moves);
         } else if (orderedLibrary) {
             QList<Server_Player *> orderOwners;
             QHash<Server_Player *, QList<int>> byOwner;

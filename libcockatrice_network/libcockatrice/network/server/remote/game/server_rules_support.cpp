@@ -42,6 +42,7 @@
 #include <libcockatrice/rules/memory_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/pt_static.h>
+#include <libcockatrice/rules/scoped_value.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/trigger_self_state.h>
@@ -189,11 +190,12 @@ void readNameStatics(const rules::CardScriptLibrary &library,
                 continue; // nothing chosen yet: it keeps its name
             }
             if (line.hasAffected) {
-                matchingNameStatic = true;
-                const rules::CardFacts facts = factsOf(library, card, card->getZone()->getPlayer() == owner,
-                                                       source == card, source->getParentCard() == card, source);
-                const rules::Match match = line.affected.matches(facts);
-                matchingNameStatic = false;
+                const rules::Match match = [&] {
+                    const rules::ScopedValue<bool> naming(matchingNameStatic, true);
+                    const rules::CardFacts facts = factsOf(library, card, card->getZone()->getPlayer() == owner,
+                                                           source == card, source->getParentCard() == card, source);
+                    return line.affected.matches(facts);
+                }();
                 if (match != rules::Match::Yes) {
                     continue;
                 }
@@ -411,6 +413,94 @@ int ringLevelOf(const Server_Player *player)
     return id >= 0 ? ring->getCounter(id) : 0;
 }
 
+namespace
+{
+
+/// A face built from another (prototype, granted ability, text box stripped), with a copy of the face it was built
+/// from, which tells an edited face or another one at a reused address apart.
+struct DerivedFace
+{
+    rules::CardFace source;
+    rules::CardFace out;
+};
+
+/// The face with exchanged text boxes, with copies of both faces it was built from.
+struct ExchangedFace
+{
+    rules::CardFace own;
+    rules::CardFace received;
+    rules::CardFace out;
+};
+
+/// The faces built from one library's faces. Their keys are that library's faces (or faces built from them), which
+/// live as long as the library, so an entry is only dropped with the whole store. Callers keep the pointers this hands
+/// out (a text box swap keeps one for the rest of the game), and a game never outlives its library.
+struct DerivedFaceStore
+{
+    std::map<std::pair<const rules::CardFace *, QString>, DerivedFace> granted;
+    /// Several per address: a face whose contents differ is another entry, not a replacement.
+    std::unordered_multimap<const rules::CardFace *, DerivedFace> prototype;
+    std::unordered_map<const rules::CardFace *, DerivedFace> stripped;
+    std::map<std::pair<const rules::CardFace *, const rules::CardFace *>, ExchangedFace> exchanged;
+
+    [[nodiscard]] std::size_t size() const
+    {
+        return granted.size() + prototype.size() + stripped.size() + exchanged.size();
+    }
+};
+
+struct LibraryFaces
+{
+    std::weak_ptr<const void> lifetime;
+    std::unique_ptr<DerivedFaceStore> store;
+};
+
+/// One store per library this thread has read, dropped once its library is gone (#4651): before, these faces were
+/// kept in function-level thread_local maps for the life of the thread, whatever library they came from.
+thread_local std::vector<LibraryFaces> t_derivedFaces;
+
+void dropDeadLibraryFaces()
+{
+    std::erase_if(t_derivedFaces, [](const LibraryFaces &entry) { return entry.lifetime.expired(); });
+}
+
+DerivedFaceStore &derivedFacesOf(const rules::CardScriptLibrary &library)
+{
+    dropDeadLibraryFaces();
+    const std::shared_ptr<const void> alive = library.lifetime().lock();
+    for (LibraryFaces &entry : t_derivedFaces) {
+        if (entry.lifetime.lock() == alive) {
+            return *entry.store;
+        }
+    }
+    t_derivedFaces.push_back({alive, std::make_unique<DerivedFaceStore>()});
+    return *t_derivedFaces.back().store;
+}
+
+/// Drops the entries of @p map whose source script is gone, once the map has doubled since the last sweep. A caller
+/// still holding the derived script keeps it alive through its own shared pointer.
+template <typename Map, typename Dead> void sweepDeadSources(Map &map, std::size_t &nextSweep, Dead dead)
+{
+    constexpr std::size_t kFirstSweep = 64;
+    if (map.size() < std::max(nextSweep, kFirstSweep)) {
+        return;
+    }
+    std::erase_if(map, [&dead](const auto &entry) { return dead(entry.second); });
+    nextSweep = map.size() * 2;
+}
+
+} // namespace
+
+std::size_t derivedFaceCountForTest()
+{
+    dropDeadLibraryFaces();
+    std::size_t count = 0;
+    for (const LibraryFaces &entry : t_derivedFaces) {
+        count += entry.store->size();
+    }
+    return count;
+}
+
 /// KW-BESTOW (CR 702.103b): a card cast for its bestow cost is an Aura spell with enchant creature, and stays an
 /// Aura while attached (702.103c). Its face is the printed one with Aura for Creature and `Enchant:Creature` added,
 /// kept per script so the pointer stays valid. @p choice unchanged when the card isn't bestowed or has no such face.
@@ -423,13 +513,16 @@ FaceChoice bestowedFaceOf(const FaceChoice &choice, const Server_Card *card)
     if (!zone || (zone->getName() != ZoneNames::STACK && zone->getName() != ZoneNames::TABLE)) {
         return choice;
     }
-    // The source script is kept with its Aura face, so its address can't be reused for another card's.
-    using Derived = std::pair<std::shared_ptr<const rules::CardScript>, std::shared_ptr<const rules::CardScript>>;
+    // The entry watches its source script without keeping it: once that script is gone its address can be another
+    // script's, so an entry whose source expired is built again (and swept away later).
+    using Derived = std::pair<std::weak_ptr<const rules::CardScript>, std::shared_ptr<const rules::CardScript>>;
     static thread_local std::map<std::pair<const void *, int>, Derived> cache;
+    static thread_local std::size_t nextSweep = 0;
     const auto key = std::make_pair(static_cast<const void *>(choice.script.get()), choice.face);
-    if (const auto it = cache.find(key); it != cache.end()) {
+    if (const auto it = cache.find(key); it != cache.end() && !it->second.first.expired()) {
         return {it->second.second, 0};
     }
+    sweepDeadSources(cache, nextSweep, [](const Derived &entry) { return entry.first.expired(); });
     rules::CardFace face = choice.script->faces[choice.face];
     QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
     types.removeAll(QStringLiteral("Creature"));
@@ -466,11 +559,17 @@ std::shared_ptr<const rules::CardScript> fusedScriptOf(const std::shared_ptr<con
     if (!script || !script->isSplit()) {
         return nullptr;
     }
-    // The source script is kept with its fused one, so its address can't be reused for another card's.
-    using Derived = std::pair<std::shared_ptr<const rules::CardScript>, std::shared_ptr<const rules::CardScript>>;
+    // The entry watches its source script without keeping it, as bestowedFaceOf's does.
+    using Derived = std::pair<std::weak_ptr<const rules::CardScript>, std::shared_ptr<const rules::CardScript>>;
     static thread_local std::map<const void *, Derived> fusedCache;
+    static thread_local std::size_t nextSweep = 0;
     auto it = fusedCache.find(script.get());
+    if (it != fusedCache.end() && it->second.first.expired()) {
+        fusedCache.erase(it);
+        it = fusedCache.end();
+    }
     if (it == fusedCache.end()) {
+        sweepDeadSources(fusedCache, nextSweep, [](const Derived &entry) { return entry.first.expired(); });
         std::shared_ptr<const rules::CardScript> fused;
         if (const std::optional<rules::CardFace> face = rules::fusedFaceOf(*script)) {
             auto made = std::make_shared<rules::CardScript>();
@@ -581,24 +680,31 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
         }
         faces.append(&lookup.script->faces[lookup.face]);
         sources.append(lookup.script);
-        // The script's address tells two libraries (or a reloaded one) apart. The entry keeps the scripts alive, so no
-        // other script gets one of these addresses and a stale hit is impossible.
+        // The script's address tells two libraries (or a reloaded one) apart. The entry watches the scripts without
+        // keeping them: a hit needs every one of them still alive, so a script at a freed one's address is never
+        // shown with the old face.
         key += QString::number(quintptr(lookup.script.get()), 16) + QLatin1Char(':') + QString::number(lookup.face) +
                QLatin1Char('|');
     }
     const int top = qBound(0, host->getMergedTop(), int(faces.size()) - 1);
     key += QString::number(top);
 
-    // Callers keep the returned pointer, so the cache never evicts; std::map nodes are stable.
+    // Callers keep the returned script (a FaceChoice holds it), so dropping an entry whose sources are gone is safe.
     struct Entry
     {
-        QList<std::shared_ptr<const rules::CardScript>> sources;
+        QList<std::weak_ptr<const rules::CardScript>> sources;
         std::shared_ptr<const rules::CardScript> merged;
     };
+    const auto anySourceGone = [](const Entry &entry) {
+        return std::any_of(entry.sources.cbegin(), entry.sources.cend(),
+                           [](const std::weak_ptr<const rules::CardScript> &source) { return source.expired(); });
+    };
     static thread_local std::map<QString, Entry> cache;
-    if (const auto it = cache.find(key); it != cache.end()) {
+    static thread_local std::size_t nextSweep = 0;
+    if (const auto it = cache.find(key); it != cache.end() && !anySourceGone(it->second)) {
         return {it->second.merged, 0};
     }
+    sweepDeadSources(cache, nextSweep, anySourceGone);
 
     rules::CardFace merged = *faces[top];
     merged.keywords.clear();
@@ -636,7 +742,11 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
 
     auto script = std::make_shared<rules::CardScript>();
     script->faces.append(merged);
-    return {cache.insert_or_assign(key, Entry{sources, std::move(script)}).first->second.merged, 0};
+    QList<std::weak_ptr<const rules::CardScript>> watched;
+    for (const std::shared_ptr<const rules::CardScript> &source : std::as_const(sources)) {
+        watched.append(source);
+    }
+    return {cache.insert_or_assign(key, Entry{std::move(watched), std::move(script)}).first->second.merged, 0};
 }
 
 static bool mutateLeavingFlag = true; // CR 730.3: Server_AbstractPlayer::processMoveCard splits the components
@@ -790,14 +900,11 @@ bool sameFace(const rules::CardFace &kept, const rules::CardFace &now)
 /// per (copied face, line), kept so the pointer stays valid like the library's own faces. The key is the library
 /// face's address; sameFace catches another face at the same address, and then the entry is rebuilt in place (std::map
 /// nodes are stable, so the address a caller holds stays valid and now reads the fresh face).
-const rules::CardFace *withGrantedAbility(const rules::CardFace *copied, const QString &line)
+const rules::CardFace *
+withGrantedAbility(const rules::CardScriptLibrary &library, const rules::CardFace *copied, const QString &line)
 {
-    struct Entry
-    {
-        rules::CardFace source;
-        rules::CardFace out;
-    };
-    static thread_local std::map<std::pair<const rules::CardFace *, QString>, Entry> cache;
+    using Entry = DerivedFace;
+    auto &cache = derivedFacesOf(library).granted;
     const auto key = std::make_pair(copied, line);
     if (const auto it = cache.find(key); it != cache.end() && sameFace(it->second.source, *copied)) {
         return &it->second.out;
@@ -898,7 +1005,7 @@ namespace
 
 /// The face @p printed has when it is cast for its `Prototype:<cost>:<P>:<T>` keyword: that mana cost (its colour and
 /// mana value follow), that P/T, and its own colour indicator dropped. A face with no such keyword is returned as is.
-const rules::CardFace *prototypeFaceFor(const rules::CardFace *printed)
+const rules::CardFace *prototypeFaceFor(const rules::CardScriptLibrary &library, const rules::CardFace *printed)
 {
     QStringList fields;
     for (const QString &keyword : printed->keywords) {
@@ -910,27 +1017,26 @@ const rules::CardFace *prototypeFaceFor(const rules::CardFace *printed)
     if (fields.size() != 4) {
         return printed;
     }
-    struct Entry
-    {
-        rules::CardFace source;
-        rules::CardFace out;
-    };
-    static thread_local std::unordered_map<const rules::CardFace *, Entry> cache;
-    auto it = cache.find(printed);
-    if (it != cache.end()) {
+    auto &cache = derivedFacesOf(library).prototype;
+    const auto [first, last] = cache.equal_range(printed);
+    for (auto it = first; it != last; ++it) {
         if (sameFace(it->second.source, *printed)) {
             return &it->second.out;
         }
-        cache.erase(it);
     }
-    Entry entry{*printed, *printed};
+    DerivedFace entry{*printed, *printed};
     entry.out.manaCost = fields.at(1).trimmed();
     entry.out.pt = QStringLiteral("%1/%2").arg(fields.at(2).trimmed(), fields.at(3).trimmed());
     entry.out.colors.clear();
-    return &cache.emplace(printed, std::move(entry)).first->second.out;
+    return &cache.emplace(printed, std::move(entry))->second.out;
 }
 
 } // namespace
+
+const rules::CardFace *prototypeFaceForTest(const rules::CardScriptLibrary &library, const rules::CardFace *printed)
+{
+    return prototypeFaceFor(library, printed);
+}
 
 void applyTokenChosenFacts(const QString &tokenTypes, const QString &color, rules::CardFacts &facts)
 {
@@ -996,9 +1102,9 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
         // Only a token made by copying the spell carries the flag that way; a permanent that entered as a copy of
         // something has its own cast state, which says nothing about what it copied.
         if (card->isPrototyped() && card->getDestroyOnZoneChange()) {
-            copied = prototypeFaceFor(copied);
+            copied = prototypeFaceFor(library, copied);
         }
-        return store(granted.isEmpty() ? copied : withGrantedAbility(copied, granted));
+        return store(granted.isEmpty() ? copied : withGrantedAbility(library, copied, granted));
     }
     if (!card->getManualTypes().isEmpty()) {
         return store(nullptr); // manual token with explicit/agreed types, never falls through to a cardsfolder card
@@ -1010,7 +1116,7 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
     const rules::CardFace *chosen = &choice.script->faces[choice.face];
     // KW-PROTOTYPE (CR 718.3b): a prototyped spell or permanent has the prototype's mana cost, colour and P/T as its
     // copiable values; everything else is the printed face.
-    return store(card->isPrototyped() ? prototypeFaceFor(chosen) : chosen);
+    return store(card->isPrototyped() ? prototypeFaceFor(library, chosen) : chosen);
 }
 
 bool hasType(const rules::CardFace *face, const QString &type)
@@ -1144,30 +1250,25 @@ Server_Card *tableCard(Server_Game *game, int playerId, int cardId)
 namespace
 {
 
-const rules::CardFace *strippedFaceFor(const rules::CardFace *printed)
+const rules::CardFace *strippedFaceFor(const rules::CardScriptLibrary &library, const rules::CardFace *printed)
 {
-    struct Entry
-    {
-        rules::CardFace source;
-        rules::CardFace stripped;
-    };
-    static thread_local std::unordered_map<const rules::CardFace *, Entry> cache;
+    auto &cache = derivedFacesOf(library).stripped;
     auto it = cache.find(printed);
     if (it == cache.end()) {
-        it = cache.emplace(printed, Entry{}).first;
+        it = cache.emplace(printed, DerivedFace{}).first;
     } else if (sameFace(it->second.source, *printed)) {
-        return &it->second.stripped;
+        return &it->second.out;
     }
     // Rebuilt in place, so a pointer handed out earlier stays valid and reads the fresh face.
-    Entry &entry = it->second;
+    DerivedFace &entry = it->second;
     entry.source = *printed;
-    entry.stripped = *printed;
-    entry.stripped.keywords.clear();
-    entry.stripped.abilities.clear();
-    entry.stripped.triggers.clear();
-    entry.stripped.statics.clear();
-    entry.stripped.replacements.clear();
-    return &entry.stripped;
+    entry.out = *printed;
+    entry.out.keywords.clear();
+    entry.out.abilities.clear();
+    entry.out.triggers.clear();
+    entry.out.statics.clear();
+    entry.out.replacements.clear();
+    return &entry.out;
 }
 
 bool hasReadableStrippedCda(const rules::CardFace &printed)
@@ -1186,9 +1287,9 @@ bool hasReadableStrippedCda(const rules::CardFace &printed)
 
 } // namespace
 
-const rules::CardFace *strippedFaceForTest(const rules::CardFace *printed)
+const rules::CardFace *strippedFaceForTest(const rules::CardScriptLibrary &library, const rules::CardFace *printed)
 {
-    return strippedFaceFor(printed);
+    return strippedFaceFor(library, printed);
 }
 
 namespace
@@ -1240,26 +1341,21 @@ const rules::CardFace *swappedTextBoxOf(Server_Game *game, const Server_Card *ca
 
 /// @p own with the text box of @p received: keywords, abilities, triggers, statics, replacements and the SVars they
 /// use come from @p received; name, types, cost, colour, loyalty and printed power/toughness stay @p own's.
-const rules::CardFace *exchangedFaceFor(const rules::CardFace *own, const rules::CardFace *received)
+const rules::CardFace *
+exchangedFaceFor(const rules::CardScriptLibrary &library, const rules::CardFace *own, const rules::CardFace *received)
 {
-    struct Entry
-    {
-        rules::CardFace own;
-        rules::CardFace received;
-        rules::CardFace exchanged;
-    };
-    static thread_local std::map<std::pair<const rules::CardFace *, const rules::CardFace *>, Entry> cache;
+    auto &cache = derivedFacesOf(library).exchanged;
     auto it = cache.find({own, received});
     if (it == cache.end()) {
-        it = cache.emplace(std::make_pair(own, received), Entry{}).first;
+        it = cache.emplace(std::make_pair(own, received), ExchangedFace{}).first;
     } else if (sameFace(it->second.own, *own) && sameFace(it->second.received, *received)) {
-        return &it->second.exchanged;
+        return &it->second.out;
     }
     // Rebuilt in place, so a pointer handed out earlier stays valid and reads the fresh face.
-    Entry &entry = it->second;
+    ExchangedFace &entry = it->second;
     entry.own = *own;
     entry.received = *received;
-    rules::CardFace &face = entry.exchanged;
+    rules::CardFace &face = entry.out;
     face = *own;
     face.keywords = received->keywords;
     face.abilities = received->abilities;
@@ -1274,9 +1370,11 @@ const rules::CardFace *exchangedFaceFor(const rules::CardFace *own, const rules:
 
 } // namespace
 
-const rules::CardFace *exchangedFaceForTest(const rules::CardFace *own, const rules::CardFace *received)
+const rules::CardFace *exchangedFaceForTest(const rules::CardScriptLibrary &library,
+                                            const rules::CardFace *own,
+                                            const rules::CardFace *received)
 {
-    return exchangedFaceFor(own, received);
+    return exchangedFaceFor(library, own, received);
 }
 
 const rules::CardFace *swappedTextBoxFaceOf(Server_Game *game, const Server_Card *card)
@@ -1339,7 +1437,7 @@ const rules::CardFace *textBoxFaceOf(const rules::CardScriptLibrary &library, co
         return printed;
     }
     if (const rules::CardFace *received = swappedTextBoxOf(game, card)) {
-        return exchangedFaceFor(printed, received);
+        return exchangedFaceFor(library, printed, received);
     }
     return printed;
 }
@@ -1361,11 +1459,11 @@ const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Ser
         return printed;
     }
     if (abilityLossOf(game, library, card).kind == AbilityLossKind::Lost) {
-        return strippedFaceFor(printed);
+        return strippedFaceFor(library, printed);
     }
     if (!game->textBoxSwaps().isEmpty()) {
         if (const rules::CardFace *received = swappedTextBoxOf(game, card)) {
-            return exchangedFaceFor(printed, received);
+            return exchangedFaceFor(library, printed, received);
         }
     }
     return printed;
@@ -1542,14 +1640,22 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
         }
         return steps;
     };
-    // EFFECT-TYPES: the active effects whose static line changes types (an Effect's `AddType$`).
-    QList<EffectStaticSource> effectTypeSources = effectStaticSources(game, library);
-    effectTypeSources.removeIf([](const EffectStaticSource &e) { return !rules::changesTypes(e.ability); });
     // An off-battlefield card's result depends on its zone, which the per-card cache key does not carry: only the
     // battlefield result is cached (the base facts of the card are cached by buildFacts anyway).
     const bool canCacheResult = cache && onTable && !abilityLossWalkActive();
-    QHash<const Server_Card *, QList<TypeGrantStep>> *typeCache =
-        canCacheResult ? (keywordWalkActive() ? &cache->typeGrantsPrintedKw : &cache->typeGrants) : nullptr;
+    WalkCache<QList<TypeGrantStep>> *typeCache = canCacheResult ? &cache->typeGrants : nullptr;
+    const FactsKey key = factsKey(card);
+    const WalkReads reads;
+    // #4651: a kept answer is read before the effect and command-zone sources are collected, so a hit costs neither.
+    if (typeCache) {
+        ensureStaticIndex(*cache);
+        if (const QList<TypeGrantStep> *kept = typeCache->find(key)) {
+            return withRing(*kept);
+        }
+    }
+    // EFFECT-TYPES: the active effects whose static line changes types (an Effect's `AddType$`).
+    QList<EffectStaticSource> effectTypeSources = effectStaticSources(game, library);
+    effectTypeSources.removeIf([](const EffectStaticSource &e) { return !rules::changesTypes(e.ability); });
     // COMMAND-TYPES: the command zone is not part of the static index, so its type-grant lines are collected here;
     // a vanguard, plane or commander static (Karn: "Each noncreature artifact you control is an artifact creature
     // ...") changes types like a battlefield one, and the line's zone list still decides where it applies.
@@ -1605,13 +1711,9 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             selfCdaLines.isEmpty()) {
             return withRing(granted);
         }
-        if (typeCache) {
-            if (const auto it = typeCache->constFind(card); it != typeCache->cend()) {
-                return withRing(*it);
-            }
-        }
     }
-    grantingTypes = true;
+    const KeepableRead keepable;
+    std::optional<rules::ScopedValue<bool>> granting(std::in_place, grantingTypes, true);
     // EFFECT-TYPES: @p effect is set when the line is an Effect's static (read from the card that made it).
     auto visitAbility = [&](const Server_Player *player, const Server_Card *source, const rules::CardFace *face,
                             const rules::ScriptAbility &ability, const EffectStaticSource *effect) {
@@ -1738,9 +1840,10 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             visitAbility(effect.controller, effect.card, effect.face, effect.ability, &effect);
         }
     }
-    grantingTypes = false;
-    if (typeCache) {
-        typeCache->insert(card, granted);
+    granting.reset();
+    // #4651: a grant judged halfway, or from greatestPower's board with a board comparison left out, is not kept.
+    if (typeCache && keepable.keep()) {
+        typeCache->insert(key, granted, reads.bits());
     }
     return withRing(granted);
 }
@@ -1892,7 +1995,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
     if (cache) {
         ensureStaticIndex(*cache);
     }
-    grantingTypes = true;
+    std::optional<rules::ScopedValue<bool>> granting(std::in_place, grantingTypes, true);
     const QList<Server_Player *> players = livePlayers(game);
     std::optional<bool> typesMutable;
     auto isTypesMutable = [&]() {
@@ -1953,7 +2056,6 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
     // Layer 5b (CR 613.7): non-CDA SetColor$ / AddColor$ statics (permanents and EffectStatics) and EOT Animate color
     // changes ordered by timestamp.
     if (cache && cache->colorStaticCards.isEmpty() && !cache->anyColorEffectOrBuff) {
-        grantingTypes = false;
         return;
     }
     struct Layer5Effect
@@ -2080,7 +2182,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
         }
     }
 
-    grantingTypes = false;
+    granting.reset();
 
     if (effects.isEmpty()) {
         if (hasUnknown) {
@@ -2246,7 +2348,7 @@ void applySelfColorCdas(const rules::CardScriptLibrary &library,
     if (!face) {
         return;
     }
-    grantingTypes = true;
+    const rules::ScopedValue<bool> granting(grantingTypes, true);
     for (const rules::ScriptAbility &ability : face->statics) {
         if (ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("SetColor"))) {
             continue;
@@ -2273,7 +2375,6 @@ void applySelfColorCdas(const rules::CardScriptLibrary &library,
             colorsKnown = true;
         }
     }
-    grantingTypes = false;
 }
 } // namespace
 
@@ -2515,7 +2616,7 @@ namespace
 void applyCurrentPtChanges(const Server_Card *card, int &power, int &toughness)
 {
     const Server_CardZone *zone = card->getZone();
-    if (grantingTypes || keywordWalkActive() || card->getFaceDown() || !zone || zone->getName() != ZoneNames::TABLE ||
+    if (grantingTypes || keywordWalkRead() || card->getFaceDown() || !zone || zone->getName() != ZoneNames::TABLE ||
         !zone->getPlayer() || !zone->getPlayer()->getGame()) {
         return;
     }
@@ -2790,16 +2891,8 @@ thread_local bool judgingAbilityChanges = false;
 
 struct AbilityChangesGuard
 {
-    AbilityChangesGuard()
-    {
-        judgingAbilityChanges = true;
-    }
-    ~AbilityChangesGuard()
-    {
-        judgingAbilityChanges = false;
-    }
-    AbilityChangesGuard(const AbilityChangesGuard &) = delete;
-    AbilityChangesGuard &operator=(const AbilityChangesGuard &) = delete;
+    SettledWalkBit settled{kJudgingAbilityChangesBit};
+    rules::ScopedValue<bool> judging{judgingAbilityChanges, true};
 };
 
 /// False when the line's text alone keeps it off @p card, whose current facts are @p facts.
@@ -3233,7 +3326,11 @@ thread_local bool checkingPair = false;
 /// A walk that decides what the board grants or takes is running: judging the same lines again could loop.
 bool insideAbilityWalk()
 {
-    return grantingTypes || judgingAbilityChanges || keywordWalkActive() || abilityLossWalkActive();
+    if (grantingTypes || abilityLossWalkActive()) {
+        return true;
+    }
+    noteWalkRead(kKeywordWalkBit | kJudgingAbilityChangesBit);
+    return judgingAbilityChanges || keywordWalkActive();
 }
 
 void applyGrantsAndLosses(Server_Game *game,
@@ -3242,19 +3339,21 @@ void applyGrantsAndLosses(Server_Game *game,
                           rules::CardFacts &facts)
 {
     BoardEvalCache *cache = activeEvalCache(game, library);
-    if (cache) {
-        ensureStaticIndex(*cache);
-        if (!cache->anyAbilityChange && !cache->anyRemoveAllAbilities) {
-            return; // the usual board: what the card prints is what it has
-        }
+    // #4651: asked of the scope's index, not the cache, so the answer is the same with the cache off.
+    if (const BoardEvalCache *index = scopeStaticIndex(game, library);
+        index && !index->anyAbilityChange && !index->anyRemoveAllAbilities) {
+        return; // the usual board: what the card prints is what it has
     }
     if (insideAbilityWalk()) {
         setAbilityFacts(facts, {});
         return;
     }
+    // #4651: taken before the guard below is set, so the answer is kept under the key it is looked up by.
+    const FactsKey key = factsKey(card);
+    const WalkReads reads;
     if (cache) {
-        if (const auto it = cache->abilityFacts.constFind(card); it != cache->abilityFacts.cend()) {
-            setAbilityFacts(facts, *it);
+        if (const rules::AbilityFacts *kept = cache->abilityFacts.find(key)) {
+            setAbilityFacts(facts, *kept);
             return;
         }
         // Only a RemoveAllAbilities$ is around, and it doesn't reach this card.
@@ -3271,9 +3370,10 @@ void applyGrantsAndLosses(Server_Game *game,
             return; // every such line is about other cards
         }
     }
+    const KeepableRead keepable;
     const rules::AbilityFacts current = currentAbilityFacts(game, library, card, facts);
-    if (cache && !readingHalfway()) {
-        cache->abilityFacts.insert(card, current);
+    if (cache && keepable.keep()) {
+        cache->abilityFacts.insert(key, current, reads.bits());
     }
     setAbilityFacts(facts, current);
 }
@@ -3285,7 +3385,7 @@ class UnscopedReadScope
 public:
     UnscopedReadScope(Server_Game *game, const rules::CardScriptLibrary &library) : before(unscopedAbilityRead)
     {
-        unscopedAbilityRead = before || !activeEvalCache(game, library);
+        unscopedAbilityRead = before || !evalScopeOpen(game, library);
         scope.emplace(game, library, BoardEvalScope::Origin::UnscopedRead);
     }
     ~UnscopedReadScope()
@@ -3306,19 +3406,12 @@ thread_local bool goadFillActive = false;
 
 /// See factsBuiltCount().
 thread_local quint64 factsBuilt = 0;
+/// See boardsBuiltCount().
+thread_local quint64 boardsBuilt = 0;
 
 struct GoadFillGuard
 {
-    GoadFillGuard()
-    {
-        goadFillActive = true;
-    }
-    ~GoadFillGuard()
-    {
-        goadFillActive = false;
-    }
-    GoadFillGuard(const GoadFillGuard &) = delete;
-    GoadFillGuard &operator=(const GoadFillGuard &) = delete;
+    rules::ScopedValue<bool> filling{goadFillActive, true};
 };
 
 /// Whether any static or effect on the board is a `Goad$` line (or may grant one). Worked out once per evaluation
@@ -3345,7 +3438,7 @@ void applyAbilityChanges(const rules::CardScriptLibrary &library, const Server_C
     if (!game || !game->getAutomateCardEffects() || card->isOfferedTrigger() || card->getFaceDown()) {
         return;
     }
-    if (insideAbilityWalk() && !activeEvalCache(game, library)) {
+    if (!evalScopeOpen(game, library) && insideAbilityWalk()) {
         // Whether anything changes abilities would take a board index per card here, and these walks read many.
         setAbilityFacts(facts, {});
         return;
@@ -3373,6 +3466,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                             int sourceZoneChanges = -1)
 {
     rules::CardFacts facts;
+    const KeepableRead keepable;
+    const FactsKey key = factsKey(card);
+    const WalkReads reads;
     BoardEvalCache *noHostCache =
         (!readHost && !source && !youControl && !sourceAttachedTo && !grantingTypes && !judgingAbilityChanges &&
          !goadFillActive && !keywordWalkActive() && !abilityLossWalkActive() && !RefCardsScope::current() &&
@@ -3380,9 +3476,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             ? activeEvalCache(library, card)
             : nullptr;
     if (noHostCache) {
-        if (const auto it = noHostCache->sourceFactsNoHost.constFind(card);
-            it != noHostCache->sourceFactsNoHost.cend()) {
-            rules::CardFacts copy = *it;
+        if (const rules::CardFacts *kept = noHostCache->sourceFactsNoHost.find(key)) {
+            rules::CardFacts copy = *kept;
             copy.isSource = isSource;
             return copy;
         }
@@ -3394,19 +3489,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     BoardEvalCache *baseCache = (readHost && !abilityLossWalkActive() && !goadFillActive && !matchingNameStatic)
                                     ? activeEvalCache(library, card)
                                     : nullptr;
-    QHash<const Server_Card *, rules::CardFacts> *baseMap = nullptr;
-    if (baseCache) {
-        if (grantingTypes) {
-            baseMap =
-                usePrintedKw ? &baseCache->baseFactsNoTypeGrantsPrintedKw : &baseCache->baseFactsNoTypeGrantsFullKw;
-        } else {
-            baseMap = usePrintedKw ? &baseCache->baseFactsPrintedKw : &baseCache->baseFactsFullKw;
-        }
-    }
+    // A type walk's facts (printed types) are kept apart by the walk state in factsKey().
+    WalkCache<rules::CardFacts> *baseMap =
+        baseCache ? (usePrintedKw ? &baseCache->baseFactsPrintedKw : &baseCache->baseFactsFullKw) : nullptr;
     bool baseHit = false;
     if (baseMap) {
-        if (const auto it = baseMap->constFind(card); it != baseMap->cend()) {
-            facts = *it;
+        if (const rules::CardFacts *kept = baseMap->find(key)) {
+            facts = *kept;
             baseHit = true;
         }
     }
@@ -4071,13 +4160,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             // KEYWORD-FACTS: a face-up permanent has its current keywords: grants, losses, counters, statics. Not while
             // a keyword or type walk is judging a selector (that would loop): those see the printed ones.
             if (const Server_CardZone *zone = card->getZone();
-                readHost && needKeywords && !card->getFaceDown() && !grantingTypes && !keywordWalkActive() &&
-                !abilityLossWalkActive() && zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE &&
-                zone->getPlayer()->getGame()) {
+                readHost && needKeywords && !card->getFaceDown() && !grantingTypes && !abilityLossWalkActive() &&
+                zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE && zone->getPlayer()->getGame()) {
                 const bool anyOwnPotential = !facts.keywords.isEmpty() || card->isSuspected() ||
                                              card->getSuspendCastBy() >= 0 || card->hasEnterHaste() ||
                                              cardMayHaveCounterKeywords(card);
-                if (anyOwnPotential || anyKeywordGrantOnBoard(zone->getPlayer()->getGame(), library)) {
+                if ((anyOwnPotential || anyKeywordGrantOnBoard(zone->getPlayer()->getGame(), library)) &&
+                    !keywordWalkRead()) {
                     bool unknown = false;
                     facts.keywords = combatKeywordsOf(library, card, &unknown);
                     facts.keywordsIncomplete = unknown;
@@ -4469,7 +4558,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.nonTokenNames.known = nonTokenKnown;
             }
         }
-        if (baseMap && !baseHit && !readingHalfway()) {
+        if (baseMap && !baseHit && keepable.keep()) {
             rules::CardFacts cachedBase = facts;
             cachedBase.youControl = false;
             cachedBase.isSource = false;
@@ -4489,7 +4578,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             cachedBase.isChosenCard = false;
             cachedBase.imprintedKnown = false;
             cachedBase.isImprinted = false;
-            baseMap->insert(card, std::move(cachedBase));
+            baseMap->insert(key, cachedBase, reads.bits());
         }
         // `Above`: the card is above the source in the same graveyard. The server keeps the top card first, so a
         // lower index is above. Read after the base-facts caches: it is relative to the source of this read.
@@ -4601,14 +4690,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         static thread_local bool fillingScopedRefs = false;
         bool triggeredCardFilled = false;
         if (const RefCardsScope *refs = fillingScopedRefs ? nullptr : RefCardsScope::current()) {
-            fillingScopedRefs = true;
-            struct Reset
-            {
-                ~Reset()
-                {
-                    fillingScopedRefs = false;
-                }
-            } reset;
+            const rules::ScopedValue<bool> filling(fillingScopedRefs, true);
             if (refs->targetedSet) {
                 fillCardSetRefs(refs->targeted ? QList<Server_Card *>{const_cast<Server_Card *>(refs->targeted)}
                                                : QList<Server_Card *>{},
@@ -4920,8 +5002,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     // read after the base-facts caches: a face-down card of another player is hidden, so its answer is Unknown, not No.
     facts.suspectedKnown = !card->getFaceDown() || youControl;
     facts.isSuspected = card->isSuspected();
-    if (noHostCache && !readingHalfway()) {
-        noHostCache->sourceFactsNoHost.insert(card, facts);
+    if (noHostCache && keepable.keep()) {
+        noHostCache->sourceFactsNoHost.insert(key, facts, reads.bits());
     }
     overlayTriggeredObjects(facts, card);
     return facts;
@@ -4953,7 +5035,8 @@ nonTokenNamesExcluding(Server_Game *game, const rules::CardScriptLibrary &librar
 namespace
 {
 thread_local const RefCardsScope *activeRefCards = nullptr;
-}
+thread_local quint64 refCardsScopeSerials = 0;
+} // namespace
 
 RefCardsScope::RefCardsScope(const Server_Card *targetedCard,
                              bool hasTargeted,
@@ -4965,7 +5048,7 @@ RefCardsScope::RefCardsScope(const Server_Card *targetedCard,
                              const QList<Server_Card *> *exiled)
     : targeted(targetedCard), triggered(triggeredCard), targetedSet(hasTargeted), triggeredSet(hasTriggered),
       rememberedCards(remembered), sacrificedFacts(sacrificed), discardedFacts(discarded), exiledCards(exiled),
-      previous(activeRefCards)
+      serial(++refCardsScopeSerials), previous(activeRefCards)
 {
     activeRefCards = this;
 }
@@ -5085,7 +5168,7 @@ Server_Card *livePartnerOf(const rules::CardScriptLibrary &library, const Server
     if (checkingPair) {
         return partner;
     }
-    checkingPair = true;
+    const rules::ScopedValue<bool> pairing(checkingPair, true);
     bool bothCreatures = true;
     for (const Server_Card *c : {card, static_cast<const Server_Card *>(partner)}) {
         const rules::CardFacts facts = factsOf(library, c, true, false, false, nullptr, false);
@@ -5093,7 +5176,6 @@ Server_Card *livePartnerOf(const rules::CardScriptLibrary &library, const Server
             bothCreatures = false; // stopped being a creature: the pair ends
         }
     }
-    checkingPair = false;
     return bothCreatures ? partner : nullptr;
 }
 
@@ -5101,6 +5183,21 @@ namespace
 {
 /// While a board is being read for greatestPower, the facts built for its cards must not read one again.
 thread_local bool fillingPowerExtremes = false;
+
+/// #4651: the RefCardsScope a read is taken in, and the objects it lends: a read kept for it is served again only while
+/// both are the same.
+RefScopeKey refScopeKey(const RefCardsScope &refs)
+{
+    auto sizeOf = [](const auto *list) { return list ? static_cast<qint64>(list->size()) : qint64(-1); };
+    auto cardsOf = [](const QList<Server_Card *> *list) -> std::optional<QList<const Server_Card *>> {
+        if (!list) {
+            return std::nullopt;
+        }
+        return QList<const Server_Card *>(list->cbegin(), list->cend());
+    };
+    return {static_cast<qint64>(refs.serial), cardsOf(refs.rememberedCards), cardsOf(refs.exiledCards),
+            sizeOf(refs.sacrificedFacts), sizeOf(refs.discardedFacts)};
+}
 
 /// greatestPower: attaches the creature powers of the board, read once through the active BoardEvalCache. Without a
 /// board read (no BoardEvalScope, or inside a trigger whose objects change the facts) nothing is attached and the
@@ -5112,24 +5209,55 @@ void attachPowerExtremes(const rules::CardScriptLibrary &library, rules::CardFac
     }
     Server_Game *game =
         card && card->getZone() && card->getZone()->getPlayer() ? card->getZone()->getPlayer()->getGame() : nullptr;
-    if (!game || !activeEvalCache(game, library) || TriggeredObjectsScope::current()) {
+    // #4651: asks whether a scope is open, not whether it caches, so turning the cache off changes no answer.
+    if (!game || !evalScopeOpen(game, library) || TriggeredObjectsScope::current()) {
         return;
     }
-    struct Reset
-    {
-        ~Reset()
-        {
-            fillingPowerExtremes = false;
+    // Kept per walk state, as the BoardView cache keys it; not kept under RefCardsScope/TriggeredObjectsScope (-1).
+    const int outerFlags = factsWalkFlags();
+    // #4651: under a RefCardsScope the BoardView cache keeps no board, so the open scope keeps the two reads taken
+    // from it, for that RefCardsScope only (a resolve naming Remembered would otherwise read the whole board again for
+    // every card it judges).
+    const RefCardsScope *refs = RefCardsScope::current();
+    const int refFlags = refs ? factsWalkFlagsBesideResolveObjects() : -1;
+    RefScopedExtremes *refSlot = nullptr;
+    RefScopeKey refKey{};
+    if (refs) {
+        refKey = refScopeKey(*refs);
+        refSlot = refScopedExtremes(game, library, refFlags);
+        if (refSlot && refSlot->filled && refSlot->refKey == refKey) {
+            noteWalkRead(kKeywordWalkBit | kJudgingAbilityChangesBit);
+            facts.powerExtremes = refSlot->powerExtremes;
+            facts.boardSummary = refSlot->boardSummary;
+            return;
         }
-    } reset;
-    fillingPowerExtremes = true;
+    }
+    const rules::ScopedValue<bool> filling(fillingPowerExtremes, true);
     // One neutral board per BoardEvalScope: the per-controller powers don't depend on who is asking, and the
     // BoardView cache keeps every later call O(1).
-    const QList<Server_Player *> players = livePlayers(game);
-    const std::shared_ptr<const rules::BoardView> board =
-        buildBoardShared(players, library, nullptr, nullptr, anyTypeChangingStatic(players, library), false);
+    // With the cache off the open scope keeps the board instead, so a read costs the same either way.
+    std::shared_ptr<const rules::BoardView> *slot =
+        outerFlags >= 0 ? uncachedExtremesBoard(game, library, outerFlags) : nullptr;
+    std::shared_ptr<const rules::BoardView> board = slot ? *slot : nullptr;
+    if (board) {
+        noteWalkRead(kKeywordWalkBit | kJudgingAbilityChangesBit);
+    } else {
+        const QList<Server_Player *> players = livePlayers(game);
+        board = buildBoardShared(players, library, nullptr, nullptr, anyTypeChangingStatic(players, library), false);
+        // Looked up again: the build may have dropped the scope's boards.
+        if (slot && (slot = uncachedExtremesBoard(game, library, outerFlags))) {
+            *slot = board;
+        }
+    }
     facts.powerExtremes = board->powerExtremes;
     facts.boardSummary = board->boardSummary;
+    // Looked up again: the build may have dropped the scope's reads.
+    if (refSlot && (refSlot = refScopedExtremes(game, library, refFlags))) {
+        refSlot->refKey = refKey;
+        refSlot->filled = true;
+        refSlot->powerExtremes = board->powerExtremes;
+        refSlot->boardSummary = board->boardSummary;
+    }
 }
 
 /// The player "you" for one facts build: the card's controller when it is yours, else the source's controller.
@@ -5173,7 +5301,7 @@ void attachNestedFacts(const rules::CardScriptLibrary &library,
                        const Server_Card *source,
                        bool youControl)
 {
-    if (grantingTypes || fillingPowerExtremes || keywordWalkActive() || abilityLossWalkActive()) {
+    if (grantingTypes || fillingPowerExtremes || abilityLossWalkActive() || keywordWalkRead()) {
         return; // a grant's, the board's or a keyword walk's own selector read: keep it shallow
     }
     const int youId = youPlayerIdOf(facts, youControl);
@@ -5305,7 +5433,7 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     const Server_CardZone *zone = card ? card->getZone() : nullptr;
     Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
     std::optional<UnscopedReadScope> readScope;
-    if (game && game->getAutomateCardEffects() && !insideAbilityWalk() && !activeEvalCache(game, library)) {
+    if (game && game->getAutomateCardEffects() && !evalScopeOpen(game, library) && !insideAbilityWalk()) {
         readScope.emplace(game, library);
     }
     // buildFacts overlays the resolving trigger's objects (TriggeredCard and kin) on every facts it returns.
@@ -5565,7 +5693,7 @@ void lastExilingObject(const QList<EffectStatic> &entries, const Server_Card *ho
 {
     bool found = false;
     for (const EffectStatic &entry : entries) {
-        if (entry.exiledWith && entry.sourceCard == host && (!found || entry.sourceZoneChanges >= hostChanges)) {
+        if (entry.exiledWith && isEffectSource(entry, host) && (!found || entry.sourceZoneChanges >= hostChanges)) {
             found = true;
             hostId = entry.sourceCardId;
             hostChanges = entry.sourceZoneChanges;
@@ -5588,7 +5716,7 @@ QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *h
         lastExilingObject(entries, host, hostId, hostChanges);
     }
     for (const EffectStatic &entry : entries) {
-        if (!entry.exiledWith || entry.remembered.isEmpty() || entry.sourceCard != host) {
+        if (!entry.exiledWith || entry.remembered.isEmpty() || !isEffectSource(entry, host)) {
             continue;
         }
         const bool sameObject = hostChanges >= 0 && entry.sourceZoneChanges >= 0
@@ -5597,7 +5725,7 @@ QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *h
         if (!sameObject || !rememberedObjectPresent(game, entry.remembered.first())) {
             continue;
         }
-        if (const Server_Card *card = findCardByObject(game, entry.remembered.first().card)) {
+        if (const Server_Card *card = rememberedCard(game, entry.remembered.first())) {
             out.insert(card);
         }
     }
@@ -6140,6 +6268,23 @@ void fillBoardPowerExtremes(rules::BoardView &board)
 }
 
 /// What counts can see from @p source's side of the table. Face-down permanents carry no types.
+std::shared_ptr<const rules::BoardView> buildBoardSharedForGame(Server_Game *game,
+                                                                const QList<Server_Player *> &players,
+                                                                const rules::CardScriptLibrary &library,
+                                                                Server_Player *controller,
+                                                                const Server_Card *source,
+                                                                bool typesMutable)
+{
+    std::shared_ptr<const rules::BoardView> shared =
+        buildBoardShared(players, library, controller, source, typesMutable);
+    if (!game || !controller || controller->getGame() == game) {
+        return shared;
+    }
+    auto copy = std::make_shared<rules::BoardView>(*shared);
+    copy->yourTurn = game->getActivePlayer() == controller->getPlayerId();
+    return copy;
+}
+
 std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Player *> &players,
                                                          const rules::CardScriptLibrary &library,
                                                          const Server_Player *controller,
@@ -6151,17 +6296,37 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
         controller ? controller->getGame() : (!players.isEmpty() ? players.first()->getGame() : nullptr);
     BoardEvalCache *cache = game ? activeEvalCache(game, library) : nullptr;
     BoardEvalCache::BoardViewKey cacheKey;
-    // A resolving trigger overlays its objects on the facts, so that board must not be shared through the cache.
-    const bool canCache = cache && players.size() == livePlayers(game).size() && !TriggeredObjectsScope::current();
-    if (canCache) {
-        const int walkFlags = (abilityLossWalkActive() ? 1 : 0) | (keywordWalkActive() ? 2 : 0) |
-                              (grantingTypes ? 4 : 0) | (includeKeywords ? 0 : 8) | (judgingAbilityChanges ? 16 : 0) |
-                              (readingHalfway() ? 32 : 0) | (goadFillActive ? 64 : 0);
+    // #4651: the board's facts are read under the same walk state as any facts, so the key is factsWalkFlags (a board
+    // built while greatestPower or a name static is being read sees less, and must not be served to a plain read).
+    // A resolving trigger or ability lends the facts its objects (-1), so that board is never shared.
+    const int factsFlags = cache ? factsWalkFlags() : -1;
+    const bool wholeBoard = cache && players.size() == livePlayers(game).size();
+    const bool canCache = factsFlags >= 0 && wholeBoard;
+    // #4651: under a RefCardsScope (not a trigger's objects) the board is kept for that RefCardsScope only, as
+    // greatestPower's reads are, so a gate judged for every card of a resolve reads the board once.
+    const RefCardsScope *refs =
+        wholeBoard && factsFlags < 0 && !TriggeredObjectsScope::current() ? RefCardsScope::current() : nullptr;
+    RefScopeKey refKey{};
+    if (canCache || refs) {
+        const int walkFlags =
+            (canCache ? factsFlags : factsWalkFlagsBesideResolveObjects()) | (includeKeywords ? 0 : 1024);
         cacheKey = {controller, source, typesMutable, walkFlags};
+    }
+    if (canCache) {
         if (const auto it = cache->boardViews.constFind(cacheKey); it != cache->boardViews.cend()) {
-            return *it;
+            noteWalkRead(it->walkRead);
+            return it->board;
+        }
+    } else if (refs) {
+        refKey = refScopeKey(*refs);
+        if (const auto it = cache->refBoards.constFind(cacheKey);
+            it != cache->refBoards.cend() && it->refKey == refKey) {
+            noteWalkRead(it->walkRead);
+            return it->board;
         }
     }
+    ++boardsBuilt;
+    const WalkReads reads;
     auto boardPtr = std::make_shared<rules::BoardView>();
     rules::BoardView &board = *boardPtr;
     if (source) {
@@ -6306,7 +6471,9 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     fillPlayerNumbers(board, players, controller);
     fillBoardPowerExtremes(board);
     if (canCache) {
-        cache->boardViews.insert(cacheKey, boardPtr);
+        cache->boardViews.insert(cacheKey, {boardPtr, reads.bits()});
+    } else if (refs) {
+        cache->refBoards.insert(cacheKey, {refKey, boardPtr, reads.bits()});
     }
     return boardPtr;
 }
@@ -6693,7 +6860,16 @@ bool isGrantingTypes()
 
 bool readingHalfway()
 {
-    return keywordRemovalWalkActive() || checkingPair;
+    return keywordRemovalWalkActive() || checkingPair || matchingNameStatic;
+}
+
+KeepableRead::KeepableRead() : missesBefore(rules::boardReadMissCount())
+{
+}
+
+bool KeepableRead::keep() const
+{
+    return !readingHalfway() && !(fillingPowerExtremes && rules::boardReadMissCount() != missesBefore);
 }
 
 int factsWalkFlags()
@@ -6701,6 +6877,22 @@ int factsWalkFlags()
     if (RefCardsScope::current() || TriggeredObjectsScope::current()) {
         return -1;
     }
+    return factsWalkFlagsBesideResolveObjects();
+}
+
+int factsCacheWalk()
+{
+    constexpr int fillingPowerExtremesBit = 256; // as factsWalkFlagsBesideResolveObjects() sets it
+    return factsWalkFlagsBesideResolveObjects() & ~fillingPowerExtremesBit;
+}
+
+FactsKey factsKey(const Server_Card *card)
+{
+    return FactsKey{card, factsCacheWalk()};
+}
+
+int factsWalkFlagsBesideResolveObjects()
+{
     return (abilityLossWalkActive() ? 1 : 0) | (keywordWalkActive() ? 2 : 0) | (grantingTypes ? 4 : 0) |
            (judgingAbilityChanges ? 8 : 0) | (keywordRemovalWalkActive() ? 16 : 0) | (checkingPair ? 32 : 0) |
            (goadFillActive ? 64 : 0) | (matchingNameStatic ? 128 : 0) | (fillingPowerExtremes ? 256 : 0) |
@@ -6710,6 +6902,11 @@ int factsWalkFlags()
 quint64 factsBuiltCount()
 {
     return factsBuilt;
+}
+
+quint64 boardsBuiltCount()
+{
+    return boardsBuilt;
 }
 
 bool boardStaticMayCarry(Server_Game *game, const rules::CardScriptLibrary &library, const QString &key)
@@ -7010,7 +7207,7 @@ countPermanentsOfType(const rules::CardScriptLibrary &library, const Server_Play
     Server_Game *game = who->getGame();
     // Scope the board read so the per-card facts are computed once, unless a caller already scoped it.
     std::unique_ptr<BoardEvalScope> evalScope;
-    if (game && !activeEvalCache(game)) {
+    if (game && !evalScopeOpen(game, library)) {
         evalScope = std::make_unique<BoardEvalScope>(game, library);
     }
     // A static that may add, remove or set types makes every type test unreadable: a permanent could be one (or
@@ -7158,12 +7355,9 @@ void checkPermanentAscend(Server_Game *game, const rules::CardScriptLibrary &lib
     }
 }
 
-void noteTargetVanished(Server_Game *game,
-                        Server_Card *spell,
-                        Server_ArrowTarget *target,
-                        const Server_CardZone *leftZone)
+VanishedTarget
+targetFacts(Server_Game *game, const Server_Card *spell, Server_ArrowTarget *target, const Server_CardZone *leftZone)
 {
-    spell->setVanishedTargets(spell->getVanishedTargets() + 1);
     VanishedTarget gone;
     if (qobject_cast<Server_Player *>(target)) {
         gone.player = true;
@@ -7186,6 +7380,17 @@ void noteTargetVanished(Server_Game *game,
             gone.known = true;
         }
     }
+    return gone;
+}
+
+void noteTargetVanished(Server_Game *game, const Server_Arrow *arrow, const Server_CardZone *leftZone)
+{
+    Server_Card *spell = arrow->getStartCard();
+    spell->setVanishedTargets(spell->getVanishedTargets() + 1);
+    VanishedTarget gone = targetFacts(game, spell, arrow->getTargetItem(), leftZone);
+    gone.arrowId = arrow->getId();
+    gone.linksKnown = arrow->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal;
+    gone.legalLinks = arrow->getDrawnLegalLinks();
     QList<VanishedTarget> all = spell->getVanishedFacts();
     all.append(gone);
     spell->setVanishedFacts(all);
@@ -7205,15 +7410,9 @@ rules::Match staticConditionMatch(Server_Game *game,
     if (!game || !controller || !condition.measurable(face.svars)) {
         return rules::Match::Unknown;
     }
-    const std::shared_ptr<const rules::BoardView> shared =
-        buildBoardShared(players, library, controller, source, anyTypeChangingStatic(players, library));
-    // buildBoard already reads yourTurn from the controller's own game; only copy when @p game is a different one.
-    if (controller->getGame() == game) {
-        return condition.evaluate(condition.measure(*shared, face.svars));
-    }
-    rules::BoardView board = *shared;
-    board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
-    return condition.evaluate(condition.measure(board, face.svars));
+    const std::shared_ptr<const rules::BoardView> board =
+        buildBoardSharedForGame(game, players, library, controller, source, anyTypeChangingStatic(players, library));
+    return condition.evaluate(condition.measure(*board, face.svars));
 }
 
 } // namespace serverrules

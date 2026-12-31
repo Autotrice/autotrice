@@ -710,6 +710,24 @@ void offerSpentManaTriggers(Server_Game *game,
 }
 } // namespace
 
+bool readCreatedTokenFacts(const rules::CardScriptLibrary &library, TriggerEvent &event)
+{
+    if (event.kind != rules::TriggerSpec::Event::ChangesZoneAll || !event.originZone.isEmpty()) {
+        return false;
+    }
+    if (event.factsFrozen) {
+        return true;
+    }
+    for (ZoneBatchCard &entry : event.batch) {
+        const auto *token = qobject_cast<const Server_Card *>(entry.card.data());
+        if (token && token->getZone() && token->getZone()->getName() == ZoneNames::TABLE &&
+            token->getZoneChanges() == entry.zoneChanges) {
+            entry.facts = serverrules::factsOf(library, token, true);
+        }
+    }
+    return true;
+}
+
 void offerTriggers(Server_Game *game,
                    const QList<TriggerEvent> &allEvents,
                    GameEventStorage &ges,
@@ -734,18 +752,7 @@ void offerTriggers(Server_Game *game,
             continue;
         }
         judgedEvents.append(event);
-        if (event.kind != rules::TriggerSpec::Event::ChangesZoneAll || !event.originZone.isEmpty()) {
-            continue;
-        }
-        // Created tokens: they were noted before their enters replacements ran and before the statics covered them. One
-        // that is gone already stays as it was when it entered.
-        for (ZoneBatchCard &entry : judgedEvents.last().batch) {
-            const auto *token = qobject_cast<const Server_Card *>(entry.card.data());
-            if (token && token->getZone() && token->getZone()->getName() == ZoneNames::TABLE &&
-                token->getZoneChanges() == entry.zoneChanges) {
-                entry.facts = serverrules::factsOf(*library, token, true);
-            }
-        }
+        readCreatedTokenFacts(*library, judgedEvents.last());
     }
     const QList<TriggerEvent> &rawEvents = judgedEvents;
     if (rawEvents.isEmpty()) {
@@ -831,7 +838,7 @@ void offerTriggers(Server_Game *game,
                     created.ownerId = created.controllerId;
                 }
                 if (const auto *card = qobject_cast<const Server_Card *>(created.subject.data());
-                    card && card->getZone() && card->getZone()->getName() == ZoneNames::TABLE &&
+                    !created.factsFrozen && card && card->getZone() && card->getZone()->getName() == ZoneNames::TABLE &&
                     card->getZoneChanges() == created.subjectZoneChanges) {
                     created.facts = serverrules::factsOf(*library, card, true);
                 }
@@ -1849,7 +1856,9 @@ void offerTriggers(Server_Game *game,
                 continue;
             }
             subjectController = owner->getPlayerId();
-            subjectFacts = serverrules::factsOf(*library, subject, true);
+            if (!event.factsFrozen) {
+                subjectFacts = serverrules::factsOf(*library, subject, true);
+            }
             if (rule->subjectIsAttacker) {
                 subjectFacts.attacking = true; // declared and confirmed: combat state is not visible to factsOf
             }
@@ -2249,10 +2258,9 @@ void offerTriggers(Server_Game *game,
                         if (entry.id == watcher.effectId) {
                             // #4643: compared by the stored serial; sourceCard may be a deleted token by now and is
                             // never dereferenced here (address equality only for an entry with no serial).
-                            delayedHostMoved =
-                                entry.delayed && subject &&
-                                (entry.sourceSerial != 0 ? entry.sourceSerial == subject->getSerial()
-                                                         : entry.sourceCard && entry.sourceCard == subject);
+                            delayedHostMoved = entry.delayed && subject &&
+                                               (entry.sourceSerial != 0 ? entry.sourceSerial == subject->getSerial()
+                                                                        : serverrules::isEffectSource(entry, subject));
                             break;
                         }
                     }
@@ -2288,7 +2296,7 @@ void offerTriggers(Server_Game *game,
                     context.facts.hauntedBySourceKnown = watcher.card != nullptr;
                     context.facts.hauntedBySource = false;
                     for (const EffectStatic &entry : game->getEffectStatics()) {
-                        if (!entry.hauntLink || !watcher.card || entry.sourceCard != subject) {
+                        if (!entry.hauntLink || !watcher.card || !serverrules::isEffectSource(entry, subject)) {
                             continue;
                         }
                         for (const RememberedObject &held : entry.remembered) {

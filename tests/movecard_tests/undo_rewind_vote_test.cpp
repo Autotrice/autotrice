@@ -15,6 +15,7 @@
 #include "game/server_player.h"
 #include "game/undo_entries.h"
 #include "game_state_dump.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -25,16 +26,17 @@
 #include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_rewind_vote.pb.h>
-#include <libcockatrice/protocol/pb/event_rewind_vote.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_leave.pb.h>
+#include <libcockatrice/protocol/pb/event_rewind_vote.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -48,14 +50,7 @@ RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 namespace
 {
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
 class QuietUserInterface : public Server_AbstractUserInterface
 {
@@ -92,19 +87,12 @@ public:
     }
 };
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"gain1", "Name:Test Gain1\nManaCost:1 G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
     {"rush", "Name:Test Rush\nManaCost:R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature.YouCtrl | NumAtt$ +2\n"},
+    {"tapper", "Name:Test Tapper\nManaCost:2\nTypes:Artifact\nA:AB$ GainLife | Cost$ T | LifeAmount$ 1\n"},
     {"meadow", "Name:Test Meadow\nTypes:Land\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"elf", "Name:Test Elf\nManaCost:1 G\nTypes:Creature Elf\nPT:1/1\n"
@@ -116,7 +104,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Gain1", "Test Bear", "Test Elf", "Test Rush"}) {
+    for (const char *name : {"Test Gain1", "Test Bear", "Test Elf", "Test Rush", "Test Tapper"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -396,6 +384,36 @@ TEST_F(UndoRewindVoteTest, EveryoneApprovingRunsTheRewind)
     EXPECT_FALSE(rewindvote::isPending(game));
     expectSame(s.before);
     EXPECT_EQ(entries(), s.entriesBefore);
+}
+
+// #4732: a {T} cost paid by activating is in the activator's own entry: they are asked, and the approved rewind untaps.
+TEST_F(UndoRewindVoteTest, AnotherPlayersTapAbilityIsAskedAboutAndUntapped)
+{
+    Server_Player *a = active();
+    Server_Player *b = players[(a->getPlayerId() + 1) % 3];
+    Server_Card *land = put(a, "Test Meadow", ZoneNames::HAND);
+    Server_Card *tapper = put(b, "Test Tapper", ZoneNames::TABLE);
+    ASSERT_TRUE(land && tapper);
+    undoentries::clearKeyframes(game); // the set-up ran outside any command: keyframe it afresh
+    undoentries::captureKeyframe(game);
+    const QStringList before = dump();
+    ASSERT_EQ(run(a, moveCommand(a, ZoneNames::HAND, ZoneNames::TABLE, land)), Response::RespOk);
+    const int landEntry = newest().id;
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
+    cmd->set_card_id(tapper->getId());
+    cmd->set_ability_index(0);
+    ASSERT_EQ(run(b, command), Response::RespOk);
+    ASSERT_TRUE(tapper->getTapped());
+
+    ASSERT_EQ(undo(a, landEntry), Response::RespOk);
+    ASSERT_TRUE(rewindvote::isPending(game));
+    EXPECT_EQ(game->undoState().rewind->actionCounts.value(b->getPlayerId()), 1);
+    EXPECT_TRUE(tapper->getTapped());
+    ASSERT_EQ(vote(b, Command_RewindVote::APPROVE), Response::RespOk);
+    EXPECT_FALSE(rewindvote::isPending(game));
+    EXPECT_FALSE(tapper->getTapped());
+    expectSame(before);
 }
 
 TEST_F(UndoRewindVoteTest, ADenialCancelsAndChangesNothing)

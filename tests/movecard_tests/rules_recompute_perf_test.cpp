@@ -8,6 +8,7 @@
 #include "game/effect_handler.h"
 #include "game/effect_support.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
@@ -38,8 +39,10 @@
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
@@ -58,6 +61,7 @@
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
+#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -68,6 +72,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
+#include <optional>
 #include <tuple>
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (see CMakeLists.txt).
@@ -125,6 +130,17 @@ public:
 
 const char *kScripts[][2] = {
     {"test_forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
+    {"test_mana_elf", "Name:Test Mana Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"
+                      "A:AB$ Mana | Cost$ T | Produced$ G | SpellDescription$ Add {G}.\n"},
+    {"test_gated_banner", "Name:Test Gated Banner\nManaCost:2 W\nTypes:Enchantment\n"
+                          "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddType$ Soldier | "
+                          "IsPresent$ Enchantment.YouCtrl | PresentCompare$ GE1\n"},
+    {"test_self_namer", "Name:Test Self Namer\nManaCost:1 R\nTypes:Creature Goblin\nPT:1/1\n"
+                        "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Creature | SetName$ Foo\n"},
+    {"test_foo_lord", "Name:Test Foo Lord\nManaCost:1 U\nTypes:Enchantment\n"
+                      "S:Mode$ Continuous | Affected$ Creature.namedFoo | AddKeyword$ Flying\n"},
+    {"test_mana_crown", "Name:Test Mana Crown\nManaCost:1 G\nTypes:Enchantment\n"
+                        "S:Mode$ Continuous | Affected$ Creature.hasManaAbility | AddType$ Druid\n"},
     {"test_bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"test_flyer", "Name:Test Flyer\nManaCost:2 U\nTypes:Creature Bird\nPT:2/1\nK:Flying\n"},
     {"test_anthem", "Name:Test Anthem\nManaCost:1 W W\nTypes:Enchantment\n"
@@ -169,6 +185,22 @@ const char *kScripts[][2] = {
      "Name:Test Devotion God\nManaCost:3 G W\nTypes:Legendary Enchantment Creature God\nPT:6/7\nK:Indestructible\n"
      "S:Mode$ Continuous | AffectedDefined$ Self | RemoveType$ Creature | CheckSVar$ X | SVarCompare$ LT7\n"
      "SVar:X:Count$DevotionDual.Green.White\n"},
+    // #4651: a type grant whose Affected$ reads greatestPower (CR 613.1d, 613.4) needs the board's power extremes.
+    {"test_mightiest_crown", "Name:Test Mightiest Crown\nManaCost:2 R\nTypes:Enchantment\n"
+                             "S:Mode$ Continuous | Affected$ Creature.greatestPower | AddType$ Giant\n"},
+    {"test_vampire", "Name:Test Vampire\nManaCost:2 B\nTypes:Creature Vampire\nPT:2/3\nK:Lifelink\n"},
+    {"test_witherer", "Name:Test Witherer\nManaCost:1 B\nTypes:Creature Elemental\nPT:2/2\nK:Wither\n"},
+    {"test_striker", "Name:Test Striker\nManaCost:1 W\nTypes:Creature Knight\nPT:2/2\nK:First Strike\n"},
+    {"test_damage_watcher",
+     "Name:Test Damage Watcher\nManaCost:2 R\nTypes:Enchantment\n"
+     "T:Mode$ DamageDone | ValidSource$ Creature.YouCtrl | ValidTarget$ Creature,Player | CombatDamage$ True | "
+     "TriggerZones$ Battlefield | Execute$ TrigGain\n"
+     "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ TriggerCount$DamageAmount\n"},
+    // #4724: its own keyword hangs on a count over the board (Tom Bombadil).
+    {"test_lore_keeper",
+     "Name:Test Lore Keeper\nManaCost:2 G\nTypes:Creature Bard\nPT:2/2\n"
+     "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Indestructible | CheckSVar$ X | SVarCompare$ GE4\n"
+     "SVar:X:Count$Valid Creature.YouCtrl\n"},
     {"test_keyword_lord", "Name:Test Keyword Lord\nManaCost:2 W W\nTypes:Creature Angel\nPT:3/4\nK:Flying\n"
                           "S:Mode$ Continuous | Affected$ Creature.YouCtrl+Other | AddKeyword$ Hexproof\n"},
     {"test_starfield", "Name:Test Starfield\nManaCost:4 W\nTypes:Enchantment\n"
@@ -255,6 +287,33 @@ const char *kScripts[][2] = {
                    "AddStaticAbility$ TemurStatic\n"
                    "SVar:TemurStatic:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | "
                    "AddKeyword$ Trample & Haste\n"},
+    // #4595: grantors that name only themselves, one that names other cards, and an enchantment that does nothing.
+    {"test_relic", "Name:Test Relic\nManaCost:1 U R\nTypes:Enchantment\n"},
+    {"test_mode_siege", "Name:Test Mode Siege\nManaCost:1 U R\nTypes:Enchantment\n"
+                        "K:ETBReplacement:Other:PickMode\n"
+                        "SVar:PickMode:DB$ GenericChoice | Choices$ Jeskai,Temur | Defined$ You | SetChosenMode$ True\n"
+                        "SVar:Jeskai:DB$ Nothing | SpellDescription$ Jeskai\n"
+                        "SVar:Temur:DB$ Nothing | SpellDescription$ Temur\n"
+                        "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.ChosenModeJeskai | "
+                        "AddStaticAbility$ JeskaiStatic\n"
+                        "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.ChosenModeTemur | "
+                        "AddStaticAbility$ TemurStatic\n"
+                        "SVar:JeskaiStatic:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Vigilance\n"
+                        "SVar:TemurStatic:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | "
+                        "AddKeyword$ Trample & Haste\n"},
+    {"test_ward_siege", "Name:Test Ward Siege\nManaCost:1 W\nTypes:Enchantment\n"
+                        "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.ChosenModeTemur | "
+                        "AddReplacementEffect$ TappedLands\n"
+                        "SVar:TappedLands:Event$ Moved | ValidCard$ Land.OppCtrl | Destination$ Battlefield | "
+                        "ReplaceWith$ ETBTapped | ReplacementResult$ Updated | ActiveZones$ Battlefield\n"
+                        "SVar:ETBTapped:DB$ Tap | ETB$ True | Defined$ ReplacedCard\n"},
+    {"test_unsure_siege", "Name:Test Unsure Siege\nManaCost:1 W\nTypes:Enchantment\n"
+                          "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.Paired | "
+                          "AddStaticAbility$ Boost\n"
+                          "SVar:Boost:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1\n"},
+    {"test_teacher", "Name:Test Teacher\nManaCost:2 G\nTypes:Enchantment\n"
+                     "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ Lesson\n"
+                     "SVar:Lesson:Mode$ Continuous | Affected$ Card.Self | AddPower$ 1\n"},
     {"test_goader", "Name:Test Goader\nManaCost:2 R\nTypes:Enchantment\n"
                     "S:Mode$ Continuous | Affected$ Creature.OppCtrl | Goad$ True\n"},
     {"test_goad_lender", "Name:Test Goad Lender\nManaCost:2 R\nTypes:Enchantment\n"
@@ -580,6 +639,59 @@ protected:
         ASSERT_EQ(game->getActivePhase(), combat::DECLARE_ATTACKERS_PHASE);
     }
 
+    /// @p attackers attack player B, the first of them each blocked by the creature at the same place in @p blockers;
+    /// both are confirmed, so the damage can be dealt.
+    void fightPairs(const QList<Server_Card *> &attackers, const QList<Server_Card *> &blockers)
+    {
+        factsBuiltByRecompute();
+        ASSERT_NO_FATAL_FAILURE(beginDeclareAttackers());
+        for (const Server_Card *attacker : attackers) {
+            ASSERT_EQ(declareAttack(attacker), Response::RespOk);
+        }
+        ASSERT_EQ(confirmAttackers(), Response::RespOk);
+        game->setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
+        for (int i = 0; i < blockers.size(); ++i) {
+            GameCommand cmd;
+            auto *block = cmd.MutableExtension(Command_DeclareBlocker::ext);
+            block->set_card_id(blockers[i]->getId());
+            block->set_attacker_player_id(players[0]->getPlayerId());
+            block->set_attacker_card_id(attackers[i]->getId());
+            ASSERT_EQ(send(players[1], cmd), Response::RespOk);
+        }
+        GameCommand cmd;
+        cmd.MutableExtension(Command_ConfirmCombat::ext)->set_step(Command_ConfirmCombat::BLOCKERS);
+        ASSERT_EQ(send(players[1], cmd), Response::RespOk);
+    }
+
+    Response::ResponseCode dealCombatDamage(bool preview)
+    {
+        GameCommand cmd;
+        cmd.MutableExtension(Command_DealCombatDamage::ext)->set_preview(preview);
+        return send(players[0], cmd);
+    }
+
+    /// #4651: a large board where every walk runs: type changers, an ability change and a RemoveAllAbilities aura.
+    void populateWalkBoard(QList<Server_Card *> &flyers, Server_Card *&bolt)
+    {
+        QList<Server_Card *> lands;
+        populateLargeBoard(lands, flyers, bolt);
+        ASSERT_FALSE(flyers.isEmpty());
+        ASSERT_NE(bolt, nullptr);
+        ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Swamp Maker")), nullptr);
+        ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Ooze Banner")), nullptr);
+        ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Cost Reducer")), nullptr);
+        Server_Card *suppressor = putQuiet(players[1], QStringLiteral("Test Suppressor"));
+        ASSERT_NE(suppressor, nullptr);
+        GameCommand cmd;
+        auto *att = cmd.MutableExtension(Command_AttachCard::ext);
+        att->set_start_zone(ZoneNames::TABLE);
+        att->set_card_id(suppressor->getId());
+        att->set_target_player_id(players[0]->getPlayerId());
+        att->set_target_zone(ZoneNames::TABLE);
+        att->set_target_card_id(flyers[0]->getId());
+        ASSERT_EQ(send(players[1], cmd), Response::RespOk);
+    }
+
     quint64 factsBuiltByRecompute()
     {
         const quint64 before = serverrules::factsBuiltCount();
@@ -768,7 +880,7 @@ TEST_F(RulesRecomputePerfTest, LargeBoardWithAbilityRemoval)
 
 TEST_F(RulesRecomputePerfTest, ReadOnlyCommandsSkipRecompute)
 {
-    Server_Card *bear = putQuiet(players[0], QStringLiteral("Test Bear"));
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
     Server_Card *bolt = putQuiet(players[0], QStringLiteral("Test Bolt"), ZoneNames::STACK);
     ASSERT_NE(bear, nullptr);
     ASSERT_NE(bolt, nullptr);
@@ -1068,7 +1180,7 @@ TEST_F(RulesRecomputePerfTest, EvalCacheDifferentialEquivalence)
 TEST_F(RulesRecomputePerfTest, ApplyChoiceInvalidatesActiveEvalCache)
 {
     Server_Card *lord = putQuiet(players[0], QStringLiteral("Test Single Choice Lord"));
-    Server_Card *bear = putQuiet(players[0], QStringLiteral("Test Bear"));
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
     ASSERT_NE(lord, nullptr);
     ASSERT_NE(bear, nullptr);
 
@@ -1141,7 +1253,7 @@ TEST_F(RulesRecomputePerfTest, EnterBatchSingleChoiceMatchesUncached)
 TEST_F(RulesRecomputePerfTest, OffBoardStaticIndexesTriggerGrantUnderEvalScope)
 {
     Server_Card *graveGrant = putQuiet(players[0], QStringLiteral("Test Grave Trigger Grant"), ZoneNames::GRAVE);
-    Server_Card *bear = putQuiet(players[0], QStringLiteral("Test Bear"));
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
     ASSERT_NE(graveGrant, nullptr);
     ASSERT_NE(bear, nullptr);
 
@@ -1334,7 +1446,7 @@ TEST_F(RulesRecomputePerfTest, ConditionalTypeGrantAndBoardViewCacheParity)
     // (adds 6 W devotion? No, place Keyword Lords on player 1 first, then add devotion for player 0).
     Server_Card *god1 = putQuiet(players[0], QStringLiteral("Test Devotion God"));
     Server_Card *god2 = putQuiet(players[0], QStringLiteral("Test Devotion God"));
-    Server_Card *bear = putQuiet(players[0], QStringLiteral("Test Bear"));
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
     Server_Card *starfield = putQuiet(players[0], QStringLiteral("Test Starfield"));
     Server_Card *anthem = putQuiet(players[0], QStringLiteral("Test Anthem"));
     ASSERT_NE(god1, nullptr);
@@ -1838,7 +1950,7 @@ TEST_F(RulesRecomputePerfTest, ReplacementIndexParity)
         TearDown();
         SetUp();
         const QString card = draw ? QStringLiteral("Test Draw Stopper") : QStringLiteral("Test Move Stopper");
-        EXPECT_NE(putQuiet(players[0], QStringLiteral("Test Bear")), nullptr);
+        EXPECT_NE(makeCard(players[0], QStringLiteral("Test Bear")), nullptr);
         switch (where) {
             case Where::Battlefield:
                 EXPECT_NE(putQuiet(players[0], card), nullptr);
@@ -1888,7 +2000,7 @@ TEST_F(RulesRecomputePerfTest, CounterLinesParity)
         serverrules::setEvalCacheEnabledForTest(cacheEnabled);
         TearDown();
         SetUp();
-        Server_Card *mine = putQuiet(players[0], QStringLiteral("Test Bear"));
+        Server_Card *mine = makeCard(players[0], QStringLiteral("Test Bear"));
         Server_Card *theirs = putQuiet(players[1], QStringLiteral("Test Bear"));
         for (const QString &name : board) {
             EXPECT_NE(makeCard(players[0], name), nullptr);
@@ -1940,8 +2052,8 @@ TEST_F(RulesRecomputePerfTest, GrantedCombatStaticsParity)
         serverrules::setEvalCacheEnabledForTest(cacheEnabled);
         TearDown();
         SetUp();
-        Server_Card *home = putQuiet(players[0], QStringLiteral("Test Bear"));
-        Server_Card *other = putQuiet(players[0], QStringLiteral("Test Bear"));
+        Server_Card *home = makeCard(players[0], QStringLiteral("Test Bear"));
+        Server_Card *other = makeCard(players[0], QStringLiteral("Test Bear"));
         EXPECT_NE(home, nullptr);
         home->setSummoningSick(false);
         other->setSummoningSick(false);
@@ -2383,7 +2495,7 @@ TEST_F(RulesRecomputePerfTest, GrantedStaticBesideGoadAndKeywordRemoval)
     expectState(flyer, {"3/1", "Haste", "Trample", "goaded"});
     expectState(theirs, {"2/1", "not goaded"});
     const quint64 withAll = uncachedFacts();
-    // Measured: 702, 6327 and 26680. Without a cache each further kind of read still costs a multiple; when the goad,
+    // Measured: 94, 608 and 1350. Without a cache each further kind of read still costs a multiple; when the goad,
     // keyword and removal reads each worked out the Siege's grant this took over a minute.
     EXPECT_LT(withAll, 50000U);
     std::cerr << "[PERF] GrantedStaticBesideGoadAndKeywordRemoval: facts built without a cache: siege=" << siegeOnly
@@ -2490,4 +2602,854 @@ TEST_F(RulesRecomputePerfTest, AttackersAreJudgedBeforeAnyOfThemTaps)
     EXPECT_FALSE(bear->getTapped()) << "the Captain was untapped when both were declared";
 }
 
+// #4595: a Siege whose mode is not chosen gives nothing to anyone, so the combat damage step works out no more facts
+// than with an enchantment that has no abilities in its place.
+TEST_F(RulesRecomputePerfTest, SelfOnlyGrantorWithoutItsModeCostsNoFactsInCombatDamage)
+{
+    const auto damageFacts = [&](const char *enchantment) -> quint64 {
+        Server_Card *attacker = putQuiet(players[0], QStringLiteral("Test Bear"));
+        for (int p = 0; p < 4; ++p) {
+            for (int i = 0; i < 8; ++i) {
+                makeCard(players[p], QStringLiteral("Test Bear"));
+            }
+        }
+        makeCard(players[0], QString::fromLatin1(enchantment));
+        if (!attacker) {
+            return 0;
+        }
+        beginDeclareAttackers();
+        EXPECT_EQ(declareAttack(attacker), Response::RespOk);
+        EXPECT_EQ(confirmAttackers(), Response::RespOk);
+        game->setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
+        GameCommand blocks;
+        blocks.MutableExtension(Command_ConfirmCombat::ext)->set_step(Command_ConfirmCombat::BLOCKERS);
+        EXPECT_EQ(send(players[1], blocks), Response::RespOk);
+        GameCommand damage;
+        damage.MutableExtension(Command_DealCombatDamage::ext)->set_preview(false);
+        const int life = players[1]->getLifeTotal();
+        const quint64 before = serverrules::factsBuiltCount();
+        EXPECT_EQ(send(players[0], damage), Response::RespOk);
+        const quint64 built = serverrules::factsBuiltCount() - before;
+        EXPECT_EQ(players[1]->getLifeTotal(), life - 2);
+        return built;
+    };
+    const quint64 plain = damageFacts("Test Relic");
+    delete game;
+    game = nullptr;
+    ASSERT_NO_FATAL_FAILURE(startGame());
+    const quint64 withSiege = damageFacts("Test Siege");
+    std::cerr << "[PERF] SelfOnlyGrantorWithoutItsModeCostsNoFactsInCombatDamage: facts built: plain=" << plain
+              << ", with the Siege=" << withSiege << "\n";
+    EXPECT_GT(plain, 0U);
+    EXPECT_LE(withSiege, plain);
+}
+
+// #4595: which cards a grantor's selector is judged for, for both kinds of grant. Only the grantor itself can match a
+// Self-only selector; every other selector is still judged for every receiver.
+TEST_F(RulesRecomputePerfTest, OnlyASelectorThatNamesOtherCardsIsJudgedForEveryReceiver)
+{
+    for (int p = 0; p < 4; ++p) {
+        ASSERT_NE(makeCard(players[p], QStringLiteral("Test Bear")), nullptr);
+        ASSERT_NE(makeCard(players[p], QStringLiteral("Test Bear")), nullptr);
+    }
+    struct Read
+    {
+        QStringList receivers; ///< the names of the cards that got a line, `?` behind an uncertain one
+        quint64 bearFacts = 0; ///< facts built while asking for the bears
+        bool empty = false;
+    };
+    const auto readGrants = [&](bool replacements, bool cached) {
+        serverrules::setEvalCacheEnabledForTest(cached);
+        Read read;
+        {
+            const serverrules::BoardEvalScope scope(game, server.library);
+            const StaticGrants grants(game, server.library, false, false, false, false, replacements);
+            read.empty = grants.empty();
+            for (Server_Player *player : players) {
+                for (const Server_Card *receiver : zone(player, ZoneNames::TABLE)->getCards()) {
+                    const quint64 before = serverrules::factsBuiltCount();
+                    for (const GrantedStatic &line : grants.of(receiver)) {
+                        read.receivers.append(receiver->getName() + (line.uncertain ? QStringLiteral("?") : QString()));
+                    }
+                    if (receiver->getName() == QLatin1String("Test Bear")) {
+                        read.bearFacts += serverrules::factsBuiltCount() - before;
+                    }
+                }
+            }
+        }
+        serverrules::setEvalCacheEnabledForTest(true);
+        read.receivers.sort();
+        return read;
+    };
+    const auto check = [&](bool replacements, const QStringList &receivers) {
+        for (const bool cached : {true, false}) {
+            const Read read = readGrants(replacements, cached);
+            EXPECT_EQ(read.receivers, receivers) << read.receivers.join(QLatin1Char('|')).toStdString() << cached;
+            EXPECT_EQ(read.bearFacts, 0U) << cached;
+            EXPECT_EQ(read.empty, receivers.isEmpty()) << cached;
+        }
+    };
+    Server_Card *siege = makeCard(players[0], QStringLiteral("Test Siege"));
+    Server_Card *ward = makeCard(players[0], QStringLiteral("Test Ward Siege"));
+    ASSERT_TRUE(siege && ward);
+    for (const char *mode : {"", "Jeskai", "Temur", "Jeskai", ""}) {
+        SCOPED_TRACE(mode);
+        siege->setChosenMode(QString::fromLatin1(mode));
+        ward->setChosenMode(QString::fromLatin1(mode));
+        const bool temur = siege->getChosenMode() == QLatin1String("Temur");
+        check(false, temur ? QStringList{"Test Siege"} : QStringList{});
+        check(true, temur ? QStringList{"Test Ward Siege"} : QStringList{});
+    }
+
+    // A test the server can't answer stays a maybe.
+    ASSERT_NE(makeCard(players[1], QStringLiteral("Test Unsure Siege")), nullptr);
+    check(false, {"Test Unsure Siege?"});
+
+    ASSERT_NE(makeCard(players[0], QStringLiteral("Test Teacher")), nullptr);
+    for (const bool cached : {true, false}) {
+        const Read read = readGrants(false, cached);
+        EXPECT_EQ(read.receivers, (QStringList{"Test Bear", "Test Bear", "Test Unsure Siege?"})) << cached;
+        EXPECT_GE(read.bearFacts, 8U) << cached;
+    }
+}
+
+// #4595: the mode as the game sets it: open, chosen, taken back by undo, chosen again and changed.
+TEST_F(RulesRecomputePerfTest, SelfOnlyGrantorFollowsItsModeCachedAndUncached)
+{
+    Server_Card *flyer = putQuiet(players[0], QStringLiteral("Test Flyer"));
+    Server_Card *theirs = putQuiet(players[1], QStringLiteral("Test Flyer"));
+    Server_Card *siege = makeCard(players[0], QStringLiteral("Test Mode Siege"), ZoneNames::STACK);
+    ASSERT_TRUE(flyer && theirs && siege);
+    const QStringList plain{"2/1", "Flying", "not goaded"};
+    const QStringList temur{"3/1", "Flying", "Haste", "Trample", "not goaded"};
+    const QStringList jeskai{"2/1", "Flying", "Vigilance", "not goaded"};
+    const auto expectState = [&](const QStringList &expected) {
+        for (const bool cached : {true, false}) {
+            const QStringList state = stateOf(flyer, cached);
+            EXPECT_EQ(state, expected) << state.join(QLatin1Char('|')).toStdString() << cached;
+            EXPECT_EQ(stateOf(theirs, cached), plain) << cached;
+        }
+    };
+    const auto choose = [&](const QString &mode) {
+        GameCommand resolve;
+        resolve.MutableExtension(Command_ResolveCard::ext)->set_card_id(siege->getId());
+        ASSERT_EQ(send(players[0], resolve), Response::RespOk);
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr);
+        GameCommand command;
+        auto *answer = command.MutableExtension(Command_PromptResponse::ext);
+        answer->set_prompt_id(pending->promptId);
+        for (int i = 0; i < pending->spec.options.size(); ++i) {
+            if (pending->spec.options[i].label == mode) {
+                answer->add_option(i);
+            }
+        }
+        ASSERT_EQ(answer->option_size(), 1);
+        ASSERT_EQ(send(players[0], command), Response::RespOk);
+        ASSERT_EQ(siege->getChosenMode(), mode);
+    };
+    expectState(plain);
+    ASSERT_NO_FATAL_FAILURE(choose(QStringLiteral("Temur")));
+    expectState(temur);
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], undo), Response::RespOk);
+    ASSERT_TRUE(siege->getChosenMode().isEmpty());
+    expectState(plain);
+    ASSERT_NO_FATAL_FAILURE(choose(QStringLiteral("Jeskai")));
+    expectState(jeskai);
+    siege->setChosenMode(QStringLiteral("Temur"));
+    expectState(temur);
+    siege->setChosenMode(QString());
+    expectState(plain);
+}
+
+// #4724: a live combat with 9 blocked attackers and 66 permanents took 12 s to preview and 25 s to deal, because each
+// source, target and pair read the board again. The facts built for the damage don't grow with the pairs.
+TEST_F(RulesRecomputePerfTest, CombatDamageReadsTheBoardOnceWhateverThePairs)
+{
+    struct Work
+    {
+        quint64 preview = 0;
+        quint64 deal = 0;
+    };
+    const auto fight = [&](int pairs, bool statics) {
+        TearDown();
+        SetUp();
+        for (int i = 0; i < 24; ++i) {
+            makeCard(players[i % 2], QStringLiteral("Test Forest"));
+            makeCard(players[2 + i % 2], QStringLiteral("Test Forest"));
+        }
+        if (statics) {
+            makeCard(players[2], QStringLiteral("Test Lore Keeper"));
+            makeCard(players[2], QStringLiteral("Test Devotion God"));
+            makeCard(players[2], QStringLiteral("Test Swamp Maker"));
+        }
+        QList<Server_Card *> attackers;
+        QList<Server_Card *> blockers;
+        for (int i = 0; i < 10; ++i) {
+            attackers.append(makeCard(players[0], QStringLiteral("Test Bear")));
+            blockers.append(makeCard(players[1], QStringLiteral("Test Bear")));
+        }
+        fightPairs(attackers.first(pairs), blockers.first(pairs));
+        Work work;
+        quint64 before = serverrules::factsBuiltCount();
+        EXPECT_EQ(dealCombatDamage(true), Response::RespOk);
+        work.preview = serverrules::factsBuiltCount() - before;
+        before = serverrules::factsBuiltCount();
+        EXPECT_EQ(dealCombatDamage(false), Response::RespOk);
+        work.deal = serverrules::factsBuiltCount() - before;
+        EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), pairs);
+        EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), pairs);
+        std::cerr << "[PERF] CombatDamageReadsTheBoardOnceWhateverThePairs: pairs=" << pairs
+                  << (statics ? " with" : " without") << " board statics: facts built: preview=" << work.preview
+                  << ", deal=" << work.deal << "\n";
+        return work;
+    };
+    for (const bool statics : {false, true}) {
+        const Work one = fight(1, statics);
+        const Work five = fight(5, statics);
+        const Work ten = fight(10, statics);
+        EXPECT_GT(one.preview, 0U);
+        EXPECT_LT(five.preview, one.preview + 50);
+        EXPECT_LT(ten.preview, one.preview + 50);
+        EXPECT_LT(five.deal, one.deal + 200);
+        EXPECT_LT(ten.deal, one.deal + 200);
+    }
+}
+
+// #4724: the same combat gives the same preview, damage, deaths and life with the board cache on and off, and dealing
+// after a preview is the same as dealing at once.
+TEST_F(RulesRecomputePerfTest, CombatDamageCacheParity)
+{
+    const auto fight = [&](bool cacheEnabled, bool previewFirst) {
+        struct ResetGuard
+        {
+            ~ResetGuard()
+            {
+                serverrules::setEvalCacheEnabledForTest(true);
+            }
+        } guard;
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        TearDown();
+        SetUp();
+        makeCard(players[2], QStringLiteral("Test Devotion God"));
+        makeCard(players[1], QStringLiteral("Test Swamp Maker"));
+        QList<Server_Card *> attackers;
+        QList<Server_Card *> blockers;
+        // Player A has four creatures, so its Keeper is indestructible; player B has three, so its Keeper is not.
+        for (const char *name : {"Test Lore Keeper", "Test Bear", "Test Flyer", "Test Keyword Lord"}) {
+            attackers.append(makeCard(players[0], QString::fromLatin1(name)));
+        }
+        for (const char *name : {"Test Bear", "Test Lore Keeper", "Test Keyword Lord"}) {
+            blockers.append(makeCard(players[1], QString::fromLatin1(name)));
+        }
+        fightPairs(attackers, blockers); // the last attacker is not blocked
+        QStringList seen;
+        if (previewFirst) {
+            EXPECT_EQ(dealCombatDamage(true), Response::RespOk);
+            const auto *plan = dynamic_cast<const Response_CombatDamagePlan *>(rc.getResponseExtension());
+            EXPECT_NE(plan, nullptr);
+            seen.append(plan ? QString::fromStdString(plan->ShortDebugString()) : QString());
+        }
+        EXPECT_EQ(dealCombatDamage(false), Response::RespOk);
+        QStringList after;
+        for (Server_Player *player : players) {
+            for (const char *name : {ZoneNames::TABLE, ZoneNames::GRAVE}) {
+                for (const Server_Card *card : zone(player, name)->getCards()) {
+                    after.append(QStringLiteral("%1 %2 %3 damage=%4")
+                                     .arg(player->getPlayerName(), QString::fromLatin1(name), card->getName())
+                                     .arg(card->getDamage()));
+                }
+            }
+            after.append(QStringLiteral("%1 life=%2").arg(player->getPlayerName()).arg(player->getLifeTotal()));
+        }
+        return std::pair{seen, after};
+    };
+    const auto cached = fight(true, true);
+    const auto uncached = fight(false, true);
+    EXPECT_EQ(cached.first, uncached.first);
+    EXPECT_EQ(cached.second, uncached.second) << cached.second.join(QLatin1Char('\n')).toStdString() << "\n--\n"
+                                              << uncached.second.join(QLatin1Char('\n')).toStdString();
+    EXPECT_EQ(cached.second, fight(true, false).second);
+    EXPECT_TRUE(cached.second.contains(QStringLiteral("A table Test Lore Keeper damage=2")));
+    EXPECT_TRUE(cached.second.contains(QStringLiteral("B grave Test Lore Keeper damage=0")));
+    EXPECT_TRUE(cached.second.contains(QStringLiteral("B life=37")));
+}
+
+// #4724: shields, a shield counter, wither, lifelink, both damage steps and damage triggers in one combat. The hits
+// after a used-up shield are judged again, and the trigger events are made after the last hit.
+TEST_F(RulesRecomputePerfTest, CombatDamageShieldsKeywordsAndTriggersCacheParity)
+{
+    const auto tableState = [&] {
+        QStringList state;
+        for (Server_Player *player : players) {
+            for (const char *name : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::STACK}) {
+                for (const Server_Card *card : zone(player, name)->getCards()) {
+                    state.append(QStringLiteral("%1 %2 %3 %4 damage=%5 -1/-1=%6 shield=%7 %8")
+                                     .arg(player->getPlayerName(), QString::fromLatin1(name), card->getName())
+                                     .arg(card->getPT())
+                                     .arg(card->getDamage())
+                                     .arg(card->getCounter(card->counterIdForType(QStringLiteral("M1M1"))))
+                                     .arg(card->getCounter(card->counterIdForType(QStringLiteral("shield"))))
+                                     .arg(card->getAnnotation()));
+                }
+            }
+            state.append(QStringLiteral("%1 life=%2").arg(player->getPlayerName()).arg(player->getLifeTotal()));
+        }
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            state.append(QStringLiteral("%1 prevents %2").arg(buff.sourceName).arg(buff.preventAmount));
+        }
+        return state;
+    };
+    const auto fight = [&](bool cacheEnabled, bool previewFirst) {
+        struct ResetGuard
+        {
+            ~ResetGuard()
+            {
+                serverrules::setEvalCacheEnabledForTest(true);
+            }
+        } guard;
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        TearDown();
+        SetUp();
+        makeCard(players[0], QStringLiteral("Test Damage Watcher"));
+        QList<Server_Card *> attackers;
+        QList<Server_Card *> blockers;
+        for (const char *name : {"Test Bear", "Test Bear", "Test Vampire", "Test Witherer", "Test Striker",
+                                 "Test Lore Keeper", "Test Vampire", "Test Bear"}) {
+            attackers.append(makeCard(players[0], QString::fromLatin1(name)));
+        }
+        for (const char *name :
+             {"Test Bear", "Test Bear", "Test Bear", "Test Keyword Lord", "Test Bear", "Test Striker"}) {
+            blockers.append(makeCard(players[1], QString::fromLatin1(name)));
+        }
+        // The first blocker has a shield for 1, the second a shield counter, player B a shield for 3.
+        blockers[1]->setCounterWithType(blockers[1]->counterIdForType(QStringLiteral("shield")),
+                                        QStringLiteral("shield"), 1);
+        EndOfTurnBuff onBear;
+        onBear.targetPlayerId = players[1]->getPlayerId();
+        onBear.targetCardId = blockers[0]->getId();
+        onBear.preventAmount = 1;
+        onBear.sourceName = QStringLiteral("Bear Ward");
+        EndOfTurnBuff onPlayer = onBear;
+        onPlayer.targetCardId = -1;
+        onPlayer.preventAmount = 3;
+        onPlayer.sourceName = QStringLiteral("Player Ward");
+        fightPairs(attackers, blockers);       // the last two attackers are not blocked
+        game->addEotBuffs({onBear, onPlayer}); // after the turn has begun, which ends such shields
+        QList<QStringList> seen;
+        for (int step = 0; step < 2; ++step) {
+            if (previewFirst) {
+                EXPECT_EQ(dealCombatDamage(true), Response::RespOk);
+                const auto *plan = dynamic_cast<const Response_CombatDamagePlan *>(rc.getResponseExtension());
+                EXPECT_NE(plan, nullptr);
+                seen.append({plan ? QString::fromStdString(plan->ShortDebugString()) : QString()});
+            }
+            EXPECT_EQ(dealCombatDamage(false), Response::RespOk);
+            seen.append(tableState());
+        }
+        return seen;
+    };
+    const QList<QStringList> cached = fight(true, true);
+    ASSERT_EQ(cached.size(), 4);
+    const auto dump = [](const QStringList &state) { return state.join(QLatin1Char('\n')).toStdString(); };
+    const auto has = [](const QStringList &state, const char *line) {
+        return state.contains(QString::fromLatin1(line));
+    };
+    // First strike: only the Striker's victim is hit, and no shield is used.
+    EXPECT_TRUE(has(cached[1], "Bear Ward prevents 1")) << dump(cached[1]);
+    EXPECT_TRUE(has(cached[1], "Player Ward prevents 3")) << dump(cached[1]);
+    EXPECT_TRUE(has(cached[1], "B table Test Bear 2/2 damage=0 -1/-1=0 shield=1 ")) << dump(cached[1]);
+    EXPECT_TRUE(has(cached[1], "B grave Test Bear  damage=0 -1/-1=0 shield=0 ")) << dump(cached[1]);
+    // Regular damage: each shield takes its part, wither gives counters, and lifelink counts only what was dealt.
+    EXPECT_TRUE(has(cached[3], "B table Test Bear 2/2 damage=1 -1/-1=0 shield=0 ")) << dump(cached[3]);
+    EXPECT_TRUE(has(cached[3], "B table Test Bear 2/2 damage=0 -1/-1=0 shield=0 ")) << dump(cached[3]);
+    EXPECT_TRUE(has(cached[3], "B table Test Keyword Lord 1/2 damage=0 -1/-1=2 shield=0 ")) << dump(cached[3]);
+    EXPECT_TRUE(has(cached[3], "A life=42")) << dump(cached[3]);
+    EXPECT_TRUE(has(cached[3], "B life=39")) << dump(cached[3]);
+    EXPECT_FALSE(cached[3].filter(QStringLiteral("stack Test Damage Watcher")).isEmpty()) << dump(cached[3]);
+    EXPECT_EQ(cached, fight(false, true));
+    EXPECT_EQ((QList<QStringList>{cached[1], cached[3]}), fight(true, false));
+}
+
 } // namespace
+
+/// #4651 (Principle 11): what a read inside a BoardEvalScope answers must not depend on whether the scope caches. With
+/// the cache off the scope used to keep nothing at all, so greatestPower (which reads the board through the open scope)
+/// saw no board: the power extremes stayed unknown and Test Mightiest Crown's grant was never judged (CR 613.1d: the
+/// grant is a layer 4 type change, judged from the battlefield as it is).
+TEST_F(RulesRecomputePerfTest, GreatestPowerReadsTheSameBoardWithTheCacheOff)
+{
+    struct ResetGuard
+    {
+        ~ResetGuard()
+        {
+            serverrules::setEvalCacheEnabledForTest(true);
+        }
+    } guard;
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));            // 2/2: the greatest power
+    Server_Card *watcher = makeCard(players[1], QStringLiteral("Test Dies Watcher")); // 1/1
+    Server_Card *crown = makeCard(players[0], QStringLiteral("Test Mightiest Crown"));
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(watcher, nullptr);
+    ASSERT_NE(crown, nullptr);
+
+    struct Read
+    {
+        QStringList bearTypes;
+        QStringList watcherTypes;
+        bool extremesKnown = false;
+        int greatest = 0;
+        bool summaryKnown = false;
+        bool operator==(const Read &) const = default;
+    };
+    auto read = [&](bool cacheEnabled) {
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        const serverrules::BoardEvalScope scope(game, server.library);
+        Read out;
+        const rules::CardFacts bearFacts = serverrules::factsOf(server.library, bear, true);
+        out.bearTypes = bearFacts.types;
+        out.bearTypes.sort();
+        out.watcherTypes = serverrules::factsOf(server.library, watcher, false).types;
+        out.watcherTypes.sort();
+        out.extremesKnown = bearFacts.powerExtremes.allKnown;
+        out.greatest = bearFacts.powerExtremes.allMax;
+        out.summaryKnown = bearFacts.boardSummary.known;
+        return out;
+    };
+    const Read cached = read(true);
+    const Read uncached = read(false);
+    EXPECT_TRUE(cached.extremesKnown);
+    EXPECT_EQ(cached.greatest, 2);
+    EXPECT_TRUE(cached.bearTypes.contains(QStringLiteral("Giant"))) << cached.bearTypes.join(' ').toStdString();
+    EXPECT_FALSE(cached.watcherTypes.contains(QStringLiteral("Giant")));
+    EXPECT_EQ(uncached.extremesKnown, cached.extremesKnown);
+    EXPECT_EQ(uncached.greatest, cached.greatest);
+    EXPECT_EQ(uncached.summaryKnown, cached.summaryKnown);
+    EXPECT_EQ(uncached.bearTypes, cached.bearTypes) << uncached.bearTypes.join(' ').toStdString();
+    EXPECT_EQ(uncached.watcherTypes, cached.watcherTypes);
+}
+
+/// #4651: the board greatestPower reads is built with the power extremes left out of its own cards' facts (so it
+/// can't read itself). What was judged there (a type grant whose Affected$ is Creature.greatestPower, which can't be
+/// decided without them) used to be kept in the scope's per-card caches and handed to the next plain read, so the
+/// greatest creature lost its Giant type for the rest of the scope (CR 613.1d).
+TEST_F(RulesRecomputePerfTest, TheGreatestPowerBoardDoesNotLeakIntoLaterReads)
+{
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
+    Server_Card *watcher = makeCard(players[1], QStringLiteral("Test Dies Watcher"));
+    Server_Card *crown = makeCard(players[0], QStringLiteral("Test Mightiest Crown"));
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(watcher, nullptr);
+    ASSERT_NE(crown, nullptr);
+
+    QStringList fresh;
+    {
+        const serverrules::BoardEvalScope scope(game, server.library);
+        fresh = serverrules::factsOf(server.library, bear, true).types;
+    }
+    QStringList afterAnotherRead;
+    {
+        const serverrules::BoardEvalScope scope(game, server.library);
+        // Reading any other card first builds the greatestPower board, which reads the bear with the extremes out.
+        (void)serverrules::factsOf(server.library, crown, true);
+        afterAnotherRead = serverrules::factsOf(server.library, bear, true).types;
+    }
+    fresh.sort();
+    afterAnotherRead.sort();
+    EXPECT_TRUE(fresh.contains(QStringLiteral("Giant"))) << fresh.join(' ').toStdString();
+    EXPECT_EQ(afterAnotherRead, fresh) << afterAnotherRead.join(' ').toStdString();
+}
+
+/// #4651: the board greatestPower reads is built with the board comparisons left out of its cards' facts; a later
+/// plain board of the same scope must not be served that one. The bear is still the creature with the greatest power
+/// on the board it lists (CR 613.1d: the crown's type grant applies in layer 4).
+TEST_F(RulesRecomputePerfTest, TheGreatestPowerBoardIsNotServedAsAPlainBoard)
+{
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
+    Server_Card *watcher = makeCard(players[1], QStringLiteral("Test Dies Watcher"));
+    Server_Card *crown = makeCard(players[0], QStringLiteral("Test Mightiest Crown"));
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(watcher, nullptr);
+    ASSERT_NE(crown, nullptr);
+    const QList<Server_Player *> live = serverrules::livePlayers(game);
+    const bool typesMutable = serverrules::anyTypeChangingStatic(live, server.library);
+    auto bearTypesOn = [](const rules::BoardView &board) {
+        for (const rules::CardFacts &facts : board.battlefield) {
+            if (facts.name == QLatin1String("Test Bear")) {
+                QStringList types = facts.types;
+                types.sort();
+                return types;
+            }
+        }
+        return QStringList{QStringLiteral("<missing>")};
+    };
+
+    QStringList fresh;
+    {
+        const serverrules::BoardEvalScope scope(game, server.library);
+        fresh =
+            bearTypesOn(*serverrules::buildBoardShared(live, server.library, nullptr, nullptr, typesMutable, false));
+    }
+    QStringList afterAnotherRead;
+    {
+        const serverrules::BoardEvalScope scope(game, server.library);
+        (void)serverrules::factsOf(server.library, crown, true); // builds the greatestPower board
+        afterAnotherRead =
+            bearTypesOn(*serverrules::buildBoardShared(live, server.library, nullptr, nullptr, typesMutable, false));
+    }
+    EXPECT_TRUE(fresh.contains(QStringLiteral("Giant"))) << fresh.join(' ').toStdString();
+    EXPECT_EQ(afterAnotherRead, fresh) << afterAnotherRead.join(' ').toStdString();
+}
+
+/// #4651: putting a snapshot back (undo) changes the cards under an open BoardEvalScope; the facts the scope kept from
+/// before must not be served after it. Here the bear's tapped status (CR 110.5) goes back to untapped.
+TEST_F(RulesRecomputePerfTest, RestoringASnapshotDropsTheScopesFacts)
+{
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
+    ASSERT_NE(bear, nullptr);
+    ASSERT_FALSE(bear->getTapped());
+    const gamestate::GameStateSnapshot untapped = gamestate::GameStateSnapshot::capture(game);
+    bear->setTapped(true);
+    const serverrules::BoardEvalScope scope(game, server.library);
+    EXPECT_TRUE(serverrules::factsOf(server.library, bear, true).tapped);
+    ASSERT_TRUE(untapped.restore(game));
+    ASSERT_FALSE(bear->getTapped());
+    EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).tapped);
+}
+
+/// #4651: a resolve that names Remembered (or Sacrificed, Discarded, Exiled, a trigger's cards) plans under a
+/// RefCardsScope, where the BoardView cache keeps no board. Fumigate (`X:Remembered$Amount`) judges every permanent;
+/// greatestPower's board must still be read once for the scope, not once per card judged, with the cache on or off.
+/// The answers are the ones a plain read gives (CR 613.1d: the crown's grant is judged from the battlefield as it is).
+TEST_F(RulesRecomputePerfTest, AResolveNamingRememberedReadsTheGreatestPowerBoardOnce)
+{
+    struct ResetGuard
+    {
+        ~ResetGuard()
+        {
+            serverrules::setEvalCacheEnabledForTest(true);
+        }
+    } guard;
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(makeCard(players[0], QStringLiteral("Test Mightiest Crown")), nullptr);
+    for (int i = 0; i < 30; ++i) {
+        ASSERT_NE(makeCard(players[1], QStringLiteral("Test Dies Watcher")), nullptr);
+        ASSERT_NE(makeCard(players[i % 2], QStringLiteral("Test Dies Watcher"), ZoneNames::GRAVE), nullptr);
+    }
+    QList<Server_Card *> judged;
+    for (int p = 0; p < 2; ++p) {
+        judged.append(zone(players[p], ZoneNames::TABLE)->getCards());
+    }
+    ASSERT_GE(judged.size(), 32);
+
+    struct Read
+    {
+        quint64 built = 0;
+        QStringList bearTypes;
+        bool extremesKnown = false;
+        int greatest = 0;
+    };
+    auto judgeAll = [&](bool underRefs) {
+        Read out;
+        const serverrules::BoardEvalScope scope(game, server.library);
+        const QList<Server_Card *> remembered;
+        std::optional<serverrules::RefCardsScope> refs;
+        if (underRefs) {
+            refs.emplace(nullptr, false, nullptr, false, &remembered);
+        }
+        const quint64 before = serverrules::factsBuiltCount();
+        for (const Server_Card *card : std::as_const(judged)) {
+            (void)serverrules::factsOf(server.library, card, false);
+        }
+        const rules::CardFacts bearFacts = serverrules::factsOf(server.library, bear, true);
+        out.built = serverrules::factsBuiltCount() - before;
+        out.bearTypes = bearFacts.types;
+        out.bearTypes.sort();
+        out.extremesKnown = bearFacts.powerExtremes.allKnown;
+        out.greatest = bearFacts.powerExtremes.allMax;
+        return out;
+    };
+    for (const bool cacheEnabled : {true, false}) {
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        const Read plain = judgeAll(false);
+        const Read underRefs = judgeAll(true);
+        std::cerr << "[PERF] AResolveNamingRememberedReadsTheGreatestPowerBoardOnce: cache "
+                  << (cacheEnabled ? "on" : "off") << ", facts built for " << judged.size()
+                  << " cards: plain=" << plain.built << ", under RefCardsScope=" << underRefs.built << "\n";
+        EXPECT_TRUE(plain.extremesKnown);
+        EXPECT_TRUE(plain.bearTypes.contains(QStringLiteral("Giant"))) << plain.bearTypes.join(' ').toStdString();
+        EXPECT_EQ(underRefs.extremesKnown, plain.extremesKnown);
+        EXPECT_EQ(underRefs.greatest, plain.greatest);
+        EXPECT_EQ(underRefs.bearTypes, plain.bearTypes) << underRefs.bearTypes.join(' ').toStdString();
+        // The same reads as a plain resolve (one board of about 60 cards and one read per judged card), not a board
+        // per judged card.
+        EXPECT_LE(underRefs.built, plain.built + static_cast<quint64>(judged.size()))
+            << "cache " << (cacheEnabled ? "on" : "off");
+    }
+}
+
+// #4651: a type grant whose Affected$ reads a card's mana abilities (CR 605.1a) judges that selector inside a
+// type-grant walk. With no static that changes abilities on the board, the printed ability is what the card has
+// (CR 613.1f), with the cache on or off: the cache-off read used to call every such ability unknown.
+TEST_F(RulesRecomputePerfTest, AbilityFactsInsideATypeGrantWalkAreTheSameWithTheCacheOff)
+{
+    struct ResetGuard
+    {
+        ~ResetGuard()
+        {
+            serverrules::setEvalCacheEnabledForTest(true);
+        }
+    } guard;
+    Server_Card *elf = makeCard(players[0], QStringLiteral("Test Mana Elf"));
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
+    Server_Card *crown = makeCard(players[0], QStringLiteral("Test Mana Crown"));
+    ASSERT_NE(elf, nullptr);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(crown, nullptr);
+
+    auto typesOf = [&](bool cacheEnabled, const Server_Card *card) {
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        const serverrules::BoardEvalScope scope(game, server.library);
+        const rules::CardFacts facts = serverrules::factsOf(server.library, card, true);
+        QStringList types = facts.types;
+        types.sort();
+        return std::make_pair(facts.typesKnown, types);
+    };
+    const auto cachedElf = typesOf(true, elf);
+    const auto uncachedElf = typesOf(false, elf);
+    EXPECT_TRUE(cachedElf.first);
+    EXPECT_TRUE(cachedElf.second.contains(QStringLiteral("Druid"))) << cachedElf.second.join(' ').toStdString();
+    EXPECT_EQ(uncachedElf, cachedElf) << uncachedElf.second.join(' ').toStdString();
+    const auto cachedBear = typesOf(true, bear);
+    EXPECT_FALSE(cachedBear.second.contains(QStringLiteral("Druid")));
+    EXPECT_EQ(typesOf(false, bear), cachedBear);
+}
+
+// #4651: a name static's Affected$ (CR 613.1c, layer 3) is matched with the name it sets left out, so a keyword grant
+// that reads the name (CR 613.1f, layer 6) is judged then from the printed name. That answer is halfway: the cache
+// must not keep it for the plain read that follows, which sees the name and the keyword the name brings.
+TEST_F(RulesRecomputePerfTest, KeywordsJudgedWhileANameStaticIsMatchedAreNotKept)
+{
+    struct ResetGuard
+    {
+        ~ResetGuard()
+        {
+            serverrules::setEvalCacheEnabledForTest(true);
+        }
+    } guard;
+    Server_Card *namer = makeCard(players[0], QStringLiteral("Test Self Namer"));
+    Server_Card *lord = makeCard(players[0], QStringLiteral("Test Foo Lord"));
+    ASSERT_NE(namer, nullptr);
+    ASSERT_NE(lord, nullptr);
+
+    auto read = [&](bool cacheEnabled) {
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        const serverrules::BoardEvalScope scope(game, server.library);
+        const rules::CardFacts facts = serverrules::factsOf(server.library, namer, true);
+        return std::make_tuple(facts.name, facts.keywordsKnown, facts.keywords.contains(QStringLiteral("Flying")));
+    };
+    const auto uncached = read(false);
+    const auto cached = read(true);
+    EXPECT_EQ(std::get<0>(uncached), QStringLiteral("Foo"));
+    EXPECT_TRUE(std::get<2>(uncached)) << "the name Foo brings Flying";
+    EXPECT_EQ(cached, uncached) << std::get<0>(cached).toStdString();
+}
+
+/// #4651: under a RefCardsScope the BoardView cache keeps no board, so a static's gate (`IsPresent$`, CR 604.2) judged
+/// for every card a resolve looks at built the whole board once per card. The board is now kept for that RefCardsScope,
+/// as greatestPower's is: the resolve reads about what a plain one does, and gets the same answers (CR 613.1d: the
+/// banner's grant applies while its gate holds).
+TEST_F(RulesRecomputePerfTest, AResolveNamingRememberedReadsAGateBoardOnce)
+{
+    struct ResetGuard
+    {
+        ~ResetGuard()
+        {
+            serverrules::setEvalCacheEnabledForTest(true);
+        }
+    } guard;
+    ASSERT_NE(makeCard(players[0], QStringLiteral("Test Gated Banner")), nullptr);
+    for (int i = 0; i < 30; ++i) {
+        ASSERT_NE(makeCard(players[0], QStringLiteral("Test Bear")), nullptr);
+    }
+    const QList<Server_Card *> judged = zone(players[0], ZoneNames::TABLE)->getCards();
+    ASSERT_GE(judged.size(), 31);
+
+    struct Read
+    {
+        quint64 boards = 0;
+        int soldiers = 0;
+    };
+    auto judgeAll = [&](bool underRefs) {
+        Read out;
+        const serverrules::BoardEvalScope scope(game, server.library);
+        const QList<Server_Card *> remembered;
+        std::optional<serverrules::RefCardsScope> refs;
+        if (underRefs) {
+            refs.emplace(nullptr, false, nullptr, false, &remembered);
+        }
+        const quint64 before = serverrules::boardsBuiltCount();
+        for (const Server_Card *card : std::as_const(judged)) {
+            if (serverrules::factsOf(server.library, card, true).types.contains(QStringLiteral("Soldier"))) {
+                ++out.soldiers;
+            }
+        }
+        out.boards = serverrules::boardsBuiltCount() - before;
+        return out;
+    };
+    for (const bool cacheEnabled : {true, false}) {
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        const Read plain = judgeAll(false);
+        const Read underRefs = judgeAll(true);
+        std::cerr << "[PERF] AResolveNamingRememberedReadsAGateBoardOnce: cache " << (cacheEnabled ? "on" : "off")
+                  << ", boards built judging " << judged.size() << " cards: plain=" << plain.boards
+                  << ", under RefCardsScope=" << underRefs.boards << "\n";
+        EXPECT_EQ(plain.soldiers, 30);
+        EXPECT_EQ(underRefs.soldiers, plain.soldiers);
+        // With the cache on, the gate's board is read once for the RefCardsScope, as for a plain resolve, not once per
+        // judged card. With it off nothing is kept, under RefCardsScope or not.
+        if (cacheEnabled) {
+            EXPECT_EQ(underRefs.boards, plain.boards);
+            EXPECT_LT(underRefs.boards, static_cast<quint64>(judged.size()));
+        }
+    }
+}
+
+/// #4651: a RepeatEach pass sets the Remembered list to that pass's card, inside the same RefCardsScope, so every pass
+/// has one Remembered card. A board kept for the scope must not be served to the next pass with the first card's
+/// `rememberedRef` (CR 608.2c: each pass reads the objects it was given).
+TEST_F(RulesRecomputePerfTest, ABoardKeptForARefCardsScopeFollowsItsRememberedCards)
+{
+    Server_Card *banner = makeCard(players[0], QStringLiteral("Test Gated Banner"));
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
+    ASSERT_NE(banner, nullptr);
+    ASSERT_NE(bear, nullptr);
+    const QList<Server_Player *> live = serverrules::livePlayers(game);
+    const bool typesMutable = serverrules::anyTypeChangingStatic(live, server.library);
+    auto rememberedNames = [&]() {
+        const auto board = serverrules::buildBoardShared(live, server.library, nullptr, nullptr, typesMutable, false);
+        EXPECT_FALSE(board->battlefield.isEmpty());
+        return board->battlefield.isEmpty() ? QStringList{} : board->battlefield.first().rememberedRef.names.names;
+    };
+    const serverrules::BoardEvalScope scope(game, server.library);
+    QList<Server_Card *> remembered{banner};
+    const serverrules::RefCardsScope refs(nullptr, false, nullptr, false, &remembered);
+    const QStringList firstPass = rememberedNames();
+    remembered = {bear}; // the next pass, as RepeatEach binds it
+    const QStringList secondPass = rememberedNames();
+    EXPECT_EQ(firstPass, QStringList{QStringLiteral("Test Gated Banner")}) << firstPass.join(',').toStdString();
+    EXPECT_EQ(secondPass, QStringList{QStringLiteral("Test Bear")}) << secondPass.join(',').toStdString();
+}
+
+// #4651: keying every facts cache by the whole walk state made MassTokenCreationLatency build about twice the facts it
+// did before. An answer that never looked at the keyword walk or the ability-change judging is now shared with the
+// reads in them, which brings the count back. Keyed by the whole walk state this board builds about 2300 and 2100.
+TEST_F(RulesRecomputePerfTest, WalkKeyedFactsCachesBuildNoMoreThanBefore)
+{
+    QList<Server_Card *> flyers;
+    Server_Card *bolt = nullptr;
+    ASSERT_NO_FATAL_FAILURE(populateWalkBoard(flyers, bolt));
+    const quint64 recompute = factsBuiltByRecompute();
+    const quint64 before = serverrules::factsBuiltCount();
+    {
+        GameCommand cmd;
+        auto *q = cmd.MutableExtension(Command_QueryValidTargets::ext);
+        q->set_card_id(bolt->getId());
+        q->set_zone(ZoneNames::STACK);
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+    const quint64 targets = serverrules::factsBuiltCount() - before;
+    EXPECT_LE(recompute, 1000u);
+    EXPECT_LE(targets, 800u);
+}
+
+// #4651: an answer shared between walk states goes with the cache like any other. Read under one open scope, on a board
+// where every walk runs, then take away what the answers hang on: each read must follow the board.
+TEST_F(RulesRecomputePerfTest, SharedWalkAnswersAreDroppedWhenTheBoardChanges)
+{
+    QList<Server_Card *> flyers;
+    Server_Card *bolt = nullptr;
+    ASSERT_NO_FATAL_FAILURE(populateWalkBoard(flyers, bolt));
+    const auto tableCard = [this](int player, const QString &name) -> Server_Card * {
+        for (Server_Card *card : players[player]->getZones().value(ZoneNames::TABLE)->getCards()) {
+            if (card->getName() == name) {
+                return card;
+            }
+        }
+        return nullptr;
+    };
+    Server_Card *swampMaker = tableCard(0, QStringLiteral("Test Swamp Maker"));
+    Server_Card *banner = tableCard(0, QStringLiteral("Test Ooze Banner"));
+    Server_Card *suppressor = tableCard(1, QStringLiteral("Test Suppressor"));
+    Server_Card *land = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card != swampMaker && serverrules::factsOf(server.library, card, true).types.contains("Land")) {
+            land = card;
+            break;
+        }
+    }
+    ASSERT_TRUE(swampMaker && banner && suppressor && land);
+    Server_Card *flyer = flyers[0];
+    const auto toGraveyard = [this](int player, Server_Card *card) {
+        GameCommand cmd;
+        auto *mv = cmd.MutableExtension(Command_MoveCard::ext);
+        mv->set_start_player_id(players[player]->getPlayerId());
+        mv->set_start_zone(ZoneNames::TABLE);
+        mv->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        mv->set_target_player_id(players[player]->getPlayerId());
+        mv->set_target_zone(ZoneNames::GRAVE);
+        ASSERT_EQ(send(players[player], cmd), Response::RespOk);
+    };
+
+    const serverrules::BoardEvalScope scope(game, server.library);
+    const auto types = [this](Server_Card *card) { return serverrules::factsOf(server.library, card, true).types; };
+    const auto lost = [this](Server_Card *card) { return abilityLossOf(game, server.library, card).kind; };
+    EXPECT_TRUE(types(land).contains("Swamp"));
+    EXPECT_TRUE(types(flyer).contains("Ooze"));
+    EXPECT_EQ(lost(flyer), AbilityLossKind::Lost);
+    EXPECT_FALSE(combatKeywordsOf(server.library, flyer).contains("Flying"));
+    EXPECT_FALSE(grantedKeywordsOf(game, server.library, flyer).unknown);
+
+    ASSERT_NO_FATAL_FAILURE(toGraveyard(1, suppressor));
+    EXPECT_EQ(lost(flyer), AbilityLossKind::None);
+    EXPECT_TRUE(combatKeywordsOf(server.library, flyer).contains("Flying"));
+    ASSERT_NO_FATAL_FAILURE(toGraveyard(0, swampMaker));
+    EXPECT_FALSE(types(land).contains("Swamp"));
+    ASSERT_NO_FATAL_FAILURE(toGraveyard(0, banner));
+    EXPECT_FALSE(types(flyer).contains("Ooze"));
+}
+
+// #4651: the sharing itself. An answer that looked at neither bit is found with either set; one that looked is found
+// only in the walk state it was read in, and finding it counts as the same look.
+TEST(WalkCacheTest, AnAnswerIsSharedOnlyAcrossTheBitsItNeverRead)
+{
+    serverrules::WalkCache<int> cache;
+    cache.insert({nullptr, 0}, 7, 0);
+    for (const int walk : {0, 2, 8, 10}) {
+        ASSERT_TRUE(cache.find({nullptr, walk})) << walk;
+    }
+    EXPECT_FALSE(cache.find({nullptr, 4})) << "a type walk keeps its own answers";
+
+    cache.insert({nullptr, 6}, 9, serverrules::kKeywordWalkBit);
+    EXPECT_FALSE(cache.find({nullptr, 4}));
+    const serverrules::WalkReads reads;
+    const int *found = cache.find({nullptr, 14});
+    ASSERT_TRUE(found);
+    EXPECT_EQ(*found, 9);
+    EXPECT_EQ(reads.bits(), serverrules::kKeywordWalkBit);
+}
+
+// #4651: a read under the guard that sets a bit finds it set whatever the caller's walk, so the caller doesn't inherit
+// it.
+TEST(WalkCacheTest, AReadBelowTheGuardThatSetsABitIsForgotten)
+{
+    const serverrules::WalkReads reads;
+    {
+        const serverrules::SettledWalkBit settled(serverrules::kKeywordWalkBit);
+        serverrules::noteWalkRead(serverrules::kKeywordWalkBit | serverrules::kJudgingAbilityChangesBit);
+    }
+    EXPECT_EQ(reads.bits(), serverrules::kJudgingAbilityChangesBit);
+}

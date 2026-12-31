@@ -6,6 +6,7 @@
 #include "card_script.h"
 #include "count_expr.h"
 #include "effect_registry.h"
+#include "rules_primitives.h"
 #include "script_support.h"
 
 #include <QMap>
@@ -390,6 +391,10 @@ struct Writes
         if (api == QLatin1String("BidLife")) {
             // T8-446: the bidding is asked while the chain is expanded and the marker link changes nothing itself:
             // the winning bid's chain (BidSubAbility$) is spliced after it and adds its own writes.
+            written.bits = 0;
+        } else if (api == QLatin1String("Fog")) {
+            // Batwing Brume: a combat-damage prevention shield changes no permanent, zone, counter or life total a
+            // later count reads (it only matters once combat damage would be dealt).
             written.bits = 0;
         } else if (api == QLatin1String("NameCard")) {
             // A name is chosen: it changes no permanent, only what `NamedCard` / `ChosenName` read later.
@@ -934,7 +939,6 @@ inline QStringList basicLandsMoved(const ScriptAbility &link)
 inline bool selectorSkipsBasicLands(const QString &selector, const QStringList &moved)
 {
     static const QSet<QString> basic = {"Plains", "Island", "Swamp", "Mountain", "Forest"};
-    static const QSet<QString> colors = {"White", "Blue", "Black", "Red", "Green"};
     if (selector.trimmed().isEmpty() || moved.isEmpty()) {
         return false;
     }
@@ -949,7 +953,7 @@ inline bool selectorSkipsBasicLands(const QString &selector, const QStringList &
         }
         bool colored = false;
         for (const QString &prop : text.mid(dot + 1).split(QLatin1Char('+'))) {
-            colored = colored || colors.contains(prop);
+            colored = colored || isWubrgName(prop);
         }
         if (!colored) {
             return false;
@@ -968,8 +972,9 @@ inline bool countsRememberedInZone(const ScriptAbility &link, const QMap<QString
 /// #4241 (CR 608.2c): whether @p link acts on permanents an earlier Token link of its chain makes, which exist only
 /// once that link's steps run, so the link is planned in the resumed segment on the real board. It reads them by
 /// `Remembered` (@p memoryPending: tokens remembered or imprinted by the earlier link; @p imprintedPending adds
-/// `Imprinted`, a gate's SVar included) or picks among them from a `Choices$` list that can match a token
-/// (@p tokensPending: an earlier Token link of the chain was planned). The shapes planned while the tokens are pending
+/// `Imprinted`, a gate's SVar included) or has a `Choices$` list whose text contains `token`
+/// (@p tokensPending: an earlier Token link of the chain was planned). The check reads the text only, so a list such as
+/// `Creature.YouCtrl` that could match a new token is not recognised. The shapes planned while the tokens are pending
 /// (a counter of one kind on them, the token-tail attach, the sweeps and pumps that spare them) stay with those paths.
 inline bool readsPendingTokens(const ScriptAbility &link,
                                const QMap<QString, QString> &svars,

@@ -229,9 +229,8 @@ public:
         if (entries.isEmpty()) {
             return {};
         }
-        out.effects.append(std::make_shared<ProtectionAllEffect>(
-            ctx.game, entries, colors, ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString(),
-            chooser, everything));
+        out.effects.append(
+            std::make_shared<ProtectionAllEffect>(ctx.game, entries, colors, ctx.sourceLabel(), chooser, everything));
         return {};
     }
 

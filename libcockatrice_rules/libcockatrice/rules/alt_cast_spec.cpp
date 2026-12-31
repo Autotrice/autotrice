@@ -4,6 +4,7 @@
 
 #include "gap_report.h"
 #include "player_spec.h"
+#include "rules_primitives.h"
 
 #include <algorithm>
 
@@ -755,18 +756,15 @@ ScriptAbility withoutKickedCondition(const ScriptAbility &link)
 
 namespace
 {
-const QStringList kColorWords = {"White", "Blue", "Black", "Red", "Green"};
-
 /// Grandeur and similar cost scripts write a card name with its comma unescaped (`Discard<1/Card.namedOriss, Samite
 /// Guardian>`). The comma belongs to the name: escape it the way the selector reader expects (`\,`), so its comma-
 /// separated alternatives are not split inside the `named` property (up to the next `+` or `;`).
 QString protectNamedCommas(QString text)
 {
-    for (int at = text.indexOf(QLatin1String("named")); at >= 0;
-         at = text.indexOf(QLatin1String("named"), at + 1)) {
-        const bool propertyStart =
-            at == 0 || text.at(at - 1) == QLatin1Char('.') || text.at(at - 1) == QLatin1Char('+') ||
-            text.at(at - 1) == QLatin1Char(';') || text.at(at - 1) == QLatin1Char(',');
+    for (int at = text.indexOf(QLatin1String("named")); at >= 0; at = text.indexOf(QLatin1String("named"), at + 1)) {
+        const bool propertyStart = at == 0 || text.at(at - 1) == QLatin1Char('.') ||
+                                   text.at(at - 1) == QLatin1Char('+') || text.at(at - 1) == QLatin1Char(';') ||
+                                   text.at(at - 1) == QLatin1Char(',');
         if (!propertyStart) {
             continue;
         }
@@ -857,7 +855,7 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
     if (dot >= 0) {
         base = selector.left(dot);
         for (const QString &prop : selector.mid(dot + 1).split(QLatin1Char('+'))) {
-            if (kColorWords.contains(prop)) {
+            if (isWubrgName(prop)) {
                 pick.colors.append(prop);
             } else if (prop == QLatin1String("cmcEQX")) {
                 // The announced X is this card's mana value: every card matching the rest may pay, and the payer's

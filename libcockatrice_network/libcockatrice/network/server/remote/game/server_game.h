@@ -140,7 +140,6 @@ struct EndStepDuty
 {
     int playerId = -1; ///< whose battlefield the permanent was on when the duty was made
     int cardId = -1;
-    const Server_Card *card = nullptr; ///< the permanent's identity; a card that left and came back is not this object
     int action = 0; ///< a rules::TokenEffect::EndStep value: what is done (Exile/Sacrifice/Destroy) and when
     bool madeInEndStep = false; ///< made during an end step: it waits for the next one
     /// AtEOTCondition$: a rules::TokenEffect::EndStepCondition value (0 for none): the action is done only while it
@@ -151,14 +150,19 @@ struct EndStepDuty
     int conditionSourceCardId = -1;
     int conditionSourceZoneChanges = 0;
     QString source; ///< the name of the card that made the token, for the game state
-    /// Set by addEndStepDuty. creatorId: the player the duty belongs to ("your"); only they can sacrifice the permanent
-    /// (CR 701.21a) and a duty of a player who left the game never runs (CR 800.4a). object / zoneChanges: the same
-    /// permanent as long as the pointer is alive and the count of its zone changes is unchanged.
+    /// creatorId (set by addEndStepDuty when unset): the player the duty belongs to ("your"); only they can sacrifice
+    /// the permanent (CR 701.21a) and a duty of a player who left the game never runs (CR 800.4a). object /
+    /// zoneChanges: the same permanent as long as the pointer is alive and the count of its zone changes is unchanged
+    /// (CR 400.7). The duty never holds the permanent's address: a token is deleted once it leaves, and another card
+    /// can be made at that address (#4660).
     int creatorId = -1;
     int zoneChanges = 0;
     QPointer<QObject> object;
     /// Stable serial of the permanent (0: not recorded); finds the same object after undo makes a token again.
     quintptr cardSerial = 0;
+
+    /// Names @p card as the permanent: its object, serial and zone-change count.
+    void setCard(const Server_Card *card);
 
     /// What the duty does.
     enum class What
@@ -355,6 +359,7 @@ private:
     int activePlayer, activePhase;
     int resolvingControllerId = -1;  ///< EXILED-BY-YOU: whose effect is resolving now (-1 outside a resolve)
     bool resolvingTriggered = false; ///< the effect resolving now is a triggered ability's
+    int replacementDepth = 0;        ///< replacement-effect bodies being planned or run (see ReplacementScope)
     int serverUntapTurn = -1;        ///< #2013: the turn whose untap step the server ran
     QSet<int> serverUntapKeptTapped; ///< #2013: ids of the active player's permanents it left tapped
     int turnNumber = 0;              ///< turns the current game has had, the current one included (0 before the first)
@@ -1004,10 +1009,34 @@ public:
         resolvingControllerId = playerId;
     }
     /// CantSacrifice / CantExile `ValidCause$ Triggered.YouCtrl`: true while a triggered ability's effect resolves.
+    /// False inside a replacement effect's body (CR 614.1: a replacement effect is not a triggered ability, so what
+    /// it sacrifices or exiles is not caused by the trigger that happened to be resolving).
     bool isResolvingTriggered() const
     {
-        return resolvingTriggered;
+        return resolvingTriggered && replacementDepth == 0;
     }
+    /// Marks a replacement effect's body being planned or run, for the life of the object.
+    class ReplacementScope
+    {
+    public:
+        explicit ReplacementScope(Server_Game *_game) : game(_game)
+        {
+            if (game) {
+                ++game->replacementDepth;
+            }
+        }
+        ~ReplacementScope()
+        {
+            if (game) {
+                --game->replacementDepth;
+            }
+        }
+        ReplacementScope(const ReplacementScope &) = delete;
+        ReplacementScope &operator=(const ReplacementScope &) = delete;
+
+    private:
+        Server_Game *game;
+    };
     void setResolvingTriggered(bool triggered)
     {
         resolvingTriggered = triggered;
@@ -1612,6 +1641,9 @@ public:
     /// DELAY-S1: the delayed trigger @p id made its offer; it offers nothing more.
     void markEffectStaticFired(int id, const QString &triggerSvar = QString());
     void removeEffectStaticById(int id);
+    /// EXILED-WITH (CR 400.7): a spell that became a permanent is a new object; the records of what its cost exiled
+    /// (made while it was @p from) follow it to @p to. Undo of the resolve moves them back the same way.
+    void restampExiledWithRecords(const Server_Card *card, int from, int to);
     /// Total (power, toughness) the active buffs add to the card, and the keywords they grant it. The keyword list
     /// is what combat math should merge into the card's own keywords.
     void eotDeltaOf(int playerId, int cardId, int &power, int &toughness) const;

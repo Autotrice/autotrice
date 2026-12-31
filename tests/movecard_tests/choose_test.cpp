@@ -13,6 +13,7 @@
 #include "game/server_player.h"
 #include "game/server_pt_statics.h"
 #include "game/server_rules_capabilities.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -68,14 +69,7 @@ namespace
 {
 
 // RNG_Abstract *rng is defined by the grouped test suite this file links with.
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
 /// Returns a different value on every draw, so a test can tell a kept draw from a new one.
 class CountingRng : public RNG_Abstract
@@ -90,34 +84,7 @@ public:
     int calls = 0;
 };
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &) override
-    {
-    }
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using movecard_test::QuietUserInterface;
 
 class ScriptedServer : public FakeServer
 {

@@ -15,6 +15,7 @@
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -45,53 +46,11 @@ RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 namespace
 {
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &) override
-    {
-    }
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using movecard_test::QuietUserInterface;
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 QString realScript(const QString &file)
 {
@@ -672,6 +631,34 @@ TEST_F(CopyShapesTest, RealCytoshapeCopiesTheChosenCreatureUntilEndOfTurn)
     EXPECT_EQ(bear->getCopyOf(), QString("Test Giant"));
     EXPECT_TRUE(bear->isTempCopy());
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(bear->getCopyOf().isEmpty());
+}
+
+TEST_F(CopyShapesTest, RealCytoshapeOverARunningCytoshapeCopyEndsTogetherWithTheFirst)
+{
+    if (realScript("c/cytoshape.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Giant", ZoneNames::TABLE);
+    Server_Card *first = put(players[0], "Cytoshape", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], first, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], first, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    answerPrompt(QStringLiteral("Test Giant"));
+    ASSERT_TRUE(bear->isTempCopy());
+    // A second copy ending at the same time is allowed: both end together and the card goes back to what it was.
+    Server_Card *second = put(players[0], "Cytoshape", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], second, bear), Response::RespOk);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], second, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerPrompt(QStringLiteral("Test Giant"));
+    EXPECT_EQ(bear->getCopyOf(), QString("Test Giant"));
+    EXPECT_TRUE(bear->isTempCopy());
+    game->nextTurn(); // the end of the turn: the first copy ends and the card is what it was
+    EXPECT_FALSE(bear->isTempCopy());
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
 }
 

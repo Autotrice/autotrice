@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -45,53 +46,11 @@ RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 namespace
 {
 
-class QuietRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::QuietRng;
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &) override
-    {
-    }
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using movecard_test::QuietUserInterface;
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kVindicator =
     "Name:Test Vindicator\nManaCost:W W W W\nTypes:Creature Phyrexian Horror\nPT:5/5\n"
@@ -132,6 +91,9 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"shield", "Name:Test Shield\nManaCost:G\nTypes:Instant\nA:SP$ Regenerate | ValidTgts$ Creature\n"},
+    {"umbra", "Name:Test Umbra\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature\nK:Umbra armor\n"},
+    {"fog",
+     "Name:Test Fog\nManaCost:2 R\nTypes:Enchantment\nS:Mode$ CantRegenerate | ValidCard$ Creature | Description$ x\n"},
     {"vind", kVindicator},
     {"beholder", kBeholder},
     // The Kill-Suit shape: an upkeep trigger makes the Effect (remembering the holder) instead of an activated
@@ -155,6 +117,8 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Bolt", "main");
         deck.addCard("Test Shield", "main");
+        deck.addCard("Test Umbra", "main");
+        deck.addCard("Test Fog", "main");
         deck.addCard("Test Vindicator", "main");
         deck.addCard("Test Beholder", "main");
         deck.addCard("Test Cultist", "main");
@@ -411,6 +375,41 @@ TEST_F(T8597Test, CultistDestroyIsRefusedWhileTheCreatureHasARegenerationShield)
 }
 
 // Underdark Beholder: damage removes that many counters; enough counters means it survives undamaged.
+// Umbra armor would replace the destruction (CR 702.89a), and the move the body makes would not run it: refused.
+TEST_F(T8597Test, CultistDestroyIsRefusedWhileTheCreatureHasUmbraArmor)
+{
+    startGame();
+    Server_Card *cultist = put(players[0], "Test Cultist");
+    ASSERT_NE(cultist, nullptr);
+    Server_Card *umbra = put(players[0], "Test Umbra");
+    ASSERT_NE(umbra, nullptr);
+    umbra->setParentCard(cultist);
+    upkeep(players[0]);
+    GameEventStorage ges;
+    bolt(players[1], cultist, ges);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(cultist)) << "not destroyed by the move";
+    EXPECT_FALSE(zone(players[0], ZoneNames::GRAVE)->getCards().contains(cultist));
+    EXPECT_TRUE(noticeText(ges).contains(QStringLiteral("saved from destruction"))) << noticeText(ges).toStdString();
+}
+
+// CR 701.19c: a CantRegenerate static stops the shield, so the destruction is not replaced and the body proceeds.
+TEST_F(T8597Test, CultistDestroyProceedsThroughAShieldWhenCreaturesCantBeRegenerated)
+{
+    startGame();
+    Server_Card *cultist = put(players[0], "Test Cultist");
+    ASSERT_NE(cultist, nullptr);
+    put(players[0], "Test Fog");
+    upkeep(players[0]);
+    Server_Card *shield = put(players[0], "Test Shield", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], shield, cultist), Response::RespOk);
+    GameEventStorage shieldEvents;
+    ASSERT_EQ(resolve(players[0], shield, shieldEvents), Response::RespOk);
+    ASSERT_EQ(game->regenShieldsOf(players[0]->getPlayerId(), cultist->getId()), 1);
+    GameEventStorage ges;
+    bolt(players[1], cultist, ges);
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().contains(cultist)) << noticeText(ges).toStdString();
+}
+
 TEST_F(T8597Test, BeholderRemovesCountersInsteadOfTheDamage)
 {
     startGame();

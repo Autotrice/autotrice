@@ -256,6 +256,10 @@ QString runResolveSegment(SegmentContext &seg,
     handlerContext.caster = caster;
     handlerContext.library = &library;
     handlerContext.spell = card;
+    if (!seg.isResume) {
+        seg.resolutionNumber = effectsupport::resolutionNumberOf(handlerContext);
+    }
+    handlerContext.resolutionNumber = seg.resolutionNumber;
     handlerContext.svars = &face.svars;
     handlerContext.readLibraryCards = &prompts.readLibraryCards;
     handlerContext.sourcePermanent = sourcePermanent;
@@ -273,8 +277,17 @@ QString runResolveSegment(SegmentContext &seg,
     handlerContext.targetsKnown = true;
     handlerContext.arrows = arrowsFrom(caster, card);
     for (const Target &each : allTargets) {
-        handlerContext.targets.append({each.player, each.card, each.controller});
+        handlerContext.targets.append({each.player, each.card, each.controller, each.zone});
     }
+    handlerContext.plannedSteps = &steps;
+    handlerContext.divideAmong = [&](const QList<EffectTarget> &hit, int total, const QString &what,
+                                     QList<int> &split) {
+        QList<Target> asTargets;
+        for (const EffectTarget &each : hit) {
+            asTargets.append({each.player, each.card, each.controller, each.zone});
+        }
+        return divideAmong(asTargets, total, what, split);
+    };
     handlerContext.isLeaving = [&leaving](const Server_Card *c) { return leaving.contains(c); };
     handlerContext.leavingDestination = [&leavingTo](const Server_Card *c) { return leavingTo.value(c); };
     handlerContext.markLeaving = [&leaving, &leavingTo](const Server_Card *c, const QString &destination) {
@@ -468,6 +481,8 @@ QString runResolveSegment(SegmentContext &seg,
     handlerContext.libraryTouched = &libraryTouched;
     QSet<const Server_Card *> plannedDiscarded; // #3109: what earlier Discard links of this plan take from a hand
     handlerContext.plannedDiscarded = &plannedDiscarded;
+    QHash<const Server_Card *, Server_Player *> plannedSpellController; // spells an earlier ControlSpell hands over
+    handlerContext.plannedSpellController = &plannedSpellController;
     QSet<int> plannedEffectCopyIds; // one-shot enter-as-a-copy Effects enter batches of this plan already used
     handlerContext.plannedEffectCopyIds = &plannedEffectCopyIds;
     // RESOLVER-SPLIT: what the Pump and Discard/Sacrifice plan arms (effects/*_arm.cpp) read and change.
@@ -599,6 +614,7 @@ QString runResolveSegment(SegmentContext &seg,
         QHash<const Server_Player *, int> milledSoFar;
         QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
         QSet<const Server_Card *> plannedDiscarded;
+        QHash<const Server_Card *, Server_Player *> plannedSpellController;
         int tokensPlanned = 0;
         QList<rules::CardFacts> plannedTokenFacts;
         QList<int> pendingTokenGroups;   ///< tokens the arm makes that a later link reads
@@ -621,6 +637,7 @@ QString runResolveSegment(SegmentContext &seg,
         milledSoFar = armSnapshot->milledSoFar;
         plannedDrawn = armSnapshot->plannedDrawn;
         plannedDiscarded = armSnapshot->plannedDiscarded;
+        plannedSpellController = armSnapshot->plannedSpellController;
         tokensPlanned = armSnapshot->tokensPlanned;
         plannedTokenFacts = armSnapshot->plannedTokenFacts;
         remembered.pendingTokenGroups = armSnapshot->pendingTokenGroups;
@@ -1314,6 +1331,7 @@ QString runResolveSegment(SegmentContext &seg,
                                               milledSoFar,
                                               plannedDrawn,
                                               plannedDiscarded,
+                                              plannedSpellController,
                                               tokensPlanned,
                                               plannedTokenFacts,
                                               remembered.pendingTokenGroups,
@@ -1564,6 +1582,14 @@ QString runResolveSegment(SegmentContext &seg,
                         shouldPause || (before != QLatin1String("ChooseCard") && before != QLatin1String("Cleanup"));
                 }
             }
+            if (!shouldPause && !seg.repeatPass.contains(linkIndex) && api == QLatin1String("RingTemptsYou") &&
+                caster->getZones().contains(ZoneNames::COMMAND)) {
+                // #4733: the Ring-bearer is chosen among the creatures the player has once the earlier links have run:
+                // a creature they make counts, one they take off the battlefield doesn't (CR 608.2c, 701.54a). Without
+                // a command zone the link is refused, and planned here that refuses the whole resolve before anything
+                // ran.
+                shouldPause = true;
+            }
             if (shouldPause && !seg.isResume && !targetedLink) {
                 const rules::LinkGate pauseGate = rules::LinkGate::parse(linkGates.at(linkIndex));
                 if (pauseGate.present && !pauseGate.onBattlefield && !pauseGate.parentTarget &&
@@ -1645,7 +1671,7 @@ QString runResolveSegment(SegmentContext &seg,
             handlerContext.targetZone = target.zone;
             handlerContext.targets.clear();
             for (const Target &each : allTargets) {
-                handlerContext.targets.append({each.player, each.card, each.controller});
+                handlerContext.targets.append({each.player, each.card, each.controller, each.zone});
                 // DEFINED-TARGETED: a spell's target choices add up across its links (Forge getAllTargetChoices);
                 // one object counts once.
                 bool seen = false;
@@ -2383,12 +2409,6 @@ QString runResolveSegment(SegmentContext &seg,
             spellSelfExile = true; // applied where the spell leaves the stack
             continue;
         }
-        auto blocked = [&](int events) -> QString {
-            const effectsupport::EventGateResult gate =
-                effectsupport::eventGate(game, library, players, events, nullptr, {}, {}, false, false, nameOf(card),
-                                         api, QStringLiteral("resolve"));
-            return gate.allowed() ? QString() : gate.reason;
-        };
         // T8-513: inside a RepeatEach pass only a change to the pass player's own cards blocks the pick: the earlier
         // passes act on other players, so their changes don't make this pass's pick stale.
         const auto passHere = repeatPass.constFind(linkIndex);
@@ -2915,11 +2935,11 @@ QString runResolveSegment(SegmentContext &seg,
                 leaving,
                 [&]() { return halted; },
                 [&](Server_Player *ctl, Server_Card *c, bool allowRegenerate) {
-                    const DestructionSave s = destructionSave(game, library, ctl, c, allowRegenerate);
+                    const DestructionSave s = destroyOutcome(game, library, ctl, c, allowRegenerate);
                     return resolvearms::DestroySave{static_cast<resolvearms::DestroySave::Kind>(s.kind), s.umbra,
                                                     s.sacrifice, s.reason};
                 },
-                [&](const Server_Card *c) { return isIndestructible(library, c); },
+                [&](const Server_Card *c) { return destroyKeywordsOf(library, c) == DestroyKeywords::Indestructible; },
                 [&](Server_Card *c, Server_Player *ctl) { return shieldStep(c, ctl); },
                 [&](Server_Card *c, Server_Player *ctl, Step &step) { return leaveAsking(c, ctl, step); }};
             const QString armReason =
@@ -2964,16 +2984,13 @@ QString runResolveSegment(SegmentContext &seg,
             }
         } else if (api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter") ||
                    api == QLatin1String("PutCounterAll")) {
-            const std::function<QString(int)> blockedCheck = blocked;
-            const std::function<bool(const QList<Target> &, int, const QString &, QList<int> &)> divide =
-                [&](const QList<Target> &hit, int total, const QString &what, QList<int> &split) {
-                    return divideAmong(hit, total, what, split);
-                };
-            resolvearms::CounterPlanService counterService{steps, leaving, blockedCheck, divide,
-                                                           ask,   prompts, target,       allTargets};
-            if (const std::optional<QString> refused =
-                    resolvearms::planCounterArm(link, api, handlerContext, counterService)) {
-                return *refused;
+            QList<Step> counterSteps;
+            const std::optional<QString> refused = resolvearms::planCounterArm(link, api, handlerContext, counterSteps);
+            if (refused) {
+                return refused->isEmpty() ? prompts.refusal : *refused; // empty when cursor->needed holds the question
+            }
+            for (const Step &step : std::as_const(counterSteps)) {
+                steps.append(step);
             }
             ++supportedEffects;
         } else if (api == QLatin1String("Token") &&
@@ -3263,36 +3280,29 @@ QString runResolveSegment(SegmentContext &seg,
             int toughness = 0;
             const int total = creature->getDamage() + plannedDamage.value(creature);
             const bool toughnessKnown = toughnessOf(library, creature, toughness);
-            if (toughnessKnown && handlerContext.plannedPtDelta) {
-                // A +1/+1 counter or a pump an earlier link of this resolve planned counts (their steps have run by
-                // the time the damage is checked). The counters a link takes off are already in plannedCounterLoss.
-                int power = 0;
-                int planned = 0;
-                handlerContext.plannedPtDelta(creature, power, planned, true);
-                toughness += planned;
-            }
-            const int effectiveToughness = toughness - plannedCounterLoss.value(creature);
             const bool deathtouch = damage.deathtouchDamaged.contains(creature);
             // A damage replacement that put -1/-1 counters on the creature leaves it with no marked damage but can
             // still bring its toughness to 0; plannedPtDelta has already counted those counters.
+            int effectiveToughness = toughness;
+            const creaturedamage::PlannedToughness plannedToughness{handlerContext.plannedPtDelta,
+                                                                    plannedCounterLoss.value(creature)};
             const creaturedamage::LethalVerdict verdict =
                 toughnessKnown && (total > 0 || deathtouch || damageCounterCards.contains(creature))
-                    ? creaturedamage::lethalVerdict(library, creature, total, effectiveToughness,
-                                                    plannedMaxSingle.value(creature), deathtouch)
+                    ? creaturedamage::lethalVerdict(library, creature, total, toughness,
+                                                    plannedMaxSingle.value(creature), deathtouch, creature->getDamage(),
+                                                    &plannedToughness, &effectiveToughness)
                     : creaturedamage::LethalVerdict::Survives;
             if (!toughnessKnown) {
                 flags.append({creature, QStringLiteral("its toughness is not known")});
-            } else if (verdict == creaturedamage::LethalVerdict::SingleSourceShort) {
-                // Ogre Enforcer: only one source's damage counts. Damage marked before this plan has no recorded
-                // source, so that case is left to the players with a notice.
-                if (creature->getDamage() > 0) {
-                    flags.append({creature, QStringLiteral("the source of the damage already on it is not known")});
-                }
+            } else if (verdict == creaturedamage::LethalVerdict::SourceUnknown) {
+                // Ogre Enforcer: only one source's damage counts, and damage marked before this plan may be from the
+                // same source, so that case is left to the players with a notice.
+                flags.append({creature, QStringLiteral("the source of the damage already on it is not known")});
             } else if (verdict == creaturedamage::LethalVerdict::Lethal) {
                 // F2-7: the toughness shown still counts the +1/+1 counters this plan takes off.
                 // For Deathtouch lethal damage any damage dealt is enough; keep the threshold at the damage this
                 // plan added so an unexecuted guarded step still leaves the creature alive.
-                lethalAt.insert(creature, deathtouch ? qMax(1, total) : toughness - plannedCounterLoss.value(creature));
+                lethalAt.insert(creature, deathtouch ? qMax(1, total) : effectiveToughness);
                 if (isIndestructible(library, creature)) {
                     flags.append({creature, QStringLiteral("it is indestructible")});
                 } else if (const DestructionSave save =
@@ -3941,7 +3951,7 @@ QString runResolveSegment(SegmentContext &seg,
                         EndStepDuty duty;
                         duty.playerId = step.controller->getPlayerId();
                         duty.cardId = step.card->getId();
-                        duty.card = step.card;
+                        duty.setCard(step.card);
                         duty.creatorId =
                             record.casterPlayerId; // the spell's controller, not the permanent's (CR 603.7)
                         duty.action = step.removeAction;
@@ -4141,7 +4151,7 @@ QString runResolveSegment(SegmentContext &seg,
                             EndStepDuty duty;
                             duty.playerId = owner->getPlayerId();
                             duty.cardId = token->getId();
-                            duty.card = token;
+                            duty.setCard(token);
                             duty.action = step.endStepAction;
                             duty.condition = step.endStepCondition;
                             duty.source = nameOf(card);
@@ -4351,8 +4361,9 @@ QString runResolveSegment(SegmentContext &seg,
     if (!seg.isResume && readAheadChapter > 0 && sourcePermanent) {
         game->noteSagaReadAhead(sourcePermanent, readAheadChapter - 1);
     }
-    // "Whenever the final chapter ability of a Saga you control resolves": the Saga it came from, if still around.
-    if (!seg.chapterResolvedNoted && !seg.isResume && card->isOfferedTrigger() && sourcePermanent &&
+    // "Whenever the final chapter ability of a Saga you control resolves": the Saga it came from, if still around. One
+    // whose every target is illegal does not resolve (CR 608.2b).
+    if (!fizzled && !seg.chapterResolvedNoted && !seg.isResume && card->isOfferedTrigger() && sourcePermanent &&
         rules::isFinalChapterOffer(face, card->getOfferedTrigger())) {
         TriggerEvent chapterEvent;
         chapterEvent.kind = rules::TriggerSpec::Event::ChapterResolved;
@@ -4370,8 +4381,10 @@ QString runResolveSegment(SegmentContext &seg,
         }
         seg.paused->discard = (pauseApiName == QLatin1String("Discard"));
         seg.paused->pauseApi = pauseApiName;
-        seg.paused->pauseNoun =
-            pauseApiName == QLatin1String("Repeat") ? QStringLiteral("repeat choice") : pauseApiName.toLower();
+        seg.paused->pauseNoun = pauseApiName == QLatin1String("Repeat") ? QStringLiteral("repeat choice")
+                                : pauseApiName == QLatin1String("RingTemptsYou")
+                                    ? QStringLiteral("choice of a Ring-bearer")
+                                    : pauseApiName.toLower();
         seg.paused->source = sourcePermanent;
         seg.paused->damageEvents.append(damageEvents);
         seg.paused->dealt.clear();
@@ -4442,6 +4455,7 @@ QString runResolveSegment(SegmentContext &seg,
         resume->spellAscends = spellAscends;
         resume->readAheadChapter = readAheadChapter;
         resume->chapterResolvedNoted = seg.chapterResolvedNoted;
+        resume->resolutionNumber = seg.resolutionNumber;
         resume->resolvedLimitPlayerId = resolvedLimitPlayerId;
         resume->resolvedLimitZone = resolvedLimitZone;
         resume->resolvedLimitCardId = resolvedLimitCardId;

@@ -236,16 +236,17 @@ TEST(SameFaceContentTest, EveryFieldCounts)
     EXPECT_TRUE(sameFaceContent(base, cached)) << "the caches are not contents";
 }
 
-// The server keeps faces it derives (a granted ability added, a text box stripped or exchanged) in caches keyed by the
-// face's address. Another face can be at that address later, or the face can be edited, so each such cache must ask
-// sameFace (rules::sameFaceContent) on a hit. Its own field list had missed `SPECIALIZE:`, and the exchanged face's had
-// missed most fields and compared svars by count.
+// The server keeps faces it derives (a prototype, a granted ability added, a text box stripped or exchanged) in caches
+// keyed by the face's address: the maps of DerivedFaceStore. Another face can be at that address later, or the face can
+// be edited, so every user of such a map must ask sameFace (rules::sameFaceContent) on a hit. Their own field lists had
+// missed `SPECIALIZE:`, and the exchanged face's had missed most fields and compared svars by count.
 TEST(SameFaceContentTest, ServerFaceCachesAskSameFace)
 {
     const QString root =
         QStringLiteral(COCKATRICE_SOURCE_DIR) + QStringLiteral("/libcockatrice_network/libcockatrice/network/server");
+    // A map keyed by a face's address, and the name it is declared under.
     const QRegularExpression keyedByFace(
-        QStringLiteral(R"((map|QHash|QMap)<\s*(std::pair<\s*)?const (rules::)?CardFace\s*\*[^;]*>\s+cache;)"));
+        QStringLiteral(R"((?:map|QHash|QMap)<\s*(?:std::pair<\s*)?const (?:rules::)?CardFace\s*\*[^;]*>\s+(\w+);)"));
     int caches = 0;
     QDirIterator it(root, {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);
     while (it.hasNext()) {
@@ -255,11 +256,23 @@ TEST(SameFaceContentTest, ServerFaceCachesAskSameFace)
         const QString text = QString::fromUtf8(file.readAll());
         for (auto match = keyedByFace.globalMatch(text); match.hasNext();) {
             const auto m = match.next();
+            // A function's own `cache` is used where it is declared; a store's member where the store is asked for it.
+            const QString name = m.captured(1);
+            const QRegularExpression use(
+                name == QStringLiteral("cache")
+                    ? QRegularExpression::escape(m.captured(0))
+                    : QStringLiteral(R"(derivedFacesOf\(library\)\.%1\b)").arg(name));
+            int uses = 0;
+            for (auto at = use.globalMatch(text); at.hasNext();) {
+                const auto u = at.next();
+                ++uses;
+                const qsizetype end = text.indexOf(QStringLiteral("\n}\n"), u.capturedEnd());
+                const QString body = text.mid(u.capturedEnd(), end - u.capturedEnd());
+                const qsizetype line = text.left(u.capturedStart()).count(QLatin1Char('\n')) + 1;
+                EXPECT_TRUE(body.contains(QStringLiteral("sameFace("))) << path.toStdString() << ":" << line;
+            }
+            EXPECT_GT(uses, 0) << path.toStdString() << ": no use of " << name.toStdString() << " found";
             ++caches;
-            const qsizetype end = text.indexOf(QStringLiteral("\n}\n"), m.capturedEnd());
-            const QString body = text.mid(m.capturedEnd(), end - m.capturedEnd());
-            const qsizetype line = text.left(m.capturedStart()).count(QLatin1Char('\n')) + 1;
-            EXPECT_TRUE(body.contains(QStringLiteral("sameFace("))) << path.toStdString() << ":" << line;
         }
         if (path.endsWith(QStringLiteral("server_rules_support.cpp"))) {
             const qsizetype at = text.indexOf(QStringLiteral("bool sameFace(const rules::CardFace &kept"));

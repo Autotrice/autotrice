@@ -25,6 +25,7 @@
 #include "../server_keyword_statics.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "resolve_internal.h"
 
 #include <QSet>
 #include <QVariantList>
@@ -41,6 +42,7 @@
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 using effectsupport::stackKindOf;
+using resolveinternal::arrowsFrom;
 using serverrules::isPermanentFace;
 
 namespace
@@ -144,12 +146,7 @@ public:
         if (!originalController) {
             originalController = caster;
         }
-        QList<Server_Arrow *> originalArrows;
-        for (Server_Arrow *arrow : originalController->getArrows()) {
-            if (arrow->getStartCard() == original) {
-                originalArrows.append(arrow);
-            }
-        }
+        const QList<Server_Arrow *> originalArrows = arrowsFrom(originalController, original);
         QVariantList ids;
         for (int i = 0; i < amount; ++i) {
             AbilityTokenMark mark;
@@ -423,16 +420,16 @@ QString forEachTargets(const rules::CopySpec &spec,
     if (!restriction.isSupported() || !restriction.hasCards || restriction.cards.usesX()) {
         return QStringLiteral("can't tell what %1 could target; copy by hand").arg(nameOf(spell));
     }
-    Server_Player *spellController =
+    Server_Player *holder =
         spell->getZone() ? qobject_cast<Server_Player *>(spell->getZone()->getPlayer()) : ctx.caster;
-    if (!spellController) {
-        spellController = ctx.caster;
+    if (!holder) {
+        holder = ctx.caster;
     }
+    // CR 707.10, 115.1: the copy's new targets are chosen for the spell's controller once earlier links ran.
+    Server_Player *spellController = ctx.spellControllerAfterPlan(spell, holder);
     QList<const Server_Card *> already;
-    for (const Server_Arrow *arrow : spellController->getArrows()) {
-        if (arrow->getStartCard() == spell) {
-            already.append(qobject_cast<const Server_Card *>(arrow->getTargetItem()));
-        }
+    for (const Server_Arrow *arrow : arrowsFrom(holder, spell)) {
+        already.append(qobject_cast<const Server_Card *>(arrow->getTargetItem()));
     }
     for (Server_Player *owner : ctx.players) {
         // permanentsOf leaves out a phased-out permanent, which can't be targeted (CR 702.26b). A face-down
@@ -533,14 +530,10 @@ public:
                 return QStringLiteral(
                     "draw an arrow from this to the spell or ability on the stack to copy, then resolve");
             }
-            int targetCount = 0;
             Server_Player *targetOwner = ctx.targetController ? ctx.targetController : ctx.caster;
-            for (const Server_Arrow *arrow : targetOwner->getArrows()) {
-                if (arrow->getStartCard() == ctx.targetCard) {
-                    ++targetCount;
-                }
-            }
-            if (!targetTypeAllows(spec.targetTypeSpec, ctx.targetCard, ctx.targetController, ctx.caster, ctx.library,
+            const int targetCount = int(arrowsFrom(targetOwner, ctx.targetCard).size());
+            if (!targetTypeAllows(spec.targetTypeSpec, ctx.targetCard,
+                                  ctx.spellControllerAfterPlan(ctx.targetCard, targetOwner), ctx.caster, ctx.library,
                                   targetCount)) {
                 return QStringLiteral("%1 is not a legal target (%2)")
                     .arg(nameOf(ctx.targetCard), spec.targetType.isEmpty() ? QStringLiteral("Spell") : spec.targetType);
@@ -623,8 +616,9 @@ public:
             for (Server_Player *stackOwner : ctx.players) {
                 Server_CardZone *stack = stackOwner->getZones().value(ZoneNames::STACK);
                 for (Server_Card *object : stack ? stack->getCards() : QList<Server_Card *>()) {
-                    rules::CardFacts facts =
-                        serverrules::factsOf(*ctx.library, object, stackOwner == ctx.caster, object == ctx.spell);
+                    rules::CardFacts facts = serverrules::factsOf(
+                        *ctx.library, object, ctx.spellControllerAfterPlan(object, stackOwner) == ctx.caster,
+                        object == ctx.spell);
                     if (defined.form.contains(QLatin1String("IsRemembered"))) {
                         facts.rememberedKnown = rememberedForSelector.has_value();
                         facts.isRemembered = rememberedForSelector && rememberedForSelector->contains(object);

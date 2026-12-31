@@ -68,12 +68,14 @@ struct Server_Game::RulesState
         bool live = true;
         bool used = false;
     };
-    /// One paid `IgnoreEffectCost$`: `playerId` ignores the statics of `source` while it is the same object (its
+    /// One paid `IgnoreEffectCost$`: `playerId` ignores the statics of the source while it is the same object (its
     /// battlefield timestamp) and the turn is `turnEpoch`.
     struct IgnoredEffect
     {
         int playerId = -1;
-        const Server_Card *source = nullptr; ///< compared, never read
+        /// The source's stable serial (Server_Card::getSerial), not its address: a token source is deleted once it
+        /// leaves, and another card can be made at that address (#4660).
+        quintptr sourceSerial = 0;
         quint64 timestamp = 0;
         int turnEpoch = 0;
         /// The id of the resolve record of the first search it allowed; -1 before. The ignore counts as used while that

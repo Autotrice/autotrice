@@ -788,7 +788,7 @@ public:
                 }
                 Server_Player *taker = massTake ? massTaker
                                        : spec.randomPlayer
-                                           ? randomSeats.at(int(rng->rand(0, int(randomSeats.size()) - 1)))
+                                           ? randomSeats.at(randompick::index(int(randomSeats.size())))
                                            : seats[(i + towardTaker) % seats.size()];
                 if (massTake) {
                     if (taker == holder) {
@@ -907,11 +907,13 @@ public:
         }
         for (Server_Card *spell : spells) {
             Server_CardZone *stack = spell->getZone();
-            Server_Player *holder = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
+            Server_Player *stackHolder = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
             if (!stack || stack->getName() != QLatin1String(ZoneNames::STACK) ||
-                stack->getCard(spell->getId()) != spell || !holder) {
+                stack->getCard(spell->getId()) != spell || !stackHolder) {
                 continue; // CR 608.2b: the spell has left the stack: nothing to take control of
             }
+            // An earlier ControlSpell of this plan may already have handed it over: it passes on from there.
+            Server_Player *holder = ctx.spellControllerAfterPlan(spell, stackHolder);
             if (spell == ctx.spell || spell->isOfferedTrigger() || spell->isOfferedAbility()) {
                 return QStringLiteral("%1 is not a spell whose controller can change; do it by hand")
                     .arg(nameOf(spell));
@@ -955,6 +957,10 @@ public:
                 }
             }
             out.effects.append(std::make_shared<ControlSpellEffect>(ctx.game, spell, holder, taker, exchangeWith));
+            if (ctx.plannedSpellController) {
+                ctx.plannedSpellController->insert(spell,
+                                                   taker); // a later link sees the spell under its new controller
+            }
             if (spec.remember || spec.rememberTargets) {
                 if (!ctx.remembered) {
                     return QStringLiteral("this effect remembers the spell, which the server does not keep here; "

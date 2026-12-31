@@ -19,6 +19,7 @@
 #include "game/server_play_permissions.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -52,59 +53,22 @@
 namespace
 {
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &) override
-    {
-    }
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using movecard_test::QuietUserInterface;
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"roam", "Name:Test Roam\nManaCost:G\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ More\nSVar:More:Mode$ "
              "Continuous | Affected$ You | AdjustLandPlays$ 1\n"},
     {"rally", "Name:Test Rally\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump\nSVar:Pump:Mode$ "
               "Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"martyr",
+     "Name:Test Martyr\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ TrigPump\n"
+     "SVar:TrigPump:DB$ Effect | StaticAbilities$ Pump\nSVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | "
+     "AddPower$ 1 | AddToughness$ 1\n"},
     {"gust", "Name:Test Gust\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Wings\nSVar:Wings:Mode$ "
              "Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Trample\n"},
     {"smoke", "Name:Test Smoke\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ "
@@ -266,13 +230,13 @@ std::string makeDeck()
         deck.addCard(forge[1], "main");
     }
     for (const char *name :
-         {"Test Rally", "Test Rally", "Test Rally", "Test Bond",   "Test Bond",   "Test Charter",  "Test Vow",
-          "Test Seal",  "Test Odd",   "Test Smoke", "Test Junk",   "Test Gust",   "Test Boon",     "Test Gift",
-          "Test Pall",  "Test Twin",  "Test Hush",  "Test Lend",   "Test Mark",   "Test Link",     "Test Imprint",
-          "Test Pack",  "Test Pack",  "Test Ward",  "Test Spark",  "Test Spark",  "Test Spark",    "Test Spark",
-          "Test Spark", "Test Spark", "Test Toll",  "Test Heft",   "Test Roam",   "Test Muzzle",   "Test Loan",
-          "Test Tithe", "Test Lode",  "Test Taunt", "Test Bounty", "Test Bounty", "Test Summoner", "Test Anchor",
-          "Test Picker"}) {
+         {"Test Rally",  "Test Rally", "Test Rally", "Test Bond",   "Test Bond",   "Test Charter",  "Test Vow",
+          "Test Seal",   "Test Odd",   "Test Smoke", "Test Junk",   "Test Gust",   "Test Boon",     "Test Gift",
+          "Test Pall",   "Test Twin",  "Test Hush",  "Test Lend",   "Test Mark",   "Test Link",     "Test Imprint",
+          "Test Pack",   "Test Pack",  "Test Ward",  "Test Spark",  "Test Spark",  "Test Spark",    "Test Spark",
+          "Test Spark",  "Test Spark", "Test Toll",  "Test Heft",   "Test Roam",   "Test Muzzle",   "Test Loan",
+          "Test Tithe",  "Test Lode",  "Test Taunt", "Test Bounty", "Test Bounty", "Test Summoner", "Test Anchor",
+          "Test Picker", "Test Martyr"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -617,6 +581,28 @@ TEST_F(EffectStaticTest, BoonTriggerResolvesOnceAndTheEffectIsRemovedWithUndo)
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     EXPECT_TRUE(game->getEffectStatics()[0].boon);
     EXPECT_TRUE(game->getEffectStatics()[0].fired);
+}
+
+// #4660: the effect a dies trigger makes reads its departed source from a snapshot; the record names that snapshot by
+// the snapshot's own serial (the source's card is another object now), not by an address a later card could take.
+TEST_F(EffectStaticTest, ADepartedSourcesSnapshotIsNamedByItsOwnSerial)
+{
+    startGame();
+    Server_Card *martyr = put(players[0], "Test Martyr", ZoneNames::TABLE);
+    ASSERT_NE(martyr, nullptr);
+    ASSERT_EQ(moveCardCmd(players[0], martyr, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    Server_Card *offer = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        offer = card->isOfferedTrigger() ? card : offer;
+    }
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEffectStatics().size(), 1);
+    const EffectStatic &entry = game->getEffectStatics().first();
+    ASSERT_NE(entry.spellCopy, nullptr) << "a departed source is held as a snapshot";
+    EXPECT_NE(entry.sourceSerial, 0u);
+    EXPECT_EQ(entry.sourceSerial, entry.spellCopy->getSerial());
 }
 
 TEST_F(EffectStaticTest, ExileOnMovedStackEndsTheEffectWhenTheRememberedSpellLeaves)

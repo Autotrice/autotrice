@@ -12,6 +12,8 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -36,6 +38,7 @@
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
@@ -73,14 +76,7 @@
 namespace
 {
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
 class QuietUserInterface : public Server_AbstractUserInterface
 {
@@ -140,6 +136,20 @@ const char *kScripts[][2] = {
              "A:AB$ GainLife | Cost$ 0 | LifeAmount$ X\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ X\n"
              "SVar:X:Count$ResolvedThisTurn\n"},
+    // The shape of Elrond, Lord of Rivendell: the second effect stops the resolve to ask.
+    {"tempter", "Name:Test Tempter\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
+                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other+YouCtrl | "
+                "TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1 | SubAbility$ DBNext\n"
+                "SVar:DBNext:DB$ RingTemptsYou | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ2\n"
+                "SVar:X:Count$ResolvedThisTurn\n"},
+    {"reaper", "Name:Test Reaper\nManaCost:2\nTypes:Creature Elf\nPT:1/1\n"
+               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other+YouCtrl | "
+               "TriggerZones$ Battlefield | Execute$ TrigLife\n"
+               "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1 | SubAbility$ DBNext\n"
+               "SVar:DBNext:DB$ Sacrifice | Defined$ You | SacValid$ Creature.Bear | ConditionCheckSVar$ X | "
+               "ConditionSVarCompare$ EQ2\n"
+               "SVar:X:Count$ResolvedThisTurn\n"},
     {"grower", "Name:Test Grower\nManaCost:2\nTypes:Creature Bear\nPT:1/1\n"
                "T:Mode$ CounterAddedOnce | ValidCard$ Card.Self | CounterType$ P1P1 | TriggerZones$ Battlefield | "
                "Execute$ TrigLife\n"
@@ -164,7 +174,7 @@ std::string makeDeck()
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Host", "Test Grower", "Test Hydra", "Test Mourner"}) {
+    for (const char *name : {"Test Host", "Test Tempter", "Test Reaper", "Test Grower", "Test Hydra", "Test Mourner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -182,6 +192,7 @@ protected:
     ServerInfo_User users[2];
     QuietUserInterface *uis[2] = {};
     Server_Game *game = nullptr;
+    bool commanderRules = false;
     Server_Player *players[2] = {};
     ResponseContainer rc{0};
 
@@ -226,7 +237,7 @@ protected:
                           .startingLifeTotal = 40,
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
-                          .commanderRules = false,
+                          .commanderRules = commanderRules,
                           .automateCardEffects = true};
         game = new Server_Game(config, room);
         room->addGame(game);
@@ -373,6 +384,36 @@ protected:
         EXPECT_EQ(life(players[0]), before + expectedGain);
     }
 
+    /// Resolves the trigger @p name has when a creature enters, three times in one turn: only the second resolution
+    /// asks. It asks after its first effect ran, so the resolve paused; that is still one resolution.
+    void onlyTheSecondResolutionAsks(const QString &name)
+    {
+        startGame();
+        ASSERT_NE(watcher(name), nullptr);
+        bearEnters();
+        resolveOnlyOffer(1);
+        ASSERT_EQ(game->getPendingResolve(), nullptr) << "the first resolution";
+
+        bearEnters();
+        resolveOnlyOffer(1);
+        ASSERT_NE(game->getPendingResolve(), nullptr) << "the second resolution";
+        // Undone while it waits, it is not counted: resolved again, it is the second once more.
+        ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+        ASSERT_EQ(game->getPendingResolve(), nullptr);
+        resolveOnlyOffer(1);
+        ASSERT_NE(game->getPendingResolve(), nullptr) << "the second resolution, again";
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(game->getPendingResolve()->promptId);
+        cmd->add_option(1);
+        ASSERT_EQ(send(players[0], command), Response::RespOk);
+        ASSERT_EQ(game->getPendingResolve(), nullptr);
+
+        bearEnters();
+        resolveOnlyOffer(1);
+        EXPECT_EQ(game->getPendingResolve(), nullptr) << "the third resolution";
+    }
+
     void activate(Server_Card *source)
     {
         GameCommand command;
@@ -404,6 +445,17 @@ TEST_F(CountResolvedAmountTest, ResolvedThisTurnCountsThisResolutionAndResetsEac
     game->nextTurn();
     bearEnters();
     resolveOnlyOffer(1);
+}
+
+TEST_F(CountResolvedAmountTest, AResolveThatPausesForTheRingBearerIsOneResolution)
+{
+    commanderRules = true; // the Ring needs a command zone
+    onlyTheSecondResolutionAsks("Test Tempter");
+}
+
+TEST_F(CountResolvedAmountTest, AResolveThatPausesForASacrificeIsOneResolution)
+{
+    onlyTheSecondResolutionAsks("Test Reaper");
 }
 
 TEST_F(CountResolvedAmountTest, ActivatedAbilityIsCountedApartFromTheTrigger)

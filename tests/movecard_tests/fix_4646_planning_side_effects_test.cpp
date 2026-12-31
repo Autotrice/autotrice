@@ -1,8 +1,9 @@
 /**
  * @file fix_4646_planning_side_effects_test.cpp
  * @brief #4646: planning a resolve must not leave anything behind when it pauses at a prompt. The trigger events
- *        (FacesDilemma, GiveGift), the "chooses at random" chat line and the optional-cost answer are only
- *        recorded when the resolve commits.
+ *        (FacesDilemma, GiveGift, PayCumulativeUpkeep), the "chooses at random" chat line, the optional-cost answer
+ *        (instants and permanent spells), a paid X and a lost-target bestow are only recorded when the resolve
+ *        commits.
  * @ingroup Tests
  */
 
@@ -12,7 +13,9 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -67,14 +70,7 @@ RNG_Abstract *rng = nullptr;
 namespace
 {
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
 class QuietUserInterface : public Server_AbstractUserInterface
 {
@@ -112,15 +108,7 @@ public:
 };
 
 /// A server with a card script library, as Servatrice has when game/forge_cardsfolder is set.
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -160,13 +148,50 @@ const char *kScripts[][2] = {
                 "SVar:DBChoice:DB$ GenericChoice | Choices$ DBGain,DBDrain\n"
                 "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\n"
                 "SVar:DBDrain:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 2\n"},
+    // CR 702.24a: cumulative upkeep, then a choice; paying is noted for PayCumulativeUpkeep (CR 702.24b).
+    {"upkeepask",
+     "Name:Test Upkeep Asker\nManaCost:1 B\nTypes:Enchantment\n"
+     "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigAge | "
+     "TriggerDescription$ Cumulative upkeep {1}.\n"
+     "SVar:TrigAge:DB$ PutCounter | Defined$ Self | CounterType$ AGE | CounterNum$ 1 | SubAbility$ DBUpkeep\n"
+     "SVar:DBUpkeep:DB$ Sacrifice | Defined$ Self | UnlessCost$ 1 | UnlessPayer$ You | "
+     "UnlessPerCounter$ AGE | CumulativeUpkeep$ True | SubAbility$ DBChoice\n"
+     "SVar:DBChoice:DB$ GenericChoice | Choices$ DBGain,DBDrain\n"
+     "T:Mode$ PayCumulativeUpkeep | ValidCard$ Card.Self | Paid$ True | TriggerZones$ Battlefield | "
+     "Execute$ TrigLife\n"
+     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
+     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\n"
+     "SVar:DBDrain:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 2\n"},
+    // A trigger whose own cost has a paid X (CR 107.3), then a choice.
+    {"xask", "Name:Test X Asker\nManaCost:3 W\nTypes:Artifact\n"
+             "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigA\n"
+             "SVar:TrigA:AB$ GainLife | Cost$ PayLife<X> | LifeAmount$ X | SubAbility$ DBChoice\n"
+             "SVar:DBChoice:DB$ GenericChoice | Choices$ DBGain,DBDrain\n"
+             "SVar:X:Count$xPaid\n"
+             "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 3\n"
+             "SVar:DBDrain:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 2\n"},
+    // A permanent spell with an optional additional cost (CR 601.2b/f) and an enter choice asked after it.
+    {"kickbear", "Name:Test Kicked Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
+                 "S:Mode$ OptionalCost | EffectZone$ All | ValidCard$ Card.Self | ValidSA$ Spell | Cost$ Blight<1> | "
+                 "Description$ You may blight 1.\n"
+                 "K:ETBReplacement:Other:C\n"
+                 "SVar:C:DB$ ChooseEvenOdd | Defined$ You\n"
+                 "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                 "Execute$ TrigGain\n"
+                 "SVar:TrigGain:DB$ GainLife | LifeAmount$ 4 | Condition$ OptionalCost\n"},
+    // CR 702.103e: a bestowed spell whose target is gone resolves as a creature; it asks an enter choice.
+    {"bestowask", "Name:Test Bestow Asker\nManaCost:1 B\nTypes:Enchantment Creature Spirit\nPT:1/1\n"
+                  "K:Bestow:4 B\n"
+                  "K:ETBReplacement:Other:C\n"
+                  "SVar:C:DB$ ChooseEvenOdd | Defined$ You\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Two Dilemmas", "Test Dilemma Watch", "Test Random Asker", "Test Blight Asker",
-                             "Test Gift Watcher", "Test Gift Asker"}) {
+    for (const char *name :
+         {"Test Two Dilemmas", "Test Dilemma Watch", "Test Random Asker", "Test Blight Asker", "Test Gift Watcher",
+          "Test Gift Asker", "Test Upkeep Asker", "Test X Asker", "Test Kicked Bear", "Test Bestow Asker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -281,6 +306,7 @@ protected:
     Response::ResponseCode send(Server_Player *player, const GameCommand &command, QStringList *said = nullptr)
     {
         GameEventStorage ges;
+        passAsJudge(command, ges);
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
         for (const auto *item : ges.getGameEventList()) {
             const GameEvent &event = item->getGameEvent();
@@ -316,6 +342,46 @@ protected:
             cmd->add_option(static_cast<unsigned>(option));
         }
         return send(player, command, said);
+    }
+
+    /// Answers the open number prompt (PickAmounts) with @p amount.
+    Response::ResponseCode answerAmount(Server_Player *player, int amount)
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        EXPECT_NE(pending, nullptr);
+        if (pending == nullptr) {
+            return Response::RespContextError;
+        }
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_PromptResponse::ext);
+        cmd->set_prompt_id(pending->promptId);
+        cmd->add_amount(amount);
+        return send(player, command);
+    }
+
+    Response::ResponseCode upkeep(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_SetActivePhase::ext)->set_phase(1);
+        return send(player, command);
+    }
+
+    static void floatMana(Server_Player *player, QChar letter, int amount)
+    {
+        const int id = ManaTapper::counterIdFor(player, letter);
+        ASSERT_GE(id, 0);
+        EXPECT_TRUE(player->getCounters().value(id)->setCount(amount));
+    }
+
+    /// The offered trigger of @p source on @p player's stack, or null.
+    static Server_Card *offerFrom(Server_Player *player, const Server_Card *source)
+    {
+        for (Server_Card *offer : offers(player)) {
+            if (offer->getOfferedTriggerSource() == source) {
+                return offer;
+            }
+        }
+        return nullptr;
     }
 
     Response::ResponseCode undo(Server_Player *player)
@@ -455,6 +521,129 @@ TEST_F(PlanningSideEffectsTest, GiveGiftIsNotOfferedWhilePaused)
     ASSERT_EQ(answer(players[0], 0), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(offers(players[0]).size(), 1) << "given once the resolve commits";
+}
+
+// CR 702.24b: paying cumulative upkeep is not noted while a later question of the same resolve is open, nor after a
+// cancel. It is offered once the resolve commits.
+TEST_F(PlanningSideEffectsTest, PaidCumulativeUpkeepIsNotNotedWhilePaused)
+{
+    startGame();
+    Server_Card *keeper = place(players[0], "Test Upkeep Asker", ZoneNames::TABLE);
+    ASSERT_NE(keeper, nullptr);
+    ASSERT_EQ(upkeep(players[0]), Response::RespOk);
+    Server_Card *offer = offerFrom(players[0], keeper);
+    ASSERT_NE(offer, nullptr) << "the upkeep trigger is offered";
+    floatMana(players[0], 'B', 1);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    ASSERT_EQ(answer(players[0], 0), Response::RespOk); // pay {1}
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the choice asks";
+    EXPECT_FALSE(game->hasPendingTriggerEvents()) << "the payment is only planned";
+    EXPECT_EQ(offerFrom(players[0], keeper), offer) << "no PayCumulativeUpkeep offer yet";
+    ASSERT_EQ(answer(players[0], -1), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(game->hasPendingTriggerEvents()) << "cancelled: nothing was paid";
+    EXPECT_EQ(offers(players[0]).size(), 1) << "only the upkeep trigger, still offered";
+
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    ASSERT_EQ(answer(players[0], 0), Response::RespOk);
+    ASSERT_EQ(answer(players[0], 0), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(keeper->getZone()->getName(), QString(ZoneNames::TABLE)) << "paid, so kept";
+    Server_Card *paid = offerFrom(players[0], keeper);
+    ASSERT_NE(paid, nullptr) << "PayCumulativeUpkeep is offered once the resolve commits";
+    EXPECT_EQ(offers(players[0]).size(), 1) << "and only once";
+}
+
+// CR 107.3: the X picked for a trigger's own cost stays off the card while a later question is open and after a
+// cancel; the committed resolve uses it.
+TEST_F(PlanningSideEffectsTest, APaidXIsNotKeptWhilePaused)
+{
+    startGame();
+    Server_Card *source = place(players[0], "Test X Asker", ZoneNames::TABLE);
+    ASSERT_NE(source, nullptr);
+    ASSERT_EQ(upkeep(players[0]), Response::RespOk);
+    Server_Card *offer = offerFrom(players[0], source);
+    ASSERT_NE(offer, nullptr);
+    const int offerX = offer->getXPaid();
+    const int sourceX = source->getXPaid();
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(players[0], 0), Response::RespOk); // pay
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickAmounts) << "X is picked";
+    ASSERT_EQ(answerAmount(players[0], 3), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the choice asks";
+    EXPECT_EQ(offer->getXPaid(), offerX) << "X is only planned";
+    EXPECT_EQ(source->getXPaid(), sourceX);
+    ASSERT_EQ(answer(players[0], -1), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(offer->getXPaid(), offerX) << "cancelled: nothing changed";
+    EXPECT_EQ(source->getXPaid(), sourceX);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    ASSERT_EQ(answer(players[0], 0), Response::RespOk);
+    ASSERT_EQ(answerAmount(players[0], 3), Response::RespOk);
+    ASSERT_EQ(answer(players[0], 0), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getLifeTotal(), 43) << "paid 3 life, gained X (3) and 3";
+}
+
+// CR 601.2b/f: a permanent spell's optional-cost answer stays off the card while its enter choice is open and after
+// a cancel at that prompt.
+TEST_F(PlanningSideEffectsTest, APermanentSpellsOptionalCostAnswerIsNotKeptWhilePaused)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Kicked Bear", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(spell->getOptionalCostPaid(), -1);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "was the cost paid?";
+    ASSERT_EQ(answer(players[0], 0), Response::RespOk); // paid
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the enter choice asks";
+    EXPECT_EQ(spell->getOptionalCostPaid(), -1) << "the answer is only planned";
+    ASSERT_EQ(answer(players[0], -1), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(spell->getOptionalCostPaid(), -1) << "cancelled: nothing changed";
+    EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
+
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    ASSERT_EQ(answer(players[0], 0), Response::RespOk);
+    ASSERT_EQ(answer(players[0], 0), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(spell->getOptionalCostPaid(), 1) << "kept once the resolve commits";
+}
+
+// CR 702.103e: a bestowed spell whose target is gone is planned as a creature. When that plan pauses at its enter
+// choice, the spell stays a bestowed Aura spell on the stack, so a cancel leaves it as cast; the committed resolve
+// keeps the bestow for undo.
+TEST_F(PlanningSideEffectsTest, ALostTargetBestowIsKeptWhilePaused)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Bestow Asker", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    spell->setBestowed(true);
+    spell->setVanishedTargets(1); // cast targeting a creature that has since left
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the enter choice asks";
+    EXPECT_TRUE(spell->isBestowed()) << "the spell is still on the stack as cast";
+    ASSERT_EQ(answer(players[0], -1), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(spell->isBestowed()) << "cancelled: nothing changed";
+    EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
+
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer(players[0], 0), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::TABLE)) << "entered as a creature";
+    EXPECT_FALSE(spell->isBestowed());
+    ASSERT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
+    EXPECT_TRUE(spell->isBestowed()) << "undo restores the bestowed spell";
 }
 
 } // namespace

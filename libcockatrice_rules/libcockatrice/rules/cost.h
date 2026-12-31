@@ -132,6 +132,9 @@ struct Cost
 
     /// Parses a `Cost$` value.
     static Cost parse(const QString &text);
+    /// For a payer that enforces xMin (the announced X must reach it): the `XMin<N>` token is read, so it is no longer
+    /// an unknown part. A cost with no X to bound keeps it unknown.
+    [[nodiscard]] Cost withXMinRead() const;
 
     /// The cost of casting `ability` (an `SP$` line): its `Cost$` when it has one, else the face's `ManaCost:`.
     static Cost forSpell(const CardFace &face, const ScriptAbility &ability);
