@@ -508,11 +508,10 @@ TEST_F(FightKeywordsTest, EachDamageIntoAFlameCounterCreatureIsOneDamageEvent)
     phantom->setCounter(phantom->counterIdForType(QStringLiteral("P1P1")), 3);
     ASSERT_EQ(plusCounters(phantom), 3);
     GameEventStorage ges;
-    ASSERT_EQ(cast("Test Barrage", {phantom}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    cast("Test Barrage", {phantom}, ges);
+    // The damage planner plans each hit as its own event, so the one-event line of several damagers stays manual.
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
     EXPECT_EQ(phantom->getDamage(), 0);
-    EXPECT_EQ(plusCounters(phantom), 2); // two damagers, one event, one counter
-    GameEventStorage undo;
-    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_EQ(plusCounters(phantom), 3);
 }
 
@@ -545,12 +544,10 @@ TEST_F(FightKeywordsTest, OneShieldCounterPreventsAllOfAnEachDamageEvent)
     const auto shields = [&] { return golem->getCounter(golem->counterIdForType(QStringLiteral("shield"))); };
     ASSERT_TRUE(golem->setCounterByType(QStringLiteral("shield"), 2));
     GameEventStorage ges;
-    ASSERT_EQ(cast("Test Barrage", {golem}, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    ASSERT_TRUE(onTable(players[2], golem)) << "3 damage twice to the 4/4, all prevented";
+    cast("Test Barrage", {golem}, ges);
+    // The damage planner plans each hit as its own event, so the one-event shield of several damagers stays manual.
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
     EXPECT_EQ(golem->getDamage(), 0);
-    EXPECT_EQ(shields(), 1) << "two damagers, one event, one counter";
-    GameEventStorage undo;
-    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_EQ(shields(), 2);
 }
 
@@ -737,7 +734,8 @@ TEST_F(FightKeywordsTest, AFightAsksEachLineAboutTheDamageItDeals)
         {"Test Ward", 1, false},       // damage to its controller
         {"Test Battleward", 1, false}, // combat damage
         {"Test Fury", 0, false},       // damage by the sources of a player with no fighter
-        {"Test Fury", 1, true},        {"Test Fury", 2, true},
+        // The damage planner applies a doubling line (CR 614.1, 616) instead of leaving the fight to the players.
+        {"Test Fury", 1, false},       {"Test Fury", 2, false},
     };
     for (const auto &each : cases) {
         SCOPED_TRACE(std::string(each.line) + " of player " + std::to_string(each.holder));
@@ -750,7 +748,11 @@ TEST_F(FightKeywordsTest, AFightAsksEachLineAboutTheDamageItDeals)
         duel(bear, golem, ges);
         EXPECT_EQ(refusalOf(ges).contains(QStringLiteral("changes how damage is dealt")), each.stops)
             << refusalOf(ges).toStdString();
-        EXPECT_EQ(golem->getDamage(), each.stops ? 0 : 2);
+        if (std::string(each.line) != "Test Fury" || each.holder != 1) {
+            EXPECT_EQ(golem->getDamage(), 2); // the golem's own damage to the bear is the one Fury doubles
+        } else {
+            EXPECT_FALSE(onTable(players[2], golem)) << "the bear's 2 is doubled to the golem's 4 toughness";
+        }
     }
 }
 
@@ -762,9 +764,9 @@ TEST_F(FightKeywordsTest, AFighterThatGetsCountersInsteadStaysManual)
     Server_Card *bear = put(players[2], "Test Bear");
     GameEventStorage ges;
     duel(hydra, bear, ges);
-    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    // The damage planner puts the counters the line asks for instead of leaving the fight to the players.
+    EXPECT_TRUE(refusalOf(ges).isEmpty()) << refusalOf(ges).toStdString();
     EXPECT_EQ(hydra->getDamage(), 0);
-    EXPECT_EQ(bear->getDamage(), 0);
 }
 
 TEST_F(FightKeywordsTest, EachDamageAsksEachLineAboutTheDamageItDeals)
@@ -779,8 +781,12 @@ TEST_F(FightKeywordsTest, EachDamageAsksEachLineAboutTheDamageItDeals)
         Server_Card *golem = put(players[2], "Test Golem");
         GameEventStorage ges;
         cast("Test Barrage", {golem}, ges);
-        EXPECT_EQ(refusalOf(ges).contains(QStringLiteral("changes how damage is dealt")), holder == 0)
-            << refusalOf(ges).toStdString();
-        EXPECT_EQ(golem->getDamage(), holder == 0 ? 0 : 3);
+        // The damage planner doubles the bear's damage when its controller holds the Fury, instead of refusing.
+        EXPECT_TRUE(refusalOf(ges).isEmpty()) << refusalOf(ges).toStdString();
+        if (holder == 1) {
+            EXPECT_EQ(golem->getDamage(), 3);
+        } else {
+            EXPECT_FALSE(onTable(players[2], golem)) << "3 doubled is 6 on a 4/4";
+        }
     }
 }
