@@ -1564,6 +1564,11 @@ QString runResolveSegment(SegmentContext &seg,
                         shouldPause || (before != QLatin1String("ChooseCard") && before != QLatin1String("Cleanup"));
                 }
             }
+            if (!shouldPause && !seg.repeatPass.contains(linkIndex) && api == QLatin1String("RingTemptsYou")) {
+                // #4733: the Ring-bearer is chosen among the creatures the player has once the earlier links have run:
+                // a creature they make counts, one they take off the battlefield doesn't (CR 608.2c, 701.54a).
+                shouldPause = true;
+            }
             if (shouldPause && !seg.isResume && !targetedLink) {
                 const rules::LinkGate pauseGate = rules::LinkGate::parse(linkGates.at(linkIndex));
                 if (pauseGate.present && !pauseGate.onBattlefield && !pauseGate.parentTarget &&

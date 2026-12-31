@@ -100,6 +100,12 @@ public:
 const char *kScripts[][2] = {
     {"ring",
      "Name:Test Ring\nManaCost:1 W\nTypes:Sorcery\nA:SP$ RingTemptsYou | SpellDescription$ The Ring tempts you.\n"},
+    {"omen", "Name:Test Omen\nManaCost:2 B\nTypes:Sorcery\n"
+             "A:SP$ Token | TokenScript$ b_3_3_wraith_menace | TokenOwner$ You | SubAbility$ Tempt\n"
+             "SVar:Tempt:DB$ RingTemptsYou\n"},
+    {"purge", "Name:Test Purge\nManaCost:2 B\nTypes:Sorcery\n"
+              "A:SP$ DestroyAll | ValidCards$ Creature.Imp | SubAbility$ Tempt\n"
+              "SVar:Tempt:DB$ RingTemptsYou\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"imp", "Name:Test Imp\nManaCost:1 B\nTypes:Creature Imp\nPT:1/1\n"},
     {"ogre", "Name:Test Ogre\nManaCost:3 R\nTypes:Creature Ogre\nPT:3/3\n"},
@@ -119,6 +125,8 @@ std::string makeDeck()
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Ring", "main");
     }
+    deck.addCard("Test Omen", "main");
+    deck.addCard("Test Purge", "main");
     deck.addCard("Test Watcher", "main");
     deck.addCard("Test Player Watcher", "main");
     for (int i = 0; i < 24; ++i) {
@@ -149,6 +157,8 @@ protected:
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
+        server.library.addTokenScript("b_3_3_wraith_menace", "Name:Wraith Token\nManaCost:no cost\nColors:black\n"
+                                                             "Types:Creature Wraith\nPT:3/3\nK:Menace\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -625,6 +635,65 @@ TEST_F(RingTemptsTest, NoCreatureStillTemptsButChoosesNoBearer)
     ASSERT_NE(topOfStack(a), nullptr);
     EXPECT_EQ(topOfStack(a)->getName(), QStringLiteral("Test Player Watcher"));
     EXPECT_EQ(offers(a), 1);
+}
+
+// #4733 (In the Darkness Bind Them): a creature made earlier in the same resolve can be the Ring-bearer.
+TEST_F(RingTemptsTest, ACreatureMadeJustBeforeBecomesTheOnlyBearer)
+{
+    startGame();
+    Server_Player *a = players[0];
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(a, put(a, "Test Omen", ZoneNames::STACK), ges), Response::RespOk);
+    const QList<Server_Card *> table = a->getZones().value(ZoneNames::TABLE)->getCards();
+    ASSERT_EQ(table.size(), 1);
+    EXPECT_TRUE(table.first()->isRingBearer());
+    EXPECT_EQ(levelOf(a), 1);
+    EXPECT_TRUE(ringOf(a)->getAnnotation().contains(QStringLiteral("Ring-bearer: Wraith")));
+
+    // The token and the Ring are one resolve, undone together.
+    ASSERT_EQ(undoResolve(a), Response::RespOk);
+    EXPECT_EQ(zoneSize(a, ZoneNames::TABLE), 0);
+    EXPECT_EQ(ringOf(a), nullptr);
+}
+
+TEST_F(RingTemptsTest, ACreatureMadeJustBeforeIsOneOfTheChoices)
+{
+    startGame();
+    Server_Player *a = players[0];
+    Server_Card *bear = put(a, "Test Bear", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(a, put(a, "Test Omen", ZoneNames::STACK), ges), Response::RespOk);
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_TRUE(ask.has_prompt()) << "two creatures: the player chooses";
+    ASSERT_EQ(ask.prompt().options_size(), 2);
+    Server_Card *wraith = nullptr;
+    for (Server_Card *card : a->getZones().value(ZoneNames::TABLE)->getCards()) {
+        wraith = card == bear ? wraith : card;
+    }
+    ASSERT_NE(wraith, nullptr);
+    const unsigned option = ask.prompt().options(0).card_id() == wraith->getId() ? 0 : 1;
+    GameEventStorage chosen;
+    pick(a, ges, option, chosen);
+    EXPECT_TRUE(wraith->isRingBearer());
+    EXPECT_FALSE(bear->isRingBearer());
+    EXPECT_EQ(levelOf(a), 1);
+    ASSERT_EQ(undoResolve(a), Response::RespOk);
+    EXPECT_EQ(zoneSize(a, ZoneNames::TABLE), 1);
+    EXPECT_EQ(ringOf(a), nullptr);
+}
+
+// The other way round: a creature that left earlier in the same resolve is no choice.
+TEST_F(RingTemptsTest, ACreatureDestroyedJustBeforeCannotBeChosen)
+{
+    startGame();
+    Server_Player *a = players[0];
+    put(a, "Test Imp", ZoneNames::TABLE);
+    Server_Card *bear = put(a, "Test Bear", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(a, put(a, "Test Purge", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_FALSE(requestOf(ges).has_prompt()) << "one creature is left";
+    EXPECT_TRUE(bear->isRingBearer());
+    EXPECT_EQ(zoneSize(a, ZoneNames::TABLE), 1);
 }
 
 TEST_F(RingTemptsTest, GainingControlOfTheBearerEndsItsBearing)
