@@ -1,14 +1,15 @@
 /** @file ludevic_cost_exile_test.cpp
  *  @brief Issue 4756 (CR 607.2a, 711.4): cards exiled by a cost paid on one face of a double-faced card are exiled with
- * the card, so the other face's `ExiledWithSource` readers find them. Uses the real Ludevic, Necrogenius // Olag script.
+ * the card, so the other face's `ExiledWithSource` readers find them. Uses the real Ludevic, Necrogenius // Olag
+ * script.
  *  @ingroup Tests
  */
 
 #include "game/game_config.h"
 #include "game/server_card.h"
+#include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_effect_statics.h"
-#include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "movecard_test_fixture.h"
@@ -19,7 +20,6 @@
 
 #include <QList>
 #include <QString>
-#include <utility>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
@@ -38,6 +38,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <utility>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -54,32 +55,44 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     // Ludevic, Necrogenius // Olag, Ludevic's Hubris, as the cardsfolder has it.
     {"ludevic_necrogenius_olag_ludevics_hubris",
-        "Name:Ludevic, Necrogenius\n"
-        "ManaCost:U B\n"
-        "Types:Legendary Creature Human Wizard\n"
-        "PT:2/3\n"
-        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigMill | TriggerDescription$ Whenever CARDNAME enters or attacks, mill a card.\n"
-        "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigMill | Secondary$ True | TriggerDescription$ Whenever CARDNAME enters or attacks, mill a card.\n"
-        "SVar:TrigMill:DB$ Mill | NumCards$ 1 | Defined$ You\n"
-        "A:AB$ SetState | Cost$ XMin1 X U U B B ExileFromGrave<X/Creature/creature cards> | Defined$ Self | Mode$ Transform | SorcerySpeed$ True | SpellDescription$ Transform NICKNAME. X can't be zero. Activate only as a sorcery.\n"
-        "SVar:X:Count$xPaid\n"
-        "DeckHas:Ability$Mill|Counters\n"
-        "DeckHints:Ability$Graveyard\n"
-        "AlternateMode:DoubleFaced\n"
-        "Oracle:Whenever Ludevic, Necrogenius enters or attacks, mill a card.\\n{X}{U}{U}{B}{B}, Exile X creature cards from your graveyard: Transform Ludevic. X can't be zero. Activate only as a sorcery.\n"
-        "\n"
-        "ALTERNATE\n"
-        "\n"
-        "Name:Olag, Ludevic's Hubris\n"
-        "ManaCost:no cost\n"
-        "Colors:blue,black\n"
-        "Types:Legendary Creature Zombie\n"
-        "PT:4/4\n"
-        "R:Event$ Transform | ValidCard$ Card.Self | ReplaceWith$ Copy | Description$ As this creature transforms into CARDNAME, it becomes a copy of a creature card exiled with it, except its name is Olag, Ludevic's Hubris, it's 4/4, and it's a legendary blue and black Zombie in addition to its other colors and types. Put a number of +1/+1 counters on NICKNAME equal to the number of creature cards exiled with it.\n"
-        "SVar:Copy:DB$ Clone | Choices$ Creature.ExiledWithSource | ChoiceZone$ Exile | NewName$ Olag, Ludevic's Hubris | SetPower$ 4 | SetToughness$ 4 | AddTypes$ Legendary & Zombie | AddColors$ Blue,Black | SubAbility$ DBPutCounter\n"
-        "SVar:DBPutCounter:DB$ PutCounter | CounterNum$ Y | CounterType$ P1P1\n"
-        "SVar:Y:Count$ValidExile Creature.ExiledWithSource\n"
-        "Oracle:As this creature transforms into Olag, Ludevic's Hubris, it becomes a copy of a creature card exiled with it, except its name is Olag, Ludevic's Hubris, it's 4/4, and it's a legendary blue and black Zombie in addition to its other colors and types. Put a number of +1/+1 counters on Olag equal to the number of creature cards exiled with it.\n"},
+     "Name:Ludevic, Necrogenius\n"
+     "ManaCost:U B\n"
+     "Types:Legendary Creature Human Wizard\n"
+     "PT:2/3\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigMill | "
+     "TriggerDescription$ Whenever CARDNAME enters or attacks, mill a card.\n"
+     "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigMill | Secondary$ True | TriggerDescription$ Whenever "
+     "CARDNAME enters or attacks, mill a card.\n"
+     "SVar:TrigMill:DB$ Mill | NumCards$ 1 | Defined$ You\n"
+     "A:AB$ SetState | Cost$ XMin1 X U U B B ExileFromGrave<X/Creature/creature cards> | Defined$ Self | Mode$ "
+     "Transform | SorcerySpeed$ True | SpellDescription$ Transform NICKNAME. X can't be zero. Activate only as a "
+     "sorcery.\n"
+     "SVar:X:Count$xPaid\n"
+     "DeckHas:Ability$Mill|Counters\n"
+     "DeckHints:Ability$Graveyard\n"
+     "AlternateMode:DoubleFaced\n"
+     "Oracle:Whenever Ludevic, Necrogenius enters or attacks, mill a card.\\n{X}{U}{U}{B}{B}, Exile X creature cards "
+     "from your graveyard: Transform Ludevic. X can't be zero. Activate only as a sorcery.\n"
+     "\n"
+     "ALTERNATE\n"
+     "\n"
+     "Name:Olag, Ludevic's Hubris\n"
+     "ManaCost:no cost\n"
+     "Colors:blue,black\n"
+     "Types:Legendary Creature Zombie\n"
+     "PT:4/4\n"
+     "R:Event$ Transform | ValidCard$ Card.Self | ReplaceWith$ Copy | Description$ As this creature transforms into "
+     "CARDNAME, it becomes a copy of a creature card exiled with it, except its name is Olag, Ludevic's Hubris, it's "
+     "4/4, and it's a legendary blue and black Zombie in addition to its other colors and types. Put a number of +1/+1 "
+     "counters on NICKNAME equal to the number of creature cards exiled with it.\n"
+     "SVar:Copy:DB$ Clone | Choices$ Creature.ExiledWithSource | ChoiceZone$ Exile | NewName$ Olag, Ludevic's Hubris | "
+     "SetPower$ 4 | SetToughness$ 4 | AddTypes$ Legendary & Zombie | AddColors$ Blue,Black | SubAbility$ DBPutCounter\n"
+     "SVar:DBPutCounter:DB$ PutCounter | CounterNum$ Y | CounterType$ P1P1\n"
+     "SVar:Y:Count$ValidExile Creature.ExiledWithSource\n"
+     "Oracle:As this creature transforms into Olag, Ludevic's Hubris, it becomes a copy of a creature card exiled with "
+     "it, except its name is Olag, Ludevic's Hubris, it's 4/4, and it's a legendary blue and black Zombie in addition "
+     "to its other colors and types. Put a number of +1/+1 counters on Olag equal to the number of creature cards "
+     "exiled with it.\n"},
 };
 
 std::string makeDeck()
