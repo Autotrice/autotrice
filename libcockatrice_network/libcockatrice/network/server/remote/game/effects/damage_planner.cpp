@@ -770,9 +770,9 @@ QString immediateDamageRefusal(Server_Game *game, const rules::CardScriptLibrary
     }
     const int controllerId = hit.sourceController ? hit.sourceController->getPlayerId() : hit.sourceControllerId;
     const effectsupport::DamageParties parties{hit.source, controllerId, hit.victim, hit.victimCard, hit.combat};
-    if (const Server_Card *replacer = blockingReplacer(library, serverrules::livePlayers(game),
-                                                       rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true, true,
-                                                       nullptr, effectsupport::EventSubject::ofDamage({parties}))) {
+    if (const Server_Card *replacer =
+            blockingReplacer(library, serverrules::livePlayers(game), rules::ReplacementSpec::DamageEvent, nullptr, {},
+                             {}, true, true, nullptr, effectsupport::EventSubject::ofDamage({parties}))) {
         return QStringLiteral("%1 changes how damage is dealt; tap it by hand").arg(replacer->getName());
     }
     const effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
