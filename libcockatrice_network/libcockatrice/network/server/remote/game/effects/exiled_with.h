@@ -27,13 +27,18 @@ int costPickParts(const rules::Cost &cost);
 /// it came from decides, not the one the host shows now: the host may have become a copy since, or stopped being one.
 bool hostReadsExiledWith(const rules::CardScriptLibrary &library, const Server_Card *spell, const Server_Card *host);
 
+/// EXILED-WITH: whether @p face has text that reads what was exiled with its card.
+bool faceReadsExiledWith(const rules::CardFace *face);
+
 /// EXILED-WITH: the writer for a card exiled with a host by a cost or a zone-change plan (other effect handlers add
 /// their own records where they exile): @p card (null: a token that ceased to exist, CR 111.7) was
-/// exiled with @p host (CR 607.2a), keyed by host serial and @p hostZoneChanges (CR 400.7). Returns the record's id;
+/// exiled with @p host (CR 607.2a), keyed by host serial and @p hostZoneChanges (CR 400.7). @p exiledByCard is the card
+/// whose ability did it (serverrules::linkedCardOfAbility; empty: not known). Returns the record's id;
 /// the caller owns its undo (removeEffectStaticById).
 int addExiledWithRecord(Server_Game *game,
                         Server_Card *host,
                         int hostZoneChanges,
+                        const QString &exiledByCard,
                         Server_Player *controller,
                         Server_Card *card,
                         bool fromCost = false);

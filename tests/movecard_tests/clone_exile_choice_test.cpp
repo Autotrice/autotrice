@@ -1,6 +1,8 @@
 /** @file clone_exile_choice_test.cpp
  *  @brief Issue 4784 (CR 707.2, 607.2a): a Clone link copies a card in exile that its source exiled (Lazav, Wearer of
  * Faces). Uses the real Lazav script.
+ *  Issue 4804 (CR 607.2a): a record names the card whose ability exiled, so what a permanent exiled as a copy and what
+ * its own abilities exiled stay apart. Uses the real Cemetery Prowler script too.
  *  @ingroup Tests
  */
 
@@ -13,8 +15,10 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_effect_statics.h"
+#include "game/server_exiled_with.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "game/server_rules_support.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
@@ -29,16 +33,20 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/copy_spec.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -67,6 +75,24 @@ const char *kScripts[][2] = {
              "AlternateMode:DoubleFaced\n\nALTERNATE\n\n"
              "Name:Test Twin Back\nManaCost:no cost\nTypes:Creature Horror\nPT:3/3\n"
              "A:AB$ Clone | Cost$ 2 | Choices$ Creature.ExiledWithSource | ChoiceZone$ Exile\n"},
+    {"spell", "Name:Test Beast\nManaCost:3 G\nTypes:Creature Beast\nPT:4/4\n"},
+    {"cemetery_prowler",
+     "Name:Cemetery Prowler\n"
+     "ManaCost:1 G G\n"
+     "Types:Creature Wolf\n"
+     "PT:3/4\n"
+     "K:Vigilance\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile | "
+     "TriggerDescription$ When CARDNAME enters or attacks, exile a card from a graveyard.\n"
+     "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigExile | Secondary$ True | TriggerDescription$ Whenever "
+     "CARDNAME enters or attacks, exile a card from a graveyard.\n"
+     "SVar:TrigExile:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | "
+     "SelectPrompt$ Select a card in a graveyard | Mandatory$ True | Hidden$ True | AILogic$ "
+     "ExilePreference:MostProminentNonLandNonExiledOwnType\n"
+     "S:Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Amount$ AffectedX | Activator$ You | Description$ Spells "
+     "you "
+     "cast cost {1} less to cast for each card type they share with cards exiled with CARDNAME.\n"
+     "SVar:AffectedX:Count$TypesSharedWith ValidExile Card.ExiledWithSource\n"},
     {"lazav_wearer_of_faces",
      "Name:Lazav, Wearer of Faces\n"
      "ManaCost:U B\n"
@@ -85,11 +111,14 @@ const char *kScripts[][2] = {
      "Oracle:Whenever Lazav attacks, exile target card from a graveyard, then investigate.\n"},
 };
 
+const QString kLazav = QStringLiteral("Lazav, Wearer of Faces");
+const QString kProwler = QStringLiteral("Cemetery Prowler");
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Giant", "Lazav, Wearer of Faces", "Test Digger", "Test Graver", "Test Twin"}) {
+    for (const char *name : {"Test Bear", "Test Giant", "Lazav, Wearer of Faces", "Test Digger", "Test Graver",
+                             "Test Twin", "Test Beast"}) {
         for (int i = 0; i < 10; ++i) {
             deck.addCard(name, "main");
         }
@@ -174,21 +203,90 @@ public:
         return player->cmdCreateArrow(cmd, rc, ges);
     }
 
-    /// The names of the cards recorded as exiled with @p host.
+    /// The names of the cards recorded as exiled with @p host, whichever card's ability did it.
     QStringList recordedWith(const Server_Card *host) const
     {
         QStringList names;
-        for (const Server_Card *card : serverrules::exiledWithHost(game, host)) {
+        for (const EffectStatic &entry : game->getEffectStatics()) {
+            if (entry.exiledWith && serverrules::isEffectSource(entry, host) && !entry.remembered.isEmpty()) {
+                names.append(entry.remembered.first().card->getName());
+            }
+        }
+        names.sort();
+        return names;
+    }
+
+    /// The cards whose abilities made the records of @p host.
+    QStringList exiledByCards(const Server_Card *host) const
+    {
+        QStringList names;
+        for (const EffectStatic &entry : game->getEffectStatics()) {
+            if (entry.exiledWith && serverrules::isEffectSource(entry, host)) {
+                names.append(entry.exiledByCard);
+            }
+        }
+        names.sort();
+        return names;
+    }
+
+    /// The names of the cards the text @p host shows now reads as exiled with it.
+    QStringList readBy(const Server_Card *host) const
+    {
+        QStringList names;
+        for (const Server_Card *card :
+             serverrules::exiledWithHost(game, server.library, host).value_or(QSet<const Server_Card *>())) {
             names.append(card->getName());
         }
         names.sort();
         return names;
     }
 
-    void becomeCopy(Server_Card *card, const QString &name)
+    std::string costOf(const Server_Card *spell)
+    {
+        Command_PayCost cmd;
+        cmd.set_card_id(spell->getId());
+        cmd.set_preview(true);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->cmdPayCost(cmd, rc, ges), Response::RespOk);
+        const auto *response = dynamic_cast<const Response_PayCost *>(rc.getResponseExtension());
+        return response ? response->cost() : std::string("no response");
+    }
+
+    /// Resolves @p ability, answering each question with its first option.
+    void resolveFully(Server_Card *ability)
     {
         GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk);
+        while (game->getPendingResolve()) {
+            GameCommand command;
+            auto *answer = command.MutableExtension(Command_PromptResponse::ext);
+            answer->set_prompt_id(game->getPendingResolve()->promptId);
+            answer->add_option(0);
+            ResponseContainer rc(0);
+            GameEventStorage answered;
+            ASSERT_EQ(players[0]->processGameCommand(command, rc, answered), Response::RespOk);
+        }
+    }
+
+    Server_Card *offerOnStack() const
+    {
+        Server_Card *found = nullptr;
+        for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+            found = card->isOfferedTrigger() ? card : found;
+        }
+        return found;
+    }
+
+    void becomeCopy(Server_Card *card, const QString &name)
+    {
         QList<ResolveUndoStep> steps;
+        becomeCopy(card, name, steps);
+    }
+
+    void becomeCopy(Server_Card *card, const QString &name, QList<ResolveUndoStep> &steps)
+    {
+        GameEventStorage ges;
         CopyOrigin origin;
         origin.name = name;
         origin.copyOf = name;
@@ -267,7 +365,7 @@ TEST_F(CloneExileChoiceTest, SourceBecomesACopyOfACreatureCardItExiled)
     ASSERT_NE(giant, nullptr);
     // The graveyard exile in Lazav's attack trigger is recorded with Lazav (CR 607.2a); the giant was exiled by
     // something else.
-    effecthandlers::addExiledWithRecord(game, lazav, lazav->getZoneChanges(), players[0], bear);
+    effecthandlers::addExiledWithRecord(game, lazav, lazav->getZoneChanges(), kLazav, players[0], bear);
 
     PlanFixture f;
     f.answer = effectsupport::cardOptionKey(bear);
@@ -351,7 +449,7 @@ TEST_F(CloneExileChoiceTest, ACardExiledWhileTheSourceIsATemporaryCopyIsRecorded
     Server_Card *lazav = put(players[0], "Lazav, Wearer of Faces");
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::EXILE);
     Server_Card *giant = put(players[1], "Test Giant", ZoneNames::GRAVE);
-    effecthandlers::addExiledWithRecord(game, lazav, lazav->getZoneChanges(), players[0], bear);
+    effecthandlers::addExiledWithRecord(game, lazav, lazav->getZoneChanges(), kLazav, players[0], bear);
 
     Server_Card *attack = offer(lazav, "Lazav, Wearer of Faces", 0);
     ASSERT_NE(attack, nullptr);
@@ -413,7 +511,7 @@ TEST_F(CloneExileChoiceTest, TheReaderIsJudgedByItsOwnFaceWhileTheSourceIsACopy)
     startGame();
     Server_Card *lazav = put(players[0], "Lazav, Wearer of Faces");
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::EXILE);
-    effecthandlers::addExiledWithRecord(game, lazav, lazav->getZoneChanges(), players[0], bear);
+    effecthandlers::addExiledWithRecord(game, lazav, lazav->getZoneChanges(), kLazav, players[0], bear);
     PlanFixture f;
     f.spell = offer(lazav, "Lazav, Wearer of Faces", 1);
     f.answer = effectsupport::cardOptionKey(bear);
@@ -436,6 +534,126 @@ TEST_F(CloneExileChoiceTest, ADoubleFacedCardKeepsItsLinkWhileItIsACopy)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], attack, ges), Response::RespOk);
     EXPECT_EQ(recordedWith(twin), QStringList{"Test Giant"});
+}
+
+/// Issue 4804, example 1: what Lazav's own trigger exiled is not exiled with Cemetery Prowler once he is a copy of it.
+TEST_F(CloneExileChoiceTest, ACopysCostReductionDoesNotCountWhatTheCardItselfExiled)
+{
+    startGame();
+    Server_Card *lazav = put(players[0], kLazav);
+    Server_Card *giant = put(players[1], "Test Giant", ZoneNames::GRAVE);
+    Server_Card *beast = put(players[0], "Test Beast", ZoneNames::STACK);
+    const std::string full = costOf(beast);
+    Server_Card *attack = offer(lazav, kLazav, 0);
+    ASSERT_EQ(target(players[0], attack, giant), Response::RespOk);
+    ASSERT_NO_FATAL_FAILURE(resolveFully(attack));
+    ASSERT_EQ(giant->getZone()->getName(), QString(ZoneNames::EXILE));
+    EXPECT_EQ(exiledByCards(lazav), QStringList{kLazav});
+
+    becomeCopy(lazav, kProwler);
+    EXPECT_EQ(readBy(lazav), QStringList());
+    EXPECT_EQ(costOf(beast), full) << "both are creature cards, but Prowler's ability exiled nothing";
+
+    // Undo takes the record back with the exile; doing it again, now as a copy, still names Lazav.
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(exiledByCards(lazav), QStringList());
+    Server_Card *again = offerOnStack();
+    ASSERT_NE(again, nullptr);
+    ASSERT_NO_FATAL_FAILURE(resolveFully(again));
+    EXPECT_EQ(exiledByCards(lazav), QStringList{kLazav});
+    EXPECT_EQ(costOf(beast), full);
+}
+
+/// Issue 4804, example 2: what Lazav exiled as a copy of Cemetery Prowler is counted by the copy, and is not his once
+/// the copy ends.
+TEST_F(CloneExileChoiceTest, ACardExiledAsACopyIsReadByTheCopyAndNotByTheCardItself)
+{
+    startGame();
+    Server_Card *lazav = put(players[0], kLazav);
+    Server_Card *giant = put(players[0], "Test Giant", ZoneNames::GRAVE);
+    Server_Card *beast = put(players[0], "Test Beast", ZoneNames::STACK);
+    const std::string full = costOf(beast);
+    QList<ResolveUndoStep> copySteps;
+    becomeCopy(lazav, kProwler, copySteps);
+    ASSERT_EQ(copySteps.size(), 1);
+    ASSERT_NO_FATAL_FAILURE(resolveFully(offer(lazav, kProwler, 1)));
+    ASSERT_EQ(giant->getZone()->getName(), QString(ZoneNames::EXILE));
+    EXPECT_EQ(exiledByCards(lazav), QStringList{kProwler});
+    EXPECT_EQ(readBy(lazav), QStringList{"Test Giant"});
+    EXPECT_NE(costOf(beast), full) << "a copy has both linked abilities";
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(exiledByCards(lazav), QStringList());
+    EXPECT_EQ(costOf(beast), full);
+    Server_Card *again = offerOnStack();
+    ASSERT_NE(again, nullptr);
+    ASSERT_NO_FATAL_FAILURE(resolveFully(again));
+    EXPECT_EQ(exiledByCards(lazav), QStringList{kProwler});
+
+    GameEventStorage ended;
+    EffectHandlerRegistry::instance().find("Clone")->undo(game, copySteps.first(), ended);
+    ASSERT_TRUE(lazav->getCopyOf().isEmpty());
+    PlanFixture f;
+    f.spell = offer(lazav, kLazav, 1);
+    EffectPlan plan;
+    EXPECT_EQ(planClone(*this, kLazavClone, lazav, f, plan).toStdString(), std::string());
+    EXPECT_TRUE(f.asked.isEmpty()) << "Prowler's trigger exiled it, not one of Lazav's abilities";
+    EXPECT_TRUE(plan.effects.isEmpty());
+    EXPECT_EQ(recordedWith(lazav), QStringList{"Test Giant"}) << "the record itself is still there";
+}
+
+/// Both faces of a double-faced card are one card, also around a copy.
+TEST_F(CloneExileChoiceTest, TheBackFaceReadsWhatTheFrontFaceExiled)
+{
+    startGame();
+    Server_Card *twin = put(players[0], "Test Twin");
+    Server_Card *giant = put(players[1], "Test Giant", ZoneNames::GRAVE);
+    Server_Card *attack = offer(twin, "Test Twin", 0);
+    ASSERT_EQ(target(players[0], attack, giant), Response::RespOk);
+    ASSERT_NO_FATAL_FAILURE(resolveFully(attack));
+    twin->setActiveFace("Test Twin Back");
+    EXPECT_EQ(readBy(twin), QStringList{"Test Giant"});
+    becomeCopy(twin, "Test Bear");
+    EXPECT_EQ(readBy(twin), QStringList());
+    EXPECT_EQ(exiledByCards(twin), QStringList{"Test Twin"});
+}
+
+/// The rules for the other kinds of text: a grant is its grantor's, a token's is its script's, and two merged cards
+/// that both read what they exiled can't be told apart. A record without a card reads as before.
+TEST_F(CloneExileChoiceTest, GrantedTokenMergedAndUnnamedRecords)
+{
+    startGame();
+    Server_Card *lazav = put(players[0], kLazav);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::EXILE);
+    const auto cardOf = [&](const Server_Card *spell, const Server_Card *host) {
+        return serverrules::linkedCardOfAbility(server.library, spell, host).value_or("unclear").toStdString();
+    };
+    EXPECT_EQ(cardOf(offer(lazav, "Test Graver", rules::kGrantedTriggerOffer), lazav), "Test Graver");
+    EXPECT_EQ(cardOf(offer(lazav, kLazav, 0), lazav), kLazav.toStdString());
+
+    GameEventStorage ges;
+    Server_Card *clue =
+        players[0]->createTokenCard(zone(players[0], ZoneNames::TABLE),
+                                    {"Clue", QString(), "c_a_clue_draw", "Artifact Clue"}, 0, 0, QString(), true, ges);
+    ASSERT_NE(clue, nullptr);
+    EXPECT_EQ(cardOf(nullptr, clue), "Clue Token");
+
+    effecthandlers::addExiledWithRecord(game, lazav, lazav->getZoneChanges(), QString(), players[0], bear);
+    EXPECT_EQ(readBy(lazav), QStringList{"Test Bear"});
+
+    Server_CardZone *hand = zone(players[0], ZoneNames::DECK);
+    Server_Card *twin = nullptr;
+    for (Server_Card *card : hand->getCards()) {
+        twin = card->getName() == QLatin1String("Test Twin") ? card : twin;
+    }
+    ASSERT_NE(twin, nullptr);
+    hand->removeCard(twin);
+    lazav->appendMergedCard(twin);
+    EXPECT_EQ(cardOf(nullptr, lazav), "unclear");
+    EXPECT_FALSE(serverrules::exiledWithHost(game, server.library, lazav).has_value());
+    EXPECT_EQ(cardOf(offer(lazav, "Test Twin", 0), lazav), "Test Twin") << "a trigger names its own component";
 }
 
 TEST_F(CloneExileChoiceTest, NothingExiledWithTheSourceChangesNothing)

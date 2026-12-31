@@ -5712,37 +5712,6 @@ void lastExilingObject(const QList<EffectStatic> &entries, const Server_Card *ho
     }
 }
 
-QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *host)
-{
-    QSet<const Server_Card *> out;
-    if (!game || !host) {
-        return out;
-    }
-    const QList<EffectStatic> entries = game->getEffectStatics();
-    // The host's id and zone-change count: its own while it is on a battlefield, else those of the last object it was
-    // that exiled a card.
-    int hostId = host->getZone() && host->getZone()->getName() == QLatin1String(ZoneNames::TABLE) ? host->getId() : -1;
-    int hostChanges = hostId >= 0 ? host->getZoneChanges() : -1;
-    if (hostId < 0) {
-        lastExilingObject(entries, host, hostId, hostChanges);
-    }
-    for (const EffectStatic &entry : entries) {
-        if (!entry.exiledWith || entry.remembered.isEmpty() || !isEffectSource(entry, host)) {
-            continue;
-        }
-        const bool sameObject = hostChanges >= 0 && entry.sourceZoneChanges >= 0
-                                    ? entry.sourceZoneChanges == hostChanges
-                                    : entry.sourceCardId == hostId;
-        if (!sameObject || !rememberedObjectPresent(game, entry.remembered.first())) {
-            continue;
-        }
-        if (const Server_Card *card = rememberedCard(game, entry.remembered.first())) {
-            out.insert(card);
-        }
-    }
-    return out;
-}
-
 namespace
 {
 
