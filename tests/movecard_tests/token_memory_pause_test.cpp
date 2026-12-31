@@ -112,6 +112,17 @@ const char *kScripts[][2] = {
      "Battlefield | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigDmg | "
      "TriggerDescription$ Whenever a creature you control enters, deal 1 damage to each opponent.\nSVar:TrigDmg:DB$ "
      "DealDamage | Defined$ Player.Opponent | NumDmg$ 1\n"},
+    // Welcoming Vampire's and Staff of the Storyteller's conditions, and the first with what the token becomes.
+    {"host",
+     "Name:Test Host\nManaCost:1 R\nTypes:Enchantment\nT:Mode$ ChangesZoneAll | ValidCards$ "
+     "Creature.powerLE2+YouCtrl+Other | Destination$ Battlefield | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
+     "SVar:TrigDmg:DB$ DealDamage | Defined$ Player.Opponent | NumDmg$ 1\n"},
+    {"teller", "Name:Test Teller\nManaCost:1 R\nTypes:Enchantment\nT:Mode$ TokenCreatedOnce | ValidToken$ "
+               "Creature.YouOwn | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
+               "SVar:TrigDmg:DB$ DealDamage | Defined$ Player.Opponent | NumDmg$ 1\n"},
+    {"hoarder", "Name:Test Hoarder\nManaCost:1 R\nTypes:Enchantment\nT:Mode$ ChangesZoneAll | ValidCards$ "
+                "Artifact.YouCtrl+Other | Destination$ Battlefield | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
+                "SVar:TrigDmg:DB$ DealDamage | Defined$ Player.Opponent | NumDmg$ 1\n"},
     {"blade", "Name:Test Blade\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -131,7 +142,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Beast", "Test Soldier", "Test Engineer", "Test Engineer", "Test Engineer",
-                             "Test Mint", "Test Tremors", "Test Blade"}) {
+                             "Test Mint", "Test Tremors", "Test Host", "Test Teller", "Test Hoarder", "Test Blade"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -319,6 +330,8 @@ protected:
         return player->cmdPromptResponse(cmd, rc, ges);
     }
 
+    void triggersOnTheTokenAsItEntered(const char *watcher);
+
     static Server_Card *offerOn(Server_Player *player)
     {
         for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
@@ -471,16 +484,16 @@ static int lifeOf(Server_Player *player)
     return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
 }
 
-// CR 603.6a, 603.10: an enters trigger is judged on the permanent as it entered. The Myr enters as a creature and
-// becomes a Treasure copy while the resolve is paused; Impact Tremors still triggers.
-TEST_F(TokenMemoryPauseTest, EntersTriggerSeesTheTokenAsItEnteredNotAsTheCopyItBecame)
+/// CR 603.6a, 603.10: an enters trigger is judged on the permanent as it entered. A creature token enters and becomes a
+/// Treasure copy while the resolve is paused; @p watcher, which triggers on a creature, still triggers, once.
+void TokenMemoryPauseTest::triggersOnTheTokenAsItEntered(const char *watcher)
 {
     startGame();
-    put(players[0], "Test Tremors", ZoneNames::TABLE);
     GameEventStorage mintGes;
     ASSERT_EQ(resolveByCommand(players[0], put(players[0], "Test Mint", ZoneNames::STACK), mintGes), Response::RespOk);
     Server_Card *treasure = only(players[0]);
     ASSERT_NE(treasure, nullptr);
+    put(players[0], watcher, ZoneNames::TABLE);
     ASSERT_EQ(offerOn(players[0]), nullptr);
 
     GameEventStorage ges;
@@ -493,13 +506,47 @@ TEST_F(TokenMemoryPauseTest, EntersTriggerSeesTheTokenAsItEnteredNotAsTheCopyItB
     }
     ASSERT_NE(myr, nullptr);
     EXPECT_FALSE(myr->getCopyOf().isEmpty());
-    // The offer is Impact Tremors'; resolving it deals the damage.
+    // The offer is the watcher's; resolving it deals the damage.
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
     const int before = lifeOf(players[1]);
     GameEventStorage again;
     ASSERT_EQ(resolveByCommand(players[0], offer, again), Response::RespOk);
     EXPECT_EQ(lifeOf(players[1]), before - 1);
+    EXPECT_EQ(offerOn(players[0]), nullptr);
+}
+
+// Impact Tremors.
+TEST_F(TokenMemoryPauseTest, EntersTriggerSeesTheTokenAsItEnteredNotAsTheCopyItBecame)
+{
+    triggersOnTheTokenAsItEntered("Test Tremors");
+}
+
+// Welcoming Vampire: "one or more other creatures you control with power 2 or less enter".
+TEST_F(TokenMemoryPauseTest, BatchEntersTriggerSeesTheTokenAsItEntered)
+{
+    triggersOnTheTokenAsItEntered("Test Host");
+}
+
+// Staff of the Storyteller: "whenever you create one or more creature tokens".
+TEST_F(TokenMemoryPauseTest, TokenCreatedTriggerSeesTheTokenAsItEntered)
+{
+    triggersOnTheTokenAsItEntered("Test Teller");
+}
+
+// The other way round: the token was no artifact when it entered.
+TEST_F(TokenMemoryPauseTest, BatchEntersTriggerDoesNotSeeWhatTheTokenBecame)
+{
+    startGame();
+    GameEventStorage mintGes;
+    ASSERT_EQ(resolveByCommand(players[0], put(players[0], "Test Mint", ZoneNames::STACK), mintGes), Response::RespOk);
+    Server_Card *treasure = only(players[0]);
+    put(players[0], "Test Hoarder", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveByCommand(players[0], put(players[0], "Test Engineer", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_TRUE(answerWithCard(game, players[0], treasure));
+    EXPECT_EQ(offerOn(players[0]), nullptr);
 }
 
 // CR 707.2, 613.2a: a later copy effect applies over an earlier one, so a token that is already a copy becomes a copy

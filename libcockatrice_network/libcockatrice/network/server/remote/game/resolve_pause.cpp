@@ -91,6 +91,8 @@ void holdTriggers(Server_Game *game)
                 subject->getZone() && subject->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
                 event.facts = serverrules::factsOf(*library, subject, true);
                 event.factsFrozen = true;
+            } else if (library && readCreatedTokenFacts(*library, event)) {
+                event.factsFrozen = true; // the same tokens as one batch ("one or more creatures enter")
             }
             pending->paused->heldTriggers.append(event);
         }
