@@ -90,13 +90,13 @@ struct SbaState
     /// listed, with 0 damage too. A creature dies for lethal damage here only when it was not lethal under its old
     /// toughness (so the damage step that dealt the damage already handled it) and either its damage is unchanged or
     /// the newest resolve record's Damage steps account for the change. Damage a player set by hand is never acted on.
-    QHash<const Server_Card *, QPair<int, int>> damageSeen;
+    QHash<quintptr, QPair<int, int>> damageSeen; ///< keyed by Server_Card::getSerial(), not by address
     /// A print of the newest resolve record the last pass saw, so its damage steps count as new only once.
     QString recordSeen;
-    /// Battlefield cards that had a loyalty counter above 0 when the last pass ended (compared by address, never read).
+    /// Battlefield cards that had a loyalty counter above 0 when the last pass ended (held by serial).
     /// A planeswalker is put into the graveyard for 0 loyalty only when it is listed here, so one whose loyalty
     /// the server never tracked (a manual card, or one a player placed without counters) is left alone.
-    QSet<const Server_Card *> loyaltySeen;
+    QSet<quintptr> loyaltySeen;
 };
 
 /**

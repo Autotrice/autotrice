@@ -284,6 +284,22 @@ TEST(SerialIdentityGuard, NoRecordHeldAcrossCommandsKeepsARawCardPointer)
                                << bad.join(QLatin1Char('\n')).toStdString();
 }
 
+// #4660: SbaState is kept by Server_Game between commands. Its card memory is keyed by Server_Card::getSerial(), never
+// by address. ptUncertain is the one address set left: recomputeStatics refills it on every pass (see the PR notes).
+TEST(SerialIdentityGuard, SbaStateKeysItsCardMemoryBySerial)
+{
+    const QStringList body = structBody(QStringLiteral("server_sba.h"), QStringLiteral("SbaState"));
+    ASSERT_FALSE(body.isEmpty());
+    QStringList bad;
+    for (const QString &line : body) {
+        if (line.contains(QStringLiteral("Server_Card")) && !line.contains(QStringLiteral("ptUncertain"))) {
+            bad.append(line.trimmed());
+        }
+    }
+    EXPECT_TRUE(bad.isEmpty()) << "SbaState keys cards by address (use Server_Card::getSerial()):\n"
+                               << bad.join(QLatin1Char('\n')).toStdString();
+}
+
 namespace
 {
 /// One function of a source: its first line number and its code lines, split at lines that open at column 0.
