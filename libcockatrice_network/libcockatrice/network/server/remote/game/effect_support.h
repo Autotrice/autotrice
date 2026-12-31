@@ -48,6 +48,10 @@ struct ScriptAbility;
 namespace effectsupport
 {
 
+/// Count$ResolvedThisTurn as the resolve of @p ctx begins: the resolutions already counted on the source, plus this
+/// one. Unset for an offer that isn't counted (granted, effect, Saga, Ward, ...).
+std::optional<int> resolutionNumberOf(const EffectPlanContext &ctx);
+
 /// CR 400.7 / 608.2b: whether a recorded object (a card and the zone-change count it had when recorded) is still the
 /// same object, is gone or is a new object, or the server has no record to judge it by (Unknown).
 enum class ObjectState

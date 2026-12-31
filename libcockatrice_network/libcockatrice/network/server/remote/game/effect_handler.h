@@ -210,6 +210,9 @@ struct EffectPlanContext
     Server_Player *caster = nullptr;
     const rules::CardScriptLibrary *library = nullptr;
     Server_Card *spell = nullptr; ///< the spell or offered trigger being resolved, on the caster's stack
+    /// Count$ResolvedThisTurn, fixed when the resolve began: a resolve that pauses and goes on is one resolution, and
+    /// its first part already counted it on the source. Unset: worked out from the source.
+    std::optional<int> resolutionNumber;
     /// SVars of the face being resolved, for amounts such as `NumDmg$ X` (effectsupport::amountOf). When null the
     /// spell's active face is used.
     /// Mutable so a `RollDice | ResultSVar$` link can point it at rolledSvars for the links planned after it.

@@ -256,6 +256,10 @@ QString runResolveSegment(SegmentContext &seg,
     handlerContext.caster = caster;
     handlerContext.library = &library;
     handlerContext.spell = card;
+    if (!seg.isResume) {
+        seg.resolutionNumber = effectsupport::resolutionNumberOf(handlerContext);
+    }
+    handlerContext.resolutionNumber = seg.resolutionNumber;
     handlerContext.svars = &face.svars;
     handlerContext.readLibraryCards = &prompts.readLibraryCards;
     handlerContext.sourcePermanent = sourcePermanent;
@@ -4375,8 +4379,10 @@ QString runResolveSegment(SegmentContext &seg,
         }
         seg.paused->discard = (pauseApiName == QLatin1String("Discard"));
         seg.paused->pauseApi = pauseApiName;
-        seg.paused->pauseNoun =
-            pauseApiName == QLatin1String("Repeat") ? QStringLiteral("repeat choice") : pauseApiName.toLower();
+        seg.paused->pauseNoun = pauseApiName == QLatin1String("Repeat") ? QStringLiteral("repeat choice")
+                                : pauseApiName == QLatin1String("RingTemptsYou")
+                                    ? QStringLiteral("choice of a Ring-bearer")
+                                    : pauseApiName.toLower();
         seg.paused->source = sourcePermanent;
         seg.paused->damageEvents.append(damageEvents);
         seg.paused->dealt.clear();
@@ -4447,6 +4453,7 @@ QString runResolveSegment(SegmentContext &seg,
         resume->spellAscends = spellAscends;
         resume->readAheadChapter = readAheadChapter;
         resume->chapterResolvedNoted = seg.chapterResolvedNoted;
+        resume->resolutionNumber = seg.resolutionNumber;
         resume->resolvedLimitPlayerId = resolvedLimitPlayerId;
         resume->resolvedLimitZone = resolvedLimitZone;
         resume->resolvedLimitCardId = resolvedLimitCardId;

@@ -682,6 +682,36 @@ TEST_F(RingTemptsTest, ACreatureMadeJustBeforeIsOneOfTheChoices)
     EXPECT_EQ(ringOf(a), nullptr);
 }
 
+// Closed without an answer, the notice says what is missing in the players' words, and how to get it.
+TEST_F(RingTemptsTest, CancellingTheQuestionSaysHowToChooseAgain)
+{
+    startGame();
+    Server_Player *a = players[0];
+    put(a, "Test Bear", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(a, put(a, "Test Omen", ZoneNames::STACK), ges), Response::RespOk);
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_TRUE(ask.has_prompt());
+    Command_PromptResponse cmd;
+    cmd.set_prompt_id(ask.prompt().prompt_id());
+    cmd.set_cancel(true);
+    ResponseContainer rc(0);
+    GameEventStorage closed;
+    ASSERT_EQ(a->cmdPromptResponse(cmd, rc, closed), Response::RespOk);
+    QString reason;
+    for (const auto *item : closed.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext)) {
+            reason += QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+        }
+    }
+    EXPECT_TRUE(
+        reason.startsWith(QStringLiteral("undo and resolve again to choose: the choice of a Ring-bearer was not "
+                                         "made")))
+        << reason.toStdString();
+    EXPECT_EQ(ringOf(a), nullptr);
+}
+
 // The other way round: a creature that left earlier in the same resolve is no choice.
 TEST_F(RingTemptsTest, ACreatureDestroyedJustBeforeCannotBeChosen)
 {
