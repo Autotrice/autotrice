@@ -6145,6 +6145,23 @@ void fillBoardPowerExtremes(rules::BoardView &board)
 }
 
 /// What counts can see from @p source's side of the table. Face-down permanents carry no types.
+std::shared_ptr<const rules::BoardView> buildBoardSharedForGame(Server_Game *game,
+                                                                const QList<Server_Player *> &players,
+                                                                const rules::CardScriptLibrary &library,
+                                                                Server_Player *controller,
+                                                                const Server_Card *source,
+                                                                bool typesMutable)
+{
+    std::shared_ptr<const rules::BoardView> shared =
+        buildBoardShared(players, library, controller, source, typesMutable);
+    if (!game || !controller || controller->getGame() == game) {
+        return shared;
+    }
+    auto copy = std::make_shared<rules::BoardView>(*shared);
+    copy->yourTurn = game->getActivePlayer() == controller->getPlayerId();
+    return copy;
+}
+
 std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Player *> &players,
                                                          const rules::CardScriptLibrary &library,
                                                          const Server_Player *controller,
@@ -7210,15 +7227,9 @@ rules::Match staticConditionMatch(Server_Game *game,
     if (!game || !controller || !condition.measurable(face.svars)) {
         return rules::Match::Unknown;
     }
-    const std::shared_ptr<const rules::BoardView> shared =
-        buildBoardShared(players, library, controller, source, anyTypeChangingStatic(players, library));
-    // buildBoard already reads yourTurn from the controller's own game; only copy when @p game is a different one.
-    if (controller->getGame() == game) {
-        return condition.evaluate(condition.measure(*shared, face.svars));
-    }
-    rules::BoardView board = *shared;
-    board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
-    return condition.evaluate(condition.measure(board, face.svars));
+    const std::shared_ptr<const rules::BoardView> board =
+        buildBoardSharedForGame(game, players, library, controller, source, anyTypeChangingStatic(players, library));
+    return condition.evaluate(condition.measure(*board, face.svars));
 }
 
 } // namespace serverrules

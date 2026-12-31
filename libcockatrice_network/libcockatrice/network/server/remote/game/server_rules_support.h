@@ -590,6 +590,16 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
                                                          bool typesMutable,
                                                          bool includeKeywords = true);
 
+/// buildBoardShared() for a board read on behalf of @p game: the shared board when @p controller sits in @p game
+/// (buildBoard already reads yourTurn from the controller's own game), else a copy whose yourTurn is read from
+/// @p game's active player.
+std::shared_ptr<const rules::BoardView> buildBoardSharedForGame(Server_Game *game,
+                                                                const QList<Server_Player *> &players,
+                                                                const rules::CardScriptLibrary &library,
+                                                                Server_Player *controller,
+                                                                const Server_Card *source,
+                                                                bool typesMutable);
+
 /// The game's turn history as selectors see it: the game's own history, or while a trigger resolves a shallow copy
 /// carrying that trigger's objects (`TriggeredCard` and kin) for the stored move snapshots. Null when the game keeps
 /// no history.

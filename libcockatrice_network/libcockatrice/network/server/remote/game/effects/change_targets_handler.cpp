@@ -390,18 +390,22 @@ public:
             if (spell == ctx.spell) {
                 return QStringLiteral("%1 can't change its own target").arg(nameOf(spell));
             }
-            auto *controller =
-                spell->getZone() ? qobject_cast<Server_Player *>(spell->getZone()->getPlayer()) : nullptr;
-            if (!controller) {
+            // The player holding the spell's stack and arrows now; an earlier ControlSpell link of this resolve moves
+            // both only when it runs, so the arrows are read from the holder.
+            auto *holder = spell->getZone() ? qobject_cast<Server_Player *>(spell->getZone()->getPlayer()) : nullptr;
+            if (!holder) {
                 return QStringLiteral("the spell has no controller; change its target by hand");
             }
-            if (!spec.validTgts.isEmpty() && !spec.allowsKind(stackKindOf(spell), controller == ctx.caster)) {
+            // Whose targets "you" means once the earlier links ran (CR 115.1, 601.2c): a stolen spell's new
+            // controller chooses.
+            Server_Player *controller = ctx.spellControllerAfterPlan(spell, holder);
+            if (!spec.validTgts.isEmpty() && !spec.allowsKind(stackKindOf(spell), holder == ctx.caster)) {
                 return QStringLiteral("%1 is not a legal target (%2)")
                     .arg(nameOf(spell), spec.targetType.isEmpty() ? QStringLiteral("Spell") : spec.targetType);
             }
             // The spell's arrows from the controller only (other players' arrows are just pointers).
             QList<ArrowChange> arrows;
-            for (Server_Arrow *candidate : controller->getArrows()) {
+            for (Server_Arrow *candidate : holder->getArrows()) {
                 if (candidate->getStartCard() == spell) {
                     arrows.append({spell, candidate});
                 }
@@ -456,7 +460,7 @@ public:
             if (!spec.validTgts.isEmpty()) {
                 rules::StackTargetFacts facts;
                 facts.kind = stackKindOf(spell);
-                facts.youControl = controller == ctx.caster;
+                facts.youControl = holder == ctx.caster;
                 if (facts.kind == QLatin1String("Spell") && ctx.library) {
                     facts.card = serverrules::factsOf(*ctx.library, spell, facts.youControl);
                 }
@@ -540,7 +544,7 @@ public:
                         continue;
                     }
                     if (candidate.cardId >= 0 && candidate.cardId == spell->getId() &&
-                        candidate.playerId == controller->getPlayerId()) {
+                        candidate.playerId == holder->getPlayerId()) {
                         continue;
                     }
                     if (spec.hasRestriction() && !restrictionAllows(spec.restrictPlayers, spec.restrict,
