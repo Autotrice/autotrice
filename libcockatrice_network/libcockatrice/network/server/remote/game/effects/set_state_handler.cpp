@@ -428,7 +428,7 @@ public:
                 if (attached->getZone() && attached->getZone()->getPlayer()) {
                     leave.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(),
                                                       attached->getId(), playerId, half->getId(),
-                                                      attached->isBestowed()});
+                                                      attached->castAs().mode == CastMode::Bestow});
                 }
             }
         }

@@ -832,18 +832,18 @@ TEST_F(CopyForEachTest, CopyStillAimedWhenTheOriginalTargetLeftPlay)
     EXPECT_EQ(targetOf(players[0], copies.first()), b);
 }
 
-// COPY-SPELL: the copy keeps the overloaded, evoked, and surged flags (707.10).
-TEST_F(CopySpellTest, ACopyKeepsOverloadedEvokedAndSurgedFlags)
+// COPY-SPELL: the copy keeps how the original was cast (707.10). A spell has one mode, the later one (CR 118.9a).
+TEST_F(CopySpellTest, ACopyKeepsTheCastMode)
 {
     startGame();
     Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
     Server_Card *mimic = place(players[0], "Test Mimic", ZoneNames::HAND);
 
-    // Put bolt on stack and set the flags
+    // Put bolt on stack and set the modes
     ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
-    bolt->setOverloaded(true);
-    bolt->setEvoked(true);
-    bolt->setSurged(true);
+    bolt->setCastMode(CastMode::Overload);
+    bolt->setCastMode(CastMode::Evoke);
+    bolt->setCastMode(CastMode::Surge);
 
     // Put mimic on stack and target bolt
     ASSERT_EQ(moveCmd(players[0], {mimic}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
@@ -855,17 +855,13 @@ TEST_F(CopySpellTest, ACopyKeepsOverloadedEvokedAndSurgedFlags)
     const QList<Server_Card *> copies = copiesOn(players[0]);
     ASSERT_EQ(copies.size(), 1);
 
-    // The copy should have the same flags as the original
-    EXPECT_TRUE(copies.first()->isOverloaded());
-    EXPECT_TRUE(copies.first()->isEvoked());
-    EXPECT_TRUE(copies.first()->isSurged());
+    // The copy has the same mode as the original
+    EXPECT_EQ(copies.first()->castAs().mode, CastMode::Surge);
 
-    // A normal spell should not have these flags by default
+    // A normal spell has no mode by default
     Server_Card *normalBolt = place(players[0], "Test Bolt", ZoneNames::HAND);
     ASSERT_EQ(moveCmd(players[0], {normalBolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
-    EXPECT_FALSE(normalBolt->isOverloaded());
-    EXPECT_FALSE(normalBolt->isEvoked());
-    EXPECT_FALSE(normalBolt->isSurged());
+    EXPECT_EQ(normalBolt->castAs().mode, CastMode::Normal);
 }
 
 // #2906, CR 115.1 / 707.10: an arrow another player draws from the spell is only a pointer, so the copy takes only the

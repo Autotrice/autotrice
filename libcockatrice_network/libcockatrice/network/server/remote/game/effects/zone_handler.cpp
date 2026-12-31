@@ -334,7 +334,7 @@ public:
             if (attached->getZone() && attached->getZone()->getPlayer()) {
                 undoStep.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
                                                      battlefield->getPlayerId(), card->getId(),
-                                                     attached->isBestowed()});
+                                                     attached->castAs().mode == CastMode::Bestow});
             }
         }
         if (faceDown && destination == QLatin1String(ZoneNames::EXILE)) {

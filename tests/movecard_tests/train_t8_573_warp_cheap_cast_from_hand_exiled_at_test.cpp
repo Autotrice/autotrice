@@ -291,7 +291,7 @@ protected:
             return nullptr;
         }
         EXPECT_TRUE(pay(player, card, true, 2).paid());
-        EXPECT_TRUE(card->isWarped());
+        EXPECT_TRUE(card->castAs().mode == CastMode::Warp);
         EXPECT_TRUE(enter(player, card).isEmpty());
         for (Server_Card *offer : offers(player)) {
             resolveCard(player, offer);
@@ -313,17 +313,17 @@ TEST_F(WarpTest, WarpCastCostsTheWarpCostAndIsExiledAtTheEndStep)
     ASSERT_NE(card, nullptr);
     EXPECT_TRUE(pay(p, card, true, 2).paid());
     EXPECT_EQ(pool(p, "w"), 0) << "{1}{W} charged, not {3}{W}";
-    EXPECT_TRUE(card->isWarped());
+    EXPECT_TRUE(card->castAs().mode == CastMode::Warp);
     EXPECT_TRUE(enter(p, card).isEmpty());
     for (Server_Card *offer : offers(p)) {
         resolveCard(p, offer);
     }
     ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
-    EXPECT_TRUE(card->isWarped());
+    EXPECT_TRUE(card->castAs().mode == CastMode::Warp);
     game->turn().setActivePhase(kEndStep);
     resolveOnlyOffer(p);
     EXPECT_TRUE(in(p, ZoneNames::EXILE, card));
-    EXPECT_FALSE(card->isWarped());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Warp);
 }
 
 TEST_F(WarpTest, ItMayBeCastFromExileOnALaterTurnNotTheSame)
@@ -345,7 +345,7 @@ TEST_F(WarpTest, ItMayBeCastFromExileOnALaterTurnNotTheSame)
     move(p, card, ZoneNames::EXILE, ZoneNames::STACK);
     EXPECT_TRUE(pay(p, card, false, 4).paid());
     EXPECT_EQ(pool(p, "w"), 0) << "the normal {3}{W}";
-    EXPECT_FALSE(card->isWarped());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Warp);
     GameCommand undo;
     undo.MutableExtension(Command_UndoMana::ext);
     EXPECT_EQ(send(p, undo), Response::RespOk);
@@ -383,7 +383,7 @@ TEST_F(WarpTest, ACopyOfAWarpedSpellIsWarped)
         }
     }
     ASSERT_NE(copy, nullptr);
-    EXPECT_TRUE(copy->isWarped());
+    EXPECT_TRUE(copy->castAs().mode == CastMode::Warp);
 }
 
 TEST_F(WarpTest, ThePermissionEndsWhenTheCardLeavesExile)
@@ -410,7 +410,7 @@ TEST_F(WarpTest, CastNormallyIsNotExiledAndAnotherEffectsExileGivesNoPermission)
     Server_Card *card = put(p, "Test Stalker", ZoneNames::STACK);
     ASSERT_NE(card, nullptr);
     EXPECT_TRUE(pay(p, card, false, 4).paid());
-    EXPECT_FALSE(card->isWarped());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Warp);
     EXPECT_TRUE(enter(p, card).isEmpty());
     game->turn().setActivePhase(kEndStep);
     EXPECT_TRUE(offers(p).isEmpty());
@@ -427,7 +427,7 @@ TEST_F(WarpTest, AWarpCardPaidByHandIsToldTheExileWillNotHappen)
     Server_Player *p = players[0];
     Server_Card *card = put(p, "Test Stalker", ZoneNames::STACK);
     ASSERT_NE(card, nullptr);
-    EXPECT_FALSE(card->isWarped());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Warp);
     const QStringList notices = enter(p, card);
     ASSERT_EQ(notices.size(), 1);
     EXPECT_TRUE(notices.first().contains(QStringLiteral("warp cost")));
@@ -460,7 +460,7 @@ TEST_F(WarpTest, ALeavingWarpedPermanentIsNotExiledAgain)
     Server_Card *card = warpStalker(p);
     ASSERT_NE(card, nullptr);
     move(p, card, ZoneNames::TABLE, ZoneNames::HAND);
-    EXPECT_FALSE(card->isWarped());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Warp);
     game->turn().setActivePhase(kEndStep);
     EXPECT_TRUE(in(p, ZoneNames::HAND, card));
     EXPECT_FALSE(mayCastFromExile(p, card));
@@ -473,11 +473,11 @@ TEST_F(WarpTest, UndoingThePaymentClearsTheRecord)
     Server_Card *card = put(p, "Test Stalker", ZoneNames::STACK);
     ASSERT_NE(card, nullptr);
     EXPECT_TRUE(pay(p, card, true, 2).paid());
-    ASSERT_TRUE(card->isWarped());
+    ASSERT_TRUE(card->castAs().mode == CastMode::Warp);
     GameCommand command;
     command.MutableExtension(Command_UndoMana::ext);
     EXPECT_EQ(send(p, command), Response::RespOk);
-    EXPECT_FALSE(card->isWarped());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Warp);
 }
 
 TEST_F(WarpTest, XInTheWarpCostIsPaid)
@@ -487,7 +487,7 @@ TEST_F(WarpTest, XInTheWarpCostIsPaid)
     Server_Card *card = put(p, "Test Elite", ZoneNames::STACK);
     ASSERT_NE(card, nullptr);
     EXPECT_TRUE(pay(p, card, true, 0, 4, 3).paid());
-    EXPECT_TRUE(card->isWarped());
+    EXPECT_TRUE(card->castAs().mode == CastMode::Warp);
     EXPECT_EQ(pool(p, "g"), 0) << "{3}{G}: X is three";
 }
 

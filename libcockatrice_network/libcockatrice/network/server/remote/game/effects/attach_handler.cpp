@@ -1888,7 +1888,7 @@ public:
             if (step.data.value(QStringLiteral("bestowed")).toBool()) {
                 Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
                 if (Server_Card *source = table ? table->getCard(step.cardId) : nullptr) {
-                    source->setBestowed(true);
+                    source->setCastMode(CastMode::Bestow);
                     serverrules::invalidateActiveEvalCache(owner->getGame()); // the printed face is cached per card
                 }
             }

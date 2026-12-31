@@ -3681,7 +3681,7 @@ QString runResolveSegment(SegmentContext &seg,
         record.tableSlots = undoslots::capture(game);
         record.spellVanishedTargets = card->getVanishedTargets();
         record.spellVanishedFacts = card->getVanishedFacts();
-        record.spellBestowed = card->isBestowed();
+        record.spellBestowed = card->castAs().mode == CastMode::Bestow;
         snapshotArrowsOf(game, card, record.spellArrows);
         if (spellVerdict.redirector || flashbackExile || adventureExile || buybackToHand || spellToExile) {
             record.spellZone = spellVerdict.zone;

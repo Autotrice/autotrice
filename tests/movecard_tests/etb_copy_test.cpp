@@ -1066,7 +1066,7 @@ TEST_F(EffectEnterCopyServerTest, TheChosenCreatureLeftWithNoLastKnownRecordStay
 {
     Server_Card *bear = put(players[0], "Test Bear");
     makeEffect(bear);
-    bear->setPrototyped(true); // its copiable values are not carried (CR 718.3b), so none are recorded
+    bear->setCastMode(CastMode::Prototype); // its copiable values are not carried (CR 718.3b), so none are recorded
     move(players[0], bear, ZoneNames::GRAVE);
     const Server_Card *giant = enterTogether(players[1], {"Test Giant"}).first();
     EXPECT_TRUE(giant->getCopyOf().isEmpty());

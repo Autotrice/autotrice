@@ -904,7 +904,7 @@ static void noteUnknownCastRider(Server_Game *game,
 static void noteUnknownBlitz(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
 {
     noteUnknownCastRider(
-        game, spell, playerId, ges, QStringLiteral("Blitz"), spell->isBlitzed(), false,
+        game, spell, playerId, ges, QStringLiteral("Blitz"), spell->castAs().mode == CastMode::Blitz, false,
         QStringLiteral("if it was cast for its blitz cost, by hand: give it haste, sacrifice it at the beginning of "
                        "the next end step and draw a card when it dies"),
         [](Server_Game *g, const rules::CardScriptLibrary &library, const Server_Card *card) {
@@ -917,7 +917,7 @@ static void noteUnknownBlitz(Server_Game *game, const Server_Card *spell, int pl
 static void noteUnknownDash(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
 {
     noteUnknownCastRider(
-        game, spell, playerId, ges, QStringLiteral("Dash"), spell->isDashed(), false,
+        game, spell, playerId, ges, QStringLiteral("Dash"), spell->castAs().mode == CastMode::Dash, false,
         QStringLiteral("if it was cast for its dash cost, by hand: give it haste and return it to its owner's hand at "
                        "the beginning of the next end step"),
         [](Server_Game *, const rules::CardScriptLibrary &, const Server_Card *) { return false; });
@@ -928,7 +928,7 @@ static void noteUnknownDash(Server_Game *game, const Server_Card *spell, int pla
 static void noteUnknownWarp(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
 {
     noteUnknownCastRider(
-        game, spell, playerId, ges, QStringLiteral("Warp"), spell->isWarped(), false,
+        game, spell, playerId, ges, QStringLiteral("Warp"), spell->castAs().mode == CastMode::Warp, false,
         QStringLiteral("if it was cast for its warp cost, by hand: exile it at the beginning of the next end step, "
                        "then its owner may cast it from exile on a later turn"),
         [](Server_Game *, const rules::CardScriptLibrary &, const Server_Card *) { return false; });
@@ -940,7 +940,7 @@ static void noteUnknownPrototype(Server_Game *game, const Server_Card *spell, in
 {
     // A copy token carries the copied spell's prototyped state, so it is never in question.
     noteUnknownCastRider(
-        game, spell, playerId, ges, QStringLiteral("Prototype"), spell->isPrototyped(), spell->getDestroyOnZoneChange(),
+        game, spell, playerId, ges, QStringLiteral("Prototype"), spell->castAs().mode == CastMode::Prototype, spell->getDestroyOnZoneChange(),
         QStringLiteral("if it was cast for its prototype cost, by hand: give it the prototype power and toughness and "
                        "treat it as the prototype colour and mana value"),
         [](Server_Game *, const rules::CardScriptLibrary &, const Server_Card *) { return false; });
@@ -1801,8 +1801,8 @@ void Server_AbstractPlayer::unattachCard(GameEventStorage &ges, Server_Card *car
     Server_Card *parentCard = card->getParentCard();
     card->setParentCard(nullptr);
     // KW-BESTOW (CR 702.103f): a bestowed Aura that comes off its host is a creature again.
-    if (card->isBestowed()) {
-        card->setBestowed(false);
+    if (card->castAs().mode == CastMode::Bestow) {
+        card->clearCastMode(CastMode::Bestow);
         serverrules::invalidateActiveEvalCache(game);
     }
 

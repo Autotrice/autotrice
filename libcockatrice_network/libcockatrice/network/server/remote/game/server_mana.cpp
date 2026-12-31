@@ -2098,7 +2098,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
         for (Server_Card *attached : sacCard->getAttachedCards()) {
             if (attached->getZone() && attached->getZone()->getPlayer()) {
                 step.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
-                                                 player->getPlayerId(), sacCard->getId(), attached->isBestowed()});
+                                                 player->getPlayerId(), sacCard->getId(), attached->castAs().mode == CastMode::Bestow});
             }
         }
     }
@@ -5247,44 +5247,44 @@ QString ManaTapper::undo(Server_Game *game,
                     spell->setAltCostKind({});
                 }
                 if (record.evokeRecorded) {
-                    spell->setEvoked(false);
+                    spell->clearCastMode(CastMode::Evoke);
                 }
                 if (record.surgeRecorded) {
-                    spell->setSurged(false);
+                    spell->clearCastMode(CastMode::Surge);
                 }
                 if (record.blitzRecorded) {
-                    spell->setBlitzed(false);
+                    spell->clearCastMode(CastMode::Blitz);
                 }
                 if (record.bestowRecorded) {
-                    spell->setBestowed(false);
+                    spell->clearCastMode(CastMode::Bestow);
                     rejudgeArrows(game, player, spell);
                 }
                 if (record.prototypeRecorded) {
-                    spell->setPrototyped(false);
+                    spell->clearCastMode(CastMode::Prototype);
                 }
                 if (record.dashRecorded) {
-                    spell->setDashed(false);
+                    spell->clearCastMode(CastMode::Dash);
                 }
                 if (record.impendRecorded) {
-                    spell->setImpended(false);
+                    spell->clearCastMode(CastMode::Impend);
                 }
                 if (record.mutateRecorded) {
-                    spell->setMutateCast(false);
+                    spell->clearCastMode(CastMode::Mutate);
                 }
                 if (record.warpRecorded) {
-                    spell->setWarped(false);
+                    spell->clearCastMode(CastMode::Warp);
                 }
                 if (record.webSlingRecorded) {
-                    spell->setWebSlinged(false);
+                    spell->clearCastMode(CastMode::WebSling);
                 }
                 if (record.overloadRecorded) {
-                    spell->setOverloaded(false);
+                    spell->clearCastMode(CastMode::Overload);
                 }
                 if (record.exileRecorded) {
                     spell->setExileInsteadOfGrave(false);
                 }
                 if (record.escapeRecorded) {
-                    spell->setEscapeCast(false);
+                    spell->clearCastMode(CastMode::Escape);
                 }
                 if (record.castOptionRecorded) {
                     spell->setCastOption(record.castOptionBefore, record.castExilesBefore,
@@ -7062,7 +7062,7 @@ void applyAltPicks(Server_Game *game,
         for (Server_Card *attached : card->getAttachedCards()) {
             if (attached->getZone() && attached->getZone()->getPlayer()) {
                 step.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
-                                                 player->getPlayerId(), card->getId(), attached->isBestowed()});
+                                                 player->getPlayerId(), card->getId(), attached->castAs().mode == CastMode::Bestow});
             }
         }
         const rules::CardFacts sacFacts = serverrules::sacrificedFactsOf(library, card);
@@ -8796,7 +8796,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         result.webSlingCharged = chosen->castMode == QLatin1String("Web-slinging");
         result.prototypeCharged = chosen->prototype;
         if (chosen->bestow) {
-            spell->setBestowed(true);
+            spell->setCastMode(CastMode::Bestow);
             serverrules::invalidateActiveEvalCache(game); // the printed face is cached per card
             if (spellFace && library) {
                 // The price was first read off the creature face: read it again off the Aura spell.
@@ -8817,7 +8817,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
         if (chosen->prototype) {
-            spell->setPrototyped(true);
+            spell->setCastMode(CastMode::Prototype);
             // Faces and facts read so far were cached for the full-size card; read them again.
             serverrules::invalidateActiveEvalCache(game);
             if (spellFace && library) {
@@ -11130,15 +11130,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         record.giftRecorded = true;
     }
     if (result.evokeCharged) {
-        spell->setEvoked(true);
+        spell->setCastMode(CastMode::Evoke);
         record.evokeRecorded = true;
     }
     if (result.surgeCharged) {
-        spell->setSurged(true);
+        spell->setCastMode(CastMode::Surge);
         record.surgeRecorded = true;
     }
     if (result.blitzCharged) {
-        spell->setBlitzed(true);
+        spell->setCastMode(CastMode::Blitz);
         record.blitzRecorded = true;
     }
     if (result.bestowCharged) {
@@ -11147,28 +11147,28 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         rejudgeArrows(game, player, spell);
     }
     if (result.prototypeCharged) {
-        spell->setPrototyped(true);
+        spell->setCastMode(CastMode::Prototype);
         overlay.keepPrototyped();
         record.prototypeRecorded = true;
     }
     if (result.dashCharged) {
-        spell->setDashed(true);
+        spell->setCastMode(CastMode::Dash);
         record.dashRecorded = true;
     }
     if (result.impendCharged) {
-        spell->setImpended(true);
+        spell->setCastMode(CastMode::Impend);
         record.impendRecorded = true;
     }
     if (result.mutateCharged) {
-        spell->setMutateCast(true);
+        spell->setCastMode(CastMode::Mutate);
         record.mutateRecorded = true;
     }
     if (result.warpCharged) {
-        spell->setWarped(true);
+        spell->setCastMode(CastMode::Warp);
         record.warpRecorded = true;
     }
     if (result.webSlingCharged) {
-        spell->setWebSlinged(true);
+        spell->setCastMode(CastMode::WebSling);
         record.webSlingRecorded = true;
     }
     if (!result.backFaceCharged.isEmpty()) {
@@ -11182,7 +11182,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                   result.backFaceCharged);
     }
     if (result.overloadCharged) {
-        spell->setOverloaded(true);
+        spell->setCastMode(CastMode::Overload);
         record.overloadRecorded = true;
     }
     if (result.kickCharged || result.buybackCharged) {
@@ -11433,9 +11433,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         game->noteCastKicks(player->getPlayerId(), spell, std::max(0, spell->getTimesKicked()));
         game->noteSpellCostPaid(spell); // Spell.ManaSpent / Spell.Kicked cast triggers are judged now
     }
-    if (escapeApplied && !spell->getEscapeCast()) {
+    if (escapeApplied && spell->castAs().mode != CastMode::Escape) {
         record.escapeRecorded = true;
-        spell->setEscapeCast(true);
+        spell->setCastMode(CastMode::Escape);
     }
     if (!request.hasCost && !spell->isOfferedAbility() && !spell->isOfferedTrigger()) {
         // CAST-OPTION: the spell keeps the option CostPayer priced (stack-leave rules read this record, not the card's

@@ -892,7 +892,7 @@ TEST_F(BlitzTest, UndoingTheSacrificeKeepsItBlitzed)
     undo.MutableExtension(Command_UndoResolve::ext);
     ASSERT_EQ(send(p, undo), Response::RespOk);
     ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
-    EXPECT_TRUE(card->isBlitzed());
+    EXPECT_TRUE(card->castAs().mode == CastMode::Blitz);
 }
 
 TEST_F(BlitzTest, ABlitzPaidByHandIsLeftToThePlayer)

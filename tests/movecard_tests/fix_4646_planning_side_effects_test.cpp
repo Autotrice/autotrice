@@ -541,14 +541,14 @@ TEST_F(PlanningSideEffectsTest, ALostTargetBestowIsKeptWhilePaused)
     startGame();
     Server_Card *spell = place(players[0], "Test Bestow Asker", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
-    spell->setBestowed(true);
+    spell->setCastMode(CastMode::Bestow);
     spell->setVanishedTargets(1); // cast targeting a creature that has since left
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr) << "the enter choice asks";
-    EXPECT_TRUE(spell->isBestowed()) << "the spell is still on the stack as cast";
+    EXPECT_TRUE(spell->castAs().mode == CastMode::Bestow) << "the spell is still on the stack as cast";
     ASSERT_EQ(answer(players[0], -1), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_TRUE(spell->isBestowed()) << "cancelled: nothing changed";
+    EXPECT_TRUE(spell->castAs().mode == CastMode::Bestow) << "cancelled: nothing changed";
     EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
 
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
@@ -556,10 +556,10 @@ TEST_F(PlanningSideEffectsTest, ALostTargetBestowIsKeptWhilePaused)
     ASSERT_EQ(answer(players[0], 0), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::TABLE)) << "entered as a creature";
-    EXPECT_FALSE(spell->isBestowed());
+    EXPECT_FALSE(spell->castAs().mode == CastMode::Bestow);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
-    EXPECT_TRUE(spell->isBestowed()) << "undo restores the bestowed spell";
+    EXPECT_TRUE(spell->castAs().mode == CastMode::Bestow) << "undo restores the bestowed spell";
 }
 
 } // namespace

@@ -282,7 +282,7 @@ TEST_F(PrototypeTest, PrototypedSpellIsBlueTwoOneWithManaValueThreeOnTheStack)
     startGame();
     Server_Card *card = cast(players[0], true);
     ASSERT_NE(card, nullptr);
-    EXPECT_TRUE(card->isPrototyped());
+    EXPECT_TRUE(card->castAs().mode == CastMode::Prototype);
     int power = 0, toughness = 0;
     ASSERT_TRUE(serverrules::basePtOf(server.library, card, power, toughness));
     EXPECT_EQ(power, 2);
@@ -313,7 +313,7 @@ TEST_F(PrototypeTest, NormalCastIsFourThreeWithManaValueSeven)
     startGame();
     Server_Card *card = cast(players[0], false);
     ASSERT_NE(card, nullptr);
-    EXPECT_FALSE(card->isPrototyped());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Prototype);
     int power = 0, toughness = 0;
     ASSERT_TRUE(serverrules::basePtOf(server.library, card, power, toughness));
     EXPECT_EQ(power, 4);
@@ -334,7 +334,7 @@ TEST_F(PrototypeTest, PrototypeCostIsOnlyTakenFromHand)
     move(players[0], card, ZoneNames::GRAVE, ZoneNames::STACK);
     card = zone(players[0], ZoneNames::STACK)->getCards().last();
     EXPECT_FALSE(pay(players[0], card, true, 3).paid());
-    EXPECT_FALSE(card->isPrototyped());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Prototype);
 }
 
 TEST_F(PrototypeTest, LeavingTheBattlefieldEndsIt)
@@ -349,7 +349,7 @@ TEST_F(PrototypeTest, LeavingTheBattlefieldEndsIt)
         back = c;
     }
     ASSERT_NE(back, nullptr);
-    EXPECT_FALSE(back->isPrototyped());
+    EXPECT_FALSE(back->castAs().mode == CastMode::Prototype);
     EXPECT_EQ(manaValue(back), 7);
 }
 
@@ -358,11 +358,11 @@ TEST_F(PrototypeTest, UndoingPaymentClearsPrototype)
     startGame();
     Server_Card *card = cast(players[0], true);
     ASSERT_NE(card, nullptr);
-    ASSERT_TRUE(card->isPrototyped());
+    ASSERT_TRUE(card->castAs().mode == CastMode::Prototype);
     GameCommand command;
     command.MutableExtension(Command_UndoMana::ext);
     EXPECT_EQ(send(players[0], command), Response::RespOk);
-    EXPECT_FALSE(card->isPrototyped());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Prototype);
 }
 
 TEST_F(PrototypeTest, ACopyOfAPrototypedSpellHasThePrototypeValues)
@@ -401,7 +401,7 @@ TEST_F(PrototypeTest, APermanentThatEntersAsACopyOfAnUnprototypedCardKeepsTheCop
     startGame();
     Server_Card *clone = cast(players[0], true); // itself cast prototyped
     ASSERT_NE(clone, nullptr);
-    ASSERT_TRUE(clone->isPrototyped());
+    ASSERT_TRUE(clone->castAs().mode == CastMode::Prototype);
     clone->setCopyOf("Test Proxy"); // enters as a copy of a normally cast Test Proxy (not a token)
     EXPECT_EQ(manaValue(clone), 7);
     int power = 0, toughness = 0;
@@ -418,7 +418,7 @@ TEST_F(PrototypeTest, APrototypedPermanentIsNotCopiedByTheServer)
     enter(players[0], card);
     CopyOrigin origin;
     EXPECT_FALSE(effecthandlers::copyOriginOf(server.library, card, origin).isEmpty());
-    card->setPrototyped(false);
+    card->clearCastMode(CastMode::Prototype);
     EXPECT_TRUE(effecthandlers::copyOriginOf(server.library, card, origin).isEmpty());
 }
 
@@ -430,7 +430,7 @@ TEST_F(PrototypeTest, AnUnpaidPrototypeCastLeavesTheSpellUnprototyped)
     move(players[0], card, ZoneNames::HAND, ZoneNames::STACK);
     const Response_PayCost response = pay(players[0], card, true, 1); // 1 U of the 1 U U it needs
     EXPECT_FALSE(response.paid());
-    EXPECT_FALSE(card->isPrototyped());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Prototype);
 }
 
 /// #4651: choosing the prototype cost makes the spell prototyped while it is priced (CR 601.2b, 718.3a); a payment
@@ -444,7 +444,7 @@ TEST_F(PrototypeTest, AnUnpaidPrototypeCastLeavesNoPrototypedFactsInAnOpenScope)
     move(players[0], card, ZoneNames::HAND, ZoneNames::STACK);
     const serverrules::BoardEvalScope scope(game, server.library);
     EXPECT_FALSE(pay(players[0], card, true, 1).paid()); // 1 U of the 1 U U it needs
-    ASSERT_FALSE(card->isPrototyped());
+    ASSERT_FALSE(card->castAs().mode == CastMode::Prototype);
     const rules::CardFacts facts = serverrules::factsOf(server.library, card, true);
     EXPECT_TRUE(facts.cmcKnown);
     EXPECT_EQ(facts.cmc, 7);
@@ -497,7 +497,7 @@ TEST_F(PrototypeTest, APaidPrototypeCardEntersWithoutTheNotice)
 TEST_F(PrototypeTest, NewAbilitiesAtAnOldAddressAreRead)
 {
     Server_Card card({"Test Proxy", ""}, 1, 0, 0);
-    card.setPrototyped(true);
+    card.setCastMode(CastMode::Prototype);
     const auto proxy = server.library.find(QStringLiteral("Test Proxy"));
     auto &printed = const_cast<rules::CardFace &>(proxy.script->faces[proxy.face]);
     for (const char *amount : {"1", "2"}) {

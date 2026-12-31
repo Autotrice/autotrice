@@ -385,7 +385,7 @@ TEST_F(OverloadTest, OverloadedRiftReturnsEveryNonlandPermanentTheOpponentsContr
     const Paid paid = pay(me, spell, ges, Pay{.alt = true});
     ASSERT_TRUE(paid.response.paid());
     EXPECT_TRUE(paid.response.alt_cost_paid());
-    EXPECT_TRUE(spell->isOverloaded());
+    EXPECT_TRUE(spell->castAs().mode == CastMode::Overload);
     EXPECT_EQ(pool(me, "u"), 0);
     EXPECT_EQ(pool(me, "g"), 0);
 
@@ -409,9 +409,9 @@ TEST_F(OverloadTest, UndoingTheOverloadPaymentClearsTheMark)
     setPool(me, "g", 4);
     GameEventStorage ges;
     ASSERT_TRUE(pay(me, spell, ges, Pay{.alt = true}).response.paid());
-    ASSERT_TRUE(spell->isOverloaded());
+    ASSERT_TRUE(spell->castAs().mode == CastMode::Overload);
     ASSERT_EQ(undoMana(me, ges), Response::RespOk);
-    EXPECT_FALSE(spell->isOverloaded());
+    EXPECT_FALSE(spell->castAs().mode == CastMode::Overload);
     EXPECT_EQ(pool(me, "r"), 1);
     EXPECT_EQ(pool(me, "g"), 4);
 }

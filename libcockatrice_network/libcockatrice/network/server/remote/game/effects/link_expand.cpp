@@ -576,7 +576,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     if (rules::hasEvokedCondition(rawLink)) {
         const Server_Card *evokeSource =
             card->isOfferedTrigger() && card->getOfferedTriggerSource() ? card->getOfferedTriggerSource() : card;
-        if (!evokeSource->isEvoked()) {
+        if (evokeSource->castAs().mode != CastMode::Evoke) {
             followSubAbility(rawLink);
             return;
         }
@@ -585,7 +585,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     if (rules::hasSurgedCondition(rawLink)) {
         const Server_Card *surgeSource =
             card->isOfferedTrigger() && card->getOfferedTriggerSource() ? card->getOfferedTriggerSource() : card;
-        if (!surgeSource->isSurged()) {
+        if (surgeSource->castAs().mode != CastMode::Surge) {
             followSubAbility(rawLink);
             return;
         }
@@ -594,7 +594,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     if (rules::hasBlitzedCondition(rawLink)) {
         const Server_Card *blitzSource =
             card->isOfferedTrigger() && card->getOfferedTriggerSource() ? card->getOfferedTriggerSource() : card;
-        if (!blitzSource->isBlitzed()) {
+        if (blitzSource->castAs().mode != CastMode::Blitz) {
             followSubAbility(rawLink);
             return;
         }

@@ -319,7 +319,7 @@ TEST_F(T8849PlayAndLookTest, TheNormalCostIsRefusedFromTheGraveyardAndNothingIsS
     GameEventStorage ges;
     const Paid paid = pay(p, spell, ges, Pay{});
     EXPECT_FALSE(paid.response.paid());
-    EXPECT_FALSE(spell->isMutateCast());
+    EXPECT_FALSE(spell->castAs().mode == CastMode::Mutate);
     EXPECT_EQ(pool(p, "g"), 6);
 }
 
@@ -333,11 +333,11 @@ TEST_F(T8849PlayAndLookTest, TheMutateCostIsChargedAndUndoGivesItBack)
     GameEventStorage ges;
     const Paid paid = pay(p, spell, ges, Pay{.alt = true});
     ASSERT_TRUE(paid.response.paid());
-    EXPECT_TRUE(spell->isMutateCast());
+    EXPECT_TRUE(spell->castAs().mode == CastMode::Mutate);
     EXPECT_EQ(pool(p, "g"), 3) << "the mutate cost {2}{G} was charged, not the normal {3}{G}";
     GameEventStorage undoGes;
     ASSERT_EQ(undoMana(p, undoGes), Response::RespOk);
-    EXPECT_FALSE(spell->isMutateCast());
+    EXPECT_FALSE(spell->castAs().mode == CastMode::Mutate);
     EXPECT_EQ(pool(p, "g"), 6);
 }
 
@@ -348,7 +348,7 @@ TEST_F(T8849PlayAndLookTest, TheGraveyardMutateSpellMergesOverTheHostAndUndoSepa
     Server_Card *host = put(p, "Test Host");
     ASSERT_NE(host, nullptr);
     CAST_FROM_GRAVE(spell, p);
-    spell->setMutateCast(true);
+    spell->setCastMode(CastMode::Mutate);
     p->addArrow(new Server_Arrow(game->generateArrowId(), spell, host, color(), 3, 3));
     const int spellId = spell->getId();
     GameEventStorage ges;
@@ -362,7 +362,7 @@ TEST_F(T8849PlayAndLookTest, TheGraveyardMutateSpellMergesOverTheHostAndUndoSepa
     EXPECT_FALSE(host->isMerged());
     Server_Card *back = zone(p, ZoneNames::STACK)->getCard(spellId);
     ASSERT_NE(back, nullptr);
-    EXPECT_TRUE(back->isMutateCast());
+    EXPECT_TRUE(back->castAs().mode == CastMode::Mutate);
 }
 
 } // namespace

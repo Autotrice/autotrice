@@ -507,7 +507,7 @@ TEST_F(TurnUpChoicesTest, TurnUpCopySaysWhatIsLeftOut)
         Server_Player *p = players[0];
         Server_Card *giant = put(p, "Test Giant");
         ASSERT_NE(giant, nullptr);
-        giant->setPrototyped(true);
+        giant->setCastMode(CastMode::Prototype);
         if (another) {
             ASSERT_NE(put(p, "Test Bear"), nullptr);
         }

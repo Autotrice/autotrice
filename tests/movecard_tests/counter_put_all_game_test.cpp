@@ -338,7 +338,7 @@ TEST_F(CounterPutAllGameTest, AnOverloadedPutCounterReachesEveryOpposingCreature
     setPool(me, "g", 4);
     GameEventStorage ges;
     ASSERT_TRUE(pay(me, spell, ges, Pay{.alt = true}).response.paid());
-    ASSERT_TRUE(spell->isOverloaded());
+    ASSERT_TRUE(spell->castAs().mode == CastMode::Overload);
     ASSERT_EQ(resolve(me, spell, ges), Response::RespOk);
     EXPECT_EQ(plusCounters(first), 1);
     EXPECT_EQ(plusCounters(second), 1);

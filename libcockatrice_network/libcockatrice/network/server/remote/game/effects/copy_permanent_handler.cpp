@@ -308,7 +308,7 @@ QString copyOriginBlock(const rules::CardScriptLibrary &library, const Server_Ca
     if (card->getFaceDown()) {
         return QStringLiteral("a face-down permanent is not copied by the server; copy it by hand");
     }
-    if (card->isPrototyped()) {
+    if (card->castAs().mode == CastMode::Prototype) {
         // CR 718.3b: a copy of a prototyped permanent has the prototype's values; the copy path doesn't carry them.
         return QStringLiteral("%1 was cast prototyped; copy it by hand").arg(nameOf(card));
     }

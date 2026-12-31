@@ -401,18 +401,8 @@ void CardRulesState::clearCastPayment()
     teamwork = -1;
     giftPromisedTo = -2;
     buybackPaid = false;
-    evoked = false;
-    surged = false;
-    blitzed = false;
+    castAs_ = {};
     mayFlashSacrificed = false;
-    dashed = false;
-    impended = false;
-    bestowed = false;
-    warped = false;
-    webSlinged = false;
-    prototyped = false;
-    overloaded = false;
-    mutateCast = false;
     paidSacrificed.reset();
     paidDiscarded.reset();
     paidExiled.reset();
@@ -478,7 +468,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     // PLAY-REPLACE-GRAVEYARD: only lasts while the spell is on the stack.
     if (fromZone != toZone) {
         exileInsteadOfGrave = false;
-        escapeCast = false;
+        if (castAs_.mode == CastMode::Escape) {
+            castAs_.mode = CastMode::Normal;
+        }
         spellResolved = false;
     }
     // KW-ETBCOUNTER: what a permanent was cast from survives the resolve (castFromZone is cleared just below).

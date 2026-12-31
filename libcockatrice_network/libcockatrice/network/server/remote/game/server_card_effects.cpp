@@ -190,7 +190,7 @@ QString resolvePermanentSpellImpl(Server_Game *game,
     // A target that is gone or can't take the merge leaves it a plain creature spell that enters (702.140b).
     Server_Card *mutateHost = nullptr;
     bool mutateOver = true;
-    if (card->isMutateCast() && !spellCopy && game->getAutomateCardEffects()) {
+    if (card->castAs().mode == CastMode::Mutate && !spellCopy && game->getAutomateCardEffects()) {
         Server_Card *candidate = nullptr;
         for (const Server_Arrow *arrow : arrowsFrom(caster, card)) {
             if (auto *target = qobject_cast<Server_Card *>(arrow->getTargetItem())) {
@@ -1240,7 +1240,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         // KW-BESTOW (CR 702.103e): a bestowed spell whose target is illegal on resolution isn't countered; it resolves
         // as a creature spell instead.
-        if (spell == -1 && card->isBestowed() && !card->isOfferedTrigger()) {
+        if (spell == -1 && card->castAs().mode == CastMode::Bestow && !card->isOfferedTrigger()) {
             const QList<Server_Arrow *> arrows = arrowsFrom(caster, card);
             bool lostTarget = allTargetsVanished(card, arrows.size());
             auto *host = arrows.size() == 1 ? dynamic_cast<Server_Card *>(arrows.first()->getTargetItem()) : nullptr;
@@ -1258,7 +1258,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                      !unsure);
             }
             if (lostTarget) {
-                card->setBestowed(false);
+                card->clearCastMode(CastMode::Bestow);
                 serverrules::invalidateActiveEvalCache(game);
                 costAnswerOwnedByPermanentPath = true;
                 const QString refusal =
@@ -1267,7 +1267,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 // as cast and the resumed resolve finds the lost target again.
                 const bool paused = cursor && cursor->needed.valid;
                 if (!refusal.isEmpty() || paused) {
-                    card->setBestowed(true);
+                    card->setCastMode(CastMode::Bestow);
                     serverrules::invalidateActiveEvalCache(game);
                 } else if (recordOut) {
                     recordOut->spellBestowed = true;
@@ -1320,7 +1320,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             firstLink = face.abilities[spell];
             // KW-OVERLOAD (CR 702.96): cast for its overload cost, the spell does its "each" text instead; it has no
             // targets, so it can't fizzle for lack of them.
-            if (card->isOverloaded() && face.svars.contains(rules::kOverloadSpellSVar)) {
+            if (card->castAs().mode == CastMode::Overload && face.svars.contains(rules::kOverloadSpellSVar)) {
                 firstLink = rules::ScriptAbility::parse(face.svars.value(rules::kOverloadSpellSVar));
             }
         }
@@ -3520,7 +3520,7 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
         for (Server_Card *attached : token->getAttachedCards()) {
             if (attached->getZone() && attached->getZone()->getPlayer()) {
                 pendingDetached.append({{attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
-                                         controllerId, oldId, attached->isBestowed()},
+                                         controllerId, oldId, attached->castAs().mode == CastMode::Bestow},
                                         attached});
             }
         }

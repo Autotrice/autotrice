@@ -532,7 +532,7 @@ std::size_t derivedFaceCountForTest()
 /// kept per script so the pointer stays valid. @p choice unchanged when the card isn't bestowed or has no such face.
 FaceChoice bestowedFaceOf(const FaceChoice &choice, const Server_Card *card)
 {
-    if (!choice || !card->isBestowed()) {
+    if (!choice || card->castAs().mode != CastMode::Bestow) {
         return choice;
     }
     const Server_CardZone *zone = card->getZone();
@@ -1137,7 +1137,7 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
         // Only a token made by copying the spell carries the flag that way; a permanent that entered as a copy of
         // something has its own cast state, which says nothing about what it copied.
         return store(copiedFace(library, card->getCopyOf(), card->getCopyMods(),
-                                card->isPrototyped() && card->getDestroyOnZoneChange()));
+                                card->castAs().mode == CastMode::Prototype && card->getDestroyOnZoneChange()));
     }
     if (!card->getManualTypes().isEmpty()) {
         return store(nullptr); // manual token with explicit/agreed types, never falls through to a cardsfolder card
@@ -1149,7 +1149,7 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
     const rules::CardFace *chosen = &choice.script->faces[choice.face];
     // KW-PROTOTYPE (CR 718.3b): a prototyped spell or permanent has the prototype's mana cost, colour and P/T as its
     // copiable values; everything else is the printed face.
-    return store(card->isPrototyped() ? prototypeFaceFor(library, chosen) : chosen);
+    return store(card->castAs().mode == CastMode::Prototype ? prototypeFaceFor(library, chosen) : chosen);
 }
 
 bool hasType(const rules::CardFace *face, const QString &type)
@@ -3764,19 +3764,19 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.exertedKnown = true;
         facts.exerted = card->getExerted();
         facts.evokedKnown = true; // set by CostPayer when the evoke cost was paid; unpaid means not evoked
-        facts.evoked = card->isEvoked();
+        facts.evoked = card->castAs().mode == CastMode::Evoke;
         facts.blitzedKnown = true; // as evoked
-        facts.blitzed = card->isBlitzed();
+        facts.blitzed = card->castAs().mode == CastMode::Blitz;
         facts.dashedKnown = true;
-        facts.dashed = card->isDashed();
+        facts.dashed = card->castAs().mode == CastMode::Dash;
         facts.impendedKnown = true;
-        facts.impended = card->isImpended();
+        facts.impended = card->castAs().mode == CastMode::Impend;
         facts.warpedKnown = true;
-        facts.warped = card->isWarped();
+        facts.warped = card->castAs().mode == CastMode::Warp;
         facts.webSlingedKnown = true;
-        facts.webSlinged = card->isWebSlinged();
+        facts.webSlinged = card->castAs().mode == CastMode::WebSling;
         facts.surgedKnown = true; // set by CostPayer when the surge cost was paid
-        facts.surged = card->isSurged();
+        facts.surged = card->castAs().mode == CastMode::Surge;
         // ALT-COST-KIND: set by CostPayer when it priced the cast; a manual cast leaves the kind unknown.
         facts.altCostKindKnown = card->getAltCostPaid() >= 0;
         facts.altCostKind = card->getAltCostKind();

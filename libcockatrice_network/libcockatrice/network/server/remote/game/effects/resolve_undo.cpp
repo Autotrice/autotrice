@@ -1094,7 +1094,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     if (record.spellBestowed) {
         // The move back to the stack forgot the bestow cost.
         if (Server_Card *back = spellBack ? spellBack : casterStack->getCard(record.spellCardId)) {
-            back->setBestowed(true);
+            back->setCastMode(CastMode::Bestow);
         }
     }
     if (spellBack && spellBack->getZone() == casterStack) {

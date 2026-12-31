@@ -181,7 +181,7 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.foretoldEpoch, b.foretoldEpoch) && same(a.foretoldGrantedCost, b.foretoldGrantedCost) &&
            same(a.plottedEpoch, b.plottedEpoch) && same(a.faceDownBy, b.faceDownBy) &&
            same(a.suspendCastBy, b.suspendCastBy) && same(a.exileInsteadOfGrave, b.exileInsteadOfGrave) &&
-           same(a.escapeCast, b.escapeCast) && same(a.spellResolved, b.spellResolved) &&
+           same(a.spellResolved, b.spellResolved) &&
            same(a.enteredCastFrom, b.enteredCastFrom) && same(a.enteredAnnouncedCounts, b.enteredAnnouncedCounts) &&
            same(a.castModes, b.castModes) && same(a.castModesChosen, b.castModesChosen) &&
            same(a.extraCostChoice, b.extraCostChoice) && same(a.announcedNumber, b.announcedNumber) &&
@@ -200,11 +200,8 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.randomChoiceOffers, b.randomChoiceOffers) && same(a.vanishedTargets, b.vanishedTargets) &&
            same(a.vanishedFacts, b.vanishedFacts) && same(a.buybackPaid, b.buybackPaid) &&
            same(a.exiledByPlayerId, b.exiledByPlayerId) && same(a.surveilledEpoch, b.surveilledEpoch) &&
-           same(a.evoked, b.evoked) && same(a.surged, b.surged) && same(a.blitzed, b.blitzed) &&
-           same(a.mayFlashSacrificed, b.mayFlashSacrificed) && same(a.dashed, b.dashed) &&
-           same(a.impended, b.impended) && same(a.bestowed, b.bestowed) && same(a.prototyped, b.prototyped) &&
-           same(a.warped, b.warped) && same(a.webSlinged, b.webSlinged) && same(a.overloaded, b.overloaded) &&
-           same(a.mutateCast, b.mutateCast) && same(a.paidSacrificed, b.paidSacrificed) &&
+           same(a.castAs_, b.castAs_) &&
+           same(a.mayFlashSacrificed, b.mayFlashSacrificed) && same(a.paidSacrificed, b.paidSacrificed) &&
            same(a.paidDiscarded, b.paidDiscarded) && same(a.paidExiled, b.paidExiled) &&
            same(a.paidRevealed, b.paidRevealed) && same(a.paidReturned, b.paidReturned) &&
            same(a.paidTapped, b.paidTapped) && same(a.devoured, b.devoured) &&
