@@ -201,11 +201,17 @@ bool madeOwnRecord(Server_Game *game, const State &state)
     return game->getResolvesRecorded() != state.chainResolves || state.joinedRecord;
 }
 
-/// The work so far is owed to a resolve record: one the command made or joined, or the one its open prompt will make
-/// when answered. That record's delta covers it from the command's start, so no Snapshot entry takes it as well.
+/// The work so far is owed to a resolve record: one the command made or joined, or the paused resolve the command
+/// runs (its caster's command, or the answer): that record's delta covers it from the command's start, so no
+/// Snapshot entry takes it as well. Another player's command during the pause is not owed to it; processGameCommand
+/// moves the pause's baseline past that command's own entries.
 bool recordOwesWork(Server_Game *game, const State &state)
 {
-    return madeOwnRecord(game, state) || promptMakesRecord(game);
+    if (madeOwnRecord(game, state)) {
+        return true;
+    }
+    const PendingResolve *open = game->getPendingResolve();
+    return open && open->paused && (state.promptAnswerCmd || state.outerActor == open->casterId);
 }
 
 /// The entry of the open command's own work: with the payment it takes back, when keepEntry named one.
@@ -363,7 +369,7 @@ void closeSegment(Server_Game *game)
 void closeStep(Server_Game *game, const QString &label)
 {
     State &state = game->undoState();
-    if (state.scopeDepth == 0 || !state.cursor || state.forgetting || madeOwnRecord(game, state)) {
+    if (state.scopeDepth == 0 || !state.cursor || state.forgetting || recordOwesWork(game, state)) {
         return;
     }
     flushCommandWork(game, state);

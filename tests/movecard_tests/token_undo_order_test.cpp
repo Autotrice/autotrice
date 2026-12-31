@@ -20,13 +20,13 @@
 #include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_event.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -114,18 +114,6 @@ const char *kScripts[][2] = {
     {"blade", "Name:Test Blade\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
-static ServerInfo_Prompt promptOf(const GameEventStorage &ges)
-{
-    for (const auto *item : ges.getGameEventList()) {
-        const GameEvent &event = item->getGameEvent();
-        if (event.HasExtension(Event_PromptRequest::ext) &&
-            !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
-            return event.GetExtension(Event_PromptRequest::ext).prompt();
-        }
-    }
-    return {};
-}
-
 std::string makeDeck()
 {
     DeckList deck;
@@ -234,15 +222,6 @@ protected:
         return nullptr;
     }
 
-    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card)
-    {
-        Command_ResolveCard cmd;
-        cmd.set_card_id(card->getId());
-        ResponseContainer rc(0);
-        GameEventStorage ges;
-        return player->cmdResolveCard(cmd, rc, ges);
-    }
-
     static Response::ResponseCode undoResolve(Server_Player *player)
     {
         Command_UndoResolve cmd;
@@ -251,51 +230,10 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
-    static int tokenCount(Server_Player *player, const char *script = "c_a_clue_draw")
-    {
-        int n = 0;
-        for (const Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
-            n += card->getTokenScript() == QLatin1String(script) ? 1 : 0;
-        }
-        return n;
-    }
-
-    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, Server_Card *target)
-    {
-        Command_CreateArrow cmd;
-        cmd.set_start_player_id(player->getPlayerId());
-        cmd.set_start_zone(spell->getZone()->getName().toStdString());
-        cmd.set_start_card_id(spell->getId());
-        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
-        cmd.set_target_zone(target->getZone()->getName().toStdString());
-        cmd.set_target_card_id(target->getId());
-        ResponseContainer rc(0);
-        GameEventStorage ges;
-        return player->cmdCreateArrow(cmd, rc, ges);
-    }
-
     static Server_Card *only(Server_Player *player)
     {
         const QList<Server_Card *> cards = player->getZones().value(ZoneNames::TABLE)->getCards();
         return cards.isEmpty() ? nullptr : cards.last();
-    }
-
-    Server_Card *enter(Server_Player *player, const QString &name)
-    {
-        Server_Card *card = put(player, name, ZoneNames::HAND);
-        GameCommand command;
-        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
-        cmd->set_start_player_id(player->getPlayerId());
-        cmd->set_start_zone(ZoneNames::HAND);
-        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
-        cmd->set_target_player_id(player->getPlayerId());
-        cmd->set_target_zone(ZoneNames::TABLE);
-        cmd->set_x(0);
-        cmd->set_y(0);
-        ResponseContainer rc(0);
-        GameEventStorage ges;
-        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
-        return player->getZones().value(ZoneNames::TABLE)->getCard(card->getId());
     }
 
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
@@ -306,27 +244,6 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode
-    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
-    {
-        Command_PromptResponse cmd;
-        cmd.set_prompt_id(promptId);
-        for (unsigned o : options) {
-            cmd.add_option(o);
-        }
-        ResponseContainer rc(0);
-        return player->cmdPromptResponse(cmd, rc, ges);
-    }
-
-    static Server_Card *offerOn(Server_Player *player)
-    {
-        for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
-            if (card->isOfferedTrigger()) {
-                return card;
-            }
-        }
-        return nullptr;
-    }
 };
 
 } // namespace
@@ -447,9 +364,39 @@ TEST_F(TokenUndoOrderTest, ByCommandAResolveThenOneThatCopiesItsNonCopyToken)
     ASSERT_GE(option, 0);
     ASSERT_TRUE(answerOpen(game, players[0], option));
     ASSERT_EQ(tokensOnTable(players[0]), 2);
-    for (int undone = 0; undone < 2; ++undone) {
-        ASSERT_EQ(undoByCommand(players[0]), Response::RespOk) << "undo " << undone;
-    }
+    Server_CardZone *stack = players[0]->getZones().value(ZoneNames::STACK);
+    ASSERT_EQ(undoByCommand(players[0]), Response::RespOk);
+    // The Engineer is back on the stack; the Treasure is back to what the Mint made, not a copy.
+    EXPECT_EQ(tokensOnTable(players[0]), 1);
+    ASSERT_EQ(stack->getCards().size(), 1);
+    EXPECT_EQ(stack->getCards().first()->getName(), QStringLiteral("Test Engineer"));
+    ASSERT_NE(only(players[0]), nullptr);
+    EXPECT_TRUE(only(players[0])->getCopyOf().isEmpty());
+    ASSERT_EQ(undoByCommand(players[0]), Response::RespOk);
     EXPECT_EQ(tokensOnTable(players[0]), 0);
-    EXPECT_EQ(players[0]->getZones().value(ZoneNames::STACK)->getCards().size(), 2);
+    EXPECT_EQ(stack->getCards().size(), 2);
+}
+
+// Pacing that runs inside a command, with no paused resolve open, still records its untap for undo.
+TEST_F(TokenUndoOrderTest, TurnStartPacingInsideACommandStaysUndoable)
+{
+    startGame();
+    Server_Player *active = players[0]->getPlayerId() == game->getActivePlayer() ? players[0] : players[1];
+    Server_Player *next = active == players[0] ? players[1] : players[0];
+    Server_Card *bear = put(next, "Test Bear", ZoneNames::TABLE);
+    GameEventStorage tapEvents;
+    ASSERT_EQ(next->setCardAttrHelper(tapEvents, next->getPlayerId(), ZoneNames::TABLE, bear->getId(), AttrTapped,
+                                      QStringLiteral("1")),
+              Response::RespOk);
+    GameCommand command;
+    command.MutableExtension(Command_NextTurn::ext);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(active->processGameCommand(command, rc, ges), Response::RespOk);
+    ASSERT_EQ(game->getActivePlayer(), next->getPlayerId());
+    ASSERT_FALSE(bear->getTapped());
+    for (int i = 0; i < 6 && !bear->getTapped(); ++i) {
+        ASSERT_EQ(undoResolve(active), Response::RespOk) << "undo " << i;
+    }
+    EXPECT_TRUE(bear->getTapped());
 }
