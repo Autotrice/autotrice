@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -50,14 +51,7 @@
 namespace
 {
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
 /// Keeps the last resolve history event it was sent.
 class RecordingUserInterface : public Server_AbstractUserInterface
@@ -96,15 +90,7 @@ public:
     }
 };
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 std::string makeDeck()
 {

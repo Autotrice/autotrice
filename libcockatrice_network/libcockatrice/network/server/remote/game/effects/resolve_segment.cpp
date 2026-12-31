@@ -3295,8 +3295,8 @@ QString runResolveSegment(SegmentContext &seg,
             if (!toughnessKnown) {
                 flags.append({creature, QStringLiteral("its toughness is not known")});
             } else if (verdict == creaturedamage::LethalVerdict::SourceUnknown) {
-                // Ogre Enforcer: only one source's damage counts, and damage marked before this plan reached the
-                // toughness with no recorded source, so that case is left to the players with a notice.
+                // Ogre Enforcer: only one source's damage counts, and damage marked before this plan may be from the
+                // same source, so that case is left to the players with a notice.
                 flags.append({creature, QStringLiteral("the source of the damage already on it is not known")});
             } else if (verdict == creaturedamage::LethalVerdict::Lethal) {
                 // F2-7: the toughness shown still counts the +1/+1 counters this plan takes off.

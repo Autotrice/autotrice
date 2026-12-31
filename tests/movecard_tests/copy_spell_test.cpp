@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -60,14 +61,7 @@
 namespace
 {
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
 class QuietUserInterface : public Server_AbstractUserInterface
 {
@@ -110,15 +104,7 @@ public:
 };
 
 /// A server with a card script library, as Servatrice has when game/forge_cardsfolder is set.
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
@@ -391,6 +377,22 @@ protected:
         cmd->set_target_zone(ZoneNames::TABLE);
         cmd->set_target_card_id(target->getId());
         return send(from, command);
+    }
+
+    /// An arrow drawn by @p drawer from @p spell on @p holder's stack to a card: a pointer when @p drawer is not the
+    /// holder.
+    Response::ResponseCode
+    pointFrom(Server_Player *drawer, Server_Player *holder, Server_Card *spell, Server_Card *target)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
+        cmd->set_start_player_id(holder->getPlayerId());
+        cmd->set_start_zone(ZoneNames::STACK);
+        cmd->set_start_card_id(spell->getId());
+        cmd->set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd->set_target_zone(target->getZone()->getName().toStdString());
+        cmd->set_target_card_id(target->getId());
+        return send(drawer, command);
     }
 
     static QList<Server_Card *> offers(Server_Player *player)
@@ -928,6 +930,30 @@ TEST_F(CopySpellTest, ACopyKeepsOverloadedEvokedAndSurgedFlags)
     EXPECT_FALSE(normalBolt->isOverloaded());
     EXPECT_FALSE(normalBolt->isEvoked());
     EXPECT_FALSE(normalBolt->isSurged());
+}
+
+// #2906, CR 115.1 / 707.10: an arrow another player draws from the spell is only a pointer, so the copy takes only the
+// controller's own targets.
+TEST_F(CopySpellTest, AnotherPlayersPointerIsNotCopiedAsATarget)
+{
+    startGame();
+    Server_Card *bear = place(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *twin = place(players[0], "Test Twin", ZoneNames::HAND);
+    ASSERT_TRUE(bear && bolt && twin);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(pointFrom(players[2], players[0], bolt, bear), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {twin}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], twin, players[0], bolt), Response::RespOk);
+
+    ASSERT_EQ(resolveCmd(players[0], twin), Response::RespOk);
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1);
+    const QList<Server_Arrow *> arrows = arrowsFrom(players[0], copies.first());
+    ASSERT_EQ(arrows.size(), 1) << "only the controller's own arrow is copied";
+    EXPECT_EQ(arrows.first()->getTargetItem(), players[1]);
+    EXPECT_TRUE(arrowsFrom(players[2], copies.first()).isEmpty());
 }
 
 } // namespace

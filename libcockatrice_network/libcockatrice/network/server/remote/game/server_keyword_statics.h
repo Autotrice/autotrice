@@ -63,12 +63,28 @@ rules::Match sharedKeywordAmong(Server_Game *game,
  */
 bool keywordWalkActive();
 
+/// keywordWalkActive() for a place where the walk changes what is returned: the read is recorded (noteWalkRead()), so
+/// no cache shares that answer with a read outside the walk.
+bool keywordWalkRead();
+
 /**
  * Works out the keywords granted to @p card from the live board. Nothing is cached: every call walks every
  * live player's face-up permanents. A grant the server can't evaluate, or a selector that can't be decided,
  * adds nothing and sets `unknown`. Face-down permanents neither grant nor receive.
  */
 GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/**
+ * Adds to @p uncertain what depends on it: a static whose selector or condition reads a keyword in doubt ("other
+ * creatures you control with flying have indestructible") may or may not give @p card its keywords, so those are in
+ * doubt too, and so on. @p keywords are the ones @p card has otherwise. Walks the board only when @p uncertain names
+ * something.
+ */
+void addDependentKeywords(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const Server_Card *card,
+                          const QStringList &keywords,
+                          QStringList &uncertain);
 
 /**
  * ZONE-KEYWORDS: the `Cycling:<cost>` keywords the battlefield's `AffectedZone$ Hand` statics give @p card while it is

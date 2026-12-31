@@ -30,6 +30,7 @@
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "resolve_internal.h"
 
 #include <QVariantMap>
 #include <algorithm>
@@ -48,6 +49,7 @@
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 using effectsupport::stackKindOf;
+using resolveinternal::arrowsFrom;
 
 namespace
 {
@@ -405,10 +407,8 @@ public:
             }
             // The spell's arrows from the holder only (other players' arrows are just pointers).
             QList<ArrowChange> arrows;
-            for (Server_Arrow *candidate : holder->getArrows()) {
-                if (candidate->getStartCard() == spell) {
-                    arrows.append({spell, candidate});
-                }
+            for (Server_Arrow *candidate : arrowsFrom(holder, spell)) {
+                arrows.append({spell, candidate});
             }
             std::sort(arrows.begin(), arrows.end(),
                       [](const ArrowChange &a, const ArrowChange &b) { return a.arrow->getId() < b.arrow->getId(); });

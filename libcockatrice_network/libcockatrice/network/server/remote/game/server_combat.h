@@ -39,8 +39,13 @@ bool keywordRemovalWalkActive();
 /// The keywords (K: lines) of the card's own face, plus those granted until end of turn (Pump/PumpAll) and those
 /// granted by continuous statics on the battlefield (computed from the board on each call, only in an automated
 /// game). Script-less tokens are unseen; face-down cards have none. When @p unknown is given it is set if a
-/// static grant or selector could not be evaluated, so the list may be incomplete.
-QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card, bool *unknown = nullptr);
+/// static grant or selector could not be evaluated, so the list may be incomplete. @p uncertain gets the keywords that
+/// is about: each may or may not be there, listed or not. A caller that asks about one keyword reads this instead of
+/// @p unknown, so a doubt about another keyword doesn't stop it.
+QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
+                             const Server_Card *card,
+                             bool *unknown = nullptr,
+                             QStringList *uncertain = nullptr);
 
 /// One attacking creature and what it attacks. Ids only: the cards stay in the players' zones, so the
 /// state can't drift from the board (docs/forge-rules.md, "Drift").

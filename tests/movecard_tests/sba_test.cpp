@@ -15,6 +15,7 @@
 #include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "game/server_sba.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -51,54 +52,12 @@
 namespace
 {
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &) override
-    {
-    }
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using movecard_test::QuietUserInterface;
 
 /// A server with a card script library, as Servatrice has when game/forge_cardsfolder is set.
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -1276,6 +1235,24 @@ TEST_F(LoyaltyZeroTest, ASweepCountsLoyaltyLostAnyWay)
     say(players[0]);
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Pyre Walker"), 1);
     EXPECT_EQ(noticesOf(Event_GameLogNotice::LOYALTY_ZERO).size(), 1);
+}
+
+// #4660: SbaState outlives the command. It names the walker by Server_Card::getSerial(), so a card made later at a
+// freed address (a token that left) is never taken for a walker that had loyalty. This fixes address reuse only: a
+// serial survives zone changes.
+TEST_F(LoyaltyZeroTest, TheLoyaltyAndDamageMemoryNamesCardsBySerial)
+{
+    Server_Card *pw = put(players[0], "Test Pyre Walker");
+    ASSERT_NE(pw, nullptr);
+    say(players[0]);
+    const SbaState &state = game->getSbaState();
+    EXPECT_TRUE(state.loyaltySeen.contains(pw->getSerial()));
+    EXPECT_EQ(state.loyaltySeen.size(), 1);
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    say(players[0]);
+    EXPECT_TRUE(state.damageSeen.contains(bear->getSerial()));
+    EXPECT_FALSE(state.damageSeen.contains(pw->getSerial()));
 }
 
 TEST_F(LoyaltyZeroTest, LoyaltyAbilityThatSpendsEverythingStillResolves)

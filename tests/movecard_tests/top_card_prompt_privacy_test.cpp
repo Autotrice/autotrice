@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -45,14 +46,7 @@ namespace
 const char *const kSecret = "Test Secret Sorcery";
 const char *const kNeutral = "Making a choice that depends on hidden cards";
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
 /// Keeps what one client was sent: every event, and the questions among them.
 class RecordingUserInterface : public Server_AbstractUserInterface

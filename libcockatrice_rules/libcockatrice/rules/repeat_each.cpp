@@ -1351,10 +1351,13 @@ const QSet<QString> &tappedProducers()
 }
 
 /// The links whose remembered cards the resolver can loop over (its `rememberedRepeatBlocker` refuses any other).
+/// The resolver also accepts votes, taps and tokens, which this check reads through other lists (tappedProducers,
+/// the token and vote forms), so it differs on purpose; Destroy.RememberTargets is in both (Soul of Emancipation).
 const QSet<QString> &loopProducers()
 {
     static const QSet<QString> producers = {"Discard.RememberDiscarded", "Sacrifice.RememberSacrificed",
-                                            "Destroy.RememberDestroyed", "DestroyAll.RememberDestroyed"};
+                                            "Destroy.RememberDestroyed", "DestroyAll.RememberDestroyed",
+                                            "Destroy.RememberTargets"};
     return producers;
 }
 
