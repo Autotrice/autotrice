@@ -196,7 +196,8 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
         }
     }
     bool isUnknown = false;
-    QStringList inDoubt; // the keywords isUnknown is about
+    QStringList inDoubt;   // the keywords isUnknown is about
+    QStringList neverHeld; // CantHaveKeyword$ of a buff: no doubt about these, whatever else depends on one
     auto storeAndReturn = [&](QStringList out) {
         if (cache) {
             cache->combatKeywords.insert(card, {out, isUnknown, inDoubt});
@@ -356,12 +357,10 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
             // CantHaveKeyword$: no grant of any age brings the keyword back.
             if (!buff.cantHaveKeywords.isEmpty() && buff.targetPlayerId == playerId &&
                 buff.targetCardId == card->getId()) {
+                neverHeld.append(buff.cantHaveKeywords);
                 for (const QString &barred : buff.cantHaveKeywords) {
-                    const auto isBarred = [&barred](const QString &keyword) {
-                        return rules::keywordRemovalMatches(barred, keyword);
-                    };
-                    keywords.removeIf(isBarred);
-                    inDoubt.removeIf(isBarred);
+                    keywords.removeIf(
+                        [&](const QString &keyword) { return rules::keywordRemovalMatches(barred, keyword); });
                 }
             }
         }
@@ -380,6 +379,17 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
         } else if (!keywords.contains(QStringLiteral("Menace"))) {
             keywords.append(QStringLiteral("Menace"));
         }
+    }
+    if (!inDoubt.isEmpty() && game && game->getAutomateCardEffects() && zone->getName() == ZoneNames::TABLE) {
+        const auto clearNeverHeld = [&] {
+            for (const QString &barred : std::as_const(neverHeld)) {
+                inDoubt.removeIf([&](const QString &keyword) { return rules::keywordRemovalMatches(barred, keyword); });
+            }
+        };
+        clearNeverHeld();
+        // Sephara: with flying in doubt, so is the indestructible her static gives creatures with flying.
+        addDependentKeywords(game, library, card, keywords, inDoubt);
+        clearNeverHeld();
     }
     return storeAndReturn(std::move(keywords));
 }

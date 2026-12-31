@@ -107,6 +107,12 @@ const char *kScripts[][2] = {
              "AddKeyword$ Indestructible | Description$ x\n"},
     {"brittle", "Name:Test Brittle\nManaCost:1 B\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature | "
                 "RemoveKeyword$ Indestructible | Description$ x\n"},
+    {"seraph", "Name:Test Seraph\nManaCost:4 W W W\nTypes:Creature Angel\nPT:7/7\nK:Flying\n"
+               "S:Mode$ Continuous | Affected$ Creature.withFlying+Other+YouCtrl | AddKeyword$ Indestructible | "
+               "Description$ x\n"},
+    {"claws", "Name:Test Claws\nManaCost:G\nTypes:Instant\nA:SP$ Debuff | ValidTgts$ Creature | Keywords$ Flying\n"},
+    {"sphere", "Name:Test Sphere\nManaCost:2 R\nTypes:World Enchantment\nS:Mode$ Continuous | Affected$ Creature | "
+               "RemoveKeyword$ Flying | Description$ x\n"},
     {"wrath", "Name:Test Wrath\nManaCost:2 W W\nTypes:Sorcery\n"
               "A:SP$ DestroyAll | ValidCards$ Creature | NoRegen$ True\n"},
     {"edict", "Name:Test Edict\nManaCost:1 B\nTypes:Sorcery\n"
@@ -427,6 +433,54 @@ TEST_F(DestroyOutcomeTest, ASweepIsLeftToThePlayersForAnIndestructibleCounterUnd
     resolve(players[0], put(players[0], "Test Wrath", ZoneNames::STACK), ges);
     EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("indestructible"))) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(DestroyOutcomeTest, IndestructibleThatHangsOnADoubtfulFlyingIsInDoubtToo)
+{
+    // Sephara, Sky's Blade gives flyers indestructible. Canopy Claws takes flying from one, and later it gets a flying
+    // counter: whether it flies can't be told, so neither can whether it is indestructible.
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[2], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(other, nullptr);
+    Server_Card *seraph = put(players[1], "Test Seraph", ZoneNames::TABLE);
+    for (Server_Card *target : {bear, other}) {
+        GameEventStorage clawed;
+        ASSERT_EQ(castAt(players[0], "Test Claws", target, clawed), Response::RespOk)
+            << refusalOf(clawed).toStdString();
+        giveCounter(target, "flying");
+    }
+    using resolveinternal::DestroyKeywords;
+    using resolveinternal::destroyKeywordsOf;
+    EXPECT_EQ(destroyKeywordsOf(server.library, other), DestroyKeywords::Destructible) << "not the Seraph's side";
+    EXPECT_EQ(destroyKeywordsOf(server.library, seraph), DestroyKeywords::Destructible) << "only other creatures";
+    {
+        const serverrules::BoardEvalScope scope(game, server.library);
+        EXPECT_EQ(destroyKeywordsOf(server.library, bear), DestroyKeywords::Unknown);
+        EXPECT_EQ(destroyKeywordsOf(server.library, other), DestroyKeywords::Destructible);
+    }
+    GameEventStorage ges;
+    castAt(players[0], "Test Doom", bear, ges);
+    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("indestructible"))) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    GameEventStorage plain;
+    EXPECT_EQ(castAt(players[0], "Test Doom", other, plain), Response::RespOk) << refusalOf(plain).toStdString();
+    EXPECT_EQ(count(players[2], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(DestroyOutcomeTest, IndestructibleIsInDoubtWhenAStaticMayTakeTheFlyingItHangsOn)
+{
+    // Gravity Sphere ("all creatures lose flying") instead of Canopy Claws.
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    put(players[1], "Test Seraph", ZoneNames::TABLE);
+    giveCounter(bear, "flying");
+    EXPECT_EQ(resolveinternal::destroyKeywordsOf(server.library, bear),
+              resolveinternal::DestroyKeywords::Indestructible);
+    put(players[1], "Test Sphere", ZoneNames::TABLE);
+    EXPECT_EQ(resolveinternal::destroyKeywordsOf(server.library, bear), resolveinternal::DestroyKeywords::Unknown);
 }
 
 TEST_F(DestroyOutcomeTest, OnlyADoubtAboutIndestructibleCounts)
