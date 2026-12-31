@@ -151,6 +151,24 @@ TEST_F(UndauntedkwTest, CostsOneLessPerOpponent)
     EXPECT_EQ(price(plain), "4 U"); // no keyword, no change
 }
 
+TEST_F(UndauntedkwTest, ConcededOpponentIsNotCounted)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *drain = put(p, "Test Drain", ZoneNames::STACK);
+    ASSERT_NE(drain, nullptr);
+    players[2]->setConceded(true); // CR 800.4a: a player who left the game is no longer an opponent
+    Command_PayCost cmd;
+    cmd.set_card_id(drain->getId());
+    cmd.set_preview(true);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->cmdPayCost(cmd, rc, ges), Response::RespOk);
+    auto *re = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
+    ASSERT_NE(re, nullptr);
+    EXPECT_EQ(re->cost(), "3 U"); // one opponent left: {4}{U} -> {3}{U}
+}
+
 TEST_F(UndauntedkwTest, GrantedUndauntedCostsOneLessPerOpponent)
 {
     startGame();

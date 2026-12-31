@@ -1,6 +1,8 @@
 #ifndef SERVER_TRIGGER_OFFERS_H
 #define SERVER_TRIGGER_OFFERS_H
 
+#include "copy_origin_ptr.h"
+
 #include <QList>
 #include <QPair>
 #include <QPointer>
@@ -113,6 +115,8 @@ struct TriggerEvent
     /// line that remembers them (`TriggeredSpellAbility>TappedCards`) is told of it.
     bool tappedCostPaid = false;
     rules::CardFacts facts;  ///< last-known facts (for watchers, later slices)
+    CopyOriginPtr copyOrigin; ///< Dies / Sacrificed / ZoneChanged from a battlefield: what the card could be copied as
+                              ///< (CR 608.2h)
     rules::SpellFacts spell; ///< SpellCast events: the spell as cast; controllerId is the caster
     /// SpellCast or AbilityActivated events: a target was chosen for the spell or ability (`target`); not a cast.
     bool spellTargetEvent = false;
