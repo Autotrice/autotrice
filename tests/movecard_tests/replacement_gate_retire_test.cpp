@@ -1033,7 +1033,6 @@ TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
         {"resolve_undo.cpp|CardEffectResolver::undo", {2, undo}},
         {"server_combat.cpp|CombatResolver::deal", {2, counted}},
         {"server_combat.cpp|CombatResolver::undo", {1, undo}},
-        {"server_etb_counters.cpp|applyEtbCounters", {1, "Phyrexian mana lowers the loyalty"}},
         {"server_game.cpp|Server_Game::answerOpeningHand", {1, "before the first turn no counter line is in play"}},
         {"server_mana.cpp|CostPayer::pay", {2, cost}},
         {"server_mana.cpp|ManaTapper::apply", {1, cost}},

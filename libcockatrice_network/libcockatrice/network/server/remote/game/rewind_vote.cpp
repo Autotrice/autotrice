@@ -133,13 +133,16 @@ Response::ResponseCode open(Server_Game *game,
     return Response::RespOk;
 }
 
-Response::ResponseCode vote(Server_Game *game, int playerId, int voteValue, GameEventStorage &ges)
+Response::ResponseCode vote(Server_Game *game, int playerId, int voteValue, int requestId, GameEventStorage &ges)
 {
     undoentries::State &state = game->undoState();
     if (!state.rewind) {
         return Response::RespContextError;
     }
     undoentries::PendingRewind &request = *state.rewind;
+    if (requestId != -1 && requestId != request.id) {
+        return Response::RespContextError; // an answer to an earlier request
+    }
     if (voteValue == Command_RewindVote::WITHDRAW) {
         if (playerId != request.requesterId) {
             return Response::RespFunctionNotAllowed;

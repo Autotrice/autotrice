@@ -1,5 +1,7 @@
 #include "server_draft.h"
 
+#include "server_prerelease_pools.h"
+
 #include <algorithm>
 
 Server_Draft::Server_Draft(const QStringList &seats, int packCount)
@@ -67,6 +69,9 @@ Server_Draft::submitPacks(const QString &player, const QList<QList<PrereleasePoo
         for (const PrereleasePoolCard &card : pack) {
             if (card.name().empty()) {
                 return refuse(Status::BadPacks, "a card has no name");
+            }
+            if (Server_PrereleasePools::hasOversizedField(card)) {
+                return refuse(Status::BadPacks, "a card's text is too long");
             }
             if (card.count() != 1) {
                 return refuse(Status::BadPacks, "a pack card must be one copy");

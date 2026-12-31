@@ -50,16 +50,20 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"ajani", "Name:Test Ajani\nManaCost:GWP\nTypes:Legendary Planeswalker Ajani\nLoyalty:4\nK:Compleated\n"},
     {"nahiri", "Name:Test Nahiri\nManaCost:GWP GWP\nTypes:Legendary Planeswalker Nahiri\nLoyalty:5\nK:Compleated\n"},
+    {"season",
+     "Name:Test Season\nManaCost:4 G\nTypes:Enchantment\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield | "
+     "ReplaceWith$ Double\nSVar:Double:DB$ ReplaceCounter | Amount$ Y\nSVar:Y:ReplaceCount$CounterNum/Twice\n"},
     {"plain", "Name:Test Plain Walker\nManaCost:GWP\nTypes:Legendary Planeswalker Jace\nLoyalty:4\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ajani", "Test Nahiri", "Test Plain Walker"}) {
+    for (const char *name : {"Test Ajani", "Test Nahiri", "Test Plain Walker", "Test Season"}) {
         deck.addCard(name, "main");
     }
-    for (int i = 0; i < 45; ++i) {
+    for (int i = 0; i < 44; ++i) {
         deck.addCard("Forest", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -244,6 +248,18 @@ TEST_F(CompleatedTest, EachSymbolPaidWithLifeTakesTwoMore)
     ASSERT_EQ(resolve(p, spell), Response::RespOk);
     ASSERT_NE(onTable(p, "Test Nahiri"), nullptr);
     EXPECT_EQ(loyalty(onTable(p, "Test Nahiri")), 1);
+}
+
+// CR 702.150a, 614.1c: it enters with fewer counters, and that number is what a doubling line doubles: (4 - 2) * 2.
+TEST_F(CompleatedTest, TheLowerLoyaltyIsWhatDoublingSeasonDoubles)
+{
+    Server_Player *p = players[0];
+    ASSERT_NE(put(p, "Test Season", ZoneNames::TABLE), nullptr);
+    Server_Card *spell = put(p, "Test Ajani", ZoneNames::STACK);
+    ASSERT_TRUE(pay(p, spell, 2, 0));
+    ASSERT_EQ(resolve(p, spell), Response::RespOk);
+    ASSERT_NE(onTable(p, "Test Ajani"), nullptr);
+    EXPECT_EQ(loyalty(onTable(p, "Test Ajani")), 4);
 }
 
 TEST_F(CompleatedTest, ManualCastLeavesLoyaltyToThePlayers)

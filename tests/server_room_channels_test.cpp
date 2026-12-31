@@ -355,6 +355,19 @@ TEST_F(RoomChannelTest, UnknownChannelIdIsRejected)
     EXPECT_TRUE(db.getLogEntries().isEmpty());
 }
 
+// #4682: channel chat is capped whether or not messages are counted.
+TEST_F(RoomChannelTest, ChannelChatTextIsCapped)
+{
+    joinMember(user, plainUser);
+    user.clearReceived();
+
+    sendChannelSay(user, "lobby", QString(10000, 'x'));
+
+    ASSERT_EQ(user.lastResponseCode, Response::RespOk);
+    ASSERT_EQ(channelSayEvents(user).size(), 1);
+    EXPECT_EQ(messageOf(channelSayEvents(user).first()).size(), 0xfff);
+}
+
 TEST_F(RoomChannelTest, MissingAccessLevelDefaultsToPublic)
 {
     ServerInfo_RoomChannel defaultAccess;

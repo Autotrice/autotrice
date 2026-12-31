@@ -367,6 +367,7 @@ protected:
         Command_ResolveCard cmd;
         cmd.set_card_id(card->getId());
         ResponseContainer rc(0);
+        asJudgeIfBuried(player, cmd.card_id(), ges);
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
@@ -426,6 +427,7 @@ protected:
         cmd->set_y(0);
         ResponseContainer rc(0);
         GameEventStorage ges;
+        asJudgeIfBuried(player, command, ges);
         const Response::ResponseCode code = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         return code;
@@ -447,6 +449,7 @@ protected:
         cmd.set_card_id(card ? card->getId() : 12345);
         ResponseContainer rc(0);
         GameEventStorage ges;
+        asJudgeIfBuried(player, cmd.card_id(), ges);
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
@@ -614,6 +617,7 @@ TEST_F(ZoneEffectTest, ReanimateEntersTappedWhenTheScriptSaysSo)
     command.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
     ResponseContainer rc(0);
     GameEventStorage ges;
+    asJudgeIfBuried(players[0], command, ges);
     ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
     ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().first()->getTapped());

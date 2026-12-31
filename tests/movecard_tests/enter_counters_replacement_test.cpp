@@ -64,6 +64,10 @@ const char *kScripts[][2] = {
     {"meddler", "Name:Test Meddler\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
                 "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.inZoneBattlefield | "
                 "ReplaceWith$ Odd | Description$ odd\nSVar:Odd:DB$ Draw | NumCards$ 1\n"},
+    {"solemnity", "Name:Test Solemnity\nManaCost:2 W\nTypes:Enchantment\n"
+                  "S:Mode$ CantPutCounter | AffectedZone$ Battlefield | ValidCard$ Creature.inZoneBattlefield | "
+                  "Description$ Counters can't be put on creatures.\n"},
+    {"golem", "Name:Test Golem\nManaCost:2\nTypes:Creature Golem\nPT:0/0\nK:etbCounter:P1P1:2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"dawnbear", "Name:Test Dawn Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                  "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | DayTime$ Neither | "
@@ -126,10 +130,10 @@ const char *kDynamicScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Revive", "Test Revive", "Test Takeback", "Test Scales", "Test Doubler", "Test Meddler", "Test Boost",
-          "Test Dawn Bear", "Test Dawn Bear", "Test Once", "Test Recall", "Test Zap", "Test Counter Bear",
-          "Test Grower", "Test Captain", "Test Painter", "Test Faerie", "Test Chef"}) {
+    for (const char *name : {"Test Revive",  "Test Revive", "Test Takeback",     "Test Scales",    "Test Doubler",
+                             "Test Meddler", "Test Boost",  "Test Dawn Bear",    "Test Dawn Bear", "Test Once",
+                             "Test Recall",  "Test Zap",    "Test Counter Bear", "Test Grower",    "Test Captain",
+                             "Test Painter", "Test Faerie", "Test Chef",         "Test Solemnity", "Test Golem"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -330,6 +334,45 @@ TEST_F(EnterCountersTest, ReturnedCreatureEntersWithOneCounterAndUndoClearsIt)
     EXPECT_EQ(plusCounters(bear), 1);
     undo();
     EXPECT_EQ(cards(players[1], ZoneNames::GRAVE), QList<Server_Card *>{bear});
+    EXPECT_EQ(plusCounters(bear), 0);
+}
+
+// CR 614.1c, 122.6: a permanent that enters with counters has them put on it, so the counter lines apply.
+TEST_F(EnterCountersTest, ACreatureEnteringWithCountersGetsOneMoreFromScales)
+{
+    startGame();
+    put(players[0], "Test Scales", ZoneNames::TABLE);
+    Server_Card *golem = put(players[0], "Test Golem", ZoneNames::STACK);
+    resolveCard(golem);
+    ASSERT_EQ(golem->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(plusCounters(golem), 3);
+}
+
+TEST_F(EnterCountersTest, ACreatureEnteringWithCountersGetsTheStatedAmountWithoutLines)
+{
+    startGame();
+    Server_Card *golem = put(players[0], "Test Golem", ZoneNames::STACK);
+    resolveCard(golem);
+    EXPECT_EQ(plusCounters(golem), 2);
+}
+
+TEST_F(EnterCountersTest, SolemnityStopsTheCountersACreatureEntersWith)
+{
+    startGame();
+    put(players[1], "Test Solemnity", ZoneNames::TABLE);
+    Server_Card *golem = put(players[0], "Test Golem", ZoneNames::STACK);
+    resolveCard(golem);
+    ASSERT_EQ(golem->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(plusCounters(golem), 0);
+}
+
+TEST_F(EnterCountersTest, SolemnityStopsTheCountersAReturnedCreatureEntersWith)
+{
+    startGame();
+    put(players[1], "Test Solemnity", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    resolveAt("Test Revive", bear);
+    ASSERT_EQ(cards(players[1], ZoneNames::TABLE).size(), 2);
     EXPECT_EQ(plusCounters(bear), 0);
 }
 

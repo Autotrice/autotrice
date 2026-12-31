@@ -20,6 +20,7 @@
 #ifndef SERVER_CARD_H
 #define SERVER_CARD_H
 
+#include "copy_origin_ptr.h"
 #include "effect_duration.h"
 #include "remembered_object.h"
 #include "server_arrowtarget.h"
@@ -161,6 +162,10 @@ struct TriggerEventRecord
     bool cardIsSource = false;
     /// The controller of cardLki's card when the event happened (-1 unknown), so youControl is right for the resolver.
     int cardLkiController = -1;
+    /// CR 608.2h: what @ref card could be copied as when it left the battlefield (a token's script and a copy's
+    /// exceptions too), read before the move (CopyOrigin::blocked when the server can't copy it); null for another
+    /// event. Z: n/a (on the offer token); R: no; U: yes (whole record).
+    CopyOriginPtr cardCopyOrigin;
     /// TRIGGERED-CARD-DEFINED: the card's CardRulesState::zoneChanges when the event happened (-1: not checked, as for
     /// a Ward offer's spell). cardPtr() is null once the card has changed zone since: it is a different object then. Z:
     /// n/a (on the offer token); R: no; U: yes (with the whole record).
@@ -2350,6 +2355,8 @@ public:
      * @return true if the value changed, false otherwise.
      */
     [[nodiscard]] bool setCounter(int _id, int value, Event_SetCardCounter *event = nullptr);
+    /// #4682: the most kinds of counters one card holds; a further kind is not put on it.
+    static constexpr int MaxCounterKinds = 100;
     /// Counter ids at or above this are allocated per card for custom named counters.
     static constexpr int FIRST_DYNAMIC_COUNTER_ID = 200;
     /// Lowercases and trims @p type and maps Forge names (P1P1, M1M1, LOYALTY...) to the canonical ones.
