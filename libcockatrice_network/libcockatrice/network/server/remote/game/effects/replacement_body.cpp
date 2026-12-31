@@ -2700,8 +2700,7 @@ QStringList runDamageReplacementBody(Server_Game *game,
             Server_CardZone *holderTable = p->getZones().value(ZoneNames::TABLE);
             const QString kind = Server_Card::normalizeCounterType(hit.body.counterType);
             const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
-            const int landing =
-                effectsupport::replacedCounterCount(library, livePlayers, holder, p, kind, amount, p);
+            const int landing = effectsupport::replacedCounterCount(library, livePlayers, holder, p, kind, amount, p);
             const int before = holder->getCounter(holder->counterIdForType(kind));
             ResolveUndoStep counterStep;
             counterStep.kind = ResolveUndoStep::CardCounter;
@@ -2741,8 +2740,7 @@ QStringList runDamageReplacementBody(Server_Game *game,
         if (!undoStep.milledCardIds.isEmpty()) {
             steps.append(undoStep);
         }
-        told.append(
-            QStringLiteral("%1 mills %2 card(s)").arg(p->getPlayerName()).arg(undoStep.milledCardIds.size()));
+        told.append(QStringLiteral("%1 mills %2 card(s)").arg(p->getPlayerName()).arg(undoStep.milledCardIds.size()));
     }
     return told;
 }
