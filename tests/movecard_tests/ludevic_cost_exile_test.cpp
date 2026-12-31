@@ -255,6 +255,18 @@ TEST_F(LudevicCostExileTest, TransformCostExilesAreExiledWithTheCardForTheBackFa
     }
     EXPECT_EQ(recorded, 1) << "Olag reads the cards exiled with it, so the front face's cost exile is recorded";
 
+    // CR 405.5: the enters trigger from put() reaches the stack above the ability, so it resolves first.
+    const QList<Server_Card *> stacked = zone(p, ZoneNames::STACK)->getCards();
+    for (Server_Card *entry : stacked) {
+        if (entry != token) {
+            Command_ResolveCard etbCmd;
+            etbCmd.set_card_id(entry->getId());
+            ResponseContainer rcEtb(0);
+            GameEventStorage etbEvents;
+            ASSERT_EQ(p->cmdResolveCard(etbCmd, rcEtb, etbEvents), Response::RespOk);
+        }
+    }
+
     Command_ResolveCard resolveCmd;
     resolveCmd.set_card_id(token->getId());
     ResponseContainer rcResolve(0);
