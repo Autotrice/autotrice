@@ -94,16 +94,20 @@ Server_Card *physicalTableCard(Server_Game *game, int playerId, int cardId)
 }
 
 /// CONT-REMOVE-KEYWORD: the keywords the battlefield's `Mode$ Continuous | RemoveKeyword$` statics take from @p card
-/// now. A line whose selector can't be decided removes nothing and sets @p unknown. The selectors never read keywords
-/// (KeywordRemoval refuses those), so this walk can't loop back into combatKeywordsOf.
+/// now. A line whose selector can't be decided removes nothing, sets @p unknown and adds its keywords to @p mayRemove.
+/// The selectors never read keywords (KeywordRemoval refuses those), so this walk can't loop back into
+/// combatKeywordsOf.
 struct RemovedKeyword
 {
     QStringList keywords;
     quint64 timestamp = 0;
 };
 
-QList<RemovedKeyword>
-removedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card, bool &unknown)
+QList<RemovedKeyword> removedKeywordsOf(Server_Game *game,
+                                        const rules::CardScriptLibrary &library,
+                                        const Server_Card *card,
+                                        bool &unknown,
+                                        QStringList &mayRemove)
 {
     QList<RemovedKeyword> removals;
     // factsOf may ask for this card's keywords while a selector is judged: a nested call answers nothing removed.
@@ -138,6 +142,7 @@ removedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, co
             const rules::Match match = walk.affects(line, removal.affected);
             if (match == rules::Match::Unknown || (line.uncertain && match != rules::Match::No)) {
                 unknown = true;
+                mayRemove.append(removal.keywords);
             } else if (match == rules::Match::Yes) {
                 removals.append({removal.keywords, line.timestamp});
             }
@@ -163,10 +168,16 @@ bool keywordRemovalWalkActive()
     return keywordRemovalWalk;
 }
 
-QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card, bool *unknown)
+QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
+                             const Server_Card *card,
+                             bool *unknown,
+                             QStringList *uncertain)
 {
     if (unknown) {
         *unknown = false;
+    }
+    if (uncertain) {
+        uncertain->clear();
     }
     const Server_CardZone *zone = card->getZone();
     Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
@@ -178,16 +189,23 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
             if (unknown) {
                 *unknown = it->unknown;
             }
+            if (uncertain) {
+                *uncertain = it->uncertain;
+            }
             return it->keywords;
         }
     }
     bool isUnknown = false;
+    QStringList inDoubt; // the keywords isUnknown is about
     auto storeAndReturn = [&](QStringList out) {
         if (cache) {
-            cache->combatKeywords.insert(card, {out, isUnknown});
+            cache->combatKeywords.insert(card, {out, isUnknown, inDoubt});
         }
         if (unknown) {
             *unknown = isUnknown;
+        }
+        if (uncertain) {
+            *uncertain = inDoubt;
         }
         return out;
     };
@@ -240,7 +258,7 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
         };
         // Whether a removal stamped @p removalAt takes @p keyword. A printed keyword goes; a grant newer than the
         // removal stays; an equal or unknown (0) timestamp can't be ordered, so it goes but the answer is unknown.
-        const auto removalTakes = [&grantTimestamps, &isUnknown](const QString &keyword, quint64 removalAt) {
+        const auto removalTakes = [&grantTimestamps, &isUnknown, &inDoubt](const QString &keyword, quint64 removalAt) {
             const auto it = grantTimestamps.constFind(keyword);
             if (it == grantTimestamps.cend()) {
                 return true;
@@ -248,6 +266,7 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
             const quint64 grantedAt = it.value();
             if (grantedAt == 0 || removalAt == 0 || grantedAt == removalAt) {
                 isUnknown = true;
+                inDoubt.append(keyword);
                 return true;
             }
             return grantedAt < removalAt;
@@ -284,6 +303,7 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
                     }
                 } else if (survival == GrantedSurvival::Unknown) {
                     isUnknown = true;
+                    inDoubt.append(turnKeywordsOf(game, buff));
                 }
             }
         }
@@ -302,8 +322,18 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
             }
             if (granted.unknown) {
                 isUnknown = true;
+                inDoubt.append(granted.uncertainKeywords);
             }
-            for (const RemovedKeyword &removal : removedKeywordsOf(game, library, card, isUnknown)) {
+            QStringList mayRemove;
+            const QList<RemovedKeyword> removals = removedKeywordsOf(game, library, card, isUnknown, mayRemove);
+            for (const QString &lost : std::as_const(mayRemove)) {
+                for (const QString &keyword : std::as_const(keywords)) {
+                    if (rules::keywordRemovalMatches(lost, keyword)) {
+                        inDoubt.append(keyword);
+                    }
+                }
+            }
+            for (const RemovedKeyword &removal : removals) {
                 for (const QString &lost : removal.keywords) {
                     // CR 613.7: a newer keyword grant survives an older RemoveKeyword$ static.
                     keywords.removeIf([&](const QString &keyword) {
@@ -327,8 +357,11 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
             if (!buff.cantHaveKeywords.isEmpty() && buff.targetPlayerId == playerId &&
                 buff.targetCardId == card->getId()) {
                 for (const QString &barred : buff.cantHaveKeywords) {
-                    keywords.removeIf(
-                        [&](const QString &keyword) { return rules::keywordRemovalMatches(barred, keyword); });
+                    const auto isBarred = [&barred](const QString &keyword) {
+                        return rules::keywordRemovalMatches(barred, keyword);
+                    };
+                    keywords.removeIf(isBarred);
+                    inDoubt.removeIf(isBarred);
                 }
             }
         }
@@ -343,6 +376,7 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
     if (card->isSuspected() && zone && zone->getName() == ZoneNames::TABLE) {
         if (loss.kind != AbilityLossKind::None) {
             isUnknown = true;
+            inDoubt.append(QStringLiteral("Menace"));
         } else if (!keywords.contains(QStringLiteral("Menace"))) {
             keywords.append(QStringLiteral("Menace"));
         }

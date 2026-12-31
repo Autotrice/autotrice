@@ -850,6 +850,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     // CANT-HAVE-KEYWORD: `CantHaveKeyword$ Flying` ("can't have or gain flying") wins over every grant, whatever its
     // timestamp: the keywords are taken off after all grants. An undecidable selector makes the list incomplete.
     QStringList cantHave;
+    QStringList mayNotHave; // what a line with an undecided selector would take off
     bool cantUnknown = false;
     walk.forEach([&](const ContinuousStatic &line) {
         if (!line.ability->has(QStringLiteral("CantHaveKeyword"))) {
@@ -862,6 +863,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         const rules::Match match = walk.affects(line, removal.affected);
         if (match == rules::Match::Unknown || (line.uncertain && match != rules::Match::No)) {
             cantUnknown = true;
+            mayNotHave.append(removal.cantHave);
         } else if (match == rules::Match::Yes) {
             cantHave.append(removal.cantHave);
         }
@@ -873,6 +875,11 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         }
         if (cantUnknown) {
             result.unknown = true;
+            for (const QString &keyword : std::as_const(mayNotHave)) {
+                if (result.keywords.contains(keyword)) {
+                    addUncertain({keyword});
+                }
+            }
         }
         return storeAndReturn(std::move(result));
     };
@@ -923,6 +930,9 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                 } else if (shared == rules::Match::Unknown) {
                     kept.append(keyword);
                     result.unknown = true;
+                    if (walk.affects(line, grant.affected, nullptr, false) != rules::Match::No) {
+                        addUncertain({keyword}); // listed for this card, but it may not be there
+                    }
                 }
             }
             grant.keywords = kept;

@@ -3,11 +3,14 @@
 
 #include "game/effect_handler.h"
 #include "game/effects/resolve_arms.h"
+#include "game/effects/resolve_internal.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
+#include "game/server_eval_cache.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -94,6 +97,18 @@ const char *kScripts[][2] = {
      "Name:Test Fog\nManaCost:2 R\nTypes:Enchantment\nS:Mode$ CantRegenerate | ValidCard$ Creature | Description$ x\n"},
     {"wipe", "Name:Test Wipe\nManaCost:2 U\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Permanent | "
              "RemoveAllAbilities$ True | Description$ x\n"},
+    {"dress", "Name:Test Dress\nManaCost:1 U\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature | "
+              "RemoveAllAbilities$ True | Description$ x\n"},
+    {"hush", "Name:Test Hush\nManaCost:1 U\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Enchantment | "
+             "RemoveAllAbilities$ True | Description$ x\n"},
+    {"wings", "Name:Test Wings\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature | "
+              "AddKeyword$ Flying | Description$ x\n"},
+    {"ward", "Name:Test Bulwark\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature | "
+             "AddKeyword$ Indestructible | Description$ x\n"},
+    {"brittle", "Name:Test Brittle\nManaCost:1 B\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature | "
+                "RemoveKeyword$ Indestructible | Description$ x\n"},
+    {"wrath", "Name:Test Wrath\nManaCost:2 W W\nTypes:Sorcery\n"
+              "A:SP$ DestroyAll | ValidCards$ Creature | NoRegen$ True\n"},
     {"edict", "Name:Test Edict\nManaCost:1 B\nTypes:Sorcery\n"
               "A:SP$ Sacrifice | ValidTgts$ Opponent | SacValid$ Creature | Destroy$ True\n"},
 };
@@ -213,6 +228,11 @@ protected:
             aura->setParentCard(host);
         }
         return aura;
+    }
+
+    static void giveCounter(Server_Card *card, const char *type)
+    {
+        ASSERT_TRUE(card->setCounterByType(QString::fromLatin1(type), 1));
     }
 
     static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, Server_ArrowTarget *target)
@@ -351,16 +371,101 @@ TEST_F(DestroyOutcomeTest, SacrificeDestroyIgnoresARegenerationShieldWhenCreatur
 TEST_F(DestroyOutcomeTest, DestroyRefusesWhenItCantBeToldWhetherThePermanentIsIndestructible)
 {
     // Two enchantments that each remove all abilities from every permanent, the other included: which abilities
-    // remain can't be worked out, so a destroy is left to the players instead of assuming "not indestructible".
+    // remain can't be worked out. The printed Indestructible may be gone or not, so the destroy is left to the players.
     startGame();
-    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Hard Bear", ZoneNames::TABLE);
     ASSERT_NE(bear, nullptr);
     put(players[1], "Test Wipe", ZoneNames::TABLE);
     put(players[1], "Test Wipe", ZoneNames::TABLE);
     GameEventStorage ges;
     castAt(players[0], "Test Doom", bear, ges);
     EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("indestructible"))) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Hard Bear"), 1);
+}
+
+TEST_F(DestroyOutcomeTest, DestroyGoesOnWhenNothingCouldMakeThePermanentIndestructible)
+{
+    // The same board, but the creature has no Indestructible to lose: whichever enchantment wins, it is destroyed.
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    put(players[1], "Test Wipe", ZoneNames::TABLE);
+    put(players[1], "Test Wipe", ZoneNames::TABLE);
+    GameEventStorage ges;
+    EXPECT_EQ(castAt(players[0], "Test Doom", bear, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(DestroyOutcomeTest, ASweepIsNotStoppedByAFlyingCounterUnderAnAbilityLoss)
+{
+    // Dress Down or Humility with a flying counter on a creature: whether it still flies can't be told (a counter has
+    // no timestamp here), but it can't be indestructible, so Wrath of God destroys every creature.
+    startGame();
+    Server_Card *flyer = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(flyer, nullptr);
+    ASSERT_NE(put(players[2], "Test Bear", ZoneNames::TABLE), nullptr);
+    giveCounter(flyer, "flying");
+    put(players[1], "Test Dress", ZoneNames::TABLE);
+    bool unknown = false;
+    combatKeywordsOf(server.library, flyer, &unknown);
+    ASSERT_TRUE(unknown); // else this doesn't test what it says
+    GameEventStorage ges;
+    Server_Card *wrath = put(players[0], "Test Wrath", ZoneNames::STACK);
+    EXPECT_EQ(resolve(players[0], wrath, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[2], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(DestroyOutcomeTest, ASweepIsLeftToThePlayersForAnIndestructibleCounterUnderAnAbilityLoss)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    giveCounter(bear, "indestructible");
+    put(players[1], "Test Dress", ZoneNames::TABLE);
+    GameEventStorage ges;
+    resolve(players[0], put(players[0], "Test Wrath", ZoneNames::STACK), ges);
+    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("indestructible"))) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(DestroyOutcomeTest, OnlyADoubtAboutIndestructibleCounts)
+{
+    // Two enchantments that remove all abilities from enchantments, each other included: whether a third one still
+    // works can't be told. What that third one gives or takes decides whether a destroy can go on.
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *hard = put(players[1], "Test Hard Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(hard, nullptr);
+    put(players[1], "Test Hush", ZoneNames::TABLE);
+    put(players[1], "Test Hush", ZoneNames::TABLE);
+    using resolveinternal::DestroyKeywords;
+    using resolveinternal::destroyKeywordsOf;
+    EXPECT_EQ(destroyKeywordsOf(server.library, bear), DestroyKeywords::Destructible);
+    EXPECT_EQ(destroyKeywordsOf(server.library, hard), DestroyKeywords::Indestructible);
+
+    put(players[1], "Test Wings", ZoneNames::TABLE); // may give flying
+    bool unknown = false;
+    QStringList uncertain;
+    combatKeywordsOf(server.library, bear, &unknown, &uncertain);
+    EXPECT_TRUE(unknown);
+    EXPECT_EQ(uncertain, QStringList{QStringLiteral("Flying")});
+    EXPECT_EQ(destroyKeywordsOf(server.library, bear), DestroyKeywords::Destructible);
+    EXPECT_EQ(destroyKeywordsOf(server.library, hard), DestroyKeywords::Indestructible);
+
+    put(players[1], "Test Brittle", ZoneNames::TABLE); // may take Indestructible
+    EXPECT_EQ(destroyKeywordsOf(server.library, bear), DestroyKeywords::Destructible);
+    EXPECT_EQ(destroyKeywordsOf(server.library, hard), DestroyKeywords::Unknown);
+
+    put(players[1], "Test Bulwark", ZoneNames::TABLE); // may give Indestructible
+    EXPECT_EQ(destroyKeywordsOf(server.library, bear), DestroyKeywords::Unknown);
+    {
+        // The cached answer names the same keywords.
+        const serverrules::BoardEvalScope scope(game, server.library);
+        EXPECT_EQ(destroyKeywordsOf(server.library, bear), DestroyKeywords::Unknown);
+        EXPECT_EQ(destroyKeywordsOf(server.library, bear), DestroyKeywords::Unknown);
+    }
 }
 
 } // namespace
