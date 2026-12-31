@@ -5814,9 +5814,10 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     request.x = cmd.x();
     request.hasKicks = cmd.has_kicks();
     request.kicks = cmd.kicks();
-    request.buyback = cmd.buyback();
-    request.altCost = cmd.alt_cost();
-    request.hasAltCostFlag = cmd.has_alt_cost();
+    request.options.setFlag(CastOption::Buyback, cmd.buyback());
+    if (cmd.has_alt_cost()) {
+        request.requested = CastChoice{cmd.alt_cost() ? CastMode::Alternative : CastMode::Normal};
+    }
     request.hasCastOption = cmd.has_cast_option() && !cmd.cast_option().empty();
     request.castOption = QString::fromStdString(cmd.cast_option());
     for (const Command_PayCost::Source &source : cmd.sources()) {
@@ -5843,7 +5844,7 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         // CR 712.11a: a Disturb / More Than Meets the Eye cast is the back face, so the restrictions and timing grants
         // judge the back face, not the front face the card sits as (the payer flips the face only once it pays).
         QString why;
-        bool altTiming = request.altCost;
+        bool altTiming = request.wantsAlternative();
         if (library && request.hasCastOption && !spell->getFaceDown() && !spell->isOfferedAbility() &&
             !spell->isOfferedTrigger()) {
             const QList<serverrules::CastOption> opts = serverrules::castOptionsFor(game, *library, this, spell);

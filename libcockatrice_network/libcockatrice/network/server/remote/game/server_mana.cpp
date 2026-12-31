@@ -5216,12 +5216,9 @@ QString ManaTapper::undo(Server_Game *game,
             }
         }
     }
-    if ((record.xRecorded || record.evokeRecorded || record.surgeRecorded || record.blitzRecorded ||
-         record.dashRecorded || record.impendRecorded || record.bestowRecorded || record.prototypeRecorded ||
-         record.warpRecorded || record.webSlingRecorded || record.overloadRecorded || record.mutateRecorded ||
-         record.kickRecorded || record.optionalCostRecorded || record.paidRecorded || record.giftRecorded ||
-         record.manaSpentRecorded || record.altCostRecorded || record.faceRecorded || record.exileRecorded ||
-         record.escapeRecorded || record.castOptionRecorded) &&
+    if ((record.xRecorded || record.castRecorded || record.kickRecorded || record.optionalCostRecorded ||
+         record.paidRecorded || record.giftRecorded || record.manaSpentRecorded || record.altCostRecorded ||
+         record.faceRecorded || record.exileRecorded || record.castOptionRecorded) &&
         record.kind == ManaRecord::PayCost) {
         if (Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr)) {
             if (Server_Card *spell = stack->getCard(record.cardId)) {
@@ -5248,45 +5245,14 @@ QString ManaTapper::undo(Server_Game *game,
                     }
                     spell->setAltCostKind({});
                 }
-                if (record.evokeRecorded) {
-                    spell->clearCastMode(CastMode::Evoke);
-                }
-                if (record.surgeRecorded) {
-                    spell->clearCastMode(CastMode::Surge);
-                }
-                if (record.blitzRecorded) {
-                    spell->clearCastMode(CastMode::Blitz);
-                }
-                if (record.bestowRecorded) {
-                    spell->clearCastMode(CastMode::Bestow);
-                    rejudgeArrows(game, player, spell);
-                }
-                if (record.prototypeRecorded) {
-                    spell->clearCastMode(CastMode::Prototype);
-                }
-                if (record.dashRecorded) {
-                    spell->clearCastMode(CastMode::Dash);
-                }
-                if (record.impendRecorded) {
-                    spell->clearCastMode(CastMode::Impend);
-                }
-                if (record.mutateRecorded) {
-                    spell->clearCastMode(CastMode::Mutate);
-                }
-                if (record.warpRecorded) {
-                    spell->clearCastMode(CastMode::Warp);
-                }
-                if (record.webSlingRecorded) {
-                    spell->clearCastMode(CastMode::WebSling);
-                }
-                if (record.overloadRecorded) {
-                    spell->clearCastMode(CastMode::Overload);
+                if (record.castRecorded) {
+                    spell->setCastAs(record.castBefore);
+                    if (record.recorded.mode == CastMode::Bestow) {
+                        rejudgeArrows(game, player, spell);
+                    }
                 }
                 if (record.exileRecorded) {
                     spell->setExileInsteadOfGrave(false);
-                }
-                if (record.escapeRecorded) {
-                    spell->clearCastMode(CastMode::Escape);
                 }
                 if (record.castOptionRecorded) {
                     spell->setCastOption(record.castOptionBefore, record.castExilesBefore,
@@ -5454,6 +5420,14 @@ struct CostChanges
 QString forgeZone(const QString &zone)
 {
     return rules::forgeWordOrSelf(zone);
+}
+
+// The payment marked how the spell is cast: undoing it puts back what it was before.
+void recordCastMode(ManaRecord &record, const CastChoice &before, CastMode mode)
+{
+    record.castRecorded = true;
+    record.castBefore = before;
+    record.recorded.mode = mode;
 }
 
 bool zoneListHas(const QString &list, const QString &zone)
@@ -5768,7 +5742,8 @@ struct CastFacts
     /// paid, so the price of the cast reads it from the request. kicksKnown is false when the payer did not say.
     bool kicksKnown = false;
     int kicks = 0;
-    bool altCost = false; ///< the cast pays an alternative cost (a Sneak cast at declare blockers needs no flash)
+    bool alternativeCost =
+        false; ///< the cast pays an alternative cost (a Sneak cast at declare blockers needs no flash)
     /// CAST-OPTION: the payer chose from the card's cast-option list (including the normal cost), so the printed
     /// Flashback/Escape costs it did not pick no longer make the price uncertain.
     bool castOptionSelected = false;
@@ -6334,7 +6309,7 @@ CostChanges costChanges(Server_Game *game,
     // it (another flash permission, such as an Orrery static, makes it free).
     const bool mayFlash =
         forSpell && caster &&
-        serverrules::mayFlashKeywordIsUsed(game, library, caster->getPlayerId(), spell, -1, castFacts.altCost);
+        serverrules::mayFlashKeywordIsUsed(game, library, caster->getPlayerId(), spell, -1, castFacts.alternativeCost);
     for (const QString &keyword : keywords) {
         bool isMayFlash = false;
         rules::CostModifier mayFlashCost = rules::CostModifier::fromMayFlashKeyword(keyword, mayFlash, &isMayFlash);
@@ -7769,6 +7744,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // out of the payment before it is committed puts them back.
     CastPreviewOverlay overlay(game, spell);
     overlay.watchMarks();
+    const CastChoice castBefore = spell ? spell->castAs() : CastChoice{};
     // What a life cost paid here is for: an offered ability (or a keyword ability such as cycling) is an activated
     // ability, a special action (foretell, turning face up) is no spell or ability cost, and anything else is a spell.
     rules::LifePayment lifeCause = rules::LifePayment::Spell;
@@ -7792,7 +7768,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // choice between several options is refused.
     std::optional<serverrules::CastOption> selectedOption;
     std::optional<rules::AlternativeCostStatic> forcedAlt;
-    bool altSelected = request.altCost;
+    bool altSelected = request.wantsAlternative();
     const bool castOptionsApply = library && !request.hasCost && !spell->isOfferedAbility() &&
                                   !spell->isOfferedTrigger() && !spell->getFaceDown();
     if (castOptionsApply) {
@@ -7818,7 +7794,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                                   : selectedOption->reason);
             }
         } else if (!options.isEmpty()) {
-            if (request.altCost) {
+            if (request.wantsAlternative()) {
                 QList<serverrules::CastOption> altCandidates;
                 for (const serverrules::CastOption &o : options) {
                     if ((o.kind == serverrules::CastOptionKind::Alternative ||
@@ -8026,7 +8002,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // the play book now.
     castFacts.kicksKnown = request.hasKicks;
     castFacts.kicks = request.kicks;
-    castFacts.altCost = altSelected;
+    castFacts.alternativeCost = altSelected;
     castFacts.castOptionSelected = selectedOption.has_value();
     if (library) {
         castFacts.castSources = game->getPlayBook().castSourcesOf(spell);
@@ -8201,7 +8177,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     costProblems << QStringLiteral("cost:no-ability");
                 }
             } else {
-                if (!selectedOption && request.altCost && spell->getCastFromZone() != ZoneNames::GRAVE &&
+                if (!selectedOption && request.wantsAlternative() && spell->getCastFromZone() != ZoneNames::GRAVE &&
                     rules::spellAbilityIndexForCast(*spellFace, true) >= 0) {
                     // Automation off: the legacy alt_cost flag still names the Cleave line.
                     cleaveAlt = true;
@@ -8454,7 +8430,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     cost.empty = cost.mana.isEmpty() && cost.parts.isEmpty() && !cost.tap && !cost.untap;
                     result.issues << QStringLiteral("cast for the alternative mana cost %1").arg(permissionAltMana);
                 }
-                if (request.buyback) {
+                if (request.wantsBuyback()) {
                     castFacts.modes.insert(QStringLiteral("Buyback"));
                 }
                 // The price follows what the caster answered, before the sacrifice itself is made. Without an answer
@@ -8504,8 +8480,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 if (hasSquadOrOffspring(*spellFace)) {
                     castFacts.kicks = 0; // the count pays Squad or Offspring: not a kicked spell (CR 702.33d)
                 }
-                changes = costChanges(game, *library, spell, player, *pricedFace, request.hasKicks || request.buyback,
-                                      PricedFor::Spell, castFacts, request.assistAnswered ? request.assistAmount : -1);
+                changes =
+                    costChanges(game, *library, spell, player, *pricedFace, request.hasKicks || request.wantsBuyback(),
+                                PricedFor::Spell, castFacts, request.assistAnswered ? request.assistAmount : -1);
                 if (!changes.vetoer.isEmpty()) {
                     result.costMayChange = true;
                     result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
@@ -8812,8 +8789,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     spellFace = aura;
                 }
                 const QString earlierVeto = changes.vetoer;
-                changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback,
-                                      PricedFor::Spell, castFacts, request.assistAnswered ? request.assistAmount : -1);
+                changes =
+                    costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.wantsBuyback(),
+                                PricedFor::Spell, castFacts, request.assistAnswered ? request.assistAmount : -1);
                 if (changes.vetoer != earlierVeto) {
                     const QString warning = QStringLiteral("cost may be changed by %1; check the payment");
                     result.issues.removeAll(warning.arg(earlierVeto));
@@ -8830,8 +8808,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             serverrules::invalidateActiveEvalCache(game);
             if (spellFace && library) {
                 // The price was first read off the full-size face: read it again off the prototype.
-                changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback,
-                                      PricedFor::Spell, castFacts);
+                changes = costChanges(game, *library, spell, player, *spellFace,
+                                      request.hasKicks || request.wantsBuyback(), PricedFor::Spell, castFacts);
                 if (!changes.vetoer.isEmpty() && !result.costMayChange) {
                     result.costMayChange = true;
                     result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
@@ -9113,7 +9091,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     // 17b: `K:AlternateAdditionalCost` is a required additional cost with a choice, answered as the spell was cast
     // (openCastChoice). The chosen option is added to the cost before the pick part below is taken out of it. A free
-    // cast (altCost) still pays it; a pick on top of an alternative cost is left in the cost and refused by the plan.
+    // cast for an alternative cost still pays it; a pick on top of an alternative cost is left in the cost and refused by the plan.
     int teamworkMin = 0; // KW-TEAMWORK: the tap pick takes any number of creatures with at least this total power
     if (spellFace && !spell->isOfferedAbility() && !request.hasCost && costProblems.isEmpty()) {
         const rules::ExtraCostChoice extra = rules::ExtraCostChoice::forFace(*spellFace);
@@ -9686,7 +9664,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
-    if ((request.hasKicks || request.buyback) && costProblems.isEmpty() && !request.hasCost) {
+    if ((request.hasKicks || request.wantsBuyback()) && costProblems.isEmpty() && !request.hasCost) {
         // ALT-S3: the optional additional costs the payer chose, added to the cost before it is planned.
         if (!spellFace || spell->isOfferedAbility()) {
             result.issues << QStringLiteral("kicker and Buyback are for spells: pay by hand");
@@ -9765,7 +9743,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     result.issues << QStringLiteral("this spell has no kicker");
                 }
             }
-            if (ok && request.buyback) {
+            if (ok && request.wantsBuyback()) {
                 if (buyback.kind == rules::AltCastSpec::Buyback) {
                     extra = extra.plus(buyback.cost);
                 } else {
@@ -9798,7 +9776,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 result.replicatesValue = qMax(0, replicates);
                 result.repeatedCostCharged = repeats >= 0;
                 result.repeatedCostValue = qMax(0, repeats);
-                result.charged.options.setFlag(CastOption::Buyback, request.buyback);
+                result.charged.options.setFlag(CastOption::Buyback, request.wantsBuyback());
             } else {
                 costProblems << QStringLiteral("cost:kicker");
             }
@@ -11136,48 +11114,33 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.giftCharged) {
         spell->setGiftPromisedTo(result.giftValue);
         record.giftRecorded = true;
+        record.recorded.options.setFlag(CastOption::Gift);
     }
-    if (result.charged.mode == CastMode::Evoke) {
-        spell->setCastMode(CastMode::Evoke);
-        record.evokeRecorded = true;
-    }
-    if (result.charged.mode == CastMode::Surge) {
-        spell->setCastMode(CastMode::Surge);
-        record.surgeRecorded = true;
-    }
-    if (result.charged.mode == CastMode::Blitz) {
-        spell->setCastMode(CastMode::Blitz);
-        record.blitzRecorded = true;
-    }
-    if (result.charged.mode == CastMode::Bestow) {
-        overlay.keepBestowed();
-        record.bestowRecorded = true;
-        rejudgeArrows(game, player, spell);
-    }
-    if (result.charged.mode == CastMode::Prototype) {
-        spell->setCastMode(CastMode::Prototype);
-        overlay.keepPrototyped();
-        record.prototypeRecorded = true;
-    }
-    if (result.charged.mode == CastMode::Dash) {
-        spell->setCastMode(CastMode::Dash);
-        record.dashRecorded = true;
-    }
-    if (result.charged.mode == CastMode::Impend) {
-        spell->setCastMode(CastMode::Impend);
-        record.impendRecorded = true;
-    }
-    if (result.charged.mode == CastMode::Mutate) {
-        spell->setCastMode(CastMode::Mutate);
-        record.mutateRecorded = true;
-    }
-    if (result.charged.mode == CastMode::Warp) {
-        spell->setCastMode(CastMode::Warp);
-        record.warpRecorded = true;
-    }
-    if (result.charged.mode == CastMode::WebSling) {
-        spell->setCastMode(CastMode::WebSling);
-        record.webSlingRecorded = true;
+    switch (result.charged.mode) {
+        case CastMode::Bestow: // marked while pricing: keep it
+            overlay.keepBestowed();
+            rejudgeArrows(game, player, spell);
+            recordCastMode(record, castBefore, result.charged.mode);
+            break;
+        case CastMode::Prototype:
+            spell->setCastMode(CastMode::Prototype);
+            overlay.keepPrototyped();
+            recordCastMode(record, castBefore, result.charged.mode);
+            break;
+        case CastMode::Evoke:
+        case CastMode::Surge:
+        case CastMode::Blitz:
+        case CastMode::Dash:
+        case CastMode::Impend:
+        case CastMode::Mutate:
+        case CastMode::Warp:
+        case CastMode::WebSling:
+        case CastMode::Overload:
+            spell->setCastMode(result.charged.mode);
+            recordCastMode(record, castBefore, result.charged.mode);
+            break;
+        default: // the others leave no mode on the card
+            break;
     }
     if (!result.charged.backFace.isEmpty()) {
         // Disturb / More Than Meets the Eye: the spell is the back face from now on (CR 712.11); undo puts the face
@@ -11188,10 +11151,6 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         spell->setActiveFace(result.charged.backFace);
         player->setCardAttrHelper(*ges, player->getPlayerId(), ZoneNames::STACK, spell->getId(), AttrActiveFace,
                                   result.charged.backFace);
-    }
-    if (result.charged.mode == CastMode::Overload) {
-        spell->setCastMode(CastMode::Overload);
-        record.overloadRecorded = true;
     }
     if (result.charged.options.testFlag(CastOption::Kicked) || result.charged.options.testFlag(CastOption::Buyback)) {
         spell->setKickerPaid(result.charged.options.testFlag(CastOption::Kicked) ? result.kicksValue
@@ -11444,8 +11403,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         game->noteSpellCostPaid(spell); // Spell.ManaSpent / Spell.Kicked cast triggers are judged now
     }
     if (escapeApplied && spell->castAs().mode != CastMode::Escape) {
-        record.escapeRecorded = true;
         spell->setCastMode(CastMode::Escape);
+        recordCastMode(record, castBefore, CastMode::Escape);
     }
     if (!request.hasCost && !spell->isOfferedAbility() && !spell->isOfferedTrigger()) {
         // CAST-OPTION: the spell keeps the option CostPayer priced (stack-leave rules read this record, not the card's
