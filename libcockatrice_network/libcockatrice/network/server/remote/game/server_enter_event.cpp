@@ -4263,8 +4263,10 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
     if (!plan.usedLines.contains(loyaltyKey) && !face->loyalty.isEmpty() &&
         (enteringTypes.contains(QStringLiteral("Planeswalker")) || enteringBattle)) {
         bool loyaltyOk = false;
-        const int startLoyalty = face->loyalty.trimmed().toInt(&loyaltyOk);
-        if (loyaltyOk && startLoyalty > 0) {
+        const int printedLoyalty = face->loyalty.trimmed().toInt(&loyaltyOk);
+        // Compleated (CR 702.150a): it enters with fewer, and that number is what the counter lines change (614.1c).
+        const int startLoyalty = qMax(0, printedLoyalty - compleatedLoyaltyReduction(card, *face));
+        if (loyaltyOk && printedLoyalty > 0) {
             plan.usedLines.insert(loyaltyKey);
             const int landing = effectsupport::replacedCounterCount(
                 library, live, card, controller, enteringBattle ? QStringLiteral("defense") : QStringLiteral("loyalty"),
