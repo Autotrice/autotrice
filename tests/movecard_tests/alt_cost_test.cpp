@@ -164,11 +164,26 @@ const char *kScripts[][2] = {
     {"breach", "Name:Test Breach\nManaCost:1 R\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ "
                "Card.YouOwn+nonLand | AffectedZone$ Graveyard | AddKeyword$ Escape:CardManaCost "
                "ExileFromGrave<3/Card.Other> | Description$ x\n"},
-    {"ring",
-     "Name:Test Ring\nManaCost:W\nTypes:Enchantment\n"
-     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigReturn | "
-     "TriggerDescription$ x\nSVar:TrigReturn:DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | "
-     "Destination$ Battlefield\n"},
+    // The real Forge scripts of Oblivion Ring and Underworld Breach.
+    {"oblivion_ring",
+     "Name:Oblivion Ring\n"
+     "ManaCost:2 W\n"
+     "Types:Enchantment\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile | TriggerDescription$ When CARDNAME enters, exile another target nonland permanent.\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigReturn | TriggerDescription$ When CARDNAME leaves the battlefield, return the exiled card to the battlefield under its owner's control.\n"
+     "SVar:TrigExile:DB$ ChangeZone | IsCurse$ True | ValidTgts$ Permanent.nonLand+Other | TgtPrompt$ Choose another target nonland permanent | Origin$ Battlefield | Destination$ Exile\n"
+     "SVar:TrigReturn:DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Battlefield\n"
+     "SVar:PlayMain1:TRUE\n"
+     "SVar:OblivionRing:TRUE\n"},
+    {"underworld_breach",
+     "Name:Underworld Breach\n"
+     "ManaCost:1 R\n"
+     "Types:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Card.YouOwn+nonLand | AffectedZone$ Graveyard | AddKeyword$ Escape:CardManaCost ExileFromGrave<3/Card.Other/other> | Description$ Each nonland card in your graveyard has escape. The escape cost is equal to the card's mana cost plus exile three other cards from your graveyard. (You may cast cards from your graveyard for their escape cost.)\n"
+     "T:Mode$ Phase | Phase$ End of Turn | TriggerZones$ Battlefield | Execute$ TrigSac | TriggerDescription$ At the beginning of the end step, sacrifice CARDNAME.\n"
+     "SVar:TrigSac:DB$ Sacrifice | SacValid$ Self\n"
+     "SVar:EndOfTurnLeavePlay:True\n"
+     "SVar:PlayMain1:TRUE\n"},
     {"will", "Name:Test Will\nManaCost:2 B\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Card.YouOwn | "
              "AffectedZone$ Graveyard | MayPlay$ True | Description$ x\n"},
     {"omni", "Name:Test Omni\nManaCost:7 U U U\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ "
@@ -257,8 +272,9 @@ std::string makeDeck()
                              "Test Storm",
                              "Test Once",
                              "Test Once",
-                             "Test Ring",
+                             "Oblivion Ring",
                              "Test Breach",
+                             "Underworld Breach",
                              "Test Will",
                              "Test Omni",
                              "Test Flash Spell",
@@ -2035,18 +2051,20 @@ TEST_F(AltCostTest, BreachEscapeOfAFlashbackCardIsChosenAndGoesToTheGraveyard)
     EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCard(card->getId()), nullptr);
 }
 
-/// #4594, CR 607.2a: the cards a granted Escape (Underworld Breach) exiles are not exiled with the escaped permanent,
-/// so its "return the exiled card" ability never returns them.
-TEST_F(AltCostTest, GrantedEscapeExileIsNotExiledWithTheEscapedCard)
+/// #4594, CR 607.2a: the cards Underworld Breach's granted Escape exiles are not exiled with the escaped Oblivion Ring.
+/// When the Ring leaves, only the permanent it exiled returns; the escape cards stay in exile.
+TEST_F(AltCostTest, GrantedEscapeExileIsNotExiledWithTheEscapedOblivionRing)
 {
     startGame();
     Server_Player *p = players[0];
-    put(p, "Test Breach");
-    Server_Card *card = put(p, "Test Ring", ZoneNames::GRAVE);
+    put(p, "Underworld Breach");
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    Server_Card *card = put(p, "Oblivion Ring", ZoneNames::GRAVE);
     ASSERT_NE(card, nullptr);
-    ASSERT_NE(put(p, "Test Bear", ZoneNames::GRAVE), nullptr);
     ASSERT_NE(put(p, "Test Scout", ZoneNames::GRAVE), nullptr);
     ASSERT_NE(put(p, "Test Blue Card", ZoneNames::GRAVE), nullptr);
+    ASSERT_NE(put(p, "Test Flash Spell", ZoneNames::GRAVE), nullptr);
     move(p, card, ZoneNames::GRAVE, ZoneNames::STACK);
     Server_Card *spell = zone(p, ZoneNames::STACK)->getCard(card->getId());
     ASSERT_NE(spell, nullptr);
@@ -2055,9 +2073,9 @@ TEST_F(AltCostTest, GrantedEscapeExileIsNotExiledWithTheEscapedCard)
         return o.kind == serverrules::CastOptionKind::GraveyardKeyword && o.spec.kind == rules::AltCastSpec::Escape;
     });
     ASSERT_FALSE(escapeKey.isEmpty()) << optionKeys(options).join(',').toStdString();
-    setPool(p, "w", 1);
+    setPool(p, "w", 3);
     GameEventStorage ges;
-    Paid paid = pay(p, spell, ges, Pay{.castOption = escapeKey, .hasPayment = true, .w = 1});
+    Paid paid = pay(p, spell, ges, Pay{.castOption = escapeKey, .hasPayment = true, .w = 3});
     ASSERT_EQ(paid.code, Response::RespOk) << paid.response.DebugString();
     const PendingResolve *prompt = game->getPendingResolve();
     ASSERT_NE(prompt, nullptr);
@@ -2069,10 +2087,42 @@ TEST_F(AltCostTest, GrantedEscapeExileIsNotExiledWithTheEscapedCard)
     ResponseContainer rcAnswer(0);
     GameEventStorage answerGes;
     ASSERT_EQ(p->cmdPromptResponse(answerCmd, rcAnswer, answerGes), Response::RespOk);
-    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 3);
-    for (const EffectStatic &entry : game->getEffectStatics()) {
-        EXPECT_FALSE(entry.exiledWith) << "the escape cost's cards are not exiled with the Ring";
-    }
+    ASSERT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 3);
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    game->offerTriggers(ges);
+
+    const auto offerOn = [&]() -> Server_Card * {
+        for (Server_Card *each : zone(p, ZoneNames::STACK)->getCards()) {
+            if (each->isOfferedTrigger()) {
+                return each;
+            }
+        }
+        return nullptr;
+    };
+    Server_Card *enters = offerOn();
+    ASSERT_NE(enters, nullptr);
+    ASSERT_EQ(arrow(p, enters, bear), Response::RespOk);
+    ASSERT_EQ(resolve(p, enters, ges), Response::RespOk);
+    ASSERT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 1) << "the Ring exiled the Bear";
+
+    // The Ring is destroyed: its leave trigger returns what it exiled.
+    GameCommand command;
+    auto *dies = command.MutableExtension(Command_MoveCard::ext);
+    dies->set_start_player_id(p->getPlayerId());
+    dies->set_start_zone(ZoneNames::TABLE);
+    dies->mutable_cards_to_move()->add_card()->set_card_id(spell->getId());
+    dies->set_target_player_id(p->getPlayerId());
+    dies->set_target_zone(ZoneNames::GRAVE);
+    dies->set_x(0);
+    dies->set_y(0);
+    ResponseContainer rc(0);
+    ASSERT_EQ(p->processGameCommand(command, rc, ges), Response::RespOk);
+    Server_Card *leaves = offerOn();
+    ASSERT_NE(leaves, nullptr);
+    ASSERT_EQ(resolve(p, leaves, ges), Response::RespOk);
+    EXPECT_TRUE(zone(players[1], ZoneNames::EXILE)->getCards().isEmpty());
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1) << "the Bear returned";
+    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 3) << "the escape cards stay in exile";
 }
 
 TEST_F(AltCostTest, FlashbackCardUnderYawgmothsWillCanBeCastForItsManaCostAndStaysInGrave)
