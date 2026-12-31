@@ -156,9 +156,9 @@ QString planCounterSpellArm(PlanArmContext &arm,
                     if (!serverrules::exists(object)) {
                         continue;
                     }
-                    rules::CardFacts facts =
-                        serverrules::factsOf(library, object, handlerContext.spellControllerAfterPlan(object, stackOwner) == caster,
-                                             object == card, false);
+                    rules::CardFacts facts = serverrules::factsOf(
+                        library, object, handlerContext.spellControllerAfterPlan(object, stackOwner) == caster,
+                        object == card, false);
                     if (definedSpec.form.contains(QLatin1String("IsRemembered"))) {
                         facts.rememberedKnown = rememberedForSelector.has_value();
                         facts.isRemembered = rememberedForSelector && rememberedForSelector->contains(object);
