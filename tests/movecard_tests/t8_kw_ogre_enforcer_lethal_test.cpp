@@ -500,7 +500,7 @@ TEST_F(LethalTest, LethalVerdictDecidesTheOgreCaseAndCountsPlannedToughness)
               LethalVerdict::Survives);
     EXPECT_EQ(effective, 5);
     planned.counterLoss = 2;
-    EXPECT_EQ(creaturedamage::lethalVerdict(lib, ogre, 3, 4, 3, false, 0, &planned, &effective),
+    EXPECT_EQ(creaturedamage::lethalVerdict(lib, ogre, 3, 4, 2, false, 0, &planned, &effective),
               LethalVerdict::SingleSourceShort);
     EXPECT_EQ(effective, 3);
 }
