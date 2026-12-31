@@ -162,7 +162,7 @@ protected:
     /// Declares @p card against @p defender and confirms; returns the offered trigger of player 0.
     Server_Card *attack(Server_Card *card, int defender)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         Command_DeclareAttacker declareCmd;
         declareCmd.set_card_id(card->getId());
         declareCmd.set_defender_player_id(defender);

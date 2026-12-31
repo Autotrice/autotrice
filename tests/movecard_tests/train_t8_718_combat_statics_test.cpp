@@ -126,7 +126,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -200,13 +200,13 @@ protected:
     /// Declares @p attacker at player 1, confirms and moves to the declare blockers step.
     void attackAndAdvance(const Server_Card *attacker)
     {
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         ASSERT_EQ(declare(players[0], attacker, 1), Response::RespOk);
         Command_ConfirmCombat confirm;
         ResponseContainer rc(0);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
     }
 
     bool sickIssue() const
@@ -293,7 +293,7 @@ TEST_F(CombatStaticsTest, PlayerMustAttackWantsAnAttackerOnTheControllerEvenAfte
     Server_Card *bear = put(players[0], "Test Bear");
     bear->setSummoningSick(false);
     put(players[1], "Test Trove");
-    game->setActivePhase(5); // declare attackers
+    game->turn().setActivePhase(5); // declare attackers
     // Declared (so tapped) against the third player: the controller was not attacked, so the creature is reported.
     bear->setTapped(true);
     const auto result = issues({attack(bear, 0, 2)});
@@ -309,7 +309,7 @@ TEST_F(CombatStaticsTest, PlayerMustAttackIsReportedWithNoAttackersInTheDeclareS
     Server_Card *bear = put(players[0], "Test Bear");
     bear->setSummoningSick(false);
     put(players[1], "Test Trove");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     const auto result = issues({});
     ASSERT_EQ(result.size(), 1);
     EXPECT_EQ(result[0].cardId, bear->getId());
@@ -321,7 +321,7 @@ TEST_F(CombatStaticsTest, PlayerMustAttackSkipsADetainedCreature)
     Server_Card *bear = put(players[0], "Test Bear");
     bear->setSummoningSick(false);
     put(players[1], "Test Trove");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     ASSERT_EQ(issues({}).size(), 1);
     EndOfTurnBuff detain;
     detain.targetPlayerId = 0;
@@ -338,7 +338,7 @@ TEST_F(CombatStaticsTest, PlayerMustAttackDoesNotCountAnAttackOnTheControllersBa
     bear->setSummoningSick(false);
     put(players[1], "Test Trove");
     Server_Card *siege = put(players[1], "Test Siege");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     bear->setTapped(true);
     CombatAttack onBattle = attack(bear, 0, 1);
     onBattle.defenderCardId = siege->getId();
@@ -355,7 +355,7 @@ TEST_F(CombatStaticsTest, HasteAgainstOpponentsAndTheirPlaneswalkersDoesNotCover
     Server_Card *walker = put(players[1], "Test Walker");
     Server_Card *siege = put(players[1], "Test Siege");
     bear->setSummoningSick(true);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     ASSERT_EQ(declare(players[0], bear, 1), Response::RespOk);
     EXPECT_FALSE(sickIssue());
     ASSERT_EQ(declare(players[0], bear, 1, walker), Response::RespOk);
@@ -372,19 +372,19 @@ TEST_F(CombatStaticsTest, AttackedYouLastTurnCountsOnlyAnAttackOnThePlayer)
     Server_Card *first = put(players[1], "Test Bear");
     Server_Card *second = put(players[2], "Test Bear");
     wall->setSummoningSick(false);
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), 1);
-    game->setActivePhase(5);
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
+    game->turn().setActivePhase(5);
     first->setSummoningSick(false);
     ASSERT_EQ(declare(players[1], first, 0, walker), Response::RespOk); // only the planeswalker
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), 2);
-    game->setActivePhase(5);
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), 2);
+    game->turn().setActivePhase(5);
     second->setSummoningSick(false);
     ASSERT_EQ(declare(players[2], second, 0), Response::RespOk); // the player
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), 0);
-    game->setActivePhase(5);
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
+    game->turn().setActivePhase(5);
     wall->setTapped(false);
     EXPECT_NE(declare(players[0], wall, 1), Response::RespOk);
     EXPECT_EQ(declare(players[0], wall, 2), Response::RespOk);
@@ -421,8 +421,8 @@ TEST_F(CombatStaticsTest, PlayerMustAttackIsReportedOnEnteringTheDeclareStep)
     Server_Card *bear = put(players[0], "Test Bear");
     bear->setSummoningSick(false);
     put(players[1], "Test Trove");
-    game->setActivePhase(4);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(4);
+    game->turn().setActivePhase(5);
     ASSERT_EQ(game->getCombat().getIssues().size(), 1);
     EXPECT_EQ(game->getCombat().getIssues()[0].cardId, bear->getId());
 }
@@ -434,7 +434,7 @@ TEST_F(CombatStaticsTest, PlayerMustAttackSkipsASickCreatureHastyOnlyAgainstOthe
     put(players[1], "Test Trove");
     put(players[1], "Test Brute"); // haste against the Trove controller's opponents, not against that player
     bear->setSummoningSick(true);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     bear->setTapped(true);
     EXPECT_TRUE(issues({attack(bear, 0, 2)}).isEmpty());
 }
@@ -447,7 +447,7 @@ TEST_F(CombatStaticsTest, BarePlayerMustAttackCountsABattleAsSomewhereToAttack)
     put(players[1], "Test Seeker");
     put(players[1], "Test Fence");
     put(players[2], "Test Fence");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     EXPECT_TRUE(issues({}).isEmpty());
     put(players[1], "Test Siege");
     const auto result = issues({});
@@ -462,15 +462,15 @@ TEST_F(CombatStaticsTest, RedeclaringOntoThePlaneswalkerForgetsTheDirectAttack)
     Server_Card *walker = put(players[0], "Test Walker");
     Server_Card *bear = put(players[1], "Test Bear");
     wall->setSummoningSick(false);
-    game->nextTurn();
-    game->setActivePhase(5);
+    game->turn().nextTurn();
+    game->turn().setActivePhase(5);
     bear->setSummoningSick(false);
     ASSERT_EQ(declare(players[1], bear, 0), Response::RespOk);
     ASSERT_EQ(declare(players[1], bear, 0, walker), Response::RespOk);
-    game->nextTurn();
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), 0);
-    game->setActivePhase(5);
+    game->turn().nextTurn();
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
+    game->turn().setActivePhase(5);
     wall->setTapped(false);
     EXPECT_NE(declare(players[0], wall, 1), Response::RespOk);
 }
@@ -480,16 +480,16 @@ TEST_F(CombatStaticsTest, HasteWithoutEnteringThisTurnStopsForANewArrival)
     startGame();
     Server_Card *lord = put(players[0], "Test Lord");
     lord->setSummoningSick(true);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     ASSERT_EQ(declare(players[0], lord, 1), Response::RespOk);
     EXPECT_TRUE(sickIssue());
-    game->nextTurn();
-    game->nextTurn();
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), 0);
+    game->turn().nextTurn();
+    game->turn().nextTurn();
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
     lord->setSummoningSick(true); // as after a change of control
     lord->setTapped(false);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     ASSERT_EQ(declare(players[0], lord, 1), Response::RespOk);
     EXPECT_FALSE(sickIssue());
 }
@@ -500,7 +500,7 @@ TEST_F(CombatStaticsTest, HasteFromAnAuraCoversOnlyTheEnchantedCreature)
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *vigor = put(players[0], "Test Vigor");
     bear->setSummoningSick(true);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     ASSERT_EQ(declare(players[0], bear, 1), Response::RespOk);
     EXPECT_TRUE(sickIssue());
     vigor->setParentCard(bear);
@@ -514,10 +514,10 @@ TEST_F(CombatStaticsTest, MustAttackAdvisoryIsForgottenWhenCombatEndsWithoutAtta
     Server_Card *bear = put(players[0], "Test Bear");
     bear->setSummoningSick(false);
     put(players[1], "Test Trove");
-    game->setActivePhase(4);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(4);
+    game->turn().setActivePhase(5);
     ASSERT_EQ(game->getCombat().getIssues().size(), 1);
     EXPECT_FALSE(game->getCombat().isActive()); // an advisory alone is not a combat
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_TRUE(game->getCombat().getIssues().isEmpty());
 }

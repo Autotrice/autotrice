@@ -48,7 +48,7 @@ QJsonObject Sim::snapshotStart(const QString &card) const
     static const QStringList basics = {"Plains", "Island", "Swamp", "Mountain", "Forest"};
     QSet<QString> names{card, "Grizzly Bears"};
     QJsonObject setup;
-    setup["active"] = seatName(game->getActivePlayer() >= 0 ? game->getActivePlayer() : 0);
+    setup["active"] = seatName(game->turn().getActivePlayer() >= 0 ? game->turn().getActivePlayer() : 0);
     setup["phase"] = "main1";
     for (int i = 0; i < 2; ++i) {
         QJsonObject mine;

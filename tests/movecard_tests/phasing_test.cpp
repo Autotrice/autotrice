@@ -334,7 +334,7 @@ TEST_F(PhasingTest, MassPhaseOutTakesYourPermanentsOnly)
 TEST_F(PhasingTest, PhasesInAtItsControllersTurnStartNotTheOpponents)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *mine = players[active];
     Server_Player *other = players[1 - active];
     Server_Card *bear = put(mine, "Test Bear", ZoneNames::TABLE);
@@ -356,7 +356,7 @@ TEST_F(PhasingTest, PhasesInAtItsControllersTurnStartNotTheOpponents)
 TEST_F(PhasingTest, AutomationOffNothingPhasesInAndManualToggleWorks)
 {
     startGame(false);
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Card *bear = put(players[active], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(setAttr(players[active], bear->getId(), AttrPhasedOut, "1"), Response::RespOk);
     ASSERT_TRUE(bear->getPhasedOut());
@@ -370,7 +370,7 @@ TEST_F(PhasingTest, AutomationOffNothingPhasesInAndManualToggleWorks)
 TEST_F(PhasingTest, PhasingOutClearsArrowsBothWaysAndFromOpponentsEmittingDeleteArrow)
 {
     startGame(false);
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     const int other = 1 - active;
     Server_Card *source = put(players[active], "Test Bear", ZoneNames::STACK);
     Server_Card *bear = put(players[active], "Test Bear", ZoneNames::TABLE);
@@ -405,7 +405,7 @@ TEST_F(PhasingTest, PhasingOutClearsArrowsBothWaysAndFromOpponentsEmittingDelete
 TEST_F(PhasingTest, IndirectPhasingOutClearsArrowsOnAttachment)
 {
     startGame(false);
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     const int other = 1 - active;
     Server_Card *bear = put(players[active], "Test Bear", ZoneNames::TABLE);
     Server_Card *cloak = put(players[active], "Test Cloak", ZoneNames::TABLE);

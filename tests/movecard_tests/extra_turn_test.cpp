@@ -261,16 +261,16 @@ TEST_F(ExtraTurnTest, TriggeredTargetIsSupportedForSkipPhase)
 TEST_F(ExtraTurnTest, ExtraTurnComesNextThenSeatOrderResumes)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     Server_Player *caster = players[first];
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test Sorcery Alpha", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(game->getExtraTurnQueue(), QList<int>{first});
-    game->nextTurn();
-    EXPECT_EQ(game->getActivePlayer(), first); // the extra turn
+    game->turn().nextTurn();
+    EXPECT_EQ(game->turn().getActivePlayer(), first); // the extra turn
     EXPECT_TRUE(game->getExtraTurnQueue().isEmpty());
-    game->nextTurn();
-    EXPECT_EQ(game->getActivePlayer(), (first + 1) % 3); // seat order resumes after the regular turn
+    game->turn().nextTurn();
+    EXPECT_EQ(game->turn().getActivePlayer(), (first + 1) % 3); // seat order resumes after the regular turn
 }
 
 TEST_F(ExtraTurnTest, TurnNumberCountsEveryTurnAndReachesClients)
@@ -278,53 +278,53 @@ TEST_F(ExtraTurnTest, TurnNumberCountsEveryTurnAndReachesClients)
     // TURN-NUMBER (webatrice#259): the first turn is 1 and every turn after it, an extra turn too, adds one. Clients
     // get it with each turn change and in every state snapshot, so a reconnect shows the right turn.
     startGame();
-    EXPECT_EQ(game->getTurnNumber(), 1);
-    const int first = game->getActivePlayer();
+    EXPECT_EQ(game->turn().getTurnNumber(), 1);
+    const int first = game->turn().getActivePlayer();
     Server_Player *caster = players[first];
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test Sorcery Alpha", ZoneNames::STACK), ges), Response::RespOk);
-    game->nextTurn(); // the extra turn
-    EXPECT_EQ(game->getTurnNumber(), 2);
-    game->nextTurn();
-    EXPECT_EQ(game->getTurnNumber(), 3);
+    game->turn().nextTurn(); // the extra turn
+    EXPECT_EQ(game->turn().getTurnNumber(), 2);
+    game->turn().nextTurn();
+    EXPECT_EQ(game->turn().getTurnNumber(), 3);
     EXPECT_EQ(uis[0]->turnNumbers, (QList<unsigned>{1, 2, 3}));
 }
 
 TEST_F(ExtraTurnTest, MostRecentExtraTurnIsTakenFirst)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     const int other = (first + 1) % 3;
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[first], put(players[first], "Test Sorcery Alpha", ZoneNames::STACK), ges),
               Response::RespOk);
     ASSERT_EQ(resolve(players[other], put(players[other], "Test Sorcery Alpha", ZoneNames::STACK), ges),
               Response::RespOk);
-    game->nextTurn();
-    EXPECT_EQ(game->getActivePlayer(), other); // added last, taken first (CR 500.7)
-    game->nextTurn();
-    EXPECT_EQ(game->getActivePlayer(), first);
-    game->nextTurn();
-    EXPECT_EQ(game->getActivePlayer(), other); // regular order: the seat after `first`
+    game->turn().nextTurn();
+    EXPECT_EQ(game->turn().getActivePlayer(), other); // added last, taken first (CR 500.7)
+    game->turn().nextTurn();
+    EXPECT_EQ(game->turn().getActivePlayer(), first);
+    game->turn().nextTurn();
+    EXPECT_EQ(game->turn().getActivePlayer(), other); // regular order: the seat after `first`
 }
 
 TEST_F(ExtraTurnTest, UndoTakesTheExtraTurnBackUnlessItStarted)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     Server_Player *caster = players[first];
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test Sorcery Alpha", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(undoResolve(caster), Response::RespOk);
     EXPECT_TRUE(game->getExtraTurnQueue().isEmpty());
-    game->nextTurn();
-    EXPECT_EQ(game->getActivePlayer(), (first + 1) % 3);
+    game->turn().nextTurn();
+    EXPECT_EQ(game->turn().getActivePlayer(), (first + 1) % 3);
 }
 
 TEST_F(ExtraTurnTest, SkipTurnSkipsTheNextTurnAndUndoes)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     Server_Player *caster = players[first];
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test Skip", ZoneNames::STACK), ges), Response::RespOk);
@@ -332,58 +332,58 @@ TEST_F(ExtraTurnTest, SkipTurnSkipsTheNextTurnAndUndoes)
     ASSERT_EQ(undoResolve(caster), Response::RespOk);
     EXPECT_EQ(game->getTurnsToSkip(first), 0);
     ASSERT_EQ(resolve(caster, put(caster, "Test Skip", ZoneNames::STACK), ges), Response::RespOk);
-    game->nextTurn();
-    EXPECT_EQ(game->getActivePlayer(), (first + 1) % 3);
-    game->nextTurn();
-    EXPECT_EQ(game->getActivePlayer(), (first + 2) % 3);
-    game->nextTurn();
-    EXPECT_EQ(game->getActivePlayer(), (first + 1) % 3); // `first` skipped their turn
+    game->turn().nextTurn();
+    EXPECT_EQ(game->turn().getActivePlayer(), (first + 1) % 3);
+    game->turn().nextTurn();
+    EXPECT_EQ(game->turn().getActivePlayer(), (first + 2) % 3);
+    game->turn().nextTurn();
+    EXPECT_EQ(game->turn().getActivePlayer(), (first + 1) % 3); // `first` skipped their turn
     EXPECT_EQ(game->getTurnsToSkip(first), 0);
 }
 
 TEST_F(ExtraTurnTest, SkippedExtraTurnIsLost)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     const int other = (first + 1) % 3;
     game->addExtraTurns(other, 1);
     game->addTurnsToSkip(other, 1);
     EXPECT_EQ(game->getExtraTurnQueue(), QList<int>{other});
     EXPECT_EQ(game->getTurnsToSkip(other), 1);
-    game->nextTurn(); // the extra turn is skipped, then the regular order: `other` skips nothing more
-    EXPECT_EQ(game->getActivePlayer(), other);
+    game->turn().nextTurn(); // the extra turn is skipped, then the regular order: `other` skips nothing more
+    EXPECT_EQ(game->turn().getActivePlayer(), other);
     EXPECT_TRUE(game->getExtraTurnQueue().isEmpty());
 }
 
 TEST_F(ExtraTurnTest, UntapStepSkipGoesStraightToUpkeep)
 {
     startGame();
-    const int me = game->getActivePlayer();
+    const int me = game->turn().getActivePlayer();
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[me], put(players[me], "Test Untap Skip", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(game->getPhaseSkipCount(me), 1);
 
-    game->setActivePlayer(me);
-    EXPECT_EQ(game->getActivePhase(), 1) << "a skipped untap step goes straight to upkeep";
+    game->turn().setActivePlayer(me);
+    EXPECT_EQ(game->turn().getActivePhase(), 1) << "a skipped untap step goes straight to upkeep";
     EXPECT_EQ(game->getPhaseSkipCount(me), 0) << "the skip was used";
 
-    game->setActivePlayer(me);
-    EXPECT_EQ(game->getActivePhase(), 0) << "without a skip the untap step happens";
+    game->turn().setActivePlayer(me);
+    EXPECT_EQ(game->turn().getActivePhase(), 0) << "without a skip the untap step happens";
 }
 
 TEST_F(ExtraTurnTest, MainPhaseSkipCoversBothMainPhases)
 {
     startGame();
-    const int me = game->getActivePlayer();
+    const int me = game->turn().getActivePlayer();
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[me], put(players[me], "Test Main Skip", ZoneNames::STACK), ges), Response::RespOk);
 
-    game->setActivePhase(2);
-    game->setActivePhase(3);
-    EXPECT_EQ(game->getActivePhase(), 4) << "the first main phase is skipped";
-    game->setActivePhase(8);
-    game->setActivePhase(9);
-    EXPECT_EQ(game->getActivePhase(), 10) << "the second main phase is skipped too";
+    game->turn().setActivePhase(2);
+    game->turn().setActivePhase(3);
+    EXPECT_EQ(game->turn().getActivePhase(), 4) << "the first main phase is skipped";
+    game->turn().setActivePhase(8);
+    game->turn().setActivePhase(9);
+    EXPECT_EQ(game->turn().getActivePhase(), 10) << "the second main phase is skipped too";
     EXPECT_EQ(game->getPhaseSkipCount(me), 1) << "a whole-turn skip stays until the turn ends";
     EXPECT_NE(undoResolve(players[me]), Response::RespOk) << "it has skipped something";
 }
@@ -391,7 +391,7 @@ TEST_F(ExtraTurnTest, MainPhaseSkipCoversBothMainPhases)
 TEST_F(ExtraTurnTest, UndoOfASkipRemovesItUntilItWasUsed)
 {
     startGame();
-    const int me = game->getActivePlayer();
+    const int me = game->turn().getActivePlayer();
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[me], put(players[me], "Test Untap Skip", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(game->getPhaseSkipCount(me), 1);
@@ -399,51 +399,51 @@ TEST_F(ExtraTurnTest, UndoOfASkipRemovesItUntilItWasUsed)
     EXPECT_EQ(game->getPhaseSkipCount(me), 0);
 
     ASSERT_EQ(resolve(players[me], put(players[me], "Test Untap Skip", ZoneNames::STACK), ges), Response::RespOk);
-    game->setActivePlayer(me); // the untap step uses it
+    game->turn().setActivePlayer(me); // the untap step uses it
     EXPECT_NE(undoResolve(players[me]), Response::RespOk);
 }
 
 TEST_F(ExtraTurnTest, AManualJumpPastDrawOrCombatUsesTheSkip)
 {
     startGame();
-    const int me = game->getActivePlayer();
+    const int me = game->turn().getActivePlayer();
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[me], put(players[me], "Test Draw Skip", ZoneNames::STACK), ges), Response::RespOk);
-    game->setActivePhase(1);
-    game->setActivePhase(3); // past the draw step
+    game->turn().setActivePhase(1);
+    game->turn().setActivePhase(3); // past the draw step
     EXPECT_EQ(game->getPhaseSkipCount(me), 0) << "the draw step was passed, so its skip is used up";
 
     ASSERT_EQ(resolve(players[me], put(players[me], "Test Combat Skip", ZoneNames::STACK), ges), Response::RespOk);
-    game->setActivePhase(9); // past the combat phase
-    EXPECT_EQ(game->getActivePhase(), 9);
+    game->turn().setActivePhase(9); // past the combat phase
+    EXPECT_EQ(game->turn().getActivePhase(), 9);
     EXPECT_EQ(game->getPhaseSkipCount(me), 0) << "the combat phase was passed, so its skip is used up";
 }
 
 TEST_F(ExtraTurnTest, SavorTheMomentStartsTheExtraTurnAtUpkeep)
 {
     startGame();
-    const int me = game->getActivePlayer();
+    const int me = game->turn().getActivePlayer();
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[me], put(players[me], "Test Savor", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(game->getExtraTurnQueue(), QList<int>{me});
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), me);
-    EXPECT_EQ(game->getActivePhase(), 1) << "SkipUntap$ starts the extra turn without its untap step";
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), me);
+    EXPECT_EQ(game->turn().getActivePhase(), 1) << "SkipUntap$ starts the extra turn without its untap step";
 
     // A plain extra turn still begins with the untap step.
     const int other = (me + 1) % 3;
     ASSERT_EQ(resolve(players[other], put(players[other], "Test Sorcery Alpha", ZoneNames::STACK), ges),
               Response::RespOk);
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), other);
-    EXPECT_EQ(game->getActivePhase(), 0);
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), other);
+    EXPECT_EQ(game->turn().getActivePhase(), 0);
 }
 
 TEST_F(ExtraTurnTest, MoraugExtraCombatRunsItsDelayedUntap)
 {
     startGame();
-    const int me = game->getActivePlayer();
-    game->setActivePhase(3); // a main phase
+    const int me = game->turn().getActivePlayer();
+    game->turn().setActivePhase(3); // a main phase
     Server_Card *bear = put(players[me], "Test Bear", ZoneNames::TABLE);
     ASSERT_NE(bear, nullptr);
     GameEventStorage ges;
@@ -452,8 +452,8 @@ TEST_F(ExtraTurnTest, MoraugExtraCombatRunsItsDelayedUntap)
     bear->setTapped(true);
     ASSERT_TRUE(bear->getTapped());
 
-    game->setActivePhase(4); // leaving Main1: the extra combat begins
-    EXPECT_EQ(game->getActivePhase(), 4);
+    game->turn().setActivePhase(4); // leaving Main1: the extra combat begins
+    EXPECT_EQ(game->turn().getActivePhase(), 4);
     EXPECT_FALSE(bear->getTapped()) << "the delayed trigger untapped creatures as the combat began";
 }
 

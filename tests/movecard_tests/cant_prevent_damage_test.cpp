@@ -260,7 +260,7 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         Command_ConfirmCombat confirm;
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         for (Server_Card *attacker : attackers) {
             Command_DeclareAttacker attack;
             attack.set_card_id(attacker->getId());
@@ -270,7 +270,7 @@ protected:
         }
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         EXPECT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         if (blocker) {
             Command_DeclareBlocker block;
             block.set_card_id(blocker->getId());
@@ -435,7 +435,7 @@ TEST_F(CantPreventDamageTest, TheEffectFormLastsUntilCleanup)
     ASSERT_EQ(cast("Test Bolt", players[1]), Response::RespOk);
     EXPECT_EQ(life(players[1]), 37);
     EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 2);
-    game->nextTurn();
+    game->turn().nextTurn();
     shield(1, nullptr, 2);
     ASSERT_EQ(cast("Test Bolt", players[1]), Response::RespOk);
     EXPECT_EQ(life(players[1]), 36);

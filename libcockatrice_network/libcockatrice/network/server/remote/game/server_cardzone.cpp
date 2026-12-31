@@ -432,7 +432,7 @@ bool Server_CardZone::mayKnowCard(const Server_Card *card, const Server_Abstract
         return false; // nobody knows where in a library a card is
     }
     const Server_Game *game = holder->getGame();
-    if (card->mayLookFaceDown(viewer->getPlayerId()) || card->mayLookFaceDown(game->turnControlledBy(viewer)) ||
+    if (card->mayLookFaceDown(viewer->getPlayerId()) || card->mayLookFaceDown(game->turn().turnControlledBy(viewer)) ||
         card->mayLookFaceDown(game->searchControlledBy(viewer))) {
         return true;
     }
@@ -440,7 +440,7 @@ bool Server_CardZone::mayKnowCard(const Server_Card *card, const Server_Abstract
         return false; // face down in exile: only with permission to look
     }
     return viewer == holder || game->controlsTestPlayer(viewer, holder->getPlayerId()) ||
-           game->controlsTurnOf(viewer, holder->getPlayerId()) || game->controlsSearchOf(viewer, holder->getPlayerId());
+           game->turn().controlsTurnOf(viewer, holder->getPlayerId()) || game->controlsSearchOf(viewer, holder->getPlayerId());
 }
 
 void Server_CardZone::getInfo(ServerInfo_Zone *info, Server_AbstractParticipant *recipient, bool omniscient)
@@ -457,7 +457,7 @@ void Server_CardZone::getInfo(ServerInfo_Zone *info, Server_AbstractParticipant 
     const bool controlledView = game && name != QLatin1String(ZoneNames::SIDEBOARD) &&
                                 // CR 722.2: the turn's controller and the controller of a search see what that player
                                 // can see, but nothing outside the game.
-                                (game->controlsTurnOf(recipient, player->getPlayerId()) ||
+                                (game->turn().controlsTurnOf(recipient, player->getPlayerId()) ||
                                  game->controlsSearchOf(recipient, player->getPlayerId()));
     const bool selfPlayerAsking =
         recipient == player || omniscient ||
@@ -469,7 +469,7 @@ void Server_CardZone::getInfo(ServerInfo_Zone *info, Server_AbstractParticipant 
     if ((selfPlayerAsking && zonesSelfCanSee) || (otherPlayerAsking && zonesOthersCanSee)) {
         // DIG-WITHMAYLOOK: a player a Dig let look at a face-down exiled card sees its face in their zone view.
         const int recipientId = recipient ? recipient->getPlayerId() : -1;
-        const int turnControlled = game ? game->turnControlledBy(recipient) : -1;
+        const int turnControlled = game ? game->turn().turnControlledBy(recipient) : -1;
         const int searchControlled = game ? game->searchControlledBy(recipient) : -1;
         QListIterator<Server_Card *> cardIterator(cards);
         while (cardIterator.hasNext()) {

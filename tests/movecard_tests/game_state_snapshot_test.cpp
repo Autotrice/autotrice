@@ -433,19 +433,19 @@ TEST_F(GameStateSnapshotTest, TwoCapturesOfAnIdleGameAreTheSame)
 
 TEST_F(GameStateSnapshotTest, PhaseAndStepRoundTrip)
 {
-    game->setActivePhase(2);
-    GameStateDelta &delta = roundTrip([&] { game->setActivePhase(5); }, "phase");
+    game->turn().setActivePhase(2);
+    GameStateDelta &delta = roundTrip([&] { game->turn().setActivePhase(5); }, "phase");
     ASSERT_TRUE(delta.game.has_value());
     EXPECT_EQ(delta.game->activePhase, 2);
 }
 
 TEST_F(GameStateSnapshotTest, ActivePlayerAndTurnRoundTrip)
 {
-    game->setActivePlayer(0);
-    GameStateDelta &delta = roundTrip([&] { game->nextTurn(); }, "next turn");
+    game->turn().setActivePlayer(0);
+    GameStateDelta &delta = roundTrip([&] { game->turn().nextTurn(); }, "next turn");
     ASSERT_TRUE(delta.game.has_value());
     EXPECT_EQ(delta.game->activePlayer, 0);
-    roundTrip([&] { game->setActivePlayer(1 - game->getActivePlayer()); }, "active player");
+    roundTrip([&] { game->turn().setActivePlayer(1 - game->turn().getActivePlayer()); }, "active player");
 }
 
 TEST_F(GameStateSnapshotTest, StackOrderAndSlotRoundTrip)

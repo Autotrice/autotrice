@@ -503,7 +503,7 @@ TEST_F(DealDamageDefinedTest, TriggeredPlayerTakesDamageEqualToTheirOwnHand)
     ASSERT_NE(int(zone(players[1], ZoneNames::HAND)->getCards().size()), hand);
     const auto life = [this] { return players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(); };
     const int before = life();
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     const QList<Server_Card *> stack = zone(players[1], ZoneNames::STACK)->getCards();
     ASSERT_EQ(stack.size(), 1);
     GameEventStorage ges;

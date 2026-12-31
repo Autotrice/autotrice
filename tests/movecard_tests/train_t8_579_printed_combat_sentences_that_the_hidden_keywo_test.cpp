@@ -108,7 +108,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -281,7 +281,7 @@ Response::ResponseCode resolveCard(Server_Player *player, Server_Card *card)
 TEST_F(RestrictionTest, DecayedAttackerIsSacrificedAtEndOfCombatAndUndoRestoresIt)
 {
     startGame();
-    game->setActivePhase(5); // declare attackers
+    game->turn().setActivePhase(5); // declare attackers
     Server_Card *zombie = put(players[0], "Test Zombie");
     ASSERT_NE(zombie, nullptr);
     const int zombieId = zombie->getId();
@@ -302,10 +302,10 @@ TEST_F(RestrictionTest, DecayedAttackerIsSacrificedAtEndOfCombatAndUndoRestoresI
     ASSERT_EQ(resolveCard(players[0], stack->getCards().first()), Response::RespOk);
     EXPECT_NE(zone(players[0], ZoneNames::TABLE)->getCard(zombieId), nullptr);
 
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     confirm.set_step(Command_ConfirmCombat::BLOCKERS);
     ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-    game->setActivePhase(8); // end of combat
+    game->turn().setActivePhase(8); // end of combat
     ASSERT_EQ(stack->getCards().size(), 1) << "the delayed sacrifice is offered at end of combat";
     EXPECT_NE(zone(players[0], ZoneNames::TABLE)->getCard(zombieId), nullptr);
     Server_Card *offered = stack->getCards().first();

@@ -230,7 +230,7 @@ TEST_F(PumpDurationsTest, UntilUntapsSurvivesTheTurnAndEndsOnUntap)
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     activateAt(charm, bear);
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     untap(charm);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
@@ -270,15 +270,15 @@ TEST_F(PumpDurationsTest, UntilEndOfCombatEndsWithCombat)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Server_Card *spell = put(players[0], "Test Charge", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
-    game->setActivePhase(7);
+    game->turn().setActivePhase(7);
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
-    game->setActivePhase(9);
+    game->turn().setActivePhase(9);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
@@ -306,14 +306,14 @@ TEST_F(PumpDurationsTest, UntilHostLeavesPlayOrEotEndsOnLeaveOrTurnEndAndUndoes)
     Server_Card *host2 = put(players[0], "Test Host EOT", ZoneNames::TABLE);
     activateAt(host2, bear);
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(PumpDurationsTest, UntilYourNextUpkeepSurvivesOpponentTurnAndLapsesOnOwnNextTurn)
 {
     startGame();
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Upkeep", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
@@ -321,9 +321,9 @@ TEST_F(PumpDurationsTest, UntilYourNextUpkeepSurvivesOpponentTurnAndLapsesOnOwnN
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
 
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 

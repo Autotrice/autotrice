@@ -111,7 +111,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -261,7 +261,7 @@ TEST_F(ProwessTest, NoncreatureSpellPumpsAndCreatureSpellDoesNot)
     resolveOffer(players[0], offers(players[0])[0]);
     EXPECT_EQ(monk->getPT(), "3/3");
 
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(monk->getPT(), "1/1") << "reverts at cleanup";
 }
 
@@ -305,6 +305,6 @@ TEST_F(ProwessTest, RealCardMonasterySwiftspear)
     EXPECT_EQ(monk->getPT(), "1/2");
     resolveOffer(players[0], offers(players[0])[0]);
     EXPECT_EQ(monk->getPT(), "2/3");
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(monk->getPT(), "1/2");
 }

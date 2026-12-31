@@ -106,7 +106,7 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
     // F2-5: players who must choose a replacement are asked in turn order from the active player (CR 616.1).
     Server_Player *activeSeat = nullptr;
     for (Server_Player *p : players) {
-        activeSeat = p->getPlayerId() == game->getActivePlayer() ? p : activeSeat;
+        activeSeat = p->getPlayerId() == game->turn().getActivePlayer() ? p : activeSeat;
     }
     for (Server_Player *p : activeSeat ? effectsupport::inTurnOrderFrom(game, players, activeSeat, false) : players) {
         if (onlyPlayer && p != onlyPlayer) {

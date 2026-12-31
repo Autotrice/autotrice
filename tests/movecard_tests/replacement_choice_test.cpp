@@ -425,7 +425,7 @@ TEST_F(ReplacementChoiceTest, RestInPeaceOverMadnessExilesWithoutAsking)
 TEST_F(ReplacementChoiceTest, TwoChoosersAreAskedActivePlayerFirst)
 {
     startGame();
-    game->setActivePlayer(players[2]->getPlayerId());
+    game->turn().setActivePlayer(players[2]->getPlayerId());
     put(players[0], "Test Bear", ZoneNames::TABLE);
     put(players[2], "Test Bear", ZoneNames::TABLE);
     put(players[1], "Test Hander", ZoneNames::TABLE);

@@ -263,7 +263,7 @@ public:
                         // with no name and no types beyond that, so it can match `Creature` without leaking its face.
                         rules::CardFacts facts = serverrules::factsOf(*ctx.library, permanent, player == ctx.caster);
                         facts.activePlayerKnown = true;
-                        facts.controlledByActivePlayer = player->getPlayerId() == ctx.game->getActivePlayer();
+                        facts.controlledByActivePlayer = player->getPlayerId() == ctx.game->turn().getActivePlayer();
                         const rules::Match match = selector.matches(facts);
                         if (match == rules::Match::Unknown) {
                             return refuse(

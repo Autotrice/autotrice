@@ -129,7 +129,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -235,7 +235,7 @@ protected:
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         if (blocker) {
             Command_DeclareBlocker block;
             block.set_card_id(blocker->getId());
@@ -364,7 +364,7 @@ TEST_F(ApiSmall1Test, DebuffRemovesAKeywordUntilEndOfTurnAndUndoRestoresIt)
     GameEventStorage ges2;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges2), Response::RespOk);
     EXPECT_FALSE(combatKeywordsOf(library, bat).contains("Flying"));
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(combatKeywordsOf(library, bat).contains("Flying"));
 }
@@ -379,11 +379,11 @@ TEST_F(ApiSmall1Test, DebuffUntilYourNextTurnLapsesAtTheCastersNextTurn)
     cmd.set_card_id(spell->getId());
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(combatKeywordsOf(server.library, bat).contains("Flying")) << "survives the end of the turn";
-    game->setActivePlayer(2);
+    game->turn().setActivePlayer(2);
     EXPECT_FALSE(combatKeywordsOf(server.library, bat).contains("Flying"));
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_TRUE(combatKeywordsOf(server.library, bat).contains("Flying"));
 }
 
@@ -406,7 +406,7 @@ TEST_F(ApiSmall1Test, DebuffOfTheTargetedCreatureFollowsAnEarlierLinkAndUndoes)
 TEST_F(ApiSmall1Test, FogPreventsCombatDamageThisTurnOnlyAndUndoes)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attack("Test Bear");
     Server_Card *mist = place(players[0], "Test Mist", ZoneNames::STACK);
     Command_ResolveCard cmd;
@@ -429,7 +429,7 @@ TEST_F(ApiSmall1Test, FogPreventsCombatDamageThisTurnOnlyAndUndoes)
 TEST_F(ApiSmall1Test, FogIsListedAmongTheEffectsASnapshotCarries)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *mist = place(players[0], "Test Mist", ZoneNames::STACK);
     Command_ResolveCard cmd;
     cmd.set_card_id(mist->getId());
@@ -464,9 +464,9 @@ TEST_F(ApiSmall1Test, GoadIsListedInEffectDescriptionsAcrossTurnAndClearsOnUndoO
     checkGoad();
 
     // Passing to opponent's turn preserves goad; returning to goader's turn clears it.
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     checkGoad();
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_TRUE(serverrules::effectDescriptions(game, server.library).isEmpty());
 
     // Undo also clears goad from effectDescriptions.
@@ -489,7 +489,7 @@ TEST_F(ApiSmall1Test, FogEndsWithTheTurn)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
@@ -506,7 +506,7 @@ TEST_F(ApiSmall1Test, GoadLastsUntilTheGoadersNextTurnAndFlagsAttacksOnTheGoader
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_EQ(game->buffs().getEotBuffs().first().goadedBy, 0);
 
-    game->setActivePlayer(1); // the goaded creature's controller's turn: the goad survives the previous turn's end
+    game->turn().setActivePlayer(1); // the goaded creature's controller's turn: the goad survives the previous turn's end
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     auto reasons = [&](int defender) {
         CombatAttack attack;
@@ -533,7 +533,7 @@ TEST_F(ApiSmall1Test, GoadLastsUntilTheGoadersNextTurnAndFlagsAttacksOnTheGoader
     }
     EXPECT_TRUE(stayed.join("|").contains("must attack if able"));
 
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "lapses when the goader's next turn begins";
 }
 

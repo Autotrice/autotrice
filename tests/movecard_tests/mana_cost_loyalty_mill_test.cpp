@@ -397,8 +397,8 @@ TEST_F(ManaCostLoyaltyMillTest, LoyaltyLossIsPaidRefusedWhenItWouldEmptyAndUndoe
 TEST_F(ManaCostLoyaltyMillTest, DomriPlusOneAddsRiotManaForCreatureSpellsAndUndoes)
 {
     startGame();
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(3); // first main phase, empty stack
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(3); // first main phase, empty stack
     const auto domriLookup = server.library.find(QStringLiteral("Test Domri"));
     ASSERT_NE(domriLookup.script, nullptr);
     EXPECT_TRUE(rules::manaAbilities(domriLookup.script->faces[domriLookup.face]).isEmpty());

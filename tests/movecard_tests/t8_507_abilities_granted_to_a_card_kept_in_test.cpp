@@ -223,8 +223,8 @@ TEST_F(T8_507Test, GrantedTriggerOnAnExiledCardIsOfferedToItsOwnerAndResolves)
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1) << "a card kept in exile keeps the buff";
 
     // Only the owner's upkeep offers the granted trigger.
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePhase(1); // upkeep
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePhase(1); // upkeep
     EXPECT_TRUE(offers(players[0]).isEmpty());
     const QList<Server_Card *> mine = offers(players[1]);
     ASSERT_EQ(mine.size(), 1);
@@ -252,7 +252,7 @@ TEST_F(T8_507Test, GrantedTriggerEndsWhenTheCardLeavesExile)
     ASSERT_EQ(moveCmd(players[0], bear, ZoneNames::EXILE, ZoneNames::STACK), Response::RespOk);
     game->recomputeStatics(ges);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "the buff ends when the card next changes zones";
-    game->setActivePhase(1); // upkeep
+    game->turn().setActivePhase(1); // upkeep
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 

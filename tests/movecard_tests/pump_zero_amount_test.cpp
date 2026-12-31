@@ -124,7 +124,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // first main phase
+        game->turn().setActivePhase(3); // first main phase
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

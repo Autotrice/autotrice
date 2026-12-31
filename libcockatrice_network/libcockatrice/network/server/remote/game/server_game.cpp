@@ -1506,7 +1506,7 @@ void Server_Game::beginNewGame(const RestartRequest *keep)
         ges.sendToGame(this);
     }
     drawTestPlayerHands();
-    nextTurn();
+    turn().nextTurn();
     pregameStartingPlayerId = activePlayer; // the starting player, fixed for real once every player has kept
     if (keep) {
         GameEventStorage ges;
@@ -2216,26 +2216,6 @@ Server_Game::removeTestPlayer(Server_AbstractParticipant *controller, int player
     return Response::RespOk;
 }
 
-int Server_Game::turnControllerOf(int playerId) const
-{
-    if (!gameStarted || playerId < 0 || rules->turnControlledId != playerId) {
-        return -1;
-    }
-    const Server_AbstractPlayer *controller = getPlayers().value(rules->turnControllerId, nullptr);
-    return controller && !controller->getConceded() ? rules->turnControllerId : -1;
-}
-
-bool Server_Game::controlsTurnOf(const Server_AbstractParticipant *viewer, int playerId) const
-{
-    return viewer && !viewer->isSpectator() && viewer->getPlayerId() != playerId &&
-           turnControllerOf(playerId) == viewer->getPlayerId();
-}
-
-int Server_Game::turnControlledBy(const Server_AbstractParticipant *viewer) const
-{
-    return viewer && controlsTurnOf(viewer, rules->turnControlledId) ? rules->turnControlledId : -1;
-}
-
 bool Server_Game::controlsSearchOf(const Server_AbstractParticipant *viewer, int playerId) const
 {
     if (!gameStarted || !viewer || viewer->isSpectator() || viewer->getPlayerId() == playerId ||
@@ -2243,7 +2223,7 @@ bool Server_Game::controlsSearchOf(const Server_AbstractParticipant *viewer, int
         return false;
     }
     const int responderId = rules->pendingResolve->responderId;
-    return viewer->getPlayerId() == responderId || controlsTurnOf(viewer, responderId) ||
+    return viewer->getPlayerId() == responderId || turn().controlsTurnOf(viewer, responderId) ||
            controlsTestPlayer(viewer, responderId);
 }
 
@@ -2255,74 +2235,10 @@ int Server_Game::searchControlledBy(const Server_AbstractParticipant *viewer) co
     }
     const PendingResolve &pending = *rules->pendingResolve;
     const int responderId = pending.responderId;
-    return viewer->getPlayerId() == responderId || controlsTurnOf(viewer, responderId) ||
+    return viewer->getPlayerId() == responderId || turn().controlsTurnOf(viewer, responderId) ||
                    controlsTestPlayer(viewer, responderId)
                ? pending.spec.searchSearcherId
                : -1;
-}
-
-Server_AbstractParticipant *Server_Game::turnControlledSeat(const Server_AbstractParticipant *controller,
-                                                            int playerId) const
-{
-    return controlsTurnOf(controller, playerId) ? participants.value(playerId, nullptr) : nullptr;
-}
-
-int Server_Game::setPendingTurnControl(int playerId, int controllerId, bool combatOnly)
-{
-    QMutexLocker locker(&gameMutex);
-    // CR 722.1a: a combat-only control does not replace a whole-turn one waiting for the same player.
-    const auto waiting = rules->pendingTurnControls.constFind(playerId);
-    if (combatOnly && waiting != rules->pendingTurnControls.constEnd() && !waiting->combatOnly) {
-        return waiting->serial;
-    }
-    const int serial = rules->nextTurnControlSerial++;
-    rules->pendingTurnControls.insert(playerId, {controllerId, serial, combatOnly});
-    return serial;
-}
-
-bool Server_Game::pendingTurnControlCombatOnly(int playerId) const
-{
-    return rules->pendingTurnControls.value(playerId).combatOnly;
-}
-
-bool Server_Game::turnControlIsCombatOnly(int playerId) const
-{
-    return rules->turnControlCombatOnly && turnControllerOf(playerId) >= 0;
-}
-
-int Server_Game::pendingTurnControlSerial(int playerId) const
-{
-    return rules->pendingTurnControls.value(playerId).serial;
-}
-
-int Server_Game::pendingTurnController(int playerId) const
-{
-    return rules->pendingTurnControls.value(playerId).controllerId;
-}
-
-bool Server_Game::dropTurnControlOf(int playerId)
-{
-    const int pendingBefore = rules->pendingTurnControls.size();
-    rules->pendingTurnControls.removeIf(
-        [playerId](const auto &entry) { return entry.key() == playerId || entry.value().controllerId == playerId; });
-    bool changed = rules->pendingTurnControls.size() != pendingBefore;
-    if (rules->turnControlledId == playerId || rules->turnControllerId == playerId) {
-        rules->turnControlledId = -1;
-        rules->turnControllerId = -1;
-        rules->turnControlCombatOnly = false;
-        changed = true;
-    }
-    return changed;
-}
-
-void Server_Game::restorePendingTurnControl(int playerId, int controllerId, int serial, bool combatOnly)
-{
-    QMutexLocker locker(&gameMutex);
-    if (serial > 0) {
-        rules->pendingTurnControls.insert(playerId, {controllerId, serial, combatOnly});
-    } else {
-        rules->pendingTurnControls.remove(playerId);
-    }
 }
 
 bool Server_Game::controlsTestPlayer(const Server_AbstractParticipant *viewer, int playerId) const
@@ -2624,7 +2540,7 @@ void noteAbilityTargeted(Server_Game *game,
     serverrules::applyPublicIdentity(event, source);
     event.token = source->getDestroyOnZoneChange();
     event.controllerId = activator->getPlayerId();
-    event.turnPlayerId = game->getActivePlayer();
+    event.turnPlayerId = game->turn().getActivePlayer();
     event.originZone = source->getZone() ? source->getZone()->getName() : QString();
     event.facts = serverrules::factsOf(library, source, true);
     event.activationKinds = activationKindsOfToken(library, token);
@@ -2681,7 +2597,7 @@ void Server_Game::noteSpellTargeted(Server_Card *spell,
     event.subject = spell;
     serverrules::applyPublicIdentity(event, spell);
     event.controllerId = caster->getPlayerId();
-    event.turnPlayerId = getActivePlayer();
+    event.turnPlayerId = turn().getActivePlayer();
     event.spell = serverrules::spellFactsOf(*library, spell, true);
     event.eventCmc = event.spell.card.cmcKnown ? event.spell.card.cmc : -1;
     noteTriggerEvent(event);
@@ -2724,7 +2640,7 @@ void Server_Game::noteSpellCostPaid(Server_Card *spell, GameEventStorage *freeCa
         event.subject = spell;
         serverrules::applyPublicIdentity(event, spell);
         event.controllerId = caster->getPlayerId();
-        event.turnPlayerId = getActivePlayer();
+        event.turnPlayerId = turn().getActivePlayer();
         event.spell.spentFrom = spell->getSpentFrom();
         noteTriggerEvent(event);
         return;
@@ -2749,7 +2665,7 @@ void Server_Game::noteSpellCostPaid(Server_Card *spell, GameEventStorage *freeCa
     serverrules::applyPublicIdentity(event, spell);
     event.originZone = origin;
     event.controllerId = caster->getPlayerId();
-    event.turnPlayerId = getActivePlayer();
+    event.turnPlayerId = turn().getActivePlayer();
     event.spell = serverrules::spellFactsOf(*library, spell, true);
     event.spell.paidKnown = true;
     // The per-type list is WUBRGC: the first five are the colours (`NoColoredMana$`). Empty: a manual cast.
@@ -4925,7 +4841,7 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
     rules->extraTurnQueue.removeIf(
         [id = participant->getPlayerId()](const RulesState::PendingExtraTurn &entry) { return entry.playerId == id; });
     rules->turnsToSkip.remove(participant->getPlayerId());
-    if (dropTurnControlOf(participant->getPlayerId())) {
+    if (turn().dropTurnControlOf(participant->getPlayerId())) {
         rewindResyncPending = true; // what each seat may see changed: the flush after the leave event resends it
     }
     rules->phaseSkips.removeIf(
@@ -5016,7 +4932,7 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
             stopGameIfFinished();
         }
         if (gameStarted && playerActive) {
-            nextTurn();
+            turn().nextTurn();
         }
         if (gameStarted && finishPregameIfReady()) {
             GameEventStorage offerGes;
@@ -5287,6 +5203,9 @@ int loseManaConvertFor(Server_Game *game,
     return type;
 }
 
+
+} // namespace
+
 void emptyManaPools(Server_Game *game)
 {
     if (!game->getAutomateCardEffects() || !game->getGameStarted()) {
@@ -5340,7 +5259,9 @@ void emptyManaPools(Server_Game *game)
     }
     ges.sendToGame(game);
 }
-} // namespace
+
+namespace
+{} // namespace
 
 void Server_Game::registerTurnHooks()
 {
@@ -5364,10 +5285,10 @@ void Server_Game::registerTurnHooks()
         emptyManaPools(&game);
     });
     rules->turnHooks.addPhaseBegan([](Server_Game &game, int fromPhase, int toPhase) {
-        game.offerPhaseTriggers(fromPhase, toPhase, game.activePlayer);
+        game.turn().offerPhaseTriggers(fromPhase, toPhase, game.activePlayer);
     });
     rules->turnHooks.addPhaseBegan(
-        [](Server_Game &game, int fromPhase, int toPhase) { game.notifyPhaseStops(fromPhase, toPhase); });
+        [](Server_Game &game, int fromPhase, int toPhase) { game.turn().notifyPhaseStops(fromPhase, toPhase); });
 }
 
 void Server_Game::runDuties(DutyMoment moment, bool begins, bool again)
@@ -5685,364 +5606,9 @@ ResolveRecord *Server_Game::getActiveResolveRecord() const
     return activeResolveRecord;
 }
 
-void Server_Game::setActivePlayer(int _activePlayer)
-{
-    QMutexLocker locker(&gameMutex);
-
-    rules->handSizeHold = -1; // whichever way the turn changes, a cleanup that was waiting is over
-    rules->handSizeHoldLimit = -1;
-    rules->cleanupTriggerHold = -1;
-    removeArrows(0, true);
-
-    releaseUntapHolds();
-    // The turn-ended hooks below see the player and turn that are ending through turnChange: by then activePlayer
-    // and turnNumber already name the next turn.
-    rules->turnChange.outgoingPlayer = activePlayer;
-    rules->turnChange.outgoingTurn = turnNumber;
-    rules->turnChange.skippedSeats = rules->pendingSkippedSeats;
-    rules->pendingSkippedSeats.clear();
-    activePlayer = _activePlayer;
-    ++turnNumber;
-    ++turnsTaken[_activePlayer]; // S2a2: Count$YourTurns
-    // CR 722: control of a turn ends with it; what waits for the new active player starts. A skipped turn never gets
-    // here, so the effect waits for the turn that is actually taken.
-    const bool wasControlled = rules->turnControlledId >= 0;
-    const int endingControlled = rules->turnControlledId;
-    const int endingController = rules->turnControllerId;
-    // A combat-only control waits for that player's begin combat step (setActivePhase), however many turns that takes.
-    RulesState::TurnControl control;
-    if (!rules->pendingTurnControls.value(_activePlayer).combatOnly) {
-        control = rules->pendingTurnControls.take(_activePlayer);
-    }
-    rules->turnControlCombatOnly = false;
-    rules->turnControlledId = control.controllerId >= 0 && control.controllerId != _activePlayer ? _activePlayer : -1;
-    rules->turnControllerId = rules->turnControlledId >= 0 ? control.controllerId : -1;
-    if (wasControlled || rules->turnControlledId >= 0) {
-        rewindResyncPending = true; // what each seat may see changed: send everyone their state again
-    }
-    if (wasControlled || rules->turnControlledId >= 0) {
-        // The table is told when control of a turn ends and when the next one starts; the player is the controlled one,
-        // value the controller's seat.
-        GameEventStorage controlGes;
-        if (wasControlled) {
-            Event_GameLogNotice ended;
-            ended.set_notice_type(Event_GameLogNotice::TURN_CONTROL_ENDED);
-            ended.set_value(endingController);
-            controlGes.enqueueGameEvent(ended, endingControlled);
-        }
-        if (rules->turnControlledId >= 0) {
-            Event_GameLogNotice started;
-            started.set_notice_type(Event_GameLogNotice::TURN_CONTROL_STARTED);
-            started.set_value(rules->turnControllerId);
-            controlGes.enqueueGameEvent(started, rules->turnControlledId);
-        }
-        controlGes.sendToGame(this);
-    }
-    rules->currentTurnIsExtra = rules->startingExtraTurn;
-    if (!rules->startingExtraTurn) {
-        rules->lastRegularTurnPlayer = _activePlayer;
-    }
-    // Rule 302.6: what the new active player controls now has been under their control since their turn began.
-    if (Server_AbstractPlayer *active = getPlayers().value(activePlayer, nullptr)) {
-        if (Server_CardZone *table = active->getZones().value(ZoneNames::TABLE)) {
-            GameEventStorage sickGes;
-            for (Server_Card *c : table->getCards()) {
-                if (c->getSummoningSick()) {
-                    active->setCardAttrHelper(sickGes, activePlayer, ZoneNames::TABLE, c->getId(), AttrSummoningSick,
-                                              QStringLiteral("0"));
-                }
-            }
-            sickGes.sendToGame(this);
-        }
-    }
-    rules->endStepHandled = false;
-    rules->mainTwoEndedThisTurn = false;
-    rules->offeredPhasesThisTurn = 0;
-    rules->stopsNotifiedThisTurn = 0;
-    if (!rules->extraPhaseQueue.isEmpty()) {
-        rules->extraPhaseQueue
-            .clear(); // EXTRA-PHASES: an AddPhase insertion only applies within the turn that queued it
-        rules->extraPhasesDirty = true;
-    }
-    turnOverPhaseSkips();
-    rules->spellsCastThisTurn.clear();
-    rules->castOffers.clear();
-    rules->lastTurnHistory = rules->turnHistory;
-    rules->turnHistory = std::make_shared<rules::TurnHistory>();
-    rules->turnHistory->monarchAtTurnStart = getDesignationHolder(Command_SetDesignation::MONARCH);
-    rules->turnHistory->combatLog = rules->lastTurnHistory->combatLog;
-    rules->turnHistory->carryDamageDealers(*rules->lastTurnHistory);
-    // CR 730.2: as a turn begins, day and night follow from what the previous turn's active player cast during it:
-    // no spell while it is day makes it night, two or more while it is night make it day. Every Daybound or
-    // Nightbound permanent then shows the face for the new state.
-    if (automateCardEffects && dayTime != DayTime::Neither) {
-        const int outgoing = rules->turnChange.outgoingPlayer;
-        int casts = 0;
-        if (rules->lastTurnHistory->castsTruncated) {
-            casts = 2; // the history dropped entries: there were many casts, never none
-        } else {
-            for (const rules::TurnCast &cast : rules->lastTurnHistory->casts) {
-                casts += cast.casterId == outgoing ? 1 : 0;
-            }
-        }
-        if ((dayTime == DayTime::Day && casts == 0) || (dayTime == DayTime::Night && casts >= 2)) {
-            GameEventStorage dayGes;
-            setDayTimeAndTransform(dayTime == DayTime::Day ? DayTime::Night : DayTime::Day, outgoing, dayGes);
-            dayGes.sendToGame(this);
-        }
-    }
-    // CastSinceBeginningOfYourLastTurn: each player's window carries over, also as their own turn begins: until that
-    // turn ends, their last turn is the one before it. The turn that just ended is now its player's last turn, so only
-    // what was cast during it stays in theirs. A player who has not finished a turn yet keeps every cast of the game.
-    rules->turnHistory->castsSinceLastTurn = rules->lastTurnHistory->castsSinceLastTurn;
-    if (rules->turnChange.outgoingPlayer >= 0) {
-        rules->turnHistory->castsSinceLastTurn[rules->turnChange.outgoingPlayer] = {
-            rules->lastTurnHistory->casts, rules->lastTurnHistory->castsTruncated};
-    }
-    for (Server_AbstractPlayer *participant : getPlayers()) {
-        if (participant && !rules->turnHistory->castsSinceLastTurn.contains(participant->getPlayerId())) {
-            rules->turnHistory->castsSinceLastTurn.insert(participant->getPlayerId(), rules::TurnCastWindow());
-        }
-    }
-    // LifeStartedThisTurnWith: every player's life as this turn began, kept on the turn history so it survives
-    // a player leaving the game and is restored with the rest of the history when a resolve is undone.
-    for (Server_AbstractPlayer *participant : getPlayers()) {
-        auto *player = qobject_cast<Server_Player *>(participant);
-        if (!player) {
-            continue;
-        }
-        if (player->hasLifeCounter()) {
-            rules->turnHistory->lifeStarted[player->getPlayerId()] = player->getLifeTotal();
-        }
-        const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
-        rules->turnHistory->handStarted[player->getPlayerId()] = hand ? hand->getCards().size() : 0;
-    }
-    rules->turnHistory->lifeLostLastTurn = rules->lastTurnHistory->lifeLost;
-    rules->turnHistory->damageTakenLastTurn = rules->lastTurnHistory->damageTaken;
-    rules->turnHistory->combatDamageTakenLastTurn = rules->lastTurnHistory->combatDamageTaken;
-    rules->turnHistory->drawnLastTurn = rules->lastTurnHistory->drawn;
-    // LastTurnEntered: the moves of the turn that just ended.
-    rules->turnHistory->movesLastTurn = rules->lastTurnHistory->moves;
-    rules->turnHistory->movesTruncatedLastTurn = rules->lastTurnHistory->movesTruncated;
-    // attackedYouTheirLastTurn: the outgoing player's attacks are now their last turn's; every other player keeps
-    // what their own last turn left.
-    rules->turnHistory->attackedPlayersLastTurn = rules->lastTurnHistory->attackedPlayersLastTurn;
-    // blockedSinceUpkeep: each player's window runs from the end of their own last upkeep, kept across turns.
-    rules->turnHistory->blockedSinceUpkeep = rules->lastTurnHistory->blockedSinceUpkeep;
-    // BeenDealtCombatDamageSinceLastTurn: each player's window runs to the end of their own next turn, so the
-    // outgoing player's mark is dropped as their turn ends and every other player keeps theirs.
-    rules->turnHistory->playersDealtCombatDamageSinceLastTurn =
-        rules->lastTurnHistory->playersDealtCombatDamageSinceLastTurn;
-    if (rules->turnChange.outgoingPlayer >= 0) {
-        rules->turnHistory->playersDealtCombatDamageSinceLastTurn.remove(rules->turnChange.outgoingPlayer);
-    }
-    // attackedLastTurn: the outgoing player's attackers are now their last turn's; every other player keeps what their
-    // own last turn left.
-    rules->turnHistory->attackersLastTurnByController = rules->lastTurnHistory->attackersLastTurnByController;
-    rules->turnHistory->attackersLastTurnTruncated = rules->lastTurnHistory->attackersLastTurnTruncated;
-    if (rules->turnChange.outgoingPlayer >= 0) {
-        QSet<QPair<quintptr, int>> attackedWith;
-        for (const rules::TurnAttacker &attacker : rules->lastTurnHistory->attackers) {
-            if (attacker.controllerId == rules->turnChange.outgoingPlayer) {
-                attackedWith.insert(attacker.card);
-            }
-        }
-        rules->turnHistory->attackersLastTurnByController[rules->turnChange.outgoingPlayer] = attackedWith;
-        if (rules->lastTurnHistory->attackersTruncated) {
-            rules->turnHistory->attackersLastTurnTruncated = true;
-        }
-    }
-    if (rules->turnChange.outgoingPlayer >= 0) {
-        QSet<int> defenders;
-        const auto &byDefender =
-            rules->lastTurnHistory->attackedDirectlyByPlayer.value(rules->turnChange.outgoingPlayer);
-        for (auto it = byDefender.cbegin(); it != byDefender.cend(); ++it) {
-            if (!it.value().isEmpty()) {
-                defenders.insert(it.key());
-            }
-        }
-        rules->turnHistory->attackedPlayersLastTurn[rules->turnChange.outgoingPlayer] = defenders;
-    }
-    rules->historyAtCommandStart = rules->turnHistory;
-    ++rules->turnHistoryEpoch;
-    dropCombatAdvances(); // COMBAT-UNDO: a snapshot of an earlier turn is of no use
-
-    // Damage wears off at the end of every turn; with card effects automated the server clears it here.
-    if (automateCardEffects) {
-        GameEventStorage damageGes;
-        for (Server_AbstractPlayer *p : getPlayers()) {
-            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
-                if (c->getDamage() > 0) {
-                    mutators::setCardDamage(p, damageGes, c->getId(), 0);
-                }
-            }
-        }
-        damageGes.sendToGame(this);
-    }
-
-    rules->turnHooks.runTurnEnded(*this);
-
-    // EXTRA-TURN-DELAYED: register the extra turn's delayed trigger after the previous turn's EndOfTurn effects
-    // have been swept so it lives for this extra turn only.
-    if (rules->startingExtraTurn && rules->startingExtraTurnDelayed) {
-        addEffectStatic(*rules->startingExtraTurnDelayed);
-    }
-
-    Event_SetActivePlayer event;
-    event.set_active_player_id(activePlayer);
-    event.set_turn_number(turnNumber);
-    sendGameEventContainer(prepareGameEvent(event, -1));
-
-    // The turn begins before its untap step: Mode$ TurnBegin triggers (and static reset lines) are offered first.
-    offerTurnBeginTriggers();
-
-    if (!rules->pendingDesignations.isEmpty()) {
-        GameEventStorage ges;
-        for (int designation : rules->pendingDesignations.values()) {
-            // A CantBecomeMonarch static naming the active player leaves the monarch unclaimed (it stays pending).
-            if (designation == int(Command_SetDesignation::MONARCH) &&
-                !serverrules::canBecomeMonarch(
-                    qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr)))) {
-                continue;
-            }
-            setDesignationHolder(designation, activePlayer, ges);
-        }
-        ges.sendToGame(this);
-    }
-
-    // NumPowerSurgeLands: the untapped lands the active player controlled as the turn began, before the untap step
-    // (phased-out permanents do not exist; types come from the current facts so type changes count). Nobody else
-    // has an entry (they read 0).
-    rules->turnHistory->untappedLandsAtTurnStart.clear();
-    if (const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr) {
-        auto *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr));
-        const Server_CardZone *table = active ? active->getZones().value(ZoneNames::TABLE) : nullptr;
-        if (table) {
-            // One read-only scope for the count; it ends here, before phasing and the untap step change the board.
-            const serverrules::BoardEvalScope evalScope(this, *library);
-            int lands = 0;
-            for (const Server_Card *card : table->getCards()) {
-                if (card->getTapped() || !serverrules::exists(card)) {
-                    continue;
-                }
-                const rules::CardFacts facts = serverrules::factsOf(*library, card, true);
-                if (facts.types.contains(QStringLiteral("Land"))) {
-                    ++lands;
-                }
-            }
-            rules->turnHistory->untappedLandsAtTurnStart[activePlayer] = lands;
-        }
-    }
-
-    // SKIP-PHASE: a skipped untap step does none of its work (phasing in, untap holds, its triggers), and the turn
-    // goes straight on to upkeep. `AddTurn | SkipUntap$ True` starts an extra turn that way too.
-    const bool skipQueuedUntap = takeUntapStepSkip();
-    const bool skipUntap = skipQueuedUntap || rules->startingExtraTurnSkipUntap;
-    if (!skipUntap) {
-        phaseInActivePlayer();
-        holdUntapRestricted();
-    }
-    {
-        // #4783: a permanent day or night has just turned asks now, before the upkeep looks at what it became.
-        GameEventStorage transformGes;
-        rules->enterPrompts.advance(this, transformGes);
-        transformGes.sendToGame(this);
-    }
-    setActivePhase(skipUntap ? UPKEEP_PHASE : 0, /*turnChange=*/true);
-    if (!skipUntap) {
-        untapActivePlayer();
-        untapForOtherPlayerStatics();
-        GameEventStorage askGes;
-        askOptionalUntaps(askGes);
-        askGes.sendToGame(this);
-    }
-    rules->turnStartPending = true;
-}
-
 bool Server_Game::takeTurnStart()
 {
     return std::exchange(rules->turnStartPending, false);
-}
-
-void Server_Game::phaseInActivePlayer()
-{
-    if (!automateCardEffects || !gameStarted) {
-        return;
-    }
-    // PHASING: the active player's phased-out permanents phase in before they untap (CR 502.1).
-    auto *player = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr));
-    if (!player || player->getConceded()) {
-        return;
-    }
-    GameEventStorage ges;
-    // The Phasing keyword: the permanents that have it phase out in the same step, simultaneously with the others
-    // phasing in (so what phases in now stays in); the set is read before anything phases in.
-    const QList<Server_Card *> keywordOut = phasing::keywordPhasingOut(this, player);
-    phasing::phaseInForPlayer(this, player, ges);
-    phasing::phaseOutKeywordForPlayer(this, player, keywordOut, ges);
-    ges.sendToGame(this);
-}
-
-void Server_Game::untapActivePlayer()
-{
-    // #2013: with automation on, the server untaps the active player's permanents in the untap step (CR 502.3), after
-    // phasing in and the untap holds and while the holds still stand (they are released when the step ends), so upkeep
-    // triggers and their intervening-if checks see the untapped board. It is
-    // the same untap-all a player sends: held and "doesn't untap" permanents stay tapped, and a one-shot mark is spent.
-    // CapTurnStartSteps tells clients not to send their own untap-all after Command_NextTurn.
-    if (!automateCardEffects || !gameStarted) {
-        return;
-    }
-    auto *player = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr));
-    if (!player || player->getConceded() || !player->getZones().value(ZoneNames::TABLE)) {
-        return;
-    }
-    // Each permanent this untaps "becomes untapped" (Mode$ Untaps), as with a player's own untap-all.
-    QList<Server_Card *> candidates;
-    for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
-        if (card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
-            candidates.append(card);
-        }
-    }
-    GameEventStorage ges;
-    // Before the scope closes the entry of the turn that ended: a number that changed with it belongs to that entry.
-    effectsupport::refreshOfferNames(this, ges);
-    undoentries::Scope undoScope(this, undoentries::SYSTEM_ACTOR, QStringLiteral("Untap step"),
-                                 undoentries::ScopeKind::Pacing);
-    serverUntapTurn = -1; // the helper below must not see last turn's kept set
-    serverUntapKeptTapped.clear();
-    if (player->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, -1, AttrTapped, QStringLiteral("0")) ==
-        Response::RespOk) {
-        // #3911: everything has untapped by now and noting an event changes nothing on the board, so the facts of all
-        // of them are read from one view of it.
-        std::optional<serverrules::BoardEvalScope> evalScope;
-        if (const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr) {
-            evalScope.emplace(this, *library);
-        }
-        for (Server_Card *card : candidates) {
-            if (!card->getTapped()) {
-                noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
-            }
-        }
-    }
-    // What stayed tapped stays tapped against an old client's untap-all echo (keptTappedByServerUntap).
-    for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
-        if (card->getTapped()) {
-            serverUntapKeptTapped.insert(card->getId());
-        }
-    }
-    serverUntapTurn = turnNumber;
-    // UntilTargetedUntaps: an effect that lasts while its remembered cards stay tapped ends as they untap.
-    if (std::any_of(rules->effectStatics.cbegin(), rules->effectStatics.cend(),
-                    [](const EffectStatic &e) { return e.forgetUntapped; })) {
-        recomputeStatics(ges);
-    }
-    // Offered now: Command_NextTurn's own tail does not offer, and clears what is still pending.
-    offerTriggers(ges);
-    flushRulesState(ges);
-    ges.sendToGame(this);
-    undoScope.finish(); // its own entry unless the turn's command covers it
 }
 
 bool Server_Game::keptTappedByServerUntap(int playerId, const Server_Card *card) const
@@ -6992,11 +6558,10 @@ QString Server_Game::stepBookkeepingDigest() const
     return parts.join(QLatin1Char('|'));
 }
 
-namespace
-{
+
 /// BEGINPHASE-SKIP: the gate for steps and phases that begin by themselves. Like effectsupport::eventGate for
 /// BeginPhaseEvent, except a permanent's "skip your draw step" line (rules::BeginPhaseSkip) is applied by
-/// Server_Game::takePhaseSkip and so never blocks. Any other BeginPhase line still refuses and records a gap.
+/// TurnService::takePhaseSkip and so never blocks. Any other BeginPhase line still refuses and records a gap.
 bool beginPhaseAllowed(Server_Game *game, const rules::CardScriptLibrary &library, const QString &site)
 {
     const auto refuse = [&](const Server_Card *holder) {
@@ -7037,184 +6602,9 @@ bool beginPhaseAllowed(Server_Game *game, const rules::CardScriptLibrary &librar
     }
     return true;
 }
-} // namespace
 
-void Server_Game::setActivePhase(int newPhase, bool turnChange)
-{
-    QMutexLocker locker(&gameMutex);
-
-    const int requestedPhase = newPhase;
-    bool beginPhaseAllowed = true;
-    if (automateCardEffects && gameStarted && newPhase != activePhase) {
-        if (const rules::CardScriptLibrary *library =
-                room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr) {
-            beginPhaseAllowed = ::beginPhaseAllowed(this, *library, QStringLiteral("setActivePhase"));
-        }
-    }
-    if (beginPhaseAllowed) {
-        newPhase = redirectPhase(newPhase);
-    }
-
-    removeArrows(newPhase);
-    // CR 511: what is due at the end of combat is done at the beginning of that step. A jump out of combat past the
-    // step still has it happen, and before combat::reset forgets the combat so the triggers see it. So does a combat
-    // nobody attacked in (CR 508.8), but not going back from its beginning.
-    if ((activePhase >= combat::FIRST_PHASE && activePhase < combat::LAST_PHASE &&
-         (newPhase < combat::FIRST_PHASE || newPhase > combat::LAST_PHASE)) ||
-        (activePhase == combat::FIRST_PHASE - 1 && (newPhase > combat::LAST_PHASE || turnChange))) {
-        runDuties(DutyMoment::EndOfCombat);
-    }
-    if ((rules->combatState.isActive() ||
-         (getAutomateCardEffects() && activePhase >= combat::FIRST_PHASE && activePhase <= combat::LAST_PHASE)) &&
-        (newPhase < combat::FIRST_PHASE || newPhase > combat::LAST_PHASE)) {
-        // Combat lives from declare attackers to end of combat; leaving that window forgets it. With automation an
-        // attacking flag set by hand goes too when the turn leaves the combat steps (not on the way in, where a flag
-        // set by hand before combat is kept), so a later turn's gates (ActivationAfterBlockers$) never see it.
-        GameEventStorage ges;
-        combat::reset(this, ges);
-        ges.sendToGame(this);
-    }
-    serverrules::expireEndOfCombatEffects(this, activePhase, newPhase);
-    const int previousPhase = activePhase;
-    // An extra copy of the step just left (the extra end step) sends a forward move back to the same number: the step
-    // still ended and a new one begins, so it empties mana (CR 500.4) and starts its bookkeeping over like any change.
-    const bool reenteredPhase = newPhase == previousPhase && requestedPhase > previousPhase;
-    if (newPhase != previousPhase || reenteredPhase) {
-        emptyManaPools(this);
-    }
-    if (reenteredPhase && previousPhase == END_PHASE) {
-        rules->endStepHandled = false;
-        for (EndStepDuty &duty : rules->endStepDuties) {
-            duty.madeInEndStep = false; // made in the end step just over: it waits for this one
-        }
-    }
-    activePhase = newPhase;
-    // CR 722.1: a combat-only control starts as its player's begin combat step does and ends with the combat phase.
-    if (gameStarted && !turnChange && newPhase != previousPhase) {
-        const int beginCombat = combat::FIRST_PHASE - 1;
-        const bool inCombat = newPhase >= beginCombat && newPhase <= combat::LAST_PHASE;
-        const bool wasInCombat = previousPhase >= beginCombat && previousPhase <= combat::LAST_PHASE;
-        // A combat phase begins when combat is entered from outside it (Beginning of Combat may have been skipped) or
-        // when an extra combat phase follows the end of combat.
-        const bool newCombat = inCombat && (!wasInCombat || newPhase <= previousPhase);
-        const bool combatControlEnds =
-            rules->turnControlCombatOnly && rules->turnControlledId >= 0 && (!inCombat || newCombat);
-        const bool combatControlStarts = newCombat && (rules->turnControlledId < 0 || combatControlEnds) &&
-                                         rules->pendingTurnControls.value(activePlayer).combatOnly;
-        if (combatControlEnds || combatControlStarts) {
-            GameEventStorage controlGes;
-            if (combatControlEnds) {
-                Event_GameLogNotice ended;
-                ended.set_notice_type(Event_GameLogNotice::TURN_CONTROL_ENDED);
-                ended.set_value(rules->turnControllerId);
-                controlGes.enqueueGameEvent(ended, rules->turnControlledId);
-                rules->turnControlledId = -1;
-                rules->turnControllerId = -1;
-                rules->turnControlCombatOnly = false;
-            }
-            if (combatControlStarts) {
-                const RulesState::TurnControl control = rules->pendingTurnControls.take(activePlayer);
-                if (control.controllerId >= 0 && control.controllerId != activePlayer) {
-                    rules->turnControlledId = activePlayer;
-                    rules->turnControllerId = control.controllerId;
-                    rules->turnControlCombatOnly = true;
-                    Event_GameLogNotice started;
-                    started.set_notice_type(Event_GameLogNotice::TURN_CONTROL_STARTED);
-                    started.set_value(control.controllerId);
-                    controlGes.enqueueGameEvent(started, activePlayer);
-                }
-            }
-            rewindResyncPending = true;
-            controlGes.sendToGame(this);
-        }
-    }
-    if (turnChange) {
-        rules->mainTwoEndedThisTurn = false;
-    } else if (previousPhase == 9 && newPhase != 9) {
-        rules->mainTwoEndedThisTurn = true;
-    }
-    // blockedSinceUpkeep: a player's window runs from the end of their last upkeep (the upkeep trigger still reads
-    // it), so their record is dropped as the upkeep step ends. A turn change has already made the incoming player
-    // active, so the upkeep that ends is the outgoing one's.
-    if (gameStarted && newPhase != previousPhase && previousPhase == 1 && newPhase != 1) {
-        const int upkeepPlayer = turnChange ? rules->turnChange.outgoingPlayer : activePlayer;
-        if (upkeepPlayer >= 0) {
-            editTurnHistory().blockedSinceUpkeep.remove(upkeepPlayer);
-            serverrules::invalidateActiveEvalCache(this);
-        }
-    }
-    // The draw step's first card (`FirstCardInDrawStep$`): snapshot every player's draw count as it begins, so a draw
-    // made earlier in the turn (an upkeep draw) does not hide the step's own first card.
-    if (gameStarted && newPhase != previousPhase) {
-        if (newPhase == 2) {
-            auto &history = editTurnHistory();
-            history.drawnAtDrawStepStart.clear();
-            for (auto it = participants.constBegin(); it != participants.constEnd(); ++it) {
-                history.drawnAtDrawStepStart.insert(it.key(), history.drawn.value(it.key(), 0));
-            }
-        } else if (previousPhase == 2) {
-            editTurnHistory().drawnAtDrawStepStart.clear();
-        }
-    }
-    // A combat begins at its beginning of combat step, or by a jump straight into the later combat steps.
-    if (gameStarted && newPhase != previousPhase &&
-        (newPhase == combat::FIRST_PHASE - 1 ||
-         (newPhase >= combat::FIRST_PHASE && newPhase <= combat::LAST_PHASE &&
-          (previousPhase < combat::FIRST_PHASE - 1 || previousPhase > combat::LAST_PHASE)))) {
-        auto &history = editTurnHistory();
-        ++history.combatsBegun;
-        rules->combatSerial = ++rules->lastCombatSerial;
-        QList<QPair<int, int>> &log = history.combatLog[activePlayer];
-        log.append({rules->turnHistoryEpoch, history.combatsBegun});
-        while (log.size() > 2) {
-            log.removeFirst();
-        }
-    }
-    if (previousPhase == 0 && newPhase != 0) {
-        releaseUntapHolds(); // REPL-UNTAP: the untap step is over
-    }
-
-    Event_SetActivePhase event;
-    event.set_phase(activePhase);
-    sendGameEventContainer(prepareGameEvent(event, -1));
-    if (rules->extraPhasesDirty) {
-        flushRulesState();
-    }
-
-    // A static delayed trigger of the extra phase that just began applies before anything triggers off the step.
-    if (const auto onStart = std::exchange(rules->startingExtraPhase, {});
-        onStart && automateCardEffects && gameStarted) {
-        onStart();
-    }
-    if (commanderRules && gameStarted && activePhase == END_PHASE && !rules->endStepHandled) {
-        runEndStepHooks();
-    }
-    if (activePhase == combat::LAST_PHASE && previousPhase != combat::LAST_PHASE) {
-        runDuties(DutyMoment::EndOfCombat); // the beginning of the end of combat step; its effects end with the phase
-    }
-    if (gameStarted && previousPhase < UPKEEP_PHASE && newPhase >= UPKEEP_PHASE) {
-        GameEventStorage upkeepGes;
-        sweepDurations({serverrules::DurationMoment::UpkeepStart, activePlayer, turnNumber}, upkeepGes); // R1
-        upkeepGes.sendToGame(this);
-    }
-    if (gameStarted && previousPhase == UPKEEP_PHASE && newPhase > UPKEEP_PHASE) {
-        GameEventStorage upkeepEndGes; // t8-836: "until the end of your next upkeep"
-        sweepDurations({serverrules::DurationMoment::UpkeepEnd, activePlayer, turnNumber}, upkeepEndGes);
-        upkeepEndGes.sendToGame(this);
-    }
-    if (activePhase == UPKEEP_PHASE && previousPhase != UPKEEP_PHASE) {
-        runDuties(DutyMoment::Upkeep);
-    }
-    if (activePhase == END_PHASE) {
-        runDuties(DutyMoment::EndStep, newPhase != previousPhase || reenteredPhase, reenteredPhase);
-    }
-    rules->turnHooks.runPhaseBegan(*this, previousPhase, newPhase);
-    if (gameStarted && previousPhase != newPhase && activePhase == combat::DECLARE_ATTACKERS_PHASE) {
-        GameEventStorage attackGes;
-        combat::attackStepBegan(this, attackGes);
-        attackGes.sendToGame(this);
-    }
-}
+namespace
+{} // namespace
 
 void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool combatConfirmed, bool turnStart)
 {
@@ -7275,7 +6665,7 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
         undoentries::sealRecordCapture(this);
         beginCombatAdvance(); // COMBAT-UNDO: remember what the hops change
         const int leaving = activePhase;
-        setActivePhase(phase);
+        turn().setActivePhase(phase);
         undoentries::closeStep(this, stepLabel(leaving)); // every step the server passes is a rewind point
         return true;
     };
@@ -7422,113 +6812,6 @@ void Server_Game::setPhaseStops(int playerId, quint32 mask)
     } else {
         rules->phaseStops.remove(playerId);
     }
-}
-
-void Server_Game::notifyPhaseStops(int fromPhase, int toPhase)
-{
-    if (!gameStarted || activePlayer == -1 || rules->phaseStops.isEmpty()) {
-        return;
-    }
-    for (int phase = 0; phase <= END_PHASE; ++phase) {
-        const bool reached = fromPhase < toPhase ? (phase > fromPhase && phase <= toPhase) : phase == toPhase;
-        if (!reached || (rules->stopsNotifiedThisTurn & (1 << phase))) {
-            continue;
-        }
-        rules->stopsNotifiedThisTurn |= 1 << phase;
-        for (auto it = rules->phaseStops.constBegin(); it != rules->phaseStops.constEnd(); ++it) {
-            if (!(it.value() & (1u << phase)) || !participants.contains(it.key())) {
-                continue;
-            }
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::PHASE_STOP);
-            notice.set_value(phase);
-            // One container for the stopper and the active player (one notice if they are the same), the stopper's id
-            // on it; the replay records it once.
-            GameEventContainer *cont = prepareGameEvent(notice, it.key());
-            cont->set_game_id(gameId);
-            for (auto *participant : participants.values()) {
-                if (canSeePrivateEventsFor(participant, it.key()) ||
-                    canSeePrivateEventsFor(participant, activePlayer)) {
-                    participant->sendGameEvent(*cont);
-                }
-            }
-            cont->set_seconds_elapsed(secondsElapsed - startTimeOfThisGame);
-            cont->clear_game_id();
-            currentReplay->add_event_list()->CopyFrom(*cont);
-            delete cont;
-        }
-    }
-}
-
-void Server_Game::offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerId)
-{
-    if (!automateCardEffects || !gameStarted || turnPlayerId == -1) {
-        return;
-    }
-    // The phases a Forge Phase$ can name. Untap (0) and Cleanup (CLEANUP_PHASE) have no priority, so only a `Static$
-    // True` line or an Effect that ends itself reads them (M1-3). A judge can send any number, so the list is walked
-    // rather than shifting by it.
-    static constexpr int phases[] = {0, 1, 2, 3, 4, 8, 9, END_PHASE, CLEANUP_PHASE};
-    QList<TriggerEvent> events;
-    for (const int phase : phases) {
-        // Skipping ahead still passes through the phases in between (0 to 3 is upkeep, draw and main).
-        const bool reached = fromPhase < toPhase ? (phase > fromPhase && phase <= toPhase) : phase == toPhase;
-        if (!reached || (rules->offeredPhasesThisTurn & (1 << phase))) {
-            continue;
-        }
-        rules->offeredPhasesThisTurn |= 1 << phase;
-        TriggerEvent event;
-        event.kind = rules::TriggerSpec::Event::Phase;
-        event.phase = phase;
-        event.turnPlayerId = turnPlayerId;
-        event.controllerId = turnPlayerId;
-        // FirstCombat$: the combat window (beginning of combat through end of combat) of the turn's first combat.
-        event.firstCombat = phase >= combat::FIRST_PHASE - 1 && phase <= combat::LAST_PHASE && rules->turnHistory &&
-                            rules->turnHistory->combatsBegun <= 1;
-        events.append(event);
-    }
-    if (events.isEmpty()) {
-        return;
-    }
-    for (const TriggerEvent &event : events) {
-        if (event.phase == 1) {
-            // ECHO: this upkeep starts now; what came under the player's control since the one before is due.
-            auto &marks = rules->upkeepMarks[turnPlayerId];
-            marks = {marks.second, nextTimestamp()};
-        }
-    }
-    GameEventStorage ges;
-    ::offerTriggers(this, events, ges);
-    runStaticOffers(ges, false); // M1-2: phase offers are made outside any command's own resolve
-    for (const TriggerEvent &event : events) {
-        if (event.phase == 1 && rules->initiativeId == turnPlayerId) {
-            if (auto *holder = qobject_cast<Server_Player *>(getPlayers().value(turnPlayerId, nullptr));
-                holder && !holder->getConceded()) {
-                effecthandlers::offerInitiativeUpkeepVenture(this, holder, ges);
-            }
-        }
-        if (event.phase == 3) {
-            offerSagaDrawLore(this, turnPlayerId, ges); // after the draw step: the first main phase
-        }
-    }
-    flushRulesState(ges);
-    ges.sendToGame(this);
-}
-
-void Server_Game::offerTurnBeginTriggers()
-{
-    if (!automateCardEffects || !gameStarted || activePlayer == -1) {
-        return;
-    }
-    TriggerEvent event;
-    event.kind = rules::TriggerSpec::Event::TurnBegin;
-    event.turnPlayerId = activePlayer;
-    event.controllerId = activePlayer;
-    GameEventStorage ges;
-    ::offerTriggers(this, {event}, ges);
-    runStaticOffers(ges, false); // a `Static$ True` TurnBegin line runs without the stack
-    flushRulesState(ges);
-    ges.sendToGame(this);
 }
 
 int Server_Game::getDesignationHolder(int designation) const
@@ -8439,7 +7722,7 @@ bool Server_Game::runCleanupHooks(GameEventStorage &ges)
         return count;
     };
     const int offersBefore = offeredTriggers();
-    offerPhaseTriggers(END_PHASE, CLEANUP_PHASE, activePlayer);
+    turn().offerPhaseTriggers(END_PHASE, CLEANUP_PHASE, activePlayer);
     if (offeredTriggers() > offersBefore) {
         rules->cleanupTriggerHold = activePlayer;
         return false; // the hand-size check runs when the trigger is dealt with: cleanup runs again
@@ -8474,7 +7757,7 @@ int Server_Game::handSizeLimit(Server_Player *player)
                         board.sourceCounters = own.counters;
                     }
                 }
-                board.yourTurn = controller && getActivePlayer() == controller->getPlayerId();
+                board.yourTurn = controller && turn().getActivePlayer() == controller->getPlayerId();
                 return board;
             };
             const auto amountOf = [&](const rules::HandSizeStatic &hs, const Server_Player *controller,
@@ -8679,7 +7962,7 @@ bool Server_Game::passTurn(bool force)
     // dealt with) or re-sends it.
     if ((rules->handSizeHold != -1 || rules->cleanupTriggerHold != -1) &&
         (rules->handSizeHold == activePlayer || rules->cleanupTriggerHold == activePlayer)) {
-        nextTurn(force);
+        turn().nextTurn(force);
         return false;
     }
 
@@ -8795,7 +8078,7 @@ bool Server_Game::passTurn(bool force)
                     continue;
                 }
                 const int offersBefore = offeredTriggers();
-                setActivePhase(phase);
+                turn().setActivePhase(phase);
                 const bool redirected = activePhase > phase;
                 const bool stops = stopHere && !(redirected && !othersStopAt(activePhase));
                 if (stops || offeredTriggers() > offersBefore) {
@@ -8812,7 +8095,7 @@ bool Server_Game::passTurn(bool force)
     if (gameStarted && activePlayer != -1 && !force && beginExtraEndStep()) {
         return false;
     }
-    nextTurn();
+    turn().nextTurn();
     return false;
 }
 
@@ -8825,7 +8108,7 @@ void Server_Game::endTurnToCleanup()
     rules->endStepHandled = true;
     rules->offeredPhasesThisTurn |= passed;
     rules->stopsNotifiedThisTurn |= passed;
-    nextTurn();
+    turn().nextTurn();
 }
 
 int Server_Game::handSizeHeldPlayer() const
@@ -9023,7 +8306,7 @@ bool Server_Game::keepHandSize(int playerId, GameEventStorage &ges)
     notice.set_limit(rules->handSizeHoldLimit);
     ges.enqueueGameEvent(notice, playerId);
     ges.flushToGame(this);
-    nextTurn(true);
+    turn().nextTurn(true);
     return true;
 }
 
@@ -9035,7 +8318,7 @@ bool Server_Game::releaseHandSizeHoldIfMet(GameEventStorage &ges)
     }
     auto *player = qobject_cast<Server_Player *>(getPlayers().value(rules->handSizeHold));
     if (!player || player->getConceded() || rules->handSizeHold != activePlayer) {
-        nextTurn(); // clears the hold and goes on
+        turn().nextTurn(); // clears the hold and goes on
         return true;
     }
     const int limit = handSizeLimit(player);
@@ -9047,7 +8330,7 @@ bool Server_Game::releaseHandSizeHoldIfMet(GameEventStorage &ges)
         return false; // #3313: a trigger of the discard is dealt with first; the command that clears it comes back here
     }
     ges.flushToGame(this);
-    nextTurn();
+    turn().nextTurn();
     return true;
 }
 
@@ -9067,12 +8350,11 @@ bool Server_Game::releaseCleanupTriggerHoldIfMet(GameEventStorage &ges)
         return false;
     }
     ges.flushToGame(this);
-    nextTurn(); // cleanup runs again, then the turn goes on
+    turn().nextTurn(); // cleanup runs again, then the turn goes on
     return true;
 }
 
-namespace
-{
+
 /// BEGIN-TURN-SKIP: whether a permanent on the board skips @p turnPlayerId's extra turn
 /// (rules::ReplacementSpec::ExtraTurnSkip: "if a player would begin an extra turn, that player skips that turn
 /// instead"). The line's controller may be that player, an opponent, or (unnamed) every player.
@@ -9106,7 +8388,9 @@ bool standingSkipsExtraTurn(const Server_Game &game, const rules::CardScriptLibr
     }
     return false;
 }
-} // namespace
+
+namespace
+{} // namespace
 
 namespace
 {
@@ -9182,210 +8466,6 @@ int Server_Game::nextSeatFrom(int fromId, int step) const
         return seats.size() > 1 ? seats.at(1) : -1;
     }
     return seats.first();
-}
-
-void Server_Game::nextTurn(bool force)
-{
-    QMutexLocker locker(&gameMutex);
-
-    if (participants.isEmpty()) {
-        qWarning() << "Server_Game::nextTurn was called while players is empty; gameId = " << gameId;
-        return;
-    }
-
-    auto players = getPlayers();
-    // A held cleanup resumes here: the end step and the cleanup hooks ran when it began and do not run again.
-    const bool resumingHandHold = rules->handSizeHold != -1;
-    const bool resumingTriggerHold = rules->cleanupTriggerHold != -1;
-    const bool resumingCleanup = resumingHandHold || resumingTriggerHold;
-    if (resumingCleanup) {
-        const int heldId = resumingHandHold ? rules->handSizeHold : rules->cleanupTriggerHold;
-        Server_AbstractPlayer *held = players.value(heldId);
-        if (!gameStarted || heldId != activePlayer || !held || held->getConceded()) {
-            rules->handSizeHold = -1; // the held player conceded or left, or the game moved on: nothing to wait for
-            rules->handSizeHoldLimit = -1;
-            rules->cleanupTriggerHold = -1;
-        }
-    }
-    // CLEANUP-WAIT: a trigger offered in the cleanup step and still on the stack keeps the turn there (CR 514.3a).
-    // A pass only re-sends the cleanup; releaseCleanupTriggerHoldIfMet() comes back once nothing is offered.
-    if (rules->cleanupTriggerHold != -1 && !force && !waitingTriggers(/*abilities=*/true).isEmpty()) {
-        return;
-    }
-    const bool resuming = rules->handSizeHold != -1 || rules->cleanupTriggerHold != -1;
-    if (gameStarted && activePlayer != -1 && !resuming) {
-        undoentries::captureKeyframe(this); // the table as this turn ends: a rewind to the Next turn entry restores it
-    }
-
-    // A turn passed before its end step still had one: offer the phases it skipped, for the outgoing player.
-    // Game start (no active player), leaving and conceding don't get here with a live outgoing player.
-    if (gameStarted && activePlayer != -1 && !resuming) {
-        Server_AbstractPlayer *outgoing = players.value(activePlayer);
-        if (outgoing && !outgoing->getConceded()) {
-            offerPhaseTriggers(activePhase, END_PHASE, activePlayer);
-            // Stops for the phases it skips too (the end step); Cockatrice has no phase number for cleanup.
-            notifyPhaseStops(activePhase, END_PHASE);
-        }
-    }
-
-    // Finish the outgoing turn (end step if it was skipped, then cleanup) before the next one starts, so the log
-    // reads in order. Commander rules also hold the turn while the active player's hand is over its limit; every
-    // ruleset holds it while a trigger offered in the cleanup step is still to be dealt with (CR 514.3a). A
-    // conceding player's zones are already gone, so skip them.
-    if (gameStarted && activePlayer != -1) {
-        Server_AbstractPlayer *outgoing = players.value(activePlayer);
-        if (outgoing && !outgoing->getConceded()) {
-            GameEventStorage ges;
-            bool held = false;
-            if (resuming) {
-                // The held cleanup runs again: nothing new is offered (the phase was offered once this turn), and
-                // the hand is judged against the limit as it is now.
-                rules->cleanupTriggerHold = -1;
-                auto *player = qobject_cast<Server_Player *>(outgoing);
-                const int limit = player ? handSizeLimit(player) : -1;
-                const Server_CardZone *hand = outgoing->getZones().value(ZoneNames::HAND);
-                held = commanderRules && !force && limit >= 0 && hand && hand->getCards().size() > limit;
-                if (held) {
-                    announceHandSize(player, ges);
-                    rules->handSizeHold = activePlayer;
-                }
-            } else {
-                if (commanderRules && !rules->endStepHandled) {
-                    runEndStepHooks();
-                }
-                held = runCleanupHooks(ges) && !force;
-                if (!force && rules->cleanupTriggerHold != -1) {
-                    held = true; // the offered cleanup trigger waits on the stack
-                }
-            }
-            if (held) {
-                // Cockatrice has no cleanup phase: the turn waits at its last one (the end step).
-                if (activePhase != END_PHASE) {
-                    activePhase = END_PHASE;
-                    Event_SetActivePhase phaseEvent;
-                    phaseEvent.set_phase(activePhase);
-                    ges.enqueueGameEvent(phaseEvent, -1);
-                }
-                if (rules->cleanupTriggerHold == -1) {
-                    rules->handSizeHold = activePlayer;
-                }
-                ges.sendToGame(this);
-                return;
-            }
-            ges.sendToGame(this);
-        }
-    }
-    rules->handSizeHold = -1;
-    rules->handSizeHoldLimit = -1;
-    rules->cleanupTriggerHold = -1;
-
-    // Advance in seat order, not id order, so shuffles/reorders change the
-    // turn sequence while ids stay stable.
-    QList<int> keys;
-    keys.reserve(players.size());
-    for (int id : seatOrder) {
-        if (players.contains(id)) {
-            keys.append(id);
-        }
-    }
-    for (int id : players.keys()) {
-        if (!keys.contains(id)) {
-            keys.append(id);
-        }
-    }
-    const rules::CardScriptLibrary *standingLibrary =
-        room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
-    // Whether an extra or a skipped turn of this player can be handled here: false when a line the server can't apply
-    // may change how their turn begins.
-    const auto turnAllowed = [this, &players, standingLibrary](int playerId) {
-        const effectsupport::EventSubject whose{qobject_cast<Server_Player *>(players.value(playerId)), {}};
-        return !automateCardEffects || !gameStarted || !standingLibrary ||
-               effectsupport::eventGate(this, *standingLibrary, serverrules::livePlayers(this),
-                                        rules::ReplacementSpec::BeginTurnEvent, nullptr, {}, {}, false, false, {},
-                                        QStringLiteral("BeginTurn"), QStringLiteral("nextTurn"), nullptr, whose)
-                   .allowed();
-    };
-    // CR 500.7: extra turns go first, the most recently added one before the others. A turn its player skips
-    // (500.11) is not taken, and the next one in the queue is.
-    while (!rules->extraTurnQueue.isEmpty() && turnAllowed(rules->extraTurnQueue.constLast().playerId)) {
-        const RulesState::PendingExtraTurn extraTurn = rules->extraTurnQueue.takeLast();
-        const int extraPlayer = extraTurn.playerId;
-        Server_AbstractPlayer *extra = players.value(extraPlayer);
-        // BEGIN-TURN-SKIP: a standing "that player skips that turn instead" line drops the extra turn.
-        if (standingSkipsExtraTurn(*this, standingLibrary, extraPlayer) || !extra || extra->getConceded() ||
-            takeSkippedTurn(extraPlayer)) {
-            continue;
-        }
-        rolledFirstPlayer = -1;
-        rules->startingExtraTurn = true;
-        rules->startingExtraTurnSkipUntap = extraTurn.skipUntap;
-        rules->startingExtraTurnDelayed = extraTurn.delayedTrigger;
-        setActivePlayer(extraPlayer);
-        rules->startingExtraTurn = false;
-        rules->startingExtraTurnSkipUntap = false;
-        rules->startingExtraTurnDelayed.reset();
-        return;
-    }
-    int listPos = -1;
-    if (activePlayer != -1) {
-        // The seat order resumes after the last regular turn, not after an extra turn.
-        const int fromSeat = rules->lastRegularTurnPlayer != -1 ? rules->lastRegularTurnPlayer : activePlayer;
-        listPos = keys.indexOf(fromSeat);
-        if (listPos < 0) {
-            // The seat left the game: continue from the next remaining seat after it, in the turn direction.
-            const int leftAt = seatHistory.indexOf(fromSeat);
-            for (int step = 1; leftAt >= 0 && step < seatHistory.size(); ++step) {
-                const int at = turnOrderReversed ? (leftAt + seatHistory.size() - step) % seatHistory.size()
-                                                 : (leftAt + step) % seatHistory.size();
-                const int target = keys.indexOf(seatHistory.at(at));
-                if (target >= 0) {
-                    // Step from the seat before it so the loop below lands on it.
-                    listPos = target + (turnOrderReversed ? 1 : -1);
-                    break;
-                }
-            }
-        }
-    } else if (keys.contains(rolledFirstPlayer)) {
-        // Step from the seat before the roll-off winner so the loop below lands on them.
-        listPos = keys.indexOf(rolledFirstPlayer) + (turnOrderReversed ? 1 : -1);
-    }
-    rolledFirstPlayer = -1;
-    do {
-        if (turnOrderReversed) {
-            --listPos;
-            if (listPos < 0) {
-                listPos = keys.size() - 1;
-            }
-        } else {
-            ++listPos;
-            if (listPos == keys.size()) {
-                listPos = 0;
-            }
-        }
-    } while (players.value(keys[listPos])->getConceded() ||
-             (getTurnsToSkip(keys[listPos]) > 0 && turnAllowed(keys[listPos]) && takeSkippedTurn(keys[listPos])));
-
-    // CR 800.4m: the seats of players who left (or conceded) between the last turn and this one are passed over, but
-    // their turns would have begun: effects waiting for them end there, in turn order.
-    rules->pendingSkippedSeats.clear();
-    const QList<int> &history = seatHistory.isEmpty() ? keys : seatHistory;
-    const int from = rules->lastRegularTurnPlayer != -1 ? rules->lastRegularTurnPlayer : activePlayer;
-    int pos = history.indexOf(from);
-    if (activePlayer != -1 && pos >= 0 && history.contains(keys[listPos])) {
-        for (int step = 0; step < history.size(); ++step) {
-            pos = turnOrderReversed ? (pos + history.size() - 1) % history.size() : (pos + 1) % history.size();
-            const int seat = history.at(pos);
-            if (seat == keys[listPos]) {
-                break;
-            }
-            const Server_AbstractPlayer *there = players.value(seat, nullptr);
-            if (!there || there->getConceded()) {
-                rules->pendingSkippedSeats.append(seat);
-            }
-        }
-    }
-
-    setActivePlayer(keys[listPos]);
 }
 
 void Server_Game::addExtraTurns(int playerId, int count, bool skipUntap, const EffectStatic *delayedTrigger)
@@ -9497,11 +8577,11 @@ bool Server_Game::beginExtraEndStep()
     ++editTurnHistory().endStepsFinished;
     // Leaving the end step forward: the queue sends the game back to the start of the extra end step, and
     // setActivePhase treats that as leaving and entering a step (mana empties, end-step bookkeeping starts over).
-    setActivePhase(END_PHASE + 1);
+    turn().setActivePhase(END_PHASE + 1);
     if (activePhase != END_PHASE) {
         return false; // a skip or a replacement moved it elsewhere: carry on from where it is
     }
-    offerPhaseTriggers(END_PHASE, END_PHASE, activePlayer);
+    turn().offerPhaseTriggers(END_PHASE, END_PHASE, activePlayer);
     return true;
 }
 
@@ -9530,16 +8610,6 @@ bool Server_Game::extraPhaseStarted(int id) const
         }
     }
     return true; // gone: every copy already ran
-}
-
-void Server_Game::forgetPhasesReached(int firstPhase, int lastPhase)
-{
-    // An extra phase is a new step of its own (CR 500.8): its "at the beginning of" triggers and phase stops happen
-    // again, though the same step earlier this turn already used them.
-    for (int phase = qMax(0, firstPhase); phase <= lastPhase && phase < 31; ++phase) {
-        rules->offeredPhasesThisTurn &= ~(1 << phase);
-        rules->stopsNotifiedThisTurn &= ~(1 << phase);
-    }
 }
 
 int Server_Game::addPhaseSkip(int playerId, int firstPhase, int lastPhase, PhaseSkipSpan span)
@@ -9590,22 +8660,12 @@ int Server_Game::getPhaseSkipCount(int playerId) const
     return count;
 }
 
-void Server_Game::turnOverPhaseSkips()
-{
-    rules->phaseSkips.removeIf(
-        [](const RulesState::PhaseSkipEntry &entry) { return entry.live && entry.span != PhaseSkipSpan::NextOne; });
-    for (RulesState::PhaseSkipEntry &entry : rules->phaseSkips) {
-        entry.live = entry.live || entry.playerId == activePlayer;
-    }
-}
 
-namespace
-{
 /// BEGINPHASE-SKIP: whether a permanent on the board skips @p phase of the active player's turn
 /// (rules::BeginPhaseSkip): the line's controller may be that player, an opponent, or (unnamed) every player.
 bool standingSkipsPhase(const Server_Game &game, const rules::CardScriptLibrary *library, int phase)
 {
-    const auto *active = qobject_cast<const Server_Player *>(game.getPlayers().value(game.getActivePlayer(), nullptr));
+    const auto *active = qobject_cast<const Server_Player *>(game.getPlayers().value(game.turn().getActivePlayer(), nullptr));
     if (!library || !active) {
         return false;
     }
@@ -9637,58 +8697,9 @@ bool standingSkipsPhase(const Server_Game &game, const rules::CardScriptLibrary 
     }
     return false;
 }
-} // namespace
 
-int Server_Game::takePhaseSkip(int origin, int newPhase, bool *redirect)
-{
-    if (redirect) {
-        *redirect = false;
-    }
-    if (!automateCardEffects || !gameStarted) {
-        return -1;
-    }
-    // BEGINPHASE-SKIP: a permanent's "skip your draw step" line skips that step of the matching player's turn every
-    // time and is never used up, so it goes before the queued skips (which stay for a later turn). Any step or phase
-    // may be skipped (`Phase$ Untap`, `Upkeep`, ...); a move that lands in one is redirected past it.
-    const rules::CardScriptLibrary *standingLibrary =
-        room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
-    if (newPhase > origin || origin < 0) {
-        if (standingSkipsPhase(*this, standingLibrary, newPhase)) {
-            rules->offeredPhasesThisTurn |= 1 << newPhase;
-            rules->stopsNotifiedThisTurn |= 1 << newPhase;
-            if (redirect) {
-                *redirect = true;
-            }
-            return newPhase;
-        }
-    }
-    QList<phasetrack::Skip> view;
-    for (const RulesState::PhaseSkipEntry &entry : rules->phaseSkips) {
-        const bool applies = entry.live && entry.playerId == activePlayer;
-        view.append({applies ? entry.phaseMask : 0u, int(entry.span)});
-    }
-    // One skip is used per step or phase skipped (CR 614.10a: two "skip your next" effects skip the next two). A move
-    // that passes a skipped one without landing in it still uses it up: a manual jump past draw or combat spends it.
-    const phasetrack::SkipMatch match = phasetrack::matchSkip(view, origin, newPhase);
-    if (match.index == -1) {
-        return -1;
-    }
-    const RulesState::PhaseSkipEntry taken = rules->phaseSkips.at(match.index);
-    if (taken.span == PhaseSkipSpan::NextOne || taken.span == PhaseSkipSpan::NextOneThisTurn) {
-        rules->phaseSkips.removeAt(match.index);
-    } else {
-        rules->phaseSkips[match.index].used = true;
-    }
-    // Nothing happens in a skipped step: no "at the beginning of" offers and no stop notices for it.
-    for (int phase = match.runStart; phase <= match.runEnd; ++phase) {
-        rules->offeredPhasesThisTurn |= 1 << phase;
-        rules->stopsNotifiedThisTurn |= 1 << phase;
-    }
-    if (redirect) {
-        *redirect = match.redirect;
-    }
-    return match.redirect ? match.runEnd : newPhase;
-}
+namespace
+{} // namespace
 
 bool Server_Game::takeUntapStepSkip()
 {
@@ -9697,28 +8708,7 @@ bool Server_Game::takeUntapStepSkip()
     }
     // A turn's untap step is entered from no phase (the previous turn's last phase is not "before" it), so a skip for
     // it is read from -1 rather than from the phase the game was left in.
-    return takePhaseSkip(-1, 0) != -1;
-}
-
-int Server_Game::redirectPhase(int intendedPhase)
-{
-    // Extra phases come first: one inserted before the regular phase is the next one, so it is what a pending skip
-    // skips. A skipped phase is then left at its end like one that was played, which brings the next inserted phase
-    // or the place the game was headed to; that one may be skipped too. Each round uses up a skip or an inserted copy.
-    int fromPhase = activePhase;
-    while (true) {
-        RulesState::ExtraPhaseRedirect redirect;
-        redirect.origin = fromPhase;
-        const int newPhase = rules->takeExtraPhaseRedirect(*this, fromPhase, intendedPhase, redirect);
-        bool skipRedirect = false;
-        const int skippedTo = takePhaseSkip(redirect.origin, newPhase, &skipRedirect);
-        if (skippedTo == -1 || !skipRedirect) {
-            return newPhase;
-        }
-        rules->startingExtraPhase = {}; // a skipped extra phase never begins
-        fromPhase = redirect.began ? qMin(redirect.exitPhase, skippedTo) : skippedTo;
-        intendedPhase = fromPhase + 1;
-    }
+    return turn().takePhaseSkip(-1, 0) != -1;
 }
 
 int Server_Game::RulesState::takeExtraPhaseRedirect(Server_Game &game,
@@ -9732,7 +8722,7 @@ int Server_Game::RulesState::takeExtraPhaseRedirect(Server_Game &game,
         redirect.origin = -1;
         extraPhasesDirty = true;
         startingExtraPhase = entry.onStart;
-        game.forgetPhasesReached(entry.startPhase, entry.exitPhase);
+        game.turn().forgetPhasesReached(entry.startPhase, entry.exitPhase);
         return entry.startPhase;
     };
     for (int i = 0; i < extraPhaseQueue.size(); ++i) {
@@ -10098,7 +9088,7 @@ bool Server_Game::canSeePrivateEventsFor(const Server_AbstractParticipant *parti
     return participant->getPlayerId() == privatePlayerId              // same player
            || participant->isJudge()                                  // judges see everything
            || (participant->isSpectator() && spectatorsSeeEverything) // spectators see everything
-           || controlsTurnOf(participant, privatePlayerId)            // CR 722
+           || turn().controlsTurnOf(participant, privatePlayerId)            // CR 722
            || controlsSearchOf(participant, privatePlayerId)          // CR 722.2: controller of a search
            || controlsTestPlayer(participant, privatePlayerId);       // #2325: the admin controlling a test player
 }
@@ -12052,11 +11042,6 @@ QList<serverrules::DurationMoment> Server_Game::turnStartMoments() const
     }
     moments.append({serverrules::DurationMoment::TurnStart, activePlayer});
     return moments;
-}
-
-bool Server_Game::isExtraTurn() const
-{
-    return rules->currentTurnIsExtra;
 }
 
 QPair<quint64, quint64> Server_Game::getUpkeepMarks(int playerId) const

@@ -225,7 +225,7 @@ TEST_F(NotedPlayTest, NotedCardIsCopiedByTheGrantedTriggerAndUndone)
     Server_Card *face = p->getZones().value(ZoneNames::TABLE)->getCards().first();
     ASSERT_TRUE(face->getFaceDown());
 
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     {
         Command_DeclareAttacker cmd;
         cmd.set_card_id(face->getId());
@@ -238,7 +238,7 @@ TEST_F(NotedPlayTest, NotedCardIsCopiedByTheGrantedTriggerAndUndone)
         Command_ConfirmCombat confirm;
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(p->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         Command_ConfirmCombat blocks;
         blocks.set_step(Command_ConfirmCombat::BLOCKERS);
         blocks.set_force(true);

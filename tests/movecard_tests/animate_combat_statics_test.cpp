@@ -253,7 +253,7 @@ TEST_F(AnimateCombatStaticsTest, AnimatedCantBlockByEndsWithTheTurn)
     EXPECT_TRUE(issues({attack(bear, 0, 1, {{1, blocker}})}, true).isEmpty());
     cast("Test Ward", bear);
     EXPECT_EQ(issues({attack(bear, 0, 1, {{1, blocker}})}, true).size(), 1);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(issues({attack(bear, 0, 1, {{1, blocker}})}, true).isEmpty());
 }

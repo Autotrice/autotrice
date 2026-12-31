@@ -211,7 +211,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
         for (auto *ui : uis) {
             ui->all.clear();
         }
@@ -275,9 +275,9 @@ TEST_F(PlayerSpeedTest, SpeedRisesAgainOnTheOwnersNextTurn)
     GameEventStorage ges;
     players[1]->changeLife(-1, ges);
     EXPECT_EQ(players[0]->getSpeed(), 2);
-    game->nextTurn();
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    game->turn().nextTurn();
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     players[1]->changeLife(-1, ges);
     EXPECT_EQ(players[0]->getSpeed(), 3);
 }

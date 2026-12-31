@@ -152,7 +152,7 @@ TEST_F(PhaseHistoryTest, DiscardsAreCountedPerPlayerAndLapseWithTheTurn)
     EXPECT_EQ(count(game, "PlayerCountOpponents$CardsDiscardedThisTurn", a, b), 0);
     EXPECT_EQ(count(game, "PlayerCountOpponents$CardsDiscardedThisTurn", b, a), 1);
     EXPECT_EQ(count(game, "PlayerCountPlayers$CardsDiscardedThisTurn", b, a), 1);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(count(game, "PlayerCountPlayers$CardsDiscardedThisTurn", a, b), 0);
 }
 
@@ -168,11 +168,11 @@ TEST_F(PhaseHistoryTest, LifeLostAndDrawsCarryOverForOneTurn)
     game->noteTriggerEvent(lost);
     game->noteCardsDrawn(a, 2, false);
     EXPECT_EQ(count(game, "PlayerCountPropertyYou$LifeLostLastTurn", a, b), 0);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(count(game, "PlayerCountPropertyYou$LifeLostLastTurn", a, b), 3);
     EXPECT_EQ(count(game, "PlayerCountOpponents$LifeLostLastTurn", b, a), 3);
     EXPECT_EQ(count(game, "Count$YouDrewLastTurn", a, b), 2);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_EQ(count(game, "PlayerCountPropertyYou$LifeLostLastTurn", a, b), 0);
 }
 

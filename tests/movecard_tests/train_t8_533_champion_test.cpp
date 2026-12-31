@@ -131,7 +131,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -276,9 +276,9 @@ protected:
     void toNextUpkeepOfPlayerZero()
     {
         for (int i = 0; i < 3; ++i) {
-            ASSERT_EQ(nextTurnCmd(players[game->getActivePlayer()]), Response::RespOk);
+            ASSERT_EQ(nextTurnCmd(players[game->turn().getActivePlayer()]), Response::RespOk);
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
         ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
     }
 

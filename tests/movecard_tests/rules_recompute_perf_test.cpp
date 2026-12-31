@@ -637,9 +637,9 @@ protected:
 
     void beginDeclareAttackers()
     {
-        game->setActivePlayer(players[0]->getPlayerId());
-        game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
-        ASSERT_EQ(game->getActivePhase(), combat::DECLARE_ATTACKERS_PHASE);
+        game->turn().setActivePlayer(players[0]->getPlayerId());
+        game->turn().setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+        ASSERT_EQ(game->turn().getActivePhase(), combat::DECLARE_ATTACKERS_PHASE);
     }
 
     /// @p attackers attack player B, the first of them each blocked by the creature at the same place in @p blockers;
@@ -652,7 +652,7 @@ protected:
             ASSERT_EQ(declareAttack(attacker), Response::RespOk);
         }
         ASSERT_EQ(confirmAttackers(), Response::RespOk);
-        game->setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
+        game->turn().setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
         for (int i = 0; i < blockers.size(); ++i) {
             GameCommand cmd;
             auto *block = cmd.MutableExtension(Command_DeclareBlocker::ext);
@@ -762,7 +762,7 @@ protected:
         for (Server_Card *card : zone(players[1], ZoneNames::TABLE)->getCards()) {
             card->setTapped(true);
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
         double turn = nextTurnMs(players[0]);
         if (game->handSizeHeldPlayer() != -1) {
             // Over the hand limit: the turn goes on once the player keeps the hand.
@@ -771,7 +771,7 @@ protected:
             ASSERT_TRUE(game->keepHandSize(players[0]->getPlayerId(), ges));
             turn += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         }
-        EXPECT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+        EXPECT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
         std::cerr << "[PERF] TurnChangeAndCyclingLatencyWithAbilityRemoval" << (unsureTypes ? "AndUnsureTypes" : "")
                   << ": cycle=" << cycled << " ms (" << buried << " cards in the graveyard), nextTurn=" << turn
                   << " ms\n";
@@ -1742,23 +1742,23 @@ TEST_F(RulesRecomputePerfTest, TurnChangeLinesOfACreatureEndWithItsAbilities)
     ASSERT_NE(makeCard(players[0], QStringLiteral("Test Mana Keeper")), nullptr);
     ASSERT_NE(makeCard(players[1], QStringLiteral("Test Draw Skipper")), nullptr);
     const auto passStep = [&](int from) {
-        game->setActivePhase(from);
+        game->turn().setActivePhase(from);
         EXPECT_TRUE(pool->setCount(2) || pool->getCount() == 2);
-        game->setActivePhase(from + 1);
+        game->turn().setActivePhase(from + 1);
         return pool->getCount();
     };
     const auto drawStepSkipped = [&](Server_Player *active) {
-        game->setActivePlayer(active->getPlayerId());
-        game->setActivePhase(1);
-        game->setActivePhase(2);
-        return game->getActivePhase() != 2;
+        game->turn().setActivePlayer(active->getPlayerId());
+        game->turn().setActivePhase(1);
+        game->turn().setActivePhase(2);
+        return game->turn().getActivePhase() != 2;
     };
     EXPECT_EQ(passStep(3), 2) << "kept while the creature has its ability";
     EXPECT_TRUE(drawStepSkipped(players[1]));
     EXPECT_FALSE(drawStepSkipped(players[2]));
 
     ASSERT_NE(makeCard(players[2], QStringLiteral("Test Humility")), nullptr);
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     EXPECT_EQ(passStep(3), 0) << "Humility took the ability away";
     EXPECT_FALSE(drawStepSkipped(players[1]));
 }
@@ -2641,7 +2641,7 @@ TEST_F(RulesRecomputePerfTest, SelfOnlyGrantorWithoutItsModeCostsNoFactsInCombat
         beginDeclareAttackers();
         EXPECT_EQ(declareAttack(attacker), Response::RespOk);
         EXPECT_EQ(confirmAttackers(), Response::RespOk);
-        game->setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
+        game->turn().setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
         GameCommand blocks;
         blocks.MutableExtension(Command_ConfirmCombat::ext)->set_step(Command_ConfirmCombat::BLOCKERS);
         EXPECT_EQ(send(players[1], blocks), Response::RespOk);

@@ -1706,7 +1706,7 @@ TEST_F(DefinedResolverTest, ResolvePlayersReadsTheActivePlayerAndRefusesAnUnknow
     ctx.game = game;
     ctx.caster = players[0];
     ctx.players = {players[0], players[1], players[2]};
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     for (const char *form : {"Player.Active", "Player.ActivePlayer"}) {
         QList<Server_Player *> out;
         EXPECT_TRUE(definedresolver::resolvePlayers(rules::PlayerSpec::parse(form), ctx, out).isEmpty()) << form;
@@ -1729,7 +1729,7 @@ TEST_F(DefinedResolverTest, ResolvePlayersNamesTheActivePlayer)
     ctx.caster = players[0];
     ctx.players = {players[0], players[1], players[2]};
     for (int active = 0; active < 3; ++active) {
-        game->setActivePlayer(players[active]->getPlayerId());
+        game->turn().setActivePlayer(players[active]->getPlayerId());
         QList<Server_Player *> out;
         EXPECT_TRUE(definedresolver::resolvePlayers(rules::PlayerSpec::parse("Player.Active"), ctx, out).isEmpty());
         EXPECT_EQ(out, (QList<Server_Player *>{players[active]})) << active;

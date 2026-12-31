@@ -208,7 +208,7 @@ struct Outcome
 
 #define RESOLVE_SPELL(NAME, ACTIVE, SPENT, OUT)                                                                        \
     do {                                                                                                               \
-        game->setActivePlayer(ACTIVE);                                                                                 \
+        game->turn().setActivePlayer(ACTIVE);                                                                                 \
         Server_Card *spell = put(players[0], NAME, ZoneNames::STACK);                                                  \
         ASSERT_NE(spell, nullptr);                                                                                     \
         spell->setManaSpent(SPENT);                                                                                    \

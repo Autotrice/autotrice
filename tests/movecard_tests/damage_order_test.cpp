@@ -325,7 +325,7 @@ TEST_F(DamageOrderTest, CombatMatchesSpellDamage)
     Server_Card *tusk = put(players[0], "Test Tusk", ZoneNames::TABLE);
     tusk->setPT("4/4");
     addShield(1, -1, 4);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Command_DeclareAttacker attack;
     attack.set_card_id(tusk->getId());
     attack.set_defender_player_id(1);
@@ -338,7 +338,7 @@ TEST_F(DamageOrderTest, CombatMatchesSpellDamage)
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
     }
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     {
         ResponseContainer rc(0);
         GameEventStorage ges;

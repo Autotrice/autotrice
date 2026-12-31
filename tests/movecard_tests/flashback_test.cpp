@@ -460,7 +460,7 @@ TEST_F(AltCastTest, UnearthPaysReturnsWithHasteAndExilesAtTheEndStep)
     EXPECT_TRUE(game->buffs().eotSummaryOf(players[0]->getPlayerId(), back->getId()).contains(QStringLiteral("Haste")));
     EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
 
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
     ASSERT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
     EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().first()->getName(), "Test Phoenix");

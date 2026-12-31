@@ -1087,7 +1087,7 @@ bool selfEnterConditionHolds(const rules::ReplacementSpec::EnterTapped &et,
             if (!controller || !game) {
                 return false;
             }
-            const int turns = et.usesYourTurns ? game->getTurnsTaken(controller->getPlayerId()) : 0;
+            const int turns = et.usesYourTurns ? game->turn().getTurnsTaken(controller->getPlayerId()) : 0;
             const bool starting = game->getStartingPlayer() == controller->getPlayerId();
             const int value = turns + (starting ? et.startingValue : et.otherwiseValue);
             return et.compare.test(value, et.compare.value);
@@ -1102,7 +1102,7 @@ bool selfEnterConditionHolds(const rules::ReplacementSpec::EnterTapped &et,
             rules::BoardView board = serverrules::buildBoard(live, library, controller, card,
                                                              serverrules::anyTypeChangingStatic(live, library));
             board.yourTurn = activePlayerId == controller->getPlayerId();
-            board.yourTurns = game->getTurnsTaken(controller->getPlayerId());
+            board.yourTurns = game->turn().getTurnsTaken(controller->getPlayerId());
             board.startingPlayer = game->getStartingPlayer() == controller->getPlayerId();
             if (card->getXPaid() >= 0) {
                 board.xPaid = card->getXPaid();
@@ -1727,7 +1727,7 @@ rules::BoardView buildLookaheadBoard(Server_Game *game,
 {
     rules::BoardView board;
     if (game) {
-        board.yourTurn = sourceController && game->getActivePlayer() == sourceController->getPlayerId();
+        board.yourTurn = sourceController && game->turn().getActivePlayer() == sourceController->getPlayerId();
         board.commanderCasts = sourceController ? serverrules::commanderCastCount(sourceController) : std::nullopt;
         if (game->getAutomateCardEffects()) {
             board.turnHistory = serverrules::turnHistoryFor(game);
@@ -3072,7 +3072,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
                     bool unknown = false;
                     if (!plan.usedLines.contains(selfTapKey) &&
                         selfEnterConditionHolds(*et, face, library, live, game, controller, item.card,
-                                                excludedFromBoard, game->getActivePlayer(), lifeSpentByPlayer,
+                                                excludedFromBoard, game->turn().getActivePlayer(), lifeSpentByPlayer,
                                                 &unknown)) {
                         selfTapped = true;
                     } else if (unknown) {
@@ -3880,7 +3880,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
                     bool unknown = false;
                     if (!plan.usedLines.contains(selfTapKey) &&
                         selfEnterConditionHolds(*et, face, library, live, game, controller, card, enteringSet,
-                                                game->getActivePlayer(), {}, &unknown)) {
+                                                game->turn().getActivePlayer(), {}, &unknown)) {
                         selfTapped = true;
                     } else if (unknown) {
                         selfTapUncertain = true;
@@ -4847,7 +4847,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
     serverrules::BoardEvalScope evalScope(game, library);
 
     // CR 616.1: Ask starting with the active player and proceeding in turn order, and within one player in item order.
-    const QList<int> seats = game->seatsFrom(game->getActivePlayer(), game->turnOrderStep());
+    const QList<int> seats = game->seatsFrom(game->turn().getActivePlayer(), game->turnOrderStep());
     const auto rankOf = [&seats](const Server_Player *controller) {
         const qsizetype at = controller ? seats.indexOf(controller->getPlayerId()) : -1;
         return at < 0 ? 0 : int(at);
@@ -5900,7 +5900,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
                     } else {
                         event.name = move.name; // the public name captured before a token ceased to exist
                     }
-                    event.turnPlayerId = game->getActivePlayer();
+                    event.turnPlayerId = game->turn().getActivePlayer();
                     game->noteTriggerEvent(event);
                 } else {
                     emitPreMoveRefusal(game, controller, card,

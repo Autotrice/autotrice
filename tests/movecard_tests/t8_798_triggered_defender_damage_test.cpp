@@ -193,7 +193,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -359,7 +359,7 @@ TEST_F(TriggeredDefenderDamageTest, AttackedPlayerTakesTheDamage)
 {
     startGame();
     place(players[0], "Test Rider", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Bear", 2);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1) << "the trigger is automated";
@@ -379,7 +379,7 @@ TEST_F(TriggeredDefenderDamageTest, AttackedPlaneswalkerTakesTheDamageNotItsCont
     Server_Card *walker = place(players[1], "Test Walker", ZoneNames::TABLE);
     ASSERT_TRUE(walker->setCounter(0, 3)); // the loyalty counter a cast walker enters with
     place(players[0], "Test Rider", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Bear", 1, walker->getId());
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
@@ -399,10 +399,10 @@ TEST_F(TriggeredDefenderDamageTest, BlockedAttackerOfAPlaneswalkerDamagesTheWalk
     startGame();
     Server_Card *walker = place(players[1], "Test Walker", ZoneNames::TABLE);
     ASSERT_TRUE(walker->setCounter(0, 3));
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *roustabout = attacker("Test Roustabout", 1, walker->getId());
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     Server_Card *blocker = place(players[1], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(block(players[1], blocker, roustabout), Response::RespOk);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
@@ -420,10 +420,10 @@ TEST_F(TriggeredDefenderDamageTest, BlockedAttackerOfAPlaneswalkerDamagesTheWalk
 TEST_F(TriggeredDefenderDamageTest, BlockedAttackerOfAPlayerDamagesThePlayer)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *roustabout = attacker("Test Roustabout", 1);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     Server_Card *blocker = place(players[1], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(block(players[1], blocker, roustabout), Response::RespOk);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);

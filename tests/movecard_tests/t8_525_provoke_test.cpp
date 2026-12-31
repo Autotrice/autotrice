@@ -136,7 +136,7 @@ protected:
     /// Declares @p card against @p defender and confirms the attackers.
     void declareAttack(Server_Card *card, int defender)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         Command_DeclareAttacker declareCmd;
         declareCmd.set_card_id(card->getId());
         declareCmd.set_defender_player_id(defender);
@@ -295,7 +295,7 @@ TEST_F(ProvokeTest, TheDefenderIsWarnedWhenTheChosenCreatureDoesNotBlock)
     ASSERT_EQ(answer(players[0], request, 0), Response::RespOk);
     ASSERT_EQ(mustBlockBuffs(), 1);
 
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     bool warned = false;
     for (const CombatIssue &issue :
          combatRestrictionIssues(game, server.library, game->getCombat().getAttacks(), false)) {

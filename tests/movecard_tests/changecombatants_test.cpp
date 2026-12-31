@@ -173,7 +173,7 @@ static Event_PromptRequest lastPrompt(const GameEventStorage &ges)
 TEST_F(ChangecombatantsTest, SelfReselectsAnOpponentAndUndoes)
 {
     startGame();
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Server_Card *elf = put(players[0], "Test Reselector");
     ASSERT_NE(elf, nullptr);
     elf->setPT("2/2");
@@ -217,7 +217,7 @@ TEST_F(ChangecombatantsTest, SelfReselectsAnOpponentAndUndoes)
 TEST_F(ChangecombatantsTest, OptionalReselectIsOnePickThatMayTakeNone)
 {
     startGame();
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Server_Card *elf = put(players[0], "Test Optional Reselector");
     ASSERT_NE(elf, nullptr);
     Command_DeclareAttacker declare;
@@ -244,7 +244,7 @@ TEST_F(ChangecombatantsTest, OptionalReselectIsOnePickThatMayTakeNone)
 TEST_F(ChangecombatantsTest, TargetedAttackerCanSwitchToAPlaneswalkerAndKeepsItsBlockers)
 {
     startGame();
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *walker = put(players[2], "Test Walker");
     Server_Card *signpost = put(players[0], "Test Signpost");
@@ -298,7 +298,7 @@ TEST_F(ChangecombatantsTest, TargetedAttackerCanSwitchToAPlaneswalkerAndKeepsIts
 TEST_F(ChangecombatantsTest, TheCasterAnswersNotTheAttackersController)
 {
     startGame();
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *signpost = put(players[1], "Test Signpost");
     ASSERT_TRUE(bear && signpost);
@@ -328,7 +328,7 @@ TEST_F(ChangecombatantsTest, TheCasterAnswersNotTheAttackersController)
 TEST_F(ChangecombatantsTest, OpponentOfFormOffersEveryOtherPlayerAndAPlaneswalker)
 {
     startGame();
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Server_Card *elf = put(players[0], "Test Reselector");
     Server_Card *walker = put(players[2], "Test Walker");
     ASSERT_TRUE(elf && walker);
@@ -374,7 +374,7 @@ TEST_F(ChangecombatantsTest, OpponentOfFormOffersEveryOtherPlayerAndAPlaneswalke
 TEST_F(ChangecombatantsTest, ABattleIsNotOffered)
 {
     startGame();
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Server_Card *elf = put(players[0], "Test Reselector");
     Server_Card *fortress = put(players[2], "Test Fortress");
     ASSERT_TRUE(elf && fortress);

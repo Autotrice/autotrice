@@ -175,7 +175,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        game->setActivePhase(3); // first main phase, so the special action is allowed
+        game->turn().setActivePhase(3); // first main phase, so the special action is allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -380,7 +380,7 @@ TEST_F(TurnUpChoicesTest, PaidFlipAsksTheBranchChoiceAndUndoIsOneUnit)
     startGame();
     Server_Player *p = players[0];
     NEED_MORPH_ONTO_TABLE(card, "Test Morph Choice", p);
-    game->setActivePlayer(p->getPlayerId());
+    game->turn().setActivePlayer(p->getPlayerId());
     setPool(p, "g", 1);
     setPool(p, "x", 1);
     QStringList said;
@@ -463,7 +463,7 @@ TEST_F(TurnUpChoicesTest, TurnUpCopyEndsWhenTurnedFaceDown)
     EXPECT_EQ(card->getPT(), QStringLiteral("3/3"));
     serverrules::DurationMoment endOfTurn;
     endOfTurn.kind = serverrules::DurationMoment::TurnEnd;
-    endOfTurn.activePlayer = game->getActivePlayer();
+    endOfTurn.activePlayer = game->turn().getActivePlayer();
     GameEventStorage turnGes;
     game->sweepDurations(endOfTurn, turnGes);
     EXPECT_EQ(card->getCopyOf(), QStringLiteral("Test Giant")) << "the copy lasts past the end of the turn";

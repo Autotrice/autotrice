@@ -200,17 +200,17 @@ protected:
     Server_Card *upkeepOffer(const char *name, int turn, const char *alsoPut = nullptr)
     {
         const int before = players[(turn + 2) % 3]->getPlayerId();
-        for (int i = 0; i < 3 && game->getActivePlayer() != before; ++i) {
-            game->nextTurn(); // before the watcher is there, so no other upkeep makes an offer
+        for (int i = 0; i < 3 && game->turn().getActivePlayer() != before; ++i) {
+            game->turn().nextTurn(); // before the watcher is there, so no other upkeep makes an offer
         }
-        game->setActivePhase(10); // a turn passed before its upkeep would still offer that upkeep's triggers
+        game->turn().setActivePhase(10); // a turn passed before its upkeep would still offer that upkeep's triggers
         EXPECT_NE(put(players[0], name, ZoneNames::TABLE), nullptr);
         if (alsoPut) {
             EXPECT_NE(put(players[0], alsoPut, ZoneNames::TABLE), nullptr);
         }
-        game->nextTurn();
-        EXPECT_EQ(game->getActivePlayer(), players[turn]->getPlayerId());
-        game->setActivePhase(1);
+        game->turn().nextTurn();
+        EXPECT_EQ(game->turn().getActivePlayer(), players[turn]->getPlayerId());
+        game->turn().setActivePhase(1);
         Server_Card *made = offer(players[0]);
         EXPECT_NE(made, nullptr) << name;
         return made;

@@ -120,7 +120,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -226,7 +226,7 @@ protected:
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         if (blocker) {
             Command_DeclareBlocker block;
             block.set_card_id(blocker->getId());
@@ -313,7 +313,7 @@ TEST_F(ApiSmall4Test, DetainBlocksAttackBlockAndActivationUntilTheDetainersNextT
     EXPECT_EQ(game->buffs().getEotBuffs().first().detainedBy, 0);
     EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, dodger->getId());
 
-    game->setActivePlayer(1); // the detained creature's controller's turn: the detain survives the previous turn's end
+    game->turn().setActivePlayer(1); // the detained creature's controller's turn: the detain survives the previous turn's end
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     CombatAttack attack;
     attack.attackerPlayerId = 1;
@@ -356,9 +356,9 @@ TEST_F(ApiSmall4Test, DetainBlocksAttackBlockAndActivationUntilTheDetainersNextT
     GameEventStorage stillRefused;
     EXPECT_NE(players[1]->cmdActivateAbility(activate, rc, stillRefused), Response::RespOk);
 
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "lapses when the detainer's next turn begins";
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     GameEventStorage allowed;
     EXPECT_EQ(players[1]->cmdActivateAbility(activate, rc, allowed), Response::RespOk);
 }

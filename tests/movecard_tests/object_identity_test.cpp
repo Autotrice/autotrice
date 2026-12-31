@@ -122,7 +122,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_Card *put(Server_Player *player, const QString &name, const char *zone)
@@ -275,7 +275,7 @@ TEST_F(ObjectIdentityTest, ABuffFollowsTheCreatureThroughTwoControllersAndEndsWi
     EXPECT_EQ(game->buffs().getEotBuffs().first().targetPlayerId, 2);
     EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, bear->getId());
 
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(bear->getPT(), "2/2");
 }
@@ -477,7 +477,7 @@ TEST_F(ObjectIdentityTest, ADeletedTokenLeavesNothingBehindToFollow)
     ASSERT_TRUE(token.isNull()) << "the object is really gone";
     recompute();
     EXPECT_EQ(powers(), (QList<int>{4}));
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
     EXPECT_EQ(bear->getPT(), "2/2");

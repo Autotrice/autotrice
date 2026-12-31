@@ -284,7 +284,7 @@ protected:
     /// nothing.
     void attack(Server_Card *card)
     {
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         GameEventStorage ges;
         Command_DeclareAttacker cmd;
         cmd.set_card_id(card->getId());
@@ -294,7 +294,7 @@ protected:
         Command_ConfirmCombat confirm;
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         Command_ConfirmCombat blocks;
         blocks.set_step(Command_ConfirmCombat::BLOCKERS);
         ASSERT_EQ(players[1]->cmdConfirmCombat(blocks, rc, ges), Response::RespOk);
@@ -309,7 +309,7 @@ protected:
         if (shield) {
             castOk("Test Shield", wall);
         }
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         GameEventStorage a;
         Command_DeclareAttacker declare;
         declare.set_card_id(attacker->getId());
@@ -319,7 +319,7 @@ protected:
         Command_ConfirmCombat attackers;
         attackers.set_step(Command_ConfirmCombat::ATTACKERS);
         EXPECT_EQ(players[0]->cmdConfirmCombat(attackers, rc, a), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         Command_DeclareBlocker block;
         block.set_card_id(wall->getId());
         block.set_attacker_player_id(0);
@@ -462,7 +462,7 @@ TEST_F(PumpKeywordsTest, BandingGrantIsReadByACombatLikeAPrintedOne)
     blocker->setPT("2/2");
     castOk("Test Band", bear);
     EXPECT_TRUE(game->buffs().eotKeywordsOf(0, bear->getId()).contains(QStringLiteral("Banding")));
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     GameEventStorage a;
     {
         Command_DeclareAttacker cmd;
@@ -474,7 +474,7 @@ TEST_F(PumpKeywordsTest, BandingGrantIsReadByACombatLikeAPrintedOne)
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, a), Response::RespOk);
     }
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     {
         Command_DeclareBlocker cmd;
         cmd.set_card_id(blocker->getId());
@@ -531,7 +531,7 @@ TEST_F(PumpKeywordsTest, WitherGrantIsNeverOrdinaryCreatureDamage)
     Server_Card *blocker = put(players[1], "Test Guard", ZoneNames::TABLE);
     blocker->setPT("1/4");
     castOk("Test Rot", bear);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     GameEventStorage a;
     {
         Command_DeclareAttacker cmd;
@@ -543,7 +543,7 @@ TEST_F(PumpKeywordsTest, WitherGrantIsNeverOrdinaryCreatureDamage)
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, a), Response::RespOk);
     }
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     {
         Command_DeclareBlocker cmd;
         cmd.set_card_id(blocker->getId());

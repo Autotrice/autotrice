@@ -176,7 +176,7 @@ TEST_F(CopyTest, HasteUntilEotIsAnExceptionAndUndoRemovesIt)
     EXPECT_EQ(token->getCopyOf(), QString("Test Bear"));
     EXPECT_FALSE(token->getCopyMods().addKeywords.contains("Haste")); // not a permanent copy exception
     EXPECT_TRUE(hasHasteBuff(token));
-    game->nextTurn(); // end of turn: the buff expires, the token stays
+    game->turn().nextTurn(); // end of turn: the buff expires, the token stays
     ASSERT_EQ(table->getCards().size(), 2);
     EXPECT_FALSE(hasHasteBuff(table->getCards().last()));
     EXPECT_FALSE(serverrules::factsOf(server.library, table->getCards().last(), true).keywords.contains("Haste"));
@@ -195,7 +195,7 @@ TEST_F(CopyTest, UndoRemovesTokenAndHaste)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(table->getCards().size(), 1);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
-    game->nextTurn(); // nothing left to expire
+    game->turn().nextTurn(); // nothing left to expire
     EXPECT_EQ(table->getCards().size(), 1);
 }
 

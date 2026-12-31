@@ -132,7 +132,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     Response::ResponseCode sendUnlock(Server_Card *room, const QString &door)
@@ -238,7 +238,7 @@ TEST_F(UnlockMenuTest, TheMenuCommandUnlocksTheFirstDoorAndUndoLocksItAgain)
     startGame();
     Server_Card *lobby = place(players[0], "Test Lobby", ZoneNames::TABLE);
     ASSERT_NE(lobby, nullptr);
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     poolCounter(players[0], "w")->setCount(1);
     poolCounter(players[0], "x")->setCount(1);
     ASSERT_EQ(sendUnlock(lobby, QStringLiteral("Test Lobby")), Response::RespOk);
@@ -273,7 +273,7 @@ TEST_F(UnlockMenuTest, TheMenuCommandUnlocksTheSecondDoorAndUndoLocksItAgain)
     ASSERT_NE(lobby, nullptr);
     lobby->setUnlockedDoors({"Test Lobby"});
     lobby->setActiveFace("Test Lobby");
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     poolCounter(players[0], "b")->setCount(1);
     poolCounter(players[0], "x")->setCount(2);
     const QString door =
@@ -299,12 +299,12 @@ TEST_F(UnlockMenuTest, ThePaidUnlockIsASorceryTimingSpecialAction)
     startGame();
     Server_Card *lobby = place(players[0], "Test Lobby", ZoneNames::TABLE);
     ASSERT_NE(lobby, nullptr);
-    game->setActivePhase(4); // combat: not a main phase
+    game->turn().setActivePhase(4); // combat: not a main phase
     poolCounter(players[0], "w")->setCount(1);
     poolCounter(players[0], "x")->setCount(1);
     EXPECT_NE(sendUnlock(lobby, QStringLiteral("Test Lobby")), Response::RespOk);
-    game->setActivePhase(3);
-    game->setActivePlayer(players[1]->getPlayerId()); // an opponent's turn
+    game->turn().setActivePhase(3);
+    game->turn().setActivePlayer(players[1]->getPlayerId()); // an opponent's turn
     poolCounter(players[0], "w")->setCount(1);
     poolCounter(players[0], "x")->setCount(1);
     EXPECT_NE(sendUnlock(lobby, QStringLiteral("Test Lobby")), Response::RespOk);

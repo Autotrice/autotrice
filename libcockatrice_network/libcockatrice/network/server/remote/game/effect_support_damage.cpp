@@ -539,7 +539,7 @@ bool effectPreventsDamage(Server_Game *game,
     const auto lineHits = [&](const rules::ReplacementSpec::Prevention &p, const Server_Card *holder, int holderId,
                               const QString &holderColor = {}, const QString &holderName = {}) {
         return damageLineHits(library, p, holder, holderId, source, sourceControllerId, victim, victimCard, combat,
-                              amount, game->getActivePlayer(), game->getCombat(), holderColor, holderName);
+                              amount, game->turn().getActivePlayer(), game->getCombat(), holderColor, holderName);
     };
     // RX1: a once-only line is only the answer when nothing else prevents the damage; it is used up by the caller.
     int retiringId = -1;
@@ -665,7 +665,7 @@ DamageTokenPrevention tokenPreventionLine(Server_Game *game,
                 !heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) ||
                 // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
                 !damageLineHits(library, spec.prevention, entry.card, entry.controller->getPlayerId(), source,
-                                sourceControllerId, victim, victimCard, true, amount, game->getActivePlayer(),
+                                sourceControllerId, victim, victimCard, true, amount, game->turn().getActivePlayer(),
                                 game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
             }
@@ -720,7 +720,7 @@ const Server_Card *unreadPreventionExtra(Server_Game *game,
         if (!preventsIntoCounters(spec, line) || !countersEvenIfUnpreventable(line) ||
             spec.damageAmount.counterType != QLatin1String("+1/+1") ||
             !damageLineHits(library, spec.damageAmount.filter, victimCard, victim->getPlayerId(), source,
-                            sourceControllerId, victim, victimCard, true, amount, game->getActivePlayer(),
+                            sourceControllerId, victim, victimCard, true, amount, game->turn().getActivePlayer(),
                             game->getCombat())) {
             continue;
         }
@@ -843,7 +843,7 @@ int replacedDamageAmount(Server_Game *game,
             const QList<Server_Player *> live = serverrules::livePlayers(game);
             rules::BoardView board = serverrules::buildBoard(live, library, holderPlayer, holder,
                                                              serverrules::anyTypeChangingStatic(live, library));
-            board.yourTurn = game->getActivePlayer() == holderPlayer->getPlayerId();
+            board.yourTurn = game->turn().getActivePlayer() == holderPlayer->getPlayerId();
             board.chosenNumber =
                 chosenNumber; // an Effect's `SetChosenNumber$`, read by `Plus.Y` with Y:Count$ChosenNumber
             const rules::StaticCondition &gate = spec.damageAmount.filter.condition;
@@ -964,7 +964,7 @@ int replacedDamageAmount(Server_Game *game,
                     if (spec.kind != rules::ReplacementSpec::DamageAmountLine ||
                         spec.damageAmount.filter.retiresEffect ||
                         !damageLineHits(library, spec.damageAmount.filter, holder, holderPlayer->getPlayerId(), source,
-                                        sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                        sourceControllerId, victim, victimCard, combat, amount, game->turn().getActivePlayer(),
                                         game->getCombat())) {
                         continue;
                     }
@@ -990,7 +990,7 @@ int replacedDamageAmount(Server_Game *game,
                                    spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventAllButN)) ||
                 !heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) ||
                 !damageLineHits(library, spec.damageAmount.filter, entry.card, entry.controller->getPlayerId(), source,
-                                sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                sourceControllerId, victim, victimCard, combat, amount, game->turn().getActivePlayer(),
                                 game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
             }
@@ -1316,7 +1316,7 @@ DamageRedirect damageRedirect(Server_Game *game,
             if (!heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) ||
                 // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
                 !damageLineHits(library, spec.prevention, entry.card, entry.controller->getPlayerId(), source,
-                                sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                sourceControllerId, victim, victimCard, combat, amount, game->turn().getActivePlayer(),
                                 game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
             }
@@ -1354,7 +1354,7 @@ DamageRedirect damageRedirect(Server_Game *game,
                 }
                 if (spec.kind != rules::ReplacementSpec::DamageRedirectLine ||
                     !damageLineHits(library, spec.damageRedirect.filter, holder, holderPlayer->getPlayerId(), source,
-                                    sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                    sourceControllerId, victim, victimCard, combat, amount, game->turn().getActivePlayer(),
                                     game->getCombat())) {
                     continue;
                 }
@@ -1475,7 +1475,7 @@ DamageBodyHit damageBody(Server_Game *game,
                 }
                 if (spec.kind != rules::ReplacementSpec::DamageBodyLine ||
                     !damageLineHits(library, spec.damageBody.filter, holder, holderPlayer->getPlayerId(), source,
-                                    sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                    sourceControllerId, victim, victimCard, combat, amount, game->turn().getActivePlayer(),
                                     game->getCombat())) {
                     continue;
                 }
@@ -1519,7 +1519,7 @@ DamageBodyHit damageBody(Server_Game *game,
                     rules::cachedReplacementSpec(grantor, rules::ScriptAbility::parse(grantor.svars.value(name)));
                 if (spec.kind != rules::ReplacementSpec::DamageBodyLine ||
                     !damageLineHits(library, spec.damageBody.filter, holder, holderPlayer->getPlayerId(), source,
-                                    sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                    sourceControllerId, victim, victimCard, combat, amount, game->turn().getActivePlayer(),
                                     game->getCombat())) {
                     continue;
                 }
@@ -1567,7 +1567,7 @@ DamageBodyHit damageBody(Server_Game *game,
             if (spec.kind != rules::ReplacementSpec::DamageBodyLine || !inSlice || holderGone ||
                 !heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) ||
                 !damageLineHits(library, spec.damageBody.filter, entry.card, entry.controller->getPlayerId(), source,
-                                sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                sourceControllerId, victim, victimCard, combat, amount, game->turn().getActivePlayer(),
                                 game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
             }

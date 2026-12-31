@@ -142,7 +142,7 @@ public:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

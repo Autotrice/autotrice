@@ -142,7 +142,7 @@ public:
                 connived.subjectZoneChanges = subject->getZoneChanges();
                 serverrules::applyPublicIdentity(connived, subject);
                 connived.controllerId = controller->getPlayerId();
-                connived.turnPlayerId = game->getActivePlayer();
+                connived.turnPlayerId = game->turn().getActivePlayer();
                 if (scripts) {
                     connived.facts = serverrules::factsOf(*scripts, subject, true);
                 }

@@ -97,7 +97,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -292,7 +292,7 @@ TEST_F(AttackTriggers522Test, DethroneCountersOnlyWhenAttackingTheMostLifePlayer
     Server_Card *againstLeader = put(players[0], "Test Usurper");
     Server_Card *againstLowest = put(players[0], "Test Usurper");
     ASSERT_TRUE(againstLeader && againstLowest);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], againstLeader, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], againstLowest, players[2]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
@@ -315,7 +315,7 @@ TEST_F(AttackTriggers522Test, BattleCryPumpsOnlyTheOtherAttackers)
     Server_Card *giant = put(players[0], "Test Giant");
     ASSERT_TRUE(crier && bear && giant);
     recompute();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     for (Server_Card *card : {crier, bear, giant}) {
         ASSERT_EQ(declare(players[0], card, players[1]->getPlayerId()), Response::RespOk);
     }
@@ -339,11 +339,11 @@ TEST_F(AttackTriggers522Test, AfflictLosesLifeWhenBlocked)
     startGame();
     Server_Card *afflicter = put(players[0], "Test Afflicter");
     ASSERT_NE(afflicter, nullptr);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], afflicter, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "not yet blocked";
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(block(players[1], put(players[1], "Test Bear"), afflicter), Response::RespOk);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
     const QList<Server_Card *> offered = offers(players[0]);
@@ -362,7 +362,7 @@ TEST_F(AttackTriggers522Test, AnnihilatorMakesTheDefenderSacrifice)
     Server_Card *idol = put(players[1], "Test Idol");
     Server_Card *bear = put(players[1], "Test Bear");
     ASSERT_TRUE(eater && idol && bear);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], eater, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     const QList<Server_Card *> offered = offers(players[0]);
@@ -398,7 +398,7 @@ TEST_F(AttackTriggers522Test, TrainingCountersWhenAnotherAttackerIsBigger)
     Server_Card *trainee = put(players[0], "Test Trainee");
     Server_Card *giant = put(players[0], "Test Giant");
     ASSERT_TRUE(trainee && giant);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], trainee, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], giant, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
@@ -420,7 +420,7 @@ TEST_F(AttackTriggers522Test, TrainingStillCountersWhenTheBiggerAttackerIsGone)
     Server_Card *trainee = put(players[0], "Test Trainee");
     Server_Card *giant = put(players[0], "Test Giant");
     ASSERT_TRUE(trainee && giant);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], trainee, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], giant, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
@@ -440,7 +440,7 @@ TEST_F(AttackTriggers522Test, TrainingStillCountersWhenItGrewPastTheOtherAttacke
     Server_Card *giant = put(players[0], "Test Giant");
     ASSERT_TRUE(trainee && giant);
     recompute();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], trainee, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], giant, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
@@ -460,7 +460,7 @@ TEST_F(AttackTriggers522Test, MentorChecksItsTargetsPowerAsItResolves)
     Server_Card *bear = put(players[0], "Test Bear");
     ASSERT_TRUE(mentor && grown && bear);
     recompute();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     for (Server_Card *card : {mentor, grown, bear}) {
         ASSERT_EQ(declare(players[0], card, players[1]->getPlayerId()), Response::RespOk);
     }
@@ -484,7 +484,7 @@ TEST_F(AttackTriggers522Test, MentorDoesNothingWhenItsOnlyTargetIsGone)
     Server_Card *mentor = put(players[0], "Test Mentor");
     Server_Card *bear = put(players[0], "Test Bear");
     ASSERT_TRUE(mentor && bear);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], mentor, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], bear, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
@@ -502,7 +502,7 @@ TEST_F(AttackTriggers522Test, BattleCryStillPumpsWhenItsSourceIsGone)
     Server_Card *crier = put(players[0], "Test Battle Crier");
     Server_Card *bear = put(players[0], "Test Bear");
     ASSERT_TRUE(crier && bear);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], crier, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], bear, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
@@ -520,10 +520,10 @@ TEST_F(AttackTriggers522Test, AfflictStillLosesLifeWhenBothCreaturesAreGone)
     Server_Card *afflicter = put(players[0], "Test Afflicter");
     Server_Card *bear = put(players[1], "Test Bear");
     ASSERT_TRUE(afflicter && bear);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], afflicter, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(block(players[1], bear, afflicter), Response::RespOk);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
@@ -539,7 +539,7 @@ TEST_F(AttackTriggers522Test, AnnihilatorWithNothingToSacrificeIsDone)
     startGame();
     Server_Card *eater = put(players[0], "Test World Eater");
     ASSERT_NE(eater, nullptr);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], eater, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
@@ -554,7 +554,7 @@ TEST_F(AttackTriggers522Test, TrainingDoesNotTriggerAloneOrWithAnEqualAttacker)
     Server_Card *trainee = put(players[0], "Test Trainee");
     Server_Card *bear = put(players[0], "Test Bear"); // the same power: not greater
     ASSERT_TRUE(trainee && bear);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], trainee, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], bear, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
@@ -568,7 +568,7 @@ TEST_F(AttackTriggers522Test, MentorCountersATargetSmallerAttacker)
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *giant = put(players[0], "Test Giant"); // bigger than the mentor: not a legal target
     ASSERT_TRUE(mentor && bear && giant);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     for (Server_Card *card : {mentor, bear, giant}) {
         ASSERT_EQ(declare(players[0], card, players[1]->getPlayerId()), Response::RespOk);
     }
@@ -595,7 +595,7 @@ TEST_F(AttackTriggers522Test, MentorWithNoLegalTargetIsNotOffered)
     Server_Card *mentor = put(players[0], "Test Mentor");
     Server_Card *giant = put(players[0], "Test Giant"); // bigger: no legal target for the mentor
     ASSERT_TRUE(mentor && giant);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], mentor, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], giant, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);

@@ -302,7 +302,7 @@ TEST_F(PreventDamageTest, ShieldReducesCombatDamageAndLifelinkAndUndoRestores)
     shield.sourceName = "Test Ward";
     game->buffs().addEotBuffs({shield});
 
-    game->setActivePhase(5); // declare attackers
+    game->turn().setActivePhase(5); // declare attackers
     Command_DeclareAttacker attack;
     attack.set_card_id(vampire->getId());
     attack.set_defender_player_id(1);
@@ -315,7 +315,7 @@ TEST_F(PreventDamageTest, ShieldReducesCombatDamageAndLifelinkAndUndoRestores)
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
     }
-    game->setActivePhase(6); // declare blockers
+    game->turn().setActivePhase(6); // declare blockers
     {
         ResponseContainer rc(0);
         GameEventStorage ges;
@@ -468,7 +468,7 @@ TEST_F(PreventDamageTest, PlayerShieldSurvivesRecomputeAndStopsCombatDamage)
     game->recomputeStatics(recompute);
     EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 1); // not pruned for lack of a card
 
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Command_DeclareAttacker attack;
     attack.set_card_id(bear->getId());
     attack.set_defender_player_id(1);
@@ -481,7 +481,7 @@ TEST_F(PreventDamageTest, PlayerShieldSurvivesRecomputeAndStopsCombatDamage)
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
     }
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     {
         ResponseContainer rc(0);
         GameEventStorage ges;

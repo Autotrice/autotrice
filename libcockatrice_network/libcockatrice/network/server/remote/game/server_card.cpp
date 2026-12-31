@@ -1221,7 +1221,7 @@ void Server_Card::setParentCard(Server_Card *_parentCard)
             Server_CardZone *hostZone = parentCard->getZone();
             event.attachedToControllerId =
                 hostZone && hostZone->getPlayer() ? hostZone->getPlayer()->getPlayerId() : -1;
-            event.turnPlayerId = game->getActivePlayer();
+            event.turnPlayerId = game->turn().getActivePlayer();
             if (library) {
                 event.facts = serverrules::factsOf(*library, this, true);
                 event.attachedToFacts = serverrules::factsOf(*library, parentCard, false);

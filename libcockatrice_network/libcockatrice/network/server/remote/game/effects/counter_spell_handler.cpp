@@ -419,7 +419,7 @@ void executeCounterStep(Server_Game *game,
         serverrules::applyPublicIdentity(counteredEvent, countered);
         counteredEvent.controllerId = step.controller->getPlayerId();
         counteredEvent.sourceControllerId = caster->getPlayerId();
-        counteredEvent.turnPlayerId = game->getActivePlayer();
+        counteredEvent.turnPlayerId = game->turn().getActivePlayer();
         counteredEvent.spell = serverrules::spellFactsOf(library, countered, true);
         counteredEvent.facts = counteredEvent.spell.card;
         game->noteTriggerEvent(counteredEvent);

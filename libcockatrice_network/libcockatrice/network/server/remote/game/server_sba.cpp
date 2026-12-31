@@ -1108,7 +1108,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         if (!lethal.isEmpty()) {
             serverrules::invalidateActiveEvalCache(game);
             const QList<QPair<int, int>> died =
-                creaturedamage::applyLethal(game, library, lethal, record, ges, game->getActivePlayer());
+                creaturedamage::applyLethal(game, library, lethal, record, ges, game->turn().getActivePlayer());
             if (!died.isEmpty()) {
                 lethalController = died.first().first;
                 movedAny = true;

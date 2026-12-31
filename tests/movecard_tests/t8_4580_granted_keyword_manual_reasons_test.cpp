@@ -136,7 +136,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -280,7 +280,7 @@ TEST_F(GrantedKeywordManualReasonsTest, EldraziConscriptionStillGrantsTrampleBes
 
     Server_Card *blocker = put(players[1], QStringLiteral("Test Bear"));
     ASSERT_NE(blocker, nullptr);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     {
         Command_DeclareAttacker declare;
         declare.set_card_id(bear->getId());
@@ -295,7 +295,7 @@ TEST_F(GrantedKeywordManualReasonsTest, EldraziConscriptionStillGrantsTrampleBes
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
     }
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     {
         Command_DeclareBlocker block;
         block.set_card_id(blocker->getId());

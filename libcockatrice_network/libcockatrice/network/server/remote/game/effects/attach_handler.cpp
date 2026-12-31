@@ -687,7 +687,7 @@ QString cantAttachRefusal(Server_Game *game,
                 if (spec.condition.reasons.isEmpty()) {
                     rules::BoardView board = serverrules::buildBoard(
                         players, library, controller, card, serverrules::anyTypeChangingStatic(players, library));
-                    board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+                    board.yourTurn = game->turn().getActivePlayer() == controller->getPlayerId();
                     met = spec.condition.evaluate(spec.condition.measure(board, face->svars));
                 }
                 parts.append(met);

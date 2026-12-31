@@ -241,12 +241,12 @@ protected:
     /// Moves the game to @p phase, unless the server's own step advance already did.
     void goTo(int phase)
     {
-        if (game->getActivePhase() != phase) {
+        if (game->turn().getActivePhase() != phase) {
             GameCommand command;
             command.MutableExtension(Command_SetActivePhase::ext)->set_phase(phase);
             ASSERT_EQ(send(players[0], command), Response::RespOk);
         }
-        ASSERT_EQ(game->getActivePhase(), phase);
+        ASSERT_EQ(game->turn().getActivePhase(), phase);
     }
 
     Response::ResponseCode attack(const Server_Card *card, int defender = 1)
@@ -571,7 +571,7 @@ protected:
 
 /// The state right before the damage: the attack is on, with its bonus.
 #define EXPECT_ATTACKING_AGAIN(card, pt)                                                                               \
-    EXPECT_EQ(game->getActivePhase(), kCombatDamage);                                                                  \
+    EXPECT_EQ(game->turn().getActivePhase(), kCombatDamage);                                                                  \
     EXPECT_TRUE(game->getCombat().isActive());                                                                         \
     EXPECT_TRUE((card)->getAttacking());                                                                               \
     EXPECT_EQ((card)->getDamage(), 0);                                                                                 \
@@ -588,7 +588,7 @@ TEST_F(CombatUndoAttackBonusTest, UndoBringsLifeAndBonusBackAndTheCombatCanBeDon
     ASSERT_EQ(confirm(players[1], true), Response::RespOk);
     for (int round = 0; round < 2; ++round) {
         ASSERT_EQ(dealDamage(), Response::RespOk);
-        ASSERT_EQ(game->getActivePhase(), kMainTwo) << "the server moves on by itself";
+        ASSERT_EQ(game->turn().getActivePhase(), kMainTwo) << "the server moves on by itself";
         EXPECT_EQ(life(players[1]), 37);
         EXPECT_EQ(bear->getPT(), "2/2");
         uis[2]->ptSent.clear();
@@ -610,7 +610,7 @@ TEST_F(CombatUndoAttackBonusTest, BlockerThatDiedComesBack)
     attackAndBlock(bear, put(players[1], "Test Squirrel"));
     for (int round = 0; round < 2; ++round) {
         ASSERT_EQ(dealDamage(), Response::RespOk);
-        ASSERT_EQ(game->getActivePhase(), kMainTwo);
+        ASSERT_EQ(game->turn().getActivePhase(), kMainTwo);
         EXPECT_EQ(onTableCalled(players[1], "Test Squirrel"), nullptr);
         EXPECT_EQ(bear->getDamage(), 1);
         EXPECT_EQ(bear->getPT(), "2/2");
@@ -638,7 +638,7 @@ TEST_F(CombatUndoAttackBonusTest, AttackerThatDiedComesBackWithItsBonus)
     ASSERT_EQ(block(giant, bear), Response::RespOk);
     ASSERT_EQ(confirm(players[1], true), Response::RespOk);
     ASSERT_EQ(dealDamage(), Response::RespOk);
-    ASSERT_EQ(game->getActivePhase(), kMainTwo);
+    ASSERT_EQ(game->turn().getActivePhase(), kMainTwo);
     EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
     EXPECT_EQ(giant->getDamage(), 3);
     EXPECT_EQ(life(players[1]), 38);
@@ -663,7 +663,7 @@ TEST_F(CombatUndoAttackBonusTest, CreatureThatDiesAsTheBonusEndsComesBackWithThe
     attackAndBlock(put(players[0], "Test Bear"), put(players[1], "Test Bear"));
     for (int round = 0; round < 2; ++round) {
         ASSERT_EQ(dealDamage(), Response::RespOk);
-        ASSERT_EQ(game->getActivePhase(), kMainTwo);
+        ASSERT_EQ(game->turn().getActivePhase(), kMainTwo);
         EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr) << "a 2/2 with 2 damage, before any other command";
         EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
         EXPECT_EQ(onTableCalled(players[1], "Test Bear"), nullptr);
@@ -689,7 +689,7 @@ TEST_F(CombatUndoAttackBonusTest, TriggerOfACreatureThatDiesAsTheBonusEndsIsWith
     put(players[0], "Test Banner");
     attackAndBlock(put(players[0], "Test Martyr"), put(players[1], "Test Bear"));
     ASSERT_EQ(dealDamage(), Response::RespOk);
-    ASSERT_EQ(game->getActivePhase(), kMainTwo);
+    ASSERT_EQ(game->turn().getActivePhase(), kMainTwo);
     ASSERT_EQ(onTableCalled(players[0], "Test Martyr"), nullptr);
     ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1) << "the trigger";
     ASSERT_EQ(undo(players[0]), Response::RespOk);
@@ -715,15 +715,15 @@ TEST_F(CombatUndoAttackBonusTest, CreatureThatDiesAfterTheLastCombatTriggerResol
     ASSERT_EQ(block(blocker, attacker), Response::RespOk);
     ASSERT_EQ(confirm(players[1], true), Response::RespOk);
     ASSERT_EQ(dealDamage(), Response::RespOk);
-    ASSERT_EQ(game->getActivePhase(), kCombatDamage) << "held by the trigger";
+    ASSERT_EQ(game->turn().getActivePhase(), kCombatDamage) << "held by the trigger";
     for (int round = 0; round < 2; ++round) {
         ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
         ASSERT_EQ(resolve(players[0], zone(players[0], ZoneNames::STACK)->getCards().first()), Response::RespOk);
-        ASSERT_EQ(game->getActivePhase(), kMainTwo);
+        ASSERT_EQ(game->turn().getActivePhase(), kMainTwo);
         EXPECT_EQ(life(players[0]), 41);
         EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
         ASSERT_EQ(undo(players[0]), Response::RespOk);
-        EXPECT_EQ(game->getActivePhase(), kCombatDamage);
+        EXPECT_EQ(game->turn().getActivePhase(), kCombatDamage);
         EXPECT_EQ(life(players[0]), 40);
         EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1) << "the trigger waits again";
         const Server_Card *bear = onTableCalled(players[0], "Test Bear");
@@ -763,7 +763,7 @@ TEST_F(CombatUndoAttackBonusTest, UndoingOnlyTheDeathKeepsTheDamageInTheTurnHist
     ASSERT_EQ(block(blocker, attacker), Response::RespOk);
     ASSERT_EQ(confirm(players[1], true), Response::RespOk);
     ASSERT_EQ(dealDamage(), Response::RespOk);
-    ASSERT_EQ(game->getActivePhase(), kMainTwo);
+    ASSERT_EQ(game->turn().getActivePhase(), kMainTwo);
     ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1) << "the bell's trigger";
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
@@ -799,7 +799,7 @@ TEST_F(CombatUndoAttackBonusTest, PumpOfACreatureThatDiesAsTheBonusEndsComesBack
     ASSERT_EQ(confirm(players[1], true), Response::RespOk);
     for (int round = 0; round < 2; ++round) {
         ASSERT_EQ(dealDamage(), Response::RespOk);
-        ASSERT_EQ(game->getActivePhase(), kMainTwo);
+        ASSERT_EQ(game->turn().getActivePhase(), kMainTwo);
         ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
         EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
         EXPECT_TRUE(game->getEndStepDuties().isEmpty());
@@ -831,9 +831,9 @@ TEST_F(CombatUndoAttackBonusTest, PumpOfACreatureThatDiesAfterTheLastCombatTrigg
     ASSERT_EQ(block(blocker, attacker), Response::RespOk);
     ASSERT_EQ(confirm(players[1], true), Response::RespOk);
     ASSERT_EQ(dealDamage(), Response::RespOk);
-    ASSERT_EQ(game->getActivePhase(), kCombatDamage) << "held by the trigger";
+    ASSERT_EQ(game->turn().getActivePhase(), kCombatDamage) << "held by the trigger";
     ASSERT_EQ(resolve(players[0], zone(players[0], ZoneNames::STACK)->getCards().first()), Response::RespOk);
-    ASSERT_EQ(game->getActivePhase(), kMainTwo);
+    ASSERT_EQ(game->turn().getActivePhase(), kMainTwo);
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     const Server_Card *bear = onTableCalled(players[0], "Test Bear");
@@ -926,7 +926,7 @@ TEST_F(CombatUndoAttackBonusTest, ResolveBeforeTheDeathOfATokenRefuses)
     EXPECT_FALSE(refusedUndo(players[0]).isEmpty());
     EXPECT_EQ(onTableCalled(players[0], "Test Bear"), back);
     EXPECT_EQ(life(players[0]), 41);
-    EXPECT_EQ(game->getActivePhase(), kMainTwo);
+    EXPECT_EQ(game->turn().getActivePhase(), kMainTwo);
 }
 
 // Another creature has to block the one that died as the bonus ended: it still does once that one is back.
@@ -1318,11 +1318,11 @@ TEST_F(CombatUndoAttackBonusTest, PumpThatEndedSinceTheDeathStaysOver)
     ASSERT_EQ(resolve(players[0], castOn(creature)), Response::RespOk);
     ASSERT_EQ(creature->getPT(), "8/5");
     ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
-    game->setActivePhase(kMainTwo);
+    game->turn().setActivePhase(kMainTwo);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     creature = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(creature, nullptr);
-    ASSERT_EQ(game->getActivePhase(), kMainTwo);
+    ASSERT_EQ(game->turn().getActivePhase(), kMainTwo);
     EXPECT_EQ(creature->getPT(), "5/5");
     EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
 }
@@ -1340,8 +1340,8 @@ TEST_F(CombatUndoAttackBonusTest, PumpUntilYourNextTurnComesBackInTheTurnOfAnoth
     pump.duration = serverrules::Duration::untilTurnOf(players[0]->getPlayerId());
     game->buffs().addEotBuffs({pump});
     ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     creature = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(creature, nullptr);
@@ -1364,7 +1364,7 @@ TEST_F(CombatUndoAttackBonusTest, EndStepDutyIsDueAgainOnlyBeforeItsEndStep)
     EXPECT_EQ(game->getEndStepDuties().first().object.data(), creature);
 
     ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
-    game->setActivePhase(Server_Game::END_PHASE);
+    game->turn().setActivePhase(Server_Game::END_PHASE);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty()) << "not at the end step of the next turn";
@@ -1378,8 +1378,8 @@ TEST_F(CombatUndoAttackBonusTest, DutyOfAnotherPlayersEndStepIsStillDueInTheirTu
     addDuty(creature, players[0], rules::TokenEffect::EndStep::YourExile);
     addDuty(creature, players[1], rules::TokenEffect::EndStep::YourExile);
     ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
@@ -1394,7 +1394,7 @@ TEST_F(CombatUndoAttackBonusTest, EndOfCombatDutyIsOverOnceThatCombatEnded)
     goTo(kDeclareAttackers);
     addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeCombat);
     ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
-    game->setActivePhase(kMainTwo);
+    game->turn().setActivePhase(kMainTwo);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
@@ -1408,13 +1408,13 @@ TEST_F(CombatUndoAttackBonusTest, DeathAtTheBeginningOfCombatIsPartOfThatCombat)
     const auto killAndUndoAt = [&](int phase) {
         ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
         ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
-        game->setActivePhase(phase);
+        game->turn().setActivePhase(phase);
         ASSERT_EQ(undo(players[0]), Response::RespOk);
-        ASSERT_EQ(game->getActivePhase(), phase);
+        ASSERT_EQ(game->turn().getActivePhase(), phase);
         creature = onTableCalled(players[0], "Test Bear");
         ASSERT_NE(creature, nullptr);
     };
-    game->setActivePhase(kDeclareAttackers - 1);
+    game->turn().setActivePhase(kDeclareAttackers - 1);
     addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeCombat);
     ASSERT_EQ(resolve(players[0], castOn(creature)), Response::RespOk); // until end of combat
     ASSERT_NO_FATAL_FAILURE(killAndUndoAt(kDeclareAttackers - 1));
@@ -1432,10 +1432,10 @@ TEST_F(CombatUndoAttackBonusTest, EndOfCombatDutyIsOverInTheNextCombat)
     Server_Card *creature = put(players[0], "Test Bear");
     addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeCombat);
     ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
-    game->setActivePhase(kDeclareAttackers - 1);
-    game->setActivePhase(kDeclareAttackers);
-    game->setActivePhase(kMainTwo);
-    game->setActivePhase(kDeclareAttackers - 1);
+    game->turn().setActivePhase(kDeclareAttackers - 1);
+    game->turn().setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kMainTwo);
+    game->turn().setActivePhase(kDeclareAttackers - 1);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
@@ -1446,14 +1446,14 @@ TEST_F(CombatUndoAttackBonusTest, UpkeepDutyIsOverAfterTheUpkeepOfTheTurnItDiedI
 {
     startGame();
     Server_Card *creature = put(players[0], "Test Bear");
-    game->setActivePhase(0);
+    game->turn().setActivePhase(0);
     addDuty(creature, players[0], rules::TokenEffect::EndStep::YourExileUpkeep);
     addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeUpkeep);
     ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
-    ASSERT_EQ(game->getActivePhase(), 0);
-    game->setActivePhase(Server_Game::UPKEEP_PHASE);
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePhase(), 0);
+    game->turn().setActivePhase(Server_Game::UPKEEP_PHASE);
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
@@ -1476,10 +1476,10 @@ TEST_F(CombatUndoAttackBonusTest, WhatEndsRightAfterADeathAtTheTurnsEndStaysOver
     const int thisTurn = addWatchingEffect(source, creature);
     const int lasting =
         addWatchingEffect(source, creature, nullptr, serverrules::Duration::untilTurnOf(players[0]->getPlayerId()));
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
-    game->setActivePhase(Server_Game::UPKEEP_PHASE);
+    game->turn().setActivePhase(Server_Game::UPKEEP_PHASE);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     creature = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(creature, nullptr);
@@ -1518,7 +1518,7 @@ TEST_F(CombatUndoAttackBonusTest, ExiledCardStaysExiledWhenItsReturnAtTheTurnsEn
     shrink.duration = serverrules::Duration::untilTurnOf(players[1]->getPlayerId());
     game->buffs().addEotBuffs({shrink});
     ASSERT_TRUE(effectRuns(linkId));
-    game->nextTurn();
+    game->turn().nextTurn();
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
     ASSERT_NE(onTableCalled(players[1], "Test Squirrel"), nullptr);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
@@ -1538,7 +1538,7 @@ TEST_F(CombatUndoAttackBonusTest, EffectThatWouldHaveEndedSinceTheDeathStaysOver
     const int thisTurn = addWatchingEffect(source, creature);
     ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
     ASSERT_FALSE(effectRuns(thisTurn));
-    game->setActivePhase(kMainTwo);
+    game->turn().setActivePhase(kMainTwo);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
     EXPECT_FALSE(effectRuns(thisCombat));
@@ -1555,7 +1555,7 @@ TEST_F(CombatUndoAttackBonusTest, EffectUntilYourNextTurnComesBackInTheTurnOfAno
     const int lasting =
         addWatchingEffect(source, creature, nullptr, serverrules::Duration::untilTurnOf(players[0]->getPlayerId()));
     ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
-    game->nextTurn();
+    game->turn().nextTurn();
     ASSERT_FALSE(effectRuns(lasting));
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
@@ -1570,7 +1570,7 @@ TEST_F(CombatUndoAttackBonusTest, ControlThatWouldHaveEndedSinceTheDeathStaysOve
     Server_Card *bear = borrowTheBear();
     ASSERT_NE(bear, nullptr);
     ASSERT_EQ(resolve(players[0], castOn(bear, "Test Doom")), Response::RespOk);
-    game->nextTurn();
+    game->turn().nextTurn();
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
     EXPECT_NE(onTableCalled(players[1], "Test Bear"), nullptr);
@@ -1590,7 +1590,7 @@ TEST_F(CombatUndoAttackBonusTest, ControlStaysOverWhenTheCreatureDiedAsTheTurnEn
     shrink.addToughness = -3;
     shrink.duration = serverrules::Duration::untilTurnOf(players[1]->getPlayerId());
     game->buffs().addEotBuffs({shrink});
-    game->nextTurn();
+    game->turn().nextTurn();
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
     ASSERT_EQ(onTableCalled(players[1], "Test Bear"), nullptr);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
@@ -1609,7 +1609,7 @@ TEST_F(CombatUndoAttackBonusTest, EndOfCombatDutyStaysOverWhenALaterDeathIsUndon
     ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
     ASSERT_EQ(resolve(players[0], castOn(other, "Test Doom")), Response::RespOk);
     for (const int phase : {kDeclareAttackers - 1, kDeclareAttackers, kMainTwo}) {
-        game->setActivePhase(phase);
+        game->turn().setActivePhase(phase);
     }
     // Two deaths, and the arrow of the second spell between them.
     for (int i = 0; i < 3; ++i) {
@@ -1638,7 +1638,7 @@ TEST_F(CombatUndoAttackBonusTest, WhatEndedWithTheCombatStaysOverWhenTwoSacrific
     }
     ASSERT_TRUE(game->buffs().getEotBuffs().isEmpty());
     for (const int phase : {kDeclareAttackers - 1, kDeclareAttackers, kMainTwo}) {
-        game->setActivePhase(phase);
+        game->turn().setActivePhase(phase);
     }
     ASSERT_NO_FATAL_FAILURE(undoManaUntilTheBearIsBack());
     ASSERT_NE(onTableCalled(players[0], "Test Ogre"), nullptr);
@@ -1666,7 +1666,7 @@ TEST_F(CombatUndoAttackBonusTest, WhatEndsAgainAfterAnUndoneStepStaysOverForAnOl
     ASSERT_EQ(sacrificeForMana(altar, creature), Response::RespOk);
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
-    ASSERT_EQ(game->getActivePhase(), kDeclareAttackers);
+    ASSERT_EQ(game->turn().getActivePhase(), kDeclareAttackers);
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
     goTo(kMainTwo);
     ASSERT_NO_FATAL_FAILURE(undoManaUntilTheBearIsBack());
@@ -1680,15 +1680,15 @@ TEST_F(CombatUndoAttackBonusTest, EndOfCombatDutyIsDoneWhenNobodyAttacked)
 {
     startGame();
     for (const bool turnEnds : {false, true}) {
-        game->setActivePhase(kMainOne);
+        game->turn().setActivePhase(kMainOne);
         const Server_Card *creature = put(players[0], "Test Bear");
         addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeCombat);
-        game->setActivePhase(kDeclareAttackers - 1);
+        game->turn().setActivePhase(kDeclareAttackers - 1);
         ASSERT_EQ(onTableCalled(players[0], "Test Bear"), creature);
         if (turnEnds) {
-            game->nextTurn();
+            game->turn().nextTurn();
         } else {
-            game->setActivePhase(kMainTwo);
+            game->turn().setActivePhase(kMainTwo);
         }
         EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr) << turnEnds;
         EXPECT_TRUE(game->getEndStepDuties().isEmpty()) << turnEnds;
@@ -1701,8 +1701,8 @@ TEST_F(CombatUndoAttackBonusTest, EndOfCombatDutyWaitsWhenTheTurnGoesBackBeforeT
     startGame();
     const Server_Card *creature = put(players[0], "Test Bear");
     addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeCombat);
-    game->setActivePhase(kDeclareAttackers - 1);
-    game->setActivePhase(kMainOne);
+    game->turn().setActivePhase(kDeclareAttackers - 1);
+    game->turn().setActivePhase(kMainOne);
     EXPECT_EQ(onTableCalled(players[0], "Test Bear"), creature);
     EXPECT_EQ(game->getEndStepDuties().size(), 1);
 }
@@ -1713,14 +1713,14 @@ TEST_F(CombatUndoAttackBonusTest, DutyMadeInTheEndStepIsOverAfterAnExtraEndStep)
     startGame();
     const Server_Card *altar = put(players[0], "Test Altar");
     const Server_Card *creature = put(players[0], "Test Bear");
-    game->setActivePhase(Server_Game::END_PHASE);
+    game->turn().setActivePhase(Server_Game::END_PHASE);
     addDuty(creature, players[0], rules::TokenEffect::EndStep::Sacrifice);
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Dusk", ZoneNames::STACK)), Response::RespOk);
     ASSERT_EQ(game->getExtraPhaseQueueSize(), 1);
     ASSERT_EQ(sacrificeForMana(altar, creature), Response::RespOk);
     game->passTurn();
-    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
-    ASSERT_EQ(game->getActivePhase(), Server_Game::END_PHASE);
+    ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePhase(), Server_Game::END_PHASE);
     ASSERT_NO_FATAL_FAILURE(undoManaUntilTheBearIsBack());
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
@@ -1733,7 +1733,7 @@ TEST_F(CombatUndoAttackBonusTest, UpkeepDutyIsOverAfterAnExtraUpkeep)
     goTo(kMainOne);
     addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeUpkeep);
     ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
-    game->setActivePhase(Server_Game::UPKEEP_PHASE);
+    game->turn().setActivePhase(Server_Game::UPKEEP_PHASE);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
@@ -1744,15 +1744,15 @@ TEST_F(CombatUndoAttackBonusTest, EndOfCombatDutyWaitsForTheCombatOfTheNextTurn)
 {
     startGame();
     Server_Card *creature = put(players[0], "Test Bear");
-    game->setActivePhase(kMainTwo);
+    game->turn().setActivePhase(kMainTwo);
     addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeCombat);
     ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
-    game->nextTurn();
+    game->turn().nextTurn();
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
-    game->setActivePhase(kDeclareAttackers);
-    game->setActivePhase(kMainTwo);
+    game->turn().setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kMainTwo);
     EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
@@ -1765,7 +1765,7 @@ TEST_F(CombatUndoAttackBonusTest, PumpUntilEndOfCombatIsStillOnWhenThePhaseIsSet
     goTo(kDeclareAttackers);
     ASSERT_EQ(resolve(players[0], castOn(creature)), Response::RespOk);
     ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
-    game->setActivePhase(kDeclareAttackers - 1);
+    game->turn().setActivePhase(kDeclareAttackers - 1);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     creature = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(creature, nullptr);
@@ -1786,7 +1786,7 @@ TEST_F(CombatUndoAttackBonusTest, DutyIsDueAgainOnceItsEndStepIsUndone)
     ASSERT_EQ(sword->getParentCard(), ogre);
     addDuty(ogre, players[0], rules::TokenEffect::EndStep::Sacrifice);
     ASSERT_EQ(resolve(players[0], castOn(died, "Test Doom")), Response::RespOk);
-    game->setActivePhase(Server_Game::END_PHASE);
+    game->turn().setActivePhase(Server_Game::END_PHASE);
     ASSERT_EQ(onTableCalled(players[0], "Test Ogre"), nullptr);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     ogre = onTableCalled(players[0], "Test Ogre");
@@ -1807,8 +1807,8 @@ TEST_F(CombatUndoAttackBonusTest, DutyIsDueAgainWhenItsEndStepIsUndoneInTheNextT
     addDuty(died, players[0], rules::TokenEffect::EndStep::Sacrifice);
     addDuty(put(players[0], "Test Ogre"), players[0], rules::TokenEffect::EndStep::Sacrifice);
     ASSERT_EQ(resolve(players[0], castOn(died, "Test Doom")), Response::RespOk);
-    game->setActivePhase(Server_Game::END_PHASE);
-    game->nextTurn();
+    game->turn().setActivePhase(Server_Game::END_PHASE);
+    game->turn().nextTurn();
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     ASSERT_NE(onTableCalled(players[0], "Test Ogre"), nullptr);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
@@ -1847,15 +1847,15 @@ TEST_F(CombatUndoAttackBonusTest, WhatAnUndoneCombatGaveBackToATokenStaysWhenThe
     shrinkUntilTheNextTurn(token);
     attackAndBlock(put(players[0], "Test Ogre"), put(players[1], "Test Bear"));
     ASSERT_EQ(dealDamage(), Response::RespOk);
-    ASSERT_EQ(game->getActivePhase(), kMainTwo);
+    ASSERT_EQ(game->turn().getActivePhase(), kMainTwo);
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
     ASSERT_EQ(onTableCalled(players[0], "Test Squirrel")->getPT(), "1/1");
     // Player 1 blocked, and only that player can undo it without being asked.
-    for (int i = 0; i < 12 && game->getActivePhase() != kMainOne; ++i) {
+    for (int i = 0; i < 12 && game->turn().getActivePhase() != kMainOne; ++i) {
         Server_Player *owner = players[qMax(0, game->lastUndoEntry().casterPlayerId)];
         ASSERT_EQ(undo(owner), Response::RespOk) << i;
     }
-    ASSERT_EQ(game->getActivePhase(), kMainOne);
+    ASSERT_EQ(game->turn().getActivePhase(), kMainOne);
     token = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(token, nullptr);
     EXPECT_EQ(onTableCalled(players[0], "Test Squirrel")->getPT(), "3/1");
@@ -1884,21 +1884,21 @@ TEST_F(CombatUndoAttackBonusTest, DutyOfACreatureSacrificedForManaComesBackOnceA
         }
         ASSERT_EQ(resolve(players[0], castOn(shrunk, "Test Growth")), Response::RespOk);
         shrinkUntilTheNextTurn(shrunk);
-        const int turn = game->getTurnNumber();
+        const int turn = game->turn().getTurnNumber();
         goTo(kDeclareAttackers - 1);
         ASSERT_EQ(sacrificeForMana(altar, creature), Response::RespOk);
         ASSERT_EQ(sendNextTurn(), Response::RespOk);
-        ASSERT_NE(game->getTurnNumber(), turn);
+        ASSERT_NE(game->turn().getTurnNumber(), turn);
         ASSERT_EQ(onTableCalled(players[0], "Test Squirrel"), nullptr);
-        for (int i = 0; i < 4 && (game->getTurnNumber() != turn || game->getActivePhase() != kMainOne); ++i) {
+        for (int i = 0; i < 4 && (game->turn().getTurnNumber() != turn || game->turn().getActivePhase() != kMainOne); ++i) {
             ASSERT_EQ(undo(players[0]), Response::RespOk);
         }
-        ASSERT_EQ(game->getTurnNumber(), turn);
+        ASSERT_EQ(game->turn().getTurnNumber(), turn);
         ASSERT_NO_FATAL_FAILURE(undoManaUntilTheBearIsBack());
         if (!unearthed) {
             EXPECT_EQ(game->getEndStepDuties().size(), 1);
         }
-        game->setActivePhase(Server_Game::END_PHASE);
+        game->turn().setActivePhase(Server_Game::END_PHASE);
         EXPECT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
         EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), unearthed ? 1 : 0);
         EXPECT_TRUE(game->getEndStepDuties().isEmpty());
@@ -1923,18 +1923,18 @@ TEST_F(CombatUndoAttackBonusTest, WhatEndedWithTheTurnIsThereAgainWhenAnEarlierP
     addDuty(stays, players[0], rules::TokenEffect::EndStep::Sacrifice);
     ASSERT_EQ(resolve(players[0], castOn(died, "Test Doom")), Response::RespOk);
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 3);
-    const int turn = game->getTurnNumber();
+    const int turn = game->turn().getTurnNumber();
     goTo(kDeclareAttackers - 1);
     ASSERT_EQ(sendNextTurn(), Response::RespOk);
-    ASSERT_NE(game->getTurnNumber(), turn);
+    ASSERT_NE(game->turn().getTurnNumber(), turn);
     ASSERT_EQ(onTableCalled(players[0], "Test Squirrel"), nullptr);
     ASSERT_EQ(onTableCalled(players[0], "Test Ogre"), nullptr);
 
-    for (int i = 0; i < 4 && (game->getTurnNumber() != turn || game->getActivePhase() != kMainOne); ++i) {
+    for (int i = 0; i < 4 && (game->turn().getTurnNumber() != turn || game->turn().getActivePhase() != kMainOne); ++i) {
         ASSERT_EQ(undo(players[0]), Response::RespOk);
     }
-    ASSERT_EQ(game->getTurnNumber(), turn);
-    ASSERT_EQ(game->getActivePhase(), kMainOne);
+    ASSERT_EQ(game->turn().getTurnNumber(), turn);
+    ASSERT_EQ(game->turn().getActivePhase(), kMainOne);
     ASSERT_NE(onTableCalled(players[0], "Test Squirrel"), nullptr);
     ASSERT_NE(onTableCalled(players[0], "Test Ogre"), nullptr);
     EXPECT_EQ(onTableCalled(players[0], "Test Ogre")->getPT(), "8/8");
@@ -1952,11 +1952,11 @@ TEST_F(CombatUndoAttackBonusTest, DutyMadeBetweenTwoEndStepsIsOverAfterTheSecond
     startGame();
     const Server_Card *altar = put(players[0], "Test Altar");
     const Server_Card *creature = put(players[0], "Test Bear");
-    game->setActivePhase(Server_Game::END_PHASE);
-    game->setActivePhase(kMainTwo);
+    game->turn().setActivePhase(Server_Game::END_PHASE);
+    game->turn().setActivePhase(kMainTwo);
     addDuty(creature, players[0], rules::TokenEffect::EndStep::Sacrifice);
     ASSERT_EQ(sacrificeForMana(altar, creature), Response::RespOk);
-    game->setActivePhase(Server_Game::END_PHASE);
+    game->turn().setActivePhase(Server_Game::END_PHASE);
     ASSERT_NO_FATAL_FAILURE(undoManaUntilTheBearIsBack());
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
@@ -1969,7 +1969,7 @@ TEST_F(CombatUndoAttackBonusTest, EndOfCombatDutyOfACreatureThatDiedInBeginningO
     goTo(kDeclareAttackers - 1);
     addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeCombat);
     ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
-    game->setActivePhase(kMainTwo);
+    game->turn().setActivePhase(kMainTwo);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
@@ -2057,7 +2057,7 @@ TEST_F(CombatUndoAttackBonusTest, EffectThatNamesATokenThatDiesAsTheBonusEndsCom
     attackAndBlock(token, put(players[1], "Test Bear"));
     for (int round = 0; round < 2; ++round) {
         ASSERT_EQ(dealDamage(), Response::RespOk);
-        ASSERT_EQ(game->getActivePhase(), kMainTwo);
+        ASSERT_EQ(game->turn().getActivePhase(), kMainTwo);
         ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
         ASSERT_EQ(undo(players[0]), Response::RespOk);
         const Server_Card *bear = onTableCalled(players[0], "Test Bear");
@@ -2221,7 +2221,7 @@ TEST_F(CombatUndoAttackBonusTest, NumbersTypedAfterTheDamageAreTakenBackFirst)
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     EXPECT_EQ(bear->getPT(), "2/2");
     EXPECT_EQ(life(players[1]), 37) << "only the typed numbers so far";
-    EXPECT_EQ(game->getActivePhase(), kMainTwo);
+    EXPECT_EQ(game->turn().getActivePhase(), kMainTwo);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
     EXPECT_ATTACKING_AGAIN(bear, "3/3");
@@ -2242,7 +2242,7 @@ TEST_F(CombatUndoAttackBonusTest, NumbersChangedOutsideTheHistoryRefuse)
     const QString reason = refusedUndo(players[0]);
     EXPECT_TRUE(reason.contains("a player acted")) << reason.toStdString();
     EXPECT_EQ(life(players[1]), 37);
-    EXPECT_EQ(game->getActivePhase(), kMainTwo);
+    EXPECT_EQ(game->turn().getActivePhase(), kMainTwo);
 }
 
 // The server can't count this bonus, so during the combat the bear only keeps the number it showed. The undo could not
@@ -2259,14 +2259,14 @@ TEST_F(CombatUndoAttackBonusTest, NumbersTheServerCantWorkOutInCombatRefuse)
     ASSERT_EQ(bear->getPT(), "2/2") << "kept: the pump can't be added to an unknown number";
     ASSERT_EQ(confirm(players[1], true), Response::RespOk);
     ASSERT_EQ(dealDamage(), Response::RespOk);
-    ASSERT_EQ(game->getActivePhase(), kMainTwo);
+    ASSERT_EQ(game->turn().getActivePhase(), kMainTwo);
     EXPECT_EQ(life(players[1]), 38);
     ASSERT_EQ(bear->getPT(), "5/5");
     const QString reason = refusedUndo(players[0]);
     EXPECT_TRUE(reason.contains("can't work out again")) << reason.toStdString();
     EXPECT_EQ(life(players[1]), 38);
     EXPECT_EQ(bear->getPT(), "5/5");
-    EXPECT_EQ(game->getActivePhase(), kMainTwo);
+    EXPECT_EQ(game->turn().getActivePhase(), kMainTwo);
 }
 
 // A pump until end of turn goes with a creature that dies and comes back with it. It is the same pump: undoing the
@@ -2280,7 +2280,7 @@ TEST_F(CombatUndoAttackBonusTest, CreatureThatDiesWithAPumpOfTheTurnUndoesTogeth
     ASSERT_EQ(resolve(players[0], castOn(attacker, "Test Growth")), Response::RespOk);
     ASSERT_EQ(attacker->getPT(), "6/6");
     ASSERT_EQ(dealDamage(), Response::RespOk);
-    ASSERT_EQ(game->getActivePhase(), kMainTwo);
+    ASSERT_EQ(game->turn().getActivePhase(), kMainTwo);
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr) << "a 5/5 with 5 damage";
     ASSERT_EQ(undo(players[0]), Response::RespOk) << "the death and the damage";
     const Server_Card *bear = onTableCalled(players[0], "Test Bear");
@@ -2302,7 +2302,7 @@ TEST_F(CombatUndoAttackBonusTest, CreatureThatDiesAsItsToughnessPumpEndsUndoesTo
     ASSERT_EQ(attacker->getPT(), "2/5");
     for (int round = 0; round < 2; ++round) {
         ASSERT_EQ(dealDamage(), Response::RespOk);
-        ASSERT_EQ(game->getActivePhase(), kMainTwo);
+        ASSERT_EQ(game->turn().getActivePhase(), kMainTwo);
         ASSERT_EQ(onTableCalled(players[0], "Test Martyr"), nullptr) << "a 2/2 with 4 damage";
         EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1) << "its trigger, once";
         ASSERT_EQ(undo(players[0]), Response::RespOk);
@@ -2325,7 +2325,7 @@ TEST_F(CombatUndoAttackBonusTest, CreatureThatDiesAsItsToughnessPumpAndTheBonusE
     ASSERT_EQ(attacker->getPT(), "3/6");
     for (int round = 0; round < 2; ++round) {
         ASSERT_EQ(dealDamage(), Response::RespOk);
-        ASSERT_EQ(game->getActivePhase(), kMainTwo);
+        ASSERT_EQ(game->turn().getActivePhase(), kMainTwo);
         ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr) << "a 2/2 with 5 damage";
         ASSERT_EQ(undo(players[0]), Response::RespOk);
         const Server_Card *bear = onTableCalled(players[0], "Test Bear");
@@ -2352,7 +2352,7 @@ TEST_F(CombatUndoAttackBonusTest, UndoingOnlyTheDeathAfterAToughnessPumpKeepsThe
     ASSERT_EQ(block(blocker, attacker), Response::RespOk);
     ASSERT_EQ(confirm(players[1], true), Response::RespOk);
     ASSERT_EQ(dealDamage(), Response::RespOk);
-    ASSERT_EQ(game->getActivePhase(), kMainTwo);
+    ASSERT_EQ(game->turn().getActivePhase(), kMainTwo);
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     const Server_Card *bear = onTableCalled(players[0], "Test Bear");

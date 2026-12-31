@@ -182,7 +182,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -283,13 +283,13 @@ protected:
     /// Declares @p attacker (player 0) at player 1, confirms the attackers and moves to declare blockers.
     void attackAndAdvance(const QList<Server_Card *> &attackers)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         for (Server_Card *card : attackers) {
             declareOk(card);
         }
         GameEventStorage ges;
         ASSERT_EQ(confirm(players[0], ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         ASSERT_TRUE(game->getCombat().isActive());
     }
 
@@ -442,10 +442,10 @@ TEST_F(CombatDamageTest, AnUntapLineHoldsTheAttachedPermanentThroughItsControlle
     bear->setTapped(true);
     ogre->setTapped(true);
     bind->setParentCard(bear);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(bear->getDoesntUntap());
     EXPECT_FALSE(ogre->getDoesntUntap());
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     EXPECT_FALSE(bear->getDoesntUntap()); // the untap step is over: manual play is unrestricted again
 }
 
@@ -457,7 +457,7 @@ TEST_F(CombatDamageTest, ABareCantHappenUntapLineAlsoHoldsThroughTheUntapStep)
     put(players[0], "Test Mire");
     bear->setTapped(true);
     ogre->setTapped(true);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(bear->getDoesntUntap());
     EXPECT_FALSE(ogre->getDoesntUntap());
 }
@@ -469,7 +469,7 @@ TEST_F(CombatDamageTest, TheUntapHoldIsNotAppliedWithAutomationOff)
     Server_Card *bind = put(players[0], "Test Bind");
     bear->setTapped(true);
     bind->setParentCard(bear);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(bear->getDoesntUntap());
 }
 
@@ -492,7 +492,7 @@ TEST_F(CombatDamageTest, PlayerTurnShieldPreventsOnlyOnItsControllersTurn)
     EXPECT_TRUE(
         effectsupport::effectPreventsDamage(game, server.library, bear, 0, players[0], nullptr, 2, false, nullptr));
     // And once the active player becomes player 1, player 1's shield prevents damage to player 1.
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(
         effectsupport::effectPreventsDamage(game, server.library, bear, 0, players[1], nullptr, 2, false, nullptr));
 }
@@ -540,11 +540,11 @@ TEST_F(CombatDamageTest, AnAttackersShieldStopsDamageFromTheCreaturesBlockingIt)
     Server_Card *thorn = put(players[0], "Test Thorn");
     Server_Card *blocker = put(players[1], "Test Bear");
     Server_Card *idle = put(players[1], "Test Ogre");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     GameEventStorage a;
     ASSERT_EQ(declare(players[0], thorn, 1, a, -1, true), Response::RespOk);
     ASSERT_EQ(confirm(players[0], a), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     GameEventStorage c;
     ASSERT_EQ(block(players[1], blocker, 0, thorn->getId(), c), Response::RespOk);
     ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
@@ -572,13 +572,13 @@ TEST_F(CombatDamageTest, AnUntapLineWithIsPresentHoldsOnlyWhileItIsTrue)
     Server_Card *bear = put(players[1], "Test Bear");
     put(players[0], "Test Snare");
     bear->setTapped(true);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(bear->getDoesntUntap()); // the Snare's controller has no Ogre
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     put(players[0], "Test Ogre");
     // #2013: the server untapped the Bear in the last untap step; tap it again so the next step has something to hold.
     bear->setTapped(true);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(bear->getDoesntUntap());
 }
 
@@ -591,7 +591,7 @@ TEST_F(CombatDamageTest, AnUntapLineReadsTheHoldersChosenType)
     tide->setChosenType(QStringLiteral("Ogre"));
     bear->setTapped(true);
     ogre->setTapped(true);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(ogre->getDoesntUntap());
     EXPECT_FALSE(bear->getDoesntUntap());
 }

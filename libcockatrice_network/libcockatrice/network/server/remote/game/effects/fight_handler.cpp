@@ -81,7 +81,7 @@ void noteFight(Server_Card *card, Server_Player *controller)
     event.subjectZoneChanges = card->getZoneChanges();
     serverrules::applyPublicIdentity(event, card);
     event.controllerId = controller->getPlayerId();
-    event.turnPlayerId = game->getActivePlayer();
+    event.turnPlayerId = game->turn().getActivePlayer();
     if (library) {
         event.facts = serverrules::factsOf(*library, card, true);
     }

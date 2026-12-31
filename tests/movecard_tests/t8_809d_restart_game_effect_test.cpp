@@ -293,8 +293,8 @@ TEST_F(RestartGameEffectTest, KarnKeepsNonAuraPermanentsExiledWithItAndRestarts)
     activateAndResolve(players[0], karn, 1);
 
     EXPECT_FALSE(game->hasPendingRestart());
-    EXPECT_EQ(game->getTurnNumber(), 1);
-    EXPECT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    EXPECT_EQ(game->turn().getTurnNumber(), 1);
+    EXPECT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     EXPECT_EQ(count(players[0], "table", "Test Bear"), 2) << "both kept bears enter under the activator";
     EXPECT_EQ(count(players[1], "table", "Test Bear"), 0);
     EXPECT_EQ(total(players[1], "Test Bear"), 1) << "one copy of the opponent's bear left the library for the table";
@@ -314,7 +314,7 @@ TEST_F(RestartGameEffectTest, KarnRestartsWithNothingExiledWithIt)
     ASSERT_NE(karn, nullptr);
     activateAndResolve(players[0], karn, 1);
     EXPECT_FALSE(game->hasPendingRestart());
-    EXPECT_EQ(game->getTurnNumber(), 1);
+    EXPECT_EQ(game->turn().getTurnNumber(), 1);
     EXPECT_EQ(count(players[0], "table", "Test Karn"), 0);
     EXPECT_EQ(total(players[0], "Test Karn"), 1);
 }
@@ -329,7 +329,7 @@ TEST_F(RestartGameEffectTest, OldBattlefieldReplacementDoesNotBlockTheRestart)
     ASSERT_NE(enter(players[1], "Test Priest"), nullptr); // a Moved replacement on the old battlefield
     activateAndResolve(players[0], karn, 1);
     EXPECT_FALSE(game->hasPendingRestart()) << refusalOf(lastGes);
-    EXPECT_EQ(game->getTurnNumber(), 1);
+    EXPECT_EQ(game->turn().getTurnNumber(), 1);
     EXPECT_EQ(count(players[0], "table", "Test Bear"), 1) << "the kept bear enters the new game";
     EXPECT_EQ(count(players[1], "table", "Test Priest"), 0);
 }
@@ -351,8 +351,8 @@ TEST_F(RestartGameEffectTest, WhatWaitsBelowTheAbilityNeverResolves)
     ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
 
     EXPECT_FALSE(game->hasPendingRestart());
-    EXPECT_EQ(game->getTurnNumber(), 1);
-    EXPECT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    EXPECT_EQ(game->turn().getTurnNumber(), 1);
+    EXPECT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_FALSE(game->hasResolveHistory());
     EXPECT_TRUE(game->getStackOrder().isEmpty());

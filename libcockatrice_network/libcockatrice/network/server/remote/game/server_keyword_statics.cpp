@@ -184,7 +184,7 @@ bool otherSourceOf(Server_Game *game, const QString &name)
 QStringList turnGatedKeywords(const Server_Game *game, const EndOfTurnBuff &buff)
 {
     QStringList keywords = buff.addKeywords;
-    if (game->getActivePlayer() == buff.targetPlayerId) {
+    if (game->turn().getActivePlayer() == buff.targetPlayerId) {
         for (const QString &keyword : buff.controllerTurnKeywords) {
             if (!keywords.contains(keyword)) {
                 keywords.append(keyword);

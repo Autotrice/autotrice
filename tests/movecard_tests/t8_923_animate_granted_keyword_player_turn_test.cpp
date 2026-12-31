@@ -250,7 +250,7 @@ TEST_F(T8923PlayerTurnKeywordTest, PlayerTurnKeywordParsesAndOtherConditionsStay
 TEST_F(T8923PlayerTurnKeywordTest, PlayerTurnKeywordOnlyOnTheControllersTurnAndUndoes)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     ASSERT_GE(active, 0);
     const int other = (active + 1) % 3;
     Server_Card *mine = put(players[active], "Test Bear");
@@ -278,7 +278,7 @@ TEST_F(T8923PlayerTurnKeywordTest, PlayerTurnKeywordOnlyOnTheControllersTurnAndU
 TEST_F(T8923PlayerTurnKeywordTest, PlayerTurnKeywordReachesCombatKeywordsOnlyOnTheControllersTurn)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     ASSERT_GE(active, 0);
     const int other = (active + 1) % 3;
     Server_Card *mine = put(players[active], "Test Bear");
@@ -300,7 +300,7 @@ TEST_F(T8923PlayerTurnKeywordTest, PlayerTurnKeywordReachesCombatKeywordsOnlyOnT
 TEST_F(T8923PlayerTurnKeywordTest, PlayerTurnKeywordSurvivesALaterLoseAllAbilitiesInFactsAndKeywordStatics)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     ASSERT_GE(active, 0);
     const int other = (active + 1) % 3;
     Server_Card *mine = put(players[active], "Test Bear");

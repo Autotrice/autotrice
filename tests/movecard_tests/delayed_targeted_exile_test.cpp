@@ -220,7 +220,7 @@ protected:
 
     void resolveEndStepOffer()
     {
-        game->setActivePhase(10);
+        game->turn().setActivePhase(10);
         ASSERT_EQ(offersOn(players[1]), 1);
         GameEventStorage ges;
         ASSERT_EQ(resolve(players[1], firstOffer(players[1]), ges), Response::RespOk) << refusalOf(ges).toStdString();

@@ -163,19 +163,19 @@ TEST_F(HandSizeCleanupTest, AnEmblemLiftsTheLimitForGood)
         << refusalOf(ges).toStdString();
     players[0]->drawCards(ges, 9);
     uis[0]->notices.clear();
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(exceeded(), 0);
 
     // The other player has no such emblem.
     players[1]->drawCards(ges, 9);
     uis[0]->notices.clear();
-    game->nextTurn(true); // kept: the notice is what these tests check, the hold has its own test
+    game->turn().nextTurn(true); // kept: the notice is what these tests check, the hold has its own test
     EXPECT_EQ(exceeded(), 1);
 
     // Still there on the owner's next turn.
     players[0]->drawCards(ges, 3);
     uis[0]->notices.clear();
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(exceeded(), 0);
 }
 
@@ -187,13 +187,13 @@ TEST_F(HandSizeCleanupTest, ATurnLongEffectEndsWithTheTurn)
         << refusalOf(ges).toStdString();
     players[0]->drawCards(ges, 9);
     uis[0]->notices.clear();
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(exceeded(), 0);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
-    game->nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
+    game->turn().nextTurn();
     uis[0]->notices.clear();
-    game->nextTurn(true);     // kept: the notice is what these tests check, the hold has its own test
+    game->turn().nextTurn(true);     // kept: the notice is what these tests check, the hold has its own test
     EXPECT_EQ(exceeded(), 1); // back to the owner, hand still over seven
 }
 
@@ -206,16 +206,16 @@ TEST_F(HandSizeCleanupTest, FixedAndRaiseCombineFixedFirst)
     ASSERT_EQ(resolve(players[0], cap, ges), Response::RespOk);
     players[0]->drawCards(ges, 3); // over 2
     uis[0]->notices.clear();
-    game->nextTurn(true); // kept: the notice is what these tests check, the hold has its own test
+    game->turn().nextTurn(true); // kept: the notice is what these tests check, the hold has its own test
     EXPECT_EQ(exceeded(), 1);
-    game->nextTurn();
+    game->turn().nextTurn();
     ASSERT_EQ(resolve(players[0], boost, ges), Response::RespOk);
     uis[0]->notices.clear();
-    game->nextTurn(); // 3 cards, limit 2 + 2
+    game->turn().nextTurn(); // 3 cards, limit 2 + 2
     EXPECT_EQ(exceeded(), 0);
     players[0]->drawCards(ges, 2); // 5 cards, over 4
-    game->nextTurn();
+    game->turn().nextTurn();
     uis[0]->notices.clear();
-    game->nextTurn(true); // kept: the notice is what these tests check, the hold has its own test
+    game->turn().nextTurn(true); // kept: the notice is what these tests check, the hold has its own test
     EXPECT_EQ(exceeded(), 1);
 }

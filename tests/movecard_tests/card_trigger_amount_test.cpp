@@ -112,7 +112,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -258,7 +258,7 @@ TEST_F(CardTriggerAmountTest, ReadsTheAttackersToughness)
 {
     startGame();
     place(players[0], "Test Gauge", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Bear");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     EXPECT_EQ(gained(), 3);
@@ -270,7 +270,7 @@ TEST_F(CardTriggerAmountTest, ReadsTheEquippedCreaturesManaValue)
     Server_Card *harness = place(players[0], "Test Harness", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
     harness->setParentCard(bear);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], bear, 1), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     EXPECT_EQ(gained(), 2);
@@ -284,6 +284,6 @@ TEST_F(CardTriggerAmountTest, ReadsTheTriggeredPlayersHandSize)
     place(players[0], "Forest", ZoneNames::HAND);
     const int hand = int(zone(players[0], ZoneNames::HAND)->getCards().size());
     ASSERT_GT(hand, 0);
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     EXPECT_EQ(gained(), hand);
 }

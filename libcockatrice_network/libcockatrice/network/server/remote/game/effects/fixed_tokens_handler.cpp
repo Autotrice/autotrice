@@ -55,7 +55,7 @@ public:
             TriggerEvent investigated;
             investigated.kind = rules::TriggerSpec::Event::Investigated;
             investigated.controllerId = caster->getPlayerId();
-            investigated.turnPlayerId = caster->getGame()->getActivePlayer();
+            investigated.turnPlayerId = caster->getGame()->turn().getActivePlayer();
             caster->getGame()->noteTriggerEvent(investigated);
         }
         Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);

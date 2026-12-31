@@ -225,7 +225,7 @@ TEST_F(TokenAmountExprTest, AttackersDeclaredTriggerMakesOneTokenPerMatchedAttac
     put(players[0], "Test Rouse");
     Server_Card *a = put(players[0], "Test Bear");
     Server_Card *b = put(players[0], "Test Bear");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     ASSERT_EQ(declare(players[0], a), Response::RespOk);
     ASSERT_EQ(declare(players[0], b), Response::RespOk);
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
@@ -250,7 +250,7 @@ TEST_F(TokenAmountExprTest, AttackerValidFilterCountsMatchingAttackers)
     put(players[0], "Test Filter");
     Server_Card *a = put(players[0], "Test Bear");
     Server_Card *b = put(players[0], "Test Bear");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     ASSERT_EQ(declare(players[0], a), Response::RespOk);
     ASSERT_EQ(declare(players[0], b), Response::RespOk);
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);

@@ -223,7 +223,7 @@ protected:
 TEST_F(DurationOrderTest, TurnEndThenNextTurnStart)
 {
     startGame();
-    ASSERT_EQ(game->getActivePlayer(), 0);
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
     Server_Card *bear = put(players[0], ZoneNames::TABLE);
     Server_Card *source = put(players[1], ZoneNames::TABLE);
     const int id = bear->getId();
@@ -244,8 +244,8 @@ TEST_F(DurationOrderTest, TurnEndThenNextTurnStart)
     game->addEndStepDuty(duty);
     uis[0]->notices.clear();
 
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), 1);
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
 
     // Turn end: the buffs go first (1, 4 and the non-permanent 5), then the statics (the first one), then, with the new
     // active player set, the until-next-turn ones (player 1's static and the buff until their turn).
@@ -263,11 +263,11 @@ TEST_F(DurationOrderTest, UntilNextTurnOfTheOtherPlayerOutlastsOnlyUntilThen)
     Server_Card *bear = put(players[0], ZoneNames::TABLE);
     game->buffs().addEotBuffs({buffUntilTurnOf(bear, 0, 0)});
     game->addEffectStatic(staticUntilNextTurn(bear, 0));
-    game->nextTurn(); // player 1's turn: player 0's effects stay
+    game->turn().nextTurn(); // player 1's turn: player 0's effects stay
     EXPECT_EQ(powers(), (QList<int>{3}));
     EXPECT_EQ(staticCount(), 1);
     uis[0]->notices.clear();
-    game->nextTurn(); // player 0's turn begins: both lapse, one notice counting both
+    game->turn().nextTurn(); // player 0's turn begins: both lapse, one notice counting both
     const QList<QPair<int, int>> expected{{kEnded, 2}};
     EXPECT_EQ(uis[0]->notices, expected);
     EXPECT_TRUE(powers().isEmpty());

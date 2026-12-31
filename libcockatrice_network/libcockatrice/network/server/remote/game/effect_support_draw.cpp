@@ -201,11 +201,11 @@ bool drawLineMayApply(const Server_Game *game,
         }
     }
     if (rules::EffectSupportDrawLinkSpec(line).hasActivePhases() &&
-        !drawPhaseMatches(rules::EffectSupportDrawLinkSpec(line).activePhases(), game->getActivePhase())) {
+        !drawPhaseMatches(rules::EffectSupportDrawLinkSpec(line).activePhases(), game->turn().getActivePhase())) {
         return false;
     }
     if (rules::EffectSupportDrawLinkSpec(line).playerTurn().trimmed() == QLatin1String("True") && holder &&
-        game->getActivePlayer() != holder->getPlayerId()) {
+        game->turn().getActivePlayer() != holder->getPlayerId()) {
         return false;
     }
     const QString validPlayer = rules::EffectSupportDrawLinkSpec(line).validPlayer().trimmed();
@@ -512,8 +512,8 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                         const auto history = game->getTurnHistory();
                         const int drawn =
                             (history ? history->drawn.value(drawer->getPlayerId(), 0) : 0) + ctx.drawnThisTurnDelta;
-                        const bool ownTurn = game->getActivePlayer() == drawer->getPlayerId();
-                        const int phase = game->getActivePhase();
+                        const bool ownTurn = game->turn().getActivePlayer() == drawer->getPlayerId();
+                        const int phase = game->turn().getActivePhase();
                         const int spared = ownTurn && phase >= 2 ? 1 : 0; // the draw step's own card, once made
                         const bool inOwnDrawStep = ownTurn && phase == 2;
                         const bool ownCardPending = inOwnDrawStep && drawn == 0; // the step's own card is next
@@ -693,8 +693,8 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         // C1-9: the first card a player draws in their own draw step is not replaced. When earlier draws may already
         // have been the first one, which card that is cannot be told: refuse (the same history DrawAmountLine reads).
         bool skipFirst = false;
-        if (c.chain && c.chain->notFirstInDrawStep && game->getActivePlayer() == drawer->getPlayerId() &&
-            game->getActivePhase() == 2) {
+        if (c.chain && c.chain->notFirstInDrawStep && game->turn().getActivePlayer() == drawer->getPlayerId() &&
+            game->turn().getActivePhase() == 2) {
             const auto history = game->getTurnHistory();
             const int drawnBefore =
                 (history ? history->drawn.value(drawer->getPlayerId(), 0) : 0) + ctx.drawnThisTurnDelta;
@@ -861,7 +861,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
             out.draws = 0;
             return out;
         }
-        const bool inDrawStep = game->getActivePlayer() == drawer->getPlayerId() && game->getActivePhase() == 2;
+        const bool inDrawStep = game->turn().getActivePlayer() == drawer->getPlayerId() && game->turn().getActivePhase() == 2;
         const auto history = game->getTurnHistory();
         const int initialTurnDrawn =
             (history ? history->drawn.value(drawer->getPlayerId(), 0) : 0) + ctx.drawnThisTurnDelta;

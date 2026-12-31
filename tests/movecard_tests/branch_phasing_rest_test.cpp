@@ -267,7 +267,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -416,10 +416,10 @@ protected:
     /// Player 0 attacks with @p name, player 1 blocks it with @p blockers; everything is confirmed.
     Server_Card *blockedAttack(const QString &name, const QList<Server_Card *> &blockers)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         Server_Card *card = attacker(name);
         EXPECT_EQ(confirm(players[0]), Response::RespOk) << refusal;
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         for (const Server_Card *blocker : blockers) {
             EXPECT_EQ(block(players[1], blocker, card), Response::RespOk) << refusal;
         }
@@ -654,7 +654,7 @@ TEST_F(BranchPhasingRestTest, BranchConditionReadsTheAttackingCreature)
         Server_Card *creature = place(players[0], legendary ? "Test Hero" : "Test Bear", ZoneNames::TABLE);
         Server_Card *sword = place(players[0], QString::fromUtf8("Test Equipment Charlie"), ZoneNames::TABLE);
         sword->setParentCard(creature);
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         ASSERT_EQ(declare(players[0], creature, 1), Response::RespOk) << refusal;
         ASSERT_EQ(confirm(players[0]), Response::RespOk) << refusal;
         ASSERT_EQ(offers(players[0]).size(), 1);

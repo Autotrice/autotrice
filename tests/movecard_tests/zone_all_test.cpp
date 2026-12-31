@@ -353,7 +353,7 @@ TEST_F(ZoneAllTest, AtEotSacrificesTheReturnedPermanentsAtTheEndStep)
     ASSERT_EQ(resolve(players[0], put(players[0], "Test EOT Rise", ZoneNames::STACK)), Response::RespOk);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 2);
     ASSERT_EQ(game->getEndStepDuties().size(), 2);
-    game->setActivePhase(10); // the end step
+    game->turn().setActivePhase(10); // the end step
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 0);
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 2);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());

@@ -3459,7 +3459,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // order (Opponent: each opponent in turn until one pays).
                 // Seat order (backwards while turn order is reversed), starting at the active player's seat; a
                 // player who has conceded is skipped, so the next live player in turn order is asked first.
-                const QList<int> seats = game->seatsFrom(game->getActivePlayer(), game->turnOrderStep());
+                const QList<int> seats = game->seatsFrom(game->turn().getActivePlayer(), game->turnOrderStep());
                 QList<Server_Player *> named = players;
                 if (unless.payer == rules::UnlessSpec::Payer::Defined) {
                     const QString earlierRefusal = definedRefusal;
@@ -4026,7 +4026,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 upkeepEvent.controllerId = paidBy >= 0        ? paidBy
                                            : payers.isEmpty() ? caster->getPlayerId()
                                                               : payers.first()->getPlayerId();
-                upkeepEvent.turnPlayerId = game->getActivePlayer();
+                upkeepEvent.turnPlayerId = game->turn().getActivePlayer();
                 upkeepEvent.upkeepPaid = paid;
                 upkeepEvent.facts = factsOf(library, sourcePermanent, true, true);
                 if (upkeepEvent.facts.countersKnown && upkeepAgeCounters > 0) {

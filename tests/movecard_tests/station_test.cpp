@@ -341,7 +341,7 @@ TEST_F(StationTest, SorceryTimingIsAdvisoryOnly)
     Server_Card *ship = put(players[0], "Test Ship", ZoneNames::TABLE);
     ASSERT_TRUE(ship);
     // Not the active player's main phase: still activates (manual play wins), with the sorcery-speed advisory.
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     GameEventStorage act;
     ASSERT_EQ(activate(players[0], ship, 0, act), Response::RespOk);
     EXPECT_TRUE(stackTop(players[0]) != nullptr);

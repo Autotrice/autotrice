@@ -117,7 +117,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -213,7 +213,7 @@ protected:
 TEST_F(TrigCombatParamsAttackersDeclaredTest, EnchantedPlayerTargetOffersOnlyForTheEnchantedPlayer)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *curse = place(players[2], "Test Curse", ZoneNames::TABLE);
     ASSERT_NE(curse, nullptr);
     curse->setEnchantedPlayerId(players[1]->getPlayerId());
@@ -233,7 +233,7 @@ TEST_F(TrigCombatParamsAttackersDeclaredTest, PoisonedTargetNeedsPoisonOnTheDefe
 {
     commanderRules = true; // the poison counter is a commander-rules counter
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     place(players[2], "Test Sentry", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(declare(players[0], bear, 1), Response::RespOk);
@@ -249,7 +249,7 @@ TEST_F(TrigCombatParamsAttackersDeclaredTest, PoisonedTargetNeedsPoisonOnTheDefe
 TEST_F(TrigCombatParamsAttackersDeclaredTest, InitiativeTargetNeedsTheDesignation)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     place(players[2], "Test Initiate", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(declare(players[0], bear, 1), Response::RespOk);
@@ -265,7 +265,7 @@ TEST_F(TrigCombatParamsAttackersDeclaredTest, InitiativeTargetNeedsTheDesignatio
 TEST_F(TrigCombatParamsAttackersDeclaredTest, AttackingPlayerOtherSkipsTheAttackersController)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     place(players[0], "Test Bystander", ZoneNames::TABLE);
     place(players[1], "Test Bystander", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
@@ -278,7 +278,7 @@ TEST_F(TrigCombatParamsAttackersDeclaredTest, AttackingPlayerOtherSkipsTheAttack
 TEST_F(TrigCombatParamsAttackersDeclaredTest, AttackingPlayerEnchantedByFollowsTheAura)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *truce = place(players[2], "Test Truce", ZoneNames::TABLE);
     ASSERT_NE(truce, nullptr);
     truce->setEnchantedPlayerId(players[0]->getPlayerId());
@@ -296,7 +296,7 @@ TEST_F(TrigCombatParamsAttackersDeclaredTest, AttackingPlayerEnchantedByFollowsT
 TEST_F(TrigCombatParamsAttackersDeclaredTest, PlaneswalkerOfTheEnchantedPlayerIsOneTarget)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *warden = place(players[2], "Test Warden", ZoneNames::TABLE);
     ASSERT_NE(warden, nullptr);
     warden->setEnchantedPlayerId(players[1]->getPlayerId());
@@ -317,7 +317,7 @@ TEST_F(TrigCombatParamsAttackersDeclaredTest, PlaneswalkerOfTheEnchantedPlayerIs
 TEST_F(TrigCombatParamsAttackersDeclaredTest, ControlledByTheAttackingPlayerCountsOnlyDirectAttackers)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     place(players[2], "Test Trapper", ZoneNames::TABLE);
     Server_Card *walker = place(players[2], "Test Walker", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);

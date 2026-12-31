@@ -286,7 +286,7 @@ TEST_F(KeywordSelectorTest, PumpedFlyingCounts)
     EXPECT_EQ(match("Creature.withFlying", bear), rules::Match::No);
     game->buffs().addEotBuffs({buff(bear, {"Flying"})});
     EXPECT_EQ(match("Creature.withFlying", bear), rules::Match::Yes);
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(match("Creature.withFlying", bear), rules::Match::No);
 }
 

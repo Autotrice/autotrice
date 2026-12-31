@@ -1166,7 +1166,7 @@ QString chooseDefenderOrPlaneswalker(const EffectPlanContext &ctx,
             defending = p;
         }
     }
-    if (!defending || !chooser || chooser->getPlayerId() != ctx.game->getActivePlayer()) {
+    if (!defending || !chooser || chooser->getPlayerId() != ctx.game->turn().getActivePlayer()) {
         return QStringLiteral("can't tell which player the trigger defended; resolve the attack by hand");
     }
     QList<Server_Card *> walkers;
@@ -4019,7 +4019,7 @@ public:
             Server_Player *attackingPlayer = nullptr;
             for (const EffectTarget &each : targets) {
                 Server_Player *enterer = entererOfTarget(each);
-                if (!attackingPlayer || (enterer && enterer->getPlayerId() == ctx.game->getActivePlayer())) {
+                if (!attackingPlayer || (enterer && enterer->getPlayerId() == ctx.game->turn().getActivePlayer())) {
                     attackingPlayer = enterer;
                 }
             }
@@ -4030,7 +4030,7 @@ public:
                     return QStringLiteral(
                         "this creature doesn't enter the battlefield during combat; resolve its attack by hand");
                 }
-                if (attackingPlayer && attackingPlayer->getPlayerId() == ctx.game->getActivePlayer()) {
+                if (attackingPlayer && attackingPlayer->getPlayerId() == ctx.game->turn().getActivePlayer()) {
                     QList<Server_Player *> named;
                     if (const QString reason = definedresolver::resolvePlayers(
                             rules::PlayerSpec::parse(QStringLiteral("TriggeredTarget")), ctx, named);

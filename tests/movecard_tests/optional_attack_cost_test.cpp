@@ -127,7 +127,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -253,7 +253,7 @@ Response::ResponseCode resolveOffer(Server_Player *player, Server_Card *offer, R
 TEST_F(OptionalAttackCostTest, PayingExertsTheAttackerAndRunsTheEffect)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *warrior = attacker("Bitterblade Warrior");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     const QList<Server_Card *> mine = offers(players[0]);
@@ -274,7 +274,7 @@ TEST_F(OptionalAttackCostTest, PayingExertsTheAttackerAndRunsTheEffect)
 TEST_F(OptionalAttackCostTest, DecliningJustAttacks)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *champion = attacker("Ahn-Crop Champion");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
@@ -287,7 +287,7 @@ TEST_F(OptionalAttackCostTest, DecliningJustAttacks)
 TEST_F(OptionalAttackCostTest, UndoTakesTheExertBack)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *survivors = attacker("Resolute Survivors");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1) << "a plain exert (no Trigger$) is offered too";
@@ -304,24 +304,24 @@ TEST_F(OptionalAttackCostTest, UndoTakesTheExertBack)
 TEST_F(OptionalAttackCostTest, ExertedCreatureSkipsOnlyTheNextUntapStep)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *survivors = attacker("Resolute Survivors");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     ASSERT_EQ(resolveOffer(players[0], offers(players[0]).first(), rc, game), Response::RespOk);
     survivors->setTapped(true);
 
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     EXPECT_FALSE(survivors->getExerted()) << "the untap step spent the mark";
     EXPECT_TRUE(survivors->getDoesntUntap()) << "held through this untap step";
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     EXPECT_FALSE(survivors->getDoesntUntap()) << "released afterwards";
 }
 
 TEST_F(OptionalAttackCostTest, AutomationOffOffersNothing)
 {
     startGame(false);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     // With automation off the combat commands are refused, so there is nothing to offer an exert for.
     Server_Card *card = place(players[0], "Bitterblade Warrior", ZoneNames::TABLE);
     declare(players[0], card, 1, -1);

@@ -1467,7 +1467,7 @@ TEST_F(ManaTest, TurnConditionOnAManaAbilityHoldsOnlyOnItsControllersTurn)
     startGame();
     // CR 500.1: the active player is the player whose turn it is; a "your turn" count reads it for the ability's
     // controller.
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *mine = players[0]->getPlayerId() == active ? players[0] : players[1];
     Server_Player *theirs = mine == players[0] ? players[1] : players[0];
     Server_Card *ours = put(mine, "Test Daylight");

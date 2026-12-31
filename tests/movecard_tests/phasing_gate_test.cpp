@@ -363,7 +363,7 @@ TEST_F(PhasingGateTest, AnEndStepDutySkipsAPhasedOutPermanent)
     ASSERT_EQ(resolve(players[0], slip, phaseOut), Response::RespOk) << refusalOf(phaseOut).toStdString();
     ASSERT_TRUE(bear->getPhasedOut());
 
-    game->setActivePhase(10); // the end step
+    game->turn().setActivePhase(10); // the end step
     EXPECT_TRUE(bear->getPhasedOut());
     EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::TABLE));
     EXPECT_TRUE(game->getEndStepDuties().isEmpty()) << "the duty is spent without finding the phased-out card";
@@ -403,7 +403,8 @@ const QMap<QString, int> &allowedFileSiteCounts()
         {QStringLiteral("server_player.cpp"), 4},
         {QStringLiteral("server_abstract_participant.cpp"), 1},
         {QStringLiteral("server_buff_store.cpp"), 4},
-        {QStringLiteral("server_game.cpp"), 34},
+        {QStringLiteral("server_game.cpp"), 29},
+        {QStringLiteral("server_turn_service.cpp"), 4},
         {QStringLiteral("server_shortcut.cpp"), 1},
         // Layer 2 control and face-down state read permanents that may be phased out.
         {QStringLiteral("server_control_statics.cpp"), 1},

@@ -111,7 +111,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -313,10 +313,10 @@ protected:
         for (int i = 0; i < 2; ++i) {
             GameCommand command;
             command.MutableExtension(Command_NextTurn::ext);
-            ASSERT_EQ(send(players[game->getActivePlayer()], command), Response::RespOk);
+            ASSERT_EQ(send(players[game->turn().getActivePlayer()], command), Response::RespOk);
         }
-        ASSERT_EQ(game->getActivePlayer(), player->getPlayerId());
-        game->setActivePhase(3);
+        ASSERT_EQ(game->turn().getActivePlayer(), player->getPlayerId());
+        game->turn().setActivePhase(3);
     }
 
     static int timeCounters(const Server_Card *card)
@@ -384,7 +384,7 @@ TEST_F(ImpendingTest, OneTimeCounterIsRemovedEachOwnEndStepAndItBecomesACreature
     Server_Card *card = castOverlord(p, true);
     ASSERT_NE(card, nullptr);
     for (int expected = 3; expected >= 0; --expected) {
-        game->setActivePhase(kEndStep);
+        game->turn().setActivePhase(kEndStep);
         for (Server_Card *offer : offers(p)) {
             resolveCard(p, offer);
         }
@@ -393,7 +393,7 @@ TEST_F(ImpendingTest, OneTimeCounterIsRemovedEachOwnEndStepAndItBecomesACreature
         newTurnOf(p);
     }
     // At zero no more ticks are offered and the record stays.
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_TRUE(offers(p).isEmpty());
     EXPECT_EQ(timeCounters(card), 0);
 }
@@ -407,7 +407,7 @@ TEST_F(ImpendingTest, CastNormallyItIsACreatureWithNoCounters)
     EXPECT_FALSE(card->isImpended());
     EXPECT_EQ(timeCounters(card), 0);
     EXPECT_TRUE(typesOf(card).contains(QStringLiteral("Creature")));
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_TRUE(offers(p).isEmpty());
 }
 

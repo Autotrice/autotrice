@@ -112,7 +112,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -222,7 +222,7 @@ protected:
     /// Both bears attack @p defender, nobody blocks, combat damage is dealt and the offers resolved.
     void attackWith(const QList<Server_Card *> &attackers, int defender)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         for (Server_Card *card : attackers) {
             Command_DeclareAttacker cmd;
             cmd.set_card_id(card->getId());
@@ -237,7 +237,7 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirmAttackers, rc, ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         Command_ConfirmCombat confirmBlockers;
         confirmBlockers.set_step(Command_ConfirmCombat::BLOCKERS);
         ResponseContainer rc2(0);
@@ -337,9 +337,9 @@ TEST_F(T8931Test, TheEffectIsGoneNextTurn)
     Server_Card *a = put(players[0], "Test Bear");
     castHeist(players[1]);
     game->markCommandStart();
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     attackWith({a}, 1);
     EXPECT_EQ(treasures(players[0]), 0);
 }

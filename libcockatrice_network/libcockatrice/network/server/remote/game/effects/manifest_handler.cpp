@@ -118,7 +118,7 @@ public:
             TriggerEvent event;
             event.kind = rules::TriggerSpec::Event::ManifestDread;
             event.controllerId = player->getPlayerId();
-            event.turnPlayerId = game->getActivePlayer();
+            event.turnPlayerId = game->turn().getActivePlayer();
             game->noteTriggerEvent(event);
         }
         ResolveUndoStep step = effecthandlers::handlerStep(kManifest, player->getPlayerId(), -1);

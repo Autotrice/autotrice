@@ -114,7 +114,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -218,7 +218,7 @@ protected:
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         if (blocker) {
             Command_DeclareBlocker block;
             block.set_card_id(blocker->getId());
@@ -272,7 +272,7 @@ TEST_F(DamagedByTriggerTest, ParsedShapesAreSupported)
 TEST_F(DamagedByTriggerTest, DyingAfterDamageFromTheWatcherOffers)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *blocker = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *drinker = attack("Test Drinker");
     drinker->setPT("2/3"); // survives the block
@@ -286,7 +286,7 @@ TEST_F(DamagedByTriggerTest, DyingAfterDamageFromTheWatcherOffers)
 TEST_F(DamagedByTriggerTest, WatcherDyingInTheSameCombatStillSeesIt)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *blocker = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *drinker = attack("Test Drinker");
     toDamage(drinker, blocker);

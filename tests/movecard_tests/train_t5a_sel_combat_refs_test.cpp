@@ -393,7 +393,7 @@ TEST_F(TrainT5aSelCombatRefsTest, BlockingAloneAndBlockedFacts)
 TEST_F(TrainT5aSelCombatRefsTest, AttackedYouThisTurnComesFromTheAttackRecord)
 {
     startGame();
-    game->setActivePhase(5); // combat
+    game->turn().setActivePhase(5); // combat
     Server_Card *attacker = put(players[0], "Test Bear");
     ASSERT_TRUE(attacker);
     ResponseContainer rc(0);

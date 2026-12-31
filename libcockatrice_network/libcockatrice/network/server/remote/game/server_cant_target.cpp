@@ -232,7 +232,7 @@ QString firstRefusal(Server_Game *game,
         if (spec.condition.conditional) {
             rules::BoardView board =
                 buildBoard(players, library, controller, card, anyTypeChangingStatic(players, library));
-            board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+            board.yourTurn = game->turn().getActivePlayer() == controller->getPlayerId();
             if (spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
                 return false;
             }
@@ -313,7 +313,7 @@ playerKeywordHolder(Server_Game *game,
             }
             rules::BoardView board =
                 buildBoard(players, library, controller, card, anyTypeChangingStatic(players, library));
-            board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+            board.yourTurn = game->turn().getActivePlayer() == controller->getPlayerId();
             if (spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
                 return false;
             }

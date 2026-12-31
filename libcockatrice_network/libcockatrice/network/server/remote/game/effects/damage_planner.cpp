@@ -430,7 +430,7 @@ QString applyDamageEvent(Server_Game *game,
             results->append(DamageEventResult());
         }
     }
-    const int noticePlayerId = options.noticePlayerId >= 0 ? options.noticePlayerId : game->getActivePlayer();
+    const int noticePlayerId = options.noticePlayerId >= 0 ? options.noticePlayerId : game->turn().getActivePlayer();
     const auto appendStep = [&](const ResolveUndoStep &step) { steps.append(step); };
     const auto addRetire = [&](int effectId) {
         if (effectId >= 0) {

@@ -154,7 +154,7 @@ QString phaseRefusal(const Server_Game *game,
                      bool &unsure)
 {
     unsure = false;
-    const int phase = game->getActivePhase();
+    const int phase = game->turn().getActivePhase();
     // "After blockers are declared": the blocks are locked (CR 509 gives priority only then), from the declare blockers
     // step to the end of combat. With no attackers there are no blocks to lock (CR 508.8), and the combat is forgotten
     // when the turn leaves its steps, so main phase 2 never passes. A combat played by hand (attacking flags with no
@@ -326,7 +326,7 @@ void noteAbilityActivated(Server_Player *player,
     serverrules::applyPublicIdentity(event, source);
     event.token = source->getDestroyOnZoneChange();
     event.controllerId = player->getPlayerId();
-    event.turnPlayerId = game->getActivePlayer();
+    event.turnPlayerId = game->turn().getActivePlayer();
     event.originZone = source->getZone() ? source->getZone()->getName() : QString();
     event.facts = serverrules::factsOf(library, source, true);
     event.activationKinds = kinds;
@@ -493,7 +493,7 @@ int activationsAllowed(Server_Player *player,
             QStringList unread;
             if (!rules::statics::readActivations(ability, kind, minLimit, validCard, yourTurn, noneYet, unread,
                                                  &face->svars) ||
-                kind != kindWanted || (yourTurn && game->getActivePlayer() != player->getPlayerId())) {
+                kind != kindWanted || (yourTurn && game->turn().getActivePlayer() != player->getPlayerId())) {
                 continue;
             }
             if (!validCard.isEmpty() && rules::ValidSelector::parse(validCard).matches(
@@ -736,7 +736,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         // `Player.Owner`: the player who owns this permanent, whoever controls it now.
         const bool isOwner = source->getOwnerPlayerId() == player->getPlayerId();
         if (!restriction.activatorAllows(controller == player,
-                                         player->getGame()->getActivePlayer() == player->getPlayerId(), hostControlled,
+                                         player->getGame()->turn().getActivePlayer() == player->getPlayerId(), hostControlled,
                                          isOwner)) {
             return refused(result,
                            controller == player
@@ -757,7 +757,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         // CR 702.97a (Scavenge), 702.184a (Renew) and the like: "Activate only as a sorcery" from the graveyard. The
         // cost exiles the card, so unlike the battlefield's advisory timing it is refused before anything is paid.
         const Server_Game *game = player->getGame();
-        if (game->getActivePlayer() != player->getPlayerId() || !Server_Game::isMainPhase(game->getActivePhase()) ||
+        if (game->turn().getActivePlayer() != player->getPlayerId() || !TurnService::isMainPhase(game->turn().getActivePhase()) ||
             !game->getStackOrder().isEmpty()) {
             return refused(result,
                            QStringLiteral("%1 can only be activated as a sorcery (your main phase, empty stack)")
@@ -975,7 +975,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     if (loyaltyAbility || restriction.sorcerySpeed) {
         // Advisory only: the ability is on the stack either way.
         const Server_Game *game = player->getGame();
-        const int phase = game->getActivePhase();
+        const int phase = game->turn().getActivePhase();
         bool otherOnStack = false;
         for (const StackRef &ref : game->getStackOrder()) {
             otherOnStack |= !(ref.playerId == player->getPlayerId() && ref.cardId == token->getId());
@@ -990,7 +990,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
             (loyaltyAbility || equipAbility) &&
             serverrules::activationHasFlash(player->getGame(), library, player->getPlayerId(), source, equipAbility);
         if (!instantSpeed &&
-            (game->getActivePlayer() != player->getPlayerId() || !Server_Game::isMainPhase(phase) || otherOnStack)) {
+            (game->turn().getActivePlayer() != player->getPlayerId() || !TurnService::isMainPhase(phase) || otherOnStack)) {
             result.advisory = QStringLiteral("sorcery speed: normally only in your main phase with an empty stack");
         }
     }
@@ -1152,12 +1152,12 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     }
     noteActivation(player, library, source, token, *granted.face, granted.line, restriction);
     if (loyaltyAbility || restriction.sorcerySpeed) {
-        const int phase = game->getActivePhase();
+        const int phase = game->turn().getActivePhase();
         bool otherOnStack = false;
         for (const StackRef &ref : game->getStackOrder()) {
             otherOnStack |= !(ref.playerId == player->getPlayerId() && ref.cardId == token->getId());
         }
-        if (game->getActivePlayer() != player->getPlayerId() || !Server_Game::isMainPhase(phase) || otherOnStack) {
+        if (game->turn().getActivePlayer() != player->getPlayerId() || !TurnService::isMainPhase(phase) || otherOnStack) {
             result.advisory = QStringLiteral("sorcery speed: normally only in your main phase with an empty stack");
         }
     }

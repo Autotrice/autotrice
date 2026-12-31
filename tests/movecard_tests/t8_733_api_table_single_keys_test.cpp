@@ -128,7 +128,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -359,7 +359,7 @@ TEST_F(T8733Test, NoLongerLeavesAStaticGoadInForce)
     ASSERT_EQ(resolve(place(players[0], "Test Horn", ZoneNames::STACK)), Response::RespOk);
     ASSERT_EQ(resolve(place(players[0], "Test Calm", ZoneNames::STACK)), Response::RespOk);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     EXPECT_EQ(goadIssues(other, players[1]->getPlayerId()), 1);
 }
 

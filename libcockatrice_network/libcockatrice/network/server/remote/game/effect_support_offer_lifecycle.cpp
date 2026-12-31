@@ -82,7 +82,7 @@ TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
     event.defenderPlayerId = victim->getPlayerId();
     event.combatDamage = combat;
     if (combat && game) {
-        event.turnPlayerId = game->getActivePlayer(); // the attacking player (Defined$ AttackingPlayer)
+        event.turnPlayerId = game->turn().getActivePlayer(); // the attacking player (Defined$ AttackingPlayer)
     }
     if (victimCard) {
         event.damagedCard = victimCard;

@@ -141,7 +141,7 @@ int declarerOf(Server_Game *game,
         }
     }
     const rules::DeclaresCombat::Declarer declarer = attackers ? declares.attackerDeclarer : declares.blockerDeclarer;
-    return declarer == rules::DeclaresCombat::AttackingPlayer ? game->getActivePlayer() : controller->getPlayerId();
+    return declarer == rules::DeclaresCombat::AttackingPlayer ? game->turn().getActivePlayer() : controller->getPlayerId();
 }
 
 } // namespace
@@ -1001,7 +1001,7 @@ static bool attackBarredEverywhere(Server_Game *game,
                                    bool *unknown = nullptr,
                                    const QList<CombatAttack> *otherAttacks = nullptr)
 {
-    const int activePlayer = game->getActivePlayer();
+    const int activePlayer = game->turn().getActivePlayer();
     bool any = false;
     bool anyUnknown = false;
     for (Server_Player *defender : serverrules::livePlayers(game)) {
@@ -1073,7 +1073,7 @@ static rules::Match ableToAttack(Server_Game *game,
     if (!alreadyAttacking && card->getTapped()) {
         return rules::Match::No;
     }
-    if (playerId != game->getActivePlayer()) {
+    if (playerId != game->turn().getActivePlayer()) {
         return rules::Match::No; // only the active player's creatures can attack
     }
     const rules::CardFacts facts = serverrules::factsOf(library, card, true, true);
@@ -1126,7 +1126,7 @@ static rules::Match ableToAttackPlayer(Server_Game *game,
                                        int playerId,
                                        const QList<CombatAttack> &attacks)
 {
-    const int activePlayer = game->getActivePlayer();
+    const int activePlayer = game->turn().getActivePlayer();
     const rules::CardFacts facts = serverrules::factsOf(library, token, true, true);
     if (facts.typesKnown && !facts.types.contains(QStringLiteral("Creature"))) {
         return rules::Match::No;
@@ -1290,7 +1290,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
     if (!game->getAutomateCardEffects()) {
         return {};
     }
-    const int activePlayer = game->getActivePlayer();
+    const int activePlayer = game->turn().getActivePlayer();
     const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
     if (ctx.requirementsOnly) {
         if (!mayHaveAttackRequirements(game, library, livePlayers)) {
@@ -2112,7 +2112,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                                 break;
                             }
                             const bool declaring =
-                                blockersDeclared || game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE;
+                                blockersDeclared || game->turn().getActivePhase() == combat::DECLARE_BLOCKERS_PHASE;
                             const bool deferred =
                                 restriction.ifAble && attackerMatches && declaring && restriction.hasMin;
                             // A minimum "if able" can only be judged once every requirement on every attacker is
@@ -2182,7 +2182,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                 }
 
                 if (restriction.kind == R::MustBlock && !ctx.judge &&
-                    (blockersDeclared || game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE)) {
+                    (blockersDeclared || game->turn().getActivePhase() == combat::DECLARE_BLOCKERS_PHASE)) {
                     // COMBAT-REQS: "blocks each combat if able". A matching untapped creature of a player being
                     // attacked that blocks nothing, while it could block one of the attackers, is reported.
                     QSet<QPair<int, int>> blocking;
@@ -2473,7 +2473,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
     // blocks are being declared, an untapped creature with an EndOfTurnBuff::mustBlockAttacker* that doesn't block
     // that attacker, while the attacker attacks the creature's controller and could be blocked by it (flying needs
     // flying or reach), is reported. Other evasion and blocking costs are left to the players.
-    if (blockersDeclared || game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
+    if (blockersDeclared || game->turn().getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
         QSet<QPair<int, int>> eotBlocking;
         for (const CombatAttack &a : attacks) {
             for (const auto &b : a.blockers) {
@@ -2516,7 +2516,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
     for (const auto &run : deferredCounts) {
         run();
     }
-    if (blockersDeclared || game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
+    if (blockersDeclared || game->turn().getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
         QSet<QPair<int, int>> blocking;
         QSet<QPair<int, int>> required;
         QSet<QPair<int, int>> wantsAll;

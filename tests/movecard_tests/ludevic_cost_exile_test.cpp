@@ -300,7 +300,7 @@ protected:
     {
         ResponseContainer rc(0);
         GameEventStorage ges;
-        game->setActivePhase(5); // declare attackers
+        game->turn().setActivePhase(5); // declare attackers
         Command_DeclareAttacker declare;
         declare.set_card_id(attacker->getId());
         declare.set_defender_player_id(players[1]->getPlayerId());
@@ -308,7 +308,7 @@ protected:
         Command_ConfirmCombat confirm;
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(6); // declare blockers
+        game->turn().setActivePhase(6); // declare blockers
         confirm.set_step(Command_ConfirmCombat::BLOCKERS);
         ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
         ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, ges), Response::RespOk);
@@ -337,14 +337,14 @@ protected:
             before.append(card->getId());
         }
         do {
-            game->nextTurn(true);
-        } while (game->getActivePlayer() != players[0]->getPlayerId());
-        if (game->getActivePhase() < 1) {
-            game->setActivePhase(1);
+            game->turn().nextTurn(true);
+        } while (game->turn().getActivePlayer() != players[0]->getPlayerId());
+        if (game->turn().getActivePhase() < 1) {
+            game->turn().setActivePhase(1);
         }
         QList<Server_Card *> offered = zone(players[0], ZoneNames::STACK)->getCards();
         offered.removeIf([&](Server_Card *card) { return before.contains(card->getId()); });
-        ASSERT_EQ(offered.size(), 1) << "Delver's upkeep trigger, in phase " << game->getActivePhase();
+        ASSERT_EQ(offered.size(), 1) << "Delver's upkeep trigger, in phase " << game->turn().getActivePhase();
         ASSERT_EQ(resolve(offered.first()), Response::RespOk) << notices.join('\n').toStdString();
         while (game->getPendingResolve()) {
             const QString question = game->getPendingResolve()->spec.text;
@@ -740,7 +740,7 @@ TEST_F(LudevicCostExileTest, ACopyOfItsOwnCardStillHasTheLine)
 TEST_F(LudevicCostExileTest, OlagAsACopyOfDelverDoesntCopyAgainWhenItTurnsBack)
 {
     startGame();
-    game->setActivePhase(3); // main phase: this turn's upkeep is over
+    game->turn().setActivePhase(3); // main phase: this turn's upkeep is over
     Server_Player *p = players[0];
     Server_Card *ludevic = put(p, "Ludevic, Necrogenius");
     Server_Card *delver = put(p, "Delver of Secrets", ZoneNames::GRAVE);

@@ -1549,8 +1549,8 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
             }
         }
         // CS4: main phases are 3 and 9; the caster is the player whose stack it lands on.
-        card->setCastInOwnMainPhase(game->getActivePlayer() == getPlayerId() &&
-                                    (game->getActivePhase() == 3 || game->getActivePhase() == 9));
+        card->setCastInOwnMainPhase(game->turn().getActivePlayer() == getPlayerId() &&
+                                    (game->turn().getActivePhase() == 3 || game->turn().getActivePhase() == 9));
         // Automated card effects: a card cast from its owner's hand, command zone, graveyard, library or exile may set
         // off "whenever a spell is cast" triggers; they are offered once the command is done. A face-down cast, and
         // anything a script does not describe, offers nothing that names it.
@@ -1588,7 +1588,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                     // A face-down spell has no name, text or face to show (CR 708.2): nothing is named.
                     serverrules::applyPublicIdentity(event, card);
                     event.controllerId = getPlayerId();
-                    event.turnPlayerId = game->getActivePlayer();
+                    event.turnPlayerId = game->turn().getActivePlayer();
                     event.spell = serverrules::spellFactsOf(*library, card, true);
                     event.eventCmc = event.spell.card.cmcKnown ? event.spell.card.cmc : -1;
                     event.castHistory = game->recordSpellCast(getPlayerId(), event.spell);
@@ -1755,7 +1755,7 @@ QString Server_Player::moveCardIntentRefusal(const Command_MoveCard &cmd,
                 return QStringLiteral("foretell: this card has no foretell cost");
             }
             const ForetellStatics statics = foretellStaticsFor(game, *library, this);
-            if (game->getActivePlayer() != playerId && !statics.anyTurn) {
+            if (game->turn().getActivePlayer() != playerId && !statics.anyTurn) {
                 return QStringLiteral("foretell: only during your own turn");
             }
         } else if (intent == Command_MoveCard::INTENT_PLOT) {
@@ -1789,8 +1789,8 @@ QString Server_Player::moveCardIntentRefusal(const Command_MoveCard &cmd,
                 return fromLibraryTop ? QStringLiteral("plot: the top card of the library cannot be plotted")
                                       : QStringLiteral("plot: this card has no plot cost");
             }
-            const int phase = game->getActivePhase();
-            if (game->getActivePlayer() != playerId || (phase != 3 && phase != 9) || !game->getStackOrder().isEmpty()) {
+            const int phase = game->turn().getActivePhase();
+            if (game->turn().getActivePlayer() != playerId || (phase != 3 && phase != 9) || !game->getStackOrder().isEmpty()) {
                 return QStringLiteral("plot: only in your main phase with an empty stack");
             }
         } else if (intent == Command_MoveCard::INTENT_COMPANION) {
@@ -1817,8 +1817,8 @@ QString Server_Player::moveCardIntentRefusal(const Command_MoveCard &cmd,
             if (companionActionUsed) {
                 return QStringLiteral("companion: the companion action was already used this game");
             }
-            const int phase = game->getActivePhase();
-            if (game->getActivePlayer() != playerId || (phase != 3 && phase != 9) || !game->getStackOrder().isEmpty()) {
+            const int phase = game->turn().getActivePhase();
+            if (game->turn().getActivePlayer() != playerId || (phase != 3 && phase != 9) || !game->getStackOrder().isEmpty()) {
                 return QStringLiteral("companion: only in your main phase with an empty stack");
             }
         }
@@ -1878,7 +1878,7 @@ void Server_Player::applyMoveCardIntent(GameEventStorage &ges,
             }
             const ForetellStatics statics = foretellStaticsFor(game, *library, this);
             // CR 702.143a: only during your own turn, unless a ForetellAnyTurn static says otherwise.
-            if (game->getActivePlayer() != playerId && !statics.anyTurn) {
+            if (game->turn().getActivePlayer() != playerId && !statics.anyTurn) {
                 continue;
             }
             card->setForetoldEpoch(game->getTurnEpoch());
@@ -1956,11 +1956,11 @@ void Server_Player::applyMoveCardIntent(GameEventStorage &ges,
                 notice = gaplog::resolveRefusedNotice(card->getId(), effecthandlers::nameOf(card), ZoneNames::HAND,
                                                       reason, true);
             };
-            const int phase = game->getActivePhase(); // the two main phases are 3 and 9
+            const int phase = game->turn().getActivePhase(); // the two main phases are 3 and 9
             if (companionActionUsed) {
                 refuseCompanion(
                     QStringLiteral("companion action already used this game; nothing was paid for this move"));
-            } else if (game->getActivePlayer() != playerId || (phase != 3 && phase != 9) ||
+            } else if (game->turn().getActivePlayer() != playerId || (phase != 3 && phase != 9) ||
                        !game->getStackOrder().isEmpty()) {
                 gaplog::noteResolveGap(
                     game, QStringLiteral("refused:companion-timing"), card->getName(), QStringLiteral("companion"), {},
@@ -2033,8 +2033,8 @@ void Server_Player::applyMoveCardIntent(GameEventStorage &ges,
                     plot.cost = rules::Cost::parse(face.manaCost);
                 }
             }
-            const int phase = game->getActivePhase(); // the two main phases are 3 and 9
-            if (plot.kind == rules::AltCastSpec::None || game->getActivePlayer() != playerId ||
+            const int phase = game->turn().getActivePhase(); // the two main phases are 3 and 9
+            if (plot.kind == rules::AltCastSpec::None || game->turn().getActivePlayer() != playerId ||
                 (phase != 3 && phase != 9) || !game->getStackOrder().isEmpty()) {
                 continue;
             }
@@ -2124,7 +2124,7 @@ void Server_Player::applyMoveCardIntent(GameEventStorage &ges,
                 const ForetellHandInfo foretell = foretellHandInfoOf(game, *library, card, startzone, face);
                 if (foretell.foretellable) {
                     const ForetellStatics statics = foretellStaticsFor(game, *library, this);
-                    if (game->getActivePlayer() == playerId || statics.anyTurn) {
+                    if (game->turn().getActivePlayer() == playerId || statics.anyTurn) {
                         tellPlainMove(QStringLiteral("manual move: this face-down card was not foretold; use "
                                                      "Foretell or apply it by hand"));
                     }
@@ -2154,8 +2154,8 @@ void Server_Player::applyMoveCardIntent(GameEventStorage &ges,
                         plot.cost = rules::Cost::parse(face.manaCost);
                     }
                 }
-                const int phase = game->getActivePhase();
-                if (plot.kind != rules::AltCastSpec::None && game->getActivePlayer() == playerId &&
+                const int phase = game->turn().getActivePhase();
+                if (plot.kind != rules::AltCastSpec::None && game->turn().getActivePlayer() == playerId &&
                     (phase == 3 || phase == 9) && game->getStackOrder().isEmpty()) {
                     tellPlainMove(QStringLiteral("manual move: this card was not plotted; use Plot or plot it by "
                                                  "hand"));
@@ -2458,7 +2458,7 @@ void Server_Player::noteDrawEvents(int drawn, GameEventStorage *miracleGes)
     const auto history = game->getTurnHistory();
     const int drawnThisTurn = history ? history->drawn.value(playerId, 0) : 0;
     // FirstCardInDrawStep$: the ordinal within the draw step, from the count snapshotted as it began.
-    const bool inDrawStep = history && game->getActivePhase() == 2 && history->drawnAtDrawStepStart.contains(playerId);
+    const bool inDrawStep = history && game->turn().getActivePhase() == 2 && history->drawnAtDrawStepStart.contains(playerId);
     const int stepStart = inDrawStep ? history->drawnAtDrawStepStart.value(playerId) : 0;
     for (int i = 0; i < drawn && i < 25; ++i) {
         const int ordinal = drawnThisTurn - drawn + i + 1;
@@ -2471,7 +2471,7 @@ void Server_Player::noteDrawEvents(int drawn, GameEventStorage *miracleGes)
         batch.kind = rules::TriggerSpec::Event::ChangesZoneAll;
         batch.originZone = ZoneNames::DECK;
         batch.destinationZone = ZoneNames::HAND;
-        batch.turnPlayerId = game->getActivePlayer();
+        batch.turnPlayerId = game->turn().getActivePlayer();
         ZoneBatchCard hidden;
         hidden.faceDown = true;
         hidden.nameless = true;
@@ -2909,9 +2909,9 @@ Server_Player::cmdNextTurn(const Command_NextTurn &cmd, ResponseContainer & /*rc
     // CR 102.1, CR 500.2: only the active player moves their turn on; a judge may pass it for anyone (#4662).
     // A player who drops keeps their seat with no client, so another seated player may pass a turn nobody is
     // connected to play. A test player's turn is played by its controller's client.
-    if (!isJudge() && ges.getForcedByJudge() == -1 && game->getActivePlayer() != playerId) {
+    if (!isJudge() && ges.getForcedByJudge() == -1 && game->turn().getActivePlayer() != playerId) {
         const auto &participants = game->getParticipants();
-        const Server_AbstractParticipant *activeSeat = participants.value(game->getActivePlayer());
+        const Server_AbstractParticipant *activeSeat = participants.value(game->turn().getActivePlayer());
         if (activeSeat != nullptr && activeSeat->isTestPlayer()) {
             activeSeat = participants.value(activeSeat->getTestPlayerControllerId());
         }
@@ -2929,12 +2929,12 @@ Server_Player::cmdNextTurn(const Command_NextTurn &cmd, ResponseContainer & /*rc
                                                   ? game->getRoom()->getServer()->getCardScriptLibrary()
                                                   : nullptr;
     if (!isJudge() && !cmd.force() && library) {
-        const QString reason = combat::attackRequirementWarning(game, *library, game->getActivePhase(), -1, true);
+        const QString reason = combat::attackRequirementWarning(game, *library, game->turn().getActivePhase(), -1, true);
         if (!reason.isEmpty()) {
             // Clients that don't know the force flag still get through: warn once, let the same command through
             // the second time.
             const QString token =
-                QStringLiteral("%1:%2:turn:%3").arg(game->getTurnNumber()).arg(game->getActivePhase()).arg(reason);
+                QStringLiteral("%1:%2:turn:%3").arg(game->turn().getTurnNumber()).arg(game->turn().getActivePhase()).arg(reason);
             const QByteArray prop = QStringLiteral("attackRequirementBlocked_%1").arg(playerId).toUtf8();
             if (game->property(prop.constData()).toString() == token) {
                 game->setProperty(prop.constData(), QString());
@@ -2966,7 +2966,7 @@ Server_Player::cmdSetActivePhase(const Command_SetActivePhase &cmd, ResponseCont
             return Response::RespContextError;
         }
 
-        if (game->getActivePlayer() != playerId) {
+        if (game->turn().getActivePlayer() != playerId) {
             return Response::RespContextError;
         }
     }
@@ -2986,12 +2986,12 @@ Server_Player::cmdSetActivePhase(const Command_SetActivePhase &cmd, ResponseCont
                                                   : nullptr;
     if (!isJudge() && !cmd.force() && library) {
         const QString reason =
-            combat::attackRequirementWarning(game, *library, game->getActivePhase(), int(cmd.phase()), false);
+            combat::attackRequirementWarning(game, *library, game->turn().getActivePhase(), int(cmd.phase()), false);
         if (!reason.isEmpty()) {
             // Warn once, then let a second identical command through (old clients don't send force).
             const QString token = QStringLiteral("%1:%2:%3:%4")
-                                      .arg(game->getTurnNumber())
-                                      .arg(game->getActivePhase())
+                                      .arg(game->turn().getTurnNumber())
+                                      .arg(game->turn().getActivePhase())
                                       .arg(int(cmd.phase()))
                                       .arg(reason);
             const QByteArray prop = QStringLiteral("attackRequirementBlocked_%1").arg(playerId).toUtf8();
@@ -3008,7 +3008,7 @@ Server_Player::cmdSetActivePhase(const Command_SetActivePhase &cmd, ResponseCont
         }
     }
 
-    game->setActivePhase(cmd.phase());
+    game->turn().setActivePhase(cmd.phase());
 
     return Response::RespOk;
 }
@@ -3051,7 +3051,7 @@ Server_Player::cmdSetDesignation(const Command_SetDesignation &cmd, ResponseCont
             (pending && pending->casterId == playerId);
         const bool allowed = cmd.designation() == Command_SetDesignation::CITYS_BLESSING
                                  ? target == playerId
-                                 : game->getActivePlayer() == playerId ||
+                                 : game->turn().getActivePlayer() == playerId ||
                                        game->getDesignationHolder(cmd.designation()) == playerId ||
                                        (target == playerId && resolving);
         if (!allowed) {
@@ -3217,14 +3217,14 @@ void Server_Player::noteLifeLost(int amount, GameEventStorage &ges)
     if (amount <= 0 || !game->getAutomateCardEffects()) {
         return;
     }
-    auto *turnPlayer = qobject_cast<Server_Player *>(game->getPlayers().value(game->getActivePlayer(), nullptr));
+    auto *turnPlayer = qobject_cast<Server_Player *>(game->getPlayers().value(game->turn().getActivePlayer(), nullptr));
     if (!turnPlayer || turnPlayer == this || turnPlayer->getConceded() ||
-        (turnPlayer->speedRaisedTurn == game->getTurnNumber() && turnPlayer->getSpeed() >= turnPlayer->speedRaisedTo)) {
+        (turnPlayer->speedRaisedTurn == game->turn().getTurnNumber() && turnPlayer->getSpeed() >= turnPlayer->speedRaisedTo)) {
         return;
     }
     const int speed = turnPlayer->getSpeed();
     if (speed >= 1 && speed < MAX_SPEED) {
-        turnPlayer->speedRaisedTurn = game->getTurnNumber();
+        turnPlayer->speedRaisedTurn = game->turn().getTurnNumber();
         turnPlayer->speedRaisedTo = speed + 1;
         turnPlayer->setSpeed(speed + 1, ges);
     }
@@ -4803,7 +4803,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
     serverrules::applyPublicIdentity(cycled, card);
     cycled.controllerId = playerId;
     cycled.ownerId = playerId;
-    cycled.turnPlayerId = game->getActivePlayer();
+    cycled.turnPlayerId = game->turn().getActivePlayer();
     cycled.facts = serverrules::factsOf(*library, card, true);
     const QString providerId = card->getProviderId();
     const QString activeFace = card->getActiveFace();
@@ -5153,8 +5153,8 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
     copy->setActiveFace(spellName);
     copy->setCastInfo(ZoneNames::EXILE, 0); // CR 723.3c: the copy is cast from exile
     copy->setCastOption(QStringLiteral("copy"));
-    copy->setCastInOwnMainPhase(game->getActivePlayer() == getPlayerId() &&
-                                (game->getActivePhase() == 3 || game->getActivePhase() == 9));
+    copy->setCastInOwnMainPhase(game->turn().getActivePlayer() == getPlayerId() &&
+                                (game->turn().getActivePhase() == 3 || game->turn().getActivePhase() == 9));
     const int copyId = copy->getId();
     auto dropCopy = [&]() {
         CardToMove gone;
@@ -5227,7 +5227,7 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
     cast.subject = copy;
     serverrules::applyPublicIdentity(cast, copy);
     cast.controllerId = playerId;
-    cast.turnPlayerId = game->getActivePlayer();
+    cast.turnPlayerId = game->turn().getActivePlayer();
     cast.spell = serverrules::spellFactsOf(*library, copy, true);
     cast.eventCmc = cast.spell.card.cmcKnown ? cast.spell.card.cmc : -1;
     cast.castHistory = game->recordSpellCast(playerId, cast.spell);
@@ -5306,8 +5306,8 @@ Response::ResponseCode Server_Player::unlockRoomDoor(const Command_ActivateAbili
         return refuse(QStringLiteral("%1 is already unlocked").arg(door), Response::RespContextError);
     }
     if (cmd.pay_cost()) {
-        const int phase = game->getActivePhase(); // the two main phases are 3 and 9
-        if (game->getActivePlayer() != playerId || (phase != 3 && phase != 9) || !game->getStackOrder().isEmpty()) {
+        const int phase = game->turn().getActivePhase(); // the two main phases are 3 and 9
+        if (game->turn().getActivePlayer() != playerId || (phase != 3 && phase != 9) || !game->getStackOrder().isEmpty()) {
             return refuse(QStringLiteral("unlocking a door is a special action: only in your main phase with an empty "
                                          "stack"),
                           Response::RespContextError);
@@ -6107,7 +6107,7 @@ void Server_Player::askNextMadness(GameEventStorage &ges)
     const QList<Server_Player *> live = serverrules::livePlayers(game);
     Server_Player *active = nullptr;
     for (Server_Player *candidate : live) {
-        if (candidate->getPlayerId() == game->getActivePlayer()) {
+        if (candidate->getPlayerId() == game->turn().getActivePlayer()) {
             active = candidate;
         }
     }
@@ -6325,7 +6325,7 @@ Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &
         action.crewControllerId = playerId; // only the activating player's creatures can crew
         action.crewCount = int(crew.size());
         action.crewFacts = serverrules::factsOf(*library, member, true, false);
-        action.turnPlayerId = game->getActivePlayer();
+        action.turnPlayerId = game->turn().getActivePlayer();
         game->noteTriggerEvent(action);
     }
     // The Vehicle remembers how many crewed it, for the BecomesCrewed trigger when the crew ability resolves.
@@ -6651,7 +6651,7 @@ Server_Player::cmdDealCombatDamage(const Command_DealCombatDamage &cmd, Response
     }
     QString reason;
     QString summary;
-    if (game->getActivePlayer() != playerId && !isJudge()) {
+    if (game->turn().getActivePlayer() != playerId && !isJudge()) {
         reason = QStringLiteral("only the active player or a judge deals combat damage");
     } else {
         reason = resolver.deal(this, cmd, ges, summary);

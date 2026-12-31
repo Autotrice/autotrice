@@ -279,7 +279,7 @@ TEST_F(ControlLayer2TimestampTest, EotStealThenControlMagicLayersByTimestampAndR
     EXPECT_EQ(controllerOf(bear), 0);
 
     // 4. Turn ends: P0's EOT effect expires, so bear returns to defaultControllerId (P1).
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(controllerOf(bear), 1);
 }
 
@@ -297,7 +297,7 @@ TEST_F(ControlLayer2TimestampTest, ControlMagicThenThreatenReturnsToAuraControll
     EXPECT_TRUE(game->buffs().eotKeywordsOf(2, bear->getId()).contains("Haste"));
 
     // Turn ends: Threaten expires, so bear returns to P0 (Control Magic), NOT P1.
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(controllerOf(bear), 0);
 
     // When Control Magic leaves, bear returns to P1.

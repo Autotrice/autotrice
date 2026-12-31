@@ -257,7 +257,7 @@ TEST_F(DestroyOutcomeTest, EndStepDestroyDutyLeavesAPermanentWithUmbraArmorAlone
     GameEventStorage ges;
     ASSERT_EQ(castAt(players[0], "Test Doomed Surge", bear, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
 }

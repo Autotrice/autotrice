@@ -304,7 +304,7 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         Command_ConfirmCombat confirm;
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         for (const Attack &attack : attacks) {
             Command_DeclareAttacker cmd;
             cmd.set_card_id(attack.attacker->getId());
@@ -314,7 +314,7 @@ protected:
         }
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         QSet<int> defenders;
         for (const Attack &attack : attacks) {
             defenders.insert(attack.defender);

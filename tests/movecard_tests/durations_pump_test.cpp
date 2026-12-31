@@ -224,8 +224,8 @@ TEST_F(PumpDurationTest, PermanentSurvivesTurnsUndoRemovesIt)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QString("4/4"));
-    game->setActivePlayer(1);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0);
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_EQ(bear->getPT(), QString("4/4"));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
@@ -243,10 +243,10 @@ TEST_F(PumpDurationTest, UntilYourNextTurnLapsesAtYourUntap)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QString("3/3"));
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_EQ(bear->getPT(), QString("3/3"));
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(bear->getPT(), QString("2/2"));
 }
@@ -262,9 +262,9 @@ TEST_F(PumpDurationTest, PumpAllUntilYourNextTurnAndUndo)
     game->recomputeStatics(ges);
     EXPECT_EQ(game->buffs().getEotBuffs().size(), 2);
     EXPECT_EQ(a->getPT(), QString("3/3"));
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(game->buffs().getEotBuffs().size(), 2);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 

@@ -136,7 +136,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -434,9 +434,9 @@ TEST_F(PlayerProtectionTest, ProtectionLapsesWhenItsControllersNextTurnBegins)
     ASSERT_EQ(resolveCmd(players[0], aegis), Response::RespOk);
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_EQ(game->buffs().getEotBuffs()[0].duration.playerId, players[0]->getPlayerId());
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(game->buffs().getEotBuffs().size(), 1) << "an until-your-next-turn buff survives the end of the turn";
-    game->setActivePlayer(0); // its controller's next turn begins
+    game->turn().setActivePlayer(0); // its controller's next turn begins
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     const int life = players[0]->getCounters().value(0)->getCount();
     Server_Card *shock = place(players[1], "Shock", ZoneNames::STACK);

@@ -207,7 +207,7 @@ protected:
     int offeredAt(int phase)
     {
         const int before = zone(players[0], ZoneNames::STACK)->getCards().size();
-        game->setActivePhase(phase);
+        game->turn().setActivePhase(phase);
         const int made = zone(players[0], ZoneNames::STACK)->getCards().size() - before;
         clearStack();
         return made;

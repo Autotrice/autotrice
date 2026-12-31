@@ -319,7 +319,7 @@ TEST_F(DestroyAndCounterReplacementsTest, AtEotDestroyDutyIsSkippedForASelfRegen
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], pump, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Troll"), 1);
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Troll"), 0);
 }

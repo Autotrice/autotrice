@@ -1282,7 +1282,7 @@ public:
                 return reason;
             }
             for (int i = 0; i < choosers.size(); ++i) {
-                if (choosers.at(i)->getPlayerId() == ctx.game->getActivePlayer()) {
+                if (choosers.at(i)->getPlayerId() == ctx.game->turn().getActivePlayer()) {
                     std::rotate(choosers.begin(), choosers.begin() + i, choosers.end());
                     break;
                 }

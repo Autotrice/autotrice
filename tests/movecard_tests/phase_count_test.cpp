@@ -113,7 +113,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -218,7 +218,7 @@ TEST_F(PhaseCountTest, EachExtraUpkeepCountsOneMoreAndOnlyTheNthOffers)
     ASSERT_EQ(phase(players[0], 8), Response::RespOk);
     game->addExtraPhase(8, 1, 1, -1, 2);
     ASSERT_EQ(phase(players[0], 9), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 1);
+    EXPECT_EQ(game->turn().getActivePhase(), 1);
     tokens = offers(players[0]);
     ASSERT_EQ(tokens.size(), 2);
     EXPECT_EQ(tokens[1]->getName(), "Test Second");
@@ -236,7 +236,7 @@ TEST_F(PhaseCountTest, TheCountRestartsEachTurn)
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
     ASSERT_EQ(nextTurn(players[1]), Response::RespOk);
     ASSERT_EQ(nextTurn(players[2]), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     ASSERT_EQ(phase(players[0], 1), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 2) << "this turn's first upkeep counts from one again";
 }

@@ -236,7 +236,7 @@ TEST_F(ServerGamePimplTest, ExtraTurnsPhasesSkipsAndDesignations)
     EXPECT_TRUE(game->removeExtraPhase(epId));
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
 
-    const int skipId = game->addPhaseSkip(0, 1, 1, Server_Game::PhaseSkipSpan::NextOne);
+    const int skipId = game->addPhaseSkip(0, 1, 1, PhaseSkipSpan::NextOne);
     EXPECT_EQ(game->getPhaseSkipCount(0), 1);
     EXPECT_TRUE(game->phaseSkipUnused(skipId));
     EXPECT_TRUE(game->removePhaseSkip(skipId));

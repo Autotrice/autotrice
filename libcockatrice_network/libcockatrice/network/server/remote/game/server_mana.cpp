@@ -439,7 +439,7 @@ bool equipFirstFree(Server_Game *game,
             }
             const rules::AlternativeCostStatic alt = rules::AlternativeCostStatic::parse(line, face->svars);
             if (!alt.valid || !alt.firstEquipFree || !alt.reasons.isEmpty() ||
-                (alt.firstEquipYourTurnOnly && game->getActivePlayer() != payer->getPlayerId()) ||
+                (alt.firstEquipYourTurnOnly && game->turn().getActivePlayer() != payer->getPlayerId()) ||
                 abilityLossOf(game, library, card).kind != AbilityLossKind::None) {
                 continue;
             }
@@ -2735,13 +2735,13 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         // MANA-ACTIVATION-GATES: `SorcerySpeed$ True` is the casting timing (own main phase, empty stack). The
         // stack path can only advise, because its ability is already there; the mana path refuses instead.
         // Play by hand still works.
-        if (game->getActivePlayer() != player->getPlayerId() || !Server_Game::isMainPhase(game->getActivePhase()) ||
+        if (game->turn().getActivePlayer() != player->getPlayerId() || !TurnService::isMainPhase(game->turn().getActivePhase()) ||
             !game->getStackOrder().isEmpty()) {
             return refused(
                 QStringLiteral("%1 can only tap for mana in your main phase with an empty stack").arg(card->getName()));
         }
     }
-    if (!ability.activationPhases.isEmpty() && !ability.activationPhases.contains(game->getActivePhase())) {
+    if (!ability.activationPhases.isEmpty() && !ability.activationPhases.contains(game->turn().getActivePhase())) {
         // MANA-ACTIVATION-GATES: `ActivationPhases$` names the phases the ability may be used in (Mana Cache's
         // `Upkeep->Main2`). Play by hand still works.
         return refused(QStringLiteral("%1 can't tap for mana in this phase").arg(card->getName()));
@@ -4280,14 +4280,14 @@ QList<rules::AutoTapPermanent> ManaTapper::autoTapSources(const rules::SpendPurp
             }
             bool sorceryOnly = false;
             if (ability.sorcerySpeed) {
-                const bool isOwnMain = game->getActivePlayer() == player->getPlayerId() &&
-                                       Server_Game::isMainPhase(game->getActivePhase());
+                const bool isOwnMain = game->turn().getActivePlayer() == player->getPlayerId() &&
+                                       TurnService::isMainPhase(game->turn().getActivePhase());
                 if (!isOwnMain || !game->getStackOrder().isEmpty()) {
                     continue;
                 }
                 sorceryOnly = true;
             }
-            if (!ability.activationPhases.isEmpty() && !ability.activationPhases.contains(game->getActivePhase())) {
+            if (!ability.activationPhases.isEmpty() && !ability.activationPhases.contains(game->turn().getActivePhase())) {
                 continue;
             }
             if (conditionHolds(ability, face, card, player, game, library) != rules::Match::Yes) {
@@ -5547,9 +5547,9 @@ rules::BoardView costBoard(Server_Game *game,
     if (starting >= 0) {
         board.startingPlayer = starting == controller->getPlayerId();
     }
-    board.yourTurns = game->getTurnsTaken(controller->getPlayerId());
+    board.yourTurns = game->turn().getTurnsTaken(controller->getPlayerId());
     board.inOwnMainPhase =
-        game->getActivePlayer() == controller->getPlayerId() && Server_Game::isMainPhase(game->getActivePhase());
+        game->turn().getActivePlayer() == controller->getPlayerId() && TurnService::isMainPhase(game->turn().getActivePhase());
     board.isNight = game->getDayTime() == Server_Game::DayTime::Night;
     // A hand is hidden from everyone but its owner: the caster's own cards are listed so a typed condition such as
     // `IsPresent$ Land.YouOwn | PresentZone$ Hand` can be matched (the selector itself keeps to your own hand).
@@ -5867,7 +5867,7 @@ void considerCostStatic(CostChanges &out,
         if (mod.activator == Act::Opponent && controller == caster) {
             return;
         }
-        const bool casterIsActive = caster && caster->getPlayerId() == game->getActivePlayer();
+        const bool casterIsActive = caster && caster->getPlayerId() == game->turn().getActivePlayer();
         if ((mod.activator == Act::YouActive && (controller != caster || !casterIsActive)) ||
             (mod.activator == Act::Active && !casterIsActive) || (mod.activator == Act::NotActive && casterIsActive)) {
             return;
@@ -5961,7 +5961,7 @@ void considerCostStatic(CostChanges &out,
     }
     // Activator$: a line about another player's spells touches nothing here, whether or not the rest can be read.
     using Activator = rules::CostModifier::Activator;
-    const bool casterIsActive = caster && caster->getPlayerId() == game->getActivePlayer();
+    const bool casterIsActive = caster && caster->getPlayerId() == game->turn().getActivePlayer();
     if ((mod.activator == Activator::You && controller != caster) ||
         (mod.activator == Activator::Opponent && controller == caster) ||
         // You.Active / Player.Active / Player.!Active: the caster's turn decides.
@@ -7246,7 +7246,7 @@ bool altOptionHolds(Server_Game *game,
     } else if (alt.mayhem) {
         holds = game->getTurnHistory()->wasDiscarded(spell->getSerial()) ? rules::Match::Yes : rules::Match::No;
     } else if (alt.sneak) {
-        if (game->getActivePhase() != combat::DECLARE_BLOCKERS_PHASE ||
+        if (game->turn().getActivePhase() != combat::DECLARE_BLOCKERS_PHASE ||
             sneakAttackers(game, const_cast<Server_Player *>(player)).isEmpty()) {
             holds = rules::Match::No;
         }
@@ -8395,8 +8395,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                             break;
                         }
                     }
-                    const int phase = game->getActivePhase(); // the two main phases are 3 and 9
-                    if (game->getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) ||
+                    const int phase = game->turn().getActivePhase(); // the two main phases are 3 and 9
+                    if (game->turn().getActivePlayer() != player->getPlayerId() || (phase != 3 && phase != 9) ||
                         otherOnStack) {
                         return refusedPayment(
                             result,
@@ -8698,7 +8698,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 holds = game->getTurnHistory()->wasDiscarded(spell->getSerial()) ? rules::Match::Yes : rules::Match::No;
             } else if (alt.sneak) {
                 // KW-SNEAK: only during the declare blockers step, and only by returning an unblocked attacker.
-                if (game->getActivePhase() != combat::DECLARE_BLOCKERS_PHASE) {
+                if (game->turn().getActivePhase() != combat::DECLARE_BLOCKERS_PHASE) {
                     holds = rules::Match::No;
                     whyNot = QStringLiteral("sneak: cast it only during the declare blockers step");
                 } else if (sneakAttackers(game, player).isEmpty()) {
@@ -11266,7 +11266,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 event.eventAmount = value;
                 event.rollSides = sides;
                 event.rollHighest = kind == rules::TriggerSpec::Event::RolledDieOnce ? value : -1;
-                event.turnPlayerId = game->getActivePlayer();
+                event.turnPlayerId = game->turn().getActivePlayer();
                 game->noteTriggerEvent(event);
             }
         }

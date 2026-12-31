@@ -178,7 +178,7 @@ TEST_F(AnimateRemoveAllTest, TargetedAnimateStripsAbilitiesUntilTurnEndAndUndoRe
     game->recomputeStatics(ges);
     EXPECT_FALSE(flies(hero));
     EXPECT_EQ(hero->getPT(), QString("1/1"));
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(flies(hero));
 
@@ -202,7 +202,7 @@ TEST_F(AnimateRemoveAllTest, PermanentDurationSurvivesTheTurnButOnlyOnTheTarget)
     ASSERT_EQ(arrow(players[0], spell, hero), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(flies(hero));
     EXPECT_TRUE(flies(other));
 }

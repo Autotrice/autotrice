@@ -315,7 +315,7 @@ protected:
     {
         geoderm = place(players[0], "Test Geoderm");
         Server_Card *fortress = place(players[1], "Test Fortress");
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         Command_DeclareAttacker cmd;
         cmd.set_card_id(geoderm->getId());
         cmd.set_defender_player_id(1);

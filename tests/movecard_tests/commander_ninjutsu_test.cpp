@@ -122,7 +122,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -297,7 +297,7 @@ Response::ResponseCode combatStep(Server_Player *p, Command_ConfirmCombat::Step 
     Server_Player *p = players[0];                                                                                     \
     Server_Card *bear = put(p, "Test Bear");                                                                           \
     ASSERT_NE(bear, nullptr);                                                                                          \
-    game->setActivePhase(5);                                                                                           \
+    game->turn().setActivePhase(5);                                                                                           \
     {                                                                                                                  \
         Command_DeclareAttacker decl;                                                                                  \
         decl.set_card_id(bear->getId());                                                                               \
@@ -308,7 +308,7 @@ Response::ResponseCode combatStep(Server_Player *p, Command_ConfirmCombat::Step 
         GameEventStorage gesd;                                                                                         \
         ASSERT_EQ(p->cmdDeclareAttacker(decl, rcd, gesd), Response::RespOk);                                           \
         ASSERT_EQ(combatStep(p, Command_ConfirmCombat::ATTACKERS, gesd), Response::RespOk);                            \
-        game->setActivePhase(6);                                                                                       \
+        game->turn().setActivePhase(6);                                                                                       \
         ASSERT_EQ(combatStep(players[1], Command_ConfirmCombat::BLOCKERS, gesd), Response::RespOk);                    \
     }
 

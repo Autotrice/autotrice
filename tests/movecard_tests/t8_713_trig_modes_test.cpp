@@ -212,8 +212,8 @@ class PlottedTriggerTest : public ActivateAbilityTest
 protected:
     void mainPhase()
     {
-        game->setActivePlayer(0);
-        game->setActivePhase(3);
+        game->turn().setActivePlayer(0);
+        game->turn().setActivePhase(3);
     }
 
     /// Plots "Test Plotter" the way a client does: a Command_MoveCard from hand to exile.

@@ -271,7 +271,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         const QList<Server_Player *> group = definedPlayers(spec);
         Server_Player *active = nullptr;
         for (Server_Player *candidate : serverrules::livePlayers(handlerContext.game)) {
-            if (candidate->getPlayerId() == handlerContext.game->getActivePlayer()) {
+            if (candidate->getPlayerId() == handlerContext.game->turn().getActivePlayer()) {
                 active = candidate;
             }
         }
@@ -853,7 +853,7 @@ void noteExploited(Server_Game *game,
     serverrules::applyPublicIdentity(event, sacrificed);
     event.token = sacrificed->getDestroyOnZoneChange();
     event.controllerId = controllerId;
-    event.turnPlayerId = game->getActivePlayer();
+    event.turnPlayerId = game->turn().getActivePlayer();
     event.facts = factsOf(library, sacrificed, true, false);
     event.blockerCard = exploiter; // TriggerEventRule::subjectHasBlocker: the second party, judged by ValidSource$
     event.blockerControllerId = exploiter->getZone()->getPlayer()->getPlayerId();

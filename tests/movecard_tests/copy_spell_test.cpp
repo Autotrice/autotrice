@@ -156,7 +156,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -438,8 +438,8 @@ TEST_F(CopySpellTest, ACopyIsNotCountedAsCastSinceYourLastTurn)
     ASSERT_EQ(resolveCmd(players[0], twin), Response::RespOk);
     ASSERT_EQ(copiesOn(players[0]).size(), 1);
     EXPECT_EQ(count(), 2) << "the two spells cast, not the copy";
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     EXPECT_EQ(count(), 2) << "still the previous turn's two casts on the next turn";
 }
 

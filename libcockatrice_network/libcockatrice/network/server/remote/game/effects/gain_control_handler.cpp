@@ -231,7 +231,7 @@ public:
             ce.duration = serverrules::Duration::endOfCombat();
         } else if (untilEndOfTurn) {
             ce.duration = endsAtPlayerTurn >= 0
-                              ? serverrules::Duration::untilEndOfTurnOf(endsAtPlayerTurn, game->getTurnNumber())
+                              ? serverrules::Duration::untilEndOfTurnOf(endsAtPlayerTurn, game->turn().getTurnNumber())
                               : serverrules::Duration();
         } else if (whileSource) {
             ce.duration = serverrules::Duration::permanent();

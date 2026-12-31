@@ -208,9 +208,9 @@ TEST_F(CloneTargetTest, UntilYourNextTurnEndsAsTheControllersTurnBeginsNotAtClea
     const int theirs = players[1]->getPlayerId();
     EXPECT_EQ(bear->getTempCopyDuration().kind, serverrules::Duration::Kind::UntilPlayerTurn);
     EXPECT_EQ(bear->getTempCopyDuration().playerId, mine);
-    game->setActivePlayer(theirs); // my turn ends and an opponent's begins: the copy stays
+    game->turn().setActivePlayer(theirs); // my turn ends and an opponent's begins: the copy stays
     EXPECT_EQ(bear->getCopyOf(), QString("Test Giant"));
-    game->setActivePlayer(mine); // my next turn begins: it ends
+    game->turn().setActivePlayer(mine); // my next turn begins: it ends
     EXPECT_FALSE(bear->isTempCopy());
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
 }
@@ -454,7 +454,7 @@ TEST_F(CloneTargetTest, ACopyOverARunningCopyThatEndsAtTheSameTimeIsAllowedAndEn
         ASSERT_TRUE(bear->isTempCopy());
     }
     EXPECT_FALSE(bear->getCopyOf().isEmpty());
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_FALSE(bear->isTempCopy());
     EXPECT_TRUE(bear->getCopyOf().isEmpty()); // back to what it was before the first copy
 }
@@ -482,9 +482,9 @@ TEST_F(CloneTargetTest, UntilYourNextTurnIsTheTurnOfThePlayerWhoseAbilityMadeThe
     // The same player's second copy is the same ending time.
     EffectPlan again;
     EXPECT_EQ(planLine(*this, line, nullptr, theirs, {}, again, nullptr, players[0]).toStdString(), std::string());
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     EXPECT_TRUE(theirs->isTempCopy());
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     EXPECT_FALSE(theirs->isTempCopy());
 }
 
@@ -525,7 +525,7 @@ TEST_F(CloneTargetTest, UndoOfASecondSameTimeCopyBringsTheFirstBackWithItsCopyMo
     EXPECT_EQ(bear->getCopyMods().addTypes, modsFirst.addTypes);
     EXPECT_EQ(bear->getAnnotation(), noteFirst);
     EXPECT_TRUE(bear->isTempCopy()); // copy 1 is still running and still ends at end of turn
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_FALSE(bear->isTempCopy());
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
 }

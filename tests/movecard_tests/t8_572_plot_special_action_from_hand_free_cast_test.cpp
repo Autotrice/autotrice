@@ -261,16 +261,16 @@ protected:
     /// Main phase of player 0's turn with an empty stack: where the plot action is legal.
     void mainPhase()
     {
-        game->setActivePlayer(0);
-        game->setActivePhase(3);
+        game->turn().setActivePlayer(0);
+        game->turn().setActivePhase(3);
     }
 
     /// A later turn of player 0's: the epoch moves on.
     void nextOwnTurn()
     {
-        game->setActivePlayer(1);
-        game->setActivePlayer(0);
-        game->setActivePhase(3);
+        game->turn().setActivePlayer(1);
+        game->turn().setActivePlayer(0);
+        game->turn().setActivePhase(3);
     }
 
     Server_Card *plot(const QString &name, GameEventStorage &ges, bool expectOk = true)
@@ -392,7 +392,7 @@ TEST_F(PlotTest, LaterCastIsRefusedOutsideTheMainPhaseEvenForAnInstant)
     Server_Card *card = plot(QStringLiteral("Test Plot Instant"), ges);
     ASSERT_NE(card, nullptr);
     nextOwnTurn();
-    game->setActivePhase(4); // combat: an instant could be cast, a plotted card may not
+    game->turn().setActivePhase(4); // combat: an instant could be cast, a plotted card may not
     Server_Card *spell = move(card, ZoneNames::EXILE, ZoneNames::STACK, false);
     ASSERT_NE(spell, nullptr);
     Response::ResponseCode code = Response::RespOk;
@@ -403,8 +403,8 @@ TEST_F(PlotTest, LaterCastIsRefusedOutsideTheMainPhaseEvenForAnInstant)
 TEST_F(PlotTest, NotPlottedOutsideTheMainPhaseOrWithoutThePlotKeyword)
 {
     startGame();
-    game->setActivePlayer(0);
-    game->setActivePhase(4);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(4);
     GameEventStorage ges;
     Server_Card *late = plot(QStringLiteral("Test Plotter"), ges, /*expectOk=*/false);
     ASSERT_NE(late, nullptr);

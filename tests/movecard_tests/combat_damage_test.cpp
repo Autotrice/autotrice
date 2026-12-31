@@ -162,7 +162,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -283,13 +283,13 @@ protected:
     /// Declares @p attacker (player 0) at player 1, confirms the attackers and moves to declare blockers.
     void attackAndAdvance(const QList<Server_Card *> &attackers)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         for (Server_Card *card : attackers) {
             declareOk(card);
         }
         GameEventStorage ges;
         ASSERT_EQ(confirm(players[0], ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         ASSERT_TRUE(game->getCombat().isActive());
     }
 
@@ -356,7 +356,7 @@ TEST_F(CombatDamageTest, UnblockedAttackersHitThePlayerAndMoveToCombatDamage)
     EXPECT_EQ(players[1]->getLifeTotal(), 40 - 5);
     EXPECT_EQ(players[2]->getLifeTotal(), 40);
     EXPECT_EQ(game->getCombat().getDamageStep(), 2);
-    EXPECT_EQ(game->getActivePhase(), 7);
+    EXPECT_EQ(game->turn().getActivePhase(), 7);
     ASSERT_EQ(noticesOf(ges, Event_GameLogNotice::COMBAT_DAMAGE_DEALT).size(), 1);
     EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::COMBAT_DAMAGE_DEALT).first().value(), 2);
     EXPECT_FALSE(combatEventsOf(ges).isEmpty());
@@ -435,13 +435,13 @@ TEST_F(CombatDamageTest, NeedsConfirmedDeclarationsAndTheRightPhase)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bear);
     GameEventStorage ges;
     ResponseContainer rc(0);
     EXPECT_EQ(dealRaw(players[0], ges, rc), Response::RespContextError);
     ASSERT_EQ(confirm(players[0], ges), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     GameEventStorage g2;
     EXPECT_EQ(dealRaw(players[0], g2, rc), Response::RespContextError); // blockers not confirmed
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
@@ -509,7 +509,7 @@ TEST_F(CombatDamageTest, FirstStrikeStepComesFirstAndDoubleStrikeDealsTwice)
     ASSERT_EQ(dealRaw(players[0], first, rc), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 40 - 2 - 3); // striker and duelist only
     EXPECT_EQ(game->getCombat().getDamageStep(), 1);
-    EXPECT_EQ(game->getActivePhase(), kDeclareBlockers + 1);
+    EXPECT_EQ(game->turn().getActivePhase(), kDeclareBlockers + 1);
     EXPECT_EQ(noticesOf(first, Event_GameLogNotice::COMBAT_DAMAGE_DEALT).first().value(), 1);
 
     GameEventStorage second;
@@ -1098,11 +1098,11 @@ TEST_F(CombatDamageTest, CombatDamageToAnAttackedPlaneswalkerRemovesLoyaltyAndUn
     Server_Card *walker = put(players[1], "Test Walker");
     setCounters(players[1], walker, "loyalty", 4);
     ASSERT_EQ(countersOf(walker, "loyalty"), 4);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bear, 1, walker->getId());
     GameEventStorage g;
     ASSERT_EQ(confirm(players[0], g), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(confirmBlocks(players[1], g), Response::RespOk);
 
     ResponseContainer prc(0);
@@ -1134,12 +1134,12 @@ TEST_F(CombatDamageTest, LethalDamageToAnAttackedPlaneswalkerSendsItToTheGraveya
     Server_Card *ogre = put(players[0], "Test Ogre");
     Server_Card *walker = put(players[1], "Test Walker");
     setCounters(players[1], walker, "loyalty", 4);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bear, 1, walker->getId());
     declareOk(ogre, 1, walker->getId());
     GameEventStorage g;
     ASSERT_EQ(confirm(players[0], g), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(confirmBlocks(players[1], g), Response::RespOk);
     ResponseContainer rc(0);
     GameEventStorage ges;
@@ -1176,11 +1176,11 @@ TEST_F(CombatDamageTest, CombatDamageToAnAttackedBattleRemovesDefenseCountersAnd
     Server_Card *siege = put(players[1], "Test Siege");
     setCounters(players[1], siege, "defense", 5);
     ASSERT_EQ(countersOf(siege, "defense"), 5);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(ogre, 1, siege->getId());
     GameEventStorage g;
     ASSERT_EQ(confirm(players[0], g), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(confirmBlocks(players[1], g), Response::RespOk);
     ResponseContainer rc(0);
     GameEventStorage ges;
@@ -1202,12 +1202,12 @@ TEST_F(CombatDamageTest, ABattleWithNoDefenseLeftGoesToItsOwnersGraveyard)
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *siege = put(players[1], "Test Siege");
     setCounters(players[1], siege, "defense", 5);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(ogre, 1, siege->getId());
     declareOk(bear, 1, siege->getId());
     GameEventStorage g;
     ASSERT_EQ(confirm(players[0], g), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(confirmBlocks(players[1], g), Response::RespOk);
     ResponseContainer rc(0);
     GameEventStorage ges;
@@ -1237,12 +1237,12 @@ TEST_F(CombatDamageTest, LifelinkAndInfectOnAnAttackedPlaneswalkerKeepTheirRules
     Server_Card *plague = put(players[0], "Test Plague Rat");
     Server_Card *walker = put(players[1], "Test Walker");
     setCounters(players[1], walker, "loyalty", 4);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(vampire, 1, walker->getId());
     declareOk(plague, 1, walker->getId());
     GameEventStorage g;
     ASSERT_EQ(confirm(players[0], g), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(confirmBlocks(players[1], g), Response::RespOk);
     ResponseContainer rc(0);
     GameEventStorage ges;
@@ -1261,11 +1261,11 @@ TEST_F(CombatDamageTest, ExplicitAssignmentsMayDamageAnAttackedPlaneswalkerOnly)
     Server_Card *other = put(players[1], "Test Siege");
     setCounters(players[1], walker, "loyalty", 4);
     setCounters(players[1], other, "defense", 5);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bear, 1, walker->getId());
     GameEventStorage g;
     ASSERT_EQ(confirm(players[0], g), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(confirmBlocks(players[1], g), Response::RespOk);
     ResponseContainer rc(0);
     CombatAssignment onOther = assignment(0, bear->getId(), 1, 1);
@@ -1629,7 +1629,7 @@ TEST_F(CombatDamageTest, UndoIsRefusedOncePlayersChangeTheBoardOrAnotherUnitIsOn
     EXPECT_TRUE(rewindvote::isPending(game));
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
 
-    game->setActivePhase(kMain2); // combat ends; the unit is still on the history but can't be undone
+    game->turn().setActivePhase(kMain2); // combat ends; the unit is still on the history but can't be undone
     GameEventStorage late;
     EXPECT_EQ(players[0]->cmdUndoResolve(undo, urc, late), Response::RespContextError);
     EXPECT_EQ(players[1]->getLifeTotal(), 38);

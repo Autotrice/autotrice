@@ -235,7 +235,7 @@ protected:
     /// Player 0 attacks player @p defender with a 2/2, unblocked, up to the combat damage.
     void hit(int defender)
     {
-        game->setActivePhase(5); // declare attackers
+        game->turn().setActivePhase(5); // declare attackers
         Server_Card *bear = put(players[0], "Test Bear");
         bear->setPT("2/2"); // the server only knows P/T from the client's card database
         ResponseContainer rc(0);
@@ -248,7 +248,7 @@ protected:
         Command_ConfirmCombat confirm;
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(6); // declare blockers
+        game->turn().setActivePhase(6); // declare blockers
         confirm.set_step(Command_ConfirmCombat::BLOCKERS);
         ASSERT_EQ(players[defender]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
         Command_DealCombatDamage damage;
@@ -295,8 +295,8 @@ TEST_F(ActingPlayerDefinedTest, YouManifestTheTopCardOfTheUpkeepPlayersLibrary)
 {
     startGame();
     put(players[0], "Test Library Thief");
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePhase(1);
     expectPlayer0TakesTheTopCardOf(1, false, 0);
 }
 
@@ -323,8 +323,8 @@ TEST_F(ActingPlayerDefinedTest, OnlyTheLibrarysPlayerSeesItsNextTopCard)
 {
     startGame();
     put(players[0], "Test Library Thief");
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePhase(1);
     zone(players[1], ZoneNames::DECK)->setAlwaysLookAtTopCard(true);
     for (auto *ui : uis) {
         ui->revealedLibraries.clear();

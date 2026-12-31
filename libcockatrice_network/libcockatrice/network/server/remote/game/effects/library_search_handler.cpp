@@ -187,7 +187,7 @@ public:
             TriggerEvent event;
             event.kind = rules::TriggerSpec::Event::SearchedLibrary;
             event.controllerId = player->getPlayerId();
-            event.turnPlayerId = game->getActivePlayer();
+            event.turnPlayerId = game->turn().getActivePlayer();
             game->noteTriggerEvent(event);
         }
         auto shuffleLibrary = [&]() {

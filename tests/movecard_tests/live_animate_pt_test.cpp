@@ -194,7 +194,7 @@ TEST_F(LiveAnimatePtTest, TombFollowsTheGraveyardAndEndsWithTheTurn)
     ASSERT_NE(bear, nullptr);
     game->recomputeStatics(ges);
     EXPECT_EQ(tomb->getPT(), QString("4/4"));
-    game->setActivePlayer(1); // the animation lapses at end of turn
+    game->turn().setActivePlayer(1); // the animation lapses at end of turn
     game->recomputeStatics(ges);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(tomb->getPT().isEmpty());
@@ -237,7 +237,7 @@ TEST_F(LiveAnimatePtTest, CharacteristicDefiningCountFollowsLandsAndYieldsToABas
     game->recomputeStatics(ges2);
     EXPECT_EQ(land->getPT(), QString("5/5"));
     // the permanent animation outlasts the turn
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     game->recomputeStatics(ges2);
     EXPECT_EQ(land->getPT(), QString("2/2"));
     // and leaves with the permanent

@@ -474,7 +474,7 @@ void noteAttachedEvent(Server_Game *game, Server_Card *attachment, Server_Card *
     event.attachedTo = host;
     event.attachedToZoneChanges = host->getZoneChanges();
     event.attachedToControllerId = hostZone && hostZone->getPlayer() ? hostZone->getPlayer()->getPlayerId() : -1;
-    event.turnPlayerId = game->getActivePlayer();
+    event.turnPlayerId = game->turn().getActivePlayer();
     const rules::CardScriptLibrary *library =
         game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
     if (library) {
@@ -838,7 +838,7 @@ static TriggerEvent zoneBatchBefore(Server_Game *game,
     event.kind = rules::TriggerSpec::Event::ChangesZoneAll;
     event.originZone = startzone->getName();
     event.destinationZone = targetzone->getName();
-    event.turnPlayerId = game->getActivePlayer();
+    event.turnPlayerId = game->turn().getActivePlayer();
     return event;
 }
 
@@ -1151,7 +1151,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 zcEv.spellResolved = startzone->getName() == ZoneNames::STACK && card.card->isSpellResolved();
                 zcEv.ownerId = !toTable ? targetId : (!fromTable ? startId : -1);
                 zcEv.controllerId = fromTable ? startId : (toTable ? targetId : zcEv.ownerId);
-                zcEv.turnPlayerId = game->getActivePlayer();
+                zcEv.turnPlayerId = game->turn().getActivePlayer();
                 if (shown && !zcEv.faceDown) {
                     if (lki && lki->hasZoneFacts) {
                         zcEv.facts = lki->zoneFacts;
@@ -1963,7 +1963,7 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
 
     setConceded(true);
     // CR 722: a conceded controller or controlled player ends that control; everyone's state names who controls whom.
-    if (game->dropTurnControlOf(playerId)) {
+    if (game->turn().dropTurnControlOf(playerId)) {
         game->markRewindResync();
     }
     undoentries::forgetHistory(game);
@@ -1994,7 +1994,7 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
 
     // If this player is active, nextTurn() sends the next holder's designation immediately, before
     // the caller flushes `ges`. Flush the clear first so clients never see two simultaneous holders.
-    if (game->getActivePlayer() == playerId) {
+    if (game->turn().getActivePlayer() == playerId) {
         GameEventStorage designationGes;
         game->passDesignationsFrom(playerId, designationGes);
         designationGes.sendToGame(game);
@@ -2003,8 +2003,8 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
     }
 
     game->stopGameIfFinished();
-    if (game->getGameStarted() && (game->getActivePlayer() == playerId)) {
-        game->nextTurn();
+    if (game->getGameStarted() && (game->turn().getActivePlayer() == playerId)) {
+        game->turn().nextTurn();
     }
     game->finishPregameIfReady(); // a conceding player no longer delays the others' keeps
 
@@ -3426,7 +3426,7 @@ Server_AbstractPlayer::cmdCreateArrow(const Command_CreateArrow &cmd, ResponseCo
         }
     }
 
-    int currentPhase = game->getActivePhase();
+    int currentPhase = game->turn().getActivePhase();
     int deletionPhase = cmd.has_delete_in_phase() ? cmd.delete_in_phase() : currentPhase;
     auto arrow = new Server_Arrow(game->generateArrowId(), startCard, targetItem, cmd.arrow_color(), currentPhase,
                                   deletionPhase);

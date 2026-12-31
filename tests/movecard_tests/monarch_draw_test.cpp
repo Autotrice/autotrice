@@ -253,7 +253,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
         GameEventStorage ges;
         game->setDesignationHolder(Command_SetDesignation::MONARCH, players[0]->getPlayerId(), ges);
         ASSERT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), players[0]->getPlayerId());
@@ -324,7 +324,7 @@ TEST_F(MonarchDrawTest, ThoughtReflectionDoublesTheMonarchDraw)
     put(players[0], "Test Reflection", ZoneNames::TABLE);
     const int hand = size(players[0], ZoneNames::HAND);
     const int library = size(players[0], ZoneNames::DECK);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_EQ(size(players[0], ZoneNames::HAND), hand + 2);
     EXPECT_EQ(size(players[0], ZoneNames::DECK), library - 2);
     EXPECT_EQ(uis[0]->count(Event_GameLogNotice::MONARCH_DRAW), 1);
@@ -337,7 +337,7 @@ TEST_F(MonarchDrawTest, OpponentsThoughtReflectionDoesNotStopTheDraw)
     startGame();
     put(players[2], "Test Reflection", ZoneNames::TABLE);
     const int hand = size(players[0], ZoneNames::HAND);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_EQ(size(players[0], ZoneNames::HAND), hand + 1);
     EXPECT_EQ(uis[0]->count(Event_GameLogNotice::MONARCH_DRAW), 1);
     EXPECT_EQ(refusals(), 0);
@@ -349,7 +349,7 @@ TEST_F(MonarchDrawTest, EmptyLibraryWithLaboratoryManiacOffersTheDrawInsteadOfAn
     put(players[0], "Test Maniac", ZoneNames::TABLE);
     emptyLibrary(players[0]);
     uis[0]->all.clear();
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     // CY2: the Win body replaces the draw, so the draw is offered on the stack and no loss is announced.
     EXPECT_EQ(uis[0]->count(Event_GameLogNotice::EMPTY_LIBRARY_DRAW), 0);
     EXPECT_EQ(uis[0]->count(Event_GameLogNotice::MONARCH_DRAW), 0);
@@ -366,10 +366,10 @@ TEST_F(MonarchDrawTest, BodyReplacementOffersOneDrawEvenWhenTheEndStepIsReentere
     put(players[0], "Test Win Rep", ZoneNames::TABLE);
     const int hand = size(players[0], ZoneNames::HAND);
     const int library = size(players[0], ZoneNames::DECK);
-    game->setActivePhase(kEndStep);
-    game->setActivePhase(9);
-    game->setActivePhase(kEndStep);
-    game->nextTurn();
+    game->turn().setActivePhase(kEndStep);
+    game->turn().setActivePhase(9);
+    game->turn().setActivePhase(kEndStep);
+    game->turn().nextTurn();
     EXPECT_EQ(uis[0]->count(Event_GameLogNotice::TRIGGER_OFFERED), 1);
     EXPECT_EQ(size(players[0], ZoneNames::STACK), 1);
     EXPECT_EQ(size(players[0], ZoneNames::HAND), hand);
@@ -384,7 +384,7 @@ TEST_F(MonarchDrawTest, ResolvingTheOfferRunsTheBodyNotAPlainDraw)
     put(players[0], "Test Win Rep", ZoneNames::TABLE);
     const int library = size(players[0], ZoneNames::DECK);
     const int hand = size(players[0], ZoneNames::HAND);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     ASSERT_EQ(size(players[0], ZoneNames::STACK), 1);
     Server_Card *offer = zone(players[0], ZoneNames::STACK)->getCards().first();
     Command_ResolveCard cmd;
@@ -402,7 +402,7 @@ TEST_F(MonarchDrawTest, BodyReplacementOffersTheDrawInAThreePlayerGame)
     startGame();
     put(players[0], "Test Win Rep", ZoneNames::TABLE);
     const int hand = size(players[0], ZoneNames::HAND);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_EQ(uis[0]->count(Event_GameLogNotice::TRIGGER_OFFERED), 1);
     EXPECT_EQ(size(players[0], ZoneNames::STACK), 1);
     EXPECT_EQ(size(players[0], ZoneNames::HAND), hand);
@@ -416,7 +416,7 @@ TEST_F(MonarchDrawTest, OpponentsBodyReplacementDoesNotOfferInAThreePlayerGame)
     startGame();
     put(players[2], "Test Win Rep", ZoneNames::TABLE);
     const int hand = size(players[0], ZoneNames::HAND);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_EQ(size(players[0], ZoneNames::HAND), hand + 1);
     EXPECT_EQ(size(players[0], ZoneNames::STACK), 0);
     EXPECT_EQ(uis[0]->count(Event_GameLogNotice::MONARCH_DRAW), 1);
@@ -427,7 +427,7 @@ TEST_F(MonarchDrawTest, UnsupportedBodyStaysRefused)
     startGame();
     put(players[0], "Test Odd Rep", ZoneNames::TABLE);
     const int hand = size(players[0], ZoneNames::HAND);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_EQ(size(players[0], ZoneNames::HAND), hand);
     EXPECT_EQ(size(players[0], ZoneNames::STACK), 0);
     expectOneRefusalNaming("Test Odd Rep");
@@ -438,7 +438,7 @@ TEST_F(MonarchDrawTest, LaboratoryManiacWithCardsInLibraryStillDraws)
     startGame();
     put(players[0], "Test Maniac", ZoneNames::TABLE);
     const int hand = size(players[0], ZoneNames::HAND);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_EQ(size(players[0], ZoneNames::HAND), hand + 1);
     EXPECT_EQ(uis[0]->count(Event_GameLogNotice::MONARCH_DRAW), 1);
     EXPECT_EQ(refusals(), 0);
@@ -450,7 +450,7 @@ TEST_F(MonarchDrawTest, DredgeInGraveyardLeavesTheDraw)
     put(players[0], "Test Dredger", ZoneNames::GRAVE);
     ASSERT_GE(size(players[0], ZoneNames::DECK), 5);
     const int hand = size(players[0], ZoneNames::HAND);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_EQ(size(players[0], ZoneNames::HAND), hand);
     expectOneRefusalNaming("Test Dredger");
 }
@@ -464,7 +464,7 @@ TEST_F(MonarchDrawTest, DredgeWithTooFewCardsInLibraryStillDraws)
     ASSERT_EQ(size(players[0], ZoneNames::DECK), 4);
     const int hand = size(players[0], ZoneNames::HAND);
     uis[0]->all.clear();
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_EQ(size(players[0], ZoneNames::HAND), hand + 1);
     EXPECT_EQ(refusals(), 0);
 }
@@ -473,7 +473,7 @@ TEST_F(MonarchDrawTest, NoReplacementStillDraws)
 {
     startGame();
     const int hand = size(players[0], ZoneNames::HAND);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_EQ(size(players[0], ZoneNames::HAND), hand + 1);
     EXPECT_EQ(uis[0]->count(Event_GameLogNotice::MONARCH_DRAW), 1);
     EXPECT_EQ(refusals(), 0);
@@ -484,7 +484,7 @@ TEST_F(MonarchDrawTest, EmptyLibraryWithoutReplacementStillAnnounces)
     startGame();
     emptyLibrary(players[0]);
     uis[0]->all.clear();
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_EQ(uis[0]->count(Event_GameLogNotice::EMPTY_LIBRARY_DRAW), 1);
     EXPECT_EQ(uis[0]->count(Event_GameLogNotice::MONARCH_DRAW), 0);
     EXPECT_EQ(refusals(), 0);
@@ -495,17 +495,17 @@ TEST_F(MonarchDrawTest, OneNoticeWhenTheEndStepIsSkippedOrReentered)
     startGame();
     put(players[0], "Test Dredger", ZoneNames::GRAVE);
     // The turn ends without the end step being entered: one notice from nextTurn.
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(refusals(), 1);
 
     // Back to the monarch's turn: entering the end step, re-entering it and ending the turn is one notice.
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     const int before = refusals();
-    game->setActivePhase(kEndStep);
-    game->setActivePhase(9);
-    game->setActivePhase(kEndStep);
-    game->nextTurn();
+    game->turn().setActivePhase(kEndStep);
+    game->turn().setActivePhase(9);
+    game->turn().setActivePhase(kEndStep);
+    game->turn().nextTurn();
     EXPECT_EQ(refusals(), before + 1);
 }
 

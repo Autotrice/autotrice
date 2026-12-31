@@ -251,7 +251,7 @@ TEST_F(ContinuousAddabilityTest, GrantedAbilityBehindAPlayerTurnGateIsOfferedOnI
     startGame();
     Server_Card *grantor = put(players[0], "Test OwnTurn");
     Server_Card *bear = put(players[0], "Test Bear");
-    ASSERT_EQ(game->getActivePlayer(), 0);
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
     Command_ActivateAbility cmd;
     cmd.set_card_id(bear->getId());
     cmd.set_ability_key(keyOf(grantor));
@@ -265,7 +265,7 @@ TEST_F(ContinuousAddabilityTest, GrantedAbilityBehindAnOpponentTurnGateIsNotOffe
     startGame();
     Server_Card *grantor = put(players[0], "Test FoeTurn");
     Server_Card *bear = put(players[0], "Test Bear");
-    ASSERT_EQ(game->getActivePlayer(), 0);
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
     Command_ActivateAbility cmd;
     cmd.set_card_id(bear->getId());
     cmd.set_ability_key(keyOf(grantor));

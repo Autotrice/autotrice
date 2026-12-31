@@ -186,7 +186,7 @@ TEST_F(AnimatePlayStaticsTest, ExtraLandPlaysEndWithTheTurn)
     Server_Card *bear = put(players[0], "Test Bear");
     cast("Test Landgift", bear);
     EXPECT_EQ(serverrules::maxLandPlays(game, 0), 3);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(serverrules::maxLandPlays(game, 0), 1);
 }

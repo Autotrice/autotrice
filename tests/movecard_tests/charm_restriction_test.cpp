@@ -353,7 +353,7 @@ TEST_F(CharmRestrictionTest, ThisTurnForgetsOnTheNextTurn)
     GameEventStorage g4;
     ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {0}, g4), Response::RespOk);
     // A later turn starts clean: the picks are still remembered, but they belong to another turn.
-    game->nextTurn();
+    game->turn().nextTurn();
     Server_Card *third = activate(players[0], pulse, 0);
     GameEventStorage g5;
     ASSERT_EQ(resolve(players[0], third, g5), Response::RespOk) << refusalOf(g5).toStdString();

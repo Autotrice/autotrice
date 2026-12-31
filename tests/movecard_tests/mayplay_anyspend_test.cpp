@@ -133,7 +133,7 @@ TEST_F(MayplayAnyspendTest, AnyColorPermissionLetsGreenPayRed)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     put(p, "Test Any Crypt");
     Server_Card *giant = put(p, "Test Giant", ZoneNames::GRAVE);
     Server_Counter *g = counter(p, "g");
@@ -167,7 +167,7 @@ TEST_F(MayplayAnyspendTest, PlainPermissionDoesNotPayAcrossColors)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     put(p, "Test Plain Crypt");
     Server_Card *giant = put(p, "Test Giant", ZoneNames::GRAVE);
     Server_Counter *g = counter(p, "g");

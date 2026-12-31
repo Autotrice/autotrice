@@ -354,7 +354,7 @@ public:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         EXPECT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        game->setActivePhase(3); // first main phase
+        game->turn().setActivePhase(3); // first main phase
     }
 
     ~Table()

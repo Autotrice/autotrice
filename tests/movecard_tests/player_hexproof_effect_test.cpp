@@ -142,7 +142,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -379,7 +379,7 @@ TEST_F(PlayerHexproofEffectTest, TheBuffEndsWithTheTurn)
     ASSERT_NE(cloak, nullptr);
     ASSERT_EQ(resolveCmd(players[0], cloak), Response::RespOk);
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     Server_Card *shock = place(players[1], "Shock", ZoneNames::STACK);
     ASSERT_NE(shock, nullptr);
@@ -393,14 +393,14 @@ TEST_F(PlayerHexproofEffectTest, UntilYourNextTurnSurvivesTheEndOfTheTurnAndSays
     ASSERT_NE(cloak, nullptr);
     ASSERT_EQ(resolveCmd(players[0], cloak), Response::RespOk);
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     Server_Card *shock = place(players[1], "Shock", ZoneNames::STACK);
     ASSERT_NE(shock, nullptr);
     const QString refusal = serverrules::cantTargetPlayerRefusal(game, server.library, players[1], shock, players[0]);
     EXPECT_FALSE(refusal.isEmpty());
     EXPECT_EQ(refusal.indexOf("this turn"), -1) << refusal.toStdString();
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(serverrules::cantTargetPlayerRefusal(game, server.library, players[1], shock, players[0]).isEmpty());
 }

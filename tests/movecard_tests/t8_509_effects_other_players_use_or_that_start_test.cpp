@@ -175,7 +175,7 @@ TEST(NextTurnEffectSupport, RepeatEachNextTurnForEachPlayerIsSupported)
 TEST_F(NextTurnEffectTest, OpponentsMayCastNowAreBarredInTheirNextTurnOnlyAndFreeAfter)
 {
     startGame();
-    const int me = game->getActivePlayer();
+    const int me = game->turn().getActivePlayer();
     Server_Player *caster = players[me];
     Server_Player *left = players[(me + 1) % 3];
     Server_Player *right = players[(me + 2) % 3];
@@ -193,16 +193,16 @@ TEST_F(NextTurnEffectTest, OpponentsMayCastNowAreBarredInTheirNextTurnOnlyAndFre
     EXPECT_TRUE(refusal(left, zapL).isEmpty());
     EXPECT_TRUE(refusal(right, zapR).isEmpty());
     // The next player's turn: only that player is barred.
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), left->getPlayerId());
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), left->getPlayerId());
     EXPECT_FALSE(refusal(left, zapL).isEmpty());
     EXPECT_TRUE(refusal(right, zapR).isEmpty());
     EXPECT_TRUE(refusal(caster, zapMe).isEmpty());
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), right->getPlayerId());
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), right->getPlayerId());
     EXPECT_TRUE(refusal(left, zapL).isEmpty()) << "the first opponent's turn is over";
     EXPECT_FALSE(refusal(right, zapR).isEmpty());
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_TRUE(refusal(right, zapR).isEmpty());
     EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "both effects ended with their turns";
 }
@@ -210,11 +210,11 @@ TEST_F(NextTurnEffectTest, OpponentsMayCastNowAreBarredInTheirNextTurnOnlyAndFre
 TEST_F(NextTurnEffectTest, UndoRemovesBothEffects)
 {
     startGame();
-    Server_Card *spell = put(players[game->getActivePlayer()], "Test Decree", ZoneNames::STACK);
+    Server_Card *spell = put(players[game->turn().getActivePlayer()], "Test Decree", ZoneNames::STACK);
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[game->getActivePlayer()], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(resolve(players[game->turn().getActivePlayer()], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(game->getEffectStatics().size(), 2);
     GameEventStorage ges2;
-    ASSERT_EQ(undoResolve(players[game->getActivePlayer()], ges2), Response::RespOk);
+    ASSERT_EQ(undoResolve(players[game->turn().getActivePlayer()], ges2), Response::RespOk);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }

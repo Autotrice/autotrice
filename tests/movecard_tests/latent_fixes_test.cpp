@@ -143,7 +143,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // first main phase, so a sorcery-speed cast is allowed
+        game->turn().setActivePhase(3); // first main phase, so a sorcery-speed cast is allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -322,8 +322,8 @@ TEST_F(LatentFixesTest, AReplacementBodysSacrificeInsideATriggerIsNotRefused)
     Server_Card *beholder = put(players[0], "Test Hurt Beholder");
     ASSERT_NE(beholder, nullptr);
     ASSERT_TRUE(beholder->setCounterByType(QStringLiteral("eyestalk"), 1));
-    game->setActivePlayer(0);
-    game->setActivePhase(1); // upkeep: the beholder's trigger is offered
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(1); // upkeep: the beholder's trigger is offered
     const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
     ASSERT_EQ(stack.size(), 1);
     GameEventStorage ges;

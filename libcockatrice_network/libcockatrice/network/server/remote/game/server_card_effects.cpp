@@ -2706,7 +2706,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             } else {
                 Server_Player *active = nullptr;
                 for (Server_Player *p : players) {
-                    active = p->getPlayerId() == game->getActivePlayer() ? p : active;
+                    active = p->getPlayerId() == game->turn().getActivePlayer() ? p : active;
                 }
                 if (active) {
                     named = effectsupport::inTurnOrderFrom(game, named, active, false);

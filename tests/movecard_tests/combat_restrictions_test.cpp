@@ -217,7 +217,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -496,7 +496,7 @@ TEST_F(RestrictionTest, DeclaringShowsTheIssueAndForceStillWorks)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     put(players[1], "Test Moat");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     for (const bool force : {false, true}) {
         Command_DeclareAttacker cmd;
         cmd.set_card_id(bear->getId());
@@ -674,23 +674,23 @@ TEST_F(RestrictionTest, HandSizeUnlimitedSuppressesCleanupNotice)
     GameEventStorage ges;
     p0->drawCards(ges, 9);
     uis[0]->notices.clear();
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(uis[0]->notices.count(Event_GameLogNotice::HAND_SIZE_EXCEEDED), 0);
 
     // P1 does NOT control Test Tower -> still gets HAND_SIZE_EXCEEDED with 9 cards.
-    ASSERT_EQ(game->getActivePlayer(), p1->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), p1->getPlayerId());
     p1->drawCards(ges, 9);
     uis[0]->notices.clear();
-    game->nextTurn(true); // kept: the notice is what these tests check, the hold has its own test
+    game->turn().nextTurn(true); // kept: the notice is what these tests check, the hold has its own test
     EXPECT_EQ(uis[0]->notices.count(Event_GameLogNotice::HAND_SIZE_EXCEEDED), 1);
 
     // Affected$ Player | SetMaxHandSize$ Unlimited suppresses notice for everyone.
     put(p0, "Test Global Library");
     Server_Player *p2 = players[2];
-    ASSERT_EQ(game->getActivePlayer(), p2->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), p2->getPlayerId());
     p2->drawCards(ges, 9);
     uis[0]->notices.clear();
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(uis[0]->notices.count(Event_GameLogNotice::HAND_SIZE_EXCEEDED), 0);
 }
 
@@ -705,14 +705,14 @@ TEST_F(RestrictionTest, HandSizeFixedAndRaiseAdjustCleanupThreshold)
     GameEventStorage ges;
     p0->drawCards(ges, 3); // 3 > 2 -> exceeds effective max hand size of 2
     uis[0]->notices.clear();
-    game->nextTurn(true); // kept: the notice is what these tests check, the hold has its own test
+    game->turn().nextTurn(true); // kept: the notice is what these tests check, the hold has its own test
     EXPECT_EQ(uis[0]->notices.count(Event_GameLogNotice::HAND_SIZE_EXCEEDED), 1);
 
     // P1 is not affected by either static -> 6 cards (<= 7) is fine.
-    ASSERT_EQ(game->getActivePlayer(), p1->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), p1->getPlayerId());
     p1->drawCards(ges, 6);
     uis[0]->notices.clear();
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(uis[0]->notices.count(Event_GameLogNotice::HAND_SIZE_EXCEEDED), 0);
 }
 
@@ -753,18 +753,18 @@ TEST_F(RestrictionTest, UntapOtherPlayerUntapsDuringAnothersTurn)
     Server_Card *theirs = put(players[0], "Test Bear");
     Server_Card *rock = put(players[1], "Test Self Rock");
     Server_Card *gated = put(players[1], "Test Gated Muse");
-    ASSERT_EQ(game->getActivePlayer(), 0);
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
 
     // #2013: the server now runs player 1's own untap step (CR 502.3), which untaps everything player 1 controls, so
     // tap the cards once that turn has started. Player 1's own turn is no longer a case the Muse can be seen in.
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), 1);
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
     for (Server_Card *c : {muse, mine, theirs, rock, gated}) {
         c->setTapped(true);
     }
 
-    game->nextTurn(); // player 2's untap step: player 1's creatures and the self-untapper untap
-    ASSERT_EQ(game->getActivePlayer(), 2);
+    game->turn().nextTurn(); // player 2's untap step: player 1's creatures and the self-untapper untap
+    ASSERT_EQ(game->turn().getActivePlayer(), 2);
     EXPECT_FALSE(muse->getTapped());
     EXPECT_FALSE(mine->getTapped());
     EXPECT_FALSE(rock->getTapped());
@@ -782,8 +782,8 @@ TEST_F(RestrictionTest, UntapOtherPlayerFromAnEffectUntaps)
     zone(players[0], ZoneNames::TABLE)->insertCard(host, 0, 0);
     Server_Card *mine = put(players[0], "Test Bear");
     Server_Card *theirs = put(players[1], "Test Bear");
-    game->nextTurn(); // player 1's turn has begun
-    ASSERT_EQ(game->getActivePlayer(), 1);
+    game->turn().nextTurn(); // player 1's turn has begun
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
     mine->setTapped(true);
     theirs->setTapped(true);
 
@@ -797,21 +797,21 @@ TEST_F(RestrictionTest, UntapOtherPlayerFromAnEffectUntaps)
     effect.duration = serverrules::Duration::permanent(); // an emblem: kept past the end of the turn
     const int effectId = game->addEffectStatic(effect);
 
-    game->nextTurn(); // player 2's untap step
-    ASSERT_EQ(game->getActivePlayer(), 2);
+    game->turn().nextTurn(); // player 2's untap step
+    ASSERT_EQ(game->turn().getActivePlayer(), 2);
     EXPECT_FALSE(mine->getTapped());
     EXPECT_TRUE(theirs->getTapped());
 
     // Without the effect player 0's bear stays tapped through the next player's untap step.
     game->removeEffectStaticById(effectId);
     mine->setTapped(true);
-    game->nextTurn(); // player 0's own untap step: untaps it for its owner, so tap it again on player 1's turn
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), 1);
+    game->turn().nextTurn(); // player 0's own untap step: untaps it for its owner, so tap it again on player 1's turn
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
     EXPECT_FALSE(mine->getTapped());
     mine->setTapped(true);
-    game->nextTurn(); // player 2's untap step: no effect covers it now
-    ASSERT_EQ(game->getActivePlayer(), 2);
+    game->turn().nextTurn(); // player 2's untap step: no effect covers it now
+    ASSERT_EQ(game->turn().getActivePlayer(), 2);
     EXPECT_TRUE(mine->getTapped());
 }
 
@@ -820,9 +820,9 @@ TEST_F(RestrictionTest, UntapOtherPlayerDoesNothingWithAutomationOff)
     startGame(false);
     Server_Card *muse = put(players[1], "Test Muse");
     muse->setTapped(true);
-    game->nextTurn();
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), 2);
+    game->turn().nextTurn();
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), 2);
     EXPECT_TRUE(muse->getTapped());
 }
 
@@ -965,7 +965,7 @@ TEST_F(RestrictionTest, CanAttackDefenderLetsADefenderDeclare)
 {
     startGame();
     Server_Card *wall = put(players[0], "Test Wall");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Command_DeclareAttacker cmd;
     cmd.set_card_id(wall->getId());
     cmd.set_defender_player_id(1);
@@ -1036,7 +1036,7 @@ TEST_F(RestrictionTest, ConditionalCanAttackDefenderFollowsIsPresent)
     startGame();
     Server_Card *wall = put(players[0], "Test Wall");
     put(players[0], "Test CondReach");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Command_DeclareAttacker cmd;
     cmd.set_card_id(wall->getId());
     cmd.set_defender_player_id(1);
@@ -1129,7 +1129,7 @@ TEST_F(RestrictionTest, TargetAttackedBySourceThisTurnFlagsOnlyARepeatAttackOnTh
 {
     startGame();
     Server_Card *biter = put(players[0], "Test Self Bite");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Command_DeclareAttacker declare;
     declare.set_card_id(biter->getId());
     declare.set_defender_player_id(1);
@@ -1194,7 +1194,7 @@ TEST_F(RestrictionTest, DeclaresAttackersMovesTheDeclarationToTheStaticsControll
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     put(players[1], "Test Warlord");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Command_DeclareAttacker cmd;
     cmd.set_card_id(bear->getId());
     cmd.set_defender_player_id(1);
@@ -1220,7 +1220,7 @@ TEST_F(RestrictionTest, DeclaresBlockersMovesTheBlockAndConfirmationToTheAttacki
     Server_Card *attacker = put(players[0], "Test Bear");
     Server_Card *blocker = put(players[1], "Test Bear");
     put(players[0], "Test Plans"); // the attacking player chooses how each creature blocks
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     {
         Command_DeclareAttacker cmd;
         cmd.set_card_id(attacker->getId());
@@ -1236,7 +1236,7 @@ TEST_F(RestrictionTest, DeclaresBlockersMovesTheBlockAndConfirmationToTheAttacki
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(cmd, rc, ges), Response::RespOk);
     }
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     Command_DeclareBlocker block;
     block.set_card_id(blocker->getId());
     block.set_attacker_player_id(0);

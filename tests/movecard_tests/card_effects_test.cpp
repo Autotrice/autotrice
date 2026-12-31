@@ -1790,7 +1790,7 @@ TEST_F(CardEffectsTest, UndoAfterATurnChangeOrAManualMoveSucceedsWithoutTouching
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(titan->getDamage(), 3);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     ASSERT_EQ(titan->getDamage(), 0);
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
@@ -1832,14 +1832,14 @@ TEST_F(CardEffectsTest, ActivePlayerChangeClearsDamageOnlyWhenCardEffectsAreAuto
     startGame();
     Server_Card *titan = put(players[1], "Test Titan", ZoneNames::TABLE);
     titan->setDamage(2);
-    game->setActivePlayer(2);
+    game->turn().setActivePlayer(2);
     EXPECT_EQ(titan->getDamage(), 0);
     delete game;
     game = nullptr;
     startGame(false);
     Server_Card *plain = put(players[1], "Test Titan", ZoneNames::TABLE);
     plain->setDamage(2);
-    game->setActivePlayer(2);
+    game->turn().setActivePlayer(2);
     EXPECT_EQ(plain->getDamage(), 2);
 }
 
@@ -2141,7 +2141,7 @@ TEST_F(CardEffectsTest, ArrowDeletedByAPhaseChangeIsNoTarget)
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Smite", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
-    game->setActivePhase(game->getActivePhase() + 1);
+    game->turn().setActivePhase(game->turn().getActivePhase() + 1);
     ASSERT_TRUE(players[0]->getArrows().isEmpty());
     GameEventStorage ges;
     EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
@@ -5667,7 +5667,7 @@ TEST_F(WatcherTriggersTest, OffersAreCreatedInTurnOrderFromTheActivePlayer)
     put(players[0], "Test Artist", ZoneNames::TABLE);
     put(players[1], "Test Artist", ZoneNames::TABLE);
     for (int active : {0, 1}) {
-        game->setActivePlayer(active);
+        game->turn().setActivePlayer(active);
         Server_Card *bear = put(players[2], "Test Bear", ZoneNames::TABLE);
         GameEventStorage ges;
         ASSERT_EQ(moveOne(players[2], bear, ZoneNames::TABLE, ZoneNames::GRAVE, ges), Response::RespOk);

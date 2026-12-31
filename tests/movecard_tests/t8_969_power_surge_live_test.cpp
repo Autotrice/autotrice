@@ -283,7 +283,7 @@ TEST_F(PowerSurgeTest, CountsLandsUntappedBeforeTheUntapStep)
     setup();
     const int before = life(players[1]);
     nextTurn(players[0]);
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     EXPECT_EQ(game->getTurnHistory()->untappedLandsAtTurnStart.value(players[1]->getPlayerId()), 3);
     resolveStack(players[1]);
     EXPECT_EQ(life(players[1]), before - 3);

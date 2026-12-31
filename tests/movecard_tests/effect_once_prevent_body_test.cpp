@@ -203,7 +203,7 @@ Response::ResponseCode attackAndDeal(Server_Game *game,
                                      int defender,
                                      GameEventStorage &dealt)
 {
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     ResponseContainer rc(0);
     GameEventStorage ges;
     for (Server_Card *card : attackers) {
@@ -219,7 +219,7 @@ Response::ResponseCode attackAndDeal(Server_Game *game,
     Command_ConfirmCombat confirm;
     confirm.set_step(Command_ConfirmCombat::ATTACKERS);
     attacker->cmdConfirmCombat(confirm, rc, ges);
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     Command_ConfirmCombat blockers;
     blockers.set_step(Command_ConfirmCombat::BLOCKERS);
     for (auto *p : game->getPlayers()) {

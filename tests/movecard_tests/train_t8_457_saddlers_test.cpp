@@ -347,7 +347,7 @@ TEST_F(SaddleTest, TheSaddlerRecordEndsWithTheTurnAndWhenTheCreatureLeaves)
     SADDLE_PAID(mount, token);
     ASSERT_TRUE(giant->hasSaddledMount(game->getTurnEpoch(), mount->getId()));
     const CardRulesState snapshot = giant->snapshotRules();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(giant->hasSaddledMount(game->getTurnEpoch(), mount->getId()));
     giant->restoreRules(snapshot);
     EXPECT_NE(giant->getSaddlerEpoch(), -1) << "the snapshot carries the record";

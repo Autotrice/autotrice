@@ -188,8 +188,8 @@ protected:
         for (int i = 0; i < landsOfOne; ++i) {
             put(players[1], "Forest", ZoneNames::TABLE);
         }
-        game->setActivePlayer(players[active]->getPlayerId());
-        game->setActivePhase(1);
+        game->turn().setActivePlayer(players[active]->getPlayerId());
+        game->turn().setActivePhase(1);
     }
 
     /// Resolves the one trigger on the stack (controller resolves it) and returns the response.

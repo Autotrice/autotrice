@@ -579,7 +579,7 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
     // players, the session must be an admin's right now, and the seat must be a test player this session's seat
     // controls. Commands that change who sits in the game always come from the admin's own seat.
     Server_AbstractParticipant *controlledSeat =
-        cont.has_acting_player_id() ? game->turnControlledSeat(participant, cont.acting_player_id()) : nullptr;
+        cont.has_acting_player_id() ? game->turn().turnControlledSeat(participant, cont.acting_player_id()) : nullptr;
     if (controlledSeat) {
         // CR 722: the turn's controller makes that player's game decisions. It cannot concede for them, speak as them
         // or manage their seat.
@@ -607,7 +607,7 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
         participant = testPlayer;
     }
     // CR 722: while another player controls their turn, a player makes no game decisions of their own.
-    if (!controlledSeat && !participant->isJudge() && game->turnControllerOf(participant->getPlayerId()) >= 0) {
+    if (!controlledSeat && !participant->isJudge() && game->turn().turnControllerOf(participant->getPlayerId()) >= 0) {
         for (int i = 0; i < cont.game_command_size(); ++i) {
             if (!isAllowedWhileTurnControlled(
                     static_cast<GameCommand::GameCommandType>(getPbExtension(cont.game_command(i))))) {

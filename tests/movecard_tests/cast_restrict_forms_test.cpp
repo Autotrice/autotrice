@@ -198,7 +198,7 @@ protected:
         GameCommand command;
         command.MutableExtension(Command_SetActivePhase::ext)->set_phase(phase);
         GameEventStorage ges;
-        Server_Player *active = players[game->getActivePlayer()];
+        Server_Player *active = players[game->turn().getActivePlayer()];
         ASSERT_EQ(active->processGameCommand(command, rc, ges), Response::RespOk);
     }
 };
@@ -297,7 +297,7 @@ TEST_F(CastFormsTest, OnlyTheActivePlayerMayActivateNonManaAbilities)
     ASSERT_NE(place(players[0], "Quiet Dome", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
     Server_Card *rock = place(players[1], "Test Rock", ZoneNames::DECK, ZoneNames::TABLE);
     ASSERT_NE(rock, nullptr);
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     for (int id = 0; id < 3; ++id) {
         if (id == active) {
             EXPECT_TRUE(activationRefusal(id, rock).isEmpty()) << "the active player";

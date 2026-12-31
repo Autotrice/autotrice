@@ -115,7 +115,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -335,7 +335,7 @@ TEST_F(DashTest, DashedItHasHasteAndIsReturnedToHandAtTheEndStep)
     }
     ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
     EXPECT_TRUE(card->isDashed()) << "the record survives the stack to the battlefield";
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     resolveOnlyOffer(p);
     EXPECT_TRUE(in(p, ZoneNames::HAND, card));
     EXPECT_FALSE(card->isDashed()) << "cleared when it leaves";
@@ -349,7 +349,7 @@ TEST_F(DashTest, CastNormallyNoHasteNoReturn)
     ASSERT_NE(card, nullptr);
     EXPECT_FALSE(card->isDashed());
     EXPECT_TRUE(offers(p).isEmpty());
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_TRUE(offers(p).isEmpty());
     EXPECT_TRUE(in(p, ZoneNames::TABLE, card));
 }

@@ -732,10 +732,10 @@ TEST_F(KeywordStaticsTest, PlayerTurnGateFollowsTheActivePlayer)
     Server_Card *dasher = put(players[0], "Test Dasher", ZoneNames::TABLE);
     const int mine = players[0]->getPlayerId();
     const int theirs = players[1]->getPlayerId();
-    game->setActivePlayer(mine);
+    game->turn().setActivePlayer(mine);
     EXPECT_EQ(kw(dasher).keywords, (QStringList{"Haste"}));
     EXPECT_FALSE(kw(dasher).unknown);
-    game->setActivePlayer(theirs);
+    game->turn().setActivePlayer(theirs);
     EXPECT_TRUE(kw(dasher).keywords.isEmpty());
     EXPECT_FALSE(kw(dasher).unknown);
 }
@@ -744,9 +744,9 @@ TEST_F(KeywordStaticsTest, TypeGrantFollowsItsGate)
 {
     startGame();
     Server_Card *card = put(players[0], "Test Nightform", ZoneNames::TABLE);
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     EXPECT_EQ(serverrules::grantedTypesOf(server.library, card), (QStringList{"Creature", "Golem"}));
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     EXPECT_TRUE(serverrules::grantedTypesOf(server.library, card).isEmpty());
 }
 

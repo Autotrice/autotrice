@@ -128,7 +128,7 @@ int drawArrow(Server_Game *game,
               int wantedId = -1)
 {
     const int id = wantedId >= 0 && !holderOfArrow(game, wantedId) ? wantedId : game->generateArrowId();
-    auto *made = new Server_Arrow(id, start, target, arrowColor, game->getActivePhase(), game->getActivePhase());
+    auto *made = new Server_Arrow(id, start, target, arrowColor, game->turn().getActivePhase(), game->turn().getActivePhase());
     owner->addArrow(made);
     Event_CreateArrow event;
     ServerInfo_Arrow *info = event.mutable_arrow_info();

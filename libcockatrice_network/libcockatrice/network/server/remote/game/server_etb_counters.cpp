@@ -136,7 +136,7 @@ void applyEtbRollPt(Server_Game *game,
         noted.controllerId = controller->getPlayerId();
         noted.eventAmount = value;
         noted.rollSides = 6;
-        noted.turnPlayerId = game->getActivePlayer();
+        noted.turnPlayerId = game->turn().getActivePlayer();
         game->noteTriggerEvent(noted);
         TriggerEvent once = noted;
         once.kind = rules::TriggerSpec::Event::RolledDieOnce;

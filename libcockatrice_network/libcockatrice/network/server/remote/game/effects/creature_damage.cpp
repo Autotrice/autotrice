@@ -114,7 +114,7 @@ bool cantBeRegenerated(Server_Game *game,
         if (spec.condition.conditional) {
             rules::BoardView board = serverrules::buildBoard(players, library, controller, source,
                                                              serverrules::anyTypeChangingStatic(players, library));
-            board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+            board.yourTurn = game->turn().getActivePlayer() == controller->getPlayerId();
             if (spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
                 return false;
             }

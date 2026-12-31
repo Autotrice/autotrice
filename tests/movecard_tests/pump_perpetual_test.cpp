@@ -210,7 +210,7 @@ TEST_F(PumpPerpetualTest, FollowsTheCardThroughZonesAndTurns)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(powerOf(bear), 1);
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(powerOf(bear), 1);
     move(bear, ZoneNames::GRAVE);
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);

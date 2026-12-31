@@ -339,7 +339,7 @@ TEST_F(AnimateTest, AnimatesALandUntilTheTurnEndsAndUndoTakesItBack)
     const rules::CardFacts facts = serverrules::factsOf(server.library, land, true);
     EXPECT_TRUE(facts.types.contains("Creature"));
     EXPECT_TRUE(facts.types.contains("Land"));
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(land->getPT().isEmpty());
     EXPECT_FALSE(serverrules::factsOf(server.library, land, true).types.contains("Creature"));
@@ -366,7 +366,7 @@ TEST_F(AnimateTest, SetPowerReplacesThePrintedOneAndCountersStillApply)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QString("5/5"));
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(bear->getPT(), QString("2/2"));
 }
 
@@ -380,7 +380,7 @@ TEST_F(AnimateTest, PermanentDurationSurvivesTheTurnAndLeavesWithThePermanent)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     game->recomputeStatics(ges);
     EXPECT_EQ(land->getPT(), QString("3/3"));
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_EQ(land->getPT(), QString("3/3"));
     EXPECT_TRUE(serverrules::factsOf(server.library, land, true).types.contains("Creature"));
@@ -411,9 +411,9 @@ TEST_F(AnimateTest, UntilYourNextTurnSurvivesTheTurnAndLapsesAtYourNextTurn)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
@@ -486,7 +486,7 @@ TEST_F(AnimateTest, AnimateAllPermanentCoversEveryBattlefieldAndKeepsPastTheTurn
     game->recomputeStatics(ges);
     EXPECT_EQ(mine->getPT(), QString("1/1"));
     EXPECT_EQ(theirs->getPT(), QString("1/1"));
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(game->buffs().getEotBuffs().size(), 2);
     EXPECT_EQ(mine->getPT(), QString("1/1"));
     EXPECT_EQ(theirs->getPT(), QString("1/1"));
@@ -558,12 +558,12 @@ TEST_F(AnimateTest, RemoveLandTypesReplacesALandTypeUntilTheTurnEndsAndUndoTakes
     ServerInfo_Card info;
     forest->getInfo(&info);
     EXPECT_NE(QString::fromStdString(info.eot_buffs()).indexOf("Swamp"), -1); // what a reconnecting client sees
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     facts = serverrules::factsOf(server.library, forest, true);
     EXPECT_TRUE(facts.types.contains("Forest"));
     EXPECT_FALSE(facts.types.contains("Swamp"));
 
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     Server_Card *spell2 = put(players[0], "Test Terra", ZoneNames::STACK);
     GameEventStorage ges2;
     ASSERT_EQ(resolve(players[0], spell2, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
@@ -591,10 +591,10 @@ TEST_F(AnimateTest, AddAllCreatureTypesMakesACreatureEveryCreatureTypeUntilTheTu
     ServerInfo_Card info;
     bear->getInfo(&info);
     EXPECT_NE(QString::fromStdString(info.eot_buffs()).indexOf("every creature type"), -1);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).changeling);
 
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     Server_Card *spell2 = put(players[0], "Test Prism", ZoneNames::STACK);
     GameEventStorage ges2;
     ASSERT_EQ(resolve(players[0], spell2, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
@@ -698,7 +698,7 @@ TEST_F(AnimateTest, ChosenTypeBecomesTheTypeTheSourceChoseAndUndoRestoresBoth)
 
     GameEventStorage ges2;
     ASSERT_EQ(activateAndResolve(players[0], mimic, 0, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(serverrules::factsOf(server.library, mimic, true).types.contains("Bear"));
 }
@@ -786,7 +786,7 @@ TEST_F(AnimateTest, RealCardTurnsAnArtifactIntoAColouredCreatureUntilTheTurnEnds
     EXPECT_EQ(pit->getPT(), QString("2/2"));
 
     // The effect ends with the turn.
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     facts = serverrules::factsOf(server.library, pit, true);
     EXPECT_FALSE(facts.types.contains("Creature"));
@@ -799,7 +799,7 @@ TEST_F(AnimateTest, RealCardTurnsAnArtifactIntoAColouredCreatureUntilTheTurnEnds
                     .isEmpty());
 
     // Undo takes a fresh resolve back.
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     GameEventStorage ges2;
     ASSERT_EQ(activateAndResolve(players[0], pit, 1, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
@@ -843,12 +843,12 @@ TEST_F(AnimateTest, RealCardTargetCreatureLosesItsCreatureTypesUntilTheTurnEnds)
     EXPECT_NE(QString::fromStdString(info.eot_buffs()).indexOf("loses its subtypes"), -1);
 
     // It ends with the turn.
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(serverrules::factsOf(server.library, bear, false).types.contains("Bear"));
 
     // Undo takes a fresh resolve back.
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     changeling->setTapped(false);
     GameEventStorage ges2;
     ASSERT_EQ(run(ges2), Response::RespOk) << refusalOf(ges2).toStdString();
@@ -1017,7 +1017,7 @@ TEST_F(AnimateTest, AnimatedEnchantmentCanAttackAndBlockAndUnanimatedCannot)
     };
 
     // Before animation: attacking with an ordinary enchantment is refused because it is not a creature.
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     {
         GameEventStorage ges;
         EXPECT_NE(declareAttack(players[0], shrine, 1, ges), Response::RespOk);
@@ -1026,11 +1026,11 @@ TEST_F(AnimateTest, AnimatedEnchantmentCanAttackAndBlockAndUnanimatedCannot)
     }
 
     // Animate both shrines via Test Schemer; both can now attack and block as 4/4 creatures.
-    game->setActivePhase(4); // main phase 1
+    game->turn().setActivePhase(4); // main phase 1
     animate(players[0], schemer, shrine);
     animate(players[1], oppSchemer, oppShrine);
 
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     {
         GameEventStorage ges;
         ASSERT_EQ(declareAttack(players[0], shrine, 1, ges), Response::RespOk) << combatNoticeReason(ges).toStdString();
@@ -1041,7 +1041,7 @@ TEST_F(AnimateTest, AnimatedEnchantmentCanAttackAndBlockAndUnanimatedCannot)
             << combatNoticeReason(ges).toStdString();
     }
 
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     {
         GameEventStorage ges;
         ASSERT_EQ(declareBlock(players[1], oppShrine, 0, shrine, ges), Response::RespOk)
@@ -1049,11 +1049,11 @@ TEST_F(AnimateTest, AnimatedEnchantmentCanAttackAndBlockAndUnanimatedCannot)
     }
 
     // Undo removes both animations; declaring shrine as an attacker is refused again once combat resets.
-    game->setActivePhase(9); // main phase 2 ends combat and clears attackersConfirmed
+    game->turn().setActivePhase(9); // main phase 2 ends combat and clears attackersConfirmed
     ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     shrine->setTapped(false);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     {
         GameEventStorage ges;
         EXPECT_NE(declareAttack(players[0], shrine, 1, ges), Response::RespOk);

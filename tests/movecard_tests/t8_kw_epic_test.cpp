@@ -282,8 +282,8 @@ TEST_F(EpicTest, ResolvingLocksCastingAndEachUpkeepCopiesTheSpell)
               QString());
 
     // Their upkeep: the spell is copied (an offered trigger), and the copy gains 3 and adds no second lock/trigger.
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(1); // upkeep
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(1); // upkeep
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr) << "the upkeep trigger is offered";
     GameEventStorage ges;
@@ -308,8 +308,8 @@ TEST_F(EpicTest, OtherPlayersUpkeepsDoNotCopy)
     put(players[0], QStringLiteral("Test Epic"), ZoneNames::HAND);
     Server_Card *spell = put(players[0], QStringLiteral("Test Epic"), ZoneNames::STACK);
     ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePhase(1);
     EXPECT_EQ(offerOn(players[0]), nullptr);
     EXPECT_EQ(offerOn(players[1]), nullptr);
 }

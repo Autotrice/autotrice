@@ -243,7 +243,7 @@ TEST_F(AnimateHalfPtTest, ToughnessAloneLeavesPowerAndLapsesAtEndOfTurn)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QString("2/6"));
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(bear->getPT(), QString("2/2"));
 }
 
@@ -285,7 +285,7 @@ TEST_F(AnimateHalfPtTest, PermanentSideSurvivesTheEndOfTurnTheTemporaryOneDoesNo
         game->recomputeStatics(ges);
     }
     EXPECT_EQ(bear->getPT(), QString("5/7"));
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(bear->getPT(), QString("2/7"));
 }
 

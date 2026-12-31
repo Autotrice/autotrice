@@ -187,9 +187,9 @@ int graveyardSize(Server_Player *p)
 TEST_F(ChosenActivatorTest, TheChosenPlayersCastOffersTheTriggerAndTheyMill)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Player *me = players[0];
-    ASSERT_EQ(game->getActivePlayer(), me->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), me->getPlayerId());
     Server_Card *curse = put(me, "Test Curse");
     ASSERT_NE(curse, nullptr);
     curse->setChosenPlayerId(me->getPlayerId());
@@ -210,7 +210,7 @@ TEST_F(ChosenActivatorTest, TheChosenPlayersCastOffersTheTriggerAndTheyMill)
 TEST_F(ChosenActivatorTest, AnotherPlayersCastIsNotOffered)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Player *me = players[0];
     Server_Card *curse = put(me, "Test Curse");
     ASSERT_NE(curse, nullptr);
@@ -224,7 +224,7 @@ TEST_F(ChosenActivatorTest, AnotherPlayersCastIsNotOffered)
 TEST_F(ChosenActivatorTest, NoChosenPlayerOffersNothing)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Player *me = players[0];
     ASSERT_NE(put(me, "Test Curse"), nullptr);
     Server_Card *bear = put(me, "Test Bear", ZoneNames::HAND);

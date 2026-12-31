@@ -202,7 +202,7 @@ TEST_F(AnimateAteotTest, SacrificeFiresAtTheEndStep)
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
     EXPECT_EQ(game->getEndStepDuties().first().cardId, bear->getId());
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(ZONE(0, kTable)->getCards().size(), 0);
     EXPECT_EQ(ZONE(0, ZoneNames::GRAVE)->getCards().size(), 2); // the bear and the spell
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
@@ -216,7 +216,7 @@ TEST_F(AnimateAteotTest, ExileFiresAtTheEndStep)
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(ZONE(0, kTable)->getCards().size(), 0);
     EXPECT_EQ(ZONE(0, ZoneNames::EXILE)->getCards().size(), 1);
 }
@@ -229,7 +229,7 @@ TEST_F(AnimateAteotTest, DestroyFiresAtTheEndStep)
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(ZONE(0, kTable)->getCards().size(), 0);
     EXPECT_EQ(ZONE(0, ZoneNames::GRAVE)->getCards().size(), 2);
 }
@@ -242,7 +242,7 @@ TEST_F(AnimateAteotTest, IndestructibleSurvivesDestroy)
     ASSERT_EQ(arrow(players[0], spell, rock), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(ZONE(0, kTable)->getCards().size(), 1);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
@@ -257,7 +257,7 @@ TEST_F(AnimateAteotTest, UndoTakesTheDutyBackWithTheAnimation)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(ZONE(0, kTable)->getCards().size(), 1);
 }
 
@@ -284,7 +284,7 @@ TEST_F(AnimateAteotTest, HandReturnsThePermanentAtTheEndStep)
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(ZONE(0, kTable)->getCards().size(), 0);
     EXPECT_TRUE(ZONE(0, ZoneNames::HAND)->getCards().contains(bear));
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
@@ -298,11 +298,11 @@ TEST_F(AnimateAteotTest, SacrificeUpkeepWaitsForTheNextUpkeep)
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
-    game->setActivePhase(10); // the end step is not the upkeep
+    game->turn().setActivePhase(10); // the end step is not the upkeep
     EXPECT_EQ(ZONE(0, kTable)->getCards().size(), 1);
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
-    game->nextTurn(); // player 1's turn: the next upkeep is theirs
-    game->setActivePhase(1);
+    game->turn().nextTurn(); // player 1's turn: the next upkeep is theirs
+    game->turn().setActivePhase(1);
     EXPECT_EQ(ZONE(0, kTable)->getCards().size(), 0);
     EXPECT_EQ(ZONE(0, ZoneNames::GRAVE)->getCards().size(), 2); // the bear and the spell
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
@@ -316,7 +316,7 @@ TEST_F(AnimateAteotTest, AnimateAllLeavesOneDutyPerPermanent)
     Server_Card *spell = put(players[0], "Doom Mass", ZoneNames::STACK);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     EXPECT_EQ(game->getEndStepDuties().size(), 2);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(ZONE(0, kTable)->getCards().size(), 0);
     EXPECT_EQ(ZONE(0, ZoneNames::EXILE)->getCards().size(), 2);
     EXPECT_TRUE(ZONE(0, ZoneNames::EXILE)->getCards().contains(first));
@@ -332,7 +332,7 @@ TEST_F(AnimateAteotTest, AutomationOffLeavesEverythingManual)
     arrow(players[0], spell, bear);
     resolve(players[0], spell);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(ZONE(0, kTable)->getCards().size(), 1);
 }
 
@@ -346,7 +346,7 @@ TEST_F(AnimateAteotTest, AnAnimatedCreatureThatLeftAndCameBackIsLeftAlone)
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
     bounceAndReplay(players[0], bear);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(ZONE(0, kTable)->getCards().size(), 1);
 }
 
@@ -360,7 +360,7 @@ TEST_F(AnimateAteotTest, APumpedCreatureThatLeftAndCameBackIsLeftAlone)
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
     bounceAndReplay(players[0], bear);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(ZONE(0, kTable)->getCards().size(), 1);
 }
 

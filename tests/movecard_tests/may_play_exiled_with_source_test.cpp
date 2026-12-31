@@ -228,7 +228,7 @@ TEST_F(MayPlayExiledWithSourceTest, WholeZoneGrantEndsWithTheTurnAndUndoTakesItB
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Wills", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     ASSERT_FALSE(permissions(me).isEmpty());
-    game->setActivePlayer(1); // the turn ends
+    game->turn().setActivePlayer(1); // the turn ends
     EXPECT_TRUE(permissions(me).isEmpty());
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);

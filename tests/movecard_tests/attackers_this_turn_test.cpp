@@ -148,12 +148,12 @@ protected:
     /// Moves the game to @p phase, unless the server's own step advance already did.
     void goTo(int phase)
     {
-        if (game->getActivePhase() != phase) {
+        if (game->turn().getActivePhase() != phase) {
             GameCommand command;
             command.MutableExtension(Command_SetActivePhase::ext)->set_phase(phase);
             ASSERT_EQ(send(players[0], command), Response::RespOk);
         }
-        ASSERT_EQ(game->getActivePhase(), phase);
+        ASSERT_EQ(game->turn().getActivePhase(), phase);
     }
 
     Response::ResponseCode attack(const Server_Card *card, int defender = 1, int defenderCard = -1)
@@ -486,7 +486,7 @@ TEST_F(AttackersThisTurnTest, NextTurnStartsAtNone)
     GameCommand next;
     next.MutableExtension(Command_NextTurn::ext);
     ASSERT_EQ(send(players[0], next), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     EXPECT_EQ(attacked(), 0);
     EXPECT_TRUE(game->getTurnHistory()
                     ->attackersLastTurnByController.value(players[0]->getPlayerId())

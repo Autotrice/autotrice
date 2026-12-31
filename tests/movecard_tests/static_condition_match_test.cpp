@@ -179,7 +179,7 @@ TEST_F(StaticConditionMatchTest, UnmeasurableSVarIsUnknown)
 TEST_F(StaticConditionMatchTest, YourTurnIsFilled)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *activePlayer = nullptr;
     Server_Player *other = nullptr;
     for (Server_Player *p : players) {

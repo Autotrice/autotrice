@@ -92,7 +92,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -266,7 +266,7 @@ protected:
 TEST_F(EnlistTest, EnlistingTapsTheChosenCreatureAndPumpsTheAttacker)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *enlister = ready(QStringLiteral("Test Enlister"));
     Server_Card *big = ready(QStringLiteral("Test Big"));
     Server_Card *small = ready(QStringLiteral("Test Small"));
@@ -304,7 +304,7 @@ TEST_F(EnlistTest, EnlistingTapsTheChosenCreatureAndPumpsTheAttacker)
 TEST_F(EnlistTest, DecliningJustAttacks)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *enlister = ready(QStringLiteral("Test Enlister"));
     Server_Card *big = ready(QStringLiteral("Test Big"));
     ASSERT_EQ(attacker(enlister), Response::RespOk);
@@ -320,7 +320,7 @@ TEST_F(EnlistTest, DecliningJustAttacks)
 TEST_F(EnlistTest, NoCreatureToTapMeansNoOffer)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *enlister = ready(QStringLiteral("Test Enlister"));
     ASSERT_EQ(attacker(enlister), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
@@ -330,7 +330,7 @@ TEST_F(EnlistTest, NoCreatureToTapMeansNoOffer)
 TEST_F(EnlistTest, SummoningSickCreaturesAreLeftOutAndHasteIsNot)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *enlister = ready(QStringLiteral("Test Enlister"));
     Server_Card *sick = place(players[0], QStringLiteral("Test Big"), ZoneNames::TABLE);
     Server_Card *hasty = place(players[0], QStringLiteral("Test Hasty"), ZoneNames::TABLE);

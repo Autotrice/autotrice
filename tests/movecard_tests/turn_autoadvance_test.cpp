@@ -88,7 +88,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     Response::ResponseCode run(Server_Player *player, const GameCommand &command)
@@ -182,8 +182,8 @@ TEST_F(TurnAutoAdvance, NewTurnRunsToMain1AndDrawsOneCard)
     startGame();
     const int before = handSize(players[1]);
     ASSERT_EQ(passTurn(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePlayer(), 1);
-    EXPECT_EQ(game->getActivePhase(), kMain1);
+    EXPECT_EQ(game->turn().getActivePlayer(), 1);
+    EXPECT_EQ(game->turn().getActivePhase(), kMain1);
     EXPECT_EQ(handSize(players[1]), before + 1);
 }
 
@@ -193,38 +193,38 @@ TEST_F(TurnAutoAdvance, UpkeepTriggerHoldsThenResolvingContinuesToMain1WithTheDr
     putOnTable(players[1], "Test Keeper");
     const int before = handSize(players[1]);
     ASSERT_EQ(passTurn(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), kUpkeep);
+    EXPECT_EQ(game->turn().getActivePhase(), kUpkeep);
     EXPECT_EQ(handSize(players[1]), before);
     const Server_Card *offered = offeredTrigger(players[1]);
     ASSERT_NE(offered, nullptr);
     ASSERT_EQ(resolve(players[1], offered), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), kMain1);
+    EXPECT_EQ(game->turn().getActivePhase(), kMain1);
     EXPECT_EQ(handSize(players[1]), before + 1);
 }
 
 TEST_F(TurnAutoAdvance, AStopOnUpkeepHoldsThereWithoutDrawing)
 {
     startGame();
-    game->setActivePhase(kEndStep); // a pass from earlier would halt at the stop in this turn first
+    game->turn().setActivePhase(kEndStep); // a pass from earlier would halt at the stop in this turn first
     game->setPhaseStops(2, 1u << kUpkeep);
     const int before = handSize(players[1]);
     ASSERT_EQ(passTurn(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), kUpkeep);
+    EXPECT_EQ(game->turn().getActivePhase(), kUpkeep);
     EXPECT_EQ(handSize(players[1]), before);
     // Stepping on by hand into the draw step draws the turn's card and goes on to main 1.
     ASSERT_EQ(setPhase(players[1], kDraw), Response::RespOk);
     EXPECT_EQ(handSize(players[1]), before + 1);
-    EXPECT_EQ(game->getActivePhase(), kMain1);
+    EXPECT_EQ(game->turn().getActivePhase(), kMain1);
 }
 
 TEST_F(TurnAutoAdvance, AStopOnTheDrawStepDrawsAndHoldsThere)
 {
     startGame();
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     game->setPhaseStops(2, 1u << kDraw);
     const int before = handSize(players[1]);
     ASSERT_EQ(passTurn(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), kDraw);
+    EXPECT_EQ(game->turn().getActivePhase(), kDraw);
     EXPECT_EQ(handSize(players[1]), before + 1);
 }
 
@@ -233,8 +233,8 @@ TEST_F(TurnAutoAdvance, WithoutAutomationNothingAdvances)
     startGame(3, false);
     const int before = handSize(players[1]);
     ASSERT_EQ(passTurn(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePlayer(), 1);
-    EXPECT_EQ(game->getActivePhase(), 0);
+    EXPECT_EQ(game->turn().getActivePlayer(), 1);
+    EXPECT_EQ(game->turn().getActivePhase(), 0);
     EXPECT_EQ(handSize(players[1]), before);
 }
 
@@ -244,7 +244,7 @@ TEST_F(TurnAutoAdvance, FirstTurnDrawIsSkippedInTwoPlayerGamesOnly)
     const int before = handSize(players[0]);
     ASSERT_EQ(setPhase(players[0], kDraw), Response::RespOk);
     EXPECT_EQ(handSize(players[0]), before);
-    EXPECT_EQ(game->getActivePhase(), kMain1);
+    EXPECT_EQ(game->turn().getActivePhase(), kMain1);
 }
 
 TEST_F(TurnAutoAdvance, FirstTurnDrawHappensInMultiplayerGames)
@@ -273,7 +273,7 @@ TEST_F(TurnAutoAdvance, SteppingBackIntoTheDrawStepDoesNotDrawAgain)
     const int before = handSize(players[1]);
     ASSERT_EQ(passTurn(players[0]), Response::RespOk);
     ASSERT_EQ(setPhase(players[1], kDraw), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), kDraw);
+    EXPECT_EQ(game->turn().getActivePhase(), kDraw);
     EXPECT_EQ(handSize(players[1]), before + 1);
 }
 } // namespace
@@ -293,7 +293,7 @@ TEST_F(TurnAutoAdvance, TheUntapStepUntapsBeforeUpkeepTriggersAreOffered)
     bear->setTapped(true);
     bear->setDoesntUntap(true);
     ASSERT_EQ(passTurn(players[0]), Response::RespOk);
-    ASSERT_EQ(game->getActivePhase(), kUpkeep) << "the upkeep trigger holds the turn there";
+    ASSERT_EQ(game->turn().getActivePhase(), kUpkeep) << "the upkeep trigger holds the turn there";
     EXPECT_FALSE(forest->getTapped());
     EXPECT_TRUE(bear->getTapped()) << "a permanent that doesn't untap stays tapped";
 }

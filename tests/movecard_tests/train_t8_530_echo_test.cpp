@@ -112,7 +112,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -278,9 +278,9 @@ protected:
     void toNextUpkeepOfPlayerZero()
     {
         for (int i = 0; i < 3; ++i) {
-            ASSERT_EQ(nextTurnCmd(players[game->getActivePlayer()]), Response::RespOk);
+            ASSERT_EQ(nextTurnCmd(players[game->turn().getActivePlayer()]), Response::RespOk);
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
         ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
     }
 
@@ -457,12 +457,12 @@ TEST_F(EchoTest, EnteredOnAnOpponentsTurnStillOwesEchoAtYourNextUpkeep)
     // The case summoning sickness gets wrong: on player 0's upkeep it is already "controlled since turn start".
     startGame();
     ASSERT_EQ(nextTurnCmd(players[0]), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     Server_Card *patrol = put(players[0], "Test Goblin Patrol");
     ASSERT_NE(patrol, nullptr);
     ASSERT_EQ(nextTurnCmd(players[1]), Response::RespOk);
     ASSERT_EQ(nextTurnCmd(players[2]), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1);
     floatMana(players[0], 'R', 1);
@@ -496,7 +496,7 @@ TEST_F(EchoTest, AStolenPermanentOwesEchoToItsNewController)
     ASSERT_EQ(stealCmd(players[0], players[1], patrol), Response::RespOk);
     ASSERT_EQ(countIn(players[1], ZoneNames::TABLE, "Test Goblin Patrol"), 1);
     ASSERT_EQ(nextTurnCmd(players[0]), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     ASSERT_EQ(phaseCmd(players[1], 1), Response::RespOk);
     EXPECT_EQ(offers(players[1]).size(), 1) << "the new controller owes echo";
     EXPECT_EQ(offers(players[0]).size(), 0);

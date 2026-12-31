@@ -177,8 +177,8 @@ TEST_F(MayplayP2Test, PriceOnlyFlashLineGrantsFlashSpeed)
 {
     startGame();
     Server_Player *me = players[1];
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(5); // an opponent's turn
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(5); // an opponent's turn
     Server_Card *giant = put(me, "Test Giant", ZoneNames::HAND);
     Server_Card *bigger = put(me, "Test Bigger", ZoneNames::HAND);
     ASSERT_NE(giant, nullptr);
@@ -207,8 +207,8 @@ TEST_F(MayplayP2Test, SelfPriceOnlyFlashLineGrantsFlashToItself)
 {
     startGame();
     Server_Player *me = players[1];
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(5);
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(5);
     Server_Card *cat = put(me, "Test Ambusher", ZoneNames::HAND);
     Server_Card *giant = put(me, "Test Giant", ZoneNames::HAND);
     ASSERT_NE(cat, nullptr);
@@ -221,8 +221,8 @@ TEST_F(MayplayP2Test, SelfPriceOnlyFlashLineStillGrantsFlashOnTheStack)
 {
     startGame();
     Server_Player *me = players[1];
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(5);
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(5);
     Server_Card *cat = put(me, "Test Ambusher", ZoneNames::HAND);
     ASSERT_NE(cat, nullptr);
     CardToMove move;
@@ -238,8 +238,8 @@ TEST_F(MayplayP2Test, UnknownGateDoesNotGrantFlash)
 {
     startGame();
     Server_Player *me = players[1];
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(5);
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(5);
     Server_Card *cat = put(me, "Test Gated", ZoneNames::HAND);
     ASSERT_NE(cat, nullptr);
     EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, me->getPlayerId(), cat, false, 0).isEmpty());

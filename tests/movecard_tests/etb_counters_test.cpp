@@ -350,7 +350,7 @@ protected:
     /// Sets @p player's mana pool to @p wubrgc (the w, u, b, r, g, c counters).
     void setPool(Server_Player *player, std::initializer_list<int> wubrgc)
     {
-        game->setActivePhase(3); // transition before filling pool so step change doesn't clear it
+        game->turn().setActivePhase(3); // transition before filling pool so step change doesn't clear it
         const char *names[] = {"w", "u", "b", "r", "g", "x"};
         int i = 0;
         for (int value : wubrgc) {
@@ -366,7 +366,7 @@ protected:
     /// Pays the cost of @p spell on the stack with exactly @p wubrgc from the pool (Command_PayCost).
     Response::ResponseCode payCost(Server_Player *player, const Server_Card *spell, std::initializer_list<int> wubrgc)
     {
-        game->setActivePhase(3); // first main phase: the automated cast step checks sorcery timing
+        game->turn().setActivePhase(3); // first main phase: the automated cast step checks sorcery timing
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_PayCost::ext);
         cmd->set_card_id(spell->getId());

@@ -221,8 +221,8 @@ protected:
     /// Attacks @p defender with @p attacker and deals the combat damage.
     void attack(int attackerIndex, Server_Card *attacker, int defenderIndex)
     {
-        game->setActivePlayer(players[attackerIndex]->getPlayerId());
-        game->setActivePhase(5); // declare attackers
+        game->turn().setActivePlayer(players[attackerIndex]->getPlayerId());
+        game->turn().setActivePhase(5); // declare attackers
         Command_DeclareAttacker declare;
         declare.set_card_id(attacker->getId());
         declare.set_defender_player_id(defenderIndex);
@@ -235,7 +235,7 @@ protected:
             confirm.set_step(Command_ConfirmCombat::ATTACKERS);
             ASSERT_EQ(players[attackerIndex]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
         }
-        game->setActivePhase(6); // declare blockers
+        game->turn().setActivePhase(6); // declare blockers
         {
             ResponseContainer rc(0);
             GameEventStorage ges;
@@ -258,8 +258,8 @@ protected:
     /// Resolves the upkeep trigger of the holder (the Effect is made).
     void upkeep(Server_Player *player)
     {
-        game->setActivePlayer(player->getPlayerId());
-        game->setActivePhase(1);
+        game->turn().setActivePlayer(player->getPlayerId());
+        game->turn().setActivePhase(1);
         Server_CardZone *stack = zone(player, ZoneNames::STACK);
         ASSERT_FALSE(stack->getCards().isEmpty()) << "no upkeep trigger offered";
         GameEventStorage ges;

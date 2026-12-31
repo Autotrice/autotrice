@@ -107,7 +107,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -293,7 +293,7 @@ TEST_F(CopySpellEffectTest, ACopiedSpellsStaticOutlivesTheCopyUndoesAndEndsWithT
     ASSERT_EQ(resolveCmd(players[0], rally), Response::RespOk);
     EXPECT_EQ(bear->getPT(), QStringLiteral("4/2")) << "the copy's effect and the original's";
 
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
     EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
 }
@@ -341,7 +341,7 @@ TEST_F(CopySpellEffectTest, ATokensThisTurnEffectOutlivesTheToken)
     EXPECT_EQ(game->getEffectStatics().size(), 1) << "it lasts for its stated duration, not as long as its source";
     EXPECT_TRUE(described().contains(QStringLiteral("Test Warder"))) << described().toStdString();
 
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 

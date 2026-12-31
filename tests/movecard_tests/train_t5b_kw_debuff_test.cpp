@@ -230,7 +230,7 @@ TEST_F(TrainT5bKwDebuffTest, IndestructibleIsLostUntilEndOfTurnAndUndoRestoresIt
     GameEventStorage again;
     castAndResolve(players[0], "Test Strip Guard", golem, again);
     EXPECT_FALSE(hasKeyword(golem, "Indestructible"));
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(hasKeyword(golem, "Indestructible"));
 }
@@ -316,7 +316,7 @@ TEST_F(TrainT5bKwDebuffTest, PermanentDurationKeepsTheLossPastTheTurnAndUndoRest
     // Again, and keep it: the loss survives the turn's end.
     GameEventStorage again;
     castAndResolve(players[0], "Test Lasting Loss", sentinel, again);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(game->buffs().getEotBuffs().size(), 1) << "kept past the turn's end";
     EXPECT_FALSE(hasKeyword(sentinel, "Defender"));
 }

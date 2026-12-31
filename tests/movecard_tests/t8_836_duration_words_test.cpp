@@ -111,7 +111,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_Card *put(Server_Player *player, const QString &name, bool faceDown = false)
@@ -174,7 +174,7 @@ protected:
     void advance(int turns)
     {
         for (int i = 0; i < turns; ++i) {
-            game->nextTurn();
+            game->turn().nextTurn();
         }
     }
 };
@@ -221,10 +221,10 @@ TEST_F(DurationWordsTest, AnimateLastsThroughTheNextUpkeepAndEndsWhenItIsOver)
     activate(dusk);
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     advance(3); // my next turn
-    ASSERT_EQ(game->getActivePlayer(), 0);
-    game->setActivePhase(1 /* upkeep */);
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
+    game->turn().setActivePhase(1 /* upkeep */);
     EXPECT_EQ(game->buffs().getEotBuffs().size(), 1) << "still there during the upkeep";
-    game->setActivePhase(2 /* draw */);
+    game->turn().setActivePhase(2 /* draw */);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
@@ -234,8 +234,8 @@ TEST_F(DurationWordsTest, AnimateUpkeepIgnoresAnOpponentsUpkeepAndUndoesAsOneUni
     Server_Card *dusk = put(players[0], "Test Dusk");
     activate(dusk);
     advance(1);
-    game->setActivePhase(1);
-    game->setActivePhase(2);
+    game->turn().setActivePhase(1);
+    game->turn().setActivePhase(2);
     EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     ASSERT_EQ(undoResolve(), Response::RespOk);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
@@ -322,7 +322,7 @@ TEST_F(DurationWordsTest, TappedTargetHoldsTheEffectUntilItUntaps)
     advance(1); // an opponent's turn: the bear stays tapped, the effect outlives the turn
     EXPECT_EQ(game->getEffectStatics().size(), 1);
     advance(2); // my untap step untaps the bear
-    ASSERT_EQ(game->getActivePlayer(), 0);
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
     EXPECT_FALSE(bear->getTapped());
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
@@ -387,7 +387,7 @@ TEST_F(DurationWordsTest, TappedTargetEffectEndsWhenTheTargetLeavesTheBattlefiel
     move.set_card_id(bear->getId());
     GameEventStorage ges;
     ASSERT_EQ(players[0]->moveCard(ges, table, {&move}, grave, 0, 0), Response::RespOk);
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "nothing left to hold: the effect must not linger";
 }
 
@@ -401,11 +401,11 @@ TEST_F(DurationWordsTest, TwoTurnEffectIsNotCutShortByAConcededSeat)
     ResponseContainer rc(0);
     GameEventStorage ges;
     ASSERT_EQ(players[1]->cmdConcede(concede, rc, ges), Response::RespOk);
-    if (game->getActivePlayer() != 0) {
+    if (game->turn().getActivePlayer() != 0) {
         GTEST_SKIP() << "conceding moved the turn";
     }
     advance(1); // the end of this turn: the conceded seat's turn is passed over, not played
-    ASSERT_EQ(game->getActivePlayer(), 2);
+    ASSERT_EQ(game->turn().getActivePlayer(), 2);
     EXPECT_EQ(game->getEffectStatics().size(), 1) << "the next real turn has not happened yet";
     advance(1);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
@@ -426,9 +426,9 @@ TEST_F(DurationWordsTest, AnimateUpkeepFollowsTheAbilitysControllerNotTheOwner)
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_EQ(game->buffs().getEotBuffs().first().duration.playerId, 1);
     advance(1); // the controller's turn
-    ASSERT_EQ(game->getActivePlayer(), 1);
-    game->setActivePhase(1);
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
+    game->turn().setActivePhase(1);
     EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
-    game->setActivePhase(2);
+    game->turn().setActivePhase(2);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }

@@ -296,7 +296,7 @@ TEST_F(TriggerValidSourceTest, SpellTargetStaysManual)
 /// Player 0 attacks player 1 with @p attacker, unblocked, up to the combat damage.
 void attackAndDeal(Server_Game *game, Server_Player *p0, Server_Player *p1, Server_Card *attacker)
 {
-    game->setActivePhase(5); // declare attackers
+    game->turn().setActivePhase(5); // declare attackers
     attacker->setPT("2/2");
     ResponseContainer rc(0);
     Command_DeclareAttacker attack;
@@ -308,7 +308,7 @@ void attackAndDeal(Server_Game *game, Server_Player *p0, Server_Player *p1, Serv
     Command_ConfirmCombat confirm;
     confirm.set_step(Command_ConfirmCombat::ATTACKERS);
     ASSERT_EQ(p0->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-    game->setActivePhase(6); // declare blockers
+    game->turn().setActivePhase(6); // declare blockers
     confirm.set_step(Command_ConfirmCombat::BLOCKERS);
     ASSERT_EQ(p1->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
     Command_DealCombatDamage damage;

@@ -321,7 +321,7 @@ TEST_F(T81036RuntimeTest, PermissionExistsOnlyWhileASpellWasCastThisTurn)
     castAnotherSpell();
     EXPECT_TRUE(exilePlayable(0, bear));
     EXPECT_FALSE(exilePlayable(1, bear)) << "only its owner may cast it";
-    game->setActivePlayer(1); // the turn ends: nothing was cast in the new one
+    game->turn().setActivePlayer(1); // the turn ends: nothing was cast in the new one
     EXPECT_FALSE(exilePlayable(0, bear));
     castAnotherSpell();
     EXPECT_TRUE(exilePlayable(0, bear)) << "the grant is permanent; the gate is judged afresh each time";
@@ -354,8 +354,8 @@ TEST_F(T81036RuntimeTest, UpkeepTriggerExilesACardCastableOnlyAfterAnotherSpell)
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::HAND);
     ASSERT_NE(bear, nullptr);
     toTop(players[0], bear);
-    game->setActivePlayer(0);
-    game->setActivePhase(1); // upkeep
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(1); // upkeep
     const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
     ASSERT_EQ(stack.size(), 1);
     GameEventStorage ges;

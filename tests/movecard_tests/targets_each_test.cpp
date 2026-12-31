@@ -285,7 +285,7 @@ protected:
     /// Player 0 attacks each named defender with the paired creature and confirms.
     void attack(const QList<QPair<Server_Card *, int>> &attackers)
     {
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         ResponseContainer rc(0);
         for (const auto &[card, defender] : attackers) {
             Command_DeclareAttacker declare;

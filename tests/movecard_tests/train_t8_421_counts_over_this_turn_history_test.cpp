@@ -251,12 +251,12 @@ TEST_F(CountsOverThisTurnHistoryTest, PhaseTriggerMakesATokenForEachRegeneration
     Server_Card *starfish = put(players[0], "Test Starfish", ZoneNames::TABLE);
     ASSERT_NE(starfish, nullptr);
     // The turn history starts over with each turn, so regenerate on the turn the trigger fires in.
-    game->nextTurn();
-    while (game->getActivePlayer() != players[0]->getPlayerId()) {
-        game->nextTurn();
+    game->turn().nextTurn();
+    while (game->turn().getActivePlayer() != players[0]->getPlayerId()) {
+        game->turn().nextTurn();
     }
     game->noteRegenerated(qMakePair(starfish->getSerial(), starfish->getZoneChanges()));
-    game->setActivePhase(END_TURN_PHASE);
+    game->turn().setActivePhase(END_TURN_PHASE);
 
     Server_Card *offer = offeredTrigger(players[0]);
     ASSERT_NE(offer, nullptr);

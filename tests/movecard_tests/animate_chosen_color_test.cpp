@@ -259,7 +259,7 @@ TEST_F(AnimateChosenColorTest, EndOfTurnColourLapsesAndPermanentOneStays)
     ASSERT_EQ(activateAndTarget(players[0], source, 2, perm, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
     EXPECT_EQ(serverrules::factsOf(server.library, temp, true).colors, QStringList{"Green"});
     EXPECT_EQ(serverrules::factsOf(server.library, perm, true).colors, QStringList{"Blue"});
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(serverrules::factsOf(server.library, temp, true).colors.isEmpty());
     EXPECT_EQ(serverrules::factsOf(server.library, perm, true).colors, QStringList{"Blue"});
 }

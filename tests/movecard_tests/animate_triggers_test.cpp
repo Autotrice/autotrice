@@ -130,7 +130,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -235,7 +235,7 @@ protected:
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         if (blocker) {
             Command_DeclareBlocker block;
             block.set_card_id(blocker->getId());
@@ -299,7 +299,7 @@ TEST_F(AnimateTriggersTest, SupportCheck)
 TEST_F(AnimateTriggersTest, GrantedTriggerIsOfferedOnCombatDamageAndTrampleIsGranted)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attack("Test Bear");
     Server_Card *spell = place(players[0], "Test Boon", ZoneNames::STACK);
     ASSERT_EQ(aim(players[0], spell, bear), Response::RespOk);
@@ -322,7 +322,7 @@ TEST_F(AnimateTriggersTest, GrantedTriggerIsOfferedOnCombatDamageAndTrampleIsGra
 TEST_F(AnimateTriggersTest, GrantedTriggerEndsWithTheTurnAndOfferedNothingAfter)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attack("Test Bear");
     Server_Card *spell = place(players[0], "Test Boon", ZoneNames::STACK);
     ASSERT_EQ(aim(players[0], spell, bear), Response::RespOk);
@@ -330,7 +330,7 @@ TEST_F(AnimateTriggersTest, GrantedTriggerEndsWithTheTurnAndOfferedNothingAfter)
     cmd.set_card_id(spell->getId());
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
@@ -396,7 +396,7 @@ TEST_F(AnimateTriggersTest, GrantedDiesTriggerIsNotOfferedForAnotherCreature)
 TEST_F(AnimateTriggersTest, GrantedTriggerThatTargetsResolvesOnTheChosenCreature)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attack("Test Bear");
     Server_Card *ogre = place(players[0], "Test Ogre", ZoneNames::TABLE);
     Server_Card *spell = place(players[0], "Test Mark", ZoneNames::STACK);

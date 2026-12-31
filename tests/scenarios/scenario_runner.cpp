@@ -667,14 +667,14 @@ private:
             }
         }
         if (Server_Player *active = playerOf(setup["active"].toString()); active && active != players[0]) {
-            game->setActivePlayer(active->getPlayerId());
+            game->turn().setActivePlayer(active->getPlayerId());
         }
         if (setup.contains("phase")) {
             const int phase = phaseOf(setup["phase"].toString());
             if (phase < 0) {
                 return "setup: unknown phase " + setup["phase"].toString();
             }
-            game->setActivePhase(phase);
+            game->turn().setActivePhase(phase);
         }
         // Mana floats only now: setting the phase empties the pools.
         for (int pi = 0; pi < nPlayers; ++pi) {
@@ -1188,7 +1188,7 @@ private:
                 cmd->add_option(unsigned(v.toInt()));
             }
         } else if (verb == "next_phase" || verb == "set_phase") {
-            const int phase = verb == "set_phase" ? phaseOf(s["phase"].toString()) : game->getActivePhase() + 1;
+            const int phase = verb == "set_phase" ? phaseOf(s["phase"].toString()) : game->turn().getActivePhase() + 1;
             if (phase < 0) {
                 return "unknown phase " + s["phase"].toString();
             }
@@ -1868,12 +1868,12 @@ private:
         }
         if (e.contains("active")) {
             const Server_Player *p = playerOf(e["active"].toString());
-            if (!p || game->getActivePlayer() != p->getPlayerId()) {
+            if (!p || game->turn().getActivePlayer() != p->getPlayerId()) {
                 return QString("the active player is not %1").arg(e["active"].toString());
             }
         }
-        if (e.contains("phase") && game->getActivePhase() != phaseOf(e["phase"].toString())) {
-            return QString("the phase is %1, expected %2").arg(game->getActivePhase()).arg(e["phase"].toString());
+        if (e.contains("phase") && game->turn().getActivePhase() != phaseOf(e["phase"].toString())) {
+            return QString("the phase is %1, expected %2").arg(game->turn().getActivePhase()).arg(e["phase"].toString());
         }
         if (e.contains("plan")) {
             // The server's own combat damage plan (the step must be a "deal_combat_damage" with preview).

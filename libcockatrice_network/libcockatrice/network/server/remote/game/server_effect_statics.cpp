@@ -282,7 +282,7 @@ QList<EffectStaticSource> buildEffectSources(Server_Game *game, const rules::Car
         if (entry.forgetOnCast.isEmpty() == scoped) {
             continue; // a `ForgetOnCast$` effect is read through scopedEffectStaticSources only
         }
-        if (!entry.duration.appliesAt(game->getActivePlayer(), game->getTurnNumber())) {
+        if (!entry.duration.appliesAt(game->turn().getActivePlayer(), game->turn().getTurnNumber())) {
             continue; // waits for its player's next turn ("during that player's next turn")
         }
         const Server_Card *scopedTo = scoped ? boundSpellOf(game, entry) : nullptr;

@@ -499,7 +499,7 @@ TEST_F(CrewTest, TheAnimationEndsWithTheTurn)
     ASSERT_EQ(resolve(players[0], token, done), Response::RespOk);
     ASSERT_TRUE(animated(rover));
     EXPECT_TRUE(rover->isCrewed(game->getTurnEpoch())); // KW-CREW: the Vehicle was crewed this turn
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(animated(rover));
     EXPECT_FALSE(rover->isCrewed(game->getTurnEpoch())); // the record ends with the turn
     EXPECT_TRUE(giant->getTapped());                     // the crew stays tapped

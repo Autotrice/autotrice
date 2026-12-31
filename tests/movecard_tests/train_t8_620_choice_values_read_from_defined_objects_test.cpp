@@ -346,8 +346,8 @@ TEST_F(T8620Game, TheChosenNumberUnlessCostFeedingAStoreSVarIsNotOffered)
     ASSERT_NE(ward, nullptr);
     ASSERT_NE(leak, nullptr);
     leak->setParentCard(ward);
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePhase(1);
     EXPECT_EQ(offer(players[0]), nullptr);
 }
 

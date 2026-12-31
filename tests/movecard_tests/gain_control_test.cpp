@@ -405,14 +405,14 @@ TEST_F(GainControlTest, TemporaryGainControlReturnsAttachedPermanentAndHostAndPo
     // Temporary (EOT) steal of the attached permanent returns it and keeps it attached.
     ASSERT_EQ(castAt(players[0], "Test Borrow Artifact", rock), Response::RespOk);
     ASSERT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 2);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
     ASSERT_EQ(bear->getAttachedCards().size(), 1);
 
     // Temporary (EOT) steal of the host keeps attachment, and returns cleanly at end of turn.
     ASSERT_EQ(castAt(players[0], "Test Borrow", bear), Response::RespOk);
     ASSERT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 2);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
     ASSERT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 2);
     Server_Card *returnedBear = nullptr;
@@ -441,7 +441,7 @@ TEST_F(GainControlTest, APermanentStealMovesTheCardAndUndoGivesItBack)
     ASSERT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().first(), bear);
     // Nothing is due back at a turn end.
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
@@ -458,13 +458,13 @@ TEST_F(GainControlTest, ATempStealUntapsGrantsHasteAndGivesTheCardBackAtTurnEnd)
     ASSERT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_FALSE(bear->getTapped());
     EXPECT_TRUE(game->buffs().eotKeywordsOf(0, bear->getId()).contains("Haste"));
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
     ASSERT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().first(), bear);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     // The turn after, nothing moves again.
-    game->setActivePlayer(2);
+    game->turn().setActivePlayer(2);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
 }
 
@@ -472,12 +472,12 @@ TEST_F(GainControlTest, AnEndOfCombatStealGivesTheCardBackWhenTheCombatPhaseEnds
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(4); // beginning of combat
+    game->turn().setActivePhase(4); // beginning of combat
     ASSERT_EQ(castAt(players[0], "Test Combat Loan", bear), Response::RespOk);
     ASSERT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
-    game->setActivePhase(8); // still the combat phase: the permanent stays
+    game->turn().setActivePhase(8); // still the combat phase: the permanent stays
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
-    game->setActivePhase(9); // second main: the combat phase is over
+    game->turn().setActivePhase(9); // second main: the combat phase is over
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
     ASSERT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().first(), bear);
@@ -489,7 +489,7 @@ TEST_F(GainControlTest, AnEndOfCombatStealStillEndsWithTheTurnWhenCombatWasNever
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(castAt(players[0], "Test Combat Loan", bear), Response::RespOk);
     ASSERT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
 }
@@ -498,15 +498,15 @@ TEST_F(GainControlTest, AnUntilYourNextTurnEndStealIsKeptThroughTheCastersNextTu
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
-    game->setActivePlayer(0); // the caster's turn is under way
+    game->turn().setActivePlayer(0); // the caster's turn is under way
     ASSERT_EQ(castAt(players[0], "Test Lease", bear), Response::RespOk);
     auto mine = [&] { return players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(); };
     ASSERT_EQ(mine(), 1);
-    game->setActivePlayer(1); // the end of the caster's own turn: not yet
+    game->turn().setActivePlayer(1); // the end of the caster's own turn: not yet
     EXPECT_EQ(mine(), 1);
-    game->setActivePlayer(0); // the end of the opponent's turn; the caster's next turn begins
+    game->turn().setActivePlayer(0); // the end of the opponent's turn; the caster's next turn begins
     EXPECT_EQ(mine(), 1);
-    game->setActivePlayer(1); // the end of the caster's next turn: back
+    game->turn().setActivePlayer(1); // the end of the caster's next turn: back
     EXPECT_EQ(mine(), 0);
     ASSERT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().first(), bear);
@@ -516,14 +516,14 @@ TEST_F(GainControlTest, UndoOfAnUntilYourNextTurnEndStealGivesTheCardBackAndNoth
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
-    game->setActivePlayer(0); // the caster's turn is under way
+    game->turn().setActivePlayer(0); // the caster's turn is under way
     ASSERT_EQ(castAt(players[0], "Test Lease", bear), Response::RespOk);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
-    game->setActivePlayer(1);
-    game->setActivePlayer(0);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
 }
 
@@ -538,7 +538,7 @@ TEST_F(GainControlTest, UndoOfATempStealRestoresTappedStateAndDropsTheReturn)
     EXPECT_TRUE(bear->getTapped());
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     // The undone return must not fire and move the card again.
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
 }
@@ -556,7 +556,7 @@ TEST_F(GainControlTest, ACardThatLeftIsPrunedAndUndoIsRefused)
     ASSERT_EQ(players[0]->moveCard(ges, table, {&move}, players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
     EXPECT_EQ(undoResolve(players[0]), Response::RespContextError);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
     // CR 400.3: the stolen bear goes to its owner's graveyard, not the taker's.
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 1); // the spell
@@ -570,7 +570,7 @@ TEST_F(GainControlTest, StealingTwiceInATurnReturnsTheCardToTheFirstController)
     ASSERT_EQ(castAt(players[0], "Test Borrow", bear), Response::RespOk);
     ASSERT_EQ(castAt(players[2], "Test Borrow", bear), Response::RespOk);
     EXPECT_EQ(players[2]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(players[2]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
@@ -775,8 +775,8 @@ TEST_F(GainControlDurationTest, TheCardGoesBackWhenTheSourceLeavesTheBattlefield
     ASSERT_EQ(tableSize(players[0]), 2);
     EXPECT_EQ(tableSize(players[1]), 0);
     // Not tied to the turn: two turn ends later it is still taken.
-    game->setActivePlayer(1);
-    game->setActivePlayer(2);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(2);
     EXPECT_EQ(tableSize(players[1]), 0);
     // A reconnecting client changes nothing server side.
     ResponseContainer joined(1);
@@ -1079,7 +1079,7 @@ TEST_F(GainControlTest, ThreatenReturnAtEndOfTurnRestoresIdAndDropsOwnerNote)
     ASSERT_EQ(castAt(players[0], "Test Threaten", bear), Response::RespOk);
     ASSERT_EQ(bear->getZone()->getPlayer(), players[0]);
     ASSERT_TRUE(bear->getAnnotation().contains(QStringLiteral("Owner: B")));
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     ASSERT_EQ(bear->getZone()->getPlayer(), players[1]);
     EXPECT_EQ(bear->getId(), originalId);
     EXPECT_TRUE(bear->getAnnotation().isEmpty()) << bear->getAnnotation().toStdString();
@@ -1093,7 +1093,7 @@ TEST_F(GainControlTest, OwnerNoteCleanupKeepsTheOtherAnnotationLines)
     const int originalId = bear->getId();
     ASSERT_EQ(castAt(players[0], "Test Threaten", bear), Response::RespOk);
     ASSERT_EQ(bear->getAnnotation(), QStringLiteral("Owner: B\n\nfirst note\nsecond note"));
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     ASSERT_EQ(bear->getZone()->getPlayer(), players[1]);
     EXPECT_EQ(bear->getId(), originalId);
     EXPECT_EQ(bear->getAnnotation(), QStringLiteral("first note\nsecond note"));

@@ -109,10 +109,10 @@ protected:
     /// Makes @p seat the active player, lets it leave, and returns who has the turn.
     int activeAfterLeaving(int seat)
     {
-        game->setActivePlayer(seat);
-        EXPECT_EQ(game->getActivePlayer(), seat);
+        game->turn().setActivePlayer(seat);
+        EXPECT_EQ(game->turn().getActivePlayer(), seat);
         game->removeParticipant(players[seat], Event_Leave::USER_LEFT);
-        return game->getActivePlayer();
+        return game->turn().getActivePlayer();
     }
 };
 
@@ -138,7 +138,7 @@ TEST_F(TurnAfterLeaveTest, ReversedOrderPassesToTheSeatBeforeTheLeaver)
 TEST_F(TurnAfterLeaveTest, SetActivePhaseRejectsAPhasePastTheEndStep)
 {
     startGame();
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     ResponseContainer rc(0);
     GameEventStorage ges;
     Command_SetActivePhase cmd;

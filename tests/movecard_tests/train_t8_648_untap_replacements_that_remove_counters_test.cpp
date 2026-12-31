@@ -171,7 +171,7 @@ TEST_F(T8_648UntapCounterTest, WindsTakesAllWindCountersAndKeepsTheCreatureTappe
     Server_Card *bear = put(players[1], "Test Bear");
     tapWith(bear, "WIND", 2);
     game->markCommandStart();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(counterOn(bear, "WIND"), 0);
     EXPECT_TRUE(bear->getTapped());
 }
@@ -183,7 +183,7 @@ TEST_F(T8_648UntapCounterTest, WindsLeavesAPermanentWithoutWindCountersToUntap)
     Server_Card *bear = put(players[1], "Test Bear");
     bear->setTapped(true);
     game->markCommandStart();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(bear->getTapped());
 }
 
@@ -194,11 +194,11 @@ TEST_F(T8_648UntapCounterTest, TheCreatureUntapsNextTurnOnceTheCountersAreGone)
     Server_Card *bear = put(players[1], "Test Bear");
     tapWith(bear, "WIND", 1);
     game->markCommandStart();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     ASSERT_TRUE(bear->getTapped());
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     game->markCommandStart();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(bear->getTapped());
 }
 
@@ -209,7 +209,7 @@ TEST_F(T8_648UntapCounterTest, GrantedLineTakesOneCounterAndUntapsWhenItRemovedO
     Server_Card *bear = put(players[1], "Test Bear");
     tapWith(bear, "P1P1", 2);
     game->markCommandStart();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(counterOn(bear, "P1P1"), 1);
     EXPECT_FALSE(bear->getTapped());
 }
@@ -221,7 +221,7 @@ TEST_F(T8_648UntapCounterTest, GrantedLineKeepsACreatureWithoutCountersTapped)
     Server_Card *bear = put(players[1], "Test Bear");
     bear->setTapped(true);
     game->markCommandStart();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(bear->getTapped());
 }
 
@@ -233,7 +233,7 @@ TEST_F(T8_648UntapCounterTest, AnExertedPermanentKeepsItsCountersBecauseItDoesnt
     tapWith(bear, "WIND", 2);
     bear->setExerted(true);
     game->markCommandStart();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(counterOn(bear, "WIND"), 2);
     EXPECT_TRUE(bear->getTapped());
 }
@@ -246,7 +246,7 @@ TEST_F(T8_648UntapCounterTest, AStaticHoldKeepsTheCountersBecauseThePermanentDoe
     Server_Card *bear = put(players[1], "Test Bear");
     tapWith(bear, "WIND", 2);
     game->markCommandStart();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(counterOn(bear, "WIND"), 2);
     EXPECT_TRUE(bear->getTapped());
 }
@@ -259,7 +259,7 @@ TEST_F(T8_648UntapCounterTest, APhasedOutHolderReplacesNothing)
     Server_Card *bear = put(players[1], "Test Bear");
     tapWith(bear, "WIND", 2);
     game->markCommandStart();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(counterOn(bear, "WIND"), 2);
     EXPECT_FALSE(bear->getTapped());
 }

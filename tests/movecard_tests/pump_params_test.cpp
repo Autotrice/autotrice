@@ -377,7 +377,7 @@ TEST_F(PumpParamsTest, GrantedShroudEndsWithTheTurn)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(verdict(bear, players[0], players[1]), TargetKeywordVerdict::Blocked);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(verdict(bear, players[0], players[1]), TargetKeywordVerdict::Allowed);
 }
 
@@ -418,7 +418,7 @@ TEST_F(PumpParamsTest, DurationEotIsTheDefaultEndOfTurn)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QString("4/2"));
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     game->recomputeStatics(ges);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(bear->getPT(), QString("2/2"));

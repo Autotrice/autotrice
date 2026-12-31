@@ -433,7 +433,7 @@ TEST_F(ExileTest, TheMarkLapsesAtTheEndOfTheTurn)
     Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
     cast(players[0], "Anger of the Gods", nullptr);
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     cast(players[0], "Test Doom", golem);
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Golem"), 1) << "next turn it dies as usual";

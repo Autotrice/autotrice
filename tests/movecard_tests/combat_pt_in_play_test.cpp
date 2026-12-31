@@ -161,12 +161,12 @@ protected:
     /// Moves the game to @p phase, unless the server's own step advance already did.
     void goTo(int phase)
     {
-        if (game->getActivePhase() != phase) {
+        if (game->turn().getActivePhase() != phase) {
             GameCommand command;
             command.MutableExtension(Command_SetActivePhase::ext)->set_phase(phase);
             ASSERT_EQ(send(players[0], command), Response::RespOk);
         }
-        ASSERT_EQ(game->getActivePhase(), phase);
+        ASSERT_EQ(game->turn().getActivePhase(), phase);
     }
 
     Response::ResponseCode attack(const Server_Card *card, int defender = 1)
@@ -316,7 +316,7 @@ TEST_F(CombatPtInPlayTest, ExaltedAttackingAlone)
     goTo(kMainTwo);
     EXPECT_EQ(squire->getPT(), "2/2") << "until end of turn, not end of combat";
     ASSERT_EQ(nextTurn(), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     EXPECT_EQ(squire->getPT(), "1/1");
 }
 

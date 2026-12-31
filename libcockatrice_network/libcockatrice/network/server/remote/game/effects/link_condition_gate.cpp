@@ -456,7 +456,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (!ctx.game) {
             return manual;
         }
-        if (rules::LinkGate::sameTeam(ctx.game->getActivePlayer(), ctx.caster->getPlayerId()) != gate.turnWanted) {
+        if (rules::LinkGate::sameTeam(ctx.game->turn().getActivePlayer(), ctx.caster->getPlayerId()) != gate.turnWanted) {
             return skip();
         }
     }
@@ -493,7 +493,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (!ctx.game) {
             return manual;
         }
-        if (rules::LinkGate::sameTeam(ctx.game->getActivePlayer(), ctx.caster->getPlayerId())) {
+        if (rules::LinkGate::sameTeam(ctx.game->turn().getActivePlayer(), ctx.caster->getPlayerId())) {
             return skip();
         }
     }
@@ -502,7 +502,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (!history) {
             return manual;
         }
-        if (!rules::LinkGate::firstCombatHolds(history->combatsBegun, ctx.game->getActivePhase())) {
+        if (!rules::LinkGate::firstCombatHolds(history->combatsBegun, ctx.game->turn().getActivePhase())) {
             return skip();
         }
     }
@@ -510,7 +510,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (!ctx.game) {
             return manual;
         }
-        if (!gate.phases.contains(ctx.game->getActivePhase())) {
+        if (!gate.phases.contains(ctx.game->turn().getActivePhase())) {
             return skip();
         }
     }
@@ -632,7 +632,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         const Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
         rules::BoardView board = serverrules::buildBoard(ctx.players, *ctx.library, controller, source,
                                                          serverrules::anyTypeChangingStatic(ctx.players, *ctx.library));
-        board.yourTurn = ctx.game && ctx.game->getActivePlayer() == controller->getPlayerId();
+        board.yourTurn = ctx.game && ctx.game->turn().getActivePlayer() == controller->getPlayerId();
         if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
             board.yourLife = life->getCount();
         }

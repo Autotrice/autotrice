@@ -3233,7 +3233,7 @@ rules::AbilityFacts currentAbilityFacts(Server_Game *game,
         for (const QString &keyword : buff->addKeywords) {
             facts.addKeyword(keyword, certain);
         }
-        if (game->getActivePlayer() == buff->targetPlayerId) {
+        if (game->turn().getActivePlayer() == buff->targetPlayerId) {
             for (const QString &keyword : buff->controllerTurnKeywords) {
                 facts.addKeyword(keyword, certain);
             }
@@ -4359,8 +4359,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     facts.unlockedDoorsKnown = true;
                     facts.unlockedDoors = static_cast<int>(card->getUnlockedDoors().size());
                     facts.activePlayerKnown = true;
-                    facts.controlledByActivePlayer = game->getActivePlayer() == zone->getPlayer()->getPlayerId();
-                    facts.activePlayerId = game->getActivePlayer();
+                    facts.controlledByActivePlayer = game->turn().getActivePlayer() == zone->getPlayer()->getPlayerId();
+                    facts.activePlayerId = game->turn().getActivePlayer();
                 }
                 if (!card->getEnteredCastFrom().isEmpty()) {
                     facts.keywords.append(rules::TriggerSelfState::castMarker());
@@ -4439,7 +4439,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     if (const Server_CardZone *zone = card->getZone(); zone && zone->getPlayer()) {
         if (Server_Game *zoneGame = zone->getPlayer()->getGame()) {
             // OwnedBy Player.Active: the player whose turn it is, in every zone.
-            facts.activePlayerId = zoneGame->getActivePlayer();
+            facts.activePlayerId = zoneGame->turn().getActivePlayer();
         }
         // IsCorrupted: the poison counters of the card's controller (outside the battlefield, of the player
         // whose zone holds it - its owner). Geth's Summons targets a creature card in a corrupted player's
@@ -6268,7 +6268,7 @@ std::shared_ptr<const rules::BoardView> buildBoardSharedForGame(Server_Game *gam
         return shared;
     }
     auto copy = std::make_shared<rules::BoardView>(*shared);
-    copy->yourTurn = game->getActivePlayer() == controller->getPlayerId();
+    copy->yourTurn = game->turn().getActivePlayer() == controller->getPlayerId();
     return copy;
 }
 
@@ -6326,13 +6326,13 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
         }
     }
     if (controller && controller->getGame()) {
-        board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();
+        board.yourTurn = controller->getGame()->turn().getActivePlayer() == controller->getPlayerId();
         // PHASES-GATE: the phase a `Phases$` static applies in. The board cache lives for one command and the
         // phase only changes between commands, so it need not be part of the cache key.
-        if (controller->getGame()->getActivePhase() >= 0) {
-            board.currentPhase = controller->getGame()->getActivePhase();
+        if (controller->getGame()->turn().getActivePhase() >= 0) {
+            board.currentPhase = controller->getGame()->turn().getActivePhase();
         }
-        board.isExtraTurn = controller->getGame()->isExtraTurn();
+        board.isExtraTurn = controller->getGame()->turn().isExtraTurn();
         board.commanderCasts = commanderCastCount(controller);
         board.spellsCastThisGame = controller->getGame()->spellsCastThisGame(controller->getPlayerId());
         // Only an automated game keeps this-turn history; otherwise those counts stay unknown (manual).
@@ -6822,7 +6822,7 @@ rules::Match gateConditionHolds(Server_Game *game,
     }
     // TriggeredPlayer$ in a Phase gate is the player whose phase began: the turn player.
     for (const Server_Player *turnPlayer : players) {
-        if (turnPlayer->getPlayerId() != game->getActivePlayer()) {
+        if (turnPlayer->getPlayerId() != game->turn().getActivePlayer()) {
             continue;
         }
         board.triggeredPlayerId = turnPlayer->getPlayerId();

@@ -214,7 +214,7 @@ TEST_F(T8826bTest, CountersComeOffAtTheEndStep)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(countOf(bear, "m1m1"), 2);
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(countOf(bear, "m1m1"), 0);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
@@ -231,7 +231,7 @@ TEST_F(T8826bTest, DutyBelongsToTheCasterAndIsNotASacrifice)
     const EndStepDuty duty = game->getEndStepDuties().first();
     EXPECT_EQ(duty.creatorId, players[0]->getPlayerId());
     EXPECT_EQ(duty.what(), EndStepDuty::What::RemoveCounters);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(countOf(bear, "m1m1"), 0);
 }
 
@@ -245,7 +245,7 @@ TEST_F(T8826bTest, OnlyWhatThisPutIsRemoved)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(countOf(bear, "m1m1"), 3);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(countOf(bear, "m1m1"), 1);
 }
 
@@ -261,7 +261,7 @@ TEST_F(T8826bTest, UndoOfTheResolveTakesTheDutyBack)
     ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
     EXPECT_EQ(countOf(bear, "m1m1"), 0);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(countOf(bear, "m1m1"), 0);
 }
 
@@ -273,7 +273,7 @@ TEST_F(T8826bTest, UndoOfTheRemovalPutsCountersAndDutyBack)
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     ASSERT_EQ(countOf(bear, "m1m1"), 0);
     GameEventStorage undone;
     ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
@@ -295,7 +295,7 @@ TEST_F(T8826bTest, CardThatLeftIsLeftAlone)
     ASSERT_EQ(players[0]->moveCard(moved, zone(players[0], ZoneNames::TABLE), {&move},
                                    zone(players[0], ZoneNames::HAND), 0, 0),
               Response::RespOk);
-    game->setActivePhase(10); // must not crash or remove from a new object
+    game->turn().setActivePhase(10); // must not crash or remove from a new object
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
 

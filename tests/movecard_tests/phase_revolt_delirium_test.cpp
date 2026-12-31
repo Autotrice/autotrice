@@ -183,7 +183,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -250,11 +250,11 @@ protected:
     /// Offers made when player 0's upkeep begins, after the turn's @p setup ran.
     template <typename Setup> int offersAtUpkeep(Setup setup)
     {
-        game->nextTurn();
-        game->nextTurn();
+        game->turn().nextTurn();
+        game->turn().nextTurn();
         setup();
         const auto before = offers(players[0]).size();
-        game->setActivePhase(1);
+        game->turn().setActivePhase(1);
         return static_cast<int>(offers(players[0]).size() - before);
     }
 };

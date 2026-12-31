@@ -148,7 +148,7 @@ public:
         // APNAP: the choices go in turn order from the active player.
         Server_Player *start = ctx.caster;
         for (Server_Player *p : ctx.players) {
-            if (ctx.game && p->getPlayerId() == ctx.game->getActivePlayer()) {
+            if (ctx.game && p->getPlayerId() == ctx.game->turn().getActivePlayer()) {
                 start = p;
             }
         }

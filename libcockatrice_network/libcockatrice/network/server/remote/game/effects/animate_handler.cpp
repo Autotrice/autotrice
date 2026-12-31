@@ -668,11 +668,11 @@ public:
             if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextUpkeep) {
                 // "Your" is whoever controls the ability that makes this (t8-836), not the card's owner.
                 buff.duration =
-                    serverrules::Duration::untilUpkeepEndOf(ctx.caster->getPlayerId(), ctx.game->getTurnNumber());
+                    serverrules::Duration::untilUpkeepEndOf(ctx.caster->getPlayerId(), ctx.game->turn().getTurnNumber());
             } else if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextTurn) {
-                buff.duration = serverrules::Duration::untilEndOfTurnOf(yourId, ctx.game->getTurnNumber());
+                buff.duration = serverrules::Duration::untilEndOfTurnOf(yourId, ctx.game->turn().getTurnNumber());
             } else {
-                buff.duration = serverrules::Duration::untilUpkeepOf(yourId, ctx.game->getTurnNumber());
+                buff.duration = serverrules::Duration::untilUpkeepOf(yourId, ctx.game->turn().getTurnNumber());
             }
         }
         if (spec.duration == rules::AnimateSpec::UntilEndOfCombat) {

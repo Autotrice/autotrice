@@ -355,7 +355,7 @@ TEST_F(ProtectionChoicesTest, TheGrantEndsAtCleanupAndUndoRemovesIt)
     Server_Card *bear2 = put(players[1], "Test Bear", ZoneNames::TABLE);
     WARD("Test Mix Ward", bear2, "Artifact");
     ASSERT_EQ(protectedFrom(server.library, bear2, golem), rules::Match::Yes);
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(protectedFrom(server.library, bear2, golem), rules::Match::No);
 }

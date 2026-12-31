@@ -77,7 +77,7 @@ private:
     std::optional<EffectStatic> delayedTrigger;
 };
 
-using PhaseSkipSpan = Server_Game::PhaseSkipSpan;
+using PhaseSkipSpan = PhaseSkipSpan;
 
 /// What a SkipPhase link skips and when. False for the shapes the support side (extra_turn.cpp) refuses.
 bool readPhaseSkip(const rules::ScriptAbility &link, quint32 &phaseMask, PhaseSkipSpan &span)
@@ -156,10 +156,10 @@ public:
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
-        if (game->getActivePlayer() != playerId || game->getActivePhase() != phase) {
+        if (game->turn().getActivePlayer() != playerId || game->turn().getActivePhase() != phase) {
             return;
         }
-        game->setActivePhase(phase + 1);
+        game->turn().setActivePhase(phase + 1);
         ResolveUndoStep step = effecthandlers::handlerStep(kFamily, playerId, -1);
         step.data.insert(QStringLiteral("stepLeft"), phase);
         undoSteps.append(step);
@@ -203,7 +203,7 @@ public:
                 }
                 for (const Server_Player *p : affected) {
                     // CR 614.1: "if you do" must not run its body when the step is not skipped.
-                    if (ctx.game->getActivePlayer() != p->getPlayerId() || ctx.game->getActivePhase() != 2) {
+                    if (ctx.game->turn().getActivePlayer() != p->getPlayerId() || ctx.game->turn().getActivePhase() != 2) {
                         return QStringLiteral(
                                    "%1 can only skip the draw step while it is under way; resolve it by hand")
                             .arg(link.api);

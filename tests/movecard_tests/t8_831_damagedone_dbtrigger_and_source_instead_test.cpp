@@ -221,10 +221,10 @@ protected:
     /// Attacks @p defender with @p attacker and deals the combat damage.
     void attack(int attackerIndex, Server_Card *attacker, int defenderIndex)
     {
-        if (game->getActivePlayer() != players[attackerIndex]->getPlayerId()) {
-            game->setActivePlayer(players[attackerIndex]->getPlayerId());
+        if (game->turn().getActivePlayer() != players[attackerIndex]->getPlayerId()) {
+            game->turn().setActivePlayer(players[attackerIndex]->getPlayerId());
         }
-        game->setActivePhase(5); // declare attackers
+        game->turn().setActivePhase(5); // declare attackers
         Command_DeclareAttacker declare;
         declare.set_card_id(attacker->getId());
         declare.set_defender_player_id(defenderIndex);
@@ -237,7 +237,7 @@ protected:
             confirm.set_step(Command_ConfirmCombat::ATTACKERS);
             ASSERT_EQ(players[attackerIndex]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
         }
-        game->setActivePhase(6); // declare blockers
+        game->turn().setActivePhase(6); // declare blockers
         {
             ResponseContainer rc(0);
             GameEventStorage ges;
@@ -261,8 +261,8 @@ protected:
     /// Resolves the upkeep trigger of the holder (the Effect is made).
     void upkeep(Server_Player *player)
     {
-        game->setActivePlayer(player->getPlayerId());
-        game->setActivePhase(1);
+        game->turn().setActivePlayer(player->getPlayerId());
+        game->turn().setActivePhase(1);
         Server_CardZone *stack = zone(player, ZoneNames::STACK);
         ASSERT_FALSE(stack->getCards().isEmpty()) << "no upkeep trigger offered";
         GameEventStorage ges;
@@ -333,7 +333,7 @@ TEST_F(T8831Test, ComeuppanceSendsANoncreatureSourcesDamageToItsController)
 TEST_F(T8831Test, ComeuppanceDealsACreatureSourcesDamageToThatCreature)
 {
     startGame();
-    game->setActivePlayer(players[1]->getPlayerId()); // the shield lasts this turn: cast it on the attacker's turn
+    game->turn().setActivePlayer(players[1]->getPlayerId()); // the shield lasts this turn: cast it on the attacker's turn
     Server_Card *spell = put(players[0], "Comeuppance", ZoneNames::STACK);
     GameEventStorage cast;
     ASSERT_EQ(resolve(players[0], spell, cast), Response::RespOk);
@@ -350,7 +350,7 @@ TEST_F(T8831Test, ComeuppanceDealsACreatureSourcesDamageToThatCreature)
 TEST_F(T8831Test, ComeuppanceDestroysACreatureSourceThatTakesLethalDamage)
 {
     startGame();
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     Server_Card *spell = put(players[0], "Comeuppance", ZoneNames::STACK);
     GameEventStorage cast;
     ASSERT_EQ(resolve(players[0], spell, cast), Response::RespOk);
@@ -368,7 +368,7 @@ TEST_F(T8831Test, ComeuppanceDestroysACreatureSourceThatTakesLethalDamage)
 TEST_F(T8831Test, ComeuppanceDestroysACreatureWhoseAbilityDamagedAPlaneswalker)
 {
     startGame();
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     Server_Card *spell = put(players[0], "Comeuppance", ZoneNames::STACK);
     GameEventStorage cast;
     ASSERT_EQ(resolve(players[0], spell, cast), Response::RespOk);
@@ -407,7 +407,7 @@ TEST_F(T8831Test, ComeuppanceDestroysACreatureWhoseAbilityDamagedAPlaneswalker)
 TEST_F(T8831Test, AShieldCounterSavesTheCreatureComeuppanceDamages)
 {
     startGame();
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     Server_Card *spell = put(players[0], "Comeuppance", ZoneNames::STACK);
     GameEventStorage cast;
     ASSERT_EQ(resolve(players[0], spell, cast), Response::RespOk);

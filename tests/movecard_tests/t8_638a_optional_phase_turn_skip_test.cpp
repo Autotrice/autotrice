@@ -177,54 +177,54 @@ TEST(OptionalSkipSupport, AnotherShapeStaysVetoed)
 TEST_F(OptionalSkipTest, TheDrawStepOpensWithAnOfferAndDoesNotSkipByItself)
 {
     startGame();
-    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->getActivePlayer()));
+    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->turn().getActivePlayer()));
     ASSERT_NE(put(active, "Test Fasting"), nullptr);
-    game->setActivePhase(1);
-    game->setActivePhase(2);
-    EXPECT_EQ(game->getActivePhase(), 2) << "declining (not answering) leaves the draw step";
+    game->turn().setActivePhase(1);
+    game->turn().setActivePhase(2);
+    EXPECT_EQ(game->turn().getActivePhase(), 2) << "declining (not answering) leaves the draw step";
     EXPECT_EQ(offersOn(active).size(), 1);
 }
 
 TEST_F(OptionalSkipTest, AcceptingSkipsTheStepAndGainsTwoLife)
 {
     startGame();
-    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->getActivePlayer()));
+    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->turn().getActivePlayer()));
     ASSERT_NE(put(active, "Test Fasting"), nullptr);
-    game->setActivePhase(1);
-    game->setActivePhase(2);
+    game->turn().setActivePhase(1);
+    game->turn().setActivePhase(2);
     const QList<Server_Card *> offers = offersOn(active);
     ASSERT_EQ(offers.size(), 1);
     const int life = active->getLifeTotal();
     GameEventStorage ges;
     ASSERT_EQ(resolve(active, offers[0], ges), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 3) << "the draw step is skipped";
+    EXPECT_EQ(game->turn().getActivePhase(), 3) << "the draw step is skipped";
     EXPECT_EQ(active->getLifeTotal(), life + 2) << "\"if you do\": the body runs on accept";
 }
 
 TEST_F(OptionalSkipTest, AnOfferResolvedAfterLeavingTheDrawStepGainsNothing)
 {
     startGame();
-    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->getActivePlayer()));
+    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->turn().getActivePlayer()));
     ASSERT_NE(put(active, "Test Fasting"), nullptr);
-    game->setActivePhase(1);
-    game->setActivePhase(2);
+    game->turn().setActivePhase(1);
+    game->turn().setActivePhase(2);
     const QList<Server_Card *> offers = offersOn(active);
     ASSERT_EQ(offers.size(), 1);
     const int life = active->getLifeTotal();
-    game->setActivePhase(3); // the draw step is left before the offer resolves
+    game->turn().setActivePhase(3); // the draw step is left before the offer resolves
     GameEventStorage ges;
     resolve(active, offers[0], ges);
     EXPECT_EQ(active->getLifeTotal(), life) << "no skip, so no \"if you do\" body";
-    EXPECT_EQ(game->getActivePhase(), 3);
+    EXPECT_EQ(game->turn().getActivePhase(), 3);
 }
 
 TEST_F(OptionalSkipTest, AnAcceptedSkipIsUndoneBackToTheDrawStep)
 {
     startGame();
-    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->getActivePlayer()));
+    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->turn().getActivePlayer()));
     ASSERT_NE(put(active, "Test Fasting"), nullptr);
-    game->setActivePhase(1);
-    game->setActivePhase(2);
+    game->turn().setActivePhase(1);
+    game->turn().setActivePhase(2);
     const QList<Server_Card *> offers = offersOn(active);
     ASSERT_EQ(offers.size(), 1);
     const int life = active->getLifeTotal();
@@ -233,10 +233,10 @@ TEST_F(OptionalSkipTest, AnAcceptedSkipIsUndoneBackToTheDrawStep)
     GameEventStorage ges2;
     const Response::ResponseCode undo = undoResolve(active, ges2);
     if (undo == Response::RespOk) {
-        EXPECT_EQ(game->getActivePhase(), 2);
+        EXPECT_EQ(game->turn().getActivePhase(), 2);
         EXPECT_EQ(active->getLifeTotal(), life);
     } else {
-        EXPECT_EQ(game->getActivePhase(), 3) << "a refused undo leaves the skip in place";
+        EXPECT_EQ(game->turn().getActivePhase(), 3) << "a refused undo leaves the skip in place";
     }
 }
 
@@ -245,27 +245,27 @@ TEST_F(OptionalSkipTest, TheOpponentsDrawStepIsNotOffered)
     startGame();
     Server_Player *other = nullptr;
     for (Server_Player *p : players) {
-        if (p->getPlayerId() != game->getActivePlayer()) {
+        if (p->getPlayerId() != game->turn().getActivePlayer()) {
             other = p;
             break;
         }
     }
     ASSERT_NE(other, nullptr);
     ASSERT_NE(put(other, "Test Fasting"), nullptr);
-    game->setActivePhase(1);
-    game->setActivePhase(2);
-    EXPECT_EQ(game->getActivePhase(), 2);
+    game->turn().setActivePhase(1);
+    game->turn().setActivePhase(2);
+    EXPECT_EQ(game->turn().getActivePhase(), 2);
     EXPECT_TRUE(offersOn(other).isEmpty());
 }
 
 TEST_F(OptionalSkipTest, WithoutAutomationNothingIsOffered)
 {
     startGame(false, false);
-    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->getActivePlayer()));
+    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->turn().getActivePlayer()));
     ASSERT_NE(put(active, "Test Fasting"), nullptr);
-    game->setActivePhase(1);
-    game->setActivePhase(2);
-    EXPECT_EQ(game->getActivePhase(), 2);
+    game->turn().setActivePhase(1);
+    game->turn().setActivePhase(2);
+    EXPECT_EQ(game->turn().getActivePhase(), 2);
     EXPECT_TRUE(offersOn(active).isEmpty());
 }
 
