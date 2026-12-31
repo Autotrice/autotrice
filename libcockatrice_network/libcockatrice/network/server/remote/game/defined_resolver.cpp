@@ -1237,7 +1237,10 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
     auto host = [&]() -> Server_Card * { return ctx.sourcePermanent ? ctx.sourcePermanent->getParentCard() : nullptr; };
     auto controllerOf = [&](Server_Card *card) -> Server_Player * {
         Server_CardZone *zone = card ? card->getZone() : nullptr;
-        return zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+        // A spell stolen by an earlier link of this plan is already its new controller's (CR 115.1, 601.2c).
+        return holder && zone->getName() == QLatin1String(ZoneNames::STACK) ? ctx.spellControllerAfterPlan(card, holder)
+                                                                              : holder;
     };
     // t8-942: `Player.Opponent+controlsX_EQ0+controlsY_LE0`: the players every counted property names (the first is
     // this spec's own, the rest are in allOf).
