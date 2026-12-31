@@ -3870,7 +3870,6 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
         if (listed) {
             return;
         }
-        combined.options << opt.mana;
         combined.detailedOptions.append(opt);
         firstListed = firstListed < 0 ? k : firstListed;
     };
@@ -3899,6 +3898,16 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
     }
     if (combined.detailedOptions.size() <= 1) {
         return runnable.at(qMax(0, firstListed)); // they are all the same to the player
+    }
+    // The free ones first: a client that knows one option per mana takes the first, and must not pay for it unasked.
+    std::stable_partition(combined.detailedOptions.begin(), combined.detailedOptions.end(),
+                          [](const ManaChoiceOption &opt) {
+                              return opt.manaCost.isEmpty() && opt.selfDamage == 0 && opt.lifeCost == 0 &&
+                                     opt.triggerDamage == 0 && !opt.sacrificesSelf && opt.sacrificeCost.isEmpty();
+                          });
+    combined.abilityIndex = combined.detailedOptions.first().abilityIndex;
+    for (const ManaChoiceOption &opt : std::as_const(combined.detailedOptions)) {
+        combined.options << opt.mana;
     }
     return combined;
 }

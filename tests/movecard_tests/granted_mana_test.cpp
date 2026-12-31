@@ -790,7 +790,7 @@ TEST_F(GrantedManaTest, APaidAndAGrantedAbilityForTheSameManaAreBothOffered)
     ASSERT_TRUE(ask.response.needs_choice());
     EXPECT_EQ(optionsFor(ask.response, "C"), QStringList{QStringLiteral("0 free 0")});
     for (const char *mana : {"W", "U", "B", "R", "G"}) {
-        EXPECT_EQ(optionsFor(ask.response, mana), (QStringList{QStringLiteral("1 1 0"), key + " free 0"})) << mana;
+        EXPECT_EQ(optionsFor(ask.response, mana), (QStringList{key + " free 0", QStringLiteral("1 1 0")})) << mana;
     }
     EXPECT_EQ(totalPool(players[0]), 1);
     EXPECT_FALSE(grotto->getTapped());
@@ -845,8 +845,9 @@ TEST_F(GrantedManaTest, APaidAbilityIsNotRunUnaskedBesideAFreeOneForTheSameMana)
         ASSERT_EQ(ask.code, Response::RespOk);
         EXPECT_TRUE(ask.response.needs_choice());
         EXPECT_EQ(ask.response.detailed_options_size(), 2);
-        EXPECT_EQ(optionsFor(ask.response, "B").size(), 2);
-        EXPECT_TRUE(optionsFor(ask.response, "B").contains(QStringLiteral("0 2 0")));
+        // The free one first, also as the answer's own ability: an older client takes that one.
+        EXPECT_EQ(optionsFor(ask.response, "B"), (QStringList{QStringLiteral("1 free 0"), QStringLiteral("0 2 0")}));
+        EXPECT_EQ(ask.response.ability_index(), 1);
         EXPECT_EQ(totalPool(players[0]), before);
         EXPECT_FALSE(coffers->getTapped());
     }
@@ -862,7 +863,7 @@ TEST_F(GrantedManaTest, DamageAndARestrictionKeepTwoAbilitiesApart)
     GameEventStorage ges;
     const Tapped pain = tap(players[0], caves, ges, -1);
     ASSERT_TRUE(pain.response.needs_choice());
-    EXPECT_EQ(optionsFor(pain.response, "W"), (QStringList{QStringLiteral("1 free 1"), key + " free 0"}));
+    EXPECT_EQ(optionsFor(pain.response, "W"), (QStringList{key + " free 0", QStringLiteral("1 free 1")}));
     const int life = players[0]->getLifeTotal();
     ASSERT_EQ(tap(players[0], caves, ges, 0, {"W"}, key).code, Response::RespOk);
     EXPECT_EQ(pool(players[0], "w"), 1);
