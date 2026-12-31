@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -48,44 +49,9 @@ public:
     }
 };
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &) override
-    {
-    }
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using movecard_test::QuietUserInterface;
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"roulette",
@@ -109,28 +75,15 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class PlayRandomCopiedRngTest : public ::testing::Test
+class PlayRandomCopiedRngTest : public movecard_test::MoveCardTestBase<2, FixedRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    FixedRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
-
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
-        for (int i = 0; i < 2; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
+        MoveCardTestBase::SetUp();
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
                           .description = QString(),
@@ -166,15 +119,6 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
     }
 
     /// Resolves Test Roulette and returns the name of the card copied onto the stack.

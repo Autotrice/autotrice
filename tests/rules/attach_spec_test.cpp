@@ -1,5 +1,7 @@
 // Script lines below are copied from Forge card scripts as written; the cards are not copied.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script.h>
@@ -8,10 +10,7 @@ using namespace rules;
 
 namespace
 {
-CardFace faceOf(const QString &text)
-{
-    return CardScript::parse(text).faces.value(0);
-}
+using rules_test::parseFace;
 } // namespace
 
 TEST(AttachSpecEnchant, PlainCreature)
@@ -163,7 +162,7 @@ TEST(AttachSpecEquip, NotEquipLines)
 
 TEST(AttachSpecAbility, ReattachEquipment)
 {
-    const CardFace face = faceOf(
+    const CardFace face = parseFace(
         "Name:Test Blade\nManaCost:2\nTypes:Artifact Equipment\nK:Equip:2\n"
         "A:AB$ Attach | Cost$ 1 W | ValidTgts$ Creature.YouCtrl | TgtPrompt$ Select target creature you control | "
         "SpellDescription$ Attach CARDNAME to target creature you control.\n");
@@ -195,7 +194,7 @@ TEST(AttachSpecAbility, SorceryAndCurse)
 
 TEST(AttachSpecAbility, MoveAuraIsNotSimple)
 {
-    const CardFace face = faceOf(
+    const CardFace face = parseFace(
         "Name:Test Move\nManaCost:2 U\nTypes:Instant\n"
         "A:SP$ Attach | ValidTgts$ Aura.AttachedTo Creature,Aura.AttachedTo Land | TgtPrompt$ Select target Aura | "
         "Object$ Targeted | Choices$ Creature,Land | Move$ True | AILogic$ MoveTgtAura\n");
@@ -234,13 +233,13 @@ TEST(AttachSpecAbility, OtherApisIgnored)
 
 TEST(AttachSpecFace, AuraCard)
 {
-    const CardFace face = faceOf("Name:Test Aura\nManaCost:1 U\nTypes:Enchantment Aura\nK:Enchant:Creature\nS:Mode$ "
-                                 "Continuous | Affected$ Card.EnchantedBy | AddPower$ 1\n");
+    const CardFace face = parseFace("Name:Test Aura\nManaCost:1 U\nTypes:Enchantment Aura\nK:Enchant:Creature\nS:Mode$ "
+                                    "Continuous | Affected$ Card.EnchantedBy | AddPower$ 1\n");
     const AttachSpec spec = AttachSpec::parse(face);
     EXPECT_EQ(spec.enchants.size(), 1);
     EXPECT_TRUE(spec.equips.isEmpty());
     EXPECT_TRUE(spec.abilities.isEmpty());
     EXPECT_FALSE(spec.isEmpty());
     EXPECT_TRUE(spec.isSupported());
-    EXPECT_TRUE(AttachSpec::parse(faceOf("Name:Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n")).isEmpty());
+    EXPECT_TRUE(AttachSpec::parse(parseFace("Name:Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n")).isEmpty());
 }

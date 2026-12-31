@@ -45,38 +45,7 @@ namespace
 
 using movecard_test::LowestRng;
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &item) override
-    {
-        for (const GameEvent &event : item.event_list()) {
-            sent.append(event);
-        }
-    }
-    QList<GameEvent> sent; ///< every game event this client received
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using QuietUserInterface = movecard_test::SentEventsUserInterface;
 
 using movecard_test::ScriptedServer;
 
@@ -220,20 +189,11 @@ QList<ServerInfo_Prompt> promptsSentTo(const QuietUserInterface *ui)
     return prompts;
 }
 
-class ResolvePauseTest : public ::testing::Test
+class ResolvePauseTest : public movecard_test::MoveCardTestBase<3, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    LowestRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[3];
-    QuietUserInterface *uis[3] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[3] = {};
-
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
@@ -244,59 +204,12 @@ protected:
                                       "Name:Saga Token\nManaCost:no cost\nTypes:Enchantment Saga\nColors:white\n"
                                       "K:Chapter:2:DBOne,DBTwo\nSVar:DBOne:DB$ GainLife | LifeAmount$ 1\n"
                                       "SVar:DBTwo:DB$ GainLife | LifeAmount$ 1\n");
-        for (int i = 0; i < 3; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        MoveCardTestBase::SetUp();
     }
 
     void startGame()
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 3,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = false,
-                          .automateCardEffects = true};
-        game = new Server_Game(config, &room);
-        ResponseContainer rc(0);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
-        }
-        const auto all = game->getPlayers();
-        for (int i = 0; i < 3; ++i) {
-            players[i] = qobject_cast<Server_Player *>(all.value(i));
-            ASSERT_NE(players[i], nullptr);
-            Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
-            GameEventStorage ges;
-            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
-            players[i]->setReadyStart(true);
-        }
-        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        ASSERT_TRUE(game->getGameStarted());
-        keepAllOpeningHands(game);
+        startSeatedGame({.deck = makeDeck()});
     }
 
     /// Moves the first card called @p name from the library to @p zone.

@@ -5,6 +5,8 @@
 //
 // A reason that is still raised is asserted as such: the parser must not accept a line the server cannot run yet.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
@@ -15,16 +17,13 @@ using namespace rules;
 
 namespace
 {
-CardFace face(const char *text)
-{
-    return CardScript::parse(QString::fromUtf8(text)).faces.value(0);
-}
+using rules_test::parseFace;
 
 const char *kRelicHead = "Name:Test Relic\nManaCost:1\nTypes:Artifact\n";
 
 CardFace relic(const char *body)
 {
-    return face((QByteArray(kRelicHead) + body).constData());
+    return parseFace((QByteArray(kRelicHead) + body).constData());
 }
 
 /// The reasons of the card's continuous line.
@@ -85,11 +84,11 @@ TEST(T8_448References, SacrificeAllStillRefusesAnotherController)
 // ConditionDefined$ Returned reads the card a `Return<N/...>` cost returned, recorded when the cost is paid.
 TEST(T8_448References, ConditionDefinedReturnedReadsTheReturnedCostCard)
 {
-    const CardFace f = face("Name:Test Sage\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/3\n"
-                            "A:AB$ Draw | Cost$ T Return<1/Land> | NumCards$ 1 | SubAbility$ DBDiscard\n"
-                            "SVar:DBDiscard:DB$ Discard | ConditionDefined$ Returned | ConditionPresent$ "
-                            "Land.hasANonBasicLandType | ConditionCompare$ EQ0 | Defined$ You | NumCards$ 1 | "
-                            "Mode$ TgtChoose\n");
+    const CardFace f = parseFace("Name:Test Sage\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/3\n"
+                                 "A:AB$ Draw | Cost$ T Return<1/Land> | NumCards$ 1 | SubAbility$ DBDiscard\n"
+                                 "SVar:DBDiscard:DB$ Discard | ConditionDefined$ Returned | ConditionPresent$ "
+                                 "Land.hasANonBasicLandType | ConditionCompare$ EQ0 | Defined$ You | NumCards$ 1 | "
+                                 "Mode$ TgtChoose\n");
     const QStringList reasons = checkSupport(f).abilities.value(0).reasons;
     EXPECT_FALSE(hasReason(reasons, QStringLiteral("defined:Returned"))) << reasons.join(",").toStdString();
 }
@@ -97,9 +96,9 @@ TEST(T8_448References, ConditionDefinedReturnedReadsTheReturnedCostCard)
 // Without a Return cost there is no returned card for the gate to read, so it stays manual.
 TEST(T8_448References, ConditionDefinedReturnedNeedsAReturnCost)
 {
-    const CardFace f = face("Name:Test Sage\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/3\n"
-                            "A:AB$ Draw | Cost$ T | NumCards$ 1 | SubAbility$ DBDiscard\n"
-                            "SVar:DBDiscard:DB$ Discard | ConditionDefined$ Returned | ConditionPresent$ Land | "
-                            "Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n");
+    const CardFace f = parseFace("Name:Test Sage\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/3\n"
+                                 "A:AB$ Draw | Cost$ T | NumCards$ 1 | SubAbility$ DBDiscard\n"
+                                 "SVar:DBDiscard:DB$ Discard | ConditionDefined$ Returned | ConditionPresent$ Land | "
+                                 "Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n");
     EXPECT_TRUE(hasReason(checkSupport(f).abilities.value(0).reasons, QStringLiteral("defined:Returned")));
 }

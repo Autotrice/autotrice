@@ -65,28 +65,15 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class CompleatedTest : public ::testing::Test
+class CompleatedTest : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    LowestRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
-
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 2; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
+        MoveCardTestBase::SetUp();
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
                           .description = QString(),
@@ -123,15 +110,6 @@ protected:
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
         game->setActivePhase(3);
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

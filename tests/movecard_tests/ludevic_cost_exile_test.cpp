@@ -26,7 +26,9 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -106,76 +108,20 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class LudevicCostExileTest : public ::testing::Test
+class LudevicCostExileTest : public movecard_test::MoveCardTestBase<3, QuietRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    QuietRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[3];
-    QuietUserInterface *uis[3] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[3] = {};
-
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 3; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        MoveCardTestBase::SetUp();
     }
 
     void startGame(bool commander = false, bool automate = true)
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 3,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = commander,
-                          .automateCardEffects = automate};
-        game = new Server_Game(config, &room);
-        ResponseContainer rc(0);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
-        }
-        const auto all = game->getPlayers();
-        for (int i = 0; i < 3; ++i) {
-            players[i] = qobject_cast<Server_Player *>(all.value(i));
-            ASSERT_NE(players[i], nullptr);
-            Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
-            GameEventStorage ges;
-            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
-            players[i]->setReadyStart(true);
-        }
-        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        ASSERT_TRUE(game->getGameStarted());
-        keepAllOpeningHands(game);
+        startSeatedGame({.deck = makeDeck(), .commander = commander, .automate = automate});
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -260,12 +206,110 @@ TEST_F(LudevicCostExileTest, TransformCostExilesAreExiledWithTheCardForTheBackFa
     ResponseContainer rcResolve(0);
     GameEventStorage resolveEvents;
     ASSERT_EQ(p->cmdResolveCard(resolveCmd, rcResolve, resolveEvents), Response::RespOk);
+    // Olag copies a creature card exiled with it: the controller picks one (CR 707.9b).
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the copy asks which exiled creature card to copy";
+    {
+        GameCommand answerCmd;
+        auto *answer = answerCmd.MutableExtension(Command_PromptResponse::ext);
+        answer->set_prompt_id(game->getPendingResolve()->promptId);
+        answer->add_option(0);
+        ResponseContainer rcAnswer(0);
+        GameEventStorage answerPromptEvents;
+        ASSERT_EQ(p->processGameCommand(answerCmd, rcAnswer, answerPromptEvents), Response::RespOk);
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(ludevic->getActiveFace(), QStringLiteral("Olag, Ludevic's Hubris")) << "the card transformed";
     int stillRecorded = 0;
     for (const EffectStatic &entry : game->getEffectStatics()) {
         stillRecorded += entry.exiledWith && entry.sourceCardId == ludevic->getId() && entry.fromCost;
     }
     EXPECT_EQ(stillRecorded, 1) << "the record is still there for Olag to read once the card has turned over";
+
+    // CR 707.9b, 614.1: Olag's transform replacement makes it a copy of the exiled creature card with the stated
+    // exceptions, then puts one +1/+1 counter per creature card exiled with it.
+    EXPECT_EQ(ludevic->getCopyOf(), QStringLiteral("Test Bear")) << "a copy of the exiled creature card";
+    const auto &mods = ludevic->getCopyMods();
+    EXPECT_EQ(mods.newName, QStringLiteral("Olag, Ludevic's Hubris"));
+    EXPECT_TRUE(mods.setsPower && mods.setsToughness && mods.power == 4 && mods.toughness == 4) << "4/4";
+    EXPECT_TRUE(mods.addTypes.contains(QStringLiteral("Legendary")) && mods.addTypes.contains(QStringLiteral("Zombie")))
+        << "legendary Zombie in addition to the copied types";
+    EXPECT_TRUE(mods.addColors.contains(QStringLiteral("Blue")) && mods.addColors.contains(QStringLiteral("Black")))
+        << "blue and black";
+    EXPECT_EQ(ludevic->getCounter(ludevic->counterIdForType("+1/+1")), 1) << "one creature card was exiled with it";
+}
+
+/// CR 608.2b, 707.9b: with no creature card exiled with it, Olag's copy has nothing to copy and does nothing; the card
+/// still transforms, stays a plain Olag with no counters, and the players are not told to copy by hand.
+TEST_F(LudevicCostExileTest, TransformWithNoExiledCreatureCardStaysAPlainOlag)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *ludevic = put(p, "Ludevic, Necrogenius");
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::GRAVE);
+    ASSERT_NE(ludevic, nullptr);
+    ASSERT_NE(bear, nullptr);
+    for (const auto &[name, amount] : {std::pair<QString, int>{"u", 2}, {"b", 2}, {"w", 1}}) {
+        for (Server_Counter *c : p->getCounters()) {
+            if (c->getName() == name) {
+                c->setCount(amount);
+            }
+        }
+    }
+
+    Command_ActivateAbility activateCmd;
+    activateCmd.set_card_id(ludevic->getId());
+    activateCmd.set_ability_index(0);
+    activateCmd.set_x(1);
+    ResponseContainer rcActivate(0);
+    GameEventStorage activateEvents;
+    ASSERT_EQ(p->cmdActivateAbility(activateCmd, rcActivate, activateEvents), Response::RespOk);
+    Server_Card *token = nullptr;
+    for (Server_Card *card : zone(p, ZoneNames::STACK)->getCards()) {
+        token = card;
+    }
+    ASSERT_NE(token, nullptr);
+
+    Command_PayCost payCmd;
+    payCmd.set_card_id(token->getId());
+    payCmd.set_x(1);
+    ResponseContainer rcPay(0);
+    GameEventStorage payEvents;
+    ASSERT_EQ(p->cmdPayCost(payCmd, rcPay, payEvents), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage answerEvents;
+    ASSERT_EQ(p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(bear->getId())}, answerEvents),
+              Response::RespOk);
+    Server_CardZone *exile = zone(p, ZoneNames::EXILE);
+    ASSERT_EQ(exile->getCards().size(), 1);
+
+    // The exiled creature card leaves exile before the transform resolves: nothing is exiled with Ludevic any more.
+    {
+        CardToMove move;
+        move.set_card_id(exile->getCards().first()->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(p->moveCard(ges, exile, {&move}, zone(p, ZoneNames::HAND), 0, 0), Response::RespOk);
+    }
+    ASSERT_TRUE(exile->getCards().isEmpty());
+
+    Command_ResolveCard resolveCmd;
+    resolveCmd.set_card_id(token->getId());
+    ResponseContainer rcResolve(0);
+    GameEventStorage resolveEvents;
+    EXPECT_EQ(p->cmdResolveCard(resolveCmd, rcResolve, resolveEvents), Response::RespOk);
+    bool toldToCopyByHand = false;
+    for (const auto *item : resolveEvents.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason())
+                .contains(QLatin1String("copy by hand"))) {
+            toldToCopyByHand = true;
+        }
+    }
+    EXPECT_FALSE(toldToCopyByHand) << "no 'copy by hand' notice: there was simply nothing to copy";
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(ludevic->getActiveFace(), QStringLiteral("Olag, Ludevic's Hubris")) << "the card transformed";
+    EXPECT_TRUE(ludevic->getCopyOf().isEmpty()) << "no copy was made";
+    EXPECT_EQ(ludevic->getCounter(ludevic->counterIdForType("+1/+1")), 0) << "no creature card was exiled with it";
 }
 
 TEST_F(LudevicCostExileTest, XMin1RefusesAnXOfZero)

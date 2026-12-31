@@ -80,22 +80,14 @@ std::string makeDeck(const char *own, bool guff)
     return deck.writeToString_Native().toStdString();
 }
 
-class GuffTest : public ::testing::Test
+class GuffTest : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    LowestRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
     QString refusal;       ///< the game-log notice of the last resolve, when the server refused it
     QList<int> askedOrder; ///< the responders of the prompts, in the order asked
 
     void SetUp() override
     {
-        rng = &testRng;
         const QString guff = guffText();
         if (guff.isEmpty()) {
             GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
@@ -104,20 +96,7 @@ protected:
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         server.library.addScript("alpha", "Name:Test Alpha\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
         server.library.addScript("beta", "Name:Test Beta\nManaCost:1 G\nTypes:Creature Bear\nPT:3/3\n");
-        for (int i = 0; i < 2; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        MoveCardTestBase::SetUp();
     }
 
     /// Seat 1 holds Guff; seat 0 (own: Alpha) is the active player.

@@ -4,6 +4,8 @@
 // `Valid<Zone>` form is read by the effect that works in that zone (Pump reaches a library card for a
 // perpetual pump). Scripts are made-up cards.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -21,13 +23,7 @@ FaceSupport checkFace(const QString &ability)
     return checkSupport(CardScript::parse(text).faces[0]);
 }
 
-QString reasonsOf(const FaceSupport &support)
-{
-    if (support.abilities.isEmpty()) {
-        return QStringLiteral("<no ability>");
-    }
-    return support.abilities[0].reasons.join(QLatin1Char(','));
-}
+using rules_test::first_ability::reasonsOf;
 
 } // namespace
 

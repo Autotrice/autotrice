@@ -1,6 +1,8 @@
 // t8-215 (part 1): zone words on ChangeZone effects. A move names the zones its card may come from; this reads the
 // defined-card origin lists the server can find the card in, and pins the shapes that stay manual.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
@@ -10,10 +12,7 @@ using namespace rules;
 namespace
 {
 
-QStringList reasonsOf(const char *line, const QMap<QString, QString> *svars = nullptr)
-{
-    return checkAbilityLink(ScriptAbility::parse(QString::fromLatin1(line)), false, svars);
-}
+using rules_test::ability_link::reasonsOf;
 
 /// Every reason a whole face raises: its static/replacement vetoes and each ability's own.
 QStringList faceReasons(const QString &script)

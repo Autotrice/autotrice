@@ -95,7 +95,11 @@ struct ScriptAbility
     /// Same kind, API and parameters, in the same order.
     friend bool operator==(const ScriptAbility &a, const ScriptAbility &b)
     {
-        return a.kind == b.kind && a.api == b.api && a.params == b.params;
+        // Every member is named here, so adding one stops the build: compare it too, and give it an edit in
+        // SameFaceContentTest.EveryFieldCounts.
+        const auto &[kind, api, params] = a;
+        const auto &[kind2, api2, params2] = b;
+        return kind == kind2 && api == api2 && params == params2;
     }
     friend bool operator!=(const ScriptAbility &a, const ScriptAbility &b)
     {

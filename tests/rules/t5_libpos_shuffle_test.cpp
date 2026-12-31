@@ -1,6 +1,8 @@
 // T5A-LIBPOS-SHUFFLE: `Shuffle` / `NoShuffle` / `LibraryPosition` / `DestAltSVar` combinations on ChangeZone.
 // Scripts are made-up cards.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
@@ -16,11 +18,7 @@ FaceSupport support(const char *ability, const char *extra = "")
     return checkSupport(CardScript::parse(text).faces[0]);
 }
 
-bool supported(const char *ability, const char *extra = "")
-{
-    const FaceSupport s = support(ability, extra);
-    return s.abilities.size() == 1 && s.abilities[0].supported;
-}
+using rules_test::supported;
 
 QStringList reasons(const char *ability, const char *extra = "")
 {

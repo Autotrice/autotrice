@@ -1,6 +1,8 @@
 // t5a-repeateach-remembered-values-a: an inner link of a RepeatEach over cards whose Defined/ValidCards/Choices/
 // ChangeType read Remembered reads the iteration card (the pass frames it as the remembered one). Made-up scripts.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
@@ -16,11 +18,7 @@ FaceSupport supportOf(const char *ability, const char *extra = "")
     return checkSupport(CardScript::parse(text).faces[0]);
 }
 
-bool supported(const char *ability, const char *extra = "")
-{
-    const FaceSupport s = supportOf(ability, extra);
-    return s.abilities.size() == 1 && s.abilities[0].supported;
-}
+using rules_test::supported;
 
 QString reasonsOf(const char *ability, const char *extra = "")
 {

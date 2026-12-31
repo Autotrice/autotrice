@@ -41,11 +41,6 @@ bool allSupported(const FaceSupport &support)
     return any && !support.vetoed;
 }
 
-bool supported(const char *ability, const char *extra = "")
-{
-    return reasonsOf(ability, extra).isEmpty();
-}
-
 bool has(const QStringList &reasons, const char *reason)
 {
     return reasons.contains(QString::fromLatin1(reason));

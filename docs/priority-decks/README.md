@@ -1,6 +1,6 @@
 # Priority decks
 
-Commander decks that players actually run. `tests/rules/deck_audit_driver.cpp` reads every `*.txt` here and ranks
+Commander decks that players actually run. `tests/rules/corpus/deck_audit_driver.cpp` reads every `*.txt` here and ranks
 the rules-automation blockers by how many decks run each blocked card, so the rules work follows what people play.
 Only card lists are stored: URLs can rot or sit behind anti-bot walls, a list always works offline.
 
@@ -57,7 +57,7 @@ audit counts such a pair once; the converter refuses to write a duplicate.
 ```
 cmake --build build --target deck_audit_driver
 FORGE_CARDSFOLDER=<forge>/res/cardsfolder DECK_AUDIT_REPORT=deck-audit.md DECK_AUDIT_TSV=deck-audit-cards.tsv \
-  build/tests/rules/deck_audit_driver [--extra-decks-dir <dir of .cod or .txt decks>]
+  build/tests/rules/corpus/deck_audit_driver [--extra-decks-dir <dir of .cod or .txt decks>]
 ```
 
 Skips itself without `FORGE_CARDSFOLDER`. Takes about 80 seconds (it indexes the whole cardsfolder).
