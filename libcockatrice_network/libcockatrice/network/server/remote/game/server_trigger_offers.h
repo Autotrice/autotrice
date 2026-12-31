@@ -87,6 +87,9 @@ struct TriggerEvent
     bool enterReplaced = false; ///< Entered events: the card's enters replacements have been applied
     bool enterHeld =
         false;             ///< Entered events: waited for an answer (EnterPromptQueue), so the card may have left since
+    /// Entered events: `facts` were read when the resolve paused, so the card is judged as it entered even if a later
+    /// segment of the same resolve changed it (CR 603.6a, 603.10).
+    bool factsFrozen = false;
     int controllerId = -1; ///< the battlefield the card entered or left; for Drawn, LifeGained, LifeLost, the player
     int ownerId = -1;      ///< the owner of the card when known (ChangesZone, Dies, Discarded, Cycled); -1 unknown
     int priorThisTurn = -1; ///< LifeGained: life the player had gained earlier this turn (FirstTime$); -1 unknown
