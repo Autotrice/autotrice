@@ -717,6 +717,18 @@ QString umbraSave(Server_Game *game,
 
 } // namespace resolveinternal
 
+namespace
+{
+/// Ogre Enforcer: the creature is destroyed by lethal damage only when one source marked it (the one place that
+/// rule's keyword is read; lethalLeft and lethalVerdict both ask it).
+bool needsSingleSourceLethal(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    return combatKeywordsOf(library, card)
+        .contains(QStringLiteral("CARDNAME can't be destroyed by lethal damage unless lethal damage dealt by a "
+                                 "single source is marked on it."));
+}
+} // namespace
+
 creaturedamage::LethalLeft creaturedamage::lethalLeft(const rules::CardScriptLibrary &library,
                                                       const Server_Card *card,
                                                       bool deathtouchSource,
@@ -755,6 +767,17 @@ creaturedamage::LethalLeft creaturedamage::lethalLeft(const rules::CardScriptLib
         result.left = 0;
     } else if (deathtouchSource) {
         result.left = 1; // CR 702.2c: any nonzero damage from a deathtouch source is lethal
+    } else if (needsSingleSourceLethal(library, card)) {
+        // Marked damage already at the toughness has no known source, so it can't be judged (CR 120.6, 704.5g); below
+        // it, earlier damage doesn't count: one more source must reach the toughness by itself.
+        if (dealt >= effectiveToughness) {
+            result.status = LethalLeftStatus::Unknown;
+            result.reason = QStringLiteral("%1 needs lethal damage from a single source and the source of the damage "
+                                           "already on it is not known; resolve it by hand")
+                                .arg(nameOf(card));
+        } else {
+            result.left = effectiveToughness;
+        }
     } else {
         result.left = effectiveToughness - dealt;
     }
@@ -790,10 +813,7 @@ creaturedamage::LethalVerdict creaturedamage::lethalVerdict(const rules::CardScr
     if (damage < toughness) {
         return LethalVerdict::Survives;
     }
-    if (combatKeywordsOf(library, creature)
-            .contains(QStringLiteral("CARDNAME can't be destroyed by lethal damage unless lethal damage dealt by a "
-                                     "single source is marked on it.")) &&
-        largestSingle < toughness) {
+    if (needsSingleSourceLethal(library, creature) && largestSingle < toughness) {
         return priorDamage >= toughness ? LethalVerdict::SourceUnknown : LethalVerdict::SingleSourceShort;
     }
     return LethalVerdict::Lethal;

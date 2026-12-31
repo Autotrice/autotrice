@@ -121,13 +121,17 @@ const char *kScripts[][2] = {
                "SVar:X:Count$Valid Creature.YouCtrl\n"
                "SVar:DBBig:DB$ DamageAll | ValidCards$ Creature | NumDmg$ 4\n"
                "SVar:DBSmall:DB$ DamageAll | ValidCards$ Creature | NumDmg$ 2\n"},
+    {"pumpsweep", "Name:Test Pump Sweep\nManaCost:2 R\nTypes:Sorcery\nA:SP$ PutCounterAll | ValidCards$ Creature | "
+                  "CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ DBHit\n"
+                  "SVar:DBHit:DB$ DamageAll | ValidCards$ Creature | NumDmg$ 4\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ogre", "Test Sweep Two", "Test Sweep Two", "Test Sweep Four", "Test Branch Sweep"}) {
+    for (const char *name : {"Test Ogre", "Test Sweep Two", "Test Sweep Two", "Test Sweep Four", "Test Branch Sweep",
+                             "Test Pump Sweep"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -503,4 +507,45 @@ TEST_F(LethalTest, LethalVerdictDecidesTheOgreCaseAndCountsPlannedToughness)
     EXPECT_EQ(creaturedamage::lethalVerdict(lib, ogre, 3, 4, 2, false, 0, &planned, &effective),
               LethalVerdict::SingleSourceShort);
     EXPECT_EQ(effective, 3);
+}
+
+TEST_F(LethalTest, LethalLeftNeedsAFullSingleSourceAndLeavesUnknownSourcesToPlayers)
+{
+    startGame();
+    Server_Card *ogre = put(players[1], "Test Ogre", ZoneNames::TABLE);
+    ASSERT_NE(ogre, nullptr);
+    const rules::CardScriptLibrary &lib = server.library;
+    // Earlier damage doesn't count toward a single source: a new source needs the whole toughness.
+    auto left = creaturedamage::lethalLeft(lib, ogre, false, 2);
+    EXPECT_EQ(left.status, creaturedamage::LethalLeftStatus::Known);
+    EXPECT_EQ(left.left, 4);
+    // Damage that already reached the toughness has no recorded source: the SBA doesn't judge it.
+    left = creaturedamage::lethalLeft(lib, ogre, false, 4);
+    EXPECT_EQ(left.status, creaturedamage::LethalLeftStatus::Unknown);
+    // Deathtouch (CR 702.2c) is lethal from any amount.
+    left = creaturedamage::lethalLeft(lib, ogre, true, 2);
+    EXPECT_EQ(left.status, creaturedamage::LethalLeftStatus::Known);
+    EXPECT_EQ(left.left, 1);
+}
+
+TEST_F(LethalTest, UnreadPreventionExtraStyleCheckSkipsEarlierPlusNewShortOfOneSource)
+{
+    startGame();
+    Server_Card *ogre = put(players[1], "Test Ogre", ZoneNames::TABLE);
+    ASSERT_NE(ogre, nullptr);
+    using creaturedamage::LethalVerdict;
+    // 3 marked earlier + 2 new on a 4/4: in total lethal, but no single source reached 4, so the "counters would save
+    // it" shortcut (which takes only Lethal and SourceUnknown) doesn't fire.
+    EXPECT_EQ(creaturedamage::lethalVerdict(server.library, ogre, 5, 4, 2, false, 3), LethalVerdict::SingleSourceShort);
+}
+
+TEST_F(LethalTest, PlannedCounterOnAnOgreSavesItFromFourDamage)
+{
+    startGame();
+    put(players[1], "Test Ogre", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(cast(players[0], "Test Pump Sweep", nullptr, ges), Response::RespOk);
+    // The planned +1/+1 counter makes it 5/5 when 4 lands: it survives and no notice is needed.
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Ogre"), 1);
+    EXPECT_EQ(noticeCount(ges, Event_GameLogNotice::LETHAL_DAMAGE), 0);
 }
