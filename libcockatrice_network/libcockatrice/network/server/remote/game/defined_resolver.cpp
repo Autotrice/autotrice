@@ -953,7 +953,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 const bool hostMatches = delayedId >= 0 ? entry.sourceCardId == delayedId
                                          : (hostSerial != 0 && entry.sourceSerial != 0)
                                              ? entry.sourceSerial == hostSerial
-                                             : (host && entry.sourceCard == host);
+                                             : serverrules::isEffectSource(entry, host);
                 const bool sameObject = delayedId >= 0 ? (delayedChanges < 0 || entry.sourceZoneChanges < 0 ||
                                                           entry.sourceZoneChanges == delayedChanges)
                                                        : (hostChanges >= 0 && entry.sourceZoneChanges >= 0
