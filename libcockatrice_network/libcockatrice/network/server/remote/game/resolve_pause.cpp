@@ -312,8 +312,12 @@ void finishPausedResolve(Server_Game *game,
             }
             notice.set_card_id(pending.cardId);
             notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-            notice.set_reason(QStringLiteral("finish by hand: the %1 was not made (%2); the spell %3")
-                                  .arg(noun, reasonText,
+            // A Ring-bearer can't be set by hand: the way back is to undo and resolve again.
+            const QString how = paused.pauseApi == QLatin1String("RingTemptsYou")
+                                    ? QStringLiteral("undo and resolve again to choose")
+                                    : QStringLiteral("finish by hand");
+            notice.set_reason(QStringLiteral("%1: the %2 was not made (%3); the spell %4")
+                                  .arg(how, noun, reasonText,
                                        findLivePlayer(game, pending.casterId) ? QStringLiteral("stays on the stack")
                                                                               : QStringLiteral("left with its caster"))
                                   .toStdString());

@@ -862,6 +862,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     // CANT-HAVE-KEYWORD: `CantHaveKeyword$ Flying` ("can't have or gain flying") wins over every grant, whatever its
     // timestamp: the keywords are taken off after all grants. An undecidable selector makes the list incomplete.
     QStringList cantHave;
+    QStringList mayNotHave; // what a line with an undecided selector would take off
     bool cantUnknown = false;
     walk.forEach([&](const ContinuousStatic &line) {
         if (!line.ability->has(QStringLiteral("CantHaveKeyword"))) {
@@ -874,6 +875,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         const rules::Match match = walk.affects(line, removal.affected);
         if (match == rules::Match::Unknown || (line.uncertain && match != rules::Match::No)) {
             cantUnknown = true;
+            mayNotHave.append(removal.cantHave);
         } else if (match == rules::Match::Yes) {
             cantHave.append(removal.cantHave);
         }
@@ -885,6 +887,11 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         }
         if (cantUnknown) {
             result.unknown = true;
+            for (const QString &keyword : std::as_const(mayNotHave)) {
+                if (result.keywords.contains(keyword)) {
+                    addUncertain({keyword});
+                }
+            }
         }
         return storeAndReturn(std::move(result));
     };
@@ -935,6 +942,9 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                 } else if (shared == rules::Match::Unknown) {
                     kept.append(keyword);
                     result.unknown = true;
+                    if (walk.affects(line, grant.affected, nullptr, false) != rules::Match::No) {
+                        addUncertain({keyword}); // listed for this card, but it may not be there
+                    }
                 }
             }
             grant.keywords = kept;
@@ -1173,6 +1183,64 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         }
     }
     return finish();
+}
+
+void addDependentKeywords(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const Server_Card *card,
+                          const QStringList &keywords,
+                          QStringList &uncertain)
+{
+    if (uncertain.isEmpty() || keywordWalkActive() || !anyKeywordLine(game, library)) {
+        return;
+    }
+    if (const serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
+        const auto grants = std::static_pointer_cast<const CachedKeywordGrants>(cache->parsedKeywordGrants);
+        if (grants && !grants->anyReader) {
+            return; // no static on this board reads a keyword
+        }
+    }
+    const AbilityLoss loss = abilityLossOf(game, library, card);
+    const KeywordWalkGuard guard;
+    ContinuousWalk walk(game, library, card);
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    std::optional<bool> typesMutable;
+    bool grew = true;
+    while (grew) {
+        grew = false;
+        // Left out of the list and the list marked incomplete, a keyword in doubt answers neither `with` nor `without`.
+        QStringList sure = keywords;
+        sure.removeIf([&uncertain](const QString &keyword) { return uncertain.contains(keyword); });
+        const QStringList doubted = uncertain;
+        const auto inDoubt = [&doubted](const QStringList &names) {
+            return std::any_of(names.cbegin(), names.cend(),
+                               [&doubted](const QString &name) { return anyKeywordIs(doubted, name); });
+        };
+        walk.forEach([&](const ContinuousStatic &line) {
+            if (!line.ability->has(QStringLiteral("AddKeyword"))) {
+                return;
+            }
+            const rules::KeywordGrant grant =
+                rules::cachedKeywordGrant(*line.face, *line.ability, line.effect == nullptr);
+            const bool sameLine = !line.effect && line.ability->has(QStringLiteral("RemoveAllAbilities"));
+            // A line the server can't read has its keywords on the list already (grantedKeywordsOf).
+            if (!grant.present || !grant.supported() ||
+                !(inDoubt(grant.affected.keywordsRead()) || inDoubt(gateKeywordsRead(grant.condition))) ||
+                grantedSurvives(loss, line.timestamp, sameLine) == GrantedSurvival::Lost ||
+                walk.affects(line, grant.affected, &sure, true) == rules::Match::No) {
+                return;
+            }
+            for (const QString &written : grant.keywords) {
+                bool unused = false;
+                for (const QString &given : grantedKeywordsFor(library, players, line, written, unused, typesMutable)) {
+                    if (!uncertain.contains(given)) {
+                        uncertain.append(given);
+                        grew = true;
+                    }
+                }
+            }
+        });
+    }
 }
 
 GrantedKeywords grantedHandKeywordsOf(Server_Game *game,

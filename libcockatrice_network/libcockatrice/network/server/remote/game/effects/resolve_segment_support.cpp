@@ -1413,6 +1413,7 @@ QString resumeSegment(Server_Game *game,
     seg.spellSelfExile = st.spellSelfExile;
     seg.exileCounters = st.exileCounters;
     seg.chapterResolvedNoted = st.chapterResolvedNoted;
+    seg.resolutionNumber = st.resolutionNumber;
     seg.priorDealt = paused.dealt;
     seg.priorDeathtouch = paused.deathtouchDealt;
     seg.hasCursor = true;

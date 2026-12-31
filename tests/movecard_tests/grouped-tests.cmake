@@ -233,6 +233,7 @@ set(MOVECARD_GROUPED_TESTS
     keyword_selector_test
     keyword_statics_test
     kicker_test
+    latent_fixes_test
     leave_mana_flip_trigger_test
     library_count_test
     library_look_test

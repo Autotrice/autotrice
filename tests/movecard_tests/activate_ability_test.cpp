@@ -12,6 +12,7 @@
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_rules_capabilities.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -55,43 +56,9 @@ RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 namespace
 {
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &) override
-    {
-    }
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using movecard_test::QuietUserInterface;
 
 class ScriptedServer : public FakeServer
 {
@@ -111,6 +78,10 @@ const char *kScripts[][2] = {
              "A:AB$ Draw | Cost$ 1 T | NumCards$ 1 | SpellDescription$ Draw a card.\n"
              "A:AB$ Bogus | Cost$ T | SpellDescription$ Does something unknown.\n"
              "A:AB$ GainLife | Cost$ 5 | LifeAmount$ 3\n"},
+    {"tapper", "Name:Test Tapper\nManaCost:2\nTypes:Artifact Creature Test\nPT:1/1\n"
+               "A:AB$ GainLife | Cost$ T | LifeAmount$ 3\n"
+               "A:AB$ GainLife | Cost$ 1 T | LifeAmount$ 1\n"
+               "A:AB$ GainLife | Cost$ T Sac<1/CARDNAME> | LifeAmount$ 2\n"},
     {"walker", "Name:Test Walker\nManaCost:2 U\nTypes:Legendary Planeswalker Test\nLoyalty:4\n"
                "A:AB$ Draw | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | NumCards$ 1\n"
                "A:AB$ GainLife | Cost$ SubCounter<5/LOYALTY> | Planeswalker$ True | Ultimate$ True | LifeAmount$ 3\n"
@@ -152,7 +123,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Seer", "Test Charm", "Test Moon", "Test Elder", "Test Walker", "Test Limiter",
-                             "Test Giver", "Test Cycler", "Test Snatcher", "Test Spirit"}) {
+                             "Test Giver", "Test Cycler", "Test Snatcher", "Test Spirit", "Test Tapper"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -642,6 +613,95 @@ TEST_F(ActivateTest, ManualTappingStaysUnchanged)
     ASSERT_EQ(tap(players[0], card, ges2, 0).code, Response::RespOk);
     EXPECT_TRUE(card->getTapped());
     EXPECT_EQ(pool(players[0], QStringLiteral("u")), 1);
+}
+
+TEST_F(ActivateTest, ACostOfOnlyTapIsPaidByActivating)
+{
+    startGame();
+    Server_Card *card = put(players[0], QStringLiteral("Test Tapper"));
+    ASSERT_NE(card, nullptr);
+    card->setSummoningSick(false);
+    const int lifeBefore = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 0, ges), Response::RespOk); // no pay_cost: there is nothing to choose
+    EXPECT_TRUE(card->getTapped());
+    EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::ABILITY_ACTIVATED).isEmpty());
+
+    // It is part of the activation, not a mana action of its own (undone with it: undo_top_rewind_test).
+    GameEventStorage undoGes;
+    EXPECT_NE(undoMana(players[0], undoGes), Response::RespOk);
+    EXPECT_TRUE(card->getTapped());
+
+    ASSERT_NE(stackTop(), nullptr);
+    GameEventStorage resolveGes;
+    ASSERT_EQ(resolve(stackTop(), resolveGes), Response::RespOk);
+    EXPECT_EQ(life(players[0]), lifeBefore + 3);
+}
+
+TEST_F(ActivateTest, ATapOnlyCostThatCannotBePaidIsLeftToThePlayer)
+{
+    startGame();
+    Server_Card *card = put(players[0], QStringLiteral("Test Tapper"));
+    ASSERT_NE(card, nullptr);
+    // Tapped by hand first, then activated: that tap was the cost.
+    card->setSummoningSick(false);
+    card->setTapped(true);
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 0, ges), Response::RespOk);
+    EXPECT_TRUE(card->getTapped());
+    EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::ABILITY_ACTIVATED).isEmpty());
+    GameEventStorage undoGes;
+    EXPECT_NE(undoMana(players[0], undoGes), Response::RespOk) << "nothing was paid by the server";
+
+    // Summoning sick: activation is never refused for it, but the server does not tap.
+    card->setTapped(false);
+    card->setSummoningSick(true);
+    GameEventStorage ges2;
+    ASSERT_EQ(activate(card, 0, ges2), Response::RespOk);
+    EXPECT_FALSE(card->getTapped());
+}
+
+TEST_F(ActivateTest, PayCostTapsForAPrintedAbilityWithItsMana)
+{
+    startGame();
+    Server_Card *card = put(players[0], QStringLiteral("Test Tapper"));
+    Server_Card *forest = put(players[0], QStringLiteral("Forest"));
+    ASSERT_TRUE(card && forest);
+    card->setSummoningSick(false);
+
+    // The mana is short, so nothing of the cost is paid.
+    GameEventStorage shortGes;
+    ASSERT_EQ(activate(card, 1, shortGes, true), Response::RespOk);
+    EXPECT_FALSE(card->getTapped());
+
+    GameEventStorage tapGes;
+    ASSERT_EQ(tap(players[0], forest, tapGes).code, Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 1, ges, true), Response::RespOk);
+    EXPECT_TRUE(card->getTapped());
+    EXPECT_EQ(pool(players[0], QStringLiteral("g")), 0);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoMana(players[0], undoGes), Response::RespOk);
+    EXPECT_FALSE(card->getTapped());
+    EXPECT_EQ(pool(players[0], QStringLiteral("g")), 1);
+}
+
+TEST_F(ActivateTest, ASourceItsOwnCostSacrificesIsNotTappedInTheGraveyard)
+{
+    startGame();
+    Server_Card *card = put(players[0], QStringLiteral("Test Tapper"));
+    ASSERT_NE(card, nullptr);
+    card->setSummoningSick(false);
+    GameEventStorage ges;
+    ASSERT_EQ(activate(card, 2, ges, true), Response::RespOk);
+    const QList<Server_Card *> grave = zone(players[0], ZoneNames::GRAVE)->getCards();
+    ASSERT_EQ(grave.size(), 1);
+    EXPECT_FALSE(grave.first()->getTapped());
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoMana(players[0], undoGes), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
 }
 
 TEST_F(ActivateTest, AbilityListUsesTheIndicesActivationExpects)

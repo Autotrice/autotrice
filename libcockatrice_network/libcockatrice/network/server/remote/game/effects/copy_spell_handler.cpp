@@ -626,9 +626,9 @@ public:
             for (Server_Player *stackOwner : ctx.players) {
                 Server_CardZone *stack = stackOwner->getZones().value(ZoneNames::STACK);
                 for (Server_Card *object : stack ? stack->getCards() : QList<Server_Card *>()) {
-                    rules::CardFacts facts =
-                        serverrules::factsOf(*ctx.library, object, ctx.spellControllerAfterPlan(object, stackOwner) == ctx.caster,
-                                             object == ctx.spell);
+                    rules::CardFacts facts = serverrules::factsOf(
+                        *ctx.library, object, ctx.spellControllerAfterPlan(object, stackOwner) == ctx.caster,
+                        object == ctx.spell);
                     if (defined.form.contains(QLatin1String("IsRemembered"))) {
                         facts.rememberedKnown = rememberedForSelector.has_value();
                         facts.isRemembered = rememberedForSelector && rememberedForSelector->contains(object);

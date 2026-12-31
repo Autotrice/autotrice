@@ -48,6 +48,10 @@ struct ScriptAbility;
 namespace effectsupport
 {
 
+/// Count$ResolvedThisTurn as the resolve of @p ctx begins: the resolutions already counted on the source, plus this
+/// one. Unset for an offer that isn't counted (granted, effect, Saga, Ward, ...).
+std::optional<int> resolutionNumberOf(const EffectPlanContext &ctx);
+
 /// CR 400.7 / 608.2b: whether a recorded object (a card and the zone-change count it had when recorded) is still the
 /// same object, is gone or is a new object, or the server has no record to judge it by (Unknown).
 enum class ObjectState
@@ -1601,6 +1605,13 @@ inline QList<EffectTarget> parentLinkTargets(const EffectPlanContext &ctx, bool 
 {
     return ctx.parentTargets.isEmpty() ? linkTargets(ctx, cardOnly) : ctx.parentTargets;
 }
+
+/// DR2c: why `Defined$ TargetedPlayer` cannot be read from @p targets (the list the site reads: linkTargets for the
+/// resolver, parentLinkTargets for a reflexive trigger), or empty when it can. It refuses when the list holds no
+/// player but does hold a card: a card target is not a player, and reading it as "nobody" would let the effect
+/// silently do nothing (CR 608.2c: the instruction uses the object the spell chose, and none is a player). @p form is
+/// the Defined$ word, for the message.
+QString targetedPlayerRefusal(const QList<EffectTarget> &targets, const QString &form);
 
 /// std::shuffle of @p items with @p gen (the caller keeps its generator): for a draw that must repeat from a seed
 /// (the Draft offer). Every other shuffle goes through randompick::shuffle on the server RNG.

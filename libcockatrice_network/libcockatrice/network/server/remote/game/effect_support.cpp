@@ -331,6 +331,21 @@ QList<Server_Card *> cardsFromRefs(Server_Game *game, const QStringList &refs)
     return cards;
 }
 
+QString targetedPlayerRefusal(const QList<EffectTarget> &targets, const QString &form)
+{
+    bool hasCard = false;
+    for (const EffectTarget &each : targets) {
+        if (each.player) {
+            return {};
+        }
+        hasCard = hasCard || each.card;
+    }
+    if (hasCard) {
+        return QStringLiteral("Defined$ %1 names a player, but the earlier target is a card").arg(form);
+    }
+    return {};
+}
+
 QString liveSubjects(const EffectPlanContext &ctx,
                      const QList<EffectTarget> &in,
                      LeavingPolicy policy,
