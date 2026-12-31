@@ -1320,6 +1320,7 @@ void sacrificeAllAsEntering(Server_Game *game,
                             ResolveRecord &record,
                             GameEventStorage &ges)
 {
+    Server_Game::ReplacementScope replacementScope(game); // CR 614.1: an enter replacement is not a triggered ability
     const rules::ValidSelector selector = rules::ValidSelector::parse(spec.sacrificeAll);
     QList<Server_Card *> others;
     for (Server_Card *other : sacrificeCandidates(game, library, spec.sacrificeAll, controller, card)) {

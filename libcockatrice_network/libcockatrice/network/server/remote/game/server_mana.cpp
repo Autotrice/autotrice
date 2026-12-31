@@ -8829,12 +8829,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         // KW-HARMONIZE: while casting it you may tap a creature you control to reduce that cost by its power. The
         // pick goes through the cost prompt (an optional one: none is a valid answer, which the prompt machinery
         // knows as its `convoke` shape), the reduction is a generic CostModifier, and the tap is recorded with the
-        // payment so undo untaps it. A spell with a printed Convoke is left alone: the prompt would be its own.
-        bool printedConvoke = false;
-        for (const QString &line : spellFace->keywords) {
-            printedConvoke = printedConvoke || line.trimmed() == QLatin1String("Convoke");
+        // payment so undo untaps it. A spell with Convoke (printed, or granted on the stack) is left alone: the prompt
+        // would be its own.
+        bool hasConvoke = false;
+        if (chosen->harmonize && library) {
+            rules::AltCostPick unusedHandExile;
+            hasConvoke = altPayKeywordsOf(game, library, spell, *spellFace, unusedHandExile).convoke;
         }
-        if (chosen->harmonize && library && !printedConvoke) {
+        if (chosen->harmonize && library && !hasConvoke) {
             QList<Server_Card *> candidates;
             for (Server_Card *card : serverrules::permanentsOf(player)) {
                 if (card == spell || card->getTapped()) {

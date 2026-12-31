@@ -160,11 +160,9 @@ private:
     {
         for (const Move &m : moves) {
             Server_Player *controller = nullptr;
-            for (Server_AbstractPlayer *each : game->getPlayers()) {
-                auto *player = qobject_cast<Server_Player *>(each);
-                const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-                if (table && table->getCards().contains(m.card)) {
-                    controller = player;
+            for (const auto &[holder, onTable] : serverrules::permanentsInPlay(game, serverrules::Scan::Physical)) {
+                if (onTable == m.card) {
+                    controller = holder;
                     break;
                 }
             }

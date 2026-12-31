@@ -388,15 +388,13 @@ public:
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_Player *hostController = nullptr;
-        for (Server_AbstractPlayer *each : game->getPlayers()) {
-            auto *player = qobject_cast<Server_Player *>(each);
-            const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-            if (table && table->getCards().contains(host)) {
-                hostController = player;
+        for (const auto &[controller, onTable] : serverrules::permanentsInPlay(game, serverrules::Scan::Physical)) {
+            if (onTable == host) {
+                hostController = controller;
             }
         }
         RememberedObject exiled;
-        for (Server_AbstractPlayer *each : game->getPlayers()) {
+        for (const Server_Player *each : serverrules::livePlayers(game)) {
             const Server_CardZone *exile = each->getZones().value(ZoneNames::EXILE);
             if (exile && exile->getCards().contains(card)) {
                 exiled = {card, card->getId(), ZoneNames::EXILE};
@@ -517,7 +515,7 @@ bool readsExiledWith(const rules::CardFace *face)
 QList<Server_Card *> cardsInExile(Server_Game *game)
 {
     QList<Server_Card *> cards;
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
+    for (Server_Player *each : serverrules::livePlayers(game)) {
         if (const Server_CardZone *exile = each->getZones().value(ZoneNames::EXILE)) {
             cards.append(exile->getCards());
         }
@@ -544,12 +542,9 @@ public:
             return;
         }
         tokensBefore->clear();
-        for (Server_AbstractPlayer *each : game->getPlayers()) {
-            const Server_CardZone *table = each->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-                if (card->getDestroyOnZoneChange()) {
-                    tokensBefore->append(card);
-                }
+        for (const auto &[controller, card] : serverrules::permanentsInPlay(game, serverrules::Scan::Physical)) {
+            if (card->getDestroyOnZoneChange()) {
+                tokensBefore->append(card);
             }
         }
     }

@@ -624,31 +624,24 @@ public:
         const bool exactly = link.param(QStringLiteral("UntapExactly")).trimmed() == QLatin1String("True");
         for (Server_Player *chooser : choosers) {
             QList<EffectTarget> candidates;
-            for (Server_AbstractParticipant *participant : ctx.caster->getGame()->getPlayers().values()) {
-                Server_Player *owner = qobject_cast<Server_Player *>(participant);
-                Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-                if (!table) {
+            for (const auto &[owner, c] : serverrules::permanentsInPlay(ctx.caster->getGame())) {
+                if (!c->getTapped() || ctx.leaving(c) ||
+                    untapEffectBlocked(ctx.caster->getGame(), *ctx.library, c, owner)) {
                     continue;
                 }
-                for (Server_Card *c : table->getCards()) {
-                    if (!c->getTapped() || (ctx.isLeaving && ctx.isLeaving(c)) || !serverrules::exists(c) ||
-                        untapEffectBlocked(ctx.caster->getGame(), *ctx.library, c, owner)) {
-                        continue;
-                    }
-                    rules::CardFacts facts =
-                        serverrules::factsOf(*ctx.library, c, owner == ctx.caster, c == ctx.sourcePermanent);
-                    effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, owner->getPlayerId());
-                    const rules::Match m = selector.matches(facts);
-                    if (m == rules::Match::Unknown) {
-                        return QStringLiteral("can't tell whether %1 can be untapped by this; untap by hand")
-                            .arg(nameOf(c));
-                    }
-                    if (m == rules::Match::Yes) {
-                        EffectTarget candidate;
-                        candidate.card = c;
-                        candidate.controller = owner;
-                        candidates.append(candidate);
-                    }
+                rules::CardFacts facts =
+                    serverrules::factsOf(*ctx.library, c, owner == ctx.caster, c == ctx.sourcePermanent);
+                effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, owner->getPlayerId());
+                const rules::Match m = selector.matches(facts);
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 can be untapped by this; untap by hand")
+                        .arg(nameOf(c));
+                }
+                if (m == rules::Match::Yes) {
+                    EffectTarget candidate;
+                    candidate.card = c;
+                    candidate.controller = owner;
+                    candidates.append(candidate);
                 }
             }
             const int most = qMin(amount, static_cast<int>(candidates.size()));
@@ -729,33 +722,26 @@ public:
             return QStringLiteral("this tap's permanent type isn't one the server reads; tap by hand");
         }
         QList<EffectTarget> candidates;
-        for (Server_AbstractParticipant *participant : ctx.caster->getGame()->getPlayers().values()) {
-            Server_Player *owner = qobject_cast<Server_Player *>(participant);
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            if (!table) {
+        for (const auto &[owner, c] : serverrules::permanentsInPlay(ctx.caster->getGame())) {
+            if (c->getTapped() || ctx.leaving(c)) {
                 continue;
             }
-            for (Server_Card *c : table->getCards()) {
-                if (c->getTapped() || (ctx.isLeaving && ctx.isLeaving(c)) || !serverrules::exists(c)) {
-                    continue;
-                }
-                rules::CardFacts facts =
-                    serverrules::factsOf(*ctx.library, c, owner == picker, c == ctx.sourcePermanent,
-                                         ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == c);
-                effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, owner->getPlayerId());
-                // A RepeatEach pass frames its player as the remembered one: `CardChoices$ ...RememberedPlayerCtrl`
-                // is that player's cards.
-                effectsupport::applyRememberedPlayers(facts, ctx.remembered, owner);
-                const rules::Match m = selector.matches(facts);
-                if (m == rules::Match::Unknown) {
-                    return QStringLiteral("can't tell whether %1 can be tapped by this; tap by hand").arg(nameOf(c));
-                }
-                if (m == rules::Match::Yes) {
-                    EffectTarget candidate;
-                    candidate.card = c;
-                    candidate.controller = owner;
-                    candidates.append(candidate);
-                }
+            rules::CardFacts facts =
+                serverrules::factsOf(*ctx.library, c, owner == picker, c == ctx.sourcePermanent,
+                                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == c);
+            effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, owner->getPlayerId());
+            // A RepeatEach pass frames its player as the remembered one: `CardChoices$ ...RememberedPlayerCtrl`
+            // is that player's cards.
+            effectsupport::applyRememberedPlayers(facts, ctx.remembered, owner);
+            const rules::Match m = selector.matches(facts);
+            if (m == rules::Match::Unknown) {
+                return QStringLiteral("can't tell whether %1 can be tapped by this; tap by hand").arg(nameOf(c));
+            }
+            if (m == rules::Match::Yes) {
+                EffectTarget candidate;
+                candidate.card = c;
+                candidate.controller = owner;
+                candidates.append(candidate);
             }
         }
         if (rememberTapped) {
