@@ -12,6 +12,7 @@
 
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/life_static.h>
+#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace serverrules
@@ -38,9 +39,10 @@ bool locked(const Server_Player *player, LifeLock lock, rules::LifePayment payme
         return false;
     }
     BoardEvalScope evalScope(game, *library);
-    const auto covers = [player, lock, payment](const rules::ScriptAbility &ability, const Server_Player *controller,
+    const auto covers = [player, lock, payment](const rules::ScriptAbility &ability, const rules::CardFace *face,
+                                                const Server_Player *controller,
                                                 const Server_Card *source, const EffectStaticSource *effect) {
-        const rules::LifeStatic spec = rules::LifeStatic::parse(ability);
+        const rules::LifeStatic spec = face ? rules::cachedLifeStatic(*face, ability) : rules::LifeStatic::parse(ability);
         const bool stops = lock == LifeLock::Gain   ? spec.stopsGain
                            : lock == LifeLock::Loss ? spec.stopsLoss
                                                     : spec.stopsPay;
@@ -73,14 +75,14 @@ bool locked(const Server_Player *player, LifeLock lock, rules::LifePayment payme
                 continue;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
-                if (covers(ability, ref.player, ref.card, nullptr)) {
+                if (covers(ability, face, ref.player, ref.card, nullptr)) {
                     return true;
                 }
             }
         }
     }
     for (const EffectStaticSource &source : effectStaticSources(game, *library)) {
-        if (covers(source.ability, source.controller, source.card, &source)) {
+        if (covers(source.ability, source.face, source.controller, source.card, &source)) {
             return true;
         }
     }
