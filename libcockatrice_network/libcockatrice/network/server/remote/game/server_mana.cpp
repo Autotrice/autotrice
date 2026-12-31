@@ -2591,7 +2591,70 @@ ResolvedManaOutput resolveManaOutput(const rules::ManaAbility &ability,
     }
     return {true, isChoose, amount, options};
 }
+
+/// What a tap for mana offers for @p ability: @p mana (a letter, or every letter in order when they differ) @p amount
+/// times, and all it costs or does besides. The one place an option is described, so checkAny() can compare them.
+ManaChoiceOption manaOptionOf(const rules::ManaAbility &ability,
+                              int abilityIndex,
+                              const rules::CardFace &face,
+                              const QString &mana,
+                              int amount,
+                              int triggerDamage)
+{
+    ManaChoiceOption opt;
+    opt.abilityIndex = abilityIndex;
+    opt.abilityKey = isGranted(ability) ? ability.source : QString();
+    opt.mana = mana;
+    opt.amount = amount;
+    opt.selfDamage = ability.selfDamage;
+    opt.lifeCost = ability.lifeCost;
+    opt.sacrificesSelf = ability.sacrificesSelf;
+    opt.triggerDamage = triggerDamage;
+    opt.sacrificeCost = pickCostText(ability);
+    if (ability.hasManaCost) {
+        QStringList shards;
+        for (const rules::ManaShard &shard : ability.manaCost.mana.shards) {
+            shards << shard.text;
+        }
+        opt.manaCost = shards.join(QLatin1Char(' '));
+    }
+    if (ability.restricted) {
+        opt.restriction = ability.restriction.text();
+    }
+    const NonManaCost extra = nonManaCostOf(face, ability);
+    opt.others = QStringList{ability.taps ? QStringLiteral("T") : QString(),
+                             ability.untaps ? QStringLiteral("Q") : QString(),
+                             ability.selfDestination,
+                             ability.xCounter,
+                             ability.counterCostType,
+                             QString::number(ability.counterCostAmount),
+                             ability.sacrificesWhenEmpty ? QStringLiteral("empties") : QString(),
+                             ability.exerts || ability.doesntUntap ? QStringLiteral("stays tapped") : QString(),
+                             ability.returnsAtUntap ? QStringLiteral("returns") : QString(),
+                             ability.exhaust ? QStringLiteral("exhaust") : QString(),
+                             QString::number(ability.activationLimit),
+                             ability.riderFace,
+                             ability.riderSvar,
+                             ability.addsKeywords.join(QLatin1Char(',')),
+                             ability.addsKeywordsValidText,
+                             ability.spentTriggerSvar,
+                             extra.loyaltyCost ? QString::number(extra.loyalty) : QString(),
+                             QString::number(extra.mill),
+                             QString::number(extra.energy)}
+                     .join(QLatin1Char('|'));
+    return opt;
+}
+
 } // namespace
+
+bool ManaChoiceOption::sameForPlayer(const ManaChoiceOption &other) const
+{
+    const auto parts = [](const ManaChoiceOption &o) {
+        return std::tie(o.mana, o.amount, o.selfDamage, o.lifeCost, o.sacrificesSelf, o.triggerDamage, o.sacrificeCost,
+                        o.manaCost, o.restriction, o.others);
+    };
+    return parts(*this) == parts(other);
+}
 
 ManaTapResult
 ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawChoice, const QString &abilityKey) const
@@ -2652,6 +2715,13 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             pickIds << sacrificeChoice;
         }
     }
+    std::optional<int> triggerDamage; // worked out when the first option is described
+    const auto optionOf = [&](const QString &mana, int amount) {
+        if (!triggerDamage) {
+            triggerDamage = ability.taps ? tapTriggerDamageOf(library, card, checkFace, loss) : 0;
+        }
+        return manaOptionOf(ability, abilityIndex, checkFace, mana, amount, *triggerDamage);
+    };
     if (!ability.isSupported()) {
         return refused(QStringLiteral("not automated yet (%1)").arg(ability.unsupported.join(QStringLiteral(", "))),
                        true);
@@ -3164,12 +3234,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             r.status = ManaTapResult::NeedsChoice;
             for (const QChar c : letters) {
                 r.options << QString(c);
-                ManaChoiceOption opt;
-                opt.abilityIndex = abilityIndex;
-                opt.abilityKey = isGranted(ability) ? ability.source : QString();
-                opt.mana = QString(c);
-                opt.amount = totalAdded;
-                r.detailedOptions.append(opt);
+                r.detailedOptions.append(optionOf(QString(c), totalAdded));
             }
             r.amount = totalAdded;
             r.abilityIndex = abilityIndex;
@@ -3197,22 +3262,11 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         if (options.size() == 1) {
             picks = QStringList(amount, options);
         } else if (choice.isEmpty()) {
-            const int trigDmg = ability.taps ? tapTriggerDamageOf(library, card, checkFace, loss) : 0;
             ManaTapResult r;
             r.status = ManaTapResult::NeedsChoice;
             for (const QChar c : options) {
                 r.options << QString(c);
-                ManaChoiceOption opt;
-                opt.abilityIndex = abilityIndex;
-                opt.abilityKey = isGranted(ability) ? ability.source : QString();
-                opt.mana = QString(c);
-                opt.amount = amount;
-                opt.selfDamage = ability.selfDamage;
-                opt.lifeCost = ability.lifeCost;
-                opt.sacrificesSelf = ability.sacrificesSelf;
-                opt.triggerDamage = trigDmg;
-                opt.sacrificeCost = pickCostText(ability);
-                r.detailedOptions.append(opt);
+                r.detailedOptions.append(optionOf(QString(c), amount));
             }
             r.amount = amount;
             r.abilityIndex = abilityIndex;
@@ -3280,6 +3334,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             ManaTapResult r;
             r.status = ManaTapResult::NeedsChoice;
             r.spendOptions = spends;
+            r.produced = produced;
             r.amount = amount;
             r.abilityIndex = abilityIndex;
             r.abilityKey = isGranted(ability) ? ability.source : QString();
@@ -3315,16 +3370,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         for (const QChar c : QStringLiteral("WUBRG")) {
             const QString optStr = plainPick ? QString(c) : QStringLiteral("bonus:") + c;
             r.options << optStr;
-            ManaChoiceOption opt;
-            opt.abilityIndex = abilityIndex;
-            opt.abilityKey = isGranted(ability) ? ability.source : QString();
-            opt.mana = optStr;
-            opt.amount = 1;
-            opt.selfDamage = ability.selfDamage;
-            opt.lifeCost = ability.lifeCost;
-            opt.sacrificesSelf = ability.sacrificesSelf;
-            opt.sacrificeCost = pickCostText(ability);
-            r.detailedOptions.append(opt);
+            r.detailedOptions.append(optionOf(optStr, 1));
         }
         r.amount = 1; // one colour is asked, and it is the one consumed
         r.abilityIndex = abilityIndex;
@@ -3335,23 +3381,12 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     }
     if (resolved.status == TapManaOutcome::NeedsBonusPick) {
         // BONUS-PICK: ask which type; the answer comes back as `bonus:X` beside the ability's own picks.
-        const int trigDmg = ability.taps ? tapTriggerDamageOf(library, card, checkFace, loss) : 0;
         ManaTapResult r;
         r.status = ManaTapResult::NeedsChoice;
         for (const QChar c : resolved.pickChoices) {
             const QString optStr = prefixBonus ? (QStringLiteral("bonus:") + c) : QString(c);
             r.options << optStr;
-            ManaChoiceOption opt;
-            opt.abilityIndex = abilityIndex;
-            opt.abilityKey = isGranted(ability) ? ability.source : QString();
-            opt.mana = optStr;
-            opt.amount = 1;
-            opt.selfDamage = ability.selfDamage;
-            opt.lifeCost = ability.lifeCost;
-            opt.sacrificesSelf = ability.sacrificesSelf;
-            opt.triggerDamage = trigDmg;
-            opt.sacrificeCost = pickCostText(ability);
-            r.detailedOptions.append(opt);
+            r.detailedOptions.append(optionOf(optStr, 1));
         }
         r.amount = resolved.pickAmount;
         r.abilityIndex = abilityIndex;
@@ -3386,14 +3421,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
             r.sacrificeCandidates.append(candidate->getId());
         }
         const bool uniform = !produced.isEmpty() && produced == QString(produced.size(), produced.at(0));
-        ManaChoiceOption opt;
-        opt.abilityIndex = abilityIndex;
-        opt.abilityKey = r.abilityKey;
-        opt.mana = uniform ? produced.left(1) : produced;
-        opt.amount = uniform ? static_cast<int>(produced.size()) : 1;
-        opt.lifeCost = ability.lifeCost;
-        opt.selfDamage = ability.selfDamage;
-        opt.sacrificeCost = pickCostText(ability);
+        const ManaChoiceOption opt =
+            optionOf(uniform ? produced.left(1) : produced, uniform ? static_cast<int>(produced.size()) : 1);
         r.options << opt.mana;
         r.detailedOptions.append(opt);
         return r;
@@ -3833,61 +3862,52 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
     combined.status = ManaTapResult::NeedsChoice;
     combined.abilityIndex = runnableIdx.first();
     combined.amount = 1;
-    QSet<QString> seenSingle;
+    int firstListed = -1;
+    // Every option is listed, unless one that is the same in all the player can see is there already.
+    const auto offer = [&](const ManaChoiceOption &opt, int k) {
+        const bool listed = std::any_of(combined.detailedOptions.cbegin(), combined.detailedOptions.cend(),
+                                        [&opt](const ManaChoiceOption &other) { return other.sameForPlayer(opt); });
+        if (listed) {
+            return;
+        }
+        combined.detailedOptions.append(opt);
+        firstListed = firstListed < 0 ? k : firstListed;
+    };
     for (int k = 0; k < runnable.size(); ++k) {
         const ManaTapResult &r = runnable[k];
-        const int idx = runnableIdx[k];
-        const rules::ManaAbility &a = abilities[idx];
-        const int trigDmg = a.taps ? cardTapTrigDmg : 0;
-        if (r.status == ManaTapResult::NeedsChoice) {
-            for (const ManaChoiceOption &opt : r.detailedOptions) {
-                const QString dedupKey = QStringLiteral("%1:%2").arg(opt.mana).arg(opt.amount);
-                if (!seenSingle.contains(dedupKey)) {
-                    seenSingle.insert(dedupKey);
-                    combined.options << opt.mana;
-                    combined.detailedOptions.append(opt);
-                }
-            }
-            if (r.restricted) {
-                if (!combined.restricted) {
-                    combined.restriction = r.restriction;
-                } else if (combined.restriction.text() != r.restriction.text()) {
-                    combined.restrictionMixed = true;
-                }
-                combined.restricted = true;
-            }
-        } else if (r.status == ManaTapResult::Done && !r.produced.isEmpty()) {
-            const QString mana = r.produced.size() == 1 ? r.produced : r.produced.left(1);
+        const rules::ManaAbility &a = abilities[runnableIdx[k]];
+        for (const ManaChoiceOption &opt : r.detailedOptions) {
+            offer(opt, k);
+        }
+        // It runs as it is, or only asks which mana pays its cost.
+        const bool settled = r.status == ManaTapResult::Done || r.detailedOptions.isEmpty();
+        if (settled && !r.produced.isEmpty()) {
             const bool uniform = r.produced == QString(r.produced.size(), r.produced.at(0));
-            const QString key = uniform ? mana : r.produced;
-            const int amt = uniform ? static_cast<int>(r.produced.size()) : 1;
-            const QString dedupKey = QStringLiteral("%1:%2").arg(key).arg(amt);
-            if (!seenSingle.contains(dedupKey)) {
-                seenSingle.insert(dedupKey);
-                combined.options << key;
-                ManaChoiceOption opt;
-                opt.abilityIndex = idx;
-                opt.abilityKey = keyAt(idx);
-                opt.mana = key;
-                opt.amount = amt;
-                opt.selfDamage = a.selfDamage;
-                opt.lifeCost = a.lifeCost;
-                opt.sacrificesSelf = a.sacrificesSelf;
-                opt.triggerDamage = trigDmg;
-                combined.detailedOptions.append(opt);
+            offer(manaOptionOf(a, runnableIdx[k], face, uniform ? r.produced.left(1) : r.produced,
+                               uniform ? static_cast<int>(r.produced.size()) : 1, a.taps ? cardTapTrigDmg : 0),
+                  k);
+        }
+        if (r.restricted && (r.status == ManaTapResult::NeedsChoice || !r.produced.isEmpty())) {
+            if (!combined.restricted) {
+                combined.restriction = r.restriction;
+            } else if (combined.restriction.text() != r.restriction.text()) {
+                combined.restrictionMixed = true;
             }
-            if (r.restricted) {
-                if (!combined.restricted) {
-                    combined.restriction = r.restriction;
-                } else if (combined.restriction.text() != r.restriction.text()) {
-                    combined.restrictionMixed = true;
-                }
-                combined.restricted = true;
-            }
+            combined.restricted = true;
         }
     }
-    if (combined.detailedOptions.size() == 1) {
-        return runnable.first();
+    if (combined.detailedOptions.size() <= 1) {
+        return runnable.at(qMax(0, firstListed)); // they are all the same to the player
+    }
+    // The free ones first: a client that knows one option per mana takes the first, and must not pay for it unasked.
+    std::stable_partition(combined.detailedOptions.begin(), combined.detailedOptions.end(),
+                          [](const ManaChoiceOption &opt) {
+                              return opt.manaCost.isEmpty() && opt.selfDamage == 0 && opt.lifeCost == 0 &&
+                                     opt.triggerDamage == 0 && !opt.sacrificesSelf && opt.sacrificeCost.isEmpty();
+                          });
+    combined.abilityIndex = combined.detailedOptions.first().abilityIndex;
+    for (const ManaChoiceOption &opt : std::as_const(combined.detailedOptions)) {
+        combined.options << opt.mana;
     }
     return combined;
 }
@@ -9409,7 +9429,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                     int offeredPower = 0;
                     if (pick.anyCount  ? (!totalPowerOf(*library, candidates, candidateIds, offeredPower) ||
-                                         offeredPower < pick.minTotalPower)
+                                          offeredPower < pick.minTotalPower)
                         : pick.countsX ? false
                                        : candidates.size() < pick.count) {
                         result.optionalCostGone = result.optionalCostCharged && !neededForMana;
@@ -9445,8 +9465,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         altNeeded.anyNumber = pick.countsX;
                         altNeeded.text =
                             QStringLiteral("Choose %1 card(s) to %2 for %3")
-                                .arg(pick.anyCount ? QStringLiteral("creatures with total power %1 or more")
-                                                         .arg(pick.minTotalPower)
+                                .arg(pick.anyCount  ? QStringLiteral("creatures with total power %1 or more")
+                                                          .arg(pick.minTotalPower)
                                      : pick.countsX ? QStringLiteral("any number of")
                                                     : QString::number(pick.count))
                                 .arg(pick.kind == rules::AltCostPick::Discard  ? QStringLiteral("discard")
