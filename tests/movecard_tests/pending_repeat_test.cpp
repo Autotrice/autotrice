@@ -108,9 +108,11 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        server.library.addTokenScript("w_3_3_angel_flying",
-                                      "Name:Angel Token\nManaCost:no cost\nTypes:Creature Angel\nPT:3/3\nK:Flying\nOracle:\n");
-        server.library.addTokenScript("r_2_2_rebel", "Name:Rebel Token\nManaCost:no cost\nTypes:Creature Rebel\nPT:2/2\nOracle:\n");
+        server.library.addTokenScript(
+            "w_3_3_angel_flying",
+            "Name:Angel Token\nManaCost:no cost\nTypes:Creature Angel\nPT:3/3\nK:Flying\nOracle:\n");
+        server.library.addTokenScript("r_2_2_rebel",
+                                      "Name:Rebel Token\nManaCost:no cost\nTypes:Creature Rebel\nPT:2/2\nOracle:\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
