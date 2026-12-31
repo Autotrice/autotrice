@@ -489,7 +489,9 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
             walkFlags >= 0
                 ? std::static_pointer_cast<const QList<GrantedOnBoard>>(cache->grantedStatics.value(walkFlags))
                 : std::shared_ptr<const QList<GrantedOnBoard>>();
-        if (!granted) {
+        if (granted) {
+            serverrules::noteWalkRead(serverrules::kKeywordWalkBit | serverrules::kJudgingAbilityChangesBit);
+        } else {
             auto built = std::make_shared<QList<GrantedOnBoard>>();
             const StaticGrants grants(game, library);
             if (!grants.empty()) {

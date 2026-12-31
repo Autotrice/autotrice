@@ -27,6 +27,7 @@ namespace
 thread_local BoardEvalCache *t_evalCache = nullptr;
 thread_local std::optional<bool> t_evalCacheOverride;
 thread_local int t_explicitEvalScopes = 0;
+thread_local BoardEvalScope *t_openScope = nullptr;
 thread_local quint64 t_boardIndexBuilds = 0;
 thread_local quint64 t_unscopedBoardIndexBuilds = 0;
 
@@ -53,7 +54,16 @@ bool isEvalCacheEnabled()
 
 BoardEvalScope::BoardEvalScope(Server_Game *game, const rules::CardScriptLibrary &library, Origin origin)
 {
-    if (!game || !isEvalCacheEnabled()) {
+    if (!game) {
+        return;
+    }
+    scopeGame = game;
+    scopeLibrary = &library;
+    prevOpen = t_openScope;
+    t_openScope = this;
+    boardsOwner =
+        prevOpen && prevOpen->scopeGame == game && prevOpen->scopeLibrary == &library ? prevOpen->boardsOwner : this;
+    if (!isEvalCacheEnabled()) {
         return;
     }
     if (origin == Origin::Explicit) {
@@ -72,6 +82,9 @@ BoardEvalScope::BoardEvalScope(Server_Game *game, const rules::CardScriptLibrary
 
 BoardEvalScope::~BoardEvalScope()
 {
+    if (scopeGame) {
+        t_openScope = prevOpen;
+    }
     if (storage) {
         t_evalCache = prev;
     }
@@ -88,6 +101,48 @@ quint64 boardIndexBuiltCount()
 quint64 unscopedBoardIndexBuiltCount()
 {
     return t_unscopedBoardIndexBuilds;
+}
+
+bool evalScopeOpen(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    // The innermost scope decides, as for activeEvalCache: a scope for another game hides the outer one.
+    return t_openScope && t_openScope->scopeGame == game && t_openScope->scopeLibrary == &library;
+}
+
+std::shared_ptr<const rules::BoardView> *
+uncachedExtremesBoard(Server_Game *game, const rules::CardScriptLibrary &library, int walkFlags)
+{
+    if (isEvalCacheEnabled() || !evalScopeOpen(game, library)) {
+        return nullptr;
+    }
+    return &t_openScope->boardsOwner->extremesBoards[walkFlags];
+}
+
+RefScopedExtremes *refScopedExtremes(Server_Game *game, const rules::CardScriptLibrary &library, int walkFlags)
+{
+    if (!evalScopeOpen(game, library)) {
+        return nullptr;
+    }
+    return &t_openScope->boardsOwner->refExtremes[walkFlags];
+}
+
+BoardEvalCache *scopeStaticIndex(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    if (BoardEvalCache *cache = activeEvalCache(game, library)) {
+        ensureStaticIndex(*cache);
+        return cache;
+    }
+    if (!evalScopeOpen(game, library)) {
+        return nullptr;
+    }
+    std::optional<BoardEvalCache> &index = t_openScope->boardsOwner->uncachedIndex;
+    if (!index) {
+        index.emplace();
+        index->game = game;
+        index->library = &library;
+    }
+    ensureStaticIndex(*index);
+    return &*index;
 }
 
 BoardEvalCache *activeEvalCache(Server_Game *game)
@@ -119,12 +174,53 @@ BoardEvalCache *activeEvalCache(const rules::CardScriptLibrary &library, const S
 
 void invalidateActiveEvalCache(Server_Game *game)
 {
+    if (t_openScope && t_openScope->scopeGame == game) {
+        t_openScope->boardsOwner->extremesBoards.clear();
+        t_openScope->boardsOwner->refExtremes.clear();
+        t_openScope->boardsOwner->uncachedIndex.reset();
+    }
     if (t_evalCache && t_evalCache->game == game) {
         const rules::CardScriptLibrary *lib = t_evalCache->library;
         *t_evalCache = BoardEvalCache{};
         t_evalCache->game = game;
         t_evalCache->library = lib;
     }
+}
+
+namespace
+{
+thread_local quint64 keywordWalkReads = 0;
+thread_local quint64 judgingReads = 0;
+
+quint64 &readsOf(int bit)
+{
+    return bit == kKeywordWalkBit ? keywordWalkReads : judgingReads;
+}
+} // namespace
+
+void noteWalkRead(int bits)
+{
+    keywordWalkReads += (bits & kKeywordWalkBit) ? 1 : 0;
+    judgingReads += (bits & kJudgingAbilityChangesBit) ? 1 : 0;
+}
+
+WalkReads::WalkReads() : keyword(keywordWalkReads), judging(judgingReads)
+{
+}
+
+int WalkReads::bits() const
+{
+    return (keywordWalkReads != keyword ? kKeywordWalkBit : 0) |
+           (judgingReads != judging ? kJudgingAbilityChangesBit : 0);
+}
+
+SettledWalkBit::SettledWalkBit(int bit) : bit(bit), before(readsOf(bit))
+{
+}
+
+SettledWalkBit::~SettledWalkBit()
+{
+    readsOf(bit) = before;
 }
 
 void ensureStaticIndex(BoardEvalCache &cache)

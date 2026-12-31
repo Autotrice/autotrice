@@ -12,11 +12,13 @@
 #include "game/server_cardzone.h"
 #include "game/server_cast_options.h"
 #include "game/server_counter.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
 #include "game/server_prompt.h"
 #include "game/server_rules_capabilities.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -57,53 +59,11 @@
 namespace
 {
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &) override
-    {
-    }
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using movecard_test::QuietUserInterface;
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -170,6 +130,34 @@ const char *kScripts[][2] = {
     {"breach", "Name:Test Breach\nManaCost:1 R\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ "
                "Card.YouOwn+nonLand | AffectedZone$ Graveyard | AddKeyword$ Escape:CardManaCost "
                "ExileFromGrave<3/Card.Other> | Description$ x\n"},
+    // The real Forge scripts of Oblivion Ring and Underworld Breach.
+    {"oblivion_ring",
+     "Name:Oblivion Ring\n"
+     "ManaCost:2 W\n"
+     "Types:Enchantment\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile | "
+     "TriggerDescription$ When CARDNAME enters, exile another target nonland permanent.\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigReturn | "
+     "TriggerDescription$ When CARDNAME leaves the battlefield, return the exiled card to the battlefield under its "
+     "owner's control.\n"
+     "SVar:TrigExile:DB$ ChangeZone | IsCurse$ True | ValidTgts$ Permanent.nonLand+Other | TgtPrompt$ Choose another "
+     "target nonland permanent | Origin$ Battlefield | Destination$ Exile\n"
+     "SVar:TrigReturn:DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Battlefield\n"
+     "SVar:PlayMain1:TRUE\n"
+     "SVar:OblivionRing:TRUE\n"},
+    {"underworld_breach",
+     "Name:Underworld Breach\n"
+     "ManaCost:1 R\n"
+     "Types:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Card.YouOwn+nonLand | AffectedZone$ Graveyard | AddKeyword$ Escape:CardManaCost "
+     "ExileFromGrave<3/Card.Other/other> | Description$ Each nonland card in your graveyard has escape. The escape "
+     "cost is equal to the card's mana cost plus exile three other cards from your graveyard. (You may cast cards from "
+     "your graveyard for their escape cost.)\n"
+     "T:Mode$ Phase | Phase$ End of Turn | TriggerZones$ Battlefield | Execute$ TrigSac | TriggerDescription$ At the "
+     "beginning of the end step, sacrifice CARDNAME.\n"
+     "SVar:TrigSac:DB$ Sacrifice | SacValid$ Self\n"
+     "SVar:EndOfTurnLeavePlay:True\n"
+     "SVar:PlayMain1:TRUE\n"},
     {"will", "Name:Test Will\nManaCost:2 B\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Card.YouOwn | "
              "AffectedZone$ Graveyard | MayPlay$ True | Description$ x\n"},
     {"omni", "Name:Test Omni\nManaCost:7 U U U\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ "
@@ -227,22 +215,56 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Rhox",           "Test Bear",         "Test Deluge",
-                             "Test Life",           "Test Night",        "Test Odd",
-                             "Test Kick",           "Test Blue Card",    "Test Sac",
-                             "Test Return",         "Test Reveal Alt",   "Force of Vigor",
-                             "Fierce Guardianship", "Deadly Rollick",    "Force of Negation",
-                             "Invigorate",          "Refreshing Rain",   "Massacre",
-                             "Test Stack Alt",      "Test Shoal",        "Test Blue Two",
-                             "Test Grave Alt",      "Test Harmonize",    "Test Reprieve",
-                             "Test Sneak",          "Test Sneak Spell",  "Test Scout",
-                             "Skyshroud Cutter",    "Test Storm",        "Test Once",
-                             "Test Once",           "Test Breach",       "Test Will",
-                             "Test Omni",           "Test Flash Spell",  "Test Shoulder",
-                             "Test Beamer",         "Test Own Alt Bear", "Test Voidwalker",
-                             "Test Free Caster",    "Test Two Caster",   "Test Plain Exile Caster",
-                             "Test Big Beast",      "Test Price Only",   "Test Escape Spell",
-                             "Test Banner",         "Test Statuary",     "Test Harmony Elf",
+    for (const char *name : {"Test Rhox",
+                             "Test Bear",
+                             "Test Deluge",
+                             "Test Life",
+                             "Test Night",
+                             "Test Odd",
+                             "Test Kick",
+                             "Test Blue Card",
+                             "Test Sac",
+                             "Test Return",
+                             "Test Reveal Alt",
+                             "Force of Vigor",
+                             "Fierce Guardianship",
+                             "Deadly Rollick",
+                             "Force of Negation",
+                             "Invigorate",
+                             "Refreshing Rain",
+                             "Massacre",
+                             "Test Stack Alt",
+                             "Test Shoal",
+                             "Test Blue Two",
+                             "Test Grave Alt",
+                             "Test Harmonize",
+                             "Test Reprieve",
+                             "Test Sneak",
+                             "Test Sneak Spell",
+                             "Test Scout",
+                             "Skyshroud Cutter",
+                             "Test Storm",
+                             "Test Once",
+                             "Test Once",
+                             "Oblivion Ring",
+                             "Test Breach",
+                             "Underworld Breach",
+                             "Test Will",
+                             "Test Omni",
+                             "Test Flash Spell",
+                             "Test Shoulder",
+                             "Test Beamer",
+                             "Test Own Alt Bear",
+                             "Test Voidwalker",
+                             "Test Free Caster",
+                             "Test Two Caster",
+                             "Test Plain Exile Caster",
+                             "Test Big Beast",
+                             "Test Price Only",
+                             "Test Escape Spell",
+                             "Test Banner",
+                             "Test Statuary",
+                             "Test Harmony Elf",
                              "Test Harmony Golem"}) {
         deck.addCard(name, "main");
     }
@@ -2116,6 +2138,80 @@ TEST_F(AltCostTest, BreachEscapeOfAFlashbackCardIsChosenAndGoesToTheGraveyard)
     ASSERT_EQ(resolve(p, spell, resolveGes), Response::RespOk);
     EXPECT_NE(zone(p, ZoneNames::GRAVE)->getCard(card->getId()), nullptr) << "Escape is not exiled";
     EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCard(card->getId()), nullptr);
+}
+
+/// #4594, CR 607.2a: the cards Underworld Breach's granted Escape exiles are not exiled with the escaped Oblivion Ring.
+/// When the Ring leaves, only the permanent it exiled returns; the escape cards stay in exile.
+TEST_F(AltCostTest, GrantedEscapeExileIsNotExiledWithTheEscapedOblivionRing)
+{
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Underworld Breach");
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    Server_Card *card = put(p, "Oblivion Ring", ZoneNames::GRAVE);
+    ASSERT_NE(card, nullptr);
+    ASSERT_NE(put(p, "Test Scout", ZoneNames::GRAVE), nullptr);
+    ASSERT_NE(put(p, "Test Blue Card", ZoneNames::GRAVE), nullptr);
+    ASSERT_NE(put(p, "Test Flash Spell", ZoneNames::GRAVE), nullptr);
+    move(p, card, ZoneNames::GRAVE, ZoneNames::STACK);
+    Server_Card *spell = zone(p, ZoneNames::STACK)->getCard(card->getId());
+    ASSERT_NE(spell, nullptr);
+    const QList<serverrules::CastOption> options = serverrules::castOptionsFor(game, server.library, p, spell);
+    const QString escapeKey = optionKey(options, [](const serverrules::CastOption &o) {
+        return o.kind == serverrules::CastOptionKind::GraveyardKeyword && o.spec.kind == rules::AltCastSpec::Escape;
+    });
+    ASSERT_FALSE(escapeKey.isEmpty()) << optionKeys(options).join(',').toStdString();
+    setPool(p, "w", 3);
+    GameEventStorage ges;
+    Paid paid = pay(p, spell, ges, Pay{.castOption = escapeKey, .hasPayment = true, .w = 3});
+    ASSERT_EQ(paid.code, Response::RespOk) << paid.response.DebugString();
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    Command_PromptResponse answerCmd;
+    answerCmd.set_prompt_id(prompt->promptId);
+    for (int i = 0; i < 3; ++i) {
+        answerCmd.add_option(i);
+    }
+    ResponseContainer rcAnswer(0);
+    GameEventStorage answerGes;
+    ASSERT_EQ(p->cmdPromptResponse(answerCmd, rcAnswer, answerGes), Response::RespOk);
+    ASSERT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 3);
+    ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+    game->offerTriggers(ges);
+
+    const auto offerOn = [&]() -> Server_Card * {
+        for (Server_Card *each : zone(p, ZoneNames::STACK)->getCards()) {
+            if (each->isOfferedTrigger()) {
+                return each;
+            }
+        }
+        return nullptr;
+    };
+    Server_Card *enters = offerOn();
+    ASSERT_NE(enters, nullptr);
+    ASSERT_EQ(arrow(p, enters, bear), Response::RespOk);
+    ASSERT_EQ(resolve(p, enters, ges), Response::RespOk);
+    ASSERT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 1) << "the Ring exiled the Bear";
+
+    // The Ring is destroyed: its leave trigger returns what it exiled.
+    GameCommand command;
+    auto *dies = command.MutableExtension(Command_MoveCard::ext);
+    dies->set_start_player_id(p->getPlayerId());
+    dies->set_start_zone(ZoneNames::TABLE);
+    dies->mutable_cards_to_move()->add_card()->set_card_id(spell->getId());
+    dies->set_target_player_id(p->getPlayerId());
+    dies->set_target_zone(ZoneNames::GRAVE);
+    dies->set_x(0);
+    dies->set_y(0);
+    ResponseContainer rc(0);
+    ASSERT_EQ(p->processGameCommand(command, rc, ges), Response::RespOk);
+    Server_Card *leaves = offerOn();
+    ASSERT_NE(leaves, nullptr);
+    ASSERT_EQ(resolve(p, leaves, ges), Response::RespOk);
+    EXPECT_TRUE(zone(players[1], ZoneNames::EXILE)->getCards().isEmpty());
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1) << "the Bear returned";
+    EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCards().size(), 3) << "the escape cards stay in exile";
 }
 
 TEST_F(AltCostTest, FlashbackCardUnderYawgmothsWillCanBeCastForItsManaCostAndStaysInGrave)

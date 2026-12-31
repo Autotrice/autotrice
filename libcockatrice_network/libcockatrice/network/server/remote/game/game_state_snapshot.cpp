@@ -4,6 +4,7 @@
 #include "game_state_same.h"
 #include "server_cardzone.h"
 #include "server_counter.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 
 #include <QDebug>
@@ -820,6 +821,17 @@ bool writeBack(Server_Game *game,
                QString *why,
                bool checkMoved = true)
 {
+    // #4651: a BoardEvalScope open around the restore holds facts of the state being undone. Dropped on every way out
+    // (a refused write changed nothing, so that costs only a rebuild); restoreGameScalars and restoreRules, which run
+    // after this, read no facts.
+    struct DropEvalCache
+    {
+        Server_Game *game;
+        ~DropEvalCache()
+        {
+            serverrules::invalidateActiveEvalCache(game);
+        }
+    } dropEvalCache{game};
     const bool perItemZones = entry && checkMoved;
     SnapshotRegistry &registry = game->snapshotRegistry();
     const QSet<Server_Card *> live = liveCards(game);
