@@ -69,8 +69,9 @@ const char *kScripts[][2] = {
               "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ DmgSelf | "
               "DamageTarget$ Self\n"
               "SVar:DmgSelf:DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self | VarType$ Card\n"},
-    {"sheen", "Name:Test Sheen\nManaCost:2 W\nTypes:Enchantment\n"
-              "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddKeyword$ Lifelink | Description$ Lands have lifelink.\n"},
+    {"sheen",
+     "Name:Test Sheen\nManaCost:2 W\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddKeyword$ Lifelink | Description$ Lands have lifelink.\n"},
     {"taint", "Name:Test Taint\nManaCost:2 B\nTypes:Enchantment\n"
               "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddKeyword$ Infect | Description$ Lands have infect.\n"},
     {"torment", "Name:Test Torment\nManaCost:2 R\nTypes:Artifact\nS:Mode$ CantPreventDamage | Description$ No.\n"},
@@ -79,7 +80,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Pain", "Test Table Doubler", "Test Mantle", "Test Guard", "Test Torment", "Test Sheen", "Test Taint"}) {
+    for (const char *name :
+         {"Test Pain", "Test Table Doubler", "Test Mantle", "Test Guard", "Test Torment", "Test Sheen", "Test Taint"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
