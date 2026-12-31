@@ -9,6 +9,7 @@
 /// OfferedMember, CopyMods, DepartedMemory) were generated from the field lists in server_card.h: a field added there
 /// needs a line here (the state round-trip test catches one that matters).
 
+#include "copy_origin.h"
 #include "server_card_state.h"
 
 #include <algorithm>
@@ -21,6 +22,7 @@ namespace gamestate
 
 // Overloads for user types, declared first so the templates below find them.
 inline bool same(const RememberedObject &a, const RememberedObject &b);
+inline bool same(const CopyOriginPtr &a, const CopyOriginPtr &b);
 inline bool same(const rules::RestrictedMana &a, const rules::RestrictedMana &b);
 inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b);
 inline bool same(const CardRulesState &a, const CardRulesState &b);
@@ -82,6 +84,12 @@ template <class T> bool same(const std::optional<T> &a, const std::optional<T> &
     return !a.has_value() || same(*a, *b);
 }
 
+/// By value: a restored record holds an equal origin, not the same object.
+inline bool same(const CopyOriginPtr &a, const CopyOriginPtr &b)
+{
+    return a == b || (a && b && *a == *b);
+}
+
 /// RememberedObject: every field.
 inline bool same(const RememberedObject &a, const RememberedObject &b)
 {
@@ -118,12 +126,12 @@ inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b)
            same(a.attackerController, b.attackerController) && same(a.damagedPlayer, b.damagedPlayer) &&
            same(a.damagedCard, b.damagedCard) && same(a.damagedCardZoneChanges, b.damagedCardZoneChanges) &&
            same(a.cardLki, b.cardLki) && same(a.cardIsSource, b.cardIsSource) &&
-           same(a.cardLkiController, b.cardLkiController) && same(a.cardZoneChanges, b.cardZoneChanges) &&
-           same(a.newCard, b.newCard) && same(a.newCardZoneChanges, b.newCardZoneChanges) &&
-           same(a.attacker, b.attacker) && same(a.attackerZoneChanges, b.attackerZoneChanges) &&
-           same(a.blocker, b.blocker) && same(a.blockerZoneChanges, b.blockerZoneChanges) &&
-           same(a.blockerController, b.blockerController) && same(a.damageSource, b.damageSource) &&
-           same(a.damageSourceZoneChanges, b.damageSourceZoneChanges) &&
+           same(a.cardLkiController, b.cardLkiController) && same(a.cardCopyOrigin, b.cardCopyOrigin) &&
+           same(a.cardZoneChanges, b.cardZoneChanges) && same(a.newCard, b.newCard) &&
+           same(a.newCardZoneChanges, b.newCardZoneChanges) && same(a.attacker, b.attacker) &&
+           same(a.attackerZoneChanges, b.attackerZoneChanges) && same(a.blocker, b.blocker) &&
+           same(a.blockerZoneChanges, b.blockerZoneChanges) && same(a.blockerController, b.blockerController) &&
+           same(a.damageSource, b.damageSource) && same(a.damageSourceZoneChanges, b.damageSourceZoneChanges) &&
            same(a.damageSourceController, b.damageSourceController) && same(a.causeController, b.causeController) &&
            same(a.batch, b.batch) && same(a.batchZoneChanges, b.batchZoneChanges) &&
            same(a.eventAttackers, b.eventAttackers) && same(a.eventAttackerZoneChanges, b.eventAttackerZoneChanges) &&

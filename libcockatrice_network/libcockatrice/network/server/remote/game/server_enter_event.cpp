@@ -4,6 +4,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "copy_origin.h"
 #include "effect_handler.h"
 #include "effect_support_board_eval.h"
 #include "effect_support_card_snapshot.h"
@@ -1324,9 +1325,8 @@ projectedFaceOf(const rules::CardScriptLibrary &library, const PreMoveEnterItem 
     if (plan.faceDown) {
         return nullptr;
     }
-    if (!plan.chosenCopyName.isEmpty()) {
-        const auto lookup = library.find(plan.chosenCopyName);
-        return lookup ? &lookup.script->faces[lookup.face] : nullptr;
+    if (plan.copied) {
+        return serverrules::faceOfCopyOrigin(library, *plan.copied);
     }
     if (!plan.tokenScript.isEmpty()) {
         const auto token = library.findToken(plan.tokenScript);
@@ -1341,31 +1341,6 @@ projectedFaceOf(const rules::CardScriptLibrary &library, const PreMoveEnterItem 
     }
     const serverrules::FaceChoice choice = serverrules::chooseFace(library, item.card, plan.initialFace);
     return choice ? &choice.script->faces[choice.face] : nullptr;
-}
-
-const rules::CardFace *findStoredCopySourceFace(const rules::CardScriptLibrary &library, const EnterPlan &plan)
-{
-    if (!plan.copySourceCard.isEmpty()) {
-        if (plan.token && !plan.tokenScript.isEmpty() && plan.copyCount <= 1) {
-            if (const auto tok = library.findToken(plan.tokenScript)) {
-                return &tok->faces[0];
-            }
-        }
-        if (const auto lookup = library.find(plan.copySourceCard)) {
-            for (const rules::CardFace &f : lookup.script->faces) {
-                if (f.name == plan.copySourceFace) {
-                    return &f;
-                }
-            }
-            return &lookup.script->faces[lookup.face];
-        }
-    }
-    if (!plan.copySourceFace.isEmpty()) {
-        if (const auto lookup = library.find(plan.copySourceFace)) {
-            return &lookup.script->faces[lookup.face];
-        }
-    }
-    return nullptr;
 }
 
 QList<std::pair<QString, QString>> revealCandidates(const rules::CardScriptLibrary &library,
@@ -1480,41 +1455,8 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
                 item.tokenChosenType.isEmpty() ? QString() : face->types + QLatin1Char(' ') + item.tokenChosenType,
                 item.tokenChosenColor, facts);
         }
-        if (!plan.copySourceFace.isEmpty()) {
-            if (const rules::CardFace *copySrc = findStoredCopySourceFace(library, plan)) {
-                const rules::EtbCopySpec copySpec = rules::EtbCopySpec::parse(*copySrc);
-                CardRulesState::CopyMods mods;
-                mods.addTypes = copySpec.clone.addTypes;
-                mods.removeCardTypes = copySpec.clone.removeCardTypes;
-                mods.removeSubTypes = copySpec.clone.removeSubTypes;
-                mods.setsCreatureTypes = copySpec.clone.setsCreatureTypes;
-                mods.creatureTypes = copySpec.clone.setCreatureTypes;
-                mods.nonLegendary = copySpec.clone.nonLegendary;
-                mods.applyToTypes(facts.types);
-                if (copySpec.clone.setsColor) {
-                    facts.colorsKnown = true;
-                    facts.colors = copySpec.clone.setColors;
-                }
-                for (const QString &color : copySpec.clone.addColors) {
-                    facts.colorsKnown = true;
-                    if (!facts.colors.contains(color)) {
-                        facts.colors.append(color);
-                    }
-                }
-                for (const QString &kw : copySpec.clone.addKeywords) {
-                    if (!facts.keywords.contains(kw)) {
-                        facts.keywords.append(kw);
-                    }
-                }
-                if (facts.powerKnown) {
-                    if (copySpec.clone.setsPower) {
-                        facts.power = copySpec.clone.setPower;
-                    }
-                    if (copySpec.clone.setsToughness) {
-                        facts.toughness = copySpec.clone.setToughness;
-                    }
-                }
-            }
+        if (plan.copied) {
+            effecthandlers::applyCopyExceptions(facts, plan.copied->mods);
         }
         const bool creature = facts.types.contains(QLatin1String("Creature")) ||
                               facts.types.contains(QLatin1String("Kindred")) ||
@@ -1523,7 +1465,7 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
             facts.changeling = facts.changeling || (creature && keyword.trimmed() == QLatin1String("Changeling"));
         }
         const serverrules::CardPublicIdentity enteringIdentity = serverrules::publicIdentityOf(item.card);
-        if (plan.chosenCopyName.isEmpty() && !enteringIdentity.faceDown && !enteringIdentity.name.isEmpty()) {
+        if (!plan.copied && !enteringIdentity.faceDown && !enteringIdentity.name.isEmpty()) {
             facts.nameKnown = true;
             facts.name = library.realName(enteringIdentity.name);
         }
@@ -2748,10 +2690,8 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
         }
         QStringList enteringAddedKws;
         if (!faceDown) {
-            if (plan && !plan->copySourceFace.isEmpty()) {
-                if (const rules::CardFace *copySrc = findStoredCopySourceFace(library, *plan)) {
-                    enteringAddedKws = rules::EtbCopySpec::parse(*copySrc).clone.addKeywords;
-                }
+            if (plan && plan->copied) {
+                enteringAddedKws = plan->copied->mods.addKeywords;
             } else if (selfCard) {
                 enteringAddedKws = selfCard->getCopyMods().addKeywords;
             }
@@ -3024,50 +2964,6 @@ rules::CardFace strippedFaceCopy(const rules::CardFace &face)
 QString enterControlKey(const QString &profile, int rIdx)
 {
     return QStringLiteral("enterControl:%1:%2").arg(profile).arg(rIdx);
-}
-
-QList<Server_Card *> preMoveCopyCandidates(Server_Game *game,
-                                           const rules::CardScriptLibrary &library,
-                                           const rules::EtbCopySpec &spec,
-                                           Server_Player *controller,
-                                           const Server_Card *entering,
-                                           const QSet<const Server_Card *> &excludedFromBoard,
-                                           bool &blocked)
-{
-    QList<Server_Card *> candidates;
-    blocked = false;
-    const bool grave = spec.clone.choiceZone == QLatin1String("Graveyard");
-    for (Server_Player *player : serverrules::livePlayers(game)) {
-        const Server_CardZone *zone = player->getZones().value(grave ? ZoneNames::GRAVE : ZoneNames::TABLE);
-        for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-            if (grave ? (card == entering) : (excludedFromBoard.contains(card) || !serverrules::exists(card))) {
-                continue;
-            }
-            rules::CardFacts facts = serverrules::factsOf(library, card, player == controller, false);
-            if (grave) {
-                facts.ownerKnown = true;
-                facts.youOwn = player == controller;
-                facts.offBattlefield = true;
-            }
-            if (spec.clone.choicesSelector.matches(facts) != rules::Match::Yes) {
-                continue;
-            }
-            if (EnterBatch::entersUnderChosenControl(library, card)) {
-                blocked = true;
-                continue;
-            }
-            const rules::CardFace *graveFace = grave ? serverrules::faceOf(library, card) : nullptr;
-            const bool copyable = grave ? (!card->getFaceDown() && card->getCopyOf().isEmpty() && graveFace &&
-                                           graveFace->copyFaceFrom.isEmpty() && card->getTokenScript().isEmpty())
-                                        : effecthandlers::copyBlockReason(library, card).isEmpty();
-            if (copyable) {
-                candidates.append(card);
-            } else {
-                blocked = true;
-            }
-        }
-    }
-    return candidates;
 }
 
 QList<Server_Card *> preMoveDevourCandidates(const rules::CardScriptLibrary &library,
@@ -3545,7 +3441,7 @@ struct EffectEnterCopyOutcome
     Kind kind = Kind::None;
     QString key; ///< `effcopy:<effectId>` usedLines key
     int effectId = -1;
-    QString copiedName;
+    CopyOriginPtr copied;
     QString reason;
 };
 
@@ -3580,62 +3476,18 @@ static EffectEnterCopyOutcome effectEnterCopyForSource(Server_Game *game,
             return refuse(QStringLiteral("it has its own enters-as-a-copy line too (order not chosen)"));
         }
         const Server_Card *copied = source.remembered.isEmpty() ? nullptr : source.remembered.first();
-        QString copiedName; // the name to copy: the live card's, or its last-known one when it has left
-        if (!copied && source.rememberedCount == 1) {
-            // The chosen creature left the battlefield: copy its last-known copiable values, which are the ones
-            // the turn history noted when it left (a token that ceased to exist has none and stays refused).
-            const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
-            for (const EffectStatic &entry : game->getEffectStatics()) {
-                if (entry.id != source.effectId || entry.remembered.size() != 1) {
-                    continue;
-                }
-                const RememberedObject &object = entry.remembered.first();
-                const Server_Card *left =
-                    object.recorded && object.object.isNull() ? nullptr : serverrules::rememberedCard(game, object);
-                // sameObject() can't be used: it needs the card to still be in the recorded zone, and this one
-                // has left it. Exactly one zone change since it was chosen means it is that same object,
-                // and the move out of the battlefield is the one the history noted.
-                if (!left || !history || object.zone != QLatin1String(ZoneNames::TABLE) || object.zoneChanges < 0 ||
-                    left->getZoneChanges() - object.zoneChanges != 1) {
-                    break;
-                }
-                for (auto move = history->moves.crbegin(); move != history->moves.crend(); ++move) {
-                    if (move->card != left->getSerial() || move->from != QLatin1String(ZoneNames::TABLE)) {
-                        continue;
-                    }
-                    if (move->facts.nameKnown && !move->facts.name.isEmpty() &&
-                        !(move->facts.tokenKnown && move->facts.isToken)) {
-                        copied = left;
-                        copiedName = move->facts.name;
-                    }
-                    break;
-                }
-                break; // an Effect's id is unique
+        CopyOrigin origin;
+        if (copied) {
+            if (const QString blocked = effecthandlers::copyOriginOf(library, copied, origin); !blocked.isEmpty()) {
+                return refuse(QStringLiteral("the chosen creature can't be copied: %1").arg(blocked));
             }
-        }
-        if (!copied) {
+        } else if (source.rememberedCount == 1 && source.leftCopyOrigin) {
+            origin = *source.leftCopyOrigin; // it left the battlefield: as it last was there (CR 608.2h)
+        } else {
             return refuse(QStringLiteral("the chosen creature is no longer on the battlefield"));
         }
-        if (copiedName.isEmpty()) {
-            copiedName = copied->getName();
-        }
-        QString blocked;
-        if (copied->getZone() && copied->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-            blocked = effecthandlers::copyBlockReason(library, copied);
-        } else {
-            // Left the battlefield: judge the same limits on its last-known values (a plain printed card only).
-            const rules::CardFace *leftFace = serverrules::printedFaceOf(library, copied);
-            if (copied->getFaceDown() || !copied->getTokenScript().isEmpty() || !copied->getCopyOf().isEmpty() ||
-                !copied->getActiveFace().isEmpty() || copied->isPrototyped() || !leftFace ||
-                !leftFace->copyFaceFrom.isEmpty()) {
-                blocked = QStringLiteral("it is a token, a copy or in another face; copy it by hand");
-            }
-        }
-        if (!blocked.isEmpty()) {
-            return refuse(QStringLiteral("the chosen creature can't be copied: %1").arg(blocked));
-        }
         out.kind = EffectEnterCopyOutcome::Kind::Copy;
-        out.copiedName = copiedName;
+        out.copied = std::make_shared<const CopyOrigin>(origin);
         return out;
     }
     return out;
@@ -3683,7 +3535,7 @@ static bool applyEffectEnterCopy(Server_Game *game,
         record.noSpell = true;
         record.spellName = QStringLiteral("Enters as a copy");
         record.casterPlayerId = controller->getPlayerId();
-        effecthandlers::applyCloneCopy(card, controller, outcome.copiedName, ges, record.steps);
+        effecthandlers::applyCloneCopy(card, controller, *outcome.copied, ges, record.steps);
         if (game->enterWorkCollector() || game->getActiveResolveRecord()) {
             game->recordEnterWork(record);
         } else {
@@ -4953,9 +4805,8 @@ std::optional<QString> EnterBatch::plannedManaCost(Server_Game *game,
             }
         }
     }
-    if (!plan.chosenCopyName.isEmpty()) {
-        const rules::CardFace *copySource = findStoredCopySourceFace(library, plan);
-        if (copySource && rules::EtbCopySpec::parse(*copySource).clone.setsNoManaCost) {
+    if (plan.copied) {
+        if (plan.copied->mods.noManaCost) {
             return none; // "except it has no mana cost"
         }
     } else if (item.card && item.card->getCopyMods().noManaCost) {
@@ -5190,9 +5041,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
                             {outcome.reason, QStringLiteral("enters as a copy"), QStringLiteral("enter-copy")});
                         break;
                     }
-                    plan.chosenCopyName = outcome.copiedName;
-                    plan.copySourceCard.clear();
-                    plan.copySourceFace.clear();
+                    plan.copied = outcome.copied;
                     ++plan.copyCount;
                     plan.tapDecided = false;
                     continue;
@@ -5235,7 +5084,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
                     } else {
                         bool blocked = false;
                         const QList<Server_Card *> candidates =
-                            preMoveCopyCandidates(game, library, spec, controller, item.card, boardExcluded, blocked);
+                            enterCopyCandidates(game, library, spec, controller, item.card, boardExcluded, blocked);
                         const bool grave = spec.clone.choiceZone == QLatin1String("Graveyard");
                         if (candidates.isEmpty()) {
                             plan.usedLines.insert(copyKey);
@@ -5259,6 +5108,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                     ? QStringLiteral("Choose a card in a graveyard for %1 to enter as a copy of")
                                           .arg(cardLabel)
                                     : QStringLiteral("Choose a permanent for %1 to enter as a copy of").arg(cardLabel);
+                            pspec.text += enterCopyLeftOutText(blocked);
                             for (const Server_Card *candidate : candidates) {
                                 PromptOption o;
                                 o.key = preMoveCardKey(candidate);
@@ -5287,17 +5137,16 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                     }
                                     return false;
                                 }
-                                const rules::CardFace *chosenFace = serverrules::printedFaceOf(library, chosen);
-                                plan.copySourceCard = !plan.chosenCopyName.isEmpty()
-                                                          ? plan.chosenCopyName
-                                                          : (item.card ? item.card->getName() : plan.tokenScript);
-                                const bool hasCopiedOrFace =
-                                    !chosen->getCopyOf().isEmpty() || !chosen->getActiveFace().isEmpty();
-                                plan.chosenCopyName =
-                                    (hasCopiedOrFace && chosenFace && library.find(chosenFace->name))
-                                        ? chosenFace->name
-                                        : (!chosen->getCopyOf().isEmpty() ? chosen->getCopyOf() : chosen->getName());
-                                plan.copySourceFace = face->name;
+                                CopyOrigin origin;
+                                if (const QString why = effecthandlers::copyOriginOf(library, chosen, origin);
+                                    !why.isEmpty()) {
+                                    if (errorOut) {
+                                        *errorOut = why;
+                                    }
+                                    return false;
+                                }
+                                origin.mods = origin.mods.withExceptions(effecthandlers::copyExceptionsOf(spec.clone));
+                                plan.copied = std::make_shared<const CopyOrigin>(origin);
                                 ++plan.copyCount;
                                 plan.tapDecided = false;
                                 if (spec.clone.intoPlayTapped) {
@@ -5943,18 +5792,8 @@ void EnterBatch::commitPreMove(Server_Game *game,
         }
         plan.effectCopyRetireIds.clear();
 
-        if (!plan.chosenCopyName.isEmpty()) {
-            rules::EtbCopySpec copySpec;
-            const rules::CopySpec *exceptions = nullptr;
-            if (!plan.copySourceFace.isEmpty()) {
-                if (const rules::CardFace *copySrc = findStoredCopySourceFace(library, plan)) {
-                    copySpec = rules::EtbCopySpec::parse(*copySrc);
-                    if (copySpec.present && copySpec.isReadable()) {
-                        exceptions = &copySpec.clone;
-                    }
-                }
-            }
-            effecthandlers::applyCloneCopy(card, controller, plan.chosenCopyName, ges, undoSteps, exceptions);
+        if (plan.copied) {
+            effecthandlers::applyCloneCopy(card, controller, *plan.copied, ges, undoSteps);
         }
 
         for (const auto &[isColor, val] : plan.chosenValues) {
@@ -6114,7 +5953,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
                     }
                 }
                 if (plan.coinFlipPending && flip.coinFlip) {
-                    enterAsFlippedForm(game, *finalFace, flip, controller, card, undoSteps, ges);
+                    enterAsFlippedForm(game, library, *finalFace, flip, controller, card, undoSteps, ges);
                 }
                 card->setEtbReplacementApplied(true);
             }

@@ -1,5 +1,7 @@
 set(HEADERS
     game/dump_zone_range.h
+    game/copy_origin.h
+    game/copy_origin_ptr.h
     game/effect_handler.h
     game/defined_resolver.h
     game/effect_support.h

@@ -4,6 +4,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "copy_origin.h"
 #include "effect_handler.h"
 #include "effect_support_board_eval.h"
 #include "effect_support_card_snapshot.h"
@@ -64,56 +65,6 @@ void refuse(Server_Game *game,
     game->enqueueRefusal(gaplog::resolveRefusedNotice(card->getId(), effecthandlers::nameOf(card), ZoneNames::TABLE,
                                                       QStringLiteral("%1 by hand: %2").arg(what, reason), true),
                          controller->getPlayerId(), card, ges);
-}
-
-/// The permanents @p entering could become a copy of, and whether some permanent the choice allows is one the server
-/// can't copy.
-QList<Server_Card *> candidatesFor(Server_Game *game,
-                                   const rules::CardScriptLibrary &library,
-                                   const rules::EtbCopySpec &spec,
-                                   Server_Player *controller,
-                                   Server_Card *entering,
-                                   bool &blocked)
-{
-    QList<Server_Card *> candidates;
-    blocked = false;
-    const QSet<const Server_Card *> batch = enteringWith(game, entering); // CR 614.12: not on the battlefield yet
-    for (Server_Player *player : serverrules::livePlayers(game)) {
-        const bool grave = spec.clone.choiceZone == QLatin1String("Graveyard");
-        const Server_CardZone *table = player->getZones().value(grave ? ZoneNames::GRAVE : ZoneNames::TABLE);
-        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            if (!serverrules::exists(card)) {
-                continue;
-            }
-            if (batch.contains(card)) {
-                continue;
-            }
-            rules::CardFacts facts = serverrules::factsOf(library, card, player == controller, card == entering);
-            if (grave) {
-                facts.ownerKnown = true;
-                facts.youOwn = player == controller;
-                facts.offBattlefield = true;
-            }
-            if (spec.clone.choicesSelector.matches(facts) != rules::Match::Yes) {
-                continue;
-            }
-            // A card in a graveyard is always its plain printed self; it only needs a script to be copied.
-            const rules::CardFace *graveFace = grave ? serverrules::faceOf(library, card) : nullptr;
-            if (EnterBatch::entersUnderChosenControl(library, card)) {
-                blocked = true;
-                continue;
-            }
-            const bool copyable = grave ? (!card->getFaceDown() && card->getCopyOf().isEmpty() && graveFace &&
-                                           graveFace->copyFaceFrom.isEmpty() && card->getTokenScript().isEmpty())
-                                        : effecthandlers::copyBlockReason(library, card).isEmpty();
-            if (copyable) {
-                candidates.append(card);
-            } else {
-                blocked = true;
-            }
-        }
-    }
-    return candidates;
 }
 
 /// Per-card enter work joins the batch or resolve record it belongs to; a prompt answer outside one keeps its own
@@ -392,7 +343,8 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
             record.noSpell = true;
             record.spellName = QStringLiteral("Enters as a choice");
             record.casterPlayerId = controller->getPlayerId();
-            effecthandlers::applyCloneCopy(card, controller, card->getName(), ges, record.steps, &branchSpec);
+            effecthandlers::applyCloneCopy(card, controller, effecthandlers::ownCopyOrigin(*library, card), ges,
+                                           record.steps, &branchSpec);
             game->pushResolveRecord(record);
         }
         game->openDeferredEnterPrompt(ges);
@@ -481,7 +433,7 @@ QList<Server_Card *> turnUpCandidates(Server_Game *game,
             if (!serverrules::exists(candidate) || candidate->isOfferedTrigger()) {
                 continue;
             }
-            if (copyable && !effecthandlers::copyBlockReason(library, candidate).isEmpty()) {
+            if (CopyOrigin origin; copyable && !effecthandlers::copyOriginOf(library, candidate, origin).isEmpty()) {
                 continue;
             }
             const rules::CardFacts facts =
@@ -1257,7 +1209,8 @@ std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
         }
     }
     bool blocked = false;
-    const QList<Server_Card *> candidates = candidatesFor(game, library, spec, controller, card, blocked);
+    const QList<Server_Card *> candidates =
+        enterCopyCandidates(game, library, spec, controller, card, enteringWith(game, card), blocked);
     const bool grave = spec.clone.choiceZone == QLatin1String("Graveyard");
     if (candidates.isEmpty()) {
         if (blocked) {
@@ -1277,6 +1230,7 @@ std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
     pending.spec.text =
         grave ? QStringLiteral("Choose a card in a graveyard for %1 to enter as a copy of").arg(card->getName())
               : QStringLiteral("Choose a permanent for %1 to enter as a copy of").arg(card->getName());
+    pending.spec.text += enterCopyLeftOutText(blocked);
     for (const Server_Card *candidate : candidates) {
         PromptOption o;
         o.key = effectsupport::cardOptionKey(candidate);
@@ -1289,9 +1243,56 @@ std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
     return pending;
 }
 
+QList<Server_Card *> enterCopyCandidates(Server_Game *game,
+                                         const rules::CardScriptLibrary &library,
+                                         const rules::EtbCopySpec &spec,
+                                         Server_Player *controller,
+                                         const Server_Card *entering,
+                                         const QSet<const Server_Card *> &notThereYet,
+                                         bool &blocked)
+{
+    QList<Server_Card *> candidates;
+    blocked = false;
+    const bool grave = spec.clone.choiceZone == QLatin1String("Graveyard");
+    for (Server_Player *player : serverrules::livePlayers(game)) {
+        const Server_CardZone *zone = player->getZones().value(grave ? ZoneNames::GRAVE : ZoneNames::TABLE);
+        for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+            if (card == entering || notThereYet.contains(card) || !serverrules::exists(card)) {
+                continue;
+            }
+            rules::CardFacts facts = serverrules::factsOf(library, card, player == controller, false);
+            if (grave) {
+                facts.ownerKnown = true;
+                facts.youOwn = player == controller;
+                facts.offBattlefield = true;
+            }
+            const rules::Match match = spec.clone.choicesSelector.matches(facts);
+            if (match == rules::Match::No) {
+                continue;
+            }
+            CopyOrigin origin;
+            if (match == rules::Match::Yes && effecthandlers::copyOriginOf(library, card, origin).isEmpty()) {
+                candidates.append(card);
+            } else {
+                blocked = true;
+            }
+        }
+    }
+    return candidates;
+}
+
+QString enterCopyLeftOutText(bool blocked)
+{
+    return blocked
+               ? QStringLiteral(" (something here can't be copied by the server and is not listed; to copy that, do "
+                                "it by hand)")
+               : QString();
+}
+
 /// Molten Sentry: flips the coin as @p card enters and gives it the form of that face, as its own undoable record.
 /// False when a branch can't be read, and nothing happened.
 bool enterAsFlippedForm(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
                         const rules::CardFace &face,
                         const rules::EtbChooseSpec &spec,
                         Server_Player *controller,
@@ -1306,7 +1307,8 @@ bool enterAsFlippedForm(Server_Game *game,
         return false;
     }
     effecthandlers::makeUncalledCoinFlipEffect(controller, side)->execute(ges, undoSteps);
-    effecthandlers::applyCloneCopy(card, controller, card->getName(), ges, undoSteps, &form);
+    effecthandlers::applyCloneCopy(card, controller, effecthandlers::ownCopyOrigin(library, card), ges, undoSteps,
+                                   &form);
     if (form.setsPower && form.setsToughness) {
         // The face's own `*/*` is no base for the form's exception, so the form's P/T is written on the permanent.
         undoSteps.last().data.insert(QStringLiteral("beforePt"), card->getPT());
@@ -1380,7 +1382,7 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         record.noSpell = true;
         record.spellName = QStringLiteral("Enters as a coin flip");
         record.casterPlayerId = controller->getPlayerId();
-        if (enterAsFlippedForm(game, *face, spec, controller, card, record.steps, ges)) {
+        if (enterAsFlippedForm(game, library, *face, spec, controller, card, record.steps, ges)) {
             recordChoiceWork(game, record);
         } else {
             refuse(game, controller, card, QStringLiteral("etbflip:branch"), ges, what);
@@ -2756,7 +2758,8 @@ answerTurnUpChoice(Server_Game *game, const PendingResolve &pending, const QStri
         record.spellName = QStringLiteral("Turned face up as a choice");
         record.casterPlayerId = controller->getPlayerId();
         QList<ResolveUndoStep> steps; // the answer command's own snapshot is the undo unit
-        effecthandlers::applyCloneCopy(card, controller, card->getName(), ges, steps, &branchSpec);
+        effecthandlers::applyCloneCopy(card, controller, effecthandlers::ownCopyOrigin(*library, card), ges, steps,
+                                       &branchSpec);
         if (branchSpec.setsPower && branchSpec.setsToughness) {
             // The face's own `*` gives no base for the copy's exception to apply to, so the chosen form's P/T is
             // written as the permanent's P/T.
@@ -2811,12 +2814,13 @@ answerTurnUpChoice(Server_Game *game, const PendingResolve &pending, const QStri
             return Response::RespContextError;
         }
     }
-    if (chosen) {
+    CopyOrigin origin;
+    if (chosen && effecthandlers::copyOriginOf(*library, chosen, origin).isEmpty()) {
         const QString beforeCopy = card->getCopyOf();
         const CardRulesState::CopyMods beforeMods = card->getCopyMods();
         const QString beforeNote = card->getAnnotation();
         QList<ResolveUndoStep> steps; // the answer command's own snapshot is the undo unit
-        effecthandlers::applyCloneCopy(card, controller, chosen->getName(), ges, steps, &spec.clone);
+        effecthandlers::applyCloneCopy(card, controller, origin, ges, steps, &spec.clone);
         if (spec.clone.duration == rules::CopySpec::Duration::UntilFaceDown) {
             // Ends when it is turned face down (Server_Game::sweepDurations, FaceDown), not at cleanup or a turn start.
             card->setTempCopy(beforeCopy, beforeMods, beforeNote, serverrules::Duration::untilFaceDown());
@@ -2861,14 +2865,16 @@ answerEnterCopy(Server_Game *game, const PendingResolve &pending, const QStringL
         return Response::RespContextError;
     }
     Server_Card *chosen = nullptr;
+    CopyOrigin origin;
     if (!keys.isEmpty()) {
         bool blocked = false;
-        for (Server_Card *candidate : candidatesFor(game, *library, spec, controller, card, blocked)) {
+        for (Server_Card *candidate :
+             enterCopyCandidates(game, *library, spec, controller, card, enteringWith(game, card), blocked)) {
             if (effectsupport::cardOptionKey(candidate) == keys.first()) {
                 chosen = candidate;
             }
         }
-        if (!chosen) {
+        if (!chosen || !effecthandlers::copyOriginOf(*library, chosen, origin).isEmpty()) {
             game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the chosen permanent can no longer be copied"),
                               ges);
             return Response::RespContextError;
@@ -2881,7 +2887,7 @@ answerEnterCopy(Server_Game *game, const PendingResolve &pending, const QStringL
         record.noSpell = true;
         record.spellName = QStringLiteral("Enters as a copy");
         record.casterPlayerId = controller->getPlayerId();
-        effecthandlers::applyCloneCopy(card, controller, chosen->getName(), ges, record.steps, &spec.clone);
+        effecthandlers::applyCloneCopy(card, controller, origin, ges, record.steps, &spec.clone);
         game->pushResolveRecord(record);
     }
     game->openDeferredEnterPrompt(ges); // CR 616.1f: re-evaluate against the copied profile before finishing entry

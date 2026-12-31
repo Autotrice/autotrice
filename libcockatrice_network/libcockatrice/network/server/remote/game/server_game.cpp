@@ -12360,6 +12360,20 @@ const QList<EffectStatic> &Server_Game::getEffectStatics() const
     return rules->effectStatics;
 }
 
+void Server_Game::noteLeftCopyOrigin(const Server_Card *card, const CopyOriginPtr &origin)
+{
+    for (EffectStatic &entry : rules->effectStatics) {
+        if (entry.replacements.isEmpty() || entry.remembered.size() != 1) {
+            continue;
+        }
+        const RememberedObject &object = entry.remembered.first();
+        if (object.zone == ZoneNames::TABLE && object.zoneChanges == card->getZoneChanges() &&
+            serverrules::isRememberedCard(object, card)) {
+            entry.leftCopyOrigin = origin;
+        }
+    }
+}
+
 QList<TextBoxSwap> &Server_Game::textBoxSwaps()
 {
     return rules->textBoxSwaps;

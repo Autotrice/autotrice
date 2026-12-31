@@ -744,13 +744,15 @@ TEST_F(S43EnterPlanTest, ClosePromptFallbacksOnPostCopyPromptsStayIntact)
 TEST_F(S43EnterPlanTest, RefusedEtbReplacementLogsOnceAndLeavesManual)
 {
     startGame();
-    // Copy-blocked battlefield: only a copy creature exists, so Test Clone refuses once without SBA killing it.
+    // Copy-blocked battlefield: only a prototyped creature (CR 718.3b) exists, so Test Clone refuses once without SBA
+    // killing it.
     Server_Card *bear = put(players[1], "Test Bear");
     Server_Card *firstClone = put(players[1], "Test Clone", ZoneNames::HAND);
     drag(firstClone, ZoneNames::TABLE);
     answer({"Test Bear"});
     ASSERT_EQ(game->getPendingResolve(), nullptr);
-    // Remove Test Bear so only the copy creature remains on the battlefield.
+    firstClone->setPrototyped(true);
+    // Remove Test Bear so only the prototyped creature remains on the battlefield.
     CardToMove toGrave;
     toGrave.set_card_id(bear->getId());
     GameEventStorage ges;

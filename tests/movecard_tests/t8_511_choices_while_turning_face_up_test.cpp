@@ -470,3 +470,30 @@ TEST_F(TurnUpChoicesTest, TurnUpCopyEndsWhenTurnedFaceDown)
     ASSERT_EQ(turnFaceDown(p, card), Response::RespOk);
     EXPECT_TRUE(card->getCopyOf().isEmpty()) << "the copy ends when it is turned face down";
 }
+
+// #4793 (CR 707.2): a token copy with exceptions is copied with them, and they end with the copy.
+TEST_F(TurnUpChoicesTest, TurnUpCopyOfATokenCopyTakesItsExceptions)
+{
+    startGame();
+    Server_Player *p = players[0];
+    GameEventStorage ges;
+    Server_Card *token = p->createTokenCard(p->getZones().value(ZoneNames::TABLE), {"Test Giant", QString()}, 0, 0,
+                                            QString(), true, ges, false, QString(), "2/2");
+    ASSERT_NE(token, nullptr);
+    CardRulesState::CopyMods mods;
+    mods.addTypes = QStringList{"Zombie"};
+    mods.setsPower = mods.setsToughness = true;
+    mods.power = mods.toughness = 2;
+    token->setCopyOf("Test Giant");
+    token->setCopyMods(mods);
+    NEED_MORPH_ONTO_TABLE(card, "Test Morph Copy", p);
+    ASSERT_EQ(turnFaceUp(p, card, false), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answer(p, 0);
+    EXPECT_EQ(card->getCopyOf(), QStringLiteral("Test Giant"));
+    EXPECT_EQ(card->getCopyMods().addTypes, QStringList{"Zombie"});
+    EXPECT_EQ(card->getPT(), QStringLiteral("2/2"));
+    ASSERT_EQ(turnFaceDown(p, card), Response::RespOk);
+    EXPECT_TRUE(card->getCopyOf().isEmpty());
+    EXPECT_TRUE(card->getCopyMods().isEmpty());
+}

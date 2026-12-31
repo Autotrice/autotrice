@@ -59,13 +59,25 @@ const char *kScripts[][2] = {
             "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl | "
             "TriggerZones$ Battlefield | Execute$ DBCopy | TriggerDescription$ Copy it.\n"
             "SVar:DBCopy:DB$ CopyPermanent | Defined$ TriggeredCardLKICopy\n"},
+    {"ratadrabik_of_urborg",
+     "Name:Ratadrabik of Urborg\nManaCost:2 W B\nTypes:Legendary Creature Zombie "
+     "Wizard\nPT:3/3\nK:Vigilance\nK:Ward:2\n"
+     "S:Mode$ Continuous | Affected$ Zombie.YouCtrl+Other | AddKeyword$ Vigilance | Description$ Other Zombies you "
+     "control have vigilance.\n"
+     "T:Mode$ ChangesZone | ValidCard$ Creature.Legendary+Other+YouCtrl | Origin$ Battlefield | Destination$ Graveyard "
+     "| TriggerZones$ Battlefield | Execute$ DBCopy | TriggerDescription$ Whenever another legendary creature you "
+     "control dies, create a token that's a copy of that creature, except it's not legendary and it's a 2/2 black "
+     "Zombie in addition to its other colors and types.\n"
+     "SVar:DBCopy:DB$ CopyPermanent | Defined$ TriggeredCardLKICopy | NonLegendary$ True | SetPower$ 2 | SetToughness$ "
+     "2 | AddTypes$ Zombie | AddColors$ Black\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Mirror", "Test Phoenix", "Test Urn", "Test Bear", "Test Bear"}) {
+    for (const char *name :
+         {"Test Mirror", "Test Phoenix", "Test Urn", "Test Bear", "Test Bear", "Ratadrabik of Urborg"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -307,7 +319,7 @@ TEST_F(CopyTest, CopiesItselfFromLastKnownInformationWhenItDies)
     expectOneToken(players[0], "Test Phoenix", "3/3");
 }
 
-TEST_F(CopyTest, ADeadCopyStaysManual)
+TEST_F(CopyTest, ADeadCopyIsCopiedAsItLastWas)
 {
     startGame();
     put(players[0], "Test Urn", ZoneNames::TABLE);
@@ -317,8 +329,62 @@ TEST_F(CopyTest, ADeadCopyStaysManual)
     Server_Card *trigger = onStack(players[0]);
     ASSERT_NE(trigger, nullptr);
     GameEventStorage ges;
-    EXPECT_NE(resolve(players[0], trigger, ges), Response::RespOk);
-    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1); // the Urn alone
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    expectOneToken(players[0], "Test Phoenix", "3/3");
+}
+
+// #4793 (CR 608.2h): The Eleventh Hour's token, a legendary Alien named Prisoner Zero, and a legendary token made from
+// a token script die beside Ratadrabik. A token stops existing, so only the record can say what it was.
+TEST_F(CopyTest, RatadrabikCopiesADeadToken)
+{
+    startGame();
+    server.library.addTokenScript("test_legend_token", "Name:Test Legend Token\nManaCost:no cost\nColors:red\n"
+                                                       "Types:Legendary Creature Goblin\nPT:4/4\nOracle:\n");
+    put(players[0], "Ratadrabik of Urborg", ZoneNames::TABLE);
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    for (const bool alien : {true, false}) {
+        SCOPED_TRACE(alien ? "token copy" : "script token");
+        GameEventStorage made;
+        Server_Card *token = players[0]->createTokenCard(
+            table,
+            alien ? TokenCardRef("Test Bear") : TokenCardRef("Test Legend Token", QString(), "test_legend_token"), 0, 0,
+            QString(), true, made, false, "g", alien ? "2/2" : "4/4");
+        if (alien) {
+            CardRulesState::CopyMods mods;
+            mods.newName = "Prisoner Zero";
+            mods.setsCreatureTypes = true;
+            mods.creatureTypes = QStringList{"Alien"};
+            mods.addTypes = QStringList{"Legendary"};
+            token->setCopyOf("Test Bear");
+            token->setCopyMods(mods);
+        }
+        send(players[0], token, ZoneNames::GRAVE);
+        ASSERT_EQ(table->getCards().size(), 1) << "Ratadrabik alone";
+        Server_Card *trigger = onStack(players[0]);
+        ASSERT_NE(trigger, nullptr);
+        ASSERT_TRUE(trigger->getOfferedEvent().cardCopyOrigin);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        ASSERT_EQ(table->getCards().size(), 2);
+        const Server_Card *zombie = table->getCards().last();
+        rules::CardFacts facts = serverrules::factsOf(server.library, zombie, true);
+        facts.types.sort();
+        facts.colors.sort();
+        EXPECT_EQ(facts.types,
+                  alien ? QStringList({"Alien", "Creature", "Zombie"}) : QStringList({"Creature", "Goblin", "Zombie"}));
+        EXPECT_EQ(facts.colors, alien ? QStringList({"Black", "Green"}) : QStringList({"Black", "Red"}));
+        EXPECT_EQ(alien ? facts.name : zombie->getCopyOf(),
+                  alien ? QString("Prisoner Zero") : QString("Test Legend Token"));
+        EXPECT_EQ(zombie->getPT(), QString("2/2"));
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        EXPECT_EQ(table->getCards().size(), 1);
+        ASSERT_NE(onStack(players[0]), nullptr) << "the trigger is back";
+        ASSERT_TRUE(onStack(players[0])->getOfferedEvent().cardCopyOrigin);
+        GameEventStorage again;
+        ASSERT_EQ(resolve(players[0], onStack(players[0]), again), Response::RespOk) << refusalOf(again).toStdString();
+        ASSERT_EQ(table->getCards().size(), 2);
+        send(players[0], table->getCards().last(), ZoneNames::EXILE);
+    }
 }
 
 } // namespace

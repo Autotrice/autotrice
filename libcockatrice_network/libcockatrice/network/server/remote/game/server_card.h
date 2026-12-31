@@ -20,6 +20,7 @@
 #ifndef SERVER_CARD_H
 #define SERVER_CARD_H
 
+#include "copy_origin_ptr.h"
 #include "effect_duration.h"
 #include "remembered_object.h"
 #include "server_arrowtarget.h"
@@ -160,6 +161,10 @@ struct TriggerEventRecord
     bool cardIsSource = false;
     /// The controller of cardLki's card when the event happened (-1 unknown), so youControl is right for the resolver.
     int cardLkiController = -1;
+    /// CR 608.2h: what @ref card could be copied as when it left the battlefield (a token's script and a copy's
+    /// exceptions too), read before the move; null for another event or when the server can't copy it. Z: n/a (on the
+    /// offer token); R: no; U: yes (whole record).
+    CopyOriginPtr cardCopyOrigin;
     /// TRIGGERED-CARD-DEFINED: the card's CardRulesState::zoneChanges when the event happened (-1: not checked, as for
     /// a Ward offer's spell). cardPtr() is null once the card has changed zone since: it is a different object then. Z:
     /// n/a (on the offer token); R: no; U: yes (with the whole record).
