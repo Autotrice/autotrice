@@ -194,14 +194,16 @@ protected:
         return zone(player, ZoneNames::TABLE)->getCard(card->getId());
     }
 
+    // The topmost one (CR 405.5): an undone resolve leaves its offer underneath any later one.
     static Server_Card *offerFrom(Server_Player *player, const Server_Card *source)
     {
+        Server_Card *top = nullptr;
         for (Server_Card *offer : zone(player, ZoneNames::STACK)->getCards()) {
             if (offer->isOfferedTrigger() && offer->getOfferedTriggerSource() == source) {
-                return offer;
+                top = offer;
             }
         }
-        return nullptr;
+        return top;
     }
 
     static int offerCount(Server_Player *player, const Server_Card *source)
