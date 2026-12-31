@@ -203,6 +203,9 @@ def run_shard(args):
     and their own objects deleted before the next. CTest still knows the deleted programs' tests: it reads them from
     the lists written when the programs were built, but no longer says which program a test is in, so that is noted
     while the program is there. sim_runner stays for the sim gate.
+
+    Tests are picked by their CTest number, not their name: the same name can be in several programs, and a name would
+    also pick that test in the programs already deleted.
     """
     plan = Plan(args.build_dir, args.count)
     if plan.digest != plan_file(args.build_dir).read_text():
@@ -219,7 +222,9 @@ def run_shard(args):
     # The libraries nobody links and the programs without tests go with the first batch, and are kept.
     batches[0] = [*batches[0], *(p for p in members if p not in tested)]
 
-    ran, failed, skipped, codes, gate, owner = collections.Counter(), [], 0, [], [], {}
+    ran, failed, skipped, codes, gate = collections.Counter(), [], 0, [], []
+    # Of the tests in our programs: every name, the names to run (not benchmarks), and the programs that had any.
+    owned_all, owned, seen = collections.Counter(), collections.Counter(), set()
     for number, batch in enumerate(batches, 1):
         names = {os.path.basename(p) for p in batch}
         print(f"::group::Batch {number}/{len(batches)}: {len(batch)} targets", flush=True)
@@ -229,13 +234,16 @@ def run_shard(args):
             print(f"::error::Batch {number} did not build completely; testing what did.", flush=True)
         if args.batch_size:
             disk_usage(args.build_dir, f"batch {number}/{len(batches)}, built")
-        found = [(t["name"], program_of(t, plan)) for t in list_tests(args.build_dir)]
-        owner.update((name, program) for name, program in found if program in names)
-        tests = [t for t in list_tests(args.build_dir, "-LE", "bench") if program_of(t, plan) in names]
-        gate += [t["name"] for t in tests if GATE in t["name"]]
-        names_to_run = [t["name"] for t in tests if GATE not in t["name"]]
-        if names_to_run:
-            r, f, s, code = run_ctest(args, f"batch-{number}", names_to_run)
+        # CTest numbers its tests in the order it lists them. They shift when a program gets built, so are read now.
+        found = [(n, t) for n, t in enumerate(list_tests(args.build_dir), 1) if program_of(t, plan) in names]
+        owned_all.update(t["name"] for _, t in found)
+        seen.update(program_of(t, plan) for _, t in found)
+        found = [(n, t) for n, t in found if not is_bench(t)]
+        owned.update(t["name"] for _, t in found)
+        gate += [t["name"] for _, t in found if GATE in t["name"]]
+        numbers = [n for n, t in found if GATE not in t["name"]]
+        if numbers:
+            r, f, s, code = run_ctest(args, f"batch-{number}", numbers)
             ran, failed, skipped = ran + r, failed + f, skipped + s
             codes.append(code)
         if not args.batch_size:
@@ -246,9 +254,6 @@ def run_shard(args):
                     (build_dir / node).unlink(missing_ok=True)
         disk_usage(args.build_dir, f"batch {number}/{len(batches)}, deleted")
 
-    def program(test):
-        return owner.get(test["name"]) or program_of(test, plan)
-
     tests = list_tests(args.build_dir)
     unbuilt = {t["name"][: -len(NOT_BUILT)] for t in tests if t["name"].endswith(NOT_BUILT)}
     if unbuilt - programs:
@@ -256,19 +261,21 @@ def run_shard(args):
     if programs - mine - unbuilt:
         fail(f"these programs belong to other shards but were built here too: {sorted(programs - mine - unbuilt)}")
     build_failed = sorted(unbuilt & mine)
-    empty = (programs & mine) - unbuilt - {program(t) for t in tests}
+    empty = (programs & mine) - unbuilt - seen
     if empty:
         fail(f"no tests were found in these programs: {sorted(empty)}")
 
     # Tests that are not in a program of ours (a CMake script, for example) exist on every shard. The first runs them.
-    wanted = [t for t in list_tests(args.build_dir, "-LE", "bench") if not t["name"].endswith(NOT_BUILT)]
-    loose = sorted(t["name"] for t in wanted if program(t) is None)
+    wanted = [(n, t) for n, t in enumerate(tests, 1) if not t["name"].endswith(NOT_BUILT) and not is_bench(t)]
+    loose = sorted((collections.Counter(t["name"] for _, t in wanted) - owned).elements())
+    if set(loose) & set(owned_all):
+        fail(f"these names are both in our programs and outside them: {sorted(set(loose) & set(owned_all))}")
     if loose and args.index == 0:
-        r, f, s, code = run_ctest(args, "loose", loose)
+        r, f, s, code = run_ctest(args, "loose", [n for n, t in wanted if t["name"] in loose])
         ran, failed, skipped = ran + r, failed + f, skipped + s
         codes.append(code)
     gate = sorted(gate)
-    expected = collections.Counter(t["name"] for t in wanted if args.index == 0 or program(t) is not None)
+    expected = owned + (collections.Counter(loose) if args.index == 0 else collections.Counter())
     expected -= collections.Counter(gate)
     # The programs that did not build have no tests to expect, so name them; verify fails on them.
     expected += collections.Counter(f"{p}{NOT_BUILT}" for p in build_failed)
@@ -318,16 +325,19 @@ def run_gate(args):
     sys.exit(code)
 
 
-def run_ctest(args, part, names, *options):
-    """Runs the named tests, or with names None those the options select."""
+def is_bench(test):
+    return any(p["name"] == "LABELS" and "bench" in p["value"] for p in test.get("properties", []))
+
+
+def run_ctest(args, part, numbers, *options):
+    """Runs the tests with these CTest numbers, or with numbers None those the options select."""
     reports = Path(args.reports)
     reports.mkdir(parents=True, exist_ok=True)
     junit = (reports / f"junit-{part}-{args.index}.xml").resolve()
-    if names is not None:
-        listed = reports / f"tests-{part}-{args.index}.txt"
-        listed.write_text("".join(f"{n}\n" for n in names))
-        cores = str(os.cpu_count())
-        options = ("--tests-from-file", str(listed.resolve()), "--output-on-failure", "-j", cores, *options)
+    if numbers is not None:
+        # -I Start,End,Stride,test#,...: no range, only the numbers given.
+        picked = ",".join(["0,0,0", *map(str, numbers)])
+        options = ("-I", picked, "--output-on-failure", "-j", str(os.cpu_count()), *options)
     command = ["ctest", "--test-dir", args.build_dir, *options, "--output-junit", str(junit)]
     code = subprocess.run(command).returncode
     ran, failed, skipped = collections.Counter(), [], 0
