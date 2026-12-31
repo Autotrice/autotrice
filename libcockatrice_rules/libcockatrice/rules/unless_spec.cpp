@@ -17,6 +17,12 @@ namespace rules
 
 namespace
 {
+const QRegularExpression &waterbendCost()
+{
+    static const QRegularExpression re(QStringLiteral("^Waterbend<([1-9][0-9]*)>$"));
+    return re;
+}
+
 bool isUnlessKey(const QString &key)
 {
     return key == QLatin1String("UnlessCost") || key == QLatin1String("UnlessPayer") ||
@@ -538,7 +544,7 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
                                     (expr.unsupported.isEmpty() ? QStringLiteral("count") : expr.unsupported.first()));
         }
     } else if (const QRegularExpressionMatch waterbend =
-                   QRegularExpression(QStringLiteral("^Waterbend<([1-9][0-9]*)>$")).match(costText);
+                   waterbendCost().match(costText);
                waterbend.hasMatch() && !link.has(QStringLiteral("UnlessTriggerCost")) &&
                !link.has(QStringLiteral("UnlessPerCounter")) && !link.has(QStringLiteral("UnlessSwitched")) &&
                link.param(QStringLiteral("UnlessPayer")).trimmed() == QLatin1String("You")) {
