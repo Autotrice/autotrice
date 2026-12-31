@@ -482,6 +482,9 @@ bool readsExiledWith(const rules::CardFace *face)
                // t8-590: a ChooseCard that picks among the cards the host exiled (`Choices$ Card.ExiledWithSource`).
                (line.api == QLatin1String("ChooseCard") &&
                 line.param(QStringLiteral("Choices")).contains(QLatin1String("ExiledWithSource"))) ||
+               // A Clone that becomes a copy of a card the host exiled (`Choices$ Creature.ExiledWithSource`).
+               (line.api == QLatin1String("Clone") &&
+                line.param(QStringLiteral("Choices")).contains(QLatin1String("ExiledWithSource"))) ||
                // `Mode$ CantBeCast | ValidCard$ Card.sharesNameWith ExiledWith` (and the `Remembered.ExiledWithSource`
                // / `ValidExile Card.ExiledWithSource` spellings): the static reads the cards the host exiled.
                (line.api == QLatin1String("CantBeCast") &&
