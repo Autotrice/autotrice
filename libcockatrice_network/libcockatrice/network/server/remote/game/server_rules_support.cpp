@@ -7344,12 +7344,9 @@ void checkPermanentAscend(Server_Game *game, const rules::CardScriptLibrary &lib
     }
 }
 
-void noteTargetVanished(Server_Game *game,
-                        Server_Card *spell,
-                        Server_ArrowTarget *target,
-                        const Server_CardZone *leftZone)
+VanishedTarget
+targetFacts(Server_Game *game, const Server_Card *spell, Server_ArrowTarget *target, const Server_CardZone *leftZone)
 {
-    spell->setVanishedTargets(spell->getVanishedTargets() + 1);
     VanishedTarget gone;
     if (qobject_cast<Server_Player *>(target)) {
         gone.player = true;
@@ -7372,6 +7369,17 @@ void noteTargetVanished(Server_Game *game,
             gone.known = true;
         }
     }
+    return gone;
+}
+
+void noteTargetVanished(Server_Game *game, const Server_Arrow *arrow, const Server_CardZone *leftZone)
+{
+    Server_Card *spell = arrow->getStartCard();
+    spell->setVanishedTargets(spell->getVanishedTargets() + 1);
+    VanishedTarget gone = targetFacts(game, spell, arrow->getTargetItem(), leftZone);
+    gone.arrowId = arrow->getId();
+    gone.linksKnown = arrow->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal;
+    gone.legalLinks = arrow->getDrawnLegalLinks();
     QList<VanishedTarget> all = spell->getVanishedFacts();
     all.append(gone);
     spell->setVanishedFacts(all);

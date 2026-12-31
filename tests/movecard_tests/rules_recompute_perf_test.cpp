@@ -42,6 +42,7 @@
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
@@ -60,6 +61,7 @@
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
+#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -186,6 +188,19 @@ const char *kScripts[][2] = {
     // #4651: a type grant whose Affected$ reads greatestPower (CR 613.1d, 613.4) needs the board's power extremes.
     {"test_mightiest_crown", "Name:Test Mightiest Crown\nManaCost:2 R\nTypes:Enchantment\n"
                              "S:Mode$ Continuous | Affected$ Creature.greatestPower | AddType$ Giant\n"},
+    {"test_vampire", "Name:Test Vampire\nManaCost:2 B\nTypes:Creature Vampire\nPT:2/3\nK:Lifelink\n"},
+    {"test_witherer", "Name:Test Witherer\nManaCost:1 B\nTypes:Creature Elemental\nPT:2/2\nK:Wither\n"},
+    {"test_striker", "Name:Test Striker\nManaCost:1 W\nTypes:Creature Knight\nPT:2/2\nK:First Strike\n"},
+    {"test_damage_watcher",
+     "Name:Test Damage Watcher\nManaCost:2 R\nTypes:Enchantment\n"
+     "T:Mode$ DamageDone | ValidSource$ Creature.YouCtrl | ValidTarget$ Creature,Player | CombatDamage$ True | "
+     "TriggerZones$ Battlefield | Execute$ TrigGain\n"
+     "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ TriggerCount$DamageAmount\n"},
+    // #4724: its own keyword hangs on a count over the board (Tom Bombadil).
+    {"test_lore_keeper",
+     "Name:Test Lore Keeper\nManaCost:2 G\nTypes:Creature Bard\nPT:2/2\n"
+     "S:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Indestructible | CheckSVar$ X | SVarCompare$ GE4\n"
+     "SVar:X:Count$Valid Creature.YouCtrl\n"},
     {"test_keyword_lord", "Name:Test Keyword Lord\nManaCost:2 W W\nTypes:Creature Angel\nPT:3/4\nK:Flying\n"
                           "S:Mode$ Continuous | Affected$ Creature.YouCtrl+Other | AddKeyword$ Hexproof\n"},
     {"test_starfield", "Name:Test Starfield\nManaCost:4 W\nTypes:Enchantment\n"
@@ -622,6 +637,37 @@ protected:
         game->setActivePlayer(players[0]->getPlayerId());
         game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
         ASSERT_EQ(game->getActivePhase(), combat::DECLARE_ATTACKERS_PHASE);
+    }
+
+    /// @p attackers attack player B, the first of them each blocked by the creature at the same place in @p blockers;
+    /// both are confirmed, so the damage can be dealt.
+    void fightPairs(const QList<Server_Card *> &attackers, const QList<Server_Card *> &blockers)
+    {
+        factsBuiltByRecompute();
+        ASSERT_NO_FATAL_FAILURE(beginDeclareAttackers());
+        for (const Server_Card *attacker : attackers) {
+            ASSERT_EQ(declareAttack(attacker), Response::RespOk);
+        }
+        ASSERT_EQ(confirmAttackers(), Response::RespOk);
+        game->setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
+        for (int i = 0; i < blockers.size(); ++i) {
+            GameCommand cmd;
+            auto *block = cmd.MutableExtension(Command_DeclareBlocker::ext);
+            block->set_card_id(blockers[i]->getId());
+            block->set_attacker_player_id(players[0]->getPlayerId());
+            block->set_attacker_card_id(attackers[i]->getId());
+            ASSERT_EQ(send(players[1], cmd), Response::RespOk);
+        }
+        GameCommand cmd;
+        cmd.MutableExtension(Command_ConfirmCombat::ext)->set_step(Command_ConfirmCombat::BLOCKERS);
+        ASSERT_EQ(send(players[1], cmd), Response::RespOk);
+    }
+
+    Response::ResponseCode dealCombatDamage(bool preview)
+    {
+        GameCommand cmd;
+        cmd.MutableExtension(Command_DealCombatDamage::ext)->set_preview(preview);
+        return send(players[0], cmd);
     }
 
     quint64 factsBuiltByRecompute()
@@ -2694,6 +2740,215 @@ TEST_F(RulesRecomputePerfTest, SelfOnlyGrantorFollowsItsModeCachedAndUncached)
     expectState(temur);
     siege->setChosenMode(QString());
     expectState(plain);
+}
+
+// #4724: a live combat with 9 blocked attackers and 66 permanents took 12 s to preview and 25 s to deal, because each
+// source, target and pair read the board again. The facts built for the damage don't grow with the pairs.
+TEST_F(RulesRecomputePerfTest, CombatDamageReadsTheBoardOnceWhateverThePairs)
+{
+    struct Work
+    {
+        quint64 preview = 0;
+        quint64 deal = 0;
+    };
+    const auto fight = [&](int pairs, bool statics) {
+        TearDown();
+        SetUp();
+        for (int i = 0; i < 24; ++i) {
+            makeCard(players[i % 2], QStringLiteral("Test Forest"));
+            makeCard(players[2 + i % 2], QStringLiteral("Test Forest"));
+        }
+        if (statics) {
+            makeCard(players[2], QStringLiteral("Test Lore Keeper"));
+            makeCard(players[2], QStringLiteral("Test Devotion God"));
+            makeCard(players[2], QStringLiteral("Test Swamp Maker"));
+        }
+        QList<Server_Card *> attackers;
+        QList<Server_Card *> blockers;
+        for (int i = 0; i < 10; ++i) {
+            attackers.append(makeCard(players[0], QStringLiteral("Test Bear")));
+            blockers.append(makeCard(players[1], QStringLiteral("Test Bear")));
+        }
+        fightPairs(attackers.first(pairs), blockers.first(pairs));
+        Work work;
+        quint64 before = serverrules::factsBuiltCount();
+        EXPECT_EQ(dealCombatDamage(true), Response::RespOk);
+        work.preview = serverrules::factsBuiltCount() - before;
+        before = serverrules::factsBuiltCount();
+        EXPECT_EQ(dealCombatDamage(false), Response::RespOk);
+        work.deal = serverrules::factsBuiltCount() - before;
+        EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), pairs);
+        EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), pairs);
+        std::cerr << "[PERF] CombatDamageReadsTheBoardOnceWhateverThePairs: pairs=" << pairs
+                  << (statics ? " with" : " without") << " board statics: facts built: preview=" << work.preview
+                  << ", deal=" << work.deal << "\n";
+        return work;
+    };
+    for (const bool statics : {false, true}) {
+        const Work one = fight(1, statics);
+        const Work five = fight(5, statics);
+        const Work ten = fight(10, statics);
+        EXPECT_GT(one.preview, 0U);
+        EXPECT_LT(five.preview, one.preview + 50);
+        EXPECT_LT(ten.preview, one.preview + 50);
+        EXPECT_LT(five.deal, one.deal + 200);
+        EXPECT_LT(ten.deal, one.deal + 200);
+    }
+}
+
+// #4724: the same combat gives the same preview, damage, deaths and life with the board cache on and off, and dealing
+// after a preview is the same as dealing at once.
+TEST_F(RulesRecomputePerfTest, CombatDamageCacheParity)
+{
+    const auto fight = [&](bool cacheEnabled, bool previewFirst) {
+        struct ResetGuard
+        {
+            ~ResetGuard()
+            {
+                serverrules::setEvalCacheEnabledForTest(true);
+            }
+        } guard;
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        TearDown();
+        SetUp();
+        makeCard(players[2], QStringLiteral("Test Devotion God"));
+        makeCard(players[1], QStringLiteral("Test Swamp Maker"));
+        QList<Server_Card *> attackers;
+        QList<Server_Card *> blockers;
+        // Player A has four creatures, so its Keeper is indestructible; player B has three, so its Keeper is not.
+        for (const char *name : {"Test Lore Keeper", "Test Bear", "Test Flyer", "Test Keyword Lord"}) {
+            attackers.append(makeCard(players[0], QString::fromLatin1(name)));
+        }
+        for (const char *name : {"Test Bear", "Test Lore Keeper", "Test Keyword Lord"}) {
+            blockers.append(makeCard(players[1], QString::fromLatin1(name)));
+        }
+        fightPairs(attackers, blockers); // the last attacker is not blocked
+        QStringList seen;
+        if (previewFirst) {
+            EXPECT_EQ(dealCombatDamage(true), Response::RespOk);
+            const auto *plan = dynamic_cast<const Response_CombatDamagePlan *>(rc.getResponseExtension());
+            EXPECT_NE(plan, nullptr);
+            seen.append(plan ? QString::fromStdString(plan->ShortDebugString()) : QString());
+        }
+        EXPECT_EQ(dealCombatDamage(false), Response::RespOk);
+        QStringList after;
+        for (Server_Player *player : players) {
+            for (const char *name : {ZoneNames::TABLE, ZoneNames::GRAVE}) {
+                for (const Server_Card *card : zone(player, name)->getCards()) {
+                    after.append(QStringLiteral("%1 %2 %3 damage=%4")
+                                     .arg(player->getPlayerName(), QString::fromLatin1(name), card->getName())
+                                     .arg(card->getDamage()));
+                }
+            }
+            after.append(QStringLiteral("%1 life=%2").arg(player->getPlayerName()).arg(player->getLifeTotal()));
+        }
+        return std::pair{seen, after};
+    };
+    const auto cached = fight(true, true);
+    const auto uncached = fight(false, true);
+    EXPECT_EQ(cached.first, uncached.first);
+    EXPECT_EQ(cached.second, uncached.second) << cached.second.join(QLatin1Char('\n')).toStdString() << "\n--\n"
+                                              << uncached.second.join(QLatin1Char('\n')).toStdString();
+    EXPECT_EQ(cached.second, fight(true, false).second);
+    EXPECT_TRUE(cached.second.contains(QStringLiteral("A table Test Lore Keeper damage=2")));
+    EXPECT_TRUE(cached.second.contains(QStringLiteral("B grave Test Lore Keeper damage=0")));
+    EXPECT_TRUE(cached.second.contains(QStringLiteral("B life=37")));
+}
+
+// #4724: shields, a shield counter, wither, lifelink, both damage steps and damage triggers in one combat. The hits
+// after a used-up shield are judged again, and the trigger events are made after the last hit.
+TEST_F(RulesRecomputePerfTest, CombatDamageShieldsKeywordsAndTriggersCacheParity)
+{
+    const auto tableState = [&] {
+        QStringList state;
+        for (Server_Player *player : players) {
+            for (const char *name : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::STACK}) {
+                for (const Server_Card *card : zone(player, name)->getCards()) {
+                    state.append(QStringLiteral("%1 %2 %3 %4 damage=%5 -1/-1=%6 shield=%7 %8")
+                                     .arg(player->getPlayerName(), QString::fromLatin1(name), card->getName())
+                                     .arg(card->getPT())
+                                     .arg(card->getDamage())
+                                     .arg(card->getCounter(card->counterIdForType(QStringLiteral("M1M1"))))
+                                     .arg(card->getCounter(card->counterIdForType(QStringLiteral("shield"))))
+                                     .arg(card->getAnnotation()));
+                }
+            }
+            state.append(QStringLiteral("%1 life=%2").arg(player->getPlayerName()).arg(player->getLifeTotal()));
+        }
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            state.append(QStringLiteral("%1 prevents %2").arg(buff.sourceName).arg(buff.preventAmount));
+        }
+        return state;
+    };
+    const auto fight = [&](bool cacheEnabled, bool previewFirst) {
+        struct ResetGuard
+        {
+            ~ResetGuard()
+            {
+                serverrules::setEvalCacheEnabledForTest(true);
+            }
+        } guard;
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        TearDown();
+        SetUp();
+        makeCard(players[0], QStringLiteral("Test Damage Watcher"));
+        QList<Server_Card *> attackers;
+        QList<Server_Card *> blockers;
+        for (const char *name : {"Test Bear", "Test Bear", "Test Vampire", "Test Witherer", "Test Striker",
+                                 "Test Lore Keeper", "Test Vampire", "Test Bear"}) {
+            attackers.append(makeCard(players[0], QString::fromLatin1(name)));
+        }
+        for (const char *name :
+             {"Test Bear", "Test Bear", "Test Bear", "Test Keyword Lord", "Test Bear", "Test Striker"}) {
+            blockers.append(makeCard(players[1], QString::fromLatin1(name)));
+        }
+        // The first blocker has a shield for 1, the second a shield counter, player B a shield for 3.
+        blockers[1]->setCounterWithType(blockers[1]->counterIdForType(QStringLiteral("shield")),
+                                        QStringLiteral("shield"), 1);
+        EndOfTurnBuff onBear;
+        onBear.targetPlayerId = players[1]->getPlayerId();
+        onBear.targetCardId = blockers[0]->getId();
+        onBear.preventAmount = 1;
+        onBear.sourceName = QStringLiteral("Bear Ward");
+        EndOfTurnBuff onPlayer = onBear;
+        onPlayer.targetCardId = -1;
+        onPlayer.preventAmount = 3;
+        onPlayer.sourceName = QStringLiteral("Player Ward");
+        fightPairs(attackers, blockers);       // the last two attackers are not blocked
+        game->addEotBuffs({onBear, onPlayer}); // after the turn has begun, which ends such shields
+        QList<QStringList> seen;
+        for (int step = 0; step < 2; ++step) {
+            if (previewFirst) {
+                EXPECT_EQ(dealCombatDamage(true), Response::RespOk);
+                const auto *plan = dynamic_cast<const Response_CombatDamagePlan *>(rc.getResponseExtension());
+                EXPECT_NE(plan, nullptr);
+                seen.append({plan ? QString::fromStdString(plan->ShortDebugString()) : QString()});
+            }
+            EXPECT_EQ(dealCombatDamage(false), Response::RespOk);
+            seen.append(tableState());
+        }
+        return seen;
+    };
+    const QList<QStringList> cached = fight(true, true);
+    ASSERT_EQ(cached.size(), 4);
+    const auto dump = [](const QStringList &state) { return state.join(QLatin1Char('\n')).toStdString(); };
+    const auto has = [](const QStringList &state, const char *line) {
+        return state.contains(QString::fromLatin1(line));
+    };
+    // First strike: only the Striker's victim is hit, and no shield is used.
+    EXPECT_TRUE(has(cached[1], "Bear Ward prevents 1")) << dump(cached[1]);
+    EXPECT_TRUE(has(cached[1], "Player Ward prevents 3")) << dump(cached[1]);
+    EXPECT_TRUE(has(cached[1], "B table Test Bear 2/2 damage=0 -1/-1=0 shield=1 ")) << dump(cached[1]);
+    EXPECT_TRUE(has(cached[1], "B grave Test Bear  damage=0 -1/-1=0 shield=0 ")) << dump(cached[1]);
+    // Regular damage: each shield takes its part, wither gives counters, and lifelink counts only what was dealt.
+    EXPECT_TRUE(has(cached[3], "B table Test Bear 2/2 damage=1 -1/-1=0 shield=0 ")) << dump(cached[3]);
+    EXPECT_TRUE(has(cached[3], "B table Test Bear 2/2 damage=0 -1/-1=0 shield=0 ")) << dump(cached[3]);
+    EXPECT_TRUE(has(cached[3], "B table Test Keyword Lord 1/2 damage=0 -1/-1=2 shield=0 ")) << dump(cached[3]);
+    EXPECT_TRUE(has(cached[3], "A life=42")) << dump(cached[3]);
+    EXPECT_TRUE(has(cached[3], "B life=39")) << dump(cached[3]);
+    EXPECT_FALSE(cached[3].filter(QStringLiteral("stack Test Damage Watcher")).isEmpty()) << dump(cached[3]);
+    EXPECT_EQ(cached, fight(false, true));
+    EXPECT_EQ((QList<QStringList>{cached[1], cached[3]}), fight(true, false));
 }
 
 } // namespace

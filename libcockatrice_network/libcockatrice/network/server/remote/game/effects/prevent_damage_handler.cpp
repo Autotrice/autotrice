@@ -222,7 +222,7 @@ public:
             if (candidates.isEmpty()) {
                 return {};
             }
-            shields.append(candidates.at(static_cast<int>(rng->rand(0, static_cast<int>(candidates.size()) - 1))));
+            shields.append(candidates.at(randompick::index(static_cast<int>(candidates.size()))));
         } else if (link.has(QStringLiteral("ValidTgts"))) {
             if (ctx.targeted && ctx.targets.size() > 1) {
                 // Several targets (a Radiance$ spread, or TargetMax$ above 1): each gets its own shield.

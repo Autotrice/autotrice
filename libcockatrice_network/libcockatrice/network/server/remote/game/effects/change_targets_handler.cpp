@@ -399,11 +399,11 @@ public:
             // Whose targets "you" means once the earlier links ran (CR 115.1, 601.2c): a stolen spell's new
             // controller chooses.
             Server_Player *controller = ctx.spellControllerAfterPlan(spell, holder);
-            if (!spec.validTgts.isEmpty() && !spec.allowsKind(stackKindOf(spell), holder == ctx.caster)) {
+            if (!spec.validTgts.isEmpty() && !spec.allowsKind(stackKindOf(spell), controller == ctx.caster)) {
                 return QStringLiteral("%1 is not a legal target (%2)")
                     .arg(nameOf(spell), spec.targetType.isEmpty() ? QStringLiteral("Spell") : spec.targetType);
             }
-            // The spell's arrows from the controller only (other players' arrows are just pointers).
+            // The spell's arrows from the holder only (other players' arrows are just pointers).
             QList<ArrowChange> arrows;
             for (Server_Arrow *candidate : holder->getArrows()) {
                 if (candidate->getStartCard() == spell) {
@@ -575,7 +575,7 @@ public:
                     }
                 } else if (spec.randomTarget) {
                     // RandomTarget$ True: the server picks, on its RNG (a test fixes it to the lowest index).
-                    pick = candidates.at(static_cast<int>(rng->rand(0, static_cast<int>(candidates.size()) - 1)));
+                    pick = candidates.at(randompick::index(static_cast<int>(candidates.size())));
                     picked = true;
                 } else {
                     bool anyCard = false;

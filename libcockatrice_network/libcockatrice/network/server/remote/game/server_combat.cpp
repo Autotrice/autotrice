@@ -2618,6 +2618,9 @@ QList<int> dealtAmounts(Server_Game *game, const rules::CardScriptLibrary &libra
 
 void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDamagePlan &out) const
 {
+    // #4724: planning only reads, so every source, target and pair is judged from one reading of the board. A preview
+    // has no other scope around it.
+    const serverrules::BoardEvalScope evalScope(game, library);
     const CombatState &state = game->getCombat();
     QMap<int, int> toxicOwed; // victim player id -> poison counters from Toxic, shown in the totals
     auto refuse = [&](const QString &reason, int pid = -1, int cid = -1) {

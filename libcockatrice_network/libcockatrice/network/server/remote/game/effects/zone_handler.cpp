@@ -5476,22 +5476,11 @@ private:
         } else if (spec.atRandom) {
             // Every card gets a random rank kept on the spell, so planning again after a prompt answer picks the same
             // cards instead of drawing anew (the keys are negative: dice rolls count from 0).
-            QList<QPair<int, Server_Card *>> ranked;
-            for (Server_Card *card : candidates) {
-                // Card ids are only unique per player: the key names the player holding the card.
-                const int key = -(5000000 + holderOf(card)->getPlayerId() * 100000 + card->getId() + 1);
-                std::optional<int> rank = ctx.spell->getRolledResult(key);
-                if (!rank) {
-                    rank = static_cast<int>(rng->rand(0, 1000000));
-                    ctx.spell->setRolledResult(key, *rank);
-                }
-                ranked.append({*rank, card});
-            }
-            std::stable_sort(ranked.begin(), ranked.end(),
-                             [](const auto &a, const auto &b) { return a.first < b.first; });
-            for (const auto &entry : ranked.mid(0, most)) {
-                chosen.append(entry.second);
-            }
+            // Card ids are only unique per player: the key names the player holding the card.
+            chosen.append(
+                effectsupport::randomSubset(ctx.spell, candidates, most, 1000000, [&](const Server_Card *c) {
+                    return -(5000000 + holderOf(c)->getPlayerId() * 100000 + c->getId() + 1);
+                }));
         } else {
             for (int type = 0; type < matching.size(); ++type) {
                 QList<Server_Card *> offered;
