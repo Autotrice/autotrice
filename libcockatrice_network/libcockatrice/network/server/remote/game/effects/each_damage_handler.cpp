@@ -228,8 +228,9 @@ public:
                 hits.append({damager.card, sourceMine, nullptr, victim, amount});
             }
         }
-        // The planner plans each hit as its own damage event, but a shield counter (CR 122.1c) or a "prevent that damage
-        // and remove a counter" line applies once to all the damage several damagers deal to one permanent at once.
+        // The planner plans each hit as its own damage event, but a shield counter (CR 122.1c) or a "prevent that
+        // damage and remove a counter" line applies once to all the damage several damagers deal to one permanent at
+        // once.
         for (qsizetype i = 0; i < hits.size(); ++i) {
             if (!hits.at(i).card) {
                 continue;

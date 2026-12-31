@@ -633,8 +633,8 @@ public:
         QList<EffectPlanContext::DamageBatchHit> hits;
         for (int i = 0; i < 2; ++i) {
             if (powers[i] > 0) {
-                hits.append({fighters[i].card, fighters[i].controller == ctx.caster, fighters[1 - i].card, nullptr,
-                             powers[i]});
+                hits.append(
+                    {fighters[i].card, fighters[i].controller == ctx.caster, fighters[1 - i].card, nullptr, powers[i]});
             }
         }
         bool asking = false;

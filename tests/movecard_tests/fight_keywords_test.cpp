@@ -441,8 +441,7 @@ TEST_F(FightKeywordsTest, ExcessDamageFromADeathtouchSourceIsEverythingPastOnePo
     Server_Card *golem = put(players[2], "Test Golem");
     const int before = life(players[0]);
     GameEventStorage ges;
-    ASSERT_EQ(cast("Test Sourced Spark", {basilisk, golem}, ges), Response::RespOk)
-        << refusalOf(ges).toStdString();
+    ASSERT_EQ(cast("Test Sourced Spark", {basilisk, golem}, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(life(players[0]), before + 2); // 3 deathtouch damage to a 4/4: 1 lethal, 2 excess
     EXPECT_FALSE(onTable(players[2], golem));
     EXPECT_TRUE(onTable(players[0], basilisk));
@@ -735,7 +734,8 @@ TEST_F(FightKeywordsTest, AFightAsksEachLineAboutTheDamageItDeals)
         {"Test Battleward", 1, false}, // combat damage
         {"Test Fury", 0, false},       // damage by the sources of a player with no fighter
         // The damage planner applies a doubling line (CR 614.1, 616) instead of leaving the fight to the players.
-        {"Test Fury", 1, false},       {"Test Fury", 2, false},
+        {"Test Fury", 1, false},
+        {"Test Fury", 2, false},
     };
     for (const auto &each : cases) {
         SCOPED_TRACE(std::string(each.line) + " of player " + std::to_string(each.holder));
