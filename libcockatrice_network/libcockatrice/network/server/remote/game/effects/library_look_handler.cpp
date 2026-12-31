@@ -1149,14 +1149,7 @@ public:
                         const QString shape =
                             QStringLiteral("digRandom|%1#%2#%3").arg(p->getPlayerId()).arg(ctx.plannedLinkIndex).arg(i);
                         const int key = -(11000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
-                        std::optional<int> rank = ctx.spell ? ctx.spell->getRolledResult(key) : std::nullopt;
-                        if (!rank) {
-                            rank = static_cast<int>(rng->rand(0, 1000000));
-                            if (ctx.spell) {
-                                ctx.spell->setRolledResult(key, *rank);
-                            }
-                        }
-                        chosen.append(pool.takeAt(*rank % int(pool.size())));
+                        chosen.append(pool.takeAt(effectsupport::keptRandomPick(ctx.spell, key, int(pool.size()))));
                     }
                 } else if (!pick(QStringLiteral("Look at the top %1 cards: choose %2 to put into %4 %3%5")
                                          .arg(n)
@@ -1259,9 +1252,7 @@ public:
             const bool orderRest =
                 !changeLater && (!isDig || (restZone == QLatin1String(ZoneNames::DECK) && !randomRest && !skipReorder));
             if (isDig && randomRest) {
-                for (int i = 0; i < ordered.size() - 1; ++i) {
-                    ordered.swapItemsAt(i, int(rng->rand(i, ordered.size() - 1)));
-                }
+                randompick::shuffle(ordered);
             }
             if (orderRest && rest.size() > 1) {
                 PromptSpec spec;
