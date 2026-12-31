@@ -18,6 +18,8 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QCoreApplication>
+#include <QEvent>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
@@ -463,4 +465,56 @@ TEST_F(ExiledByLinkTest, ADeceasedTokenHostLeavesTheExiledCardWithoutALink)
     const ServerInfo_Card info = infoOf(exiled);
     EXPECT_FALSE(info.has_exiled_by_card_id());
     EXPECT_TRUE(exiled->getExiledByReported().isEmpty());
+}
+
+// #4660: the host token dies while its trigger waits on the stack. The record the trigger then makes must still name
+// the host by its serial, so a card made later (possibly at the freed address) is never taken for the exiler.
+TEST_F(ExiledByLinkTest, AHostTokenThatDiesBeforeItsTriggerResolvesIsRecordedBySerial)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    const int bearId = bear->getId();
+    Server_Card *jailer = put(players[0], "Test Jailer", ZoneNames::TABLE);
+    ASSERT_NE(jailer, nullptr);
+    ASSERT_EQ(castAt(players[0], "Test Copier", jailer), Response::RespOk);
+    settle();
+    Server_Card *host = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card != jailer) {
+            host = card;
+        }
+    }
+    ASSERT_NE(host, nullptr) << "the token copy of the Jailer";
+    const quintptr hostSerial = host->getSerial();
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(arrow(players[0], offer, bear), Response::RespOk);
+
+    die(players[0], host); // the token is gone while its trigger is still on the stack
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    settle();
+    ASSERT_EQ(count(1, ZoneNames::EXILE), 1);
+
+    int records = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.exileLink || entry.exiledWith) {
+            ++records;
+            EXPECT_EQ(entry.sourceSerial, hostSerial) << "the record names the dead host by serial";
+        }
+    }
+    EXPECT_EQ(records, 1);
+    Server_Card *exiled = players[1]->getZones().value(ZoneNames::EXILE)->getCard(bearId);
+    ASSERT_NE(exiled, nullptr);
+    // Another token enters (it may take the freed address): it is not the exiler.
+    ASSERT_EQ(castAt(players[0], "Test Copier", jailer), Response::RespOk);
+    settle();
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        for (const EffectStatic &entry : game->getEffectStatics()) {
+            if (entry.exileLink || entry.exiledWith) {
+                EXPECT_FALSE(serverrules::isEffectSource(entry, card));
+            }
+        }
+    }
+    EXPECT_FALSE(infoOf(exiled).has_exiled_by_card_id());
 }
