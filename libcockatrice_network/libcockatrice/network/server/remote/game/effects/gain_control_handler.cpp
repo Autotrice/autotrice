@@ -50,8 +50,8 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "gain_control_duration.h"
-#include "server_response_containers.h"
 #include "notice_only_effect.h"
+#include "server_response_containers.h"
 
 #include <QSet>
 #include <QVariantList>

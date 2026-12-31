@@ -38,8 +38,8 @@
 #include "defined_choosers.h"
 #include "exiled_with.h"
 #include "library_moves.h"
-#include "server_response_containers.h"
 #include "notice_only_effect.h"
+#include "server_response_containers.h"
 
 #include <QPointer>
 #include <QRegularExpression>
