@@ -940,8 +940,9 @@ public:
                 CopyOrigin _origin,
                 rules::CopySpec _spec,
                 Server_Player *_abilityController)
-        : card(_card), controller(_controller), abilityController(_abilityController ? _abilityController : _controller),
-          origin(std::move(_origin)), spec(std::move(_spec))
+        : card(_card), controller(_controller),
+          abilityController(_abilityController ? _abilityController : _controller), origin(std::move(_origin)),
+          spec(std::move(_spec))
     {
     }
     void tieTo(Server_Card *_source)
@@ -1230,9 +1231,8 @@ bool cloneTargetIsSupported(const rules::CopySpec &spec)
 
 /// The duration of a copy that ends at a set time (end of turn, your next turn) and can run beside another that ends
 /// at the same time; none for a permanent copy or one that lasts while a source stays.
-std::optional<serverrules::Duration> sameTimeDuration(const rules::CopySpec &spec,
-                                                      const Server_Card *card,
-                                                      const Server_Player *abilityController)
+std::optional<serverrules::Duration>
+sameTimeDuration(const rules::CopySpec &spec, const Server_Card *card, const Server_Player *abilityController)
 {
     if (spec.duration == rules::CopySpec::Duration::EndOfTurn) {
         return serverrules::Duration{};
