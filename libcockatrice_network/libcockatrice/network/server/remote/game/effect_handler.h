@@ -61,6 +61,7 @@ struct EffectTarget
     Server_Player *player = nullptr;
     Server_Card *card = nullptr;
     Server_Player *controller = nullptr; ///< whose zone the card is in
+    QString zone;                        ///< the card's zone (ZoneNames); empty reads as the battlefield
 };
 
 class PlannedEffect;
@@ -332,6 +333,12 @@ struct EffectPlanContext
     /// resolver then reports the question, or the refusal for a stale answer, and nothing has changed. Questions
     /// are asked in plan order, so a handler must ask the same ones in the same order every time.
     std::function<bool(const PromptSpec &spec, QStringList &keys)> ask;
+    /// The steps the resolve has planned before this link (the link's own are not in it yet); null in a context built
+    /// for a valid-target query.
+    const QList<resolvearms::Step> *plannedSteps = nullptr;
+    /// Splits @p total among @p hit one at least each, through the DIVIDE prompt (the one divided damage uses): true
+    /// with @p split filled when answered, false when the question is pending (return an empty string then).
+    std::function<bool(const QList<EffectTarget> &hit, int total, const QString &what, QList<int> &split)> divideAmong;
     /// PROMPT-AFTER: the cards earlier Draw links of this plan will put into each hand (still in the library now).
     const QHash<const Server_Player *, QList<Server_Card *>> *plannedDrawn = nullptr;
     /// How many cards earlier Mill and Draw links of this plan take off the top of each library.
