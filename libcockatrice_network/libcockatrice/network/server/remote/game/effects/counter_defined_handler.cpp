@@ -1376,7 +1376,7 @@ public:
                         markProduced();
                         return {}; // it holds every kind already
                     }
-                    type = left.at(static_cast<int>(rng->rand(0, static_cast<int>(left.size()) - 1)));
+                    type = left.at(randompick::index(static_cast<int>(left.size())));
                 } else if (subjects.isEmpty()) {
                     markProduced();
                     return {}; // nothing to put them on, so nothing to ask

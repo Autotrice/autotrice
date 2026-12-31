@@ -1791,8 +1791,7 @@ void Server_Game::shufflePlayerSeats()
     // Fisher-Yates shuffle of the players.
     QList<Server_AbstractParticipant *> shuffledPlayers;
     while (!players.isEmpty()) {
-        const int index = rng->rand(0, players.size() - 1);
-        shuffledPlayers.append(players.takeAt(index));
+        shuffledPlayers.append(randompick::takeOne(players));
     }
 
     reseatPlayers(shuffledPlayers + spectators, true);

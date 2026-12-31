@@ -241,9 +241,8 @@ public:
                 }
             }
             const int count = qMin(wanted, int(candidates.size()));
+            randompick::partialShuffle(candidates, count);
             for (int i = 0; i < count; ++i) {
-                const int j = int(rng->rand(i, int(candidates.size()) - 1));
-                candidates.swapItemsAt(i, j);
                 picked.append(candidates.at(i));
                 taken.insert(candidates.at(i));
             }
