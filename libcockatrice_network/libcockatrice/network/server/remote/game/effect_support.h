@@ -1551,6 +1551,13 @@ inline int keptRandomRank(Server_Card *spell, int key, int maxRank)
     return *rank;
 }
 
+/// A kept random index below @p size (> 0): keptRandomRank(spell, key, 1000000) % size, the draw every replan reads
+/// back. The modulo bias is at most size / 1000001.
+inline int keptRandomPick(Server_Card *spell, int key, int size)
+{
+    return keptRandomRank(spell, key, 1000000) % size;
+}
+
 /// Picks @p count of @p candidates at random: each gets a kept rank (see keptRandomRank, key from @p keyOf) and the
 /// lowest ranks win, ties in candidate order. One draw per candidate without a kept rank, in candidate order.
 template <typename KeyOf>

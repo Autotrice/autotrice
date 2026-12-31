@@ -1694,7 +1694,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                       QString::number(randomCharmsPlanned++);
             const auto draw = [&](const QString &what, int span) {
                 const int key = -(10000000 + int(qHash(drawShape + QLatin1Char('.') + what) % 900000));
-                return effectsupport::keptRandomRank(card, key, 1000000) % span;
+                return effectsupport::keptRandomPick(card, key, span);
             };
             // CHARM-NUM: MinCharmNum$ below CharmNum$ draws how many modes to take between the two (Forge's
             // CharmEffect does the same for Random), instead of always taking the most.

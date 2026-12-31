@@ -3,6 +3,7 @@
 
 #include <QList>
 #include <QObject>
+#include <QtGlobal>
 #include <qtmetamacros.h>
 
 class RNG_Abstract : public QObject
@@ -24,6 +25,7 @@ namespace randompick
 /// A uniform index into a list of @p size (> 0): one rng->rand(0, size - 1). CR 706: a random choice.
 inline int index(int size)
 {
+    Q_ASSERT(size > 0);
     return static_cast<int>(rng->rand(0, size - 1));
 }
 

@@ -1149,8 +1149,7 @@ public:
                         const QString shape =
                             QStringLiteral("digRandom|%1#%2#%3").arg(p->getPlayerId()).arg(ctx.plannedLinkIndex).arg(i);
                         const int key = -(11000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
-                        const int rank = effectsupport::keptRandomRank(ctx.spell, key, 1000000);
-                        chosen.append(pool.takeAt(rank % int(pool.size())));
+                        chosen.append(pool.takeAt(effectsupport::keptRandomPick(ctx.spell, key, int(pool.size()))));
                     }
                 } else if (!pick(QStringLiteral("Look at the top %1 cards: choose %2 to put into %4 %3%5")
                                          .arg(n)
