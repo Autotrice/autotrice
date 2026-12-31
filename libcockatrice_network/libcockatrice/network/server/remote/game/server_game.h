@@ -359,6 +359,7 @@ private:
     int activePlayer, activePhase;
     int resolvingControllerId = -1;  ///< EXILED-BY-YOU: whose effect is resolving now (-1 outside a resolve)
     bool resolvingTriggered = false; ///< the effect resolving now is a triggered ability's
+    int replacementDepth = 0;        ///< replacement-effect bodies being planned or run (see ReplacementScope)
     int serverUntapTurn = -1;        ///< #2013: the turn whose untap step the server ran
     QSet<int> serverUntapKeptTapped; ///< #2013: ids of the active player's permanents it left tapped
     int turnNumber = 0;              ///< turns the current game has had, the current one included (0 before the first)
@@ -1008,10 +1009,34 @@ public:
         resolvingControllerId = playerId;
     }
     /// CantSacrifice / CantExile `ValidCause$ Triggered.YouCtrl`: true while a triggered ability's effect resolves.
+    /// False inside a replacement effect's body (CR 614.1: a replacement effect is not a triggered ability, so what
+    /// it sacrifices or exiles is not caused by the trigger that happened to be resolving).
     bool isResolvingTriggered() const
     {
-        return resolvingTriggered;
+        return resolvingTriggered && replacementDepth == 0;
     }
+    /// Marks a replacement effect's body being planned or run, for the life of the object.
+    class ReplacementScope
+    {
+    public:
+        explicit ReplacementScope(Server_Game *_game) : game(_game)
+        {
+            if (game) {
+                ++game->replacementDepth;
+            }
+        }
+        ~ReplacementScope()
+        {
+            if (game) {
+                --game->replacementDepth;
+            }
+        }
+        ReplacementScope(const ReplacementScope &) = delete;
+        ReplacementScope &operator=(const ReplacementScope &) = delete;
+
+    private:
+        Server_Game *game;
+    };
     void setResolvingTriggered(bool triggered)
     {
         resolvingTriggered = triggered;

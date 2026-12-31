@@ -89,6 +89,9 @@ struct AbilityActivation
     /// there is nothing to choose and it is paid as the ability is activated (CR 606.4, 602.2b), without a
     /// Command_PayCost.
     bool loyaltyOnlyCost = false;
+    /// The whole cost is the source's own {T}: like a loyalty cost there is nothing to choose, so it is paid as the
+    /// ability is activated when the source can be tapped for it (serverrules::canPayOwnTap).
+    bool tapOnlyCost = false;
     /// KW-CREW-COST (CR 702.122, 602.2b): the ability is a Vehicle's Crew N. Tapping the crew is its cost, so the
     /// caller asks which untapped creatures to tap (@c crewOptions, together at least @c crewNeeded power) as it is
     /// activated. -1 for any other ability.

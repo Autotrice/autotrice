@@ -187,7 +187,7 @@ TEST(SerialIdentityGuard, EffectStaticSourceCardIsNeverComparedByAddress)
 // that has since left, its trigger still waiting) must record the serial where it sets sourceCard.
 TEST(SerialIdentityGuard, EveryMakerThatSetsSourceCardRecordsItsSerial)
 {
-    const QRegularExpression assign(QStringLiteral("\\bentry\\.sourceCard\\s*=\\s*([A-Za-z_]+)\\s*;"));
+    const QRegularExpression assign(QStringLiteral("\\bentry\\.sourceCard\\s*=(?!=)"));
     QStringList bad;
     for (const QString &path : gameSources()) {
         const QString relative = QDir(gameDir()).relativeFilePath(path);
@@ -197,7 +197,7 @@ TEST(SerialIdentityGuard, EveryMakerThatSetsSourceCardRecordsItsSerial)
                 continue;
             }
             bool recorded = false;
-            for (qsizetype j = i; j < qMin(lines.size(), i + 6); ++j) {
+            for (qsizetype j = i; j < qMin(lines.size(), i + 8); ++j) {
                 recorded = recorded || lines.at(j).contains(QStringLiteral("sourceSerial"));
             }
             if (!recorded) {
@@ -322,6 +322,8 @@ TEST(SerialIdentityGuard, NoCardIdSetSpansEveryPlayer)
         {QStringLiteral("server_mana.cpp|tapIds"), QStringLiteral("the player's own permanents")},
         {QStringLiteral("server_mana.cpp|beholdInHand"), QStringLiteral("the player's own hand and battlefield")},
         {QStringLiteral("effects/zone_handler.cpp|taken"), QStringLiteral("the caster's own zones (craft)")},
+        {QStringLiteral("effects/tap_untap_handler.cpp|powerOf"),
+         QStringLiteral("the caster's own battlefield (station); the file's other loops are separate functions")},
     };
     const QRegularExpression declaration(QStringLiteral(
         "\\b(QSet\\s*<\\s*int\\s*>|QHash\\s*<\\s*int\\s*,[^;]*>|QMap\\s*<\\s*int\\s*,[^;]*>)\\s+([A-Za-z_]"

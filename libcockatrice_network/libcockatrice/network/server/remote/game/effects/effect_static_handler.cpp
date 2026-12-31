@@ -958,6 +958,7 @@ public:
             entry.sourceCard = keepsNoCard ? spellCopy.get() : source;
             entry.sourceObject = keepsNoCard ? spellCopy.get() : const_cast<Server_Card *>(source);
             entry.sourceRecorded = true;
+            entry.sourceSerial = keepsNoCard ? spellCopy->getSerial() : source->getSerial();
         }
         QList<MayPlayGrant> mayPlay; // IMPULSE: these are permissions, not statics the computes read
         QStringList castKeywords;

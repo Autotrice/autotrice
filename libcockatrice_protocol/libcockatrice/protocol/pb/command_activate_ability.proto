@@ -17,7 +17,8 @@ message Command_ActivateAbility {
     optional string zone = 2 [default = "table"];
     // Index into the face's `A:` lines (the `A:N` numbers of Command_QueryCardSupport), not a per-kind count.
     optional uint32 ability_index = 3;
-    // Pay the ability's mana cost from the pool now, when there is exactly one way to.
+    // Pay the ability's cost now, when there is exactly one way to: mana from the pool, and its own {T}. A cost that is
+    // only loyalty or only {T} is paid without this.
     optional bool pay_cost = 4 [default = false];
     // Cycle the card in the sender's hand (zone "hand"): pay its plain `Cycling` cost when `pay_cost` is set, discard it
     // and draw a card. `ability_index` is ignored. TypeCycling and costs the server cannot read are refused (do it

@@ -172,7 +172,7 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
                     }
                     facts.rememberedKnown = true;
                     for (const RememberedObject &object : entry.remembered) {
-                        if (object.card == h &&
+                        if (serverrules::isRememberedCard(object, h) &&
                             serverrules::rememberedObjectPresent(const_cast<Server_Game *>(game), object)) {
                             facts.isRemembered = true;
                             break;
@@ -1023,6 +1023,11 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 const creaturedamage::LethalLeft left = creaturedamage::lethalLeft(library, d.card, false, d.damage);
                 if (seen == state.damageSeen.cend() || lethalHandled.contains(d.card) ||
                     left.status != creaturedamage::LethalLeftStatus::Known || left.left > 0) {
+                    continue;
+                }
+                // Ogre Enforcer: damage already marked has no recorded source, so whether one source made it lethal
+                // is left to the players (CR 120.6, 704.5g).
+                if (creaturedamage::needsSingleSourceLethal(library, d.card)) {
                     continue;
                 }
                 // Already lethal last pass: the damage step handled it, unless indestructible left it standing
