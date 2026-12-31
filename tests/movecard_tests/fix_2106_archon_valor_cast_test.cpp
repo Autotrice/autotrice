@@ -10,6 +10,7 @@
 #include "game/server_eval_cache.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -40,14 +41,7 @@ RNG_Abstract *rng = nullptr;
 namespace
 {
 
-class QuietRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::QuietRng;
 
 class QuietUserInterface : public Server_AbstractUserInterface
 {
@@ -92,15 +86,7 @@ public:
     QList<Event_GameLogNotice> notices;
 };
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 // The real Forge script of Archon of Valor's Reach (minus the keywords): the enter replacement makes the choice and
 // the CantBeCast static reads it back as `ChosenType`.

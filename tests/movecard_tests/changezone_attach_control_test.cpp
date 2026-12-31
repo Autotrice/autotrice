@@ -8,7 +8,10 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_effect_statics.h"
 #include "game/server_player.h"
+#include "game/server_sba.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -41,53 +44,11 @@ RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 namespace
 {
 
-class QuietRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::QuietRng;
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &) override
-    {
-    }
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using movecard_test::QuietUserInterface;
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -697,4 +658,27 @@ TEST_F(ChangezoneAttachControlTest, ReanimateAuraLeavingMakesTheCreaturesControl
     }
     EXPECT_EQ(findIn(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear")), nullptr);
     EXPECT_NE(findIn(players[1], ZoneNames::GRAVE, QStringLiteral("Test Bear")), nullptr);
+}
+
+// #4660: the state-based check of a reanimating Aura finds its remembered creature by serial: a stale address hint on
+// the delayed trigger's record does not bin an Aura that still enchants it.
+TEST_F(ChangezoneAttachControlTest, TheStateBasedActionKeepsAReanimateAuraWhenItsRecordsAddressHintIsStale)
+{
+    REANIMATE_SETUP(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+    Server_Card *bear = findIn(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear"));
+    ASSERT_NE(bear, nullptr);
+    Server_Card *stranger = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    int stale = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.remembers && !entry.remembered.isEmpty()) {
+            const_cast<EffectStatic &>(entry).remembered.first().card = stranger;
+            ++stale;
+        }
+    }
+    ASSERT_GE(stale, 1);
+    for (const SbaFinding &finding : computeAdvisorySbas(game, server.library)) {
+        EXPECT_FALSE(finding.kind == SbaFinding::UnattachedAura && finding.cardIds.contains(auraId));
+    }
 }

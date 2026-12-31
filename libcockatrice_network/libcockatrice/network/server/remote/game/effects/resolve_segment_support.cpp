@@ -975,6 +975,7 @@ void moveSpellOffStack(Server_Game *game,
                                            : caster->getPlayerId();
                 entry.sourceCardId = host->getId();
                 entry.sourceCard = host;
+                entry.sourceSerial = host->getSerial();
                 entry.exiledWith = true;
                 // The host as the Effect found it, not as it is now: a host that left and came back while the spell was
                 // on the stack is a new object that exiled nothing (CR 400.7, 607.2a).
@@ -1412,6 +1413,7 @@ QString resumeSegment(Server_Game *game,
     seg.spellSelfExile = st.spellSelfExile;
     seg.exileCounters = st.exileCounters;
     seg.chapterResolvedNoted = st.chapterResolvedNoted;
+    seg.resolutionNumber = st.resolutionNumber;
     seg.priorDealt = paused.dealt;
     seg.priorDeathtouch = paused.deathtouchDealt;
     seg.hasCursor = true;

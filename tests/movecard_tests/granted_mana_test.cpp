@@ -14,6 +14,7 @@
 #include "game/server_player.h"
 #include "game/server_rules_capabilities.h"
 #include "game/server_rules_support.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -59,43 +60,9 @@
 namespace
 {
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &) override
-    {
-    }
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using movecard_test::QuietUserInterface;
 
 class ScriptedServer : public FakeServer
 {
@@ -117,6 +84,24 @@ const char *kScripts[][2] = {
                 "have \"{T}: Add one mana of any color.\"\n"
                 "SVar:AnyMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1 | SpellDescription$ Add one mana of any "
                 "color.\n"},
+    // Shimmering Grotto, Cabal Coffers, Urborg, Caves of Koilos, Ancient Ziggurat, Blood Moon.
+    {"grotto", "Name:Test Grotto\nTypes:Land\n"
+               "A:AB$ Mana | Cost$ T | Produced$ C | SpellDescription$ Add {C}.\n"
+               "A:AB$ Mana | Cost$ 1 T | Produced$ Any | SpellDescription$ Add one mana of any color.\n"},
+    {"coffers", "Name:Test Coffers\nTypes:Land\n"
+                "A:AB$ Mana | Cost$ 2 T | Produced$ B | Amount$ X | SpellDescription$ Add {B} for each Swamp.\n"
+                "SVar:X:Count$Valid Swamp.YouCtrl\n"},
+    {"tomb", "Name:Test Tomb\nTypes:Legendary Land\n"
+             "S:Mode$ Continuous | Affected$ Land | AddType$ Swamp | Description$ Each land is a Swamp too.\n"},
+    {"caves", "Name:Test Caves\nTypes:Land\n"
+              "A:AB$ Mana | Cost$ T | Produced$ C | SpellDescription$ Add {C}.\n"
+              "A:AB$ Mana | Cost$ T | Produced$ Combo W B | SubAbility$ DBPain | SpellDescription$ Add {W} or {B}.\n"
+              "SVar:DBPain:DB$ DealDamage | NumDmg$ 1 | Defined$ You\n"},
+    {"ziggurat", "Name:Test Ziggurat\nTypes:Land\n"
+                 "A:AB$ Mana | Cost$ T | Produced$ Any | RestrictValid$ Spell.Creature | SpellDescription$ Add one "
+                 "mana of any color. Spend this mana only to cast a creature spell.\n"},
+    {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ Land.nonBasic | AddType$ Mountain | RemoveLandTypes$ True\n"},
     {"stash", "Name:Test Stash\nManaCost:5 G\nTypes:Artifact\n"
               "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ CreateToken | Description$ Lands you control "
               "have \"{T}: Create a Treasure token.\"\n"
@@ -212,7 +197,9 @@ std::string makeDeck()
                              "Test Rune",       "Test Dawn",     "Test Costly",       "Test Bandit",
                              "Test Scorch",     "Test Survivor", "Test Prodder",      "Test Spark Lord",
                              "Test Surge Lord", "Test Walker",   "Test Cast Watcher", "Test Gift Lord",
-                             "Test Lantern",    "Test Stash",    "Test Bad Grant",    "Test Bad Creature Grant"}) {
+                             "Test Lantern",    "Test Stash",    "Test Bad Grant",    "Test Bad Creature Grant",
+                             "Test Lantern",    "Test Grotto",   "Test Coffers",      "Test Tomb",
+                             "Test Caves",      "Test Ziggurat", "Test Moon"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 5; ++i) {
@@ -742,6 +729,178 @@ TEST_F(GrantedManaTest, OnlyAffectedPermanentsHaveItAndTwoLordsGiveTwo)
     }
     EXPECT_TRUE(sawLord);
     (void)patron;
+}
+
+/// The options of @p answer that add @p mana, each as `<ability key or index> <mana cost> <damage>`.
+QStringList optionsFor(const Response_TapForMana &answer, const char *mana)
+{
+    QStringList result;
+    for (const auto &opt : answer.detailed_options()) {
+        if (opt.mana() == mana) {
+            result << QStringLiteral("%1 %2 %3")
+                          .arg(opt.has_ability_key() ? QString::fromStdString(opt.ability_key())
+                                                     : QString::number(opt.ability_index()),
+                               opt.has_mana_cost() ? QString::fromStdString(opt.mana_cost()) : QStringLiteral("free"))
+                          .arg(opt.self_damage());
+        }
+    }
+    return result;
+}
+
+// #4749: a land's paid ability and the granted free one make the same mana. Both are listed, and the picked one runs.
+TEST_F(GrantedManaTest, APaidAndAGrantedAbilityForTheSameManaAreBothOffered)
+{
+    startGame();
+    Server_Card *lantern = put(players[0], "Test Lantern");
+    Server_Card *grotto = put(players[0], "Test Grotto");
+    const QString key = keyOf(lantern, "AnyMana");
+    setPool(players[0], "x", 1);
+    GameEventStorage askGes;
+    const Tapped ask = tap(players[0], grotto, askGes, -1);
+    ASSERT_TRUE(ask.response.needs_choice());
+    EXPECT_EQ(optionsFor(ask.response, "C"), QStringList{QStringLiteral("0 free 0")});
+    for (const char *mana : {"W", "U", "B", "R", "G"}) {
+        EXPECT_EQ(optionsFor(ask.response, mana), (QStringList{key + " free 0", QStringLiteral("1 1 0")})) << mana;
+    }
+    EXPECT_EQ(totalPool(players[0]), 1);
+    EXPECT_FALSE(grotto->getTapped());
+
+    GameEventStorage freeGes;
+    ASSERT_EQ(tap(players[0], grotto, freeGes, 0, {"R"}, key).code, Response::RespOk);
+    EXPECT_TRUE(grotto->getTapped());
+    EXPECT_EQ(pool(players[0], "r"), 1);
+    EXPECT_EQ(pool(players[0], "x"), 1) << "the granted ability costs nothing";
+    GameEventStorage undoFree;
+    ASSERT_EQ(undoMana(players[0], undoFree), Response::RespOk);
+    EXPECT_FALSE(grotto->getTapped());
+    EXPECT_EQ(pool(players[0], "r"), 0);
+    EXPECT_EQ(pool(players[0], "x"), 1);
+
+    GameEventStorage paidGes;
+    ASSERT_EQ(tap(players[0], grotto, paidGes, 1, {"R"}).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 1);
+    EXPECT_EQ(pool(players[0], "x"), 0);
+    GameEventStorage undoPaid;
+    ASSERT_EQ(undoMana(players[0], undoPaid), Response::RespOk);
+    EXPECT_FALSE(grotto->getTapped());
+    EXPECT_EQ(pool(players[0], "r"), 0);
+    EXPECT_EQ(pool(players[0], "x"), 1);
+}
+
+TEST_F(GrantedManaTest, WithNothingFloatingOnlyTheFreeAbilitiesAreOffered)
+{
+    startGame();
+    Server_Card *lantern = put(players[0], "Test Lantern");
+    Server_Card *grotto = put(players[0], "Test Grotto");
+    GameEventStorage ges;
+    const Tapped ask = tap(players[0], grotto, ges, -1);
+    ASSERT_TRUE(ask.response.needs_choice());
+    EXPECT_EQ(ask.response.detailed_options_size(), 6);
+    EXPECT_EQ(optionsFor(ask.response, "R"), QStringList{keyOf(lantern, "AnyMana") + " free 0"});
+}
+
+// The mana cost is never paid without asking while a free ability makes the same mana.
+TEST_F(GrantedManaTest, APaidAbilityIsNotRunUnaskedBesideAFreeOneForTheSameMana)
+{
+    startGame();
+    put(players[1], "Test Tomb");
+    Server_Card *coffers = put(players[0], "Test Coffers");
+    for (const bool twoColours : {false, true}) {
+        // With two colours floating more than the cost, the paid one also has to ask which mana pays.
+        setPool(players[0], "r", 2);
+        setPool(players[0], "u", twoColours ? 1 : 0);
+        const int before = totalPool(players[0]);
+        GameEventStorage ges;
+        const Tapped ask = tap(players[0], coffers, ges, -1);
+        ASSERT_EQ(ask.code, Response::RespOk);
+        EXPECT_TRUE(ask.response.needs_choice());
+        EXPECT_EQ(ask.response.detailed_options_size(), 2);
+        // The free one first, also as the answer's own ability: an older client takes that one.
+        EXPECT_EQ(optionsFor(ask.response, "B"), (QStringList{QStringLiteral("1 free 0"), QStringLiteral("0 2 0")}));
+        EXPECT_EQ(ask.response.ability_index(), 1);
+        EXPECT_EQ(totalPool(players[0]), before);
+        EXPECT_FALSE(coffers->getTapped());
+    }
+}
+
+TEST_F(GrantedManaTest, DamageAndARestrictionKeepTwoAbilitiesApart)
+{
+    startGame();
+    Server_Card *lantern = put(players[0], "Test Lantern");
+    Server_Card *caves = put(players[0], "Test Caves");
+    Server_Card *ziggurat = put(players[0], "Test Ziggurat");
+    const QString key = keyOf(lantern, "AnyMana");
+    GameEventStorage ges;
+    const Tapped pain = tap(players[0], caves, ges, -1);
+    ASSERT_TRUE(pain.response.needs_choice());
+    EXPECT_EQ(optionsFor(pain.response, "W"), (QStringList{key + " free 0", QStringLiteral("1 free 1")}));
+    const int life = players[0]->getLifeTotal();
+    ASSERT_EQ(tap(players[0], caves, ges, 0, {"W"}, key).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "w"), 1);
+    EXPECT_EQ(players[0]->getLifeTotal(), life);
+
+    const Tapped restricted = tap(players[0], ziggurat, ges, -1);
+    ASSERT_TRUE(restricted.response.needs_choice());
+    EXPECT_EQ(optionsFor(restricted.response, "G"), (QStringList{QStringLiteral("0 free 0"), key + " free 0"}));
+}
+
+TEST_F(GrantedManaTest, AbilitiesThatAreTheSameInEveryPartAreOfferedOnce)
+{
+    startGame();
+    put(players[0], "Test Lantern");
+    put(players[0], "Test Lantern");
+    Server_Card *forest = put(players[0], "Forest");
+    GameEventStorage ges;
+    const Tapped ask = tap(players[0], forest, ges, -1);
+    ASSERT_TRUE(ask.response.needs_choice());
+    EXPECT_EQ(ask.response.detailed_options_size(), 5);
+    EXPECT_EQ(optionsFor(ask.response, "G").size(), 1);
+}
+
+// CR 305.7: a land that became a Mountain has lost its own abilities, and keeps the one another permanent gives it.
+TEST_F(GrantedManaTest, AbilitiesALandLostAreNotOffered)
+{
+    startGame();
+    Server_Card *lantern = put(players[0], "Test Lantern");
+    Server_Card *grotto = put(players[0], "Test Grotto");
+    put(players[0], "Test Moon");
+    setPool(players[0], "x", 1);
+    GameEventStorage ges;
+    const Tapped ask = tap(players[0], grotto, ges, -1);
+    ASSERT_TRUE(ask.response.needs_choice());
+    EXPECT_EQ(ask.response.detailed_options_size(), 5);
+    EXPECT_EQ(optionsFor(ask.response, "C"), QStringList());
+    EXPECT_EQ(optionsFor(ask.response, "R"), QStringList{QStringLiteral("0 free 0")});
+    EXPECT_EQ(optionsFor(ask.response, "U"), QStringList{keyOf(lantern, "AnyMana") + " free 0"});
+    EXPECT_EQ(pool(players[0], "x"), 1);
+}
+
+// #4749: whatever part two options differ in, one never stands for the other.
+TEST(ManaChoiceOptionTest, AnyDifferenceKeepsBoth)
+{
+    ManaChoiceOption base;
+    base.mana = QStringLiteral("R");
+    ManaChoiceOption other = base;
+    other.abilityIndex = 3;
+    other.abilityKey = QStringLiteral("G:0:1:Any");
+    EXPECT_TRUE(base.sameForPlayer(other)) << "which ability it is makes no difference by itself";
+    const QList<void (*)(ManaChoiceOption &)> changes = {
+        [](ManaChoiceOption &o) { o.mana = QStringLiteral("G"); },
+        [](ManaChoiceOption &o) { o.amount = 2; },
+        [](ManaChoiceOption &o) { o.selfDamage = 1; },
+        [](ManaChoiceOption &o) { o.lifeCost = 1; },
+        [](ManaChoiceOption &o) { o.sacrificesSelf = true; },
+        [](ManaChoiceOption &o) { o.triggerDamage = 1; },
+        [](ManaChoiceOption &o) { o.sacrificeCost = QStringLiteral("Creature"); },
+        [](ManaChoiceOption &o) { o.manaCost = QStringLiteral("1"); },
+        [](ManaChoiceOption &o) { o.restriction = QStringLiteral("Spell.Creature"); },
+        [](ManaChoiceOption &o) { o.others = QStringLiteral("rider"); },
+    };
+    for (int i = 0; i < changes.size(); ++i) {
+        ManaChoiceOption changed = base;
+        changes.at(i)(changed);
+        EXPECT_FALSE(base.sameForPlayer(changed)) << i;
+    }
 }
 
 TEST_F(GrantedManaTest, AnyColourGrantAsksForTheChoiceAndKeepsTheKey)

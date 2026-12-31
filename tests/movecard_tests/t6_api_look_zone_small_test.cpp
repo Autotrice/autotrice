@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -37,53 +38,20 @@ RNG_Abstract *rng = nullptr; // referenced by the server_remote library; this st
 namespace
 {
 
-class LowestRng : public RNG_Abstract
+using movecard_test::LowestRng;
+
+class HighestRng : public RNG_Abstract
 {
 public:
-    unsigned int rand(int min, int) override
+    unsigned int rand(int, int max) override
     {
-        return static_cast<unsigned int>(min);
+        return static_cast<unsigned int>(max);
     }
 };
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &) override
-    {
-    }
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using movecard_test::QuietUserInterface;
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"seer", "Name:Test Seer\nManaCost:U\nTypes:Creature Human Wizard\nPT:1/1\n"
@@ -95,6 +63,9 @@ const char *kScripts[][2] = {
     {"tidy", "Name:Test Tidy\nManaCost:B\nTypes:Sorcery\n"
              "A:SP$ ReorderZone | Zone$ Graveyard | Defined$ You | Random$ True\n"},
     {"sort", "Name:Test Sort\nManaCost:B\nTypes:Sorcery\nA:SP$ ReorderZone | Zone$ Graveyard | Defined$ You\n"},
+    {"gather", "Name:Test Gather\nManaCost:B\nTypes:Sorcery\n"
+               "A:SP$ ChangeZoneAll | ChangeType$ Card.Bear | Origin$ Graveyard | Destination$ Library | "
+               "LibraryPosition$ -1 | RandomOrder$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -113,6 +84,7 @@ std::string makeDeck()
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Forest", "main");
     }
+    deck.addCard("Test Gather", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -424,6 +396,47 @@ TEST_F(LookZoneSmallTest, RandomReorderKeepsEveryCardAndUndoRestoresTheOrder)
         }
         EXPECT_EQ(restored, before);
     }
+}
+
+// CR 701.20 / 706: the random order comes from the server RNG (so a seeded or scripted RNG fixes it), not from a
+// separate global generator. A top-end RNG makes the Fisher-Yates order exact: the last card moves to the front.
+TEST_F(LookZoneSmallTest, RandomReorderDrawsFromTheServerRng)
+{
+    HighestRng highest;
+    rng = &highest;
+    startGame();
+    for (int i = 0; i < 6; ++i) {
+        place(players[0], "Test Bear", ZoneNames::GRAVE);
+    }
+    const QList<int> before = ids(players[0], ZoneNames::GRAVE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], place(players[0], "Test Tidy", ZoneNames::STACK), ges), Response::RespOk);
+    QList<int> after;
+    for (int id : ids(players[0], ZoneNames::GRAVE)) {
+        if (before.contains(id)) {
+            after.append(id);
+        }
+    }
+    const QList<int> expected{before[5], before[0], before[1], before[2], before[3], before[4]};
+    EXPECT_EQ(after, expected);
+}
+
+// CR 701.20 / 706: "put them on the bottom in a random order" draws from the server RNG, not a global generator.
+// With a top-end RNG the bottom order is exact and repeatable (a global generator would vary run to run).
+TEST_F(LookZoneSmallTest, BottomInRandomOrderDrawsFromTheServerRng)
+{
+    HighestRng highest;
+    rng = &highest;
+    startGame();
+    QList<int> moved;
+    for (int i = 0; i < 3; ++i) {
+        moved.append(place(players[0], "Test Bear", ZoneNames::GRAVE)->getId());
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], place(players[0], "Test Gather", ZoneNames::STACK), ges), Response::RespOk);
+    const QList<int> library = ids(players[0], ZoneNames::DECK);
+    ASSERT_GE(library.size(), 3);
+    EXPECT_EQ(library.mid(library.size() - 3), (QList<int>{moved[0], moved[2], moved[1]}));
 }
 
 TEST_F(LookZoneSmallTest, AnEmptyZoneNeedsNoReorder)

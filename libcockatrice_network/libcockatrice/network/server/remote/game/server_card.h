@@ -72,6 +72,9 @@ struct VanishedTarget
     QString zone;          ///< the zone the card was in, empty for a player
     int controllerId = -1; ///< the player whose zone it was in (-1: a player, or unread)
     rules::CardFacts facts;
+    qint64 arrowId = -1;     ///< the arrow that went with it: arrow ids are the order the targets were chosen in
+    bool linksKnown = false; ///< legalLinks was judged as the arrow was drawn; otherwise the facts say what it fits
+    quint64 legalLinks = 0;  ///< bit i: the i-th targeted link accepted it when drawn (Server_Arrow's drawnLegalLinks)
     bool operator==(const VanishedTarget &) const = default;
 };
 

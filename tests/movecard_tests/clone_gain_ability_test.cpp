@@ -11,12 +11,15 @@
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
+#include <QProcessEnvironment>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
@@ -39,53 +42,11 @@
 namespace
 {
 
-class QuietRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::QuietRng;
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &) override
-    {
-    }
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using movecard_test::QuietUserInterface;
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -111,11 +72,18 @@ const char *kScripts[][2] = {
                "SVar:NotGranted:DB$ Draw | Defined$ You | NumCards$ 1\n"},
 };
 
+QString realScript(const QString &file)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + QLatin1Char('/') + file);
+    return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Stage", "Test Forest", "Test Plains", "Test Sub", "Test Shifter",
-                             "Test Orphan", "Test Broken"}) {
+                             "Test Orphan", "Test Broken", "Volrath, the Shapestealer"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
@@ -139,6 +107,10 @@ public:
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
+        }
+        const QString volrath = realScript(QStringLiteral("v/volrath_the_shapestealer.txt"));
+        if (!volrath.isEmpty()) {
+            server.library.addScript("Volrath, the Shapestealer", volrath);
         }
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -323,6 +295,45 @@ TEST_F(CloneGainAbilityTest, TheCopyKeepsTheAbilityThatMadeItAndUndoGivesItBack)
     EXPECT_TRUE(stage->getCopyMods().isEmpty());
     EXPECT_EQ(abilityCount(*this, stage, "Clone"), 1);
     EXPECT_EQ(abilityCount(*this, stage, "Mana"), 0);
+}
+
+TEST_F(CloneGainAbilityTest, RealVolrathActivatedTwiceInTheWindowRevertsToVolrathAtMyNextTurn)
+{
+    if (realScript(QStringLiteral("v/volrath_the_shapestealer.txt")).isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *volrath = put(players[0], "Volrath, the Shapestealer");
+    Server_Card *forest = put(players[1], "Test Forest");
+    Server_Card *plains = put(players[2], "Test Plains");
+    ASSERT_NE(volrath, nullptr);
+    const QString line = QStringLiteral("AB$ Clone | Cost$ 1 | ValidTgts$ Creature.HasCounters | Duration$ "
+                                        "UntilYourNextTurn | SetPower$ 7 | SetToughness$ 5 | GainThisAbility$ True");
+    GameEventStorage ges;
+    EffectPlan first;
+    ASSERT_EQ(planClone(*this, line, volrath, forest, first).toStdString(), std::string());
+    QList<ResolveUndoStep> steps1;
+    first.effects.first()->execute(ges, steps1);
+    ASSERT_TRUE(volrath->isTempCopy());
+    EffectPlan second; // the same ending time: allowed
+    ASSERT_EQ(planClone(*this, line, volrath, plains, second).toStdString(), std::string());
+    QList<ResolveUndoStep> steps2;
+    second.effects.first()->execute(ges, steps2);
+    EXPECT_EQ(volrath->getCopyOf(), QString("Test Plains"));
+    // another ending time or a permanent copy is not
+    EffectPlan other;
+    EXPECT_FALSE(planClone(*this, QString(line).replace("UntilYourNextTurn", "UntilEndOfTurn"), volrath, forest, other)
+                     .isEmpty());
+    EXPECT_FALSE(
+        planClone(*this, QString(line).remove(QStringLiteral("Duration$ UntilYourNextTurn | ")), volrath, forest, other)
+            .isEmpty());
+    const int mine = players[0]->getPlayerId();
+    game->setActivePlayer(players[1]->getPlayerId());
+    EXPECT_EQ(volrath->getCopyOf(), QString("Test Plains"));
+    game->setActivePlayer(mine);
+    EXPECT_FALSE(volrath->isTempCopy());
+    EXPECT_TRUE(volrath->getCopyOf().isEmpty());
+    EXPECT_TRUE(volrath->getCopyMods().isEmpty());
 }
 
 TEST_F(CloneGainAbilityTest, OtherFormsAreRefusedAndChangeNothing)

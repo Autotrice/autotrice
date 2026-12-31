@@ -23,13 +23,13 @@ std::optional<Link> linkOf(Server_Game *game, const Server_Card *card)
     }
     for (const EffectStatic &entry : game->getEffectStatics()) {
         if ((!entry.exileLink && !entry.exiledWith) || entry.remembered.isEmpty() ||
-            entry.remembered.first().card != card) {
+            !serverrules::isRememberedCard(entry.remembered.first(), card)) {
             continue;
         }
         // sourceCard is a raw pointer and may already be deleted (a host that left, or a token that ceased to exist):
         // look the object up while it is live, and skip a recorded source whose object is gone.
         const bool deleted = entry.sourceRecorded && entry.sourceObject.isNull();
-        const Server_Card *host = deleted ? nullptr : serverrules::findCardByObject(game, entry.sourceCard);
+        const Server_Card *host = deleted ? nullptr : serverrules::findEffectSource(game, entry);
         const Server_CardZone *zone = host ? host->getZone() : nullptr;
         // A host that left the battlefield (even to return as a new object) no longer holds the card.
         if (!zone || zone->getName() != ZoneNames::TABLE || !zone->getPlayer() ||

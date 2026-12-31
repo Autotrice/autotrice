@@ -1311,15 +1311,9 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
             return false;
         }
         const QList<Server_Player *> players = livePlayers(game);
-        const std::shared_ptr<const rules::BoardView> shared =
-            buildBoardShared(players, *library, controller, card, anyTypeChangingStatic(players, *library));
-        // buildBoard already reads yourTurn from the controller's own game; only copy when @p game is a different one.
-        if (controller->getGame() == game) {
-            return spec.condition.evaluate(spec.condition.measure(*shared, face.svars)) == rules::Match::Yes;
-        }
-        rules::BoardView board = *shared;
-        board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
-        return spec.condition.evaluate(spec.condition.measure(board, face.svars)) == rules::Match::Yes;
+        const std::shared_ptr<const rules::BoardView> board = buildBoardSharedForGame(
+            game, players, *library, controller, card, anyTypeChangingStatic(players, *library));
+        return spec.condition.evaluate(spec.condition.measure(*board, face.svars)) == rules::Match::Yes;
     };
     // @p commandZone: the card is read from the command zone, so only an `EffectZone$ Command` line applies (and a
     // battlefield card never carries one for this static).

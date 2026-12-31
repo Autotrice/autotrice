@@ -388,15 +388,13 @@ public:
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_Player *hostController = nullptr;
-        for (Server_AbstractPlayer *each : game->getPlayers()) {
-            auto *player = qobject_cast<Server_Player *>(each);
-            const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-            if (table && table->getCards().contains(host)) {
-                hostController = player;
+        for (const auto &[controller, onTable] : serverrules::permanentsInPlay(game, serverrules::Scan::Physical)) {
+            if (onTable == host) {
+                hostController = controller;
             }
         }
         RememberedObject exiled;
-        for (Server_AbstractPlayer *each : game->getPlayers()) {
+        for (const Server_Player *each : serverrules::livePlayers(game)) {
             const Server_CardZone *exile = each->getZones().value(ZoneNames::EXILE);
             if (exile && exile->getCards().contains(card)) {
                 exiled = {card, card->getId(), ZoneNames::EXILE};
@@ -410,6 +408,7 @@ public:
         entry.sourcePlayerId = hostController->getPlayerId();
         entry.sourceCardId = host->getId();
         entry.sourceCard = host;
+        entry.sourceSerial = host->getSerial();
         entry.sourceZoneChanges = host->getZoneChanges();
         entry.duration = serverrules::Duration::permanent();
         entry.remembered.append(exiled);
@@ -517,7 +516,7 @@ bool readsExiledWith(const rules::CardFace *face)
 QList<Server_Card *> cardsInExile(Server_Game *game)
 {
     QList<Server_Card *> cards;
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
+    for (Server_Player *each : serverrules::livePlayers(game)) {
         if (const Server_CardZone *exile = each->getZones().value(ZoneNames::EXILE)) {
             cards.append(exile->getCards());
         }
@@ -544,12 +543,9 @@ public:
             return;
         }
         tokensBefore->clear();
-        for (Server_AbstractPlayer *each : game->getPlayers()) {
-            const Server_CardZone *table = each->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-                if (card->getDestroyOnZoneChange()) {
-                    tokensBefore->append(card);
-                }
+        for (const auto &[controller, card] : serverrules::permanentsInPlay(game, serverrules::Scan::Physical)) {
+            if (card->getDestroyOnZoneChange()) {
+                tokensBefore->append(card);
             }
         }
     }
@@ -581,21 +577,9 @@ public:
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         const auto record = [&](Server_Card *card) {
-            EffectStatic entry;
-            entry.controllerId = controller->getPlayerId();
-            entry.sourcePlayerId = controller->getPlayerId();
-            entry.sourceCardId = host->getId();
-            entry.sourceCard = host;
-            entry.exiledWith = true;
-            // The object whose ability this is, not what the host is now (CR 400.7, 607.2a). addEffectStatic adds the
-            // host's serial.
-            entry.sourceZoneChanges = hostZoneChanges;
-            entry.duration = serverrules::Duration::permanent();
-            if (card) {
-                entry.remembered.append({card, card->getId(), ZoneNames::EXILE});
-            }
             ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), -1);
-            undoStep.data.insert(QStringLiteral("exileLinkId"), game->addEffectStatic(entry));
+            undoStep.data.insert(QStringLiteral("exileLinkId"),
+                                 effecthandlers::addExiledWithRecord(game, host, hostZoneChanges, controller, card));
             undoSteps.append(undoStep);
         };
         for (Server_Card *card : cardsInExile(game)) {
@@ -1606,7 +1590,7 @@ private:
                     EndStepDuty duty;
                     duty.playerId = controller->getPlayerId();
                     duty.cardId = card->getId();
-                    duty.card = card;
+                    duty.setCard(card);
                     duty.action = static_cast<int>(atEot);
                     duty.source = dutySource;
                     game->addEndStepDuty(duty);
@@ -5474,22 +5458,11 @@ private:
         } else if (spec.atRandom) {
             // Every card gets a random rank kept on the spell, so planning again after a prompt answer picks the same
             // cards instead of drawing anew (the keys are negative: dice rolls count from 0).
-            QList<QPair<int, Server_Card *>> ranked;
-            for (Server_Card *card : candidates) {
-                // Card ids are only unique per player: the key names the player holding the card.
-                const int key = -(5000000 + holderOf(card)->getPlayerId() * 100000 + card->getId() + 1);
-                std::optional<int> rank = ctx.spell->getRolledResult(key);
-                if (!rank) {
-                    rank = static_cast<int>(rng->rand(0, 1000000));
-                    ctx.spell->setRolledResult(key, *rank);
-                }
-                ranked.append({*rank, card});
-            }
-            std::stable_sort(ranked.begin(), ranked.end(),
-                             [](const auto &a, const auto &b) { return a.first < b.first; });
-            for (const auto &entry : ranked.mid(0, most)) {
-                chosen.append(entry.second);
-            }
+            // Card ids are only unique per player: the key names the player holding the card.
+            chosen.append(
+                effectsupport::randomSubset(ctx.spell, candidates, most, 1000000, [&](const Server_Card *c) {
+                    return -(5000000 + holderOf(c)->getPlayerId() * 100000 + c->getId() + 1);
+                }));
         } else {
             for (int type = 0; type < matching.size(); ++type) {
                 QList<Server_Card *> offered;
@@ -7028,14 +7001,11 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeZoneHandler()
 
 bool exilelinks::hostStays(const Server_Game *game, const EffectStatic &link)
 {
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        const Server_CardZone *table = each->getZones().value(ZoneNames::TABLE);
-        if (table && table->getCards().contains(const_cast<Server_Card *>(link.sourceCard))) {
-            // one that left and came back is a new object (CR 400.7): the one that exiled the card is gone
-            return link.sourceZoneChanges < 0 || link.sourceCard->getZoneChanges() == link.sourceZoneChanges;
-        }
-    }
-    return false;
+    const Server_Card *host = serverrules::findEffectSource(const_cast<Server_Game *>(game), link);
+    const Server_CardZone *table = host ? host->getZone() : nullptr;
+    // one that left and came back is a new object (CR 400.7): the one that exiled the card is gone
+    return table && table->getName() == QLatin1String(ZoneNames::TABLE) &&
+           (link.sourceZoneChanges < 0 || host->getZoneChanges() == link.sourceZoneChanges);
 }
 
 /// t8-777: the `ReturnAbility$` trigger for @p card, just returned: offered to the player who exiled it when the card
@@ -7049,17 +7019,14 @@ static void offerReturnTrigger(Server_Game *game,
 {
     Server_Player *player = nullptr;
     Server_Player *controller = nullptr;
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        auto *seat = qobject_cast<Server_Player *>(each);
-        if (!seat) {
-            continue;
-        }
-        if (seat->getPlayerId() == entry.returnPlayerId && !seat->getConceded()) {
+    for (Server_Player *seat : serverrules::livePlayers(game)) {
+        if (seat->getPlayerId() == entry.returnPlayerId) {
             player = seat;
         }
-        const Server_CardZone *table = seat->getZones().value(ZoneNames::TABLE);
-        if (table && table->getCards().contains(card)) {
-            controller = seat;
+    }
+    for (const auto &[holder, permanent] : serverrules::permanentsInPlay(game, serverrules::Scan::Physical)) {
+        if (permanent == card) {
+            controller = holder;
         }
     }
     Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK) : nullptr;
@@ -7124,16 +7091,16 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
         }
         Server_Card *card = nullptr;
         Server_Player *owner = nullptr;
-        for (Server_AbstractPlayer *each : game->getPlayers()) {
+        for (Server_Player *each : serverrules::livePlayers(game)) {
             const Server_CardZone *exile = each->getZones().value(ZoneNames::EXILE);
             if (!exile) {
                 continue;
             }
             for (Server_Card *candidate : exile->getCards()) {
-                if (candidate == entry.remembered.first().card &&
+                if (serverrules::isRememberedCard(entry.remembered.first(), candidate) &&
                     candidate->getId() == entry.remembered.first().cardId) {
                     card = candidate;
-                    owner = qobject_cast<Server_Player *>(each);
+                    owner = each;
                 }
             }
         }
@@ -7171,16 +7138,21 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
 }
 
 /// EXILED-WITH: only ChangeZone and ChangeZoneAll record what they exile. True when @p face has another way to exile
-/// (a Dig, a mill, an exile cost), so the record may be missing cards.
-static bool exilesUnrecorded(const rules::CardFace *face)
+/// (a Dig, a mill, an exile cost CostPayer does not pick), so the record may be missing cards.
+static bool exilesUnrecorded(const rules::CardFace *face, bool costExilesRecorded)
 {
     if (!face) {
         return true;
     }
-    const auto unrecorded = [](const rules::ScriptAbility &line) {
+    const auto unrecorded = [costExilesRecorded](const rules::ScriptAbility &line) {
         // `ExiledMoveToGrave<...>` moves a card out of exile; it is not an exile.
         QString cost = line.param(QStringLiteral("Cost"));
         cost.remove(QRegularExpression(QStringLiteral("ExiledMoveToGrave<[^>]*>")));
+        // A cost exile CostPayer recorded with the host is known (CR 607.2a); one paid by hand (an alternative cost,
+        // a second pick part, a cost it could not read) is not.
+        if (costExilesRecorded) {
+            cost.remove(QRegularExpression(QStringLiteral("\\bExile(?:FromGrave|FromHand)?<[^>]*>")));
+        }
         if (cost.contains(QLatin1String("Exile"))) {
             return true;
         }
@@ -7195,6 +7167,27 @@ static bool exilesUnrecorded(const rules::CardFace *face)
                        [&](const QString &line) { return unrecorded(rules::ScriptAbility::parse(line)); });
 }
 
+int effecthandlers::costPickParts(const rules::Cost &paid)
+{
+    int count = 0;
+    for (const rules::CostPart &part : paid.parts) {
+        if (part.kind == QLatin1String("Reveal") || part.kind == QLatin1String("Behold")) {
+            // Only one the server can ask for; another (`Reveal<X/Card.White>`) is left to the player.
+            rules::AltCostPick readable;
+            QStringList unread;
+            count += rules::AltCostPick::fromAbilityCostPart(part, readable, unread) ? 1 : 0;
+            continue;
+        }
+        count += (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard") ||
+                  part.kind == QLatin1String("Return") || part.kind == QLatin1String("Exile") ||
+                  part.kind == QLatin1String("ExileFromGrave") || part.kind == QLatin1String("ExileFromHand") ||
+                  part.kind == QLatin1String("tapXType") || part.kind == QLatin1String("Unattach"))
+                     ? 1
+                     : 0;
+    }
+    return count;
+}
+
 QString
 effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx, QSet<const Server_Card *> &out, bool noneIsFine)
 {
@@ -7205,7 +7198,16 @@ effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx, QSet<const S
         // An activated ability's token may not carry its source; the permanent it came from is the host then.
         host = ctx.sourcePermanent;
     }
-    if (host && exilesUnrecorded(serverrules::printedFaceOf(*ctx.library, host))) {
+    bool costRecorded = false;
+    if (host) {
+        const int hostZoneChanges = effectsupport::zoneChangesAsSource(ctx.spell, host);
+        for (const EffectStatic &entry : ctx.game->getEffectStatics()) {
+            costRecorded =
+                costRecorded || (entry.exiledWith && entry.fromCost && serverrules::isEffectSource(entry, host) &&
+                                 entry.sourceZoneChanges == hostZoneChanges);
+        }
+    }
+    if (host && exilesUnrecorded(serverrules::printedFaceOf(*ctx.library, host), costRecorded)) {
         return QStringLiteral("the server may not know every card exiled with this; resolve it by hand");
     }
     QList<EffectTarget> named;
@@ -7244,6 +7246,35 @@ QString effecthandlers::planRecordingExile(const rules::ScriptAbility &link,
     out.effects.append(std::make_shared<ExiledWithRecordEffect>(
         ctx.game, host, effectsupport::zoneChangesAsSource(ctx.spell, host), ctx.caster, before, tokensBefore));
     return reason;
+}
+
+bool effecthandlers::hostReadsExiledWith(const rules::CardScriptLibrary &library, const Server_Card *host)
+{
+    return host && readsExiledWith(serverrules::printedFaceOf(library, host));
+}
+
+int effecthandlers::addExiledWithRecord(Server_Game *game,
+                                        Server_Card *host,
+                                        int hostZoneChanges,
+                                        Server_Player *controller,
+                                        Server_Card *card,
+                                        bool fromCost)
+{
+    EffectStatic entry;
+    entry.controllerId = controller->getPlayerId();
+    entry.sourcePlayerId = controller->getPlayerId();
+    entry.sourceCardId = host->getId();
+    entry.sourceCard = host;
+    entry.sourceSerial = host->getSerial();
+    entry.exiledWith = true;
+    entry.fromCost = fromCost;
+    // The object whose ability this is, not what the host is now (CR 400.7, 607.2a).
+    entry.sourceZoneChanges = hostZoneChanges;
+    entry.duration = serverrules::Duration::permanent();
+    if (card) {
+        entry.remembered.append({card, card->getId(), ZoneNames::EXILE});
+    }
+    return game->addEffectStatic(entry);
 }
 
 std::shared_ptr<PlannedEffect> exilelinks::makeLink(Server_Game *game, Server_Card *host, Server_Card *card)

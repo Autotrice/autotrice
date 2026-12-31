@@ -92,6 +92,7 @@ struct BoardEvalCache
     {
         QStringList keywords;
         bool unknown = false;
+        QStringList uncertain; ///< the keywords `unknown` is about
     };
 
     struct BoardViewKey

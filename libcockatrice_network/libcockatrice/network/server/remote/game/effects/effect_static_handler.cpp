@@ -337,7 +337,7 @@ public:
             duty.playerId = endStepPlayerId;
             duty.creatorId = endStepCreatorId; // CR 603.7c, 701.21a, 800.4a
             duty.cardId = endStepSubject->getId();
-            duty.card = endStepSubject;
+            duty.setCard(endStepSubject);
             duty.action = endStepAction;
             duty.source = endStepSubject->getName();
             game->addEndStepDuty(duty);
@@ -367,7 +367,7 @@ private:
         QList<const Server_Card *> held;
         for (const QList<RememberedObject> *list : {&entry.remembered, &entry.imprinted}) {
             for (const RememberedObject &object : *list) {
-                if (const Server_Card *found = serverrules::findCardByObject(game, object.card);
+                if (const Server_Card *found = serverrules::rememberedCard(game, object);
                     found && !held.contains(found)) {
                     held.append(found);
                 }
@@ -397,8 +397,9 @@ private:
                 facts.youOwn = owner == entry.controllerId;
                 facts.offBattlefield = true; // Permanent must match permanent types, not instants/sorceries
                 const auto in = [card](const QList<RememberedObject> &list) {
-                    return std::any_of(list.cbegin(), list.cend(),
-                                       [card](const RememberedObject &o) { return o.card == card; });
+                    return std::any_of(list.cbegin(), list.cend(), [card](const RememberedObject &o) {
+                        return serverrules::isRememberedCard(o, card);
+                    });
                 };
                 if (entry.remembers) {
                     facts.rememberedKnown = true;
@@ -934,6 +935,7 @@ public:
         const bool tiedEntry = spec.tiedToSource() && spec.mayPlay.isEmpty() && fromAbility;
         if (source && ((spec.untilHostLeaves && fromAbility) || tiedEntry)) {
             entry.sourceCard = source;
+            entry.sourceSerial = source->getSerial();
             entry.hostZoneChanges = source->getZoneChanges();
         }
         if (source) {
@@ -956,6 +958,7 @@ public:
             entry.sourceCard = keepsNoCard ? spellCopy.get() : source;
             entry.sourceObject = keepsNoCard ? spellCopy.get() : const_cast<Server_Card *>(source);
             entry.sourceRecorded = true;
+            entry.sourceSerial = keepsNoCard ? spellCopy->getSerial() : source->getSerial();
         }
         QList<MayPlayGrant> mayPlay; // IMPULSE: these are permissions, not statics the computes read
         QStringList castKeywords;

@@ -639,10 +639,9 @@ bool effectPreventsDamage(Server_Game *game,
                 // side, after the cheap filters. An undecidable gate does not prevent (the damage is dealt).
                 if (spec.prevention.condition.conditional) {
                     const QList<Server_Player *> live = serverrules::livePlayers(game);
-                    rules::BoardView board = serverrules::buildBoard(live, library, holderPlayer, holder,
-                                                                     serverrules::anyTypeChangingStatic(live, library));
-                    board.yourTurn = game->getActivePlayer() == holderPlayer->getPlayerId();
-                    if (spec.prevention.condition.evaluate(spec.prevention.condition.measure(board, face->svars)) !=
+                    const std::shared_ptr<const rules::BoardView> board = serverrules::buildBoardSharedForGame(
+                        game, live, library, holderPlayer, holder, serverrules::anyTypeChangingStatic(live, library));
+                    if (spec.prevention.condition.evaluate(spec.prevention.condition.measure(*board, face->svars)) !=
                         rules::Match::Yes) {
                         continue;
                     }
@@ -777,7 +776,13 @@ const Server_Card *unreadPreventionExtra(Server_Game *game,
         bool known = false;
         const int toughness =
             pt.contains(QLatin1Char('/')) ? pt.section(QLatin1Char('/'), 1).trimmed().toInt(&known) : 0;
-        if (!known || victimCard->getDamage() + amount >= toughness) {
+        // CR 120.6: lethal when the marked damage with this damage reaches the toughness.
+        const creaturedamage::LethalVerdict verdict =
+            known ? creaturedamage::lethalVerdict(library, victimCard, victimCard->getDamage() + amount, toughness,
+                                                  amount, false, victimCard->getDamage())
+                  : creaturedamage::LethalVerdict::Lethal;
+        if (verdict == creaturedamage::LethalVerdict::Lethal ||
+            verdict == creaturedamage::LethalVerdict::SourceUnknown) {
             return victimCard;
         }
     }

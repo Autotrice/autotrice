@@ -6,6 +6,7 @@
 #include "../server_card_effects.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"
+#include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_keyword_statics.h"
@@ -93,6 +94,12 @@ struct PreparedDamageHit
     bool deathtouch = false;
     bool lifelink = false;
     bool asCounters = false;
+    /// #4724: set by the preflight for a hit nothing prevents or turns into counters: @c amount is what it deals. All
+    /// the damage of an event is dealt at once (CR 510.2), so this stays right while the other hits are applied.
+    bool judged = false;
+    int amount = 0;
+    QString counterKind;     ///< a planeswalker's or battle's counters the damage takes off
+    bool isCreature = false; ///< for infect and wither: true when the types can't be read, too
 };
 
 struct PendingLifelink
@@ -166,11 +173,18 @@ bool hasCombatFog(Server_Game *game, QString *by = nullptr)
     return false;
 }
 
+/// Whether infect and wither damage to @p card comes as -1/-1 counters: it is a creature, or its types can't be read.
+bool damagedAsCreature(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const rules::CardFacts facts = serverrules::factsOf(library, card, false);
+    return facts.types.isEmpty() || facts.types.contains(QStringLiteral("Creature"));
+}
+
 QString preflightDamageEvent(Server_Game *game,
                              const rules::CardScriptLibrary &library,
                              const QList<DamageEventHit> &hits,
                              const DamageEventOptions &options,
-                             const QList<PreparedDamageHit> &prepared,
+                             QList<PreparedDamageHit> &prepared,
                              bool noteGap)
 {
     for (int i = 0; i < hits.size() && i < prepared.size(); ++i) {
@@ -223,11 +237,19 @@ QString preflightDamageEvent(Server_Game *game,
         int shieldUsed = 0;
         QString refusal;
         QList<int> retire;
-        effectsupport::replacedDamageAmount(game, library, hit.source, controllerId, hit.victim, hit.victimCard,
-                                            hit.amount, hit.combat, &stopped, &by, applies ? nullptr : &counters,
-                                            &counterType, shield, &shieldUsed, hit.unpreventable, &refusal, &retire);
+        const int amount = effectsupport::replacedDamageAmount(
+            game, library, hit.source, controllerId, hit.victim, hit.victimCard, hit.amount, hit.combat, &stopped, &by,
+            applies ? nullptr : &counters, &counterType, shield, &shieldUsed, hit.unpreventable, &refusal, &retire);
         if (!refusal.isEmpty()) {
             return refusal;
+        }
+        prepared[i].judged = !applies && !reflectFirst && shield == 0 && shieldUsed == 0 && stopped == 0 &&
+                             counters == 0 && retire.isEmpty() && hit.retireEffectId < 0;
+        prepared[i].amount = amount;
+        if (prepared.at(i).judged && hit.victimCard) {
+            bool kindKnown = false;
+            prepared[i].counterKind = serverrules::damageCounterKind(library, hit.victimCard, kindKnown);
+            prepared[i].isCreature = damagedAsCreature(library, hit.victimCard);
         }
         if (counters > 0 && hit.victimCard) {
             if (const Server_Card *replacer =
@@ -238,8 +260,7 @@ QString preflightDamageEvent(Server_Game *game,
             }
         }
         if (prepared.at(i).asCounters && hit.victimCard) {
-            const rules::CardFacts victimFacts = serverrules::factsOf(library, hit.victimCard, false);
-            if (victimFacts.types.isEmpty() || victimFacts.types.contains(QStringLiteral("Creature"))) {
+            if (damagedAsCreature(library, hit.victimCard)) {
                 if (const Server_Card *replacer = effectsupport::counterBlocker(
                         library, serverrules::livePlayers(game),
                         effectsupport::CounterPlacement::onCard(hit.victimCard, hit.victim, QStringLiteral("M1M1"),
@@ -267,6 +288,8 @@ QString checkDamageEvent(Server_Game *game,
                          const QList<DamageEventHit> &hits,
                          const DamageEventOptions &options)
 {
+    // #4724: the checks only read, so all the hits are judged from one reading of the board.
+    const serverrules::BoardEvalScope evalScope(game, library);
     QList<PreparedDamageHit> prepared;
     QString refusal = prepareDamageHits(game, library, hits, prepared);
     if (!refusal.isEmpty()) {
@@ -284,6 +307,9 @@ QString applyDamageEvent(Server_Game *game,
     if (!game || !options.ges) {
         return {};
     }
+    // #4724: open while the board is only read, and closed before each change below: not every change drops the cache.
+    std::optional<serverrules::BoardEvalScope> reads;
+    reads.emplace(game, library);
     QList<PreparedDamageHit> prepared;
     QString refusal = prepareDamageHits(game, library, hits, prepared);
     if (!refusal.isEmpty()) {
@@ -320,25 +346,37 @@ QString applyDamageEvent(Server_Game *game,
             *options.preventedTotal += amount;
         }
     };
+    // #4724: a caller that collects the events gets them once all the damage is dealt, from one reading of the board.
+    struct DealtHit
+    {
+        const DamageEventHit *hit;
+        int controllerId;
+        Server_Player *victim;
+        Server_Card *victimCard;
+        int amount;
+        int marked; ///< the victim's marked damage right after this hit
+    };
+    QList<DealtHit> dealtHits;
     const auto noteDamage = [&](const DamageEventHit &hit, Server_Player *victim, Server_Card *victimCard, int amount) {
         if (amount <= 0 || !victim) {
             return;
         }
         const int controllerId = hit.sourceController ? hit.sourceController->getPlayerId() : hit.sourceControllerId;
-        if (hit.source && controllerId >= 0) {
-            TriggerEvent event =
+        if (hit.source && controllerId >= 0 && options.damageEvents) {
+            dealtHits.append(
+                {&hit, controllerId, victim, victimCard, amount, victimCard ? victimCard->getDamage() : 0});
+        } else if (hit.source && controllerId >= 0) {
+            const TriggerEvent event =
                 effectsupport::damageEvent(library, const_cast<Server_Card *>(hit.source), controllerId, victim,
                                            victimCard, hit.combat, hit.sourceAttacking, amount);
-            if (options.damageEvents) {
-                options.damageEvents->append(event);
-            } else {
-                game->noteTriggerEvent(event);
-            }
+            game->noteTriggerEvent(event);
         } else if (!victimCard && game->getAutomateCardEffects()) {
             game->notePlayerDamage(victim->getPlayerId(), amount, hit.combat);
         }
     };
 
+    // Set once an Effect, a shield or a counter line was used up: the hits after that are judged again.
+    bool judgeAgain = false;
     for (int hitIndex = 0; hitIndex < hits.size(); ++hitIndex) {
         const DamageEventHit &hit = hits.at(hitIndex);
         const PreparedDamageHit &kind = prepared.at(hitIndex);
@@ -355,17 +393,25 @@ QString applyDamageEvent(Server_Game *game,
         const int cardId = victimCard ? victimCard->getId() : -1;
         const bool isCombat = hit.combat || options.combat;
 
+        const bool judged = kind.judged && !judgeAgain;
         if (hit.retireEffectId >= 0) {
+            reads.reset();
+            judgeAgain = true;
             ResolveUndoStep retired;
             if (effectsupport::retireEffectStatic(game, hit.retireEffectId, retired)) {
                 appendStep(retired);
             }
         }
+        if (!judged && !reads) {
+            reads.emplace(game, library); // this hit is judged on the board the hits before it left
+        }
         // PREVENT-TOKEN: applied ahead of any other prevention or amount change (rule 616.1).
-        if (!hit.unpreventable && isCombat) {
+        if (!judged && !hit.unpreventable && isCombat) {
             const effectsupport::DamageTokenPrevention tokens = effectsupport::effectTokenPrevention(
                 game, library, hit.source, controllerId, victim, victimCard, hit.amount);
             if (tokens.controller) {
+                reads.reset();
+                judgeAgain = true;
                 effectsupport::noticeEffectPrevented(ges, noticePlayerId, victimCard, hit.amount, tokens.effectName);
                 if (!victimCard) {
                     game->notePlayerDamagePrevented(victimId, hit.amount);
@@ -380,10 +426,11 @@ QString applyDamageEvent(Server_Game *game,
             }
         }
         const bool reflectFirst = game->preventShieldOf(victimId, cardId, hit.source, true) > 0;
-        if (!hit.unpreventable && isCombat && !reflectFirst) {
+        if (!judged && !hit.unpreventable && isCombat && !reflectFirst) {
             QString fogBy;
             if (hasCombatFog(game, &fogBy) &&
                 !effectsupport::damageCantBePrevented(game, library, hit.source, controllerId, true, victimCard)) {
+                reads.reset();
                 effectsupport::noticeEffectPrevented(ges, noticePlayerId, victimCard, hit.amount, fogBy);
                 if (!victimCard) {
                     game->notePlayerDamagePrevented(victimId, hit.amount);
@@ -393,11 +440,13 @@ QString applyDamageEvent(Server_Game *game,
                 continue;
             }
         }
-        if (!hit.unpreventable && !reflectFirst) {
+        if (!judged && !hit.unpreventable && !reflectFirst) {
             QString byEffect;
             effectsupport::PreventingEffect once;
             if (effectsupport::effectPreventsDamage(game, library, hit.source, controllerId, victim, victimCard,
                                                     hit.amount, hit.combat, &byEffect, &once)) {
+                reads.reset();
+                judgeAgain = true;
                 if (once.effectId >= 0) {
                     ResolveUndoStep retired;
                     if (effectsupport::retireEffectStatic(game, once.effectId, retired)) {
@@ -440,10 +489,11 @@ QString applyDamageEvent(Server_Game *game,
         const int shield =
             (removalApplies && !removalUseShield) ? 0 : game->preventShieldOf(victimId, cardId, hit.source);
         QList<int> amountEffectsUsed;
-        int amount = effectsupport::replacedDamageAmount(game, library, hit.source, controllerId, victim, victimCard,
-                                                         hit.amount, hit.combat, &stoppedByLines, &linesBy,
-                                                         removalApplies ? nullptr : &countersOwed, &counterKind, shield,
-                                                         &shieldUsed, hit.unpreventable, nullptr, &amountEffectsUsed);
+        int amount = judged ? kind.amount
+                            : effectsupport::replacedDamageAmount(
+                                  game, library, hit.source, controllerId, victim, victimCard, hit.amount, hit.combat,
+                                  &stoppedByLines, &linesBy, removalApplies ? nullptr : &countersOwed, &counterKind,
+                                  shield, &shieldUsed, hit.unpreventable, nullptr, &amountEffectsUsed);
         for (int effectId : amountEffectsUsed) {
             addRetire(effectId);
         }
@@ -454,6 +504,8 @@ QString applyDamageEvent(Server_Game *game,
             amount = 0;
         }
         if (shieldUsed > 0) {
+            reads.reset();
+            judgeAgain = true;
             const auto shieldCounters = [&] {
                 return victimCard ? victimCard->getCounter(victimCard->counterIdForType(QStringLiteral("shield"))) : 0;
             };
@@ -467,6 +519,8 @@ QString applyDamageEvent(Server_Game *game,
             }
         }
         if (countersOwed > 0 && victimCard) {
+            reads.reset();
+            judgeAgain = true;
             if (const Server_Card *replacer = effectsupport::counterBlocker(
                     library, serverrules::livePlayers(game),
                     effectsupport::CounterPlacement::onCard(victimCard, victim, counterKind, controller))) {
@@ -486,6 +540,7 @@ QString applyDamageEvent(Server_Game *game,
             }
         }
         if (stoppedByLines > 0) {
+            reads.reset();
             effectsupport::noticeEffectPrevented(ges, noticePlayerId, victimCard, stoppedByLines, linesBy);
             if (!victimCard) {
                 game->notePlayerDamagePrevented(victimId, stoppedByLines);
@@ -506,9 +561,14 @@ QString applyDamageEvent(Server_Game *game,
         }
         result.dealt = amount;
         if (victimCard) {
+            if (!judged && !reads) {
+                reads.emplace(game, library);
+            }
             bool counterKindKnown = false;
-            const QString counterKindForTarget = serverrules::damageCounterKind(library, victimCard, counterKindKnown);
+            const QString counterKindForTarget =
+                judged ? kind.counterKind : serverrules::damageCounterKind(library, victimCard, counterKindKnown);
             if (!counterKindForTarget.isEmpty()) {
+                reads.reset();
                 Server_CardZone *victimTable = victim->getZones().value(ZoneNames::TABLE);
                 const int held = victimCard->getCounter(victimCard->counterIdForType(counterKindForTarget));
                 const int taken = qMin(held, amount);
@@ -533,8 +593,8 @@ QString applyDamageEvent(Server_Game *game,
                 noteDamage(hit, victim, victimCard, amount);
                 result.cardDamage = true;
             } else {
-                const rules::CardFacts facts = serverrules::factsOf(library, victimCard, false);
-                const bool isCreature = facts.types.isEmpty() || facts.types.contains(QStringLiteral("Creature"));
+                const bool isCreature = judged ? kind.isCreature : damagedAsCreature(library, victimCard);
+                reads.reset();
                 if (kind.asCounters && isCreature) {
                     const QString counterType = QStringLiteral("M1M1");
                     if (const Server_Card *replacer = effectsupport::counterBlocker(
@@ -600,6 +660,7 @@ QString applyDamageEvent(Server_Game *game,
                 }
             }
         } else {
+            reads.reset();
             const bool poison = kind.poison;
             if (poison) {
                 if (const Server_Card *replacer = effectsupport::counterBlocker(
@@ -652,6 +713,19 @@ QString applyDamageEvent(Server_Game *game,
             if (!merged) {
                 pendingLifelink.append({hit.source, controllerId, amount, results ? hitIndex : -1});
             }
+        }
+    }
+    reads.reset();
+    if (!dealtHits.isEmpty()) {
+        const serverrules::BoardEvalScope eventReads(game, library);
+        for (const DealtHit &dealt : std::as_const(dealtHits)) {
+            TriggerEvent event = effectsupport::damageEvent(
+                library, const_cast<Server_Card *>(dealt.hit->source), dealt.controllerId, dealt.victim,
+                dealt.victimCard, dealt.hit->combat, dealt.hit->sourceAttacking, dealt.amount);
+            if (dealt.victimCard) {
+                event.damagedMarkedAtEvent = dealt.marked;
+            }
+            options.damageEvents->append(event);
         }
     }
     for (const PendingLifelink &entry : pendingLifelink) {

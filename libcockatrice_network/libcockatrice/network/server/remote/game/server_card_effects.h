@@ -15,6 +15,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
+#include <functional>
 #include <libcockatrice/protocol/pb/color.pb.h>
 #include <libcockatrice/rules/turn_history.h>
 #include <memory>
@@ -61,8 +62,9 @@ struct ResolveSnapshotCard
     QString destinationZone;
     int destinationX = 0; ///< library position (0 = top, -1 = bottom) when destinationZone is deck
     bool wasToken = false;
-    /// A token's object, gone once it left: only compared, to find what still names it when undo makes it again.
-    const Server_Card *tokenObject = nullptr;
+    /// A token's object, null once it is deleted (so another card made at its address is not taken for it, #4660):
+    /// only compared, to find what still names it when undo makes it again.
+    QPointer<QObject> tokenObject;
     /// The token object's stable serial, so a new object made by undo can take over its identity.
     quintptr tokenSerial = 0;
     /// An offered trigger token (see Server_Card::isOfferedTrigger): its index in the source face's triggers, the
@@ -825,24 +827,45 @@ LethalLeft lethalLeft(const rules::CardScriptLibrary &library,
                       bool alreadyLethal = false,
                       const rules::CardFacts *facts = nullptr);
 
+/// Ogre Enforcer: the creature is destroyed by lethal damage only when one source marked it. This decides whether
+/// lethal damage destroys (lethalVerdict, the state-based pass), never how much damage is lethal (lethalLeft).
+bool needsSingleSourceLethal(const rules::CardScriptLibrary &library, const Server_Card *card);
+
 /// What the lethal-damage decision says about one creature.
 enum class LethalVerdict
 {
-    Survives,         ///< the damage is not lethal
-    Lethal,           ///< the creature is destroyed by it
-    SingleSourceShort ///< lethal in total, but a creature that needs one source's lethal damage got less from any one
+    Survives,          ///< the damage is not lethal
+    Lethal,            ///< the creature is destroyed by it
+    SingleSourceShort, ///< a creature that needs one source's lethal damage got less than lethal from any one source
+    SourceUnknown ///< as SingleSourceShort, but damage marked earlier (source unknown) already reached the toughness
 };
 
-/// The one lethal-damage decision of the resolver ladder and applyLethal: lethal when @p deathtouch damage was dealt
-/// (CR 702.2b, even as -1/-1 counters), else when @p damage reaches @p toughness. A creature that can't be destroyed
-/// by lethal damage unless a single source marked it is SingleSourceShort when @p largestSingle (the most one source
-/// marked) is below @p toughness; what to do about damage of unknown source is left to the caller.
+/// Toughness changes a resolve has planned but not yet run, which the lethal check counts (the steps have run by the
+/// time the damage is checked). @p ptDelta is the resolve's plannedPtDelta (gains only); @p counterLoss is the
+/// +1/+1 counters the plan takes off.
+struct PlannedToughness
+{
+    std::function<void(const Server_Card *, int &power, int &toughness, bool gainsOnly)> ptDelta;
+    int counterLoss = 0;
+};
+
+/// The one lethal-damage decision of the resolver ladder, applyLethal and the combat preview. CR 120.6/704.5g: lethal
+/// when @p damage (all marked, earlier damage included) reaches the toughness; CR 702.2b/c: any @p deathtouch damage
+/// is lethal (even as -1/-1 counters). With @p planned the toughness first takes the planned changes; the toughness
+/// used is returned in @p effectiveToughness when given. A creature that can't be destroyed by lethal damage unless
+/// a single source marked it needs @p largestSingle (the most one source marked) to reach the toughness. Damage
+/// marked before (@p priorDamage, source unknown) survived the last state-based check, so no single source in it was
+/// lethal: it is SingleSourceShort, and only SourceUnknown when that damage alone reached the toughness (a creature
+/// that was indestructible then), which the caller leaves to the players.
 LethalVerdict lethalVerdict(const rules::CardScriptLibrary &library,
                             const Server_Card *creature,
                             int damage,
                             int toughness,
                             int largestSingle,
-                            bool deathtouch);
+                            bool deathtouch,
+                            int priorDamage = 0,
+                            const PlannedToughness *planned = nullptr,
+                            int *effectiveToughness = nullptr);
 
 /// The lethal-damage pass. Creatures whose marked damage reaches their toughness, or that took deathtouch
 /// damage, go to their owners' graveyards as one LeaveBattlefield step appended to @p record; the others get a
