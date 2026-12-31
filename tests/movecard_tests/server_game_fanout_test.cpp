@@ -4,10 +4,13 @@
 #include <QFile>
 #include <QRegularExpression>
 #include <gtest/gtest.h>
+#include <libcockatrice/rng/rng_abstract.h>
 
 #ifndef COCKATRICE_SOURCE_DIR
 #define COCKATRICE_SOURCE_DIR "."
 #endif
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 TEST(ServerGameFanoutTest, serverGameDoesNotReexportTransitionalHeaders)
 {
