@@ -98,31 +98,18 @@ std::string makeDeck()
 }
 } // namespace
 
-class CantCopyStackTest : public ::testing::Test
+class CantCopyStackTest : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    LowestRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
-
     void SetUp() override
     {
-        rng = &testRng;
         server.library.addScript("gogo", "Name:Test Gogo\nManaCost:U\nTypes:Creature Wizard\nPT:2/2\n"
                                          "A:AB$ CopySpellAbility | CantCopy$ True | Cost$ T | ValidTgts$ Card | "
                                          "TargetType$ Activated.YouCtrl | MayChooseTarget$ True\n"
                                          "A:AB$ CopySpellAbility | Cost$ T | ValidTgts$ Card | "
                                          "TargetType$ Activated.YouCtrl | MayChooseTarget$ True\n");
         server.library.addScript("plain", "Name:Test Plain\nManaCost:U\nTypes:Creature Wizard\nPT:1/1\n");
-        for (int i = 0; i < 2; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
+        MoveCardTestBase::SetUp();
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
                           .description = QString(),
@@ -158,15 +145,6 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
     }
 
     /// Moves the first card called @p name from the library to @p to.

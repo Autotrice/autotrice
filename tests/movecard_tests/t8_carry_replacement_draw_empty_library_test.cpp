@@ -116,16 +116,7 @@ public:
     QList<Event_GameLogNotice> notices;
 };
 
-class ScriptedServer : public FakeServer
-{
-public:
-    using Server::addRoom;
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 class T8EmptyLibraryDrawTest : public ::testing::Test
 {

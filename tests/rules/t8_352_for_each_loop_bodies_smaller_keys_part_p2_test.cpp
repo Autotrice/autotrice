@@ -6,6 +6,8 @@
  *  @ingroup Tests
  */
 
+#include "test_helpers.h"
+
 #include <QMap>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -24,13 +26,7 @@ FaceSupport check(const QString &ability, const QString &svars = QString())
     return checkSupport(CardScript::parse(text).faces[0]);
 }
 
-QString reasonsOf(const FaceSupport &support)
-{
-    if (support.abilities.isEmpty()) {
-        return QStringLiteral("<no ability>");
-    }
-    return support.abilities[0].reasons.join(QLatin1Char(','));
-}
+using rules_test::first_ability::reasonsOf;
 
 RepeatEachPlan planFor(const QString &repeat, const QMap<QString, QString> &svars)
 {

@@ -49,16 +49,7 @@ using movecard_test::LowestRng;
 
 using movecard_test::QuietUserInterface;
 
-class ScriptedServer : public FakeServer
-{
-public:
-    using Server::addRoom;
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     // Nefarious Lich: a life gain is replaced by drawing that many cards.

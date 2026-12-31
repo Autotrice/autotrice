@@ -48,36 +48,9 @@ using movecard_test::QuietRng;
 
 using movecard_test::QuietUserInterface;
 
-class ServerGamePimplTest : public ::testing::Test
+class ServerGamePimplTest : public movecard_test::MoveCardTestBase<2, QuietRng, QuietUserInterface, FakeServer>
 {
 protected:
-    QuietRng testRng;
-    FakeServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
-
-    void SetUp() override
-    {
-        rng = &testRng;
-        for (int i = 0; i < 2; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
-    }
-
     void startGame()
     {
         GameConfig config{.creatorInfo = users[0],

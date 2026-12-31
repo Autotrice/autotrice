@@ -133,21 +133,13 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class MayLookAtTest : public ::testing::Test
+class MayLookAtTest : public movecard_test::MoveCardTestBase<2, LowestRng, WatchingUserInterface, ScriptedServer>
 {
 protected:
-    LowestRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    WatchingUserInterface *uis[2] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
     ResponseContainer rc{0};
 
     void SetUp() override
     {
-        rng = &testRng;
         if (cardsFolder().isEmpty()) {
             GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
         }
@@ -174,58 +166,12 @@ protected:
                                  "S:Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl | AffectedZone$ Library | "
                                  "MayLookAt$ Player | IsPresent$ Creature.OppCtrl | Secondary$ True | Description$ "
                                  "Play with the top card of your library revealed.\n");
-        for (int i = 0; i < 2; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new WatchingUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        MoveCardTestBase::SetUp();
     }
 
     void startGame(bool automate = true, bool commander = false)
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 2,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = commander,
-                          .automateCardEffects = automate};
-        game = new Server_Game(config, &room);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
-        }
-        const auto all = game->getPlayers();
-        for (int i = 0; i < 2; ++i) {
-            players[i] = qobject_cast<Server_Player *>(all.value(i));
-            ASSERT_NE(players[i], nullptr);
-            Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
-            GameEventStorage ges;
-            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
-            players[i]->setReadyStart(true);
-        }
-        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        ASSERT_TRUE(game->getGameStarted());
-        keepAllOpeningHands(game);
+        startSeatedGame({.deck = makeDeck(), .commander = commander, .automate = automate}, rc);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

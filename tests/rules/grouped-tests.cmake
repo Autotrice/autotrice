@@ -2,7 +2,6 @@
 set(RULES_GROUPED_TESTS
     blocker_attribution_test
     mill_default_one_test
-    remove_types_static_test
     remove_creature_types_layers_test
     trigger_spec_test
     trigger_crime_unlock_spec_test
@@ -21,21 +20,16 @@ set(RULES_GROUPED_TESTS
     effect_static_remember_player_test
     pump_cant_attack_or_block_rules_test
     pump_protect_each_color_test
-    protection_choices_list_test
     cant_attack_shapes_test
     cant_attack_checksvar_test
     phase_count_spec_test
     phase_gate_measure_test
-    static_condition_test
     static_gate_matrix_test
     assign_unblocked_rules_test
     blessing_rules_test
     blessing_gates_test
-    commander_pairing_test
-    cost_modifier_test
     library_count_refusal_test
     ability_reducecost_inline_test
-    keyword_grant_test
     ability_grant_test
     grant_static_test
     goad_static_test
@@ -46,9 +40,7 @@ set(RULES_GROUPED_TESTS
     station_static_test
     phase_checksvar_test
     zone_move_spec_test
-    zone_forget_targets_test
     zone_counters_support_test
-    remove_counter_up_to_support_test
     zone_all_remember_test
     zone_all_targeted_battlefield_test
     zone_all_defined_player_test
@@ -68,7 +60,6 @@ set(RULES_GROUPED_TESTS
     valid_selector_player_props_test
     valid_subtype_props_test
     life_static_test
-    cant_prevent_static_test
     replacement_spec_test
     replacement_moved_exile_test
     untap_cant_happen_test
@@ -83,13 +74,10 @@ set(RULES_GROUPED_TESTS
     triggered_source_counter_spec_test
     untap_controlledby_triggeredplayer_test
     tap_goad_defined_controller_test
-    opponent_tapland_corpus_test
     cost_payment_test
     play_permission_alt_cost_test
     play_permission_permanent_test
-    control_spec_test
     choose_direction_spec_test
-    copy_spec_test
     delayed_spell_cast_spec_test
     delayed_ability_line_spec_test
     prepared_test
@@ -107,16 +95,9 @@ set(RULES_GROUPED_TESTS
     unprompted_after_spec_test
     sacrificed_gate_test
     set_state_gate_spec_test
-    set_state_spec_test
-    turn_face_down_spec_test
-    flow_spec_test
-    alt_cast_spec_test
-    alt_cost_discard_tap_spec_test
     animate_spec_test
-    saga_spec_test
     counter_player_added_all_test
     counter_added_once_source_test
-    changezone_num_test
     changezone_condsvar_test
     changezone_mandatory_test
     changezone_shuffle_spec_test
@@ -127,7 +108,6 @@ set(RULES_GROUPED_TESTS
     dig_targeted_owner_test
     opp_non_triggered_target_test
     dig_choser_test
-    dig_until_gain_control_rules_test
     library_look_optional_test
     dig_multiple_rules_test
     scalar_amount_check_test
@@ -136,11 +116,9 @@ set(RULES_GROUPED_TESTS
     count_player_stats_test
     speed_condition_test
     repeat_each_card_amount_test
-    repeat_each_player_counts_parse_test
     repeat_each_history_amount_test
     repeat_each_token_owner_test
     repeat_each_choose_controlledby_test
-    repeat_each_pass_remembers_players_test
     count_expr_card_trigger_test
     count_expr_damage_test
     count_expr_exile_math_test
@@ -165,7 +143,6 @@ set(RULES_GROUPED_TESTS
     mana_activation_gates_test
     zone_keyword_grant_test
     skip_phase_spec_test
-    triggered_player_defined_test
     static_trigger_support_test
     cast_restriction_forms_test
     gain_control_mass_spec_test
@@ -230,7 +207,6 @@ set(RULES_GROUPED_TESTS
     spellcast_orderduplicates_spec_test
     rebound_spec_test
     regenerate_remember_spec_test
-    reducecost_forms_spec_test
     panharmonicon_forms_spec_test
     removekeyword_spec_test
     replacement_beginphase_spec_test

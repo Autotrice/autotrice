@@ -1,6 +1,8 @@
 // Count forms (part 4): the targeted spell's mana value, the target's targets, remembered players' controllers.
 // Scripts are trimmed copies of the cards this slice measures.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/count_expr.h>
@@ -10,15 +12,7 @@ using namespace rules;
 
 namespace
 {
-QStringList reasonsOf(const char *script)
-{
-    const FaceSupport s = checkSupport(CardScript::parse(QString::fromLatin1(script)).faces[0]);
-    QStringList out;
-    for (const auto &a : s.abilities) {
-        out << a.reasons;
-    }
-    return out;
-}
+using rules_test::whole_script::reasonsOf;
 
 const char *kBane = "Name:Bane\nManaCost:1 U U\nTypes:Instant\n"
                     "A:SP$ Counter | TargetType$ Spell | TgtPrompt$ Select target spell | ValidTgts$ Card | "

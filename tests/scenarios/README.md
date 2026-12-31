@@ -32,6 +32,10 @@ steps[]        by ("A"), do, ui (documentation of the client gesture), expect
                life {"A":39}, refused "substring" (the command must be refused with that reason)
 ```
 
+`xfail_baseline.txt` caps how many `xfail` scenarios `found/` may hold in each category (`support-mismatch`,
+`undo-mismatch`, `invariant`, `other`); `xfail_ratchet_test` fails above it, with no card scripts needed. Lower the
+number when you fix one. `invariant` and `undo-mismatch` may never go up.
+
 4-player Commander scenarios live in `commander4p/` (see [docs/sim-runner.md](../../docs/sim-runner.md)). Extra keys: `players` (2 default; 4 seats A-D),
 `commander` (true turns on commander rules: command zone, tax and commander-damage counters; life is 40 either way), setup
 `command` (cards put in the command zone, which designates them commanders). Extra verbs: `next_turn`, `set_phase {phase}`,

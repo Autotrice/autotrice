@@ -44,10 +44,10 @@ tools/claude/check.sh                                # builds everything, no tes
 ## Regenerating coverage
 A coverage PR refreshes three things, and its body gives old → new figures for each.
 1. **Face coverage** (`docs/forge-coverage.md`, never hand-edited). Build `forge_coverage_test`, then run the binary
-   from the repo root, not through `check.sh`: ctest runs it from `build/tests/rules/` with a 60 s timeout.
+   from the repo root, not through `check.sh`: ctest runs it from `build/tests/rules/corpus/` with a 60 s timeout.
    ```
    FORGE_CARDSFOLDER=<forge checkout>/forge-gui/res/cardsfolder FORGE_COVERAGE_SHA=$(git rev-parse --short HEAD) \
-   FORGE_COVERAGE_OUT="$PWD/docs/forge-coverage.md" build/tests/rules/forge_coverage_test
+   FORGE_COVERAGE_OUT="$PWD/docs/forge-coverage.md" build/tests/rules/corpus/forge_coverage_test
    ```
    Without `FORGE_CARDSFOLDER` the test skips, passes and writes nothing: check the header's date and commit changed.
    Report full / partly / manual totals.

@@ -8,6 +8,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -208,30 +209,18 @@ std::string makeDeck()
 
 } // namespace
 
-class GeodermBranchTest : public ::testing::Test
+class GeodermBranchTest : public movecard_test::MoveCardTestBase<2, FirstRng, QuietUi, ScriptServer>
 {
 protected:
-    FirstRng testRng;
-    ScriptServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUi *uis[2] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
     ResponseContainer rc{0};
     std::string refusal;
 
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, QString::fromUtf8(text));
         }
-        for (int i = 0; i < 2; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUi(&server, users[i]);
-        }
+        MoveCardTestBase::SetUp();
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
                           .description = QString(),
@@ -266,15 +255,6 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

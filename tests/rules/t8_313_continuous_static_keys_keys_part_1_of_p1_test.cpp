@@ -1,6 +1,8 @@
 // Made-up Forge-syntax cards (no card names are special-cased); the shapes are the ones the
 // continuous AddAbility$ lines of the slice use.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
@@ -11,16 +13,13 @@ using namespace rules;
 
 namespace
 {
-CardFace face(const char *text)
-{
-    return CardScript::parse(QString::fromUtf8(text)).faces.value(0);
-}
+using rules_test::parseFace;
 
 const char *kRelicHead = "Name:Test Relic\nManaCost:1\nTypes:Artifact\n";
 
 CardFace relic(const char *body)
 {
-    return face((QByteArray(kRelicHead) + body).constData());
+    return parseFace((QByteArray(kRelicHead) + body).constData());
 }
 
 AbilityGrant grantOf(const CardFace &f)

@@ -15,6 +15,7 @@
 #include "libcockatrice/protocol/pb/response.pb.h"
 #include "libcockatrice/protocol/pb/server_message.pb.h"
 #include "libcockatrice/server/dev/servatrice_in_memory_database_interface.h"
+#include "movecard_test_fixture.h"
 #include "server.h"
 #include "server_prerelease_event.h"
 #include "server_protocolhandler.h"
@@ -123,14 +124,7 @@ private:
     rules::EffectCheck original;
 };
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int /*max*/) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
 class ScriptedServer : public Server
 {

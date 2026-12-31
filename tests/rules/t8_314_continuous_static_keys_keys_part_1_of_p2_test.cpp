@@ -4,6 +4,8 @@
 // A reason that is still raised is asserted as such: the parser must not accept a line the server
 // cannot run yet (the activation path pays the cost). Each such test names what is missing.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
@@ -14,16 +16,13 @@ using namespace rules;
 
 namespace
 {
-CardFace face(const char *text)
-{
-    return CardScript::parse(QString::fromUtf8(text)).faces.value(0);
-}
+using rules_test::parseFace;
 
 const char *kRelicHead = "Name:Test Relic\nManaCost:1\nTypes:Artifact\n";
 
 CardFace relic(const char *body)
 {
-    return face((QByteArray(kRelicHead) + body).constData());
+    return parseFace((QByteArray(kRelicHead) + body).constData());
 }
 
 AbilityGrant grantOf(const CardFace &f)
