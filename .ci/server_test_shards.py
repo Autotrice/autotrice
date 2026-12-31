@@ -409,7 +409,7 @@ def verify(args):
             failures.append(f"shard {r['index'] + 1}: these programs did not build: {r['build_failed']}")
         if r["ctest_exit"] or r["failed"]:
             failures.append(f"shard {r['index'] + 1}: {len(r['failed'])} failed tests, ctest exit {r['ctest_exit']}")
-    if any(g["ctest_exit"] or g["failed"] or g["skipped"] for g in gates):
+    if any(g["ctest_exit"] or g["failed"] or (g["skipped"] and not args.gate_may_skip) for g in gates):
         failures.append("the sim gate did not pass")
 
     total = sum(sum(r["ran"].values()) for r in [*reports, *gates])
@@ -458,6 +458,8 @@ def main():
         command.set_defaults(function=function)
         if name in ("test", "gate", "verify"):
             command.add_argument("--reports", default="reports")
+        if name == "verify":
+            command.add_argument("--gate-may-skip", action="store_true", help="the sim gate skips in this build")
         if name != "verify":
             command.add_argument("--build-dir", default="build")
             command.add_argument("--index", type=int, required=True, help="which part, from 0")

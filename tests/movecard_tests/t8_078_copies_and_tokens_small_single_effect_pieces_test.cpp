@@ -370,6 +370,7 @@ TEST_F(T8078CopiesAndTokensTest, TokenBlockingTriggeredAttackerBlocksTheAttacker
     ges.sendToGame(game);
     Server_Card *cat = findIn(players[1], ZoneNames::TABLE, QStringLiteral("Cat Token"));
     ASSERT_NE(cat, nullptr);
+    const int catId = cat->getId(); // the undo destroys the token
     const CombatAttack *attack = game->getCombat().findBlockedAttack(players[1]->getPlayerId(), cat->getId());
     ASSERT_NE(attack, nullptr);
     EXPECT_EQ(attack->attackerCardId, bear->getId());
@@ -381,7 +382,7 @@ TEST_F(T8078CopiesAndTokensTest, TokenBlockingTriggeredAttackerBlocksTheAttacker
     undoGes.sendToGame(game);
     EXPECT_EQ(findIn(players[1], ZoneNames::TABLE, QStringLiteral("Cat Token")), nullptr);
     EXPECT_NE(game->getCombat().findBlockedAttack(players[1]->getPlayerId(), brimaz->getId()), nullptr);
-    EXPECT_EQ(game->getCombat().blockedAttackCount(players[1]->getPlayerId(), cat->getId()), 0);
+    EXPECT_EQ(game->getCombat().blockedAttackCount(players[1]->getPlayerId(), catId), 0);
 }
 
 // Purphoros's Intervention / Urabrask's Forge: `TokenPower$ X` alone makes an X/1 (the script prints `*/1`).

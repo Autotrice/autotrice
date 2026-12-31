@@ -7,8 +7,12 @@
 
 #include <algorithm>
 #include <gtest/gtest.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/utility/monotonic_clock.h>
 #include <limits>
+
+// The server library refers to it, and the sanitized build links that part of the library in.
+RNG_Abstract *rng = nullptr;
 
 namespace
 {

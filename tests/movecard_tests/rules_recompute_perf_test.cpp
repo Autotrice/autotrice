@@ -5,6 +5,7 @@
  *  @ingroup Tests
  */
 
+#include "../support/sanitizer_skip.h"
 #include "game/effect_handler.h"
 #include "game/effect_support.h"
 #include "game/game_config.h"
@@ -669,6 +670,7 @@ protected:
 
 TEST_F(RulesRecomputePerfTest, LargeBoardCommandLatency)
 {
+    SKIP_UNDER_ADDRESS_SANITIZER("a latency limit");
     QList<Server_Card *> lands;
     QList<Server_Card *> flyers;
     Server_Card *bolt = nullptr;
@@ -831,6 +833,7 @@ TEST_F(RulesRecomputePerfTest, ReadOnlyCommandsSkipRecompute)
 
 TEST_F(RulesRecomputePerfTest, LargeBoardWithTypeChangersAndPayPreview)
 {
+    SKIP_UNDER_ADDRESS_SANITIZER("a latency limit");
     QList<Server_Card *> lands;
     QList<Server_Card *> flyers;
     Server_Card *bolt = nullptr;
@@ -1166,6 +1169,7 @@ TEST_F(RulesRecomputePerfTest, OffBoardStaticIndexesTriggerGrantUnderEvalScope)
 
 TEST_F(RulesRecomputePerfTest, MassTokenCreationLatency)
 {
+    SKIP_UNDER_ADDRESS_SANITIZER("a latency limit");
     QList<Server_Card *> lands;
     QList<Server_Card *> flyers;
     Server_Card *bolt = nullptr;
@@ -1254,6 +1258,7 @@ TEST_F(RulesRecomputePerfTest, MassTokenCreationLatency)
 // sends nothing, a pump on every creature sends each changed card once, and both stay within the limits above.
 TEST_F(RulesRecomputePerfTest, CardEffectsEventOnALargeBoard)
 {
+    SKIP_UNDER_ADDRESS_SANITIZER("a latency limit");
     QList<Server_Card *> lands;
     QList<Server_Card *> flyers;
     Server_Card *bolt = nullptr;
@@ -1508,6 +1513,7 @@ TEST_F(RulesRecomputePerfTest, AbilityFactsParityAndLatency)
 
 TEST_F(RulesRecomputePerfTest, ShocklandPromptSnapshotAndTurnLatency)
 {
+    SKIP_UNDER_ADDRESS_SANITIZER("a latency limit");
     QList<Server_Card *> lands;
     QList<Server_Card *> flyers;
     Server_Card *bolt = nullptr;
@@ -1596,11 +1602,13 @@ TEST_F(RulesRecomputePerfTest, ShocklandPromptSnapshotAndTurnLatency)
 /// still looks for the removal each time.
 TEST_F(RulesRecomputePerfTest, TurnChangeAndCyclingLatencyWithAbilityRemoval)
 {
+    SKIP_UNDER_ADDRESS_SANITIZER("a latency limit");
     measureTurnChangeWithAbilityRemoval(false);
 }
 
 TEST_F(RulesRecomputePerfTest, TurnChangeAndCyclingLatencyWithAbilityRemovalAndUnsureTypes)
 {
+    SKIP_UNDER_ADDRESS_SANITIZER("a latency limit");
     measureTurnChangeWithAbilityRemoval(true);
 }
 
@@ -1751,6 +1759,7 @@ TEST_F(RulesRecomputePerfTest, StolenPermanentOwnerParity)
 
 TEST_F(RulesRecomputePerfTest, MultiPlayerTokenAndDamageLatency)
 {
+    SKIP_UNDER_ADDRESS_SANITIZER("a latency limit");
     QList<Server_Card *> lands;
     QList<Server_Card *> flyers;
     Server_Card *bolt = nullptr;
@@ -2067,6 +2076,7 @@ TEST_F(RulesRecomputePerfTest, ReplacementIndexLatency)
 
 TEST_F(RulesRecomputePerfTest, BulkTokenRemovalAndUndoLatency)
 {
+    SKIP_UNDER_ADDRESS_SANITIZER("a latency limit");
     QList<Server_Card *> lands;
     QList<Server_Card *> flyers;
     Server_Card *bolt = nullptr;

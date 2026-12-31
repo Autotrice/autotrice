@@ -172,7 +172,8 @@ jobs:
         shell: bash
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: python3 .ci/server_test_shards.py verify
+        # The sim gate's games skip themselves under AddressSanitizer: they outlast the test timeout.
+        run: python3 .ci/server_test_shards.py verify --gate-may-skip
 
   cache:
     name: Sanitizer compiler cache
