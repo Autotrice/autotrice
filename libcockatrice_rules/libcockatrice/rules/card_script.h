@@ -18,6 +18,8 @@
  * reading `ALTERNATE`. Ability-like values (`A:`, `T:`, `S:`, `R:` lines and ability SVars)
  * are ` | `-separated `Key$ Value` pairs.
  */
+class QReadWriteLock;
+
 namespace rules
 {
 
@@ -25,22 +27,24 @@ struct ParsedSpecs;
 struct CachedFaceSupport;
 struct CachedMemoryUse;
 
+/// Guards every SpecCache slot: the three lookups that fill them and the copy of a face, which reads them.
+QReadWriteLock &specCacheLock();
+
 /// Lazily built parse of a face's `T:` and `R:` lines (see parsed_specs.h), checkSupport() verdict and memoryUseOf()
-/// answer. Copying a face does not copy them, so a copy that is then edited cannot serve stale answers. Each entry
-/// also keeps a copy of the face it was made from and is used only while sameFaceContent() says the face still
-/// matches it, so a face edited in place is read afresh too.
+/// answer. Each entry keeps a copy of the face it was made from and is used only while sameFaceContent() says the face
+/// still matches it, so a face edited in place is read afresh. That check is also why a copy of a face can share the
+/// entries: a temporary copy is served without working the answer out again, and a copy that is then edited rebuilds
+/// its own. The face an entry keeps has empty slots (clear()), so entries never hold on to older entries.
 struct SpecCache
 {
     SpecCache() = default;
-    SpecCache(const SpecCache &) noexcept
-    {
-    }
-    SpecCache &operator=(const SpecCache &) noexcept
+    SpecCache(const SpecCache &other) noexcept;
+    SpecCache &operator=(const SpecCache &other) noexcept;
+    void clear() noexcept
     {
         parsed.reset();
         support.reset();
         memory.reset();
-        return *this;
     }
     std::shared_ptr<const ParsedSpecs> parsed;
     std::shared_ptr<const CachedFaceSupport> support;

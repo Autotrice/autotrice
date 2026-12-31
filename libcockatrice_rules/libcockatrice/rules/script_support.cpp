@@ -11075,19 +11075,10 @@ struct CachedFaceSupport
     }
 };
 
-namespace
-{
-QReadWriteLock &supportCacheLock()
-{
-    static QReadWriteLock lock;
-    return lock;
-}
-} // namespace
-
 FaceSupport checkSupport(const CardFace &face)
 {
     {
-        QReadLocker locker(&supportCacheLock());
+        QReadLocker locker(&specCacheLock());
         if (const auto &cached = face.specCache.support; cached && !memoryProbeActive() && cached->matches(face)) {
             return cached->result;
         }
@@ -11323,8 +11314,9 @@ FaceSupport checkSupport(const CardFace &face)
         line.reasons = attributedZoneReasons(line.reasons);
     }
     auto cached = std::make_shared<CachedFaceSupport>(CachedFaceSupport{result, face, registryGeneration});
+    cached->source.specCache.clear();
     if (!memoryProbeActive()) {
-        QWriteLocker locker(&supportCacheLock());
+        QWriteLocker locker(&specCacheLock());
         face.specCache.support = std::move(cached);
     }
     return result;

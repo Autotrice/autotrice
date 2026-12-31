@@ -24,8 +24,8 @@ namespace rules
 /// per-command watcher, replacement and static scans do not parse the same strings again.
 ///
 /// The specs keep a copy of the face they were read from and are rebuilt once sameFaceContent() says the face no longer
-/// matches it: any edit to any line, not only one that changes how many lines there are. A copy of a CardFace starts
-/// with an empty cache.
+/// matches it (any edit to any line, not only one that changes how many lines there are) or once
+/// EffectRegistry::generation() moves. A copy of a CardFace shares the specs until it is edited.
 struct ParsedSpecs
 {
     QList<TriggerSpec> triggers;
@@ -39,6 +39,7 @@ struct ParsedSpecs
     QList<std::shared_ptr<const AbilityChangeSpec>> abilityChanges; ///< null for a line that changes no abilities
     AbilityFacts abilityFacts;                                      ///< AbilityFacts::ofFace
     CardFace source; ///< the face these specs were read from (shares its data while the face is not edited)
+    quint64 registryGeneration = 0; ///< EffectRegistry::generation() when they were read
 };
 
 /// The parsed lines of @p face. Safe from several game threads. The pointer keeps the specs alive on its own: a

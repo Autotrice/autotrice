@@ -69,6 +69,46 @@ TEST(FaceCacheContentsTest, ParsedSpecsFollowATriggerLineRewrite)
     EXPECT_EQ(cachedTriggerSpec(face, face.triggers.first()).event, TriggerSpec::Event::Phase);
 }
 
+// An SVar holds the rest of a line's chain: the same line parses differently once the SVar is rewritten.
+TEST(FaceCacheContentsTest, ParsedSpecsFollowAnSVarOnlyRewrite)
+{
+    CardFace face = faceOf(QStringLiteral("S:Mode$ Continuous | Affected$ Card.Self | AddPower$ X\n"
+                                          "SVar:X:Number$1\n"));
+    const auto before = parsedSpecs(face);
+    ASSERT_EQ(before->ptStatics.size(), 1);
+
+    face.svars[QStringLiteral("X")] = QStringLiteral("Number$2");
+    const auto after = parsedSpecs(face);
+    EXPECT_NE(after, before) << "specs made before the SVar changed are stale";
+    EXPECT_EQ(after->source.svars.value(QStringLiteral("X")), QStringLiteral("Number$2"));
+}
+
+TEST(FaceCacheContentsTest, ParsedSpecsFollowTheRegistryGeneration)
+{
+    const CardFace face = faceOf(kEntersTrigger);
+    const auto before = parsedSpecs(face);
+    ASSERT_EQ(parsedSpecs(face), before);
+    const RegisteredApi added(QStringLiteral("TestSpecsGeneration4676"));
+    EXPECT_NE(parsedSpecs(face), before) << "a registration may change how a line parses";
+}
+
+TEST(FaceCacheContentsTest, SupportFollowsATriggerLineRewrite)
+{
+    const RegisteredApi known(QStringLiteral("TestTriggerDraw4676"));
+    CardFace face = faceOf(kEntersTrigger);
+    face.svars[QStringLiteral("TrigOther")] = QStringLiteral("DB$ TestUnknownTrigger4676");
+    const FaceSupport before = checkSupport(face);
+    ASSERT_EQ(before.abilities.size(), 1);
+    ASSERT_TRUE(before.abilities.first().supported)
+        << before.abilities.first().reasons.join(QLatin1Char(',')).toStdString();
+
+    face.triggers[0] = ScriptAbility::parse(QStringLiteral(
+        "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigOther"));
+    const FaceSupport after = checkSupport(face);
+    ASSERT_EQ(after.abilities.size(), 1);
+    EXPECT_FALSE(after.abilities.first().supported) << "nobody registered TestUnknownTrigger4676";
+}
+
 // CachedFaceSupport::matches compared counts and some strings, not the lines' contents.
 TEST(FaceCacheContentsTest, SupportFollowsAnAbilityLineRewrite)
 {
@@ -76,7 +116,8 @@ TEST(FaceCacheContentsTest, SupportFollowsAnAbilityLineRewrite)
     CardFace face = faceOf(QStringLiteral("A:AB$ TestKnown4676 | Cost$ T\n"));
     const FaceSupport before = checkSupport(face);
     ASSERT_EQ(before.abilities.size(), 1);
-    ASSERT_TRUE(before.abilities.first().supported) << before.abilities.first().reasons.join(QLatin1Char(',')).toStdString();
+    ASSERT_TRUE(before.abilities.first().supported)
+        << before.abilities.first().reasons.join(QLatin1Char(',')).toStdString();
 
     face.abilities[0] = ScriptAbility::parse(QStringLiteral("AB$ TestUnknown4676 | Cost$ T"));
     const FaceSupport after = checkSupport(face);
@@ -116,27 +157,49 @@ TEST(FaceCacheContentsTest, MemoryUseFollowsALineRewrite)
     EXPECT_FALSE(memoryUseOf(face).persistsRemembered) << "nothing remembers any more";
 }
 
-// A copy of a face starts with no cached answers, so a cache made for one face is never read for another.
-TEST(FaceCacheContentsTest, ACopyStartsWithEmptyCaches)
+TEST(FaceCacheContentsTest, MemoryUseFollowsATriggerLineRewrite)
+{
+    const RegisteredApi writer(QStringLiteral("TestMemoryWriter4676"));
+    CardFace face = faceOf(QStringLiteral("A:AB$ TestMemoryWriter4676 | Cost$ T | RememberObjects$ Self\n"
+                                          "T:Mode$ Phase | Phase$ Upkeep | Execute$ TrigDraw\n"
+                                          "SVar:TrigDraw:DB$ Draw | Defined$ Remembered | NumCards$ 1\n"
+                                          "SVar:TrigPlain:DB$ Draw | Defined$ You | NumCards$ 1\n"));
+    ASSERT_TRUE(memoryUseOf(face).persistsRemembered);
+
+    face.triggers[0] = ScriptAbility::parse(QStringLiteral("Mode$ Phase | Phase$ Upkeep | Execute$ TrigPlain"));
+    EXPECT_FALSE(memoryUseOf(face).persistsRemembered) << "nothing reads the memory any more";
+}
+
+// A copy of a face shares the answers, so a temporary copy does not work them out again; once it is edited it makes
+// its own and leaves the original's alone.
+TEST(FaceCacheContentsTest, ACopySharesAnswersUntilItIsEdited)
 {
     const CardFace face = faceOf(kEntersTrigger);
-    parsedSpecs(face);
+    const auto specs = parsedSpecs(face);
     checkSupport(face);
     memoryUseOf(face);
-    const CardFace copy = face;
-    EXPECT_FALSE(copy.specCache.parsed);
-    EXPECT_FALSE(copy.specCache.support);
-    EXPECT_FALSE(copy.specCache.memory);
+    CardFace copy = face;
+    EXPECT_EQ(parsedSpecs(copy), specs);
+    EXPECT_EQ(copy.specCache.support, face.specCache.support);
+    EXPECT_EQ(copy.specCache.memory, face.specCache.memory);
+    EXPECT_FALSE(specs->source.specCache.parsed) << "an entry holds no older entries";
+
+    copy.triggers[0] = ScriptAbility::parse(QStringLiteral("Mode$ Phase | Phase$ Upkeep | Execute$ TrigDraw"));
+    EXPECT_EQ(parsedSpecs(copy)->triggers.first().event, TriggerSpec::Event::Phase);
+    checkSupport(copy);
+    EXPECT_NE(copy.specCache.support, face.specCache.support);
+    EXPECT_EQ(parsedSpecs(face), specs);
 }
 
 // sameFaceContent is what every per-face cache asks (and the server's caches of derived faces). Each field of CardFace
 // must count: one it forgot would leave an edit of that field unseen.
 TEST(SameFaceContentTest, EveryFieldCounts)
 {
-    const CardFace base = faceOf(kEntersTrigger + QStringLiteral("A:AB$ Draw | Cost$ T | NumCards$ 1\n"
-                                                                 "S:Mode$ Continuous | Affected$ Card.Self | AddPower$ 1\n"
-                                                                 "R:Event$ Moved | ValidCard$ Card.Self | Layer$ Other\n"
-                                                                 "K:Flying\n"));
+    const CardFace base =
+        faceOf(kEntersTrigger + QStringLiteral("A:AB$ Draw | Cost$ T | NumCards$ 1\n"
+                                               "S:Mode$ Continuous | Affected$ Card.Self | AddPower$ 1\n"
+                                               "R:Event$ Moved | ValidCard$ Card.Self | Layer$ Other\n"
+                                               "K:Flying\n"));
     ASSERT_TRUE(sameFaceContent(base, base));
     ASSERT_TRUE(sameFaceContent(base, CardFace(base)));
 
@@ -179,7 +242,8 @@ TEST(SameFaceContentTest, EveryFieldCounts)
 // missed most fields and compared svars by count.
 TEST(SameFaceContentTest, ServerFaceCachesAskSameFace)
 {
-    const QString root = QStringLiteral(COCKATRICE_SOURCE_DIR) + QStringLiteral("/libcockatrice_network/libcockatrice/network/server");
+    const QString root =
+        QStringLiteral(COCKATRICE_SOURCE_DIR) + QStringLiteral("/libcockatrice_network/libcockatrice/network/server");
     const QRegularExpression keyedByFace(
         QStringLiteral(R"((map|QHash|QMap)<\s*(std::pair<\s*)?const (rules::)?CardFace\s*\*[^;]*>\s+cache;)"));
     int caches = 0;

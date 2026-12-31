@@ -35,8 +35,8 @@ struct MemoryUse
     bool writesAsItEnters = false;
 };
 
-/// What memoryUseOf keeps on CardFace::specCache: the answer, the face it is for (sharing its data while the face is not
-/// edited) and EffectRegistry::generation() when it was worked out. A face edited since, or a check registered or
+/// What memoryUseOf keeps on CardFace::specCache: the answer, the face it is for (sharing its data while the face is
+/// not edited) and EffectRegistry::generation() when it was worked out. A face edited since, or a check registered or
 /// removed since, makes it stale.
 struct CachedMemoryUse
 {

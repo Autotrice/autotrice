@@ -1186,6 +1186,11 @@ bool hasReadableStrippedCda(const rules::CardFace &printed)
 
 } // namespace
 
+const rules::CardFace *strippedFaceForTest(const rules::CardFace *printed)
+{
+    return strippedFaceFor(printed);
+}
+
 namespace
 {
 
@@ -1268,6 +1273,11 @@ const rules::CardFace *exchangedFaceFor(const rules::CardFace *own, const rules:
 }
 
 } // namespace
+
+const rules::CardFace *exchangedFaceForTest(const rules::CardFace *own, const rules::CardFace *received)
+{
+    return exchangedFaceFor(own, received);
+}
 
 const rules::CardFace *swappedTextBoxFaceOf(Server_Game *game, const Server_Card *card)
 {

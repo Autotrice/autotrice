@@ -10,8 +10,8 @@
 
 #include <QReadLocker>
 #include <QReadWriteLock>
-#include <QWriteLocker>
 #include <QSet>
+#include <QWriteLocker>
 
 namespace rules
 {
@@ -230,12 +230,6 @@ MemoryUse compute(const CardFace &face)
     return use;
 }
 
-QReadWriteLock &memoryCacheLock()
-{
-    static QReadWriteLock lock;
-    return lock;
-}
-
 } // namespace
 
 bool memoryProbeActive()
@@ -285,7 +279,7 @@ MemoryUse memoryUseOf(const CardFace &face)
         return {};
     }
     {
-        QReadLocker locker(&memoryCacheLock());
+        QReadLocker locker(&specCacheLock());
         if (const auto &cached = face.specCache.memory; cached && cached->matches(face)) {
             return cached->use;
         }
@@ -293,7 +287,8 @@ MemoryUse memoryUseOf(const CardFace &face)
     // Read before computing, so a registration made meanwhile leaves this answer stale rather than current.
     const quint64 generation = EffectRegistry::instance().generation();
     auto cached = std::make_shared<CachedMemoryUse>(CachedMemoryUse{compute(face), face, generation});
-    QWriteLocker locker(&memoryCacheLock());
+    cached->source.specCache.clear();
+    QWriteLocker locker(&specCacheLock());
     face.specCache.memory = cached;
     return cached->use;
 }

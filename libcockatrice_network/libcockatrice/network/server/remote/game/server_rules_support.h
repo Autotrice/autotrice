@@ -165,6 +165,11 @@ QString mergeBlock(const rules::CardScriptLibrary &library, const Server_Card *h
 bool mutateLeavingSupported();
 void setMutateLeavingSupportedForTest(bool supported);
 
+/// The per-thread caches of derived faces (text box stripped, text boxes exchanged), for tests: each keeps
+/// one face per source face, rebuilt in place once a source face no longer matches.
+const rules::CardFace *strippedFaceForTest(const rules::CardFace *printed);
+const rules::CardFace *exchangedFaceForTest(const rules::CardFace *own, const rules::CardFace *received);
+
 /// U-MECH-MUTATE: merges @p spell into @p host, taking it out of its zone (@p over puts it on top): updates the host's
 /// annotation, notes a Mutates event on it and invalidates the eval cache. False, changing nothing, when mergeBlock
 /// refuses; @p reason says why.
