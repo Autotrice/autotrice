@@ -72,34 +72,7 @@ const rules::TriggerEventRule &damageRule()
 
 // ---- The server: two players, a library of made-up cards -----------------------------------------------------
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *server, const ServerInfo_User &info) : Server_AbstractUserInterface(server)
-    {
-        setUserInfo(info);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &) override
-    {
-    }
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using movecard_test::QuietUserInterface;
 
 using movecard_test::ScriptedServer;
 

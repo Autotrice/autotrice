@@ -59,16 +59,7 @@ using movecard_test::LowestRng;
 
 using movecard_test::QuietUserInterface;
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    bool hasLibrary = true;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return hasLibrary ? &library : nullptr;
-    }
-};
+using movecard_test::ScriptedServer;
 
 /// The real script of @p file ("h/high_tide.txt"), or an empty string.
 QString realScript(const QString &file)

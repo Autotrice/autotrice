@@ -75,20 +75,7 @@ using movecard_test::LowestRng;
 using movecard_test::QuietUserInterface;
 
 /// A server with a card script library, as Servatrice has when game/forge_cardsfolder is set.
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    bool hasLibrary = true;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return hasLibrary ? &library : nullptr;
-    }
-    int getPromptTimeoutSeconds() const override
-    {
-        return 3;
-    }
-};
+using ScriptedServer = movecard_test::PromptTimeoutScriptedServer<3>;
 
 const char *kScripts[][2] = {
     {"counterspell", "Name:Test Counterspell\nManaCost:U U\nTypes:Instant\n"

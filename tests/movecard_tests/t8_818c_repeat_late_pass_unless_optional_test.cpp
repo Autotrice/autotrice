@@ -45,20 +45,7 @@ RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 namespace
 {
 
-class QuietRng : public RNG_Abstract
-{
-public:
-    std::deque<int> queue; ///< the next results, front first; the low end once it runs out
-    unsigned int rand(int min, int) override
-    {
-        if (queue.empty()) {
-            return static_cast<unsigned int>(min);
-        }
-        const int next = queue.front();
-        queue.pop_front();
-        return static_cast<unsigned int>(next);
-    }
-};
+using QuietRng = movecard_test::QueuedRng;
 
 using movecard_test::QuietUserInterface;
 

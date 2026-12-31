@@ -47,19 +47,7 @@ using movecard_test::LowestRng;
 
 using movecard_test::QuietUserInterface;
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-    int getPromptTimeoutSeconds() const override
-    {
-        return 5;
-    }
-};
+using ScriptedServer = movecard_test::PromptTimeoutScriptedServer<5>;
 
 const char *kScripts[][2] = {
     {"raise", "Name:Test Raise\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ "

@@ -67,45 +67,7 @@ namespace
 
 using movecard_test::LowestRng;
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &container) override
-    {
-        for (const GameEvent &event : container.event_list()) {
-            if (event.HasExtension(Event_RevealCards::ext)) {
-                const auto &reveal = event.GetExtension(Event_RevealCards::ext);
-                reveals.append({event.player_id(), reveal.cards_size()});
-            }
-            if (event.HasExtension(Event_GameLogNotice::ext)) {
-                notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
-            }
-        }
-    }
-    QList<int> notices;
-    QList<std::pair<int, int>> reveals; ///< (whose hand, how many cards this user was shown)
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using QuietUserInterface = movecard_test::RevealRecordingUserInterface;
 
 /// A server with a card script library, as Servatrice has when game/forge_cardsfolder is set.
 using movecard_test::ScriptedServer;

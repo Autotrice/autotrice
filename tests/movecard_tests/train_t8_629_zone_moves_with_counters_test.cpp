@@ -53,16 +53,7 @@ bool supported(const char *ability)
     return s.abilities.size() == 1 && s.abilities[0].supported;
 }
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    int calls = 0; ///< how often something drew a number (a shuffle draws one per card)
-    unsigned int rand(int min, int) override
-    {
-        ++calls;
-        return static_cast<unsigned int>(min);
-    }
-};
+using LowestRng = movecard_test::CountingRng;
 
 using movecard_test::QuietUserInterface;
 

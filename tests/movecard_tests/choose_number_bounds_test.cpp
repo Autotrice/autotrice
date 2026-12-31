@@ -43,15 +43,7 @@ namespace
 
 /// Returns the lowest number unless the test queued draws: then each call takes the next one, so a number drawn
 /// twice by mistake is visible as a different value.
-class QuietRng : public RNG_Abstract
-{
-public:
-    QList<unsigned int> queued;
-    unsigned int rand(int min, int) override
-    {
-        return queued.isEmpty() ? static_cast<unsigned int>(min) : queued.takeFirst();
-    }
-};
+using QuietRng = movecard_test::ListQueuedRng;
 
 using movecard_test::QuietUserInterface;
 

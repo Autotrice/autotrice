@@ -79,19 +79,7 @@ public:
     }
 };
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-    int getPromptTimeoutSeconds() const override
-    {
-        return 5;
-    }
-};
+using ScriptedServer = movecard_test::PromptTimeoutScriptedServer<5>;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},

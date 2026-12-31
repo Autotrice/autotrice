@@ -104,16 +104,7 @@ public:
     QList<Event_GameLogNotice> all;
 };
 
-class ScriptedServer : public FakeServer
-{
-public:
-    using Server::addRoom;
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},

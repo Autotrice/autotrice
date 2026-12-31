@@ -38,16 +38,7 @@ RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 namespace
 {
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    int calls = 0;
-    unsigned int rand(int min, int) override
-    {
-        ++calls;
-        return static_cast<unsigned int>(min);
-    }
-};
+using LowestRng = movecard_test::CountingRng;
 
 using movecard_test::QuietUserInterface;
 

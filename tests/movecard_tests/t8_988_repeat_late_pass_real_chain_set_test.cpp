@@ -75,20 +75,7 @@ QStringList reasonsOf(const QString &text)
     return s.abilities.isEmpty() ? QStringList{QStringLiteral("no-ability")} : s.abilities[0].reasons;
 }
 
-class QuietRng : public RNG_Abstract
-{
-public:
-    std::deque<int> queue; ///< the next results, front first; the low end once it runs out
-    unsigned int rand(int min, int) override
-    {
-        if (queue.empty()) {
-            return static_cast<unsigned int>(min);
-        }
-        const int next = queue.front();
-        queue.pop_front();
-        return static_cast<unsigned int>(next);
-    }
-};
+using QuietRng = movecard_test::QueuedRng;
 
 using movecard_test::QuietUserInterface;
 

@@ -45,19 +45,7 @@ using movecard_test::QuietRng;
 
 using movecard_test::QuietUserInterface;
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    int getPromptTimeoutSeconds() const override
-    {
-        return 1;
-    }
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using ScriptedServer = movecard_test::PromptTimeoutScriptedServer<1>;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},

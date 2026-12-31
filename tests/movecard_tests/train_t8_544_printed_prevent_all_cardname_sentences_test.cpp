@@ -47,16 +47,7 @@ using movecard_test::LowestRng;
 using movecard_test::QuietUserInterface;
 
 /// A server with a card script library, as Servatrice has when game/forge_cardsfolder is set.
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    bool hasLibrary = true;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return hasLibrary ? &library : nullptr;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     // The three printed forms (K: lines), each on a creature.

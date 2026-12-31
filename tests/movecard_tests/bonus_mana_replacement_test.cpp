@@ -47,16 +47,7 @@ using movecard_test::LowestRng;
 
 using movecard_test::QuietUserInterface;
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    bool hasLibrary = true;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return hasLibrary ? &library : nullptr;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kReflected = "SVar:TrigMana:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | "
                          "Defined$ You\n";

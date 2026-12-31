@@ -50,16 +50,7 @@ RNG_Abstract *rng = nullptr; // standalone test: it owns the one definition of `
 namespace
 {
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    int calls = 0;
-    unsigned int rand(int min, int) override
-    {
-        ++calls;
-        return static_cast<unsigned int>(min);
-    }
-};
+using LowestRng = movecard_test::CountingRng;
 
 using movecard_test::QuietUserInterface;
 
