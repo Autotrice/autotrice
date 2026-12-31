@@ -23,13 +23,15 @@ bool hasTransformLines(const rules::CardFace &face);
 /// player turning the card over by hand) reaches it through Server_Game::noteTransformed and the EnterPromptQueue.
 ///
 /// Appends the bodies of the face's lines to @p out. A line the server doesn't automate appends a notice that names the
-/// card and the text to follow by hand, never nothing. Returns a reason (with @p out unchanged) when an automated body
-/// can't be worked out on this board. As with any plan, an unanswered `ctx.ask` stops it.
-QString planTransformLines(const EffectPlanContext &ctx,
-                           Server_Card *card,
-                           Server_Player *controller,
-                           const rules::CardFace &toFace,
-                           QList<std::shared_ptr<PlannedEffect>> &out);
+/// card and the text to follow by hand, never nothing. An automated body that can't be worked out on this board
+/// appends such a notice too, with the reason: a line never stops the turn itself. A permanent that is a copy of
+/// something else doesn't have its own card's text (CR 707.2), so nothing is appended for it. As with any plan, an
+/// unanswered `ctx.ask` stops it.
+void planTransformLines(const EffectPlanContext &ctx,
+                        Server_Card *card,
+                        Server_Player *controller,
+                        const rules::CardFace &toFace,
+                        QList<std::shared_ptr<PlannedEffect>> &out);
 
 } // namespace effecthandlers
 

@@ -261,7 +261,7 @@ protected:
     }
 
     /// review-B3 follow-up: the transform's ChoosePlayer body carries a key the body can't honour, so the body is
-    /// refused: nobody is asked, nothing is chosen and the card does not turn to @p back.
+    /// refused: nobody is asked and nothing is chosen. #4809: the card still turns to @p back, with a notice.
     void expectBodyRefused(const char *front, const char *back)
     {
         startGame();
@@ -276,10 +276,21 @@ protected:
         const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
         ASSERT_FALSE(stack.isEmpty());
         GameEventStorage done;
-        resolve(players[0], stack.last(), done);
+        ASSERT_EQ(resolve(players[0], stack.last(), done), Response::RespOk);
         EXPECT_EQ(game->getPendingResolve(), nullptr) << "the body is refused before anyone is asked";
-        EXPECT_NE(card->getActiveFace(), back);
+        EXPECT_EQ(card->getActiveFace(), back) << "a line that can't be worked out never stops the turn";
         EXPECT_EQ(card->getChosenPlayerId(), -1);
+        int notices = 0;
+        for (const auto *item : done.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            notices += event.HasExtension(Event_GameLogNotice::ext) &&
+                       event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
+                           Event_GameLogNotice::CARD_PARTIALLY_RESOLVED;
+        }
+        EXPECT_EQ(notices, 1) << "the players are told what is left to them";
+        GameEventStorage undone;
+        ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+        EXPECT_NE(card->getActiveFace(), back);
     }
 };
 
@@ -400,7 +411,7 @@ TEST_F(T81052TransformReplacementBodiesTest, TheTransformChoosesTheControllerWhe
 }
 
 // review-B3 follow-up: a ChoosePlayer key the body can't honour (a random pick, a branch spliced after the pick, a
-// condition on the pick) refuses the body: nobody is asked, nothing is chosen and the card stays as it was.
+// condition on the pick) refuses the body: nobody is asked and nothing is chosen, and the card turns with a notice.
 TEST_F(T81052TransformReplacementBodiesTest, TheTransformRefusesARandomPlayerPick)
 {
     expectBodyRefused("Test Ember", "Test Blaze");

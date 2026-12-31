@@ -46,37 +46,40 @@ bool effecthandlers::hasTransformLines(const rules::CardFace &face)
     return std::any_of(face.replacements.cbegin(), face.replacements.cend(), isTransformLine);
 }
 
-QString effecthandlers::planTransformLines(const EffectPlanContext &ctx,
-                                           Server_Card *card,
-                                           Server_Player *controller,
-                                           const rules::CardFace &toFace,
-                                           QList<std::shared_ptr<PlannedEffect>> &out)
+void effecthandlers::planTransformLines(const EffectPlanContext &ctx,
+                                        Server_Card *card,
+                                        Server_Player *controller,
+                                        const rules::CardFace &toFace,
+                                        QList<std::shared_ptr<PlannedEffect>> &out)
 {
-    QList<std::shared_ptr<PlannedEffect>> planned;
+    if (!card->getCopyOf().isEmpty()) {
+        return;
+    }
     for (const rules::ScriptAbility &line : toFace.replacements) {
         if (!isTransformLine(line)) {
             continue;
         }
+        QString text = line.param(QStringLiteral("Description")).trimmed();
+        text.replace(QLatin1String("CARDNAME"), toFace.name);
+        const auto leaveToPlayers = [&](const QString &why) {
+            out.append(std::make_shared<TransformLineNoticeEffect>(
+                controller, card, text.isEmpty() ? why : QStringLiteral("%1: %2").arg(why, text)));
+        };
         const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(toFace, line);
         if (!(spec.events & rules::ReplacementSpec::TransformEvent) || !spec.runChain || !spec.bodySupported(toFace)) {
-            QString text = line.param(QStringLiteral("Description")).trimmed();
-            text.replace(QLatin1String("CARDNAME"), toFace.name);
-            planned.append(std::make_shared<TransformLineNoticeEffect>(
-                controller, card,
-                text.isEmpty()
-                    ? QStringLiteral("what happens as it transforms into %1 is not automated; do it by hand")
-                          .arg(toFace.name)
-                    : QStringLiteral("what happens as it transforms is not automated; do it by hand: %1").arg(text)));
+            leaveToPlayers(text.isEmpty()
+                               ? QStringLiteral("what happens as it transforms into %1 is not automated; do it by hand")
+                                     .arg(toFace.name)
+                               : QStringLiteral("what happens as it transforms is not automated; do it by hand"));
             continue;
         }
         ReplacementBodyRequest request{ctx, card, controller, controller, toFace, spec};
         request.enforceAllowList = false; // bodySupported was checked just above
         QList<std::shared_ptr<PlannedEffect>> body;
         if (const QString reason = planReplacementBody(request, body); !reason.isEmpty()) {
-            return reason;
+            leaveToPlayers(reason);
+            continue;
         }
-        planned.append(body);
+        out.append(body);
     }
-    out.append(planned);
-    return {};
 }
