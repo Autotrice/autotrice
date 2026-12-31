@@ -1504,7 +1504,7 @@ public:
         undoStep.playerId = holder->getPlayerId();
         undoStep.countered = snapshotCard(card, holder->getPlayerId(), holder->getPlayerId(), destination, x);
         undoStep.counteredStackIndex = qMax(0, int(stack->getCards().indexOf(card)));
-        undoStep.counteredGlobalIndex = game->globalStackIndexOf(holder->getPlayerId(), card->getId());
+        undoStep.counteredGlobalIndex = game->stack().globalStackIndexOf(holder->getPlayerId(), card->getId());
         // The move deletes the arrows at this spell's targets; undo draws them again.
         snapshotArrowsOf(game, card, undoStep.counteredArrows);
         const QString name = nameOf(card);

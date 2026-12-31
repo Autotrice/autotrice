@@ -1014,13 +1014,13 @@ TEST_F(UndoAfterAPlayerIsOutTest, SpellOfAPlayerWhoLeftStaysOffTheStack)
     cmd->set_y(0);
     cmd->mutable_cards_to_move()->add_card()->set_card_id(put(players[0], "Test Doom", ZoneNames::HAND)->getId());
     ASSERT_EQ(send(players[0], move), Response::RespOk);
-    ASSERT_EQ(game->getStackOrder().size(), 2);
+    ASSERT_EQ(game->stack().getStackOrder().size(), 2);
     GameCommand leave;
     leave.MutableExtension(Command_LeaveGame::ext);
     const int left = players[1]->getPlayerId();
     ASSERT_EQ(send(players[1], leave), Response::RespOk);
     undo(players[0]);
-    for (const StackRef &ref : game->getStackOrder()) {
+    for (const StackRef &ref : game->stack().getStackOrder()) {
         EXPECT_NE(ref.playerId, left);
     }
 }

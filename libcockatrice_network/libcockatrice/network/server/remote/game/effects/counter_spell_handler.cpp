@@ -429,7 +429,7 @@ void executeCounterStep(Server_Game *game,
     undoStep.playerId = holder->getPlayerId();
     undoStep.countered = snapshotCard(countered, holder->getPlayerId(), owner->getPlayerId(), step.destination, step.x);
     undoStep.counteredStackIndex = qMax(0, int(holderStack->getCards().indexOf(countered)));
-    undoStep.counteredGlobalIndex = game->globalStackIndexOf(holder->getPlayerId(), countered->getId());
+    undoStep.counteredGlobalIndex = game->stack().globalStackIndexOf(holder->getPlayerId(), countered->getId());
     // The move deletes the arrows at the countered spell's targets; undo draws them again.
     snapshotArrowsOf(game, countered, undoStep.counteredArrows);
     Event_GameLogNotice notice;
@@ -538,7 +538,7 @@ Server_Card *undoCounterSpellStep(Server_Game *game, const ResolveUndoStep &step
     }
     if (restored) {
         restoreCardState(holder, ZoneNames::STACK, restored, snap, ges);
-        game->setStackSlot(holder->getPlayerId(), restored->getId(), step.counteredGlobalIndex);
+        game->stack().setStackSlot(holder->getPlayerId(), restored->getId(), step.counteredGlobalIndex);
     }
     return restored;
 }

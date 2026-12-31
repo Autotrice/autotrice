@@ -2580,9 +2580,9 @@ TEST_F(CardEffectsTest, UndoCounterspellPutsBothSpellsBackInTheirStackSlots)
     Server_Card *victim = put(players[1], "Test Insight", ZoneNames::STACK);
     Server_Card *middle = put(players[2], "Test Bargain", ZoneNames::STACK);
     Server_Card *counter = put(players[0], "Test Counterspell", ZoneNames::STACK);
-    const int victimSlot = game->globalStackIndexOf(1, victim->getId());
-    const int middleSlot = game->globalStackIndexOf(2, middle->getId());
-    const int counterSlot = game->globalStackIndexOf(0, counter->getId());
+    const int victimSlot = game->stack().globalStackIndexOf(1, victim->getId());
+    const int middleSlot = game->stack().globalStackIndexOf(2, middle->getId());
+    const int counterSlot = game->stack().globalStackIndexOf(0, counter->getId());
     ASSERT_LT(victimSlot, middleSlot);
     ASSERT_LT(middleSlot, counterSlot);
     ASSERT_EQ(arrow(players[0], counter, victim), Response::RespOk);
@@ -2598,9 +2598,9 @@ TEST_F(CardEffectsTest, UndoCounterspellPutsBothSpellsBackInTheirStackSlots)
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Counterspell"), 1);
     const Server_Card *restored = zone(players[1], ZoneNames::STACK)->getCards().first();
     const Server_Card *restoredCounter = zone(players[0], ZoneNames::STACK)->getCards().first();
-    EXPECT_EQ(game->globalStackIndexOf(1, restored->getId()), victimSlot);
-    EXPECT_EQ(game->globalStackIndexOf(2, middle->getId()), middleSlot);
-    EXPECT_EQ(game->globalStackIndexOf(0, restoredCounter->getId()), counterSlot);
+    EXPECT_EQ(game->stack().globalStackIndexOf(1, restored->getId()), victimSlot);
+    EXPECT_EQ(game->stack().globalStackIndexOf(2, middle->getId()), middleSlot);
+    EXPECT_EQ(game->stack().globalStackIndexOf(0, restoredCounter->getId()), counterSlot);
 }
 
 TEST_F(CardEffectsTest, UndoCounterspellRefusesWhenTheCounteredCardMovedAgain)

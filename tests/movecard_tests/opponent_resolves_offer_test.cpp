@@ -625,16 +625,16 @@ TEST_F(OpponentResolvesTest, OfTwoTriggersOnlyTheTopOneIsTheirsUntilItResolved)
     GameCommand draw;
     draw.MutableExtension(Command_DrawCards::ext)->set_number(1);
     ASSERT_EQ(run(players[1], draw), Response::RespOk);
-    ASSERT_EQ(game->getStackOrder().size(), 2);
+    ASSERT_EQ(game->stack().getStackOrder().size(), 2);
     Server_CardZone *stack = players[0]->getZones().value(ZoneNames::STACK);
-    Server_Card *below = stack->getCard(game->getStackOrder().at(0).cardId);
-    Server_Card *top = stack->getCard(game->getStackOrder().at(1).cardId);
+    Server_Card *below = stack->getCard(game->stack().getStackOrder().at(0).cardId);
+    Server_Card *top = stack->getCard(game->stack().getStackOrder().at(1).cardId);
     ASSERT_TRUE(below && top);
     EXPECT_EQ(toldResolver(1, top), players[1]->getPlayerId());
     EXPECT_EQ(toldResolver(1, below), -1);
     EXPECT_EQ(run(players[1], resolveCommand(players[0], below)), Response::RespFunctionNotAllowed);
     ASSERT_EQ(run(players[0], resolveCommand(players[0], top)), Response::RespOk);
-    ASSERT_EQ(game->getStackOrder().size(), 1);
+    ASSERT_EQ(game->stack().getStackOrder().size(), 1);
     EXPECT_EQ(toldResolver(1, below), players[1]->getPlayerId());
 }
 
@@ -644,9 +644,9 @@ TEST_F(OpponentResolvesTest, AControllerResolvesTheirOwnTriggersInEitherOrder)
 {
     startGame();
     ASSERT_NE(upkeepOffer("Test Study", 1, "Test Choice"), nullptr);
-    ASSERT_EQ(game->getStackOrder().size(), 2);
+    ASSERT_EQ(game->stack().getStackOrder().size(), 2);
     Server_CardZone *stack = players[0]->getZones().value(ZoneNames::STACK);
-    Server_Card *below = stack->getCard(game->getStackOrder().at(0).cardId);
+    Server_Card *below = stack->getCard(game->stack().getStackOrder().at(0).cardId);
     ASSERT_NE(below, nullptr);
     EXPECT_EQ(run(players[0], resolveCommand(players[0], below)), Response::RespOk);
 }
@@ -660,12 +660,12 @@ TEST_F(OpponentResolvesTest, AnEarlierOwnTriggerIsNotResolvedFromUnderALaterOne)
     GameCommand draw;
     draw.MutableExtension(Command_DrawCards::ext)->set_number(1);
     ASSERT_EQ(run(players[1], draw), Response::RespOk);
-    ASSERT_EQ(game->getStackOrder().size(), 2);
+    ASSERT_EQ(game->stack().getStackOrder().size(), 2);
     Server_CardZone *stack = players[0]->getZones().value(ZoneNames::STACK);
-    Server_Card *below = stack->getCard(game->getStackOrder().at(0).cardId);
+    Server_Card *below = stack->getCard(game->stack().getStackOrder().at(0).cardId);
     ASSERT_NE(below, nullptr);
     EXPECT_EQ(run(players[0], resolveCommand(players[0], below)), Response::RespContextError);
-    EXPECT_EQ(game->getStackOrder().size(), 2);
+    EXPECT_EQ(game->stack().getStackOrder().size(), 2);
 }
 
 } // namespace

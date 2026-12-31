@@ -182,18 +182,18 @@ TEST_F(ServerGamePimplTest, StackOrderPromptsAndSbaCombatAccessors)
 {
     startGame();
     EXPECT_FALSE(game->stepsWaitOnPlayer());
-    game->stackCardAdded(0, 101);
-    game->stackCardAdded(1, 202);
-    EXPECT_EQ(game->getStackOrder().size(), 2);
-    EXPECT_EQ(game->globalStackIndexOf(0, 101), 0);
-    EXPECT_EQ(game->globalStackIndexOf(1, 202), 1);
+    game->stack().stackCardAdded(0, 101);
+    game->stack().stackCardAdded(1, 202);
+    EXPECT_EQ(game->stack().getStackOrder().size(), 2);
+    EXPECT_EQ(game->stack().globalStackIndexOf(0, 101), 0);
+    EXPECT_EQ(game->stack().globalStackIndexOf(1, 202), 1);
     EXPECT_TRUE(game->stepsWaitOnPlayer());
 
-    game->setStackSlot(1, 202, 0);
-    EXPECT_EQ(game->globalStackIndexOf(1, 202), 0);
-    game->stackCardRemoved(1, 202);
-    game->stackPurgePlayer(0);
-    EXPECT_TRUE(game->getStackOrder().isEmpty());
+    game->stack().setStackSlot(1, 202, 0);
+    EXPECT_EQ(game->stack().globalStackIndexOf(1, 202), 0);
+    game->stack().stackCardRemoved(1, 202);
+    game->stack().stackPurgePlayer(0);
+    EXPECT_TRUE(game->stack().getStackOrder().isEmpty());
 
     PendingResolve pending;
     pending.promptId = game->newPromptId();

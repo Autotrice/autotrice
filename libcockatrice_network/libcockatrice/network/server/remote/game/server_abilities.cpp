@@ -758,7 +758,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         // cost exiles the card, so unlike the battlefield's advisory timing it is refused before anything is paid.
         const Server_Game *game = player->getGame();
         if (game->turn().getActivePlayer() != player->getPlayerId() || !TurnService::isMainPhase(game->turn().getActivePhase()) ||
-            !game->getStackOrder().isEmpty()) {
+            !game->stack().getStackOrder().isEmpty()) {
             return refused(result,
                            QStringLiteral("%1 can only be activated as a sorcery (your main phase, empty stack)")
                                .arg(source->getName()),
@@ -977,7 +977,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         const Server_Game *game = player->getGame();
         const int phase = game->turn().getActivePhase();
         bool otherOnStack = false;
-        for (const StackRef &ref : game->getStackOrder()) {
+        for (const StackRef &ref : game->stack().getStackOrder()) {
             otherOnStack |= !(ref.playerId == player->getPlayerId() && ref.cardId == token->getId());
         }
         // An Equip keyword ability; the Crew, Station, Saddle and Craft keywords are indexed after the Equip ones.
@@ -1154,7 +1154,7 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     if (loyaltyAbility || restriction.sorcerySpeed) {
         const int phase = game->turn().getActivePhase();
         bool otherOnStack = false;
-        for (const StackRef &ref : game->getStackOrder()) {
+        for (const StackRef &ref : game->stack().getStackOrder()) {
             otherOnStack |= !(ref.playerId == player->getPlayerId() && ref.cardId == token->getId());
         }
         if (game->turn().getActivePlayer() != player->getPlayerId() || !TurnService::isMainPhase(phase) || otherOnStack) {

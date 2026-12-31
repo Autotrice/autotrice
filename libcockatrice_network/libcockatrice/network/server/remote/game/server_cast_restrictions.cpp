@@ -607,7 +607,7 @@ QString castRestriction(Server_Game *game,
         }
         if (p.spec.sorcerySpeedOnly) {
             bool otherOnStack = false;
-            for (const StackRef &ref : game->getStackOrder()) {
+            for (const StackRef &ref : game->stack().getStackOrder()) {
                 otherOnStack |=
                     !(ref.playerId == spell->getZone()->getPlayer()->getPlayerId() && ref.cardId == spell->getId()) &&
                     !isOwnCastTrigger(game, ref, spell);
@@ -658,7 +658,7 @@ bool castNeedsFlash(Server_Game *game, int casterId, const Server_Card *spell)
     const Server_CardZone *zone = spell ? spell->getZone() : nullptr;
     const Server_Player *owner = zone ? qobject_cast<const Server_Player *>(zone->getPlayer()) : nullptr;
     bool otherOnStack = false;
-    for (const StackRef &ref : game->getStackOrder()) {
+    for (const StackRef &ref : game->stack().getStackOrder()) {
         otherOnStack |= !(owner && ref.playerId == owner->getPlayerId() && ref.cardId == spell->getId()) &&
                         !isOwnCastTrigger(game, ref, spell);
     }

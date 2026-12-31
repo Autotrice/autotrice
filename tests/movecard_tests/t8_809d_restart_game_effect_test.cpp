@@ -355,7 +355,7 @@ TEST_F(RestartGameEffectTest, WhatWaitsBelowTheAbilityNeverResolves)
     EXPECT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_FALSE(game->hasResolveHistory());
-    EXPECT_TRUE(game->getStackOrder().isEmpty());
+    EXPECT_TRUE(game->stack().getStackOrder().isEmpty());
     for (auto *player : players) {
         EXPECT_EQ(count0(player, "stack"), 0);
         EXPECT_EQ(count0(player, "table"), 0);

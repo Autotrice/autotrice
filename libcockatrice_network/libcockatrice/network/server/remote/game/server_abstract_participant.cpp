@@ -1084,7 +1084,7 @@ MovedPermanentSpell movedPermanentSpell(Server_Game *game, int playerId, const G
     }
     moved.card = card;
     moved.stackIndex = qMax(0, int(stack->getCards().indexOf(card)));
-    moved.globalIndex = game->globalStackIndexOf(playerId, card->getId());
+    moved.globalIndex = game->stack().globalStackIndexOf(playerId, card->getId());
     // #2017: the history is published to every player; a face-down spell stays nameless (CR 708.5).
     const serverrules::CardPublicIdentity identity =
         serverrules::publicIdentityOf(card, move.cards_to_move().card(0).face_down());

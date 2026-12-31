@@ -1163,7 +1163,7 @@ bool writeBack(Server_Game *game,
         if (entry->rules && entry->rules->stack && entry->rules->stackOrderAfter) {
             const QList<StackRef> &beforeOrder = std::get<0>(*entry->rules->stack);
             const QList<StackRef> &afterOrder = *entry->rules->stackOrderAfter;
-            for (const StackRef &ref : game->getStackOrder()) {
+            for (const StackRef &ref : game->stack().getStackOrder()) {
                 if (beforeOrder.contains(ref) || afterOrder.contains(ref)) {
                     continue;
                 }

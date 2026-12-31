@@ -1790,7 +1790,7 @@ QString Server_Player::moveCardIntentRefusal(const Command_MoveCard &cmd,
                                       : QStringLiteral("plot: this card has no plot cost");
             }
             const int phase = game->turn().getActivePhase();
-            if (game->turn().getActivePlayer() != playerId || (phase != 3 && phase != 9) || !game->getStackOrder().isEmpty()) {
+            if (game->turn().getActivePlayer() != playerId || (phase != 3 && phase != 9) || !game->stack().getStackOrder().isEmpty()) {
                 return QStringLiteral("plot: only in your main phase with an empty stack");
             }
         } else if (intent == Command_MoveCard::INTENT_COMPANION) {
@@ -1818,7 +1818,7 @@ QString Server_Player::moveCardIntentRefusal(const Command_MoveCard &cmd,
                 return QStringLiteral("companion: the companion action was already used this game");
             }
             const int phase = game->turn().getActivePhase();
-            if (game->turn().getActivePlayer() != playerId || (phase != 3 && phase != 9) || !game->getStackOrder().isEmpty()) {
+            if (game->turn().getActivePlayer() != playerId || (phase != 3 && phase != 9) || !game->stack().getStackOrder().isEmpty()) {
                 return QStringLiteral("companion: only in your main phase with an empty stack");
             }
         }
@@ -1961,7 +1961,7 @@ void Server_Player::applyMoveCardIntent(GameEventStorage &ges,
                 refuseCompanion(
                     QStringLiteral("companion action already used this game; nothing was paid for this move"));
             } else if (game->turn().getActivePlayer() != playerId || (phase != 3 && phase != 9) ||
-                       !game->getStackOrder().isEmpty()) {
+                       !game->stack().getStackOrder().isEmpty()) {
                 gaplog::noteResolveGap(
                     game, QStringLiteral("refused:companion-timing"), card->getName(), QStringLiteral("companion"), {},
                     QStringLiteral("not your main phase with an empty stack"), QStringLiteral("activate"));
@@ -2035,7 +2035,7 @@ void Server_Player::applyMoveCardIntent(GameEventStorage &ges,
             }
             const int phase = game->turn().getActivePhase(); // the two main phases are 3 and 9
             if (plot.kind == rules::AltCastSpec::None || game->turn().getActivePlayer() != playerId ||
-                (phase != 3 && phase != 9) || !game->getStackOrder().isEmpty()) {
+                (phase != 3 && phase != 9) || !game->stack().getStackOrder().isEmpty()) {
                 continue;
             }
             card->setPlottedEpoch(game->getTurnEpoch());
@@ -2156,7 +2156,7 @@ void Server_Player::applyMoveCardIntent(GameEventStorage &ges,
                 }
                 const int phase = game->turn().getActivePhase();
                 if (plot.kind != rules::AltCastSpec::None && game->turn().getActivePlayer() == playerId &&
-                    (phase == 3 || phase == 9) && game->getStackOrder().isEmpty()) {
+                    (phase == 3 || phase == 9) && game->stack().getStackOrder().isEmpty()) {
                     tellPlainMove(QStringLiteral("manual move: this card was not plotted; use Plot or plot it by "
                                                  "hand"));
                 }
@@ -3047,7 +3047,7 @@ Server_Player::cmdSetDesignation(const Command_SetDesignation &cmd, ResponseCont
         // With automation off the top of the stack, or the waiting prompt, is what is resolving.
         const PendingResolve *pending = game->getPendingResolve();
         const bool resolving =
-            (!game->getStackOrder().isEmpty() && game->getStackOrder().last().playerId == playerId) ||
+            (!game->stack().getStackOrder().isEmpty() && game->stack().getStackOrder().last().playerId == playerId) ||
             (pending && pending->casterId == playerId);
         const bool allowed = cmd.designation() == Command_SetDesignation::CITYS_BLESSING
                                  ? target == playerId
@@ -3374,7 +3374,7 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
     }
     // CR 405.5, CR 608.1: the top object resolves first. A judge may resolve out of order; a resolve that is already
     // asking about this card carries on.
-    const QList<StackRef> &order = game->getStackOrder(); // bottom to top; a grouped offer is one entry
+    const QList<StackRef> &order = game->stack().getStackOrder(); // bottom to top; a grouped offer is one entry
     const int position = order.indexOf(StackRef{playerId, card->getId()});
     const PendingResolve *asking = game->getPendingResolve();
     // CR 603.3b: a player orders their own triggers that are put on the stack together, and nothing here reorders the
@@ -5307,7 +5307,7 @@ Response::ResponseCode Server_Player::unlockRoomDoor(const Command_ActivateAbili
     }
     if (cmd.pay_cost()) {
         const int phase = game->turn().getActivePhase(); // the two main phases are 3 and 9
-        if (game->turn().getActivePlayer() != playerId || (phase != 3 && phase != 9) || !game->getStackOrder().isEmpty()) {
+        if (game->turn().getActivePlayer() != playerId || (phase != 3 && phase != 9) || !game->stack().getStackOrder().isEmpty()) {
             return refuse(QStringLiteral("unlocking a door is a special action: only in your main phase with an empty "
                                          "stack"),
                           Response::RespContextError);

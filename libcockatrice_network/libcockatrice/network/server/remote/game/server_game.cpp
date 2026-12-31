@@ -1138,22 +1138,6 @@ static void fillStackOrder(const QList<StackRef> &order,
     }
 }
 
-QList<int> Server_Game::stackResolvers() const
-{
-    QList<int> out;
-    const rules::CardScriptLibrary *library =
-        automateCardEffects && gameStarted && room ? room->getServer()->getCardScriptLibrary() : nullptr;
-    for (const StackRef &ref : rules->stackOrder) {
-        const auto *owner = qobject_cast<const Server_Player *>(getPlayers().value(ref.playerId, nullptr));
-        Server_CardZone *stack = owner ? owner->getZones().value(ZoneNames::STACK, nullptr) : nullptr;
-        Server_Card *card = stack ? stack->getCard(ref.cardId) : nullptr;
-        out.append(library && card
-                       ? serverrules::opponentWhoMayResolve(const_cast<Server_Game *>(this), *library, owner, card)
-                       : -1);
-    }
-    return out;
-}
-
 void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
                                      const Server_AbstractParticipant *recipient,
                                      bool omniscient) const
@@ -1174,7 +1158,7 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
             event.add_extra_phases(entry.startPhase);
         }
     }
-    fillStackOrder(rules->stackOrder, stackResolvers(), event.mutable_stack_order());
+    fillStackOrder(rules->stackOrder, stack().stackResolvers(), event.mutable_stack_order());
     const int viewerId = recipient ? recipient->getPlayerId() : -1;
     const bool viewerSeesEverything = omniscient || (recipient && recipient->isJudge());
     if (hasResolveHistory()) {
@@ -8792,81 +8776,6 @@ int Server_Game::rollForFirstPlayer(const QList<int> &seatedIds, GameEventStorag
     return contenders.value(0, -1);
 }
 
-void Server_Game::stackCardAdded(int playerId, int cardId)
-{
-    StackRef ref{playerId, cardId, rules->commandSerial};
-    rules->stackOrder.removeAll(ref);
-    if (rules->hasLastRemovedStack && rules->lastRemovedStack == ref) {
-        // Same card re-entering a stack in this command (an owner reordering): keep its slot.
-        ref.batch = rules->lastRemovedStack.batch;
-        rules->stackOrder.insert(qBound(0, rules->lastRemovedStackIndex, int(rules->stackOrder.size())), ref);
-    } else {
-        rules->stackOrder.append(ref);
-    }
-    rules->hasLastRemovedStack = false;
-    rules->stackDirty = true;
-}
-
-void Server_Game::stackCardRemoved(int playerId, int cardId)
-{
-    const StackRef ref{playerId, cardId};
-    const int index = int(rules->stackOrder.indexOf(ref));
-    if (index < 0) {
-        return;
-    }
-    rules->hasLastRemovedStack = true;
-    rules->lastRemovedStack = rules->stackOrder.takeAt(index);
-    rules->lastRemovedStackIndex = index;
-    rules->stackDirty = true;
-    rules->leftStackBatches.insert({playerId, cardId}, rules->lastRemovedStack.batch);
-}
-
-void Server_Game::stackPurgePlayer(int playerId)
-{
-    const qsizetype before = rules->stackOrder.size();
-    rules->stackOrder.removeIf([playerId](const StackRef &ref) { return ref.playerId == playerId; });
-    rules->hasLastRemovedStack = false;
-    if (rules->stackOrder.size() != before) {
-        rules->stackDirty = true;
-    }
-}
-
-void Server_Game::setStackSlot(int playerId, int cardId, int index)
-{
-    const StackRef ref{playerId, cardId};
-    if (index < 0 || !rules->stackOrder.contains(ref)) {
-        return;
-    }
-    StackRef entry = rules->stackOrder.takeAt(rules->stackOrder.indexOf(ref));
-    // An undo puts an object back: it is still simultaneous with what it was put on the stack with (CR 603.3b).
-    entry.batch = rules->leftStackBatches.value({playerId, cardId}, entry.batch);
-    rules->stackOrder.insert(qBound(0, index, int(rules->stackOrder.size())), entry);
-    rules->stackDirty = true;
-}
-
-void Server_Game::renameStackCard(int playerId, int oldCardId, int newCardId)
-{
-    if (oldCardId == newCardId) {
-        return;
-    }
-    const StackRef oldRef{playerId, oldCardId};
-    const int index = int(rules->stackOrder.indexOf(oldRef));
-    if (index < 0) {
-        return;
-    }
-    const StackRef newRef{playerId, newCardId, rules->stackOrder[index].batch};
-    rules->stackOrder[index] = newRef;
-    if (rules->hasLastRemovedStack && rules->lastRemovedStack == oldRef) {
-        rules->lastRemovedStack = newRef;
-    }
-    rules->stackDirty = true;
-}
-
-int Server_Game::globalStackIndexOf(int playerId, int cardId) const
-{
-    return int(rules->stackOrder.indexOf(StackRef{playerId, cardId}));
-}
-
 bool Server_Game::resolveHistoryChanged() const
 {
     if (rules->resolveHistory.size() != rules->publishedResolveIds.size()) {
@@ -8923,7 +8832,7 @@ void Server_Game::flushRulesState(GameEventStorage &ges)
             }
         }
     }
-    const QList<int> resolvers = stackResolvers();
+    const QList<int> resolvers = stack().stackResolvers();
     if (rules->stackDirty || resolvers != rules->publishedStackResolvers) {
         rules->stackDirty = false;
         rules->publishedStackResolvers = resolvers;
@@ -10075,11 +9984,6 @@ void Server_Game::putBackUndoHistory(const KeptUndoHistory &kept)
     for (const auto &[advance, held] : kept.advances) {
         *advance = held;
     }
-}
-
-const QList<StackRef> &Server_Game::getStackOrder() const
-{
-    return rules->stackOrder;
 }
 
 void Server_Game::clearResolveHistory()

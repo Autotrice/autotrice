@@ -622,7 +622,7 @@ void addKeywordCasts(Server_Game *game,
     if (const Server_CardZone *exile = player->getZones().value(ZoneNames::EXILE, nullptr)) {
         const bool myMain = game->turn().getActivePlayer() == playerId &&
                             (game->turn().getActivePhase() == 3 || game->turn().getActivePhase() == 9) &&
-                            game->getStackOrder().isEmpty();
+                            game->stack().getStackOrder().isEmpty();
         for (const Server_Card *card : exile->getCards()) {
             if (listed(ZoneNames::EXILE, card->getId())) {
                 continue;

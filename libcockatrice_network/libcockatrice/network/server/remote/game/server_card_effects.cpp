@@ -280,7 +280,7 @@ QString resolvePermanentSpellImpl(Server_Game *game,
     record.entryCardProviderId = card->getProviderId();
     record.spellPlaced = true;
     record.originalStackIndex = qMax(0, int(stack->getCards().indexOf(card)));
-    record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
+    record.globalStackIndex = game->stack().globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::TABLE, 0);
     record.spellSnapshot.rules.optionalCostPaid = optionalCostBefore; // undo asks the question again
     // A spell that enters with a target it lost (bestow, mutate) gets it back on undo.
@@ -316,7 +316,7 @@ QString resolvePermanentSpellImpl(Server_Game *game,
     if (taker != caster) {
         Server_CardZone *takerTable = taker->getZones().value(ZoneNames::TABLE);
         const int stackIndex = qMax(0, int(stack->getCards().indexOf(card)));
-        const int globalIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
+        const int globalIndex = game->stack().globalStackIndexOf(caster->getPlayerId(), card->getId());
         CardToMove move;
         move.set_card_id(card->getId());
         {

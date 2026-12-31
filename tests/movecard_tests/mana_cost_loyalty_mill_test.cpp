@@ -424,7 +424,7 @@ TEST_F(ManaCostLoyaltyMillTest, DomriPlusOneAddsRiotManaForCreatureSpellsAndUndo
     EXPECT_EQ(pool(players[0], "g"), 1);
     ASSERT_EQ(players[0]->restrictedMana().provenance().size(), 1);
     EXPECT_EQ(players[0]->restrictedMana().provenance().first().keywords, QStringList{"Riot"});
-    EXPECT_TRUE(game->getStackOrder().isEmpty());
+    EXPECT_TRUE(game->stack().getStackOrder().isEmpty());
 
     Server_Card *bear = toStack(players[0], "Test Bear");
     Command_PayCost payBear;

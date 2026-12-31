@@ -1765,7 +1765,7 @@ private:
                 want << v.toString();
             }
             QStringList have;
-            for (const auto &ref : game->getStackOrder()) {
+            for (const auto &ref : game->stack().getStackOrder()) {
                 for (int p = 0; p < nPlayers; ++p) {
                     if (players[p]->getPlayerId() != ref.playerId) {
                         continue;

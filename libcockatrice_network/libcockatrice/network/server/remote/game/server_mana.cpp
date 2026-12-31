@@ -2736,7 +2736,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         // stack path can only advise, because its ability is already there; the mana path refuses instead.
         // Play by hand still works.
         if (game->turn().getActivePlayer() != player->getPlayerId() || !TurnService::isMainPhase(game->turn().getActivePhase()) ||
-            !game->getStackOrder().isEmpty()) {
+            !game->stack().getStackOrder().isEmpty()) {
             return refused(
                 QStringLiteral("%1 can only tap for mana in your main phase with an empty stack").arg(card->getName()));
         }
@@ -4282,7 +4282,7 @@ QList<rules::AutoTapPermanent> ManaTapper::autoTapSources(const rules::SpendPurp
             if (ability.sorcerySpeed) {
                 const bool isOwnMain = game->turn().getActivePlayer() == player->getPlayerId() &&
                                        TurnService::isMainPhase(game->turn().getActivePhase());
-                if (!isOwnMain || !game->getStackOrder().isEmpty()) {
+                if (!isOwnMain || !game->stack().getStackOrder().isEmpty()) {
                     continue;
                 }
                 sorceryOnly = true;
@@ -8389,7 +8389,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                               QStringLiteral("plotted this turn: it can be cast on a later turn"));
                     }
                     bool otherOnStack = false;
-                    for (const StackRef &ref : game->getStackOrder()) {
+                    for (const StackRef &ref : game->stack().getStackOrder()) {
                         if (!(ref.playerId == player->getPlayerId() && ref.cardId == spell->getId())) {
                             otherOnStack = true;
                             break;

@@ -3667,7 +3667,7 @@ QString runResolveSegment(SegmentContext &seg,
         record.spellWasToken = card->getDestroyOnZoneChange();
         record.spellPlaced = spellPlaced;
         record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
-        record.globalStackIndex = game->globalStackIndexOf(stackOwner->getPlayerId(), card->getId());
+        record.globalStackIndex = game->stack().globalStackIndexOf(stackOwner->getPlayerId(), card->getId());
         record.spellOwnerPlayerId = spellOwner != caster ? spellOwner->getPlayerId() : -1;
         record.spellSnapshot =
             snapshotCard(card, stackOwner->getPlayerId(), stackOwner->getPlayerId(), ZoneNames::GRAVE, 0);

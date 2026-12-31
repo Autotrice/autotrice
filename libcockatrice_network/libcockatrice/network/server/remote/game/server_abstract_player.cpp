@@ -2249,7 +2249,7 @@ Response::ResponseCode Server_AbstractPlayer::playBorrowedCard(const Command_Mov
     cast->cardIdBefore = card->getId();
     cast->zone = startZone;
     cast->castsBefore = int(game->getTurnHistory()->casts.size());
-    cast->stackBefore = game->getStackOrder();
+    cast->stackBefore = game->stack().getStackOrder();
     cast->resolvesBefore = game->getResolvesRecorded();
     cast->manaActionsBefore = getManaActionsRecorded();
 
@@ -2359,7 +2359,7 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
         (history->landPlays.value(playerId, 0) != cast->landPlaysBefore + 1 || card->getTapped() ||
          !card->getCounters().isEmpty() || !card->getAttachedCards().isEmpty() ||
          game->getResolvesRecorded() != cast->resolvesBefore || getManaActionsRecorded() != cast->manaActionsBefore ||
-         game->getStackOrder() != cast->stackBefore)) {
+         game->stack().getStackOrder() != cast->stackBefore)) {
         return Response::RespContextError;
     }
     auto *payer = qobject_cast<Server_Player *>(this);

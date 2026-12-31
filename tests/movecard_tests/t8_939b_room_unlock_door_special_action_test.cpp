@@ -249,7 +249,7 @@ TEST_F(UnlockMenuTest, TheMenuCommandUnlocksTheFirstDoorAndUndoLocksItAgain)
     // The door's trigger now waits on the stack, so a second paid unlock is out of timing until it resolves.
     poolCounter(players[0], "b")->setCount(1);
     poolCounter(players[0], "x")->setCount(2);
-    EXPECT_FALSE(game->getStackOrder().isEmpty());
+    EXPECT_FALSE(game->stack().getStackOrder().isEmpty());
     EXPECT_NE(sendUnlock(lobby, QStringLiteral("Test Cellar")), Response::RespOk);
     EXPECT_EQ(lobby->getUnlockedDoors(), QStringList{"Test Lobby"});
     EXPECT_EQ(poolCounter(players[0], "b")->getCount(), 1) << "a refused unlock costs nothing";

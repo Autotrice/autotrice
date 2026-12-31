@@ -574,7 +574,7 @@ int mergeOffers(Server_Player *owner,
     if (!game) {
         return 0;
     }
-    const QList<StackRef> &order = game->getStackOrder();
+    const QList<StackRef> &order = game->stack().getStackOrder();
     const int at = int(order.indexOf(StackRef{owner->getPlayerId(), survivor->getId()}));
     if (at < 0) {
         return 0;

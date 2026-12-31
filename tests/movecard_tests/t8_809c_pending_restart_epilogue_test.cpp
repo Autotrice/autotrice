@@ -314,7 +314,7 @@ TEST_F(PendingRestartTest, RestartClearsStackUndoAndLingeringState)
     epilogue();
 
     EXPECT_FALSE(game->hasResolveHistory());
-    EXPECT_EQ(game->getStackOrder().size(), 0);
+    EXPECT_EQ(game->stack().getStackOrder().size(), 0);
     for (auto *p : players) {
         EXPECT_EQ(cardsIn(p, "stack"), 0);
     }

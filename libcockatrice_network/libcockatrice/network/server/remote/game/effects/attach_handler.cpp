@@ -75,7 +75,7 @@ public:
         }
         const int auraId = aura->getId();
         const int stackIndex = qMax(0, int(stack->getCards().indexOf(aura)));
-        const int globalIndex = game->globalStackIndexOf(caster->getPlayerId(), auraId);
+        const int globalIndex = game->stack().globalStackIndexOf(caster->getPlayerId(), auraId);
 
         CardToMove move;
         move.set_card_id(auraId);
@@ -138,7 +138,7 @@ public:
         }
         const int auraId = aura->getId();
         const int stackIndex = qMax(0, int(stack->getCards().indexOf(aura)));
-        const int globalIndex = game->globalStackIndexOf(caster->getPlayerId(), auraId);
+        const int globalIndex = game->stack().globalStackIndexOf(caster->getPlayerId(), auraId);
 
         CardToMove move;
         move.set_card_id(auraId);
@@ -202,7 +202,7 @@ public:
         }
         const int auraId = aura->getId();
         const int stackIndex = qMax(0, int(stack->getCards().indexOf(aura)));
-        const int globalIndex = game->globalStackIndexOf(caster->getPlayerId(), auraId);
+        const int globalIndex = game->stack().globalStackIndexOf(caster->getPlayerId(), auraId);
 
         CardToMove move;
         move.set_card_id(auraId);
@@ -1942,7 +1942,7 @@ public:
         back.set_card_id(step.cardId);
         const int stackPos = qMin(step.data.value(QStringLiteral("stackIndex")).toInt(), int(stack->getCards().size()));
         mutators::moveCard(p, ges, table, {&back}, stack, stackPos, 0, false);
-        game->setStackSlot(step.playerId, step.cardId, step.data.value(QStringLiteral("globalIndex")).toInt());
+        game->stack().setStackSlot(step.playerId, step.cardId, step.data.value(QStringLiteral("globalIndex")).toInt());
     }
 };
 

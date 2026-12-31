@@ -23,6 +23,7 @@
 #include "../server_response_containers.h"
 #include "copy_origin_ptr.h"
 #include "effect_duration.h"
+#include "server_stack_service.h"
 #include "server_turn_service.h"
 #include "server_buff_store.h"
 #include "libcockatrice/protocol/pb/game_event_context.pb.h"
@@ -127,18 +128,6 @@ namespace protobuf
 class Message;
 } // namespace protobuf
 } // namespace google
-
-/// A card on some player's stack zone. Card ids are per player, so the pair is the identity; `batch` is not part of it.
-struct StackRef
-{
-    int playerId = -1;
-    int cardId = -1;
-    quint64 batch = 0; ///< the command that put it on the stack: what one command put there is simultaneous (CR 603.3b)
-    bool operator==(const StackRef &other) const
-    {
-        return playerId == other.playerId && cardId == other.cardId;
-    }
-};
 
 /// TOKEN-ATEOT: `AtEOT$` on a Token, Animate, Pump or CopyPermanent link: something done to a permanent at a later
 /// moment (a delayed trigger, CR 603.7). Kept by Server_Game by object, never in the card: the duty follows the
@@ -340,6 +329,8 @@ private:
     std::unique_ptr<RulesState> rules;
     struct HeldMembers;
     std::unique_ptr<HeldMembers> held;
+    StackService stackService{*this};
+    friend class StackService;
     TurnService turnService{*this};
     friend class TurnService;
     BuffStore buffsService{*this};
@@ -564,6 +555,14 @@ private:
 
 public:
     mutable QRecursiveMutex gameMutex;
+    StackService &stack()
+    {
+        return stackService;
+    }
+    const StackService &stack() const
+    {
+        return stackService;
+    }
     TurnService &turn()
     {
         return turnService;
@@ -898,21 +897,6 @@ public:
     /// G1b: folds the last @p count records into one (the earlier ones become members of the newest) so one undo takes
     /// them all back.
     void foldResolveRecords(int count);
-    void stackCardAdded(int playerId, int cardId);
-    void stackCardRemoved(int playerId, int cardId);
-    /// Drops every entry of one player (their stack zone was emptied or destroyed).
-    void stackPurgePlayer(int playerId);
-    /// An undo's restore: moves the entry to index (clamped) with the batch it left with; no effect if the card is
-    /// not on a stack or index < 0.
-    void setStackSlot(int playerId, int cardId, int index);
-    /// Renames an entry in place when an undo gives a card back its old id after it returned to the stack.
-    void renameStackCard(int playerId, int oldCardId, int newCardId);
-    /// Slot of a card in the global order, bottom to top, or -1.
-    int globalStackIndexOf(int playerId, int cardId) const;
-    const QList<StackRef> &getStackOrder() const;
-    /// OPPONENT-RESOLVES: per entry of the stack order, the opponent who may resolve it too (-1: none), see
-    /// serverrules::opponentWhoMayResolve.
-    [[nodiscard]] QList<int> stackResolvers() const;
     /// Emits one Event_StackChanged into ges if the order, or who may resolve an entry, changed since the last flush.
     void flushRulesState(GameEventStorage &ges);
     /// Same, for changes outside a command: sends straight to the game.

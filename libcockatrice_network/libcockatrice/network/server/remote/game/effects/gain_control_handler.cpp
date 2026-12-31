@@ -417,7 +417,7 @@ public:
                 return;
             }
         }
-        const int globalIndex = game->globalStackIndexOf(from->getPlayerId(), spell->getId());
+        const int globalIndex = game->stack().globalStackIndexOf(from->getPlayerId(), spell->getId());
         const int stackIndex = qMax(0, int(fromStack->getCards().indexOf(spell)));
         const int oldId = spell->getId();
         CardToMove move;
@@ -432,7 +432,7 @@ public:
                 return;
             }
         }
-        game->setStackSlot(to->getPlayerId(), spell->getId(), globalIndex);
+        game->stack().setStackSlot(to->getPlayerId(), spell->getId(), globalIndex);
         const QVariantList targets = arrowIdsFrom(from, spell);
         const QVariantList pointers = arrowIdsFrom(to, spell);
         handOverArrows(targets, spell, from, to, ges);
@@ -1161,7 +1161,7 @@ public:
                 const Server_AbstractPlayer::CrossOwnerMoves cross(from);
                 mutators::moveCard(from, ges, toStack, {&back}, fromStack, stackIndex, 0, false);
             }
-            game->setStackSlot(from->getPlayerId(), card->getId(),
+            game->stack().setStackSlot(from->getPlayerId(), card->getId(),
                                step.data.value(QStringLiteral("globalIndex")).toInt());
             handOverArrows(step.data.value(QStringLiteral("targetArrows")).toList(), card, to, from, ges);
             handOverArrows(step.data.value(QStringLiteral("pointerArrows")).toList(), card, from, to, ges);

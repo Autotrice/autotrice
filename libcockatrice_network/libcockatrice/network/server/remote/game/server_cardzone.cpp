@@ -391,16 +391,16 @@ void Server_CardZone::notifyStack(const Server_Card *card, bool added)
         return;
     }
     if (added) {
-        player->getGame()->stackCardAdded(player->getPlayerId(), card->getId());
+        player->getGame()->stack().stackCardAdded(player->getPlayerId(), card->getId());
     } else {
-        player->getGame()->stackCardRemoved(player->getPlayerId(), card->getId());
+        player->getGame()->stack().stackCardRemoved(player->getPlayerId(), card->getId());
     }
 }
 
 void Server_CardZone::clear()
 {
     if (name == ZoneNames::STACK && !cards.isEmpty() && player != nullptr && player->getGame() != nullptr) {
-        player->getGame()->stackPurgePlayer(player->getPlayerId());
+        player->getGame()->stack().stackPurgePlayer(player->getPlayerId());
     }
     for (auto card : cards) {
         delete card;

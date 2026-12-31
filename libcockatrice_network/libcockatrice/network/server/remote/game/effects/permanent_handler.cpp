@@ -82,7 +82,7 @@ public:
             mutators::moveCard(mover, ges, table, {&back}, stack, stackPos, 0, false);
         }
         const int restoredId = card ? card->getId() : step.cardId;
-        game->setStackSlot(mover->getPlayerId(), restoredId, step.data.value(QStringLiteral("globalIndex")).toInt());
+        game->stack().setStackSlot(mover->getPlayerId(), restoredId, step.data.value(QStringLiteral("globalIndex")).toInt());
     }
 };
 
@@ -143,7 +143,7 @@ public:
         event.set_x(0);
         event.set_y(0);
         ges.enqueueGameEvent(event, mover->getPlayerId());
-        game->setStackSlot(mover->getPlayerId(), card->getId(), step.data.value(QStringLiteral("globalIndex")).toInt());
+        game->stack().setStackSlot(mover->getPlayerId(), card->getId(), step.data.value(QStringLiteral("globalIndex")).toInt());
         // The merge deleted the spell's arrows (it left the stack): draw them again, as the move back would.
         for (const ResolveArrowSnapshot &snap : step.counteredArrows) {
             Server_Player *drawer = findLivePlayer(game, snap.startPlayerId);
@@ -201,7 +201,7 @@ bool effecthandlers::mergeSpellIntoHost(Server_Game *game,
     }
     const int cardId = spell->getId();
     const int stackIndex = qMax(0, int(stack->getCards().indexOf(spell)));
-    const int globalIndex = game->globalStackIndexOf(caster->getPlayerId(), cardId);
+    const int globalIndex = game->stack().globalStackIndexOf(caster->getPlayerId(), cardId);
     const QString oldAnnotation = host->getAnnotation();
     const int oldTop = host->getMergedTop();
     // The merge keeps the host's id and battlefield, so the header is the same before and after it.
@@ -254,7 +254,7 @@ bool effecthandlers::enterPermanentSpell(Server_Game *game,
     }
     const int cardId = spell->getId();
     const int stackIndex = qMax(0, int(stack->getCards().indexOf(spell)));
-    const int globalIndex = game->globalStackIndexOf(caster->getPlayerId(), cardId);
+    const int globalIndex = game->stack().globalStackIndexOf(caster->getPlayerId(), cardId);
 
     CardToMove move;
     move.set_card_id(cardId);

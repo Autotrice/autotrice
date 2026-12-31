@@ -690,7 +690,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         restoreCardState(stackOwner, ZoneNames::STACK, restoredSpell, record.spellSnapshot, ges);
         spellBack = restoredSpell;
         if (restoredSpell != nullptr) {
-            game->setStackSlot(stackOwner->getPlayerId(), restoredSpell->getId(), record.globalStackIndex);
+            game->stack().setStackSlot(stackOwner->getPlayerId(), restoredSpell->getId(), record.globalStackIndex);
         }
     } else {
         CardToMove spellReturn;
@@ -707,7 +707,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         const int backId = returning ? returning->getId() : record.spellCardId;
         restoreCardState(stackOwner, ZoneNames::STACK, casterStack->getCard(backId), record.spellSnapshot, ges);
         spellBack = casterStack->getCard(backId);
-        game->setStackSlot(stackOwner->getPlayerId(), backId, record.globalStackIndex);
+        game->stack().setStackSlot(stackOwner->getPlayerId(), backId, record.globalStackIndex);
     }
 
     QHash<CardIdKey, int> restoredIds; // old id -> id the card has after the later move that took it was undone

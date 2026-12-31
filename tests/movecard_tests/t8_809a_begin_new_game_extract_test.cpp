@@ -113,7 +113,7 @@ TEST_F(BeginNewGameTest, NullKeepStartMatchesTheOldStart)
 
     EXPECT_TRUE(game->getGameStarted());
     EXPECT_EQ(game->turn().getTurnNumber(), 1);
-    EXPECT_TRUE(game->getStackOrder().isEmpty());
+    EXPECT_TRUE(game->stack().getStackOrder().isEmpty());
     for (auto *player : players) {
         EXPECT_EQ(cardsIn(player, "deck") + cardsIn(player, "hand"), 30);
         EXPECT_EQ(cardsIn(player, "table"), 0);

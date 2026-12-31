@@ -699,15 +699,15 @@ TEST_F(UndoSnapshotEntriesTest, UndoOfACastRestoresTheStackAndItsSlots)
     Server_Player *p = active();
     Server_Card *spell = put(p, "Test Gain1", ZoneNames::HAND);
     const QStringList before = dump();
-    const int stackBefore = game->getStackOrder().size();
+    const int stackBefore = game->stack().getStackOrder().size();
     const int entriesBefore = entries();
 
     ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::STACK, spell)), Response::RespOk);
     ASSERT_GT(entries(), entriesBefore);
-    EXPECT_EQ(game->getStackOrder().size(), stackBefore + 1);
+    EXPECT_EQ(game->stack().getStackOrder().size(), stackBefore + 1);
 
     ASSERT_EQ(undo(p), Response::RespOk);
-    EXPECT_EQ(game->getStackOrder().size(), stackBefore);
+    EXPECT_EQ(game->stack().getStackOrder().size(), stackBefore);
     EXPECT_EQ(entries(), entriesBefore);
     expectSame(before);
 }
@@ -995,9 +995,9 @@ TEST_F(UndoSnapshotEntriesTest, UndoOfACastKeepsALaterPaidAbilityInTheStackOrder
     ASSERT_EQ(undo(p), Response::RespOk);
     EXPECT_EQ(stackSize(p), 0);
     EXPECT_EQ(stackSize(other), 1);
-    EXPECT_EQ(game->getStackOrder().size(), 1);
-    EXPECT_EQ(game->getStackOrder().first().playerId, other->getPlayerId());
-    EXPECT_EQ(game->getStackOrder().first().cardId, ability->getId());
+    EXPECT_EQ(game->stack().getStackOrder().size(), 1);
+    EXPECT_EQ(game->stack().getStackOrder().first().playerId, other->getPlayerId());
+    EXPECT_EQ(game->stack().getStackOrder().first().cardId, ability->getId());
 }
 
 /// #3695 case 8: a card unattached to pay a cost, when neither it nor its host is in the older entry: the kept card

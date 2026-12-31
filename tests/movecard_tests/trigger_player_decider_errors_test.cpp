@@ -500,7 +500,7 @@ TEST_F(TriggerPlayerDeciderErrorsTest, LeyLineAbilityKeepsItsRealControllersPlac
 
     // Active player is player 1: APNAP puts player 2's trigger first, then player 0's (controlled by player 0,
     // even though player 1 holds its offer) on top. The last entry resolves first.
-    const QList<StackRef> &order = game->getStackOrder();
+    const QList<StackRef> &order = game->stack().getStackOrder();
     ASSERT_EQ(order.size(), 2);
     EXPECT_EQ(order.at(0).playerId, players[2]->getPlayerId());
     EXPECT_EQ(order.at(0).cardId, bellOffer->getId());

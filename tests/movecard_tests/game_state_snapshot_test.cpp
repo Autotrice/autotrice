@@ -456,18 +456,18 @@ TEST_F(GameStateSnapshotTest, StackOrderAndSlotRoundTrip)
     GameStateDelta &cast = roundTrip(
         [&] {
             moveTo(players[0], first, ZoneNames::STACK);
-            EXPECT_EQ(game->getStackOrder().size(), 1);
+            EXPECT_EQ(game->stack().getStackOrder().size(), 1);
         },
         "cast");
     ASSERT_TRUE(cast.rules && cast.rules->stack);
     EXPECT_FALSE(cast.rules->effects);
     moveTo(players[0], first, ZoneNames::STACK);
     roundTrip([&] { moveTo(players[1], second, ZoneNames::STACK); }, "second cast");
-    EXPECT_EQ(game->getStackOrder().size(), 1);
+    EXPECT_EQ(game->stack().getStackOrder().size(), 1);
     moveTo(players[1], second, ZoneNames::STACK);
-    ASSERT_EQ(game->getStackOrder().size(), 2);
+    ASSERT_EQ(game->stack().getStackOrder().size(), 2);
     GameStateDelta &slot =
-        roundTrip([&] { game->setStackSlot(players[1]->getPlayerId(), second->getId(), 0); }, "stack slot");
+        roundTrip([&] { game->stack().setStackSlot(players[1]->getPlayerId(), second->getId(), 0); }, "stack slot");
     ASSERT_TRUE(slot.rules && slot.rules->stack);
     EXPECT_FALSE(slot.rules->effects);
 }
@@ -910,9 +910,9 @@ TEST_F(GameStateSnapshotTest, PerItemRestoreKeepsNewerStackAndZoneItemsAfterEarl
     };
     Server_Card *s0 = putAtEnd(players[0], ZoneNames::STACK);
     Server_Card *s1 = putAtEnd(players[0], ZoneNames::STACK);
-    ASSERT_EQ(game->getStackOrder().size(), 2);
-    ASSERT_EQ(game->getStackOrder().at(0).cardId, s0->getId());
-    ASSERT_EQ(game->getStackOrder().at(1).cardId, s1->getId());
+    ASSERT_EQ(game->stack().getStackOrder().size(), 2);
+    ASSERT_EQ(game->stack().getStackOrder().at(0).cardId, s0->getId());
+    ASSERT_EQ(game->stack().getStackOrder().at(1).cardId, s1->getId());
 
     GameStateSnapshot beforeStack = GameStateSnapshot::capture(game);
     hold(beforeStack);
@@ -922,13 +922,13 @@ TEST_F(GameStateSnapshotTest, PerItemRestoreKeepsNewerStackAndZoneItemsAfterEarl
     game->snapshotRegistry().hold(&stackDelta, stackDelta.referencedCards());
 
     Server_Card *s2 = putAtEnd(players[0], ZoneNames::STACK);
-    ASSERT_EQ(game->getStackOrder().size(), 2);
-    ASSERT_EQ(game->getStackOrder().at(0).cardId, s1->getId());
-    ASSERT_EQ(game->getStackOrder().at(1).cardId, s2->getId());
+    ASSERT_EQ(game->stack().getStackOrder().size(), 2);
+    ASSERT_EQ(game->stack().getStackOrder().at(0).cardId, s1->getId());
+    ASSERT_EQ(game->stack().getStackOrder().at(1).cardId, s2->getId());
 
     QString why;
     ASSERT_TRUE(stackDelta.apply(game, &why)) << why.toStdString();
-    const QList<StackRef> order = game->getStackOrder();
+    const QList<StackRef> order = game->stack().getStackOrder();
     ASSERT_EQ(order.size(), 3);
     EXPECT_EQ(order.at(0).cardId, s0->getId());
     EXPECT_EQ(order.at(1).cardId, s1->getId());
@@ -1146,11 +1146,11 @@ TEST_F(GameStateSnapshotTest, MergedDeltaPreservesStackOrderAfter)
     game->snapshotRegistry().hold(&merged, merged.referencedCards());
 
     Server_Card *s3 = putOnStack(players[1]);
-    ASSERT_EQ(game->getStackOrder().size(), 4);
+    ASSERT_EQ(game->stack().getStackOrder().size(), 4);
 
     QString why;
     ASSERT_TRUE(merged.apply(game, &why)) << why.toStdString();
-    const QList<StackRef> order = game->getStackOrder();
+    const QList<StackRef> order = game->stack().getStackOrder();
     ASSERT_EQ(order.size(), 2);
     EXPECT_EQ(order.at(0).cardId, s0->getId());
     EXPECT_EQ(order.at(1).cardId, s3->getId());
