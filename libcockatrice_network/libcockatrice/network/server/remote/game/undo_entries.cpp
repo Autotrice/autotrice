@@ -201,10 +201,11 @@ bool madeOwnRecord(Server_Game *game, const State &state)
     return game->getResolvesRecorded() != state.chainResolves || state.joinedRecord;
 }
 
-/// The work so far is owed to a resolve record: one the command made or joined, an open prompt that makes a record, or
-/// the paused resolve the command runs (its caster's command, or the answer): that record's delta covers it from the
-/// command's start, so no Snapshot entry takes it as well. Another player's command during the pause is not owed to it;
-/// processGameCommand moves the pause's baseline past that command's own entries.
+/// The work so far is owed to a resolve record: one the command made or joined, or the paused resolve the command runs
+/// (its caster's command, or the answer): that record's delta covers it from the command's start, so no Snapshot entry
+/// takes it as well. Another player's command during the pause is not owed to it; processGameCommand moves the pause's
+/// baseline past that command's own entries. Work before any other open question is not owed: the record of its answer
+/// starts after that work (finishRecordCapture), as for a turn draw that asks about miracle.
 bool recordOwesWork(Server_Game *game, const State &state)
 {
     if (madeOwnRecord(game, state)) {
@@ -214,7 +215,7 @@ bool recordOwesWork(Server_Game *game, const State &state)
     if (open && open->paused) {
         return state.promptAnswerCmd || state.outerActor == open->casterId;
     }
-    return promptMakesRecord(game);
+    return false;
 }
 
 /// The entry of the open command's own work: with the payment it takes back, when keepEntry named one.
@@ -231,7 +232,8 @@ commandDelta(const State &state, const gamestate::GameStateSnapshot &before, con
 
 /// Ends the chain's current segment as an entry when it moved or changed something (or @p force: the command's own
 /// first segment, which is an entry even when only the phase moved). Otherwise it stays open, for the step boundary.
-void closeChainSegment(Server_Game *game,
+/// Returns whether it became an entry.
+bool closeChainSegment(Server_Game *game,
                        State &state,
                        const QString &label,
                        int actorId,
@@ -240,12 +242,12 @@ void closeChainSegment(Server_Game *game,
                        const CardIdentity &card = CardIdentity())
 {
     if (!state.cursor) {
-        return;
+        return false;
     }
     auto now = std::make_shared<gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));
     std::shared_ptr<const gamestate::GameStateDelta> delta = commandDelta(state, *state.cursor, *now);
     if (delta->isEmpty() || !(force || material(*delta))) {
-        return;
+        return false;
     }
     std::shared_ptr<gamestate::GameStateSnapshot> old = state.cursor;
     game->pushSnapshotEntry(actorId, label, std::move(delta), false, labelHidden, card.name, card.providerId);
@@ -261,21 +263,23 @@ void closeChainSegment(Server_Game *game,
     state.cursor = now;
     // What comes after this entry (a stackless trigger run by the same command) starts from the state it captured.
     state.recordBefore = std::move(now);
+    return true;
 }
 
 /// The command's own work, before the server's steps start, is an entry of the command's label.
 void flushCommandWork(Server_Game *game, State &state)
 {
-    // While such a prompt is open the command's finish() pushes no entry either (see processGameCommand).
-    if (recordOwesWork(game, state)) {
+    if (recordOwesWork(game, state) || state.forgetting) {
         return;
     }
-    if (state.forgetting) {
-        return;
-    }
-    const bool force = !state.commandFlushed && state.outerKind == ScopeKind::Command;
-    state.commandFlushed = true;
-    closeChainSegment(game, state, state.outerLabel, state.outerActor, force, state.outerHidden, state.outerCard);
+    // While a question that isn't a paused resolve is open, only work that moved something is an entry (a draw by hand
+    // that asks about miracle): one that only opened the question would be an undo step that does nothing. The
+    // command's finish() has the same rule (see processGameCommand).
+    const bool asked = !promptPaused(game) && promptMakesRecord(game);
+    const bool force = !asked && !state.commandFlushed && state.outerKind == ScopeKind::Command;
+    const bool made =
+        closeChainSegment(game, state, state.outerLabel, state.outerActor, force, state.outerHidden, state.outerCard);
+    state.commandFlushed = state.commandFlushed || made || !asked;
 }
 } // namespace
 
@@ -330,7 +334,7 @@ Scope::~Scope()
     finish(false);
 }
 
-void Scope::finish(bool keep)
+void Scope::finish(bool keep, bool onlyIfMoved)
 {
     if (!open) {
         return;
@@ -345,8 +349,8 @@ void Scope::finish(bool keep)
     }
     state.scopeDepth = 0;
     if (keep && !state.forgetting && !madeOwnRecord(game, state)) {
-        closeChainSegment(game, state, label, actorId, !state.commandFlushed && kind == ScopeKind::Command, labelHidden,
-                          card);
+        closeChainSegment(game, state, label, actorId,
+                          !onlyIfMoved && !state.commandFlushed && kind == ScopeKind::Command, labelHidden, card);
     }
     finishRecordCapture(game);
     game->clearPendingEnterWork();
