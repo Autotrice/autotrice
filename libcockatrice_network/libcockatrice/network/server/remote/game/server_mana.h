@@ -390,6 +390,14 @@ struct ManaChoiceOption
     /// MANA-SAC: the cost also sacrifices another permanent matching this (empty: no). MANA-TAPX: or taps one; the text
     /// then starts with "untapped".
     QString sacrificeCost;
+    QString manaCost;    ///< the mana the ability itself costs (`1`, `U B`), empty when it costs none
+    QString restriction; ///< what the mana may be spent on, empty when anything
+    /// What else using the ability costs or does (counters, a rider, no untap...), only compared: never sent.
+    QString others;
+
+    /// Whether the player loses nothing when only one of the two is offered: they differ at most in which ability it
+    /// is.
+    [[nodiscard]] bool sameForPlayer(const ManaChoiceOption &other) const;
 };
 
 /// What a tap for mana did or why it did not.
@@ -422,7 +430,7 @@ struct ManaTapResult
     /// The ability's cost has more than `T` and life (mana from the pool, or a sacrifice): Command_PayCost's taps
     /// refuse it, because its payment is not part of paying a spell.
     bool extraCost = false;
-    QString produced; ///< letters added, in order (Done)
+    QString produced; ///< letters added, in order (Done; from check() also when only `spendOptions` is asked)
     ManaRecord record;
 };
 
