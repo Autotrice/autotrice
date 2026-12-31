@@ -9,6 +9,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/copy_spec.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
@@ -188,8 +189,23 @@ TEST(CloneSpec, TargetedAndOtherCloneTargets)
                                     "GainThisAbility$ True | NonLegendary$ True");
     EXPECT_EQ(zone.unsupported, (QStringList{"param:Clone.GainThisAbility"}));
     EXPECT_EQ(zone.choiceZone, QString("Graveyard"));
-    const CopySpec exile = parseLine("DB$ Clone | Choices$ Creature | ChoiceZone$ Exile");
-    EXPECT_EQ(exile.unsupported, (QStringList{"value:Clone.ChoiceZone"}));
+    // #4784: the source's own pick from a card in exile is read (and run by the Clone handler); the other zones and
+    // any exile form with a target or a Defined$ becomer are not.
+    const CopySpec exile = parseLine("DB$ Clone | Choices$ Creature.ExiledWithSource | ChoiceZone$ Exile");
+    EXPECT_EQ(exile.unsupported, QStringList{});
+    EXPECT_EQ(exile.choiceZone, QString("Exile"));
+    EXPECT_TRUE(exile.picksCopiedCardFromExile());
+    EXPECT_FALSE(parseLine("DB$ Clone | ValidTgts$ Creature | ChoiceZone$ Exile").picksCopiedCardFromExile());
+    EXPECT_FALSE(
+        parseLine("DB$ Clone | Choices$ Creature | Defined$ Self | ChoiceZone$ Exile").picksCopiedCardFromExile());
+    const CopySpec hand = parseLine("DB$ Clone | Choices$ Creature | ChoiceZone$ Hand");
+    EXPECT_EQ(hand.unsupported, (QStringList{"value:Clone.ChoiceZone"}));
+    EXPECT_FALSE(rules::checkAbilityLink(ScriptAbility::parse("DB$ Clone | Choices$ Creature | ChoiceZone$ Exile"),
+                                         false, nullptr)
+                     .contains("param:Clone.ChoiceZone"));
+    EXPECT_TRUE(rules::checkAbilityLink(ScriptAbility::parse("DB$ Clone | ValidTgts$ Creature | ChoiceZone$ Exile"),
+                                        false, nullptr)
+                    .contains("param:Clone.ChoiceZone"));
     // Token-only flags are not Clone parameters.
     const CopySpec tokenFlag = parseLine("DB$ Clone | Choices$ Creature | TokenTapped$ True");
     EXPECT_EQ(tokenFlag.unsupported, (QStringList{"param:Clone.TokenTapped"}));

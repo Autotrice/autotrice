@@ -271,6 +271,64 @@ TEST_F(CloneExileChoiceTest, SourceBecomesACopyOfACreatureCardItExiled)
     EXPECT_TRUE(lazav->getCopyOf().isEmpty());
 }
 
+/// The real route: Lazav's own graveyard exile (a ChangeZone planned the way its attack trigger plans it) records the
+/// card with Lazav (zone_handler.cpp planRecordingExile), then the Clone picks it. Nothing is seeded by hand.
+TEST_F(CloneExileChoiceTest, ACardLazavExiledItselfIsTheOneItCanCopyAndUndoRestores)
+{
+    startGame();
+    Server_Card *lazav = put(players[0], "Lazav, Wearer of Faces");
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *giant = put(players[1], "Test Giant", ZoneNames::EXILE); // exiled by something else
+    ASSERT_NE(lazav, nullptr);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(giant, nullptr);
+
+    // The attack trigger's exile link, with Lazav as the source on the stack and the bear as its target.
+    const EffectHandler *changeZone = EffectHandlerRegistry::instance().find("ChangeZone");
+    ASSERT_NE(changeZone, nullptr);
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.library = &server.library;
+    ctx.sourcePermanent = lazav;
+    ctx.spell = lazav;
+    ctx.players = {players[0], players[1], players[2]};
+    ctx.targeted = true;
+    ctx.targetsKnown = true;
+    ctx.targetCard = bear;
+    ctx.targetZone = ZoneNames::GRAVE;
+    ctx.targetController = players[1];
+    ctx.targets = {EffectTarget{players[1], bear, players[1], ZoneNames::GRAVE}};
+    ctx.chainTargets = ctx.targets;
+    EffectPlan exilePlan;
+    ASSERT_EQ(changeZone
+                  ->plan(rules::ScriptAbility::parse(
+                             "DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Card"),
+                         ctx, exilePlan)
+                  .toStdString(),
+              std::string());
+    QList<ResolveUndoStep> exileSteps;
+    run(*this, exilePlan, exileSteps);
+    ASSERT_EQ(bear->getZone()->getName(), QString(ZoneNames::EXILE));
+
+    PlanFixture f;
+    f.answer = effectsupport::cardOptionKey(bear);
+    EffectPlan plan;
+    const QString line = QString::fromLatin1(kLazavClone) + QStringLiteral(" | AddColors$ Red");
+    ASSERT_EQ(planClone(*this, line, lazav, f, plan).toStdString(), std::string());
+    ASSERT_EQ(f.asked.size(), 1) << "the one card Lazav exiled is offered; the giant is not";
+    ASSERT_EQ(plan.effects.size(), 1);
+    QList<ResolveUndoStep> steps;
+    run(*this, plan, steps);
+    EXPECT_EQ(lazav->getCopyOf(), QString("Test Bear"));
+    EXPECT_EQ(lazav->getCopyMods().addColors, QStringList{"Red"});
+    ASSERT_EQ(steps.size(), 1);
+    GameEventStorage ges;
+    EffectHandlerRegistry::instance().find("Clone")->undo(game, steps.first(), ges);
+    EXPECT_TRUE(lazav->getCopyOf().isEmpty());
+    EXPECT_TRUE(lazav->getCopyMods().addColors.isEmpty());
+}
+
 TEST_F(CloneExileChoiceTest, NothingExiledWithTheSourceChangesNothing)
 {
     startGame();

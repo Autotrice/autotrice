@@ -1008,8 +1008,8 @@ private:
     Server_Card *card;
     Server_Player *controller;
     Server_Player *abilityController; ///< whose ability made the copy: "until your next turn" is that player's
-    CopyOrigin origin;             ///< the copied copiable values snapshotted at plan time
-    Server_Card *source = nullptr; ///< the ability's source, for the durations that last while it stays
+    CopyOrigin origin;                ///< the copied copiable values snapshotted at plan time
+    Server_Card *source = nullptr;    ///< the ability's source, for the durations that last while it stays
     rules::CopySpec spec; ///< its addTypes, addKeywords and SetPower/SetToughness are the copy exceptions (CR 707.9)
 };
 
@@ -2077,7 +2077,10 @@ planNothingToCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, con
         PromptSpec may;
         may.kind = PromptSpec::Confirm;
         may.responderId = ctx.caster ? ctx.caster->getPlayerId() : -1;
-        may.text = QStringLiteral("Do you want %1 to become a copy of another permanent?").arg(nameOf(becomer));
+        may.text =
+            QStringLiteral("Do you want %1 to become a copy of %2?")
+                .arg(nameOf(becomer), spec.choiceZone == QLatin1String("Exile") ? QStringLiteral("a card in exile")
+                                                                                : QStringLiteral("another permanent"));
         may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
         QStringList keys;
         if (!ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
