@@ -920,6 +920,10 @@ TEST_F(ControlSpellTest, ASecondStealInTheSamePlanStartsFromTheFirst)
     ASSERT_EQ(moveCmd(players[0], {snatch}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     ASSERT_EQ(arrowTo(players[0], snatch, players[0], bolt), Response::RespOk);
     ASSERT_EQ(resolveCmd(players[0], snatch), Response::RespOk);
-    EXPECT_NE(bolt->getZone()->getPlayer(), players[0]) << "the second link passed it on";
+    // Seats are A, B, C: the next player to A's right is C.
+    EXPECT_EQ(bolt->getZone()->getPlayer(), players[2]) << "the second link passed it on";
     EXPECT_EQ(bolt->getZone()->getName(), QString(ZoneNames::STACK));
+    EXPECT_EQ(arrowsFrom(players[2], bolt).size(), 1) << "its target arrow went with it";
+    EXPECT_TRUE(arrowsFrom(players[0], bolt).isEmpty());
+    EXPECT_TRUE(arrowsFrom(players[1], bolt).isEmpty());
 }
