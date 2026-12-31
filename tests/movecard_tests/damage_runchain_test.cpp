@@ -74,6 +74,11 @@ const char *kScripts[][2] = {
               "ReplaceWith$ Hit | AlwaysReplace$ True | PreventionEffect$ True\n"
               "SVar:Hit:DB$ Mill | Defined$ Opponent | NumCards$ X | SubAbility$ Next\n"
               "SVar:X:ReplaceCount$DamageAmount\nSVar:Next:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    // A graveyard redirect (the Rest in Peace shape): milled cards go to exile instead.
+    {"voidstone",
+     "Name:Test Voidstone\nManaCost:2\nTypes:Enchantment\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ Exiled\n"
+     "SVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     // S2b: damage to you is dealt to the card this permanent remembers instead.
     {"redirector", "Name:Test Redirector\nManaCost:1 W\nTypes:Creature Human\nPT:1/6\n"
@@ -115,7 +120,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Mind", "Test Soother", "Test Chain", "Test Bubble", "Test Lives", "Test Bolt",
                              "Test Bolt", "Test Redirector", "Test Mirror", "Test Backlash", "Test Splitter",
-                             "Test Sponge", "Test Doubler", "Test Doubler All"}) {
+                             "Test Sponge", "Test Doubler", "Test Doubler All", "Test Voidstone"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 25; ++i) {
@@ -283,6 +288,27 @@ TEST_F(DamageRunchainTest, CombatDamageMillsEachOpponentForTheDamageAndUndoes)
     EXPECT_EQ(size(players[2], ZoneNames::DECK), deck2);
     EXPECT_EQ(size(players[1], ZoneNames::GRAVE), 0);
     EXPECT_EQ(size(players[2], ZoneNames::GRAVE), 0);
+}
+
+/// The body Mill runs each card through the graveyard replacements, as a run chain's Mill does (CR 614): with a
+/// redirect in play the cards are exiled, and undo puts them back.
+TEST_F(DamageRunchainTest, BodyMillGoesThroughTheGraveyardRedirectAndUndoes)
+{
+    startGame();
+    put(players[0], "Test Mind");
+    put(players[1], "Test Voidstone");
+    Server_Card *bear = put(players[0], "Test Bear");
+    typePt(bear, "3/3");
+    const int deck1 = size(players[1], ZoneNames::DECK);
+    GameEventStorage ges;
+    ASSERT_EQ(fight(game, players[0], players[1], {bear}, ges), Response::RespOk);
+    EXPECT_EQ(size(players[1], ZoneNames::DECK), deck1 - 3);
+    EXPECT_EQ(size(players[1], ZoneNames::GRAVE), 0);
+    EXPECT_EQ(size(players[1], ZoneNames::EXILE), 3);
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(size(players[1], ZoneNames::DECK), deck1);
+    EXPECT_EQ(size(players[1], ZoneNames::EXILE), 0);
 }
 
 TEST_F(DamageRunchainTest, LifeIsNotLostAndTheVictimGainsInstead)
