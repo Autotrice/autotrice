@@ -1721,6 +1721,7 @@ void Server_Game::resetRulesForNewGame()
     rules->pendingRestart.reset();
     rules->spliceOffers.clear();
     rules->stackOrder.clear();
+    leftStackBatches.clear();
     rules->publishedStackResolvers.clear();
     rules->pendingCastChoices.clear();
     rules->spellsCastThisTurn.clear();
@@ -10170,6 +10171,7 @@ void Server_Game::stackCardRemoved(int playerId, int cardId)
     rules->lastRemovedStack = rules->stackOrder.takeAt(index);
     rules->lastRemovedStackIndex = index;
     rules->stackDirty = true;
+    leftStackBatches.insert({playerId, cardId}, rules->lastRemovedStack.batch);
 }
 
 void Server_Game::stackPurgePlayer(int playerId)
@@ -10188,7 +10190,9 @@ void Server_Game::setStackSlot(int playerId, int cardId, int index)
     if (index < 0 || !rules->stackOrder.contains(ref)) {
         return;
     }
-    const StackRef entry = rules->stackOrder.takeAt(rules->stackOrder.indexOf(ref)); // keeps its batch
+    StackRef entry = rules->stackOrder.takeAt(rules->stackOrder.indexOf(ref));
+    // An undo puts an object back: it is still simultaneous with what it was put on the stack with (CR 603.3b).
+    entry.batch = leftStackBatches.value({playerId, cardId}, entry.batch);
     rules->stackOrder.insert(qBound(0, index, int(rules->stackOrder.size())), entry);
     rules->stackDirty = true;
 }

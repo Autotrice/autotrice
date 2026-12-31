@@ -335,6 +335,8 @@ private:
     std::unique_ptr<ResolveRecord> pendingEnterWork; ///< enter work a command keeps until its record or Snapshot
     struct RulesState;
     std::unique_ptr<RulesState> rules;
+    /// (player, card) -> the StackRef batch the card last left a stack with, for an undo that puts it back.
+    QHash<QPair<int, int>, quint64> leftStackBatches;
     ServerJournal journal; ///< L1: this turn's gated commands
     Server_Room *room;
     int nextPlayerId;
@@ -914,7 +916,8 @@ public:
     void stackCardRemoved(int playerId, int cardId);
     /// Drops every entry of one player (their stack zone was emptied or destroyed).
     void stackPurgePlayer(int playerId);
-    /// Moves an existing entry to index (clamped); no effect if the card is not on a stack or index < 0.
+    /// An undo's restore: moves the entry to index (clamped) with the batch it left with; no effect if the card is
+    /// not on a stack or index < 0.
     void setStackSlot(int playerId, int cardId, int index);
     /// Renames an entry in place when an undo gives a card back its old id after it returned to the stack.
     void renameStackCard(int playerId, int oldCardId, int newCardId);

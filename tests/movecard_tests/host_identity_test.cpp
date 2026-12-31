@@ -269,7 +269,8 @@ protected:
     }
 
     /// Moves @p card with a client's move command to @p zone of @p toPlayer; returns the card now there.
-    Server_Card *moveTo(Server_Player *by, Server_Card *card, Server_Player *toPlayer, const char *from, const char *zone)
+    Server_Card *
+    moveTo(Server_Player *by, Server_Card *card, Server_Player *toPlayer, const char *from, const char *zone)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -433,7 +434,19 @@ TEST_F(HostIdentityTest, AnOldObjectsExileIsNotTheReturnedHosts)
     ASSERT_NE(newTrigger, nullptr);
     ASSERT_EQ(arrow(players[0], newTrigger, second), Response::RespOk);
     ASSERT_EQ(resolve(players[0], newTrigger), Response::RespOk);
-    ASSERT_EQ(resolve(players[0], oldTrigger), Response::RespOk);
+    // CR 405.5: the blink's leaves trigger is above the old enters trigger and has nothing to return. This test is
+    // about what the old trigger does, so a judge resolves it from under there.
+    const auto resolveOld = [&] {
+        GameCommand buried;
+        buried.MutableExtension(Command_ResolveCard::ext)->set_card_id(oldTrigger->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        asJudgeIfBuried(players[0], buried, ges);
+        const Response::ResponseCode code = players[0]->processGameCommand(buried, rc, ges);
+        ges.sendToGame(game);
+        return code;
+    };
+    ASSERT_EQ(resolveOld(), Response::RespOk);
     ASSERT_EQ(count(1, ZoneNames::EXILE), 1);
     ASSERT_EQ(count(2, ZoneNames::EXILE), 1);
     ASSERT_EQ(exileLinks(), 2);
@@ -446,7 +459,7 @@ TEST_F(HostIdentityTest, AnOldObjectsExileIsNotTheReturnedHosts)
     EXPECT_EQ(exileLinks(), 1);
     oldTrigger = offerOf(players[0], 0);
     ASSERT_NE(oldTrigger, nullptr);
-    ASSERT_EQ(resolve(players[0], oldTrigger), Response::RespOk);
+    ASSERT_EQ(resolveOld(), Response::RespOk);
     ASSERT_EQ(exileLinks(), 2);
     EXPECT_EQ(game->getEffectStatics().last().sourceZoneChanges, oldChanges);
     EXPECT_EQ(serverrules::exiledWithHost(game, warden), QSet<const Server_Card *>{second});

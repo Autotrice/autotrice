@@ -52,9 +52,8 @@ using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"grave",
-     "Name:Test Grave Aura\nManaCost:1 B\nTypes:Enchantment Aura\n"
-     "K:Enchant:Creature.inZoneGraveyard:creature card in a graveyard\n"},
+    {"grave", "Name:Test Grave Aura\nManaCost:1 B\nTypes:Enchantment Aura\n"
+              "K:Enchant:Creature.inZoneGraveyard:creature card in a graveyard\n"},
     {"plains", "Name:Test Plains\nTypes:Basic Land Plains\n"},
     // The Genju cycle shape: the Aura watches its enchanted land die, then returns itself (StrictlySelf) from the
     // graveyard to hand.
@@ -79,15 +78,12 @@ const char *kScripts[][2] = {
      "SubAbility$ ExileSelf\n"
      "SVar:ExileSelf:DB$ ChangeZone | Origin$ Command | Destination$ Exile | Defined$ Self\n"},
     {"kithkin", "Name:Test Kithkin\nManaCost:1\nTypes:Creature Kithkin\nPT:1/1\n"},
-    {"duplicate",
-     "Name:Test Duplicate\nManaCost:1 U\nTypes:Sorcery\n"
-     "A:SP$ CopyPermanent | ValidTgts$ Creature | TokenTapped$ False\n"},
-    {"copy_trigger",
-     "Name:Test Copy Trigger\nManaCost:U\nTypes:Instant\n"
-     "A:SP$ CopySpellAbility | ValidTgts$ Card | TargetType$ Triggered\n"},
-    {"gain_life",
-     "Name:Test Gain Life\nManaCost:W\nTypes:Instant\n"
-     "A:SP$ GainLife | LifeAmount$ 1\n"},
+    {"duplicate", "Name:Test Duplicate\nManaCost:1 U\nTypes:Sorcery\n"
+                  "A:SP$ CopyPermanent | ValidTgts$ Creature | TokenTapped$ False\n"},
+    {"copy_trigger", "Name:Test Copy Trigger\nManaCost:U\nTypes:Instant\n"
+                     "A:SP$ CopySpellAbility | ValidTgts$ Card | TargetType$ Triggered\n"},
+    {"gain_life", "Name:Test Gain Life\nManaCost:W\nTypes:Instant\n"
+                  "A:SP$ GainLife | LifeAmount$ 1\n"},
     // Animate Dead's shape: enter attached to a card in a graveyard, return it under the Aura's controller,
     // attach to it, and swap the enchant restriction.
     {"reanimate",
@@ -110,9 +106,9 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 3; ++i) {
-        for (const char *name : {"Test Genju", "Test Changeling Hero", "Test Kithkin", "Test Duplicate",
-                                 "Test Copy Trigger", "Test Gain Life", "Test Reanimate", "Test Grave Aura",
-                                 "Test Lucius", "Test Bear"}) {
+        for (const char *name :
+             {"Test Genju", "Test Changeling Hero", "Test Kithkin", "Test Duplicate", "Test Copy Trigger",
+              "Test Gain Life", "Test Reanimate", "Test Grave Aura", "Test Lucius", "Test Bear"}) {
             deck.addCard(name, "main");
         }
     }
@@ -305,9 +301,7 @@ protected:
         return player->cmdAttachCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode arrowTo(Server_Player *player,
-                                          const Server_Card *spell,
-                                          const Server_Card *target)
+    static Response::ResponseCode arrowTo(Server_Player *player, const Server_Card *spell, const Server_Card *target)
     {
         Command_CreateArrow cmd;
         cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
@@ -344,8 +338,7 @@ protected:
         CardToMove move;
         move.set_card_id(card->getId());
         GameEventStorage ges;
-        return player->moveCard(ges, zone(player, fromZone), {&move}, zone(toPlayer, toZone), 0, 0) ==
-               Response::RespOk;
+        return player->moveCard(ges, zone(player, fromZone), {&move}, zone(toPlayer, toZone), 0, 0) == Response::RespOk;
     }
 
     /// Answers every open prompt with its first option, or declines the first one.
@@ -470,7 +463,15 @@ TEST_F(ObjectIdentityZoneChangeTest, ChampionThatWasBlinkedStillReturnsTheChampi
     Server_Card *leaveOffer = offersOn(p).last();
     ASSERT_NE(move(p, findIn(p, ZoneNames::EXILE, "Test Changeling Hero"), ZoneNames::TABLE), nullptr);
     ASSERT_EQ(offersOn(p).size(), 2); // the leaves offer and the new enters offer
-    ASSERT_EQ(resolve(p, leaveOffer), Response::RespOk);
+    // CR 603.3b: one blink effect puts both on the stack together, so their controller may resolve either first. The
+    // two moves here are separate commands, which the server can't tell are one event, so a judge makes the choice.
+    GameCommand buried;
+    buried.MutableExtension(Command_ResolveCard::ext)->set_card_id(leaveOffer->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    asJudgeIfBuried(p, buried, ges);
+    ASSERT_EQ(p->processGameCommand(buried, rc, ges), Response::RespOk);
+    ges.sendToGame(game);
     answerPrompts(p);
     EXPECT_NE(findIn(p, ZoneNames::TABLE, "Test Kithkin"), nullptr) << "the championed card came back";
     EXPECT_EQ(findIn(p, ZoneNames::EXILE, "Test Kithkin"), nullptr);

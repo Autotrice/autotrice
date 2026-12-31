@@ -452,8 +452,11 @@ TEST_F(TriggerOfferPerCreatureTest, TheNumberFollowsTheBoardAndIsWhatResolves)
     enterTogether({"Test Anthem"});
     EXPECT_EQ(labels(), (QStringList{"Test Anthem, toughness 1", "Test Big Lizard, toughness 8",
                                      "Test Small Lizard, toughness 5"}));
+    // CR 405.5: the Anthem's own offer came later, so it is on top of the lizards'.
+    ASSERT_EQ(resolve(players[0], offerFor("Test Anthem")), Response::RespOk);
+    const int before = life(players[0]);
     ASSERT_EQ(resolve(players[0], offerFor(kBig)), Response::RespOk);
-    EXPECT_EQ(life(players[0]), 48);
+    EXPECT_EQ(life(players[0]), before + 8);
 }
 
 TEST_F(TriggerOfferPerCreatureTest, AFaceDownCreatureIsNotNamedToAnyone)

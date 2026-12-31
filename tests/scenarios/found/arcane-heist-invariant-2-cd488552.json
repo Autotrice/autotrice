@@ -179,6 +179,13 @@
             ]
         },
         {
+            "by": "A",
+            "card": "Arcane Heist",
+            "do": "move",
+            "from": "stack",
+            "to": "graveyard"
+        },
+        {
             "card": "Lightning Bolt",
             "do": "resolve"
         },
