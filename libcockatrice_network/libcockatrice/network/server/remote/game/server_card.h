@@ -3207,6 +3207,11 @@ public:
     {
         return !mergedCards.isEmpty();
     }
+    /// The card this one replaced and keeps for an undo (null when none); it has no zone.
+    [[nodiscard]] Server_Card *getStashedCard() const
+    {
+        return stashedCard;
+    }
     /// The merged cards, oldest first (not counting this card).
     [[nodiscard]] const QList<Server_Card *> &getMergedCards() const
     {

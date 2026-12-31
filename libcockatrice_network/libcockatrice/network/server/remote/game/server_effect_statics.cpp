@@ -524,20 +524,59 @@ Server_Card *findCardByObject(Server_Game *game, const Server_Card *card)
     return nullptr;
 }
 
-Server_Card *findCardBySerial(Server_Game *game, quintptr serial)
+/// @p card, or the merged component or stashed card it carries, whose serial is @p serial (a mutated-under or stashed
+/// commander is still in the game, CR 903.3).
+static Server_Card *serialInCardOrParts(Server_Card *card, quintptr serial)
+{
+    if (!card) {
+        return nullptr;
+    }
+    if (card->getSerial() == serial) {
+        return card;
+    }
+    for (Server_Card *component : card->getMergedCards()) {
+        if (Server_Card *found = serialInCardOrParts(component, serial)) {
+            return found;
+        }
+    }
+    return serialInCardOrParts(card->getStashedCard(), serial);
+}
+
+Server_Card *findCardBySerial(Server_Game *game, quintptr serial, bool includeConceded)
 {
     if (!game || serial == 0) {
         return nullptr;
     }
     for (Server_AbstractPlayer *abstractPlayer : game->getPlayers()) {
         auto *player = qobject_cast<Server_Player *>(abstractPlayer);
-        if (!player || player->getConceded()) {
+        if (!player || (player->getConceded() && !includeConceded)) {
             continue;
         }
         for (Server_CardZone *zone : player->getZones()) {
             for (Server_Card *candidate : zone->getCards()) {
                 if (candidate->getSerial() == serial) {
                     return candidate;
+                }
+            }
+        }
+    }
+    return nullptr;
+}
+
+Server_Card *findCommanderBySerial(Server_Game *game, quintptr serial)
+{
+    if (!game || serial == 0) {
+        return nullptr;
+    }
+    for (Server_AbstractPlayer *abstractPlayer : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(abstractPlayer);
+        if (!player) {
+            continue;
+        }
+        for (Server_CardZone *zone : player->getZones()) {
+            for (Server_Card *candidate : zone->getCards()) {
+                if (Server_Card *found = serialInCardOrParts(candidate, serial)) {
+                    return found;
                 }
             }
         }
