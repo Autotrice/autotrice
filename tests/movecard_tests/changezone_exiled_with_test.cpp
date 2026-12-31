@@ -1,6 +1,6 @@
 /** @file changezone_exiled_with_test.cpp
- *  @brief EXILED-WITH: `Defined$ ExiledWith | Origin$ Exile`: the record an exile leaves, the return once the source has
- *         left, undo, and the support check. Also `ManaReflected | Valid$ Defined.ExiledWith` reading that record (#2609).
+ *  @brief EXILED-WITH: `Defined$ ExiledWith | Origin$ Exile`: the record an exile leaves, the return once the source
+ * has left, undo, and the support check. Also `ManaReflected | Valid$ Defined.ExiledWith` reading that record (#2609).
  *  @ingroup Tests
  */
 
@@ -9,9 +9,10 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_effect_statics.h"
+#include "game/server_exile_by.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
-#include "game/server_effect_statics.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -33,7 +34,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -99,13 +99,14 @@ const char *kScripts[][2] = {
      "A:SP$ ChangeZoneAll | Origin$ Battlefield | Destination$ Exile | ChangeType$ Creature | SubAbility$ DBDelay\n"
      "SVar:DBDelay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End Of Turn | Execute$ TrigReturn\n"
      "SVar:TrigReturn:DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Battlefield\n"},
-    {"pit",
-     "Name:Test Pit\nTypes:Land\n"
-     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile\n"
-     "SVar:TrigExile:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | TargetMin$ 0 | TargetMax$ 3 | "
-     "ValidTgts$ Card\n"
-     "A:AB$ Mana | Cost$ T | Produced$ C\n"
-     "A:AB$ ManaReflected | Cost$ T | ColorOrType$ Color | Valid$ Defined.ExiledWith | ReflectProperty$ Is\n"},
+    {"pit", "Name:Test Pit\nTypes:Land\n"
+            "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile\n"
+            "SVar:TrigExile:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | TargetMin$ 0 | TargetMax$ 3 | "
+            "ValidTgts$ Card\n"
+            "A:AB$ Mana | Cost$ T | Produced$ C\n"
+            "A:AB$ ManaReflected | Cost$ T | ColorOrType$ Color | Valid$ Defined.ExiledWith | ReflectProperty$ Is\n"},
+    {"freeplay", "Name:Test Free Play\nManaCost:U\nTypes:Sorcery\n"
+                 "A:SP$ Play | Valid$ Card.YouOwn | ValidZone$ Exile | ValidSA$ Spell | WithoutManaCost$ True\n"},
 };
 
 std::string makeDeck()
@@ -115,6 +116,7 @@ std::string makeDeck()
         deck.addCard("Test Jailer", "main");
         deck.addCard("Test Blink", "main");
         deck.addCard("Test Pit", "main");
+        deck.addCard("Test Free Play", "main");
     }
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
@@ -311,6 +313,21 @@ protected:
         EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
     }
 
+    /// Points every exiled-with record's address hints (the source and the first remembered card) at @p other, as when
+    /// a freed object's address is taken by a later card. The serials still name the right cards.
+    void staleHints(const Server_Card *other)
+    {
+        for (const EffectStatic &entry : game->getEffectStatics()) {
+            if (entry.exiledWith) {
+                auto &mutableEntry = const_cast<EffectStatic &>(entry);
+                mutableEntry.sourceCard = other;
+                if (!mutableEntry.remembered.isEmpty()) {
+                    mutableEntry.remembered.first().card = other;
+                }
+            }
+        }
+    }
+
     /// Taps @p card's reflected ability (the second mana ability of Test Pit).
     static Response::ResponseCode tapReflected(Server_Player *player, const Server_Card *card)
     {
@@ -369,8 +386,6 @@ protected:
     }
 };
 
-
-
 } // namespace
 
 TEST_F(ChangeZoneExiledWithTest, ReflectedManaHasTheExiledCardsColourAndUndoes)
@@ -424,6 +439,63 @@ TEST_F(ChangeZoneExiledWithTest, ReflectedManaIsNotSharedWithAnotherSourceOfTheS
     EXPECT_EQ(pool(players[1], "g"), 0);
 }
 
+// #4660: a record whose address hint points at another Pit (a freed token's address taken by a later card) is still the
+// first Pit's: the second Pit, with the same id and zone-change count, gets nothing from it.
+TEST_F(ChangeZoneExiledWithTest, ReflectedManaIgnoresARecordWhoseAddressHintNowHoldsAnotherCard)
+{
+    startGame();
+    Server_Card *pit = pitExiling(put(players[1], "Test Bear", ZoneNames::GRAVE));
+    Server_Card *other = enter(players[1], "Test Pit");
+    ASSERT_EQ(other->getZoneChanges(), pit->getZoneChanges());
+    other->setId(pit->getId());
+    staleHints(other);
+    EXPECT_NE(tapReflected(players[1], other), Response::RespOk);
+    EXPECT_EQ(pool(players[1], "g"), 0);
+}
+
+// #4660: the exile link of a card is found by its serial when the record's address hint is stale.
+TEST_F(ChangeZoneExiledWithTest, TheLinkOfAnExiledCardIsFoundWhenTheRecordsAddressHintIsStale)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *pit = pitExiling(bear);
+    Server_Card *other = enter(players[0], "Test Pit");
+    staleHints(other);
+    ASSERT_EQ(bear->getZone()->getName(), ZoneNames::EXILE);
+    const std::optional<exileby::Link> link = exileby::linkOf(game, bear);
+    ASSERT_TRUE(link.has_value());
+    EXPECT_EQ(link->cardId, pit->getId());
+}
+
+// #4660: undoing the cast of an exiled card puts its exiled-with record back with the source's serial, even though the
+// source (a token, here simulated by deleting the card) no longer exists to read it off.
+TEST_F(ChangeZoneExiledWithTest, UndoingACastRestoresTheRecordsSourceSerial)
+{
+    startGame();
+    Server_Card *pit = pitExiling(put(players[0], "Test Bear", ZoneNames::GRAVE));
+    const quintptr serial = pit->getSerial();
+    ASSERT_NE(serial, 0u);
+    Server_Card *freePlay = put(players[0], "Test Free Play", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], freePlay), Response::RespOk);
+    GameEventStorage pruneGes;
+    game->recomputeStatics(pruneGes); // the end of the command: the cast card left exile, so its record is dropped
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        ASSERT_FALSE(entry.exiledWith) << "casting the card out of exile drops its record";
+    }
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    ASSERT_GE(table->removeCard(pit), 0);
+    delete pit;
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    int records = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.exiledWith) {
+            ++records;
+            EXPECT_EQ(entry.sourceSerial, serial);
+        }
+    }
+    EXPECT_EQ(records, 1);
+}
+
 TEST_F(ChangeZoneExiledWithTest, ReflectedManaIsNotKeptByASourceThatLeftAndReturned)
 {
     startGame();
@@ -442,9 +514,10 @@ TEST_F(ChangeZoneExiledWithTest, SupportCheck)
     using rules::ScriptAbility;
     const auto reasons = [](const char *line) { return checkAbilityLink(ScriptAbility::parse(line)); };
     EXPECT_EQ(reasons("DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Hand"), QStringList{});
-    EXPECT_EQ(reasons("DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Battlefield | Tapped$ True | "
-                      "GainControl$ True"),
-              QStringList{});
+    EXPECT_EQ(
+        reasons("DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Battlefield | Tapped$ True | "
+                "GainControl$ True"),
+        QStringList{});
     EXPECT_FALSE(reasons("DB$ ChangeZone | Defined$ ExiledWith | Origin$ Graveyard | Destination$ Hand").isEmpty());
     EXPECT_FALSE(reasons("DB$ Destroy | Defined$ ExiledWith").isEmpty());
 }
