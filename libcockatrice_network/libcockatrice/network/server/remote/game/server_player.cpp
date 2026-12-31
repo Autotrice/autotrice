@@ -31,6 +31,7 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_cast_options.h"
+#include "server_cast_preview.h"
 #include "server_cast_restrictions.h"
 #include "server_combat.h"
 #include "server_commander_party.h"
@@ -5631,48 +5632,6 @@ void fillManaPool(ServerInfo_ManaPool *out, const rules::ManaPool &pool)
     out->set_g(pool.g);
     out->set_c(pool.c);
 }
-class ScopedPreviewCastInfo
-{
-public:
-    ScopedPreviewCastInfo(Server_Card *card, const QString &previewZone, int taxOwed, const QString &previewActiveFace)
-        : card(card), active(card && !previewZone.isEmpty()), savedZone(card ? card->getCastFromZone() : QString()),
-          savedTax(card ? card->getCastTaxOwed() : 0), savedFace(card ? card->getActiveFace() : QString())
-    {
-        if (!active) {
-            return;
-        }
-        card->setCastInfo(previewZone, taxOwed);
-        if (!previewActiveFace.isEmpty()) {
-            card->setActiveFace(previewActiveFace);
-        }
-        invalidate();
-    }
-
-    ~ScopedPreviewCastInfo()
-    {
-        if (!active) {
-            return;
-        }
-        card->setCastInfo(savedZone, savedTax);
-        card->setActiveFace(savedFace);
-        invalidate();
-    }
-
-private:
-    void invalidate() const
-    {
-        if (const Server_CardZone *zone = card ? card->getZone() : nullptr) {
-            if (Server_AbstractPlayer *owner = zone->getPlayer()) {
-                serverrules::invalidateActiveEvalCache(owner->getGame());
-            }
-        }
-    }
-    Server_Card *card;
-    bool active;
-    QString savedZone;
-    int savedTax;
-    QString savedFace;
-};
 } // namespace
 
 Response::ResponseCode
@@ -5762,7 +5721,13 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         }
     }
     const QString previewActiveFace = cmd.has_active_face() ? QString::fromStdString(cmd.active_face()) : QString();
-    ScopedPreviewCastInfo previewScope(spell, previewZone, previewTax, previewActiveFace);
+    CastPreviewOverlay previewScope(game, spell);
+    if (spell && !previewZone.isEmpty()) {
+        previewScope.previewCastInfo(previewZone, previewTax);
+        if (!previewActiveFace.isEmpty()) {
+            previewScope.previewFace(previewActiveFace);
+        }
+    }
 
     CostPayRequest request;
     request.preview = cmd.preview();
