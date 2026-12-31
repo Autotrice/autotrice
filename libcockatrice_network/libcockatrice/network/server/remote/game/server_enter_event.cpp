@@ -3480,6 +3480,9 @@ static EffectEnterCopyOutcome effectEnterCopyForSource(Server_Game *game,
                 return refuse(QStringLiteral("the chosen creature can't be copied: %1").arg(blocked));
             }
         } else if (source.rememberedCount == 1 && source.leftCopyOrigin) {
+            if (const QString &blocked = source.leftCopyOrigin->blocked; !blocked.isEmpty()) {
+                return refuse(QStringLiteral("the chosen creature can't be copied: %1").arg(blocked));
+            }
             origin = *source.leftCopyOrigin; // it left the battlefield: as it last was there (CR 608.2h)
         } else {
             return refuse(QStringLiteral("the chosen creature is no longer on the battlefield"));
@@ -5081,9 +5084,12 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         // T5B: the CountExpr the line's CheckSVar$ names does not hold: no question this time.
                     } else {
                         bool blocked = false;
-                        const QList<Server_Card *> candidates =
-                            enterCopyCandidates(game, library, spec, controller, item.card, boardExcluded, blocked);
                         const bool grave = spec.clone.choiceZone == QLatin1String("Graveyard");
+                        // CR 614.12a: the choice is made before anything enters, so a card that enters with it is still
+                        // in its graveyard. CR 614.13a rules it out only for a choice that moves the chosen card.
+                        const QList<Server_Card *> candidates =
+                            enterCopyCandidates(game, library, spec, controller, item.card,
+                                                grave ? QSet<const Server_Card *>() : boardExcluded, blocked);
                         if (candidates.isEmpty()) {
                             plan.usedLines.insert(copyKey);
                             if (blocked) {

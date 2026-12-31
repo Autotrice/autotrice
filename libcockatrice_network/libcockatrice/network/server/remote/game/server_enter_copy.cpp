@@ -418,13 +418,13 @@ rules::ReplacementSpec::TurnFaceUpPrompt turnUpPromptOf(const rules::CardFace &f
 }
 
 /// The permanents @p selector names on any battlefield, with @p source judged as the source (so `Other` leaves it
-/// out). With @p copyable only ones the server can copy are offered.
+/// out). With @p leftOut only ones the server can copy are offered, and it says whether another one was left out.
 QList<Server_Card *> turnUpCandidates(Server_Game *game,
                                       const rules::CardScriptLibrary &library,
                                       Server_Player *controller,
                                       Server_Card *source,
                                       const rules::ValidSelector &selector,
-                                      bool copyable)
+                                      bool *leftOut = nullptr)
 {
     QList<Server_Card *> out;
     for (Server_Player *p : serverrules::livePlayers(game)) {
@@ -433,13 +433,18 @@ QList<Server_Card *> turnUpCandidates(Server_Game *game,
             if (!serverrules::exists(candidate) || candidate->isOfferedTrigger()) {
                 continue;
             }
-            if (CopyOrigin origin; copyable && !effecthandlers::copyOriginOf(library, candidate, origin).isEmpty()) {
-                continue;
-            }
             const rules::CardFacts facts =
                 serverrules::factsOf(library, candidate, p == controller, candidate == source);
-            if (selector.matches(facts) == rules::Match::Yes) {
+            const rules::Match match = selector.matches(facts);
+            if (match == rules::Match::No) {
+                continue;
+            }
+            CopyOrigin origin;
+            if (match == rules::Match::Yes &&
+                (!leftOut || effecthandlers::copyOriginOf(library, candidate, origin).isEmpty())) {
                 out.append(candidate);
+            } else if (leftOut) {
+                *leftOut = true;
             }
         }
     }
@@ -461,11 +466,12 @@ void appendCardOptions(PromptSpec &spec, const QList<Server_Card *> &candidates)
 }
 
 /// T8-511: the question a permanent's turn-up replacement asks, or nullopt when there is nothing to ask (or no
-/// candidate for it).
+/// candidate for it; a copy that the server can't make is then refused with a notice).
 std::optional<PendingResolve> turnUpQuestionFor(Server_Game *game,
                                                 const rules::CardScriptLibrary &library,
                                                 Server_Player *controller,
-                                                Server_Card *card)
+                                                Server_Card *card,
+                                                GameEventStorage &ges)
 {
     const rules::CardFace *face = serverrules::faceOf(library, card);
     if (!face) {
@@ -490,7 +496,7 @@ std::optional<PendingResolve> turnUpQuestionFor(Server_Game *game,
     }
     if (spec.kind == rules::ReplacementSpec::TurnFaceUpPrompt::Kind::Attach) {
         const QList<Server_Card *> candidates =
-            turnUpCandidates(game, library, controller, card, rules::ValidSelector::parse(spec.choices), false);
+            turnUpCandidates(game, library, controller, card, rules::ValidSelector::parse(spec.choices));
         if (candidates.isEmpty()) {
             return std::nullopt;
         }
@@ -501,13 +507,19 @@ std::optional<PendingResolve> turnUpQuestionFor(Server_Game *game,
         appendCardOptions(pending.spec, candidates);
         return pending;
     }
+    bool leftOut = false;
     const QList<Server_Card *> candidates =
-        turnUpCandidates(game, library, controller, card, spec.clone.choicesSelector, true);
+        turnUpCandidates(game, library, controller, card, spec.clone.choicesSelector, &leftOut);
     if (candidates.isEmpty()) {
+        if (leftOut) {
+            refuse(game, controller, card, QStringLiteral("the server can't copy what is on the battlefield"), ges,
+                   QStringLiteral("turns face up as a copy"));
+        }
         return std::nullopt;
     }
     pending.spec.kind = PromptSpec::PickCards;
     pending.spec.text = QStringLiteral("Choose a permanent for %1 to become a copy of").arg(card->getName());
+    pending.spec.text += enterCopyLeftOutText(leftOut);
     appendCardOptions(pending.spec, candidates);
     return pending;
 }
@@ -2585,7 +2597,7 @@ void EnterPromptQueue::askTurnUp(Server_Game *game, TurnUpEntry &entry, GameEven
         runTransform(game, entry, ges);
         return;
     }
-    std::optional<PendingResolve> question = turnUpQuestionFor(game, *library, controller, card);
+    std::optional<PendingResolve> question = turnUpQuestionFor(game, *library, controller, card, ges);
     if (!question) {
         return; // nothing to ask: it turns up with no choice
     }
@@ -2773,7 +2785,7 @@ answerTurnUpChoice(Server_Game *game, const PendingResolve &pending, const QStri
     if (spec.kind == rules::ReplacementSpec::TurnFaceUpPrompt::Kind::Attach) {
         Server_Card *host = nullptr;
         const QList<Server_Card *> candidates =
-            turnUpCandidates(game, *library, controller, card, rules::ValidSelector::parse(spec.choices), false);
+            turnUpCandidates(game, *library, controller, card, rules::ValidSelector::parse(spec.choices));
         if (!keys.isEmpty()) {
             for (Server_Card *candidate : candidates) {
                 if (effectsupport::cardOptionKey(candidate) == keys.first()) {
@@ -2800,8 +2812,9 @@ answerTurnUpChoice(Server_Game *game, const PendingResolve &pending, const QStri
         return Response::RespOk;
     }
     Server_Card *chosen = nullptr;
+    bool leftOut = false;
     const QList<Server_Card *> candidates =
-        turnUpCandidates(game, *library, controller, card, spec.clone.choicesSelector, true);
+        turnUpCandidates(game, *library, controller, card, spec.clone.choicesSelector, &leftOut);
     if (!keys.isEmpty()) {
         for (Server_Card *candidate : candidates) {
             if (effectsupport::cardOptionKey(candidate) == keys.first()) {

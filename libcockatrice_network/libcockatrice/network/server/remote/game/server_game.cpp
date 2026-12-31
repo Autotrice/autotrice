@@ -24,6 +24,7 @@
 #include "../server_protocolhandler.h"
 #include "../server_room.h"
 #include "effect_duration.h"
+#include "game/copy_origin.h"
 #include "game/effect_handler.h"
 #include "game/effect_support.h"
 #include "game/effects/gain_control_duration.h"
@@ -2836,6 +2837,7 @@ void Server_Game::noteSacrificed(QObject *card, int controllerId)
     {
         serverrules::BoardEvalScope evalScope(this, *library);
         event.facts = serverrules::factsOf(*library, c, true, true);
+        event.copyOrigin = effecthandlers::recordCopyOrigin(*library, c);
     }
     noteTriggerEvent(event);
 }

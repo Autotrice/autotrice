@@ -295,7 +295,7 @@ bool isScriptTokenSource(const Server_Card *card)
 
 /// Why the copiable values of the battlefield permanent @p card can't be read, or an empty string: snapshotted at plan
 /// time as the face it shows modified by the copy effects already on it (CR 707.2). A token script, a copy (its base
-/// face and exceptions) and a permanent showing another face can be read; face-down, prototyped and script-less
+/// face and exceptions) and a permanent showing another face can be read; face-down, prototyped, merged and script-less
 /// permanents stay manual.
 QString copyOriginBlock(const rules::CardScriptLibrary &library, const Server_Card *card, CopyOrigin &out)
 {
@@ -308,6 +308,11 @@ QString copyOriginBlock(const rules::CardScriptLibrary &library, const Server_Ca
     if (card->isPrototyped()) {
         // CR 718.3b: a copy of a prototyped permanent has the prototype's values; the copy path doesn't carry them.
         return QStringLiteral("%1 was cast prototyped; copy it by hand").arg(nameOf(card));
+    }
+    if (card->isMerged()) {
+        // CR 702.140e: a copy has the top card's values and the abilities of every card under it. A copy names one card
+        // or token script, so it can't hold them, whichever card is on top.
+        return QStringLiteral("%1 is merged with another card; copy it by hand").arg(nameOf(card));
     }
     const rules::CardFace *face = serverrules::printedFaceOf(library, card);
     if (!face || !face->copyFaceFrom.isEmpty()) {
@@ -448,7 +453,7 @@ QString lkiSource(const rules::CardScriptLibrary &library, const EffectPlanConte
     const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
     if (event.cardCopyOrigin && event.cardLki) {
         out = *event.cardCopyOrigin;
-        return {};
+        return out.blocked;
     }
     const auto *card = qobject_cast<Server_Card *>((event.card ? event.card : event.newCard).data());
     if (!card || !event.cardLki || !event.cardLki->nameKnown ||
@@ -462,7 +467,7 @@ QString lkiSource(const rules::CardScriptLibrary &library, const EffectPlanConte
         rules::ManaCost::parse(face->manaCost).manaValue() != event.cardLki->cmc) {
         return manual;
     }
-    out = CopyOrigin{event.cardLki->name, card->getName(), {}, card->getProviderId(), card->getColor()};
+    out = CopyOrigin{event.cardLki->name, card->getName(), {}, card->getProviderId(), card->getColor(), {}};
     return {};
 }
 
@@ -1127,7 +1132,11 @@ QString effecthandlers::copyOriginOf(const rules::CardScriptLibrary &library, co
 CopyOriginPtr effecthandlers::recordCopyOrigin(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     CopyOrigin origin;
-    return copyOriginOf(library, card, origin).isEmpty() ? std::make_shared<const CopyOrigin>(origin) : nullptr;
+    if (const QString why = copyOriginOf(library, card, origin); !why.isEmpty()) {
+        origin = CopyOrigin();
+        origin.blocked = why;
+    }
+    return std::make_shared<const CopyOrigin>(origin);
 }
 
 CopyOrigin effecthandlers::ownCopyOrigin(const rules::CardScriptLibrary &library, const Server_Card *card)
@@ -1135,7 +1144,7 @@ CopyOrigin effecthandlers::ownCopyOrigin(const rules::CardScriptLibrary &library
     CopyOrigin origin;
     if (!copyOriginOf(library, card, origin).isEmpty()) {
         origin =
-            CopyOrigin{card->getName(), card->getName(), card->getCopyMods(), card->getProviderId(), card->getColor()};
+            CopyOrigin{card->getName(), card->getName(), card->getCopyMods(), card->getProviderId(), card->getColor(), {}};
     }
     return origin;
 }

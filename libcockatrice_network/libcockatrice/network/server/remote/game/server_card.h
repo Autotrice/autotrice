@@ -162,7 +162,7 @@ struct TriggerEventRecord
     /// The controller of cardLki's card when the event happened (-1 unknown), so youControl is right for the resolver.
     int cardLkiController = -1;
     /// CR 608.2h: what @ref card could be copied as when it left the battlefield (a token's script and a copy's
-    /// exceptions too), read before the move; null for another event or when the server can't copy it. Z: n/a (on the
+    /// exceptions too), read before the move (CopyOrigin::blocked when the server can't copy it); null for another event. Z: n/a (on the
     /// offer token); R: no; U: yes (whole record).
     CopyOriginPtr cardCopyOrigin;
     /// TRIGGERED-CARD-DEFINED: the card's CardRulesState::zoneChanges when the event happened (-1: not checked, as for

@@ -31,6 +31,7 @@ struct CopyOrigin
     CardRulesState::CopyMods mods; ///< the exceptions it has as a copy, and a token's script and face
     QString providerId;            ///< the printing, for a token copy
     QString color;                 ///< the token frame's colours, for a token copy
+    QString blocked;               ///< a record only: why the object can't be copied; the other fields are then empty
     bool operator==(const CopyOrigin &) const = default;
 };
 
@@ -38,9 +39,9 @@ namespace effecthandlers
 {
 
 /// Reads the copiable values of @p card into @p out: a permanent (a token and a copy too), or a card in a graveyard,
-/// exile or a library. Returns why the server can't, or an empty string: face down, prototyped, no script.
+/// exile or a library. Returns why the server can't, or an empty string: face down, prototyped, merged, no script.
 QString copyOriginOf(const rules::CardScriptLibrary &library, const Server_Card *card, CopyOrigin &out);
-/// The same for a record that outlives the card; null when it can't be read.
+/// The same for a record that outlives the card, never null: `blocked` says why it can't be read.
 CopyOriginPtr recordCopyOrigin(const rules::CardScriptLibrary &library, const Server_Card *card);
 /// For a permanent that takes one of its own forms ("as this enters, it becomes your choice of ..."): itself, with the
 /// exceptions it already has as a copy.

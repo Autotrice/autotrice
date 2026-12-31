@@ -161,6 +161,9 @@ const char *kScripts[][2] = {
     {"raisecounters", "Name:Test Raise With Counters\nManaCost:2 B\nTypes:Sorcery\n"
                       "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | TargetMin$ 1 | TargetMax$ 1 "
                       "| ValidTgts$ Creature,Planeswalker | WithCountersType$ P1P1 | WithCountersAmount$ 2\n"},
+    {"raiseall", "Name:Test Raise All\nManaCost:2 B\nTypes:Sorcery\n"
+                 "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Graveyard | Destination$ Battlefield | "
+                 "GainControl$ True\n"},
     {"raisecharge", "Name:Test Raise With Charge\nManaCost:2 G\nTypes:Sorcery\n"
                     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | TargetMin$ 1 | TargetMax$ 1 | "
                     "ValidTgts$ Land | WithCountersType$ CHARGE | WithCountersAmount$ 2\n"},
@@ -571,6 +574,26 @@ TEST_F(S43EnterPlanTest, CopyToAnotherCopyAppliesEachCopyLineOnce)
 
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(graveClone->getCopyOf(), QStringLiteral("Test Bear"));
+}
+
+// CR 614.12a: the choice is made before anything enters, so a creature card that one effect returns together with Body
+// Double is still in its graveyard and can be copied. (CR 614.13a is only about a choice that moves the chosen card.)
+TEST_F(S43EnterPlanTest, GraveyardCopyMayChooseACardThatEntersWithIt)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *graveClone = put(players[0], "Test Grave Clone", ZoneNames::GRAVE);
+    resolve(put(players[0], "Test Raise All", ZoneNames::STACK));
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 1) << "not itself";
+    answer({"Test Bear"});
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(graveClone->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(graveClone->getCopyOf(), QStringLiteral("Test Bear"));
+    undo();
+    EXPECT_TRUE(graveClone->getCopyOf().isEmpty());
+    EXPECT_EQ(graveClone->getZone()->getName(), QString(ZoneNames::GRAVE));
 }
 
 // CR 616.1c -> 616.1e -> 616.1f: Clone copying a 0/0 Devourer prompts to sacrifice and survives SBA with +1/+1

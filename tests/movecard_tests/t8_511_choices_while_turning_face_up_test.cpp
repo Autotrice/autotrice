@@ -497,3 +497,34 @@ TEST_F(TurnUpChoicesTest, TurnUpCopyOfATokenCopyTakesItsExceptions)
     EXPECT_TRUE(card->getCopyOf().isEmpty());
     EXPECT_TRUE(card->getCopyMods().isEmpty());
 }
+
+// What the server can't copy is said to be left out, without naming it; with nothing else to copy, a notice says so.
+TEST_F(TurnUpChoicesTest, TurnUpCopySaysWhatIsLeftOut)
+{
+    for (const bool another : {true, false}) {
+        SCOPED_TRACE(another ? "one can be copied" : "none can be copied");
+        startGame();
+        Server_Player *p = players[0];
+        Server_Card *giant = put(p, "Test Giant");
+        ASSERT_NE(giant, nullptr);
+        giant->setPrototyped(true);
+        if (another) {
+            ASSERT_NE(put(p, "Test Bear"), nullptr);
+        }
+        NEED_MORPH_ONTO_TABLE(card, "Test Morph Copy", p);
+        QStringList said;
+        ASSERT_EQ(turnFaceUp(p, card, false, &said), Response::RespOk);
+        const PendingResolve *pending = game->getPendingResolve();
+        if (another) {
+            ASSERT_NE(pending, nullptr);
+            EXPECT_EQ(pending->spec.options.size(), 1);
+            EXPECT_TRUE(pending->spec.text.contains("is not listed"));
+            EXPECT_FALSE(pending->spec.text.contains("Giant"));
+        } else {
+            EXPECT_EQ(pending, nullptr);
+            EXPECT_TRUE(said.join("; ").contains("can't copy")) << said.join("; ").toStdString();
+        }
+        delete game;
+        game = nullptr;
+    }
+}

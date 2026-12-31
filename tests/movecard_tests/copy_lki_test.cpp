@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/copy_origin.h"
 #include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
@@ -70,6 +71,13 @@ const char *kScripts[][2] = {
      "Zombie in addition to its other colors and types.\n"
      "SVar:DBCopy:DB$ CopyPermanent | Defined$ TriggeredCardLKICopy | NonLegendary$ True | SetPower$ 2 | SetToughness$ "
      "2 | AddTypes$ Zombie | AddColors$ Black\n"},
+    {"legend_host", "Name:Test Legend Host\nManaCost:1 G\nTypes:Legendary Creature Bear\nPT:2/2\n"},
+    {"legend_mutator",
+     "Name:Test Legend Mutator\nManaCost:3 G\nTypes:Legendary Creature Beast\nPT:5/5\nK:Mutate:2 G\nK:Flying\n"},
+    {"sacmirror", "Name:Test Sacrifice Mirror\nManaCost:2\nTypes:Artifact\n"
+                  "T:Mode$ Sacrificed | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ DBCopy | "
+                  "TriggerDescription$ Copy it.\n"
+                  "SVar:DBCopy:DB$ CopyPermanent | Defined$ TriggeredCardLKICopy\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -77,7 +85,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Mirror", "Test Phoenix", "Test Urn", "Test Bear", "Test Bear", "Ratadrabik of Urborg"}) {
+         {"Test Mirror", "Test Phoenix", "Test Urn", "Test Bear", "Test Bear", "Ratadrabik of Urborg", "Test Legend Host",
+          "Test Legend Mutator", "Test Sacrifice Mirror"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -384,6 +393,38 @@ TEST_F(CopyTest, RatadrabikCopiesADeadToken)
         ASSERT_EQ(resolve(players[0], onStack(players[0]), again), Response::RespOk) << refusalOf(again).toStdString();
         ASSERT_EQ(table->getCards().size(), 2);
         send(players[0], table->getCards().last(), ZoneNames::EXILE);
+    }
+}
+
+// A merged permanent has the top card's values and every card's abilities (CR 702.140e), which a copy can't name: the
+// token would be one card of the two, whichever is on top.
+TEST_F(CopyTest, ADeadMergedPermanentIsNotCopiedAsOneOfItsCards)
+{
+    for (const bool sacrificed : {false, true}) {
+        for (const bool over : {true, false}) {
+            SCOPED_TRACE(std::string(sacrificed ? "sacrificed" : "died") + (over ? ", host below" : ", host on top"));
+            startGame();
+            put(players[0], sacrificed ? "Test Sacrifice Mirror" : "Ratadrabik of Urborg", ZoneNames::TABLE);
+            Server_Card *host = put(players[0], "Test Legend Host", ZoneNames::TABLE);
+            Server_Card *mutator = put(players[0], "Test Legend Mutator", ZoneNames::HAND);
+            QString why;
+            ASSERT_TRUE(serverrules::mergeCardInto(game, server.library, host, mutator, over, &why))
+                << why.toStdString();
+            CopyOrigin origin;
+            EXPECT_FALSE(effecthandlers::copyOriginOf(server.library, host, origin).isEmpty()) << "nor while there";
+            if (sacrificed) {
+                game->noteSacrificed(host, players[0]->getPlayerId());
+            }
+            send(players[0], host, ZoneNames::GRAVE);
+            Server_Card *trigger = onStack(players[0]);
+            ASSERT_NE(trigger, nullptr);
+            GameEventStorage ges;
+            EXPECT_NE(resolve(players[0], trigger, ges), Response::RespOk);
+            EXPECT_TRUE(refusalOf(ges).contains("merged")) << refusalOf(ges).toStdString();
+            EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1) << "no token";
+            delete game;
+            game = nullptr;
+        }
     }
 }
 
