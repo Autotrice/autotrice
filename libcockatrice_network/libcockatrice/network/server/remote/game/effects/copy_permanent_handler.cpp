@@ -1143,8 +1143,8 @@ CopyOrigin effecthandlers::ownCopyOrigin(const rules::CardScriptLibrary &library
 {
     CopyOrigin origin;
     if (!copyOriginOf(library, card, origin).isEmpty()) {
-        origin =
-            CopyOrigin{card->getName(), card->getName(), card->getCopyMods(), card->getProviderId(), card->getColor(), {}};
+        origin = CopyOrigin{card->getName(),       card->getName(),  card->getCopyMods(),
+                            card->getProviderId(), card->getColor(), {}};
     }
     return origin;
 }

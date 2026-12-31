@@ -190,8 +190,8 @@ void sacrificeAllAsEntering(Server_Game *game,
                             GameEventStorage &ges);
 
 /// The permanents (or cards in a graveyard, `ChoiceZone$ Graveyard`) that @p entering could enter as a copy of. The
-/// cards in @p notThereYet are not in that zone for this choice: they enter with it or are leaving (CR 614.12). @p blocked: the choice names, or may name, one
-/// that the server can't copy.
+/// cards in @p notThereYet are not in that zone for this choice: they enter with it or are leaving (CR 614.12). @p
+/// blocked: the choice names, or may name, one that the server can't copy.
 QList<Server_Card *> enterCopyCandidates(Server_Game *game,
                                          const rules::CardScriptLibrary &library,
                                          const rules::EtbCopySpec &spec,

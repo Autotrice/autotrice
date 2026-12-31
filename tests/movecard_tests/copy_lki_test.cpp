@@ -85,8 +85,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Mirror", "Test Phoenix", "Test Urn", "Test Bear", "Test Bear", "Ratadrabik of Urborg", "Test Legend Host",
-          "Test Legend Mutator", "Test Sacrifice Mirror"}) {
+         {"Test Mirror", "Test Phoenix", "Test Urn", "Test Bear", "Test Bear", "Ratadrabik of Urborg",
+          "Test Legend Host", "Test Legend Mutator", "Test Sacrifice Mirror"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
