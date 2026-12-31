@@ -1,6 +1,7 @@
 #include "token_replace.h"
 
 #include "../effect_handler.h"
+#include "../effect_support_token_planner.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_effect_statics.h"

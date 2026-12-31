@@ -3,6 +3,19 @@ set(HEADERS
     game/effect_handler.h
     game/defined_resolver.h
     game/effect_support.h
+    game/effect_support_board_eval.h
+    game/effect_support_card_snapshot.h
+    game/effect_support_counter_mill.h
+    game/effect_support_damage.h
+    game/effect_support_draw.h
+    game/effect_support_identity.h
+    game/effect_support_move_verdict.h
+    game/effect_support_offer_lifecycle.h
+    game/effect_support_repeat.h
+    game/effect_support_replacement_gates.h
+    game/effect_support_token_planner.h
+    game/effect_support_untap_face_up.h
+    game/effect_support_utils.h
     game/effect_support_internal.h
     game/server_abstract_participant.h
     game/server_abstract_player.h

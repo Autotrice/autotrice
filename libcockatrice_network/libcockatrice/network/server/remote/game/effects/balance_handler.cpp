@@ -4,7 +4,10 @@
 // one unit (the core LeaveBattlefield and Discard undos).
 
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_board_eval.h"
+#include "../effect_support_card_snapshot.h"
+#include "../effect_support_move_verdict.h"
+#include "../effect_support_repeat.h"
 #include "../server_cant_actions.h"
 #include "../server_card.h"
 #include "../server_card_effects.h"

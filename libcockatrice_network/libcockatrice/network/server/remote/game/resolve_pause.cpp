@@ -4,7 +4,7 @@
 #include "../server_response_containers.h"
 #include "../server_room.h"
 #include "effect_handler.h"
-#include "effect_support.h"
+#include "effect_support_offer_lifecycle.h"
 #include "game_state_snapshot.h"
 #include "server_abstract_player.h"
 #include "server_card.h"

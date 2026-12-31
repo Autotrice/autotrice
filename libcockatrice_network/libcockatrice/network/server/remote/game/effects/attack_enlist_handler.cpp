@@ -5,7 +5,7 @@
 // end-of-turn buff, so their undo steps (untap, remove the buff) make the whole enlist one undoable unit.
 
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_utils.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"

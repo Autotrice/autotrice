@@ -1,3 +1,5 @@
+#include "../effect_support_card_snapshot.h"
+#include "../effect_support_move_verdict.h"
 #include "resolve_internal.h"
 
 using namespace resolveinternal;

@@ -3,7 +3,7 @@
  *  @ingroup Tests
  */
 
-#include "game/effect_support.h"
+#include "game/effect_support_damage.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"

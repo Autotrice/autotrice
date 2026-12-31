@@ -4,15 +4,15 @@
  *  @ingroup Tests
  */
 
-#include "game/effect_support.h"
+#include "game/effect_support_card_snapshot.h"
 #include "game/game_config.h"
-#include "game/server_gap_recorder.h"
 #include "game/server_abstract_player.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "game/server_prompt.h"
 #include "game/server_rules_capabilities.h"
@@ -77,7 +77,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Host", "Test Human", "Test Changeling", "Test Shroud", "Test Mutator", "Test Flicker"}) {
+    for (const char *name :
+         {"Test Host", "Test Human", "Test Changeling", "Test Shroud", "Test Mutator", "Test Flicker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {

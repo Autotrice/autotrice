@@ -6,7 +6,7 @@
  */
 
 #include "game/effect_handler.h"
-#include "game/effect_support.h"
+#include "game/effect_support_card_snapshot.h"
 #include "game/effects/library_moves.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
@@ -236,10 +236,10 @@ protected:
         server.library.addScript("separator", kScripts[8][1]);
         server.library.addScript("humility", kScripts[7][1]);
         server.library.addScript("doom", "Name:Test Doom\nManaCost:B\nTypes:Instant\n"
-                                           "A:SP$ Destroy | ValidTgts$ Creature\n");
+                                         "A:SP$ Destroy | ValidTgts$ Creature\n");
         server.library.addScript("warp", "Name:Test Warp\nManaCost:B\nTypes:Instant\n"
-                                           "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | "
-                                           "Destination$ Library\n");
+                                         "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | "
+                                         "Destination$ Library\n");
         server.library.addScript("conjureabby",
                                  "Name:Test Conjure Abby\nManaCost:G\nTypes:Sorcery\n"
                                  "A:SP$ MakeCard | Conjure$ True | Name$ Test Abby | Zone$ Battlefield\n");

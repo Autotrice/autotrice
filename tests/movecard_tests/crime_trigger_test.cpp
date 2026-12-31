@@ -4,7 +4,6 @@
  *  @ingroup Tests
  */
 
-#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -30,9 +29,9 @@
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
-#include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
@@ -58,7 +57,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -104,18 +102,16 @@ public:
 using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
-    {"watch",
-     "Name:Test Watch\nManaCost:2\nTypes:Artifact\n"
-     "T:Mode$ CommitCrime | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\n"
-     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"watch", "Name:Test Watch\nManaCost:2\nTypes:Artifact\n"
+              "T:Mode$ CommitCrime | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"limit",
      "Name:Test Limit\nManaCost:2\nTypes:Artifact\n"
      "T:Mode$ CommitCrime | ValidPlayer$ You | TriggerZones$ Battlefield | ActivationLimit$ 1 | Execute$ TrigLife\n"
      "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"foe",
-     "Name:Test Foe\nManaCost:2\nTypes:Artifact\n"
-     "T:Mode$ CommitCrime | ValidPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ TrigLife\n"
-     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"foe", "Name:Test Foe\nManaCost:2\nTypes:Artifact\n"
+            "T:Mode$ CommitCrime | ValidPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+            "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"turn",
      "Name:Test Turn\nManaCost:2\nTypes:Artifact\n"
      "T:Mode$ CommitCrime | ValidPlayer$ You | PlayerTurn$ True | TriggerZones$ Battlefield | Execute$ TrigLife\n"
@@ -132,7 +128,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Watch", "Test Limit", "Test Foe", "Test Turn", "Test Odd", "Test Bear", "Test Bear"}) {
+    for (const char *name :
+         {"Test Watch", "Test Limit", "Test Foe", "Test Turn", "Test Odd", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -446,8 +443,7 @@ TEST_F(CrimeTest, AnArrowAnotherPlayerDrawsFromMySpellIsNoCrime)
     startGame();
     place(players[0], "Test Watch", ZoneNames::TABLE);
     Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
-    ASSERT_EQ(arrowCmd(players[0], bolt(players[0]), players[1], bear, ZoneNames::TABLE, players[2]),
-              Response::RespOk);
+    ASSERT_EQ(arrowCmd(players[0], bolt(players[0]), players[1], bear, ZoneNames::TABLE, players[2]), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 

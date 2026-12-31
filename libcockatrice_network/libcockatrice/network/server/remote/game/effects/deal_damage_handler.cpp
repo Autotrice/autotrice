@@ -5,6 +5,9 @@
 // later death. Deaths inside this same resolve are planned before the buff exists, so planDyingExile also remembers the
 // creatures in PlanArmContext::dyingExile and the lethal-damage pass sends those to exile through leaveOrExile.
 #include "../defined_resolver.h"
+#include "../effect_support_board_eval.h"
+#include "../effect_support_damage.h"
+#include "../effect_support_identity.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"

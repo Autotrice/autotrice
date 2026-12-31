@@ -9,7 +9,10 @@
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_board_eval.h"
+#include "../effect_support_counter_mill.h"
+#include "../effect_support_damage.h"
+#include "../effect_support_replacement_gates.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_effect_statics.h"

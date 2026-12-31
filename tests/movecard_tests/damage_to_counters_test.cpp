@@ -1,11 +1,10 @@
 /** @file damage_to_counters_test.cpp
- *  @brief DAMAGE-COUNTERS: "if damage would be dealt to CARDNAME, (prevent it and) put that many +1/+1 or -1/-1 counters
- *         on it instead" (Phytohydra, Phyrexian Hydra shapes) on effect damage.
+ *  @brief DAMAGE-COUNTERS: "if damage would be dealt to CARDNAME, (prevent it and) put that many +1/+1 or -1/-1
+ * counters on it instead" (Phytohydra, Phyrexian Hydra shapes) on effect damage.
  *  @ingroup Tests
  */
 
 #include "game/effect_handler.h"
-#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -40,7 +39,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {

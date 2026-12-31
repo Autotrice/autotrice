@@ -27,8 +27,6 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
@@ -208,52 +206,6 @@ protected:
         ADD_FAILURE() << "no " << name.toStdString();
         return nullptr;
     }
-
-    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
-    {
-        Command_ResolveCard cmd;
-        cmd.set_card_id(card ? card->getId() : 12345);
-        ResponseContainer rc(0);
-        return player->cmdResolveCard(cmd, rc, ges);
-    }
-
-    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
-    {
-        Command_UndoResolve cmd;
-        ResponseContainer rc(0);
-        return player->cmdUndoResolve(cmd, rc, ges);
-    }
-
-    /// Activates ability @p index of @p source with pay_cost and returns the ability token now on the stack.
-    static Server_Card *activate(Server_Player *player, const Server_Card *source, int index, GameEventStorage &ges)
-    {
-        Command_ActivateAbility cmd;
-        cmd.set_card_id(source->getId());
-        cmd.set_ability_index(index);
-        cmd.set_pay_cost(true);
-        ResponseContainer rc(0);
-        EXPECT_EQ(player->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
-        Server_Card *token = nullptr;
-        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
-            token = card;
-        }
-        return token;
-    }
-
-    static Response::ResponseCode pay(Server_Player *player, Server_Card *token, GameEventStorage &ges)
-    {
-        Command_PayCost cmd;
-        cmd.set_card_id(token ? token->getId() : 12345);
-        ResponseContainer rc(0);
-        return player->cmdPayCost(cmd, rc, ges);
-    }
-
-    static Response::ResponseCode undoMana(Server_Player *player, GameEventStorage &ges)
-    {
-        Command_UndoMana cmd;
-        ResponseContainer rc(0);
-        return player->cmdUndoMana(cmd, rc, ges);
-    }
 };
 
 TEST_F(LudevicCostExileTest, TransformCostExilesAreExiledWithTheCardForTheBackFace)
@@ -302,6 +254,60 @@ TEST_F(LudevicCostExileTest, TransformCostExilesAreExiledWithTheCardForTheBackFa
         recorded += entry.exiledWith && entry.sourceCardId == ludevic->getId() && entry.fromCost;
     }
     EXPECT_EQ(recorded, 1) << "Olag reads the cards exiled with it, so the front face's cost exile is recorded";
+
+    Command_ResolveCard resolveCmd;
+    resolveCmd.set_card_id(token->getId());
+    ResponseContainer rcResolve(0);
+    GameEventStorage resolveEvents;
+    ASSERT_EQ(p->cmdResolveCard(resolveCmd, rcResolve, resolveEvents), Response::RespOk);
+    EXPECT_EQ(ludevic->getActiveFace(), QStringLiteral("Olag, Ludevic's Hubris")) << "the card transformed";
+    int stillRecorded = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        stillRecorded += entry.exiledWith && entry.sourceCardId == ludevic->getId() && entry.fromCost;
+    }
+    EXPECT_EQ(stillRecorded, 1) << "the record is still there for Olag to read once the card has turned over";
+}
+
+TEST_F(LudevicCostExileTest, XMin1RefusesAnXOfZero)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *ludevic = put(p, "Ludevic, Necrogenius");
+    put(p, "Test Bear", ZoneNames::GRAVE);
+    ASSERT_NE(ludevic, nullptr);
+    for (const auto &[name, amount] : {std::pair<QString, int>{"u", 2}, {"b", 2}, {"w", 1}}) {
+        for (Server_Counter *c : p->getCounters()) {
+            if (c->getName() == name) {
+                c->setCount(amount);
+            }
+        }
+    }
+    Command_ActivateAbility activateCmd;
+    activateCmd.set_card_id(ludevic->getId());
+    activateCmd.set_ability_index(0);
+    activateCmd.set_x(0);
+    ResponseContainer rcActivate(0);
+    GameEventStorage activateEvents;
+    const Response::ResponseCode activated = p->cmdActivateAbility(activateCmd, rcActivate, activateEvents);
+    bool refused = activated != Response::RespOk;
+    if (!refused) {
+        Server_Card *token = nullptr;
+        for (Server_Card *card : zone(p, ZoneNames::STACK)->getCards()) {
+            token = card;
+        }
+        ASSERT_NE(token, nullptr);
+        Command_PayCost payCmd;
+        payCmd.set_card_id(token->getId());
+        payCmd.set_x(0);
+        ResponseContainer rcPay(0);
+        GameEventStorage payEvents;
+        refused = p->cmdPayCost(payCmd, rcPay, payEvents) != Response::RespOk;
+        if (auto *re = dynamic_cast<Response_PayCost *>(rcPay.getResponseExtension())) {
+            refused = refused || re->issues_size() > 0;
+        }
+    }
+    EXPECT_TRUE(refused) << "XMin1 means X can't be zero";
+    EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 1) << "nothing was exiled";
 }
 
 } // namespace

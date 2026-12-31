@@ -1,3 +1,5 @@
+#include "../effect_support_counter_mill.h"
+#include "../effect_support_token_planner.h"
 #include "resolve_internal.h"
 
 using namespace resolveinternal;

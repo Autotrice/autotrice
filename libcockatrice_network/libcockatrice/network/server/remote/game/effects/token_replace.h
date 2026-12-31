@@ -6,7 +6,16 @@
 #ifndef TOKEN_REPLACE_H
 #define TOKEN_REPLACE_H
 
-#include "../effect_support.h"
+#include "../effect_support_token_planner.h"
+#include "../server_prompt.h"
+
+#include <QList>
+#include <QString>
+#include <QStringList>
+#include <functional>
+
+class Server_Card;
+class Server_Player;
 
 namespace effectsupport
 {

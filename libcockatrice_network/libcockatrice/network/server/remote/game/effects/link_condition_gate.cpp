@@ -1,7 +1,8 @@
 #include "link_condition_gate.h"
 
 #include "../defined_resolver.h"
-#include "../effect_support.h"
+#include "../effect_support_board_eval.h"
+#include "../effect_support_utils.h"
 #include "../server_arrow.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -803,8 +804,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (ctx.remembered) {
             // `IsImprinted` / `SharesCMCWith Imprinted`: this resolve's imprinted set while it has one, else the cards
             // the source permanent keeps, as definedCards reads `Imprinted`.
-            const QList<Server_Card *> imprinted =
-                definedresolver::imprintedSet(ctx).value_or(QList<Server_Card *>());
+            const QList<Server_Card *> imprinted = definedresolver::imprintedSet(ctx).value_or(QList<Server_Card *>());
             facts.imprintedKnown = true;
             facts.isImprinted = imprinted.contains(card);
             rules::CardFacts::ManaValueRef &values = facts.imprintedNames.manaValues;

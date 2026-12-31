@@ -5,7 +5,8 @@
 #include "../server_database_interface.h"
 #include "../server_room.h"
 #include "effect_handler.h"
-#include "effect_support.h"
+#include "effect_support_card_snapshot.h"
+#include "effect_support_offer_lifecycle.h"
 #include "game/server_abstract_player.h"
 #include "libcockatrice/protocol/pb/command_test_player.pb.h"
 #include "libcockatrice/protocol/pb/event_leave.pb.h"
@@ -1445,10 +1446,13 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         const bool refusedPass =
             response != Response::RespOk && (type == GameCommand::NEXT_TURN || type == GameCommand::SET_ACTIVE_PHASE ||
                                              type == GameCommand::KEEP_HAND_SIZE);
-        undoScope->finish(!refusedPass && !justPaused &&
-                          (!undoentries::promptMakesRecord(g) ||
-                           (promptWasOpen && !undoentries::promptPaused(g) && type != GameCommand::PROMPT_RESPONSE)) &&
-                          (getManaActionsRecorded() == manaBefore || undoentries::keepsEntry(g)));
+        // A question this command opened that isn't a paused resolve: its record starts after what the command did (a
+        // draw by hand that asks about miracle), so that is an entry of its own if it moved anything.
+        const bool questionOpen = undoentries::promptMakesRecord(g);
+        const bool asked = questionOpen && (!promptWasOpen || type == GameCommand::PROMPT_RESPONSE);
+        undoScope->finish(!refusedPass && !justPaused && !(questionOpen && undoentries::promptPaused(g)) &&
+                              (getManaActionsRecorded() == manaBefore || undoentries::keepsEntry(g)),
+                          asked);
         // finish() may have pushed this command's entry after the flush above: publish it now, not with the next
         // command.
         g->flushRulesState(ges);
