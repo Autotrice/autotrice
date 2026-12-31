@@ -9,7 +9,6 @@
 // is, its captured locals now members. The resolver keeps references to the state it reads afterwards.
 
 #include "../effect_handler.h"
-#include "../effect_support.h"
 #include "../server_prompt.h"
 #include "resolve_arms.h"
 

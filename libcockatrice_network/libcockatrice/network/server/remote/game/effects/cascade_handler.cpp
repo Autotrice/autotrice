@@ -13,7 +13,8 @@
 // bottoming and undo pieces shared with Discover live in exile_until.h.
 
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_draw.h"
+#include "../effect_support_replacement_gates.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_effect_statics.h"

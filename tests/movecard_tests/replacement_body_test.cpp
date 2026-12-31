@@ -6,7 +6,8 @@
 
 #include "effect_handler_test_access.h"
 #include "game/effect_handler.h"
-#include "game/effect_support.h"
+#include "game/effect_support_draw.h"
+#include "game/effect_support_move_verdict.h"
 #include "game/effects/replacement_body.h"
 #include "game/game_config.h"
 #include "game/server_card.h"

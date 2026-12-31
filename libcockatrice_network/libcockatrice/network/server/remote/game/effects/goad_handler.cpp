@@ -7,7 +7,7 @@
 // that doesn't attack, or that attacks the goader while another opponent could be attacked. Undo removes the buff.
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_utils.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"

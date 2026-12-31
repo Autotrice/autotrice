@@ -6,7 +6,6 @@
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
-#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_card_effects.h"
 #include "../server_cardzone.h"

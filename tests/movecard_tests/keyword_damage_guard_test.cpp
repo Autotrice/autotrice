@@ -5,7 +5,7 @@
  *  @ingroup Tests
  */
 
-#include "game/effect_support.h"
+#include "game/effect_support_counter_mill.h"
 
 #include <QDir>
 #include <QDirIterator>

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "leave_planner.h"
 
+#include "../effect_support_card_snapshot.h"
+#include "../effect_support_move_verdict.h"
 #include "../server_card.h"
 #include "../server_game.h"
 #include "../server_player.h"

@@ -10,7 +10,7 @@
 // links planned after it (`LifeAmount$ Result`, `NumAtt$ +X`, `SVar$Result/Minus.1`) read the number rolled.
 
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_board_eval.h"
 #include "../server_card.h"
 #include "../server_card_effects.h"
 #include "../server_cardzone.h"

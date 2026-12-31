@@ -1,5 +1,8 @@
 #include "late_repeat.h"
 
+#include "../effect_support_board_eval.h"
+#include "../effect_support_repeat.h"
+#include "../effect_support_utils.h"
 #include "resolve_internal.h"
 
 using namespace resolveinternal;

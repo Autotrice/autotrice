@@ -1,3 +1,4 @@
+#include "../effect_support_offer_lifecycle.h"
 #include "resolve_internal.h"
 
 using namespace resolveinternal;

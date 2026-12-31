@@ -1,6 +1,6 @@
 #include "server_control_statics.h"
 
-#include "effect_support.h"
+#include "effect_support_damage.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_effect_statics.h"

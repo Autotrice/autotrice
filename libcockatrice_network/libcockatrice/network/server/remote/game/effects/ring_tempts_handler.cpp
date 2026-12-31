@@ -14,7 +14,8 @@
 
 #include "../../server_response_containers.h"
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_card_snapshot.h"
+#include "../effect_support_utils.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_eval_cache.h"

@@ -5,17 +5,17 @@
  *  @ingroup Tests
  */
 
+#include "effect_handler_test_access.h"
 #include "game/effect_handler.h"
-#include "game/effect_support.h"
-#include "game/server_arrow.h"
-#include "game/server_card_effects.h"
+#include "game/effect_support_board_eval.h"
 #include "game/game_config.h"
+#include "game/server_arrow.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
-#include "effect_handler_test_access.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -38,7 +38,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <type_traits>
-
 
 namespace
 {
@@ -182,7 +181,8 @@ public:
         ++probeLog.plans;
         probeLog.targets = ctx.targets.size();
         probeLog.targetZone = ctx.targetZone;
-        probeLog.targetCardMatches = ctx.targetCard && !ctx.targets.isEmpty() && ctx.targets.first().card == ctx.targetCard;
+        probeLog.targetCardMatches =
+            ctx.targetCard && !ctx.targets.isEmpty() && ctx.targets.first().card == ctx.targetCard;
         probeLog.arrows = ctx.arrows.size();
         probeLog.amountOk = effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &probeLog.amount);
         int ignored = 0;
@@ -508,7 +508,8 @@ TEST_F(EffectHandlerTest, ContextCarriesTargetsZoneArrowsAmountsAndCrossLinkSets
     EXPECT_EQ(probeLog.answer, QStringLiteral("b"));
     EXPECT_EQ(probeLog.plans, 1);
     EXPECT_EQ(probeLog.targets, 1);
-    EXPECT_EQ(probeLog.targetZone, QString::fromLatin1(ZoneNames::GRAVE)); // a handler-allowed zone, not the battlefield
+    EXPECT_EQ(probeLog.targetZone,
+              QString::fromLatin1(ZoneNames::GRAVE)); // a handler-allowed zone, not the battlefield
     EXPECT_TRUE(probeLog.targetCardMatches);
     EXPECT_EQ(probeLog.arrows, 1);
     EXPECT_TRUE(probeLog.amountOk);
