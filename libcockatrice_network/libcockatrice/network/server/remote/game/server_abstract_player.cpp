@@ -1369,8 +1369,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                         if (arrow->getTargetItem() == card && arrow->getStartCard() != card && arrow->getStartCard() &&
                             arrow->countsWhenTargetLeaves() && arrow->getStartCard()->getZone() &&
                             arrow->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
-                            serverrules::noteTargetVanished(game, arrow->getStartCard(), arrow->getTargetItem(),
-                                                            startzone);
+                            serverrules::noteTargetVanished(game, arrow, startzone);
                         }
                     }
                 }
