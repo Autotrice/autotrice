@@ -1420,6 +1420,15 @@ void addToCounter(Server_Player *player, int counterId, int delta, GameEventStor
 }
 } // namespace
 
+bool serverrules::canPayOwnTap(Server_Player *player,
+                               const rules::CardScriptLibrary &library,
+                               const Server_Card *source)
+{
+    const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+    return source && table && source->getZone() == table && !source->getTapped() &&
+           !tapBlockedBySickness(player->getGame(), library, source);
+}
+
 namespace manareplace
 {
 namespace
@@ -10412,19 +10421,19 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     for (const QString &note : plan.notes) {
         result.issues << note;
     }
-    // A granted ability's {T} is paid here with the rest of its cost (CONT-ADDABILITY); a printed one is still tapped
-    // by hand.
-    Server_Card *grantedTapSource = nullptr;
-    if (plan.needsTap && spell->isOfferedAbility() && spell->getOfferedAbility() == rules::kGrantedAbilityOffer &&
-        !request.hasCost) {
-        Server_CardZone *sourceTable = player->getZones().value(ZoneNames::TABLE, nullptr);
+    // An activated ability's own {T}, printed or granted, is paid here with the rest of its cost (CR 602.2b). A source
+    // that can't be tapped for it, or that this payment taps for mana, leaves it to the player.
+    Server_Card *ownTapSource = nullptr;
+    int ownTapSourceId = -1;
+    if (plan.needsTap && spell->isOfferedAbility() && !request.hasCost) {
         Server_Card *source = spell->getOfferedTriggerSource();
-        if (source && sourceTable && sourceTable->getCard(source->getId()) == source && !source->getTapped() &&
-            !tapBlockedBySickness(game, *library, source)) {
-            grantedTapSource = source;
+        if (serverrules::canPayOwnTap(player, *library, source) && !tapIds.contains(source->getId()) &&
+            !tappedForCost.contains(source->getId())) {
+            ownTapSource = source;
+            ownTapSourceId = source->getId();
         }
     }
-    if (plan.needsTap && !grantedTapSource) {
+    if (plan.needsTap && !ownTapSource) {
         result.issues << QStringLiteral("the cost includes {T}; tap it by hand");
     }
     for (const ManaRecord &earlier : history) {
@@ -11292,9 +11301,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         fromHand.count = handExileIds.size();
         applyAltPicks(game, player, *library, fromHand, handExileIds, *ges, record, result.issues, &paidCards);
     }
-    if (grantedTapSource && mutators::setCardTapped(player, *ges, grantedTapSource, true, true)) {
-        record.tappedIds << grantedTapSource->getId();
-        record.tappedNames << grantedTapSource->getName();
+    // A source the same cost sacrificed, exiled or returned has left the battlefield (and may be deleted): no tap.
+    if (ownTapSource && table && table->getCard(ownTapSourceId) == ownTapSource &&
+        mutators::setCardTapped(player, *ges, ownTapSource, true, true)) {
+        record.tappedIds << ownTapSourceId;
+        record.tappedNames << ownTapSource->getName();
     }
     // COST-PAID-LKI: the one commit of what the payment took: the announced X and every card's facts. Undo clears
     // both from the same record flags.

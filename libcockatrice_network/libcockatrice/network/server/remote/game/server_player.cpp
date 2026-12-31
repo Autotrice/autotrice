@@ -5379,10 +5379,13 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
     // when only the payment is undone; it is held back here and offered after the payment, unattached to it.
     QList<TriggerEvent> activationEvents;
     bool paymentOffered = false;
-    if (cmd.pay_cost() || result.loyaltyOnlyCost) {
+    // A source that is tapped already (tapped by hand first, then activated) is taken as having paid its {T}.
+    const bool paysOwnTap = result.tapOnlyCost && serverrules::canPayOwnTap(this, *library, card);
+    if (cmd.pay_cost() || result.loyaltyOnlyCost || paysOwnTap) {
         activationEvents = game->takeTriggerEvents();
         // The same automatic payment as Command_PayCost with no choices: paid only when there is one way to. A loyalty
-        // cost has nothing to choose, so it is always paid here (CR 606.4); the client sends no pay_cost for it.
+        // cost, or a cost that is only {T}, has nothing to choose, so it is paid here without pay_cost (CR 606.4,
+        // 602.2b).
         CostPayRequest payRequest;
         payRequest.hasX = cmd.has_x();
         payRequest.x = cmd.x();

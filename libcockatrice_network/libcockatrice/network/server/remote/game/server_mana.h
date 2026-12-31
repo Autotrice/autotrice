@@ -745,4 +745,13 @@ QString landTapManaSignature(Server_Game *game,
                              const rules::CardScriptLibrary &library,
                              const Server_Card *card);
 
+namespace serverrules
+{
+
+/// Whether @p player can pay the {T} in the cost of an activated ability of @p source now: an untapped permanent on
+/// their own battlefield that summoning sickness doesn't stop (CR 302.6; one that can't be read counts as stopped).
+bool canPayOwnTap(Server_Player *player, const rules::CardScriptLibrary &library, const Server_Card *source);
+
+} // namespace serverrules
+
 #endif
