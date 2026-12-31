@@ -1538,13 +1538,6 @@ GameStateSnapshot GameStateSnapshot::withoutGone(const Server_Game *game) const
             arrows.append(arrow);
         }
         player.arrows = arrows;
-        player.ps.commanders.removeIf([&goneCards](const Server_Card *card) { return goneCards.contains(card); });
-        for (auto it2 = player.ps.commanderTaxCounters.begin(); it2 != player.ps.commanderTaxCounters.end();) {
-            it2 = goneCards.contains(it2.key()) ? player.ps.commanderTaxCounters.erase(it2) : std::next(it2);
-        }
-        for (auto it2 = player.ps.commanderDamageCounters.begin(); it2 != player.ps.commanderDamageCounters.end();) {
-            it2 = goneCards.contains(it2.key()) ? player.ps.commanderDamageCounters.erase(it2) : std::next(it2);
-        }
     }
     const auto goneTarget = [&goneCards](const Server_ArrowTarget *target) {
         for (const Server_Card *gone : goneCards) {
@@ -1985,19 +1978,6 @@ GameStateDelta GameStateDelta::withoutGone(const Server_Game *game) const
                 arrows.append(arrow);
             }
             player.arrows = arrows;
-        }
-        if (player.ps) {
-            player.ps->commanders.removeIf(goneCard);
-            for (auto counters = player.ps->commanderTaxCounters.begin();
-                 counters != player.ps->commanderTaxCounters.end();) {
-                counters =
-                    goneCard(counters.key()) ? player.ps->commanderTaxCounters.erase(counters) : std::next(counters);
-            }
-            for (auto counters = player.ps->commanderDamageCounters.begin();
-                 counters != player.ps->commanderDamageCounters.end();) {
-                counters =
-                    goneCard(counters.key()) ? player.ps->commanderDamageCounters.erase(counters) : std::next(counters);
-            }
         }
         ++it;
     }

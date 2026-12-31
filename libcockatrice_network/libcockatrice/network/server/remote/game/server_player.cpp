@@ -559,15 +559,17 @@ void Server_Player::noticeCommanderPairing(const Server_Card *first, const Serve
 
 void Server_Player::registerCommander(Server_Card *card, GameEventStorage *ges, bool linkOpponents)
 {
-    if (card->isCommander() || commanders.contains(card)) {
+    if (card->isCommander() || commanders.contains(card->getSerial())) {
         return;
     }
     card->setCommander(true);
-    commanders.append(card);
+    commanders.append(card->getSerial());
     Server_Counter *tax = createCounter(QString("Tax: %1").arg(card->getName()), makeColor(200, 170, 255), 0, ges);
-    commanderTaxCounters.insert(card, tax->getId());
+    commanderTaxCounters.insert(card->getSerial(), tax->getId());
     if (ges && commanders.size() == 2) {
-        noticeCommanderPairing(commanders.first(), card, *ges);
+        if (const Server_Card *first = serverrules::findCommanderBySerial(game, commanders.first())) {
+            noticeCommanderPairing(first, card, *ges);
+        }
     }
 
     if (!linkOpponents) {
@@ -583,24 +585,25 @@ void Server_Player::registerCommander(Server_Card *card, GameEventStorage *ges, 
 
 void Server_Player::unregisterCommander(Server_Card *card, GameEventStorage *ges)
 {
-    if (!commanders.contains(card)) {
+    const quintptr serial = card->getSerial();
+    if (!commanders.contains(serial)) {
         return;
     }
-    commanders.removeAll(card);
+    commanders.removeAll(serial);
     card->setCommander(false);
-    const int taxId = commanderTaxCounters.value(card, -1);
+    const int taxId = commanderTaxCounters.value(serial, -1);
     if (taxId != -1) {
         removeCounterById(taxId, ges);
     }
-    commanderTaxCounters.remove(card);
+    commanderTaxCounters.remove(serial);
     for (Server_AbstractPlayer *other : game->getPlayers()) {
         auto *opponent = qobject_cast<Server_Player *>(other);
         if (opponent && opponent != this) {
-            const int damageId = opponent->commanderDamageCounters.value(card, -1);
+            const int damageId = opponent->commanderDamageCounters.value(serial, -1);
             if (damageId != -1) {
                 opponent->removeCounterById(damageId, ges);
             }
-            opponent->commanderDamageCounters.remove(card);
+            opponent->commanderDamageCounters.remove(serial);
         }
     }
 }
@@ -634,7 +637,7 @@ void Server_Player::addCommanderDamageCounter(const Server_Card *commander,
                                               const Server_Player *owner,
                                               GameEventStorage *ges)
 {
-    if (getConceded() || commanderDamageCounters.contains(commander)) {
+    if (getConceded() || commanderDamageCounters.contains(commander->getSerial())) {
         return; // a player who has left has no counters; returning sets them up again
     }
     // Reattach the counter kept from before the owner conceded, if it is still there.
@@ -642,20 +645,32 @@ void Server_Player::addCommanderDamageCounter(const Server_Card *commander,
     const int detachedId = detachedCommanderDamage.value(key, -1);
     detachedCommanderDamage.remove(key);
     if (detachedId != -1 && counters.contains(detachedId)) {
-        commanderDamageCounters.insert(commander, detachedId);
+        commanderDamageCounters.insert(commander->getSerial(), detachedId);
         return;
     }
     Server_Counter *c = createCounter(QString("Cmdr dmg: %1 (%2)").arg(commander->getName(), owner->getPlayerName()),
                                       makeColor(255, 120, 120), 0, ges);
-    commanderDamageCounters.insert(commander, c->getId());
+    commanderDamageCounters.insert(commander->getSerial(), c->getId());
+}
+
+QList<const Server_Card *> Server_Player::getCommanders() const
+{
+    QList<const Server_Card *> cards;
+    for (const quintptr serial : commanders) {
+        // A player who conceded still owns commanders until clearZones() runs, so they are searched too.
+        if (const Server_Card *card = serverrules::findCommanderBySerial(game, serial)) {
+            cards.append(card);
+        }
+    }
+    return cards;
 }
 
 void Server_Player::detachCommanderDamage(const Server_Player *owner)
 {
     for (const Server_Card *commander : owner->getCommanders()) {
-        if (commanderDamageCounters.contains(commander)) {
+        if (commanderDamageCounters.contains(commander->getSerial())) {
             detachedCommanderDamage.insert({owner->getPlayerId(), commander->getName()},
-                                           commanderDamageCounters.take(commander));
+                                           commanderDamageCounters.take(commander->getSerial()));
         }
     }
 }
