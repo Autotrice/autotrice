@@ -1938,6 +1938,11 @@ QString planFramedBecomer(const rules::CopySpec &spec, const EffectPlanContext &
 QString
 planNothingToCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, const Server_Card *becomer, bool blocked)
 {
+    // A copy of a card in exile with no candidate at all (nothing exiled with the source) has nothing to
+    // copy and does nothing; the rest of the chain goes on (Olag's counters).
+    if (!blocked && spec.choiceZone == QLatin1String("Exile")) {
+        return {};
+    }
     if (spec.optional) {
         if (!blocked) {
             return {};
