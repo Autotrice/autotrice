@@ -5790,8 +5790,7 @@ void Server_Game::runDuties(DutyMoment moment, bool begins, bool again)
         Server_Player *controller = nullptr;
         Server_Card *card = duty.source == QLatin1String(UNEARTH_DUTY) ? endStepDutyCard(duty, &controller) : nullptr;
         if (card) {
-            unearthed.append(
-                {card, controller->getPlayerId(), card->getId(), effecthandlers::sourceLabelOf(card)});
+            unearthed.append({card, controller->getPlayerId(), card->getId(), effecthandlers::sourceLabelOf(card)});
         }
     }
     GameEventStorage ges;
