@@ -229,7 +229,12 @@ public:
     }
     int getCommanderDamageCounterId(const Server_Card *commander) const
     {
-        return commander ? commanderDamageCounters.value(commander->getSerial(), -1) : -1;
+        return commander ? getCommanderDamageCounterIdBySerial(commander->getSerial()) : -1;
+    }
+    /// Same lookup by serial, for a commander card that may already be deleted.
+    int getCommanderDamageCounterIdBySerial(quintptr serial) const
+    {
+        return commanderDamageCounters.value(serial, -1);
     }
     int getPoisonCounterId() const
     {

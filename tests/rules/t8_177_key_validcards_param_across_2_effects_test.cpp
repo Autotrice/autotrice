@@ -3,6 +3,8 @@
 // Forms that stay manual are asserted as such: they are carried in the PR's `## Next` / `## Still manual` sections.
 // Scripts are made-up cards.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
@@ -11,15 +13,7 @@ using namespace rules;
 
 namespace
 {
-QStringList reasonsOf(const char *script)
-{
-    const FaceSupport support = checkSupport(CardScript::parse(QString::fromLatin1(script)).faces[0]);
-    QStringList all;
-    for (const AbilitySupport &a : support.abilities) {
-        all.append(a.reasons);
-    }
-    return all;
-}
+using rules_test::whole_script::reasonsOf;
 
 bool has(const QStringList &reasons, const char *reason)
 {

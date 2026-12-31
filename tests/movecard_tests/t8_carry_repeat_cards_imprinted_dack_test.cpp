@@ -126,41 +126,20 @@ std::string makeDeck(int bears, bool dack)
     return deck.writeToString_Native().toStdString();
 }
 
-class DackTest : public ::testing::Test
+class DackTest : public movecard_test::MoveCardTestBase<4, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    LowestRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[4];
-    QuietUserInterface *uis[4] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[4] = {};
     ResponseContainer rc{0};
     int count = 3;
 
     void SetUp() override
     {
-        rng = &testRng;
         server.library.addScript("dack", kDack);
         server.library.addScript("warden", kWarden);
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 4; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        MoveCardTestBase::SetUp();
     }
 
     /// @p total players; the caster's deck has Dack and @p bears creature cards.

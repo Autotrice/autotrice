@@ -28,7 +28,8 @@ struct SbaFinding
         ZeroToughness,  ///< a creature's computed toughness is 0 or less
         UnattachedAura, ///< an Aura on the battlefield is attached to nothing
         CounterCancel,  ///< a card has both +1/+1 and -1/-1 counters; amount of each would cancel
-        SagaFinished,   ///< a Saga has all its chapters reached and none waiting on the stack; amount is the chapter count
+        SagaFinished,   ///< a Saga has all its chapters reached and none waiting on the stack; amount is the chapter
+                        ///< count
         More,           ///< the findings past the cap: amount of them were left out
     };
     Kind kind = LegendRule;
@@ -37,12 +38,11 @@ struct SbaFinding
     /// CounterCancel: min(+1/+1, -1/-1); More: how many findings were left out; UnattachedAura: 1 when what it is
     /// attached to has protection from it (the server moves that Aura), 0 otherwise.
     int amount = 0;
-    QString reason;     ///< short human-readable description
+    QString reason; ///< short human-readable description
 
     bool operator==(const SbaFinding &other) const
     {
-        return kind == other.kind && playerId == other.playerId && cardIds == other.cardIds &&
-               amount == other.amount;
+        return kind == other.kind && playerId == other.playerId && cardIds == other.cardIds && amount == other.amount;
     }
 };
 
@@ -73,6 +73,17 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
 /// The most notices runAdvisorySbas sends for one command, before one "N more" notice stands in for the rest.
 constexpr int SBA_NOTICE_CAP = 10;
 
+/// A creature's marked damage and toughness as the last state-based pass saw them, and the zone-change count that says
+/// which object had them (CR 400.7).
+struct SbaSeenDamage
+{
+    int zoneChanges = 0;
+    int damage = 0;
+    int toughness = 0;
+
+    bool operator==(const SbaSeenDamage &other) const = default;
+};
+
 /// What runAdvisorySbas remembers between commands, kept by Server_Game.
 struct SbaState
 {
@@ -90,13 +101,16 @@ struct SbaState
     /// listed, with 0 damage too. A creature dies for lethal damage here only when it was not lethal under its old
     /// toughness (so the damage step that dealt the damage already handled it) and either its damage is unchanged or
     /// the newest resolve record's Damage steps account for the change. Damage a player set by hand is never acted on.
-    QHash<quintptr, QPair<int, int>> damageSeen; ///< keyed by Server_Card::getSerial(), not by address
+    /// Keyed by Server_Card::getSerial(), not by address; it counts only for the same object (zoneChanges).
+    QHash<quintptr, SbaSeenDamage> damageSeen;
     /// A print of the newest resolve record the last pass saw, so its damage steps count as new only once.
     QString recordSeen;
-    /// Battlefield cards that had a loyalty counter above 0 when the last pass ended (held by serial).
+    /// Battlefield cards that had a loyalty counter above 0 when the last pass ended: serial -> zone-change count.
     /// A planeswalker is put into the graveyard for 0 loyalty only when it is listed here, so one whose loyalty
-    /// the server never tracked (a manual card, or one a player placed without counters) is left alone.
-    QSet<quintptr> loyaltySeen;
+    /// the server never tracked (a manual card, or one a player placed without counters) is left alone. One that left
+    /// and came back since is a new object (CR 400.7): it goes only when it is known to enter with no loyalty
+    /// (entersWithNoLoyalty), never because of the counters the old one had.
+    QHash<quintptr, int> loyaltySeen;
 };
 
 /**

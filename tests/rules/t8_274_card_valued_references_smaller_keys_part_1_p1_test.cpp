@@ -4,6 +4,8 @@
 // all through definedresolver. A form the shared reader does not know stays manual.
 // Scripts are made-up cards.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -33,13 +35,7 @@ FaceSupport checkCard(const char *text)
     return checkSupport(CardScript::parse(QString::fromLatin1(text)).faces[0]);
 }
 
-QString reasonsOf(const FaceSupport &support)
-{
-    if (support.abilities.isEmpty()) {
-        return QStringLiteral("<no ability>");
-    }
-    return support.abilities[0].reasons.join(QLatin1Char(','));
-}
+using rules_test::first_ability::reasonsOf;
 
 QString joined(const AbilitySupport &s)
 {

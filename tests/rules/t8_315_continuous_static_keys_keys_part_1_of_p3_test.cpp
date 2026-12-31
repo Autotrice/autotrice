@@ -1,6 +1,8 @@
 // Made-up Forge-syntax cards (no card names are special-cased); the shapes are the ones the
 // continuous-static lines of the slice use.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/effect_registry.h>
@@ -12,10 +14,7 @@ using namespace rules;
 
 namespace
 {
-CardFace face(const char *text)
-{
-    return CardScript::parse(QString::fromUtf8(text)).faces.value(0);
-}
+using rules_test::parseFace;
 
 /// The reasons of the card's first continuous static line, with each reader's own parse state for a readable
 /// failure.
@@ -48,13 +47,14 @@ QStringList reasonsOf(const CardFace &f)
 // layer-4 grant the server applies like any other, so the CDA marker on the P/T half is no reason to refuse it.
 TEST(ContinuousStaticKeys315, CdaTypeChangeWithSetPt)
 {
-    const CardFace f = face("Name:Test Ascendant\n"
-                            "ManaCost:2 W W\n"
-                            "Types:Legendary Planeswalker Test\n"
-                            "Loyalty:3\n"
-                            "S:Mode$ Continuous | Affected$ Card.Self | IsPresent$ Card.Self+counters_GE7_LOYALTY | "
-                            "AddKeyword$ Flying & Indestructible | AddType$ Creature & Dragon & God | SetPower$ 7 | "
-                            "SetToughness$ 7 | RemoveCardTypes$ True | CharacteristicDefining$ True\n");
+    const CardFace f =
+        parseFace("Name:Test Ascendant\n"
+                  "ManaCost:2 W W\n"
+                  "Types:Legendary Planeswalker Test\n"
+                  "Loyalty:3\n"
+                  "S:Mode$ Continuous | Affected$ Card.Self | IsPresent$ Card.Self+counters_GE7_LOYALTY | "
+                  "AddKeyword$ Flying & Indestructible | AddType$ Creature & Dragon & God | SetPower$ 7 | "
+                  "SetToughness$ 7 | RemoveCardTypes$ True | CharacteristicDefining$ True\n");
     const QStringList reasons = reasonsOf(f);
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }
@@ -63,12 +63,13 @@ TEST(ContinuousStaticKeys315, CdaTypeChangeWithSetPt)
 // control) do not read the creature's types, so the line is applied in layer order and all keys are read.
 TEST(ContinuousStaticKeys315, SetPtWithCreatureTypeRemovalOnNonTypeSelector)
 {
-    const CardFace f = face("Name:Test Conformity\n"
-                            "ManaCost:4 W\n"
-                            "Types:Enchantment Aura Curse\n"
-                            "K:Enchant:Player\n"
-                            "S:Mode$ Continuous | Affected$ Creature.nonLegendary+EnchantedPlayerCtrl | SetPower$ 3 | "
-                            "SetToughness$ 3 | AddType$ Creature | RemoveCreatureTypes$ True\n");
+    const CardFace f =
+        parseFace("Name:Test Conformity\n"
+                  "ManaCost:4 W\n"
+                  "Types:Enchantment Aura Curse\n"
+                  "K:Enchant:Player\n"
+                  "S:Mode$ Continuous | Affected$ Creature.nonLegendary+EnchantedPlayerCtrl | SetPower$ 3 | "
+                  "SetToughness$ 3 | AddType$ Creature | RemoveCreatureTypes$ True\n");
     const QStringList reasons = reasonsOf(f);
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }
@@ -77,12 +78,12 @@ TEST(ContinuousStaticKeys315, SetPtWithCreatureTypeRemovalOnNonTypeSelector)
 // reader, applied in layer order).
 TEST(ContinuousStaticKeys315, RemoveAllAbilitiesBesideOtherLayers)
 {
-    const CardFace f = face("Name:Test Freeze\n"
-                            "ManaCost:2 U\n"
-                            "Types:Enchantment Aura\n"
-                            "K:Enchant:Creature\n"
-                            "S:Mode$ Continuous | AffectedDefined$ Enchanted | SetPower$ 0 | SetToughness$ 4 | "
-                            "AddType$ Wall | AddColor$ Blue | RemoveAllAbilities$ True | AddKeyword$ Defender\n");
+    const CardFace f = parseFace("Name:Test Freeze\n"
+                                 "ManaCost:2 U\n"
+                                 "Types:Enchantment Aura\n"
+                                 "K:Enchant:Creature\n"
+                                 "S:Mode$ Continuous | AffectedDefined$ Enchanted | SetPower$ 0 | SetToughness$ 4 | "
+                                 "AddType$ Wall | AddColor$ Blue | RemoveAllAbilities$ True | AddKeyword$ Defender\n");
     const QStringList reasons = reasonsOf(f);
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }
@@ -92,12 +93,12 @@ TEST(ContinuousStaticKeys315, RemoveAllAbilitiesBesideOtherLayers)
 // again on the changed types).
 TEST(ContinuousStaticKeys315, CreatureTypeRemovalOnCreatureSelectorStaysManual)
 {
-    const CardFace f = face("Name:Test Beast\n"
-                            "ManaCost:2 U\n"
-                            "Types:Enchantment Aura\n"
-                            "K:Enchant:Creature\n"
-                            "S:Mode$ Continuous | Affected$ Creature.Enchanted | RemoveCreatureTypes$ True | "
-                            "SetPower$ 2 | SetToughness$ 2\n");
+    const CardFace f = parseFace("Name:Test Beast\n"
+                                 "ManaCost:2 U\n"
+                                 "Types:Enchantment Aura\n"
+                                 "K:Enchant:Creature\n"
+                                 "S:Mode$ Continuous | Affected$ Creature.Enchanted | RemoveCreatureTypes$ True | "
+                                 "SetPower$ 2 | SetToughness$ 2\n");
     const QStringList reasons = reasonsOf(f);
     EXPECT_TRUE(reasons.contains(QStringLiteral("static-param:Continuous.RemoveCreatureTypes")))
         << reasons.join(",").toStdString();
@@ -108,13 +109,13 @@ TEST(ContinuousStaticKeys315, CreatureTypeRemovalOnCreatureSelectorStaysManual)
 // static grant, so it reports its manual family (GRANTED-KW-MANUAL) without refusing the type change on its account.
 TEST(ContinuousStaticKeys315, RemoveCardAndArtifactTypesBesideTypeAndKeywordGrant)
 {
-    const CardFace f = face("Name:Test Reconfiguration\n"
-                            "ManaCost:W\n"
-                            "Types:Enchantment Aura\n"
-                            "K:Flash\n"
-                            "K:Enchant:Creature,Vehicle\n"
-                            "S:Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Artifact & Vehicle | "
-                            "AddKeyword$ Crew:5 | RemoveCardTypes$ True | RemoveArtifactTypes$ True\n");
+    const CardFace f = parseFace("Name:Test Reconfiguration\n"
+                                 "ManaCost:W\n"
+                                 "Types:Enchantment Aura\n"
+                                 "K:Flash\n"
+                                 "K:Enchant:Creature,Vehicle\n"
+                                 "S:Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Artifact & Vehicle | "
+                                 "AddKeyword$ Crew:5 | RemoveCardTypes$ True | RemoveArtifactTypes$ True\n");
     const QStringList reasons = reasonsOf(f);
     EXPECT_TRUE(reasons.contains(QStringLiteral("granted-kw-manual:Crew"))) << reasons.join(",").toStdString();
     EXPECT_FALSE(reasons.contains(QStringLiteral("static-param:Continuous.RemoveCardTypes")))

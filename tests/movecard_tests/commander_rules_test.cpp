@@ -828,6 +828,7 @@ TEST_F(CommanderRulesTest, DeletingTaxCounterKeepsCommanderOwnershipAndSafeDetac
     Server_Card *commander = commanderOf(playerA);
     const int taxId = playerA->getCommanderTaxCounterId(commander);
     const int damageFromA = playerB->getCommanderDamageCounterId(commander);
+    const quintptr commanderSerial = commander->getSerial(); // concede deletes the card, so keep only its serial
     ASSERT_NE(taxId, -1);
     ASSERT_NE(damageFromA, -1);
 
@@ -845,7 +846,7 @@ TEST_F(CommanderRulesTest, DeletingTaxCounterKeepsCommanderOwnershipAndSafeDetac
 
     // Conceding still detaches the commander cleanly from opponents, and unconceding reattaches it.
     ASSERT_EQ(playerA->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
-    EXPECT_EQ(playerB->getCommanderDamageCounterId(commander), -1);
+    EXPECT_EQ(playerB->getCommanderDamageCounterIdBySerial(commanderSerial), -1);
     ASSERT_EQ(playerA->cmdUnconcede(Command_Unconcede(), rc, ges), Response::RespOk);
     EXPECT_EQ(playerB->getCommanderDamageCounterId(commanderOf(playerA)), damageFromA);
 }

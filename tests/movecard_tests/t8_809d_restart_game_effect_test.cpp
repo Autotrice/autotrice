@@ -89,20 +89,12 @@ const QString kPriestLines =
     "ReplaceWith$ Exiled\n"
     "SVar:Exiled:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile\n";
 
-class RestartGameEffectTest : public ::testing::Test
+class RestartGameEffectTest
+    : public movecard_test::MoveCardTestBase<kPlayers, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    LowestRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[kPlayers];
-    QuietUserInterface *uis[kPlayers] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[kPlayers] = {};
-
     void SetUp() override
     {
-        rng = &testRng;
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         server.library.addScript("bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
         server.library.addScript("aura", "Name:Test Aura\nManaCost:1 G\nTypes:Enchantment Aura\n");
@@ -112,11 +104,7 @@ protected:
                                          "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
                                          "ValidCard$ Card.Self | Execute$ TrigLife | TriggerDescription$ Gain 3.\n"
                                          "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3\n");
-        for (int i = 0; i < kPlayers; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
+        MoveCardTestBase::SetUp();
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
                           .description = QString(),
@@ -152,15 +140,6 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
     }
 
     /// Moves a card called @p name from anywhere in the owner's hand or library onto their battlefield.

@@ -4,6 +4,8 @@
 // ControlledByPlayer$ Left/Right for the chooser's neighbour, and Amount$ expressions the server evaluates at resolve.
 // Scripts are made-up cards written in Forge's syntax.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/choose_spec.h>
@@ -16,13 +18,7 @@ using namespace rules;
 namespace
 {
 
-bool supported(const char *ability, const char *extra = "")
-{
-    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + QString::fromLatin1(ability) +
-                         QLatin1Char('\n') + QString::fromLatin1(extra);
-    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
-    return s.abilities.size() == 1 && s.abilities[0].supported;
-}
+using rules_test::supported;
 
 ChooseCardSpec specOf(const char *line, const QMap<QString, QString> *svars = nullptr)
 {
