@@ -2249,10 +2249,9 @@ void offerTriggers(Server_Game *game,
                         if (entry.id == watcher.effectId) {
                             // #4643: compared by the stored serial; sourceCard may be a deleted token by now and is
                             // never dereferenced here (address equality only for an entry with no serial).
-                            delayedHostMoved =
-                                entry.delayed && subject &&
-                                (entry.sourceSerial != 0 ? entry.sourceSerial == subject->getSerial()
-                                                         : entry.sourceCard && entry.sourceCard == subject);
+                            delayedHostMoved = entry.delayed && subject &&
+                                               (entry.sourceSerial != 0 ? entry.sourceSerial == subject->getSerial()
+                                                                        : serverrules::isEffectSource(entry, subject));
                             break;
                         }
                     }
@@ -2288,7 +2287,7 @@ void offerTriggers(Server_Game *game,
                     context.facts.hauntedBySourceKnown = watcher.card != nullptr;
                     context.facts.hauntedBySource = false;
                     for (const EffectStatic &entry : game->getEffectStatics()) {
-                        if (!entry.hauntLink || !watcher.card || entry.sourceCard != subject) {
+                        if (!entry.hauntLink || !watcher.card || !serverrules::isEffectSource(entry, subject)) {
                             continue;
                         }
                         for (const RememberedObject &held : entry.remembered) {

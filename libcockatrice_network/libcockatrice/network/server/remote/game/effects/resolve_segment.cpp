@@ -3941,7 +3941,7 @@ QString runResolveSegment(SegmentContext &seg,
                         EndStepDuty duty;
                         duty.playerId = step.controller->getPlayerId();
                         duty.cardId = step.card->getId();
-                        duty.card = step.card;
+                        duty.setCard(step.card);
                         duty.creatorId =
                             record.casterPlayerId; // the spell's controller, not the permanent's (CR 603.7)
                         duty.action = step.removeAction;
@@ -4141,7 +4141,7 @@ QString runResolveSegment(SegmentContext &seg,
                             EndStepDuty duty;
                             duty.playerId = owner->getPlayerId();
                             duty.cardId = token->getId();
-                            duty.card = token;
+                            duty.setCard(token);
                             duty.action = step.endStepAction;
                             duty.condition = step.endStepCondition;
                             duty.source = nameOf(card);

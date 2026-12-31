@@ -301,7 +301,7 @@ public:
             EndStepDuty duty;
             duty.playerId = each.controller->getPlayerId();
             duty.cardId = each.card->getId();
-            duty.card = each.card;
+            duty.setCard(each.card);
             duty.action = action;
             duty.source = source;
             game->addEndStepDuty(duty);
