@@ -87,7 +87,8 @@ public:
                 effectsupport::automatedMove(library, players, deck->getCards().at(already + i), player, player,
                                              QStringLiteral("Library"), QStringLiteral("Graveyard"));
             if (const Server_Card *replacer = move.verdict.blocker ? move.verdict.blocker
-                                              : redirectsOk ? nullptr : move.verdict.redirector) {
+                                              : redirectsOk        ? nullptr
+                                                                   : move.verdict.redirector) {
                 return replacer;
             }
         }
