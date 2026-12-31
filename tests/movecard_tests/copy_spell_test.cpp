@@ -932,8 +932,6 @@ TEST_F(CopySpellTest, ACopyKeepsOverloadedEvokedAndSurgedFlags)
     EXPECT_FALSE(normalBolt->isSurged());
 }
 
-} // namespace
-
 // #2906, CR 115.1 / 707.10: an arrow another player draws from the spell is only a pointer, so the copy takes only the
 // controller's own targets.
 TEST_F(CopySpellTest, AnotherPlayersPointerIsNotCopiedAsATarget)
@@ -957,3 +955,5 @@ TEST_F(CopySpellTest, AnotherPlayersPointerIsNotCopiedAsATarget)
     EXPECT_EQ(arrows.first()->getTargetItem(), players[1]);
     EXPECT_TRUE(arrowsFrom(players[2], copies.first()).isEmpty());
 }
+
+} // namespace

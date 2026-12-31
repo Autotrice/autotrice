@@ -375,8 +375,6 @@ protected:
         return result;
     }
 
-    /// An arrow from @p source on @p from's stack to a card (on whatever zone it is in) or, with no card, to @p to.
-
     /// An arrow drawn by @p drawer from @p spell on @p holder's stack to a card: a pointer when @p drawer is not the
     /// holder.
     Response::ResponseCode
@@ -393,6 +391,7 @@ protected:
         return send(drawer, command);
     }
 
+    /// An arrow from @p source on @p from's stack to a card (on whatever zone it is in) or, with no card, to @p to.
     Response::ResponseCode arrowTo(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target)
     {
         GameCommand command;
