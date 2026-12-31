@@ -1,14 +1,18 @@
 {
     "cards": [
+        "Grizzly Bears",
+        "Lightning Bolt",
+        "Mountain",
+        "Ornithopter",
+        "Island",
+        "Divination",
+        "Swamp",
         "Fleeting Spirit",
         "Forest",
-        "Island",
-        "Mountain",
-        "Plains",
-        "Swamp"
+        "Plains"
     ],
     "name": "fleeting-spirit-undo-mismatch-d7b8bc0d",
-    "origin": "found by sim_runner --probe-card \"Fleeting Spirit\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Fleeting Spirit did not restore the state:\n  + (extra) A.table#1 goo.gle/debugstr    id: 1 name: \"Fleeting Spirit\" x: 57 y: 0 tapp)",
+    "origin": "found by sim_runner --probe-card \"Fleeting Spirit\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Fleeting Spirit did not restore the state:\n  + (extra) A.table#1 goo.gle/debugstr    id: 1 name: \"Fleeting Spirit\" x: 57 y: 0 tapp); re-recorded unshrunk for #4657, cut after the last undo the runner can replay",
     "setup": {
         "A": {
             "battlefield": [
@@ -31,53 +35,71 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Forest"
+                "Forest",
+                "Grizzly Bears",
+                "Ornithopter",
+                {
+                    "name": "Fleeting Spirit",
+                    "ready": true
+                }
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
                 "Fleeting Spirit"
             ],
             "library_top": [
-                "Forest",
-                "Island",
-                "Island",
-                "Forest",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
                 "Swamp",
                 "Forest",
-                "Island",
-                "Plains",
-                "Plains",
-                "Island",
-                "Mountain",
-                "Plains"
+                "Island"
             ]
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
+                "Grizzly Bears",
+                "Grizzly Bears"
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
-                "Island",
                 "Plains",
-                "Mountain",
+                "Island",
                 "Forest",
-                "Forest",
+                "Swamp",
+                "Island",
                 "Island",
                 "Swamp",
+                "Forest",
+                "Plains",
                 "Mountain",
-                "Swamp",
-                "Plains",
-                "Plains",
-                "Mountain"
+                "Mountain",
+                "Swamp"
             ]
         },
         "active": "A",
         "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 7,
-        "setup": 56,
-        "steps": 24
     },
     "steps": [
         {
@@ -150,22 +172,6 @@
                 "matches_snapshot": "before-3"
             },
             "what": "resolve"
-        },
-        {
-            "card": "Fleeting Spirit",
-            "do": "resolve"
-        },
-        {
-            "card": "Plains#3",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Fleeting Spirit",
-            "do": "activate",
-            "index": 0,
-            "pay_cost": true
         }
-    ],
-    "xfail": "d7b8bc0d undo_mismatch (Fleeting Spirit): undo probe: undo-resolve of Fleeting Spirit did not restore the state: + (extra) A.table id: name: \"Fleeting Spirit\" x: y: tapped: false pt: \"/\" ..."
+    ]
 }

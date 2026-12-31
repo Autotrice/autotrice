@@ -1,14 +1,18 @@
 {
     "cards": [
-        "Plains",
-        "Ghost Tactician",
+        "Forest",
+        "Grizzly Bears",
         "Island",
-        "Swamp",
+        "Divination",
+        "Plains",
+        "Lightning Bolt",
+        "Ghost Tactician",
+        "Ornithopter",
         "Mountain",
-        "Forest"
+        "Swamp"
     ],
     "name": "ghost-tactician-undo-mismatch-6718dcdb",
-    "origin": "found by sim_runner --probe-card \"Ghost Tactician\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Ghost Tactician did not restore the state:\n  - (lost) game resolve_history active_player_id: 0\n  - (lost) game resolve_history con)",
+    "origin": "found by sim_runner --probe-card \"Ghost Tactician\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Ghost Tactician did not restore the state:\n  - (lost) game resolve_history active_player_id: 0\n  - (lost) game resolve_history con); re-recorded unshrunk for #4657, cut after the last undo the runner can replay",
     "setup": {
         "A": {
             "battlefield": [
@@ -31,9 +35,18 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Forest"
+                "Forest",
+                "Grizzly Bears",
+                "Ornithopter",
+                {
+                    "name": "Ghost Tactician",
+                    "ready": true
+                }
             ],
             "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
                 "Ghost Tactician"
@@ -55,10 +68,20 @@
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
+                "Grizzly Bears",
+                "Grizzly Bears"
             ],
             "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
                 "Plains",
@@ -77,11 +100,6 @@
         },
         "active": "A",
         "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 10,
-        "setup": 61,
-        "steps": 37
     },
     "steps": [
         {
@@ -218,28 +236,6 @@
                 "matches_snapshot": "before-6"
             },
             "what": "resolve"
-        },
-        {
-            "card": "Ghost Tactician",
-            "do": "resolve"
-        },
-        {
-            "attr": "tapped",
-            "card": "Plains",
-            "do": "set_attr",
-            "value": "0"
-        },
-        {
-            "card": "Plains",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Ghost Tactician",
-            "do": "activate",
-            "index": 0,
-            "pay_cost": true
         }
-    ],
-    "xfail": "6718dcdb undo_mismatch (Ghost Tactician): undo probe: undo-resolve of Ghost Tactician did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game resolve_history ..."
+    ]
 }

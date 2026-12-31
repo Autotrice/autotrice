@@ -1,14 +1,18 @@
 {
     "cards": [
         "Forest",
-        "Island",
-        "Mountain",
-        "Pack Rat",
         "Plains",
-        "Swamp"
+        "Divination",
+        "Grizzly Bears",
+        "Ornithopter",
+        "Lightning Bolt",
+        "Island",
+        "Swamp",
+        "Mountain",
+        "Pack Rat"
     ],
     "name": "pack-rat-undo-mismatch-069fc0d5",
-    "origin": "found by sim_runner --probe-card \"Pack Rat\" --policy first --seed 1: undo_mismatch (5 undo probe: redo-resolve of Pack Rat did not restore the state:\n  - (lost) A.table#44 goo.gle/debugstr  id: 44 name: \"Pack Rat\" x: 61 y: 0 tapped: false pt: \")",
+    "origin": "found by sim_runner --probe-card \"Pack Rat\" --policy first --seed 1: undo_mismatch (5 undo probe: redo-resolve of Pack Rat did not restore the state:\n  - (lost) A.table#44 goo.gle/debugstr  id: 44 name: \"Pack Rat\" x: 61 y: 0 tapped: false pt: \"); re-recorded unshrunk for #4657, cut after the last undo the runner can replay",
     "setup": {
         "A": {
             "battlefield": [
@@ -31,53 +35,71 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Forest"
+                "Forest",
+                "Grizzly Bears",
+                "Ornithopter",
+                {
+                    "name": "Pack Rat",
+                    "ready": true
+                }
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
                 "Pack Rat"
             ],
             "library_top": [
-                "Forest",
-                "Island",
-                "Island",
-                "Forest",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
                 "Swamp",
-                "Island",
-                "Plains",
-                "Plains",
+                "Forest",
                 "Mountain",
                 "Plains",
                 "Mountain",
+                "Swamp",
                 "Forest"
             ]
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
+                "Grizzly Bears",
+                "Grizzly Bears"
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
-                "Island",
                 "Plains",
-                "Mountain",
+                "Island",
                 "Forest",
-                "Forest",
+                "Swamp",
+                "Island",
                 "Island",
                 "Swamp",
+                "Forest",
+                "Plains",
                 "Mountain",
-                "Swamp",
-                "Plains",
-                "Plains",
-                "Mountain"
+                "Mountain",
+                "Swamp"
             ]
         },
         "active": "A",
         "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 7,
-        "setup": 56,
-        "steps": 22
     },
     "steps": [
         {
@@ -151,32 +173,6 @@
                 "matches_snapshot": "before-3"
             },
             "what": "resolve"
-        },
-        {
-            "card": "Pack Rat",
-            "do": "resolve"
-        },
-        {
-            "card": "Swamp#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#3",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Pack Rat",
-            "do": "activate",
-            "index": 0,
-            "pay_cost": true
         }
-    ],
-    "xfail": "069fc0d5 undo_mismatch (Myr Propagator): undo probe: redo-resolve of Myr Propagator did not restore the state: - (lost) A.table id: name: \"Myr Propagator\" x: y: tapped: false pt: \"/\" ..."
+    ]
 }

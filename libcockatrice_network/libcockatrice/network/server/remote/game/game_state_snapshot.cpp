@@ -2340,6 +2340,14 @@ bool GameStateDelta::reconcile(Server_Game *game,
         // A step that moved the card back has already restored it as its move left it (the move resets transient
         // per-zone fields such as attacking or hostLeftBattlefield); that restored card is authoritative.
         if (!same(cur.value().zone, baseCard.value().zone)) {
+            // Back where the record found it, it is the object it was then (CR 400.7 is about moves in the game, not
+            // undone ones): what the delta puts back (an "exiled with" record) names it by that zone change count.
+            if (same(cur.value().zone, it.value().zone) &&
+                !same(cur.value().rules.zoneChanges, it.value().rules.zoneChanges)) {
+                Server_CardState back = cur.value();
+                back.rules.zoneChanges = it.value().rules.zoneChanges;
+                remaining.cards.insert(it.key(), back);
+            }
             continue;
         }
         Server_CardState target = cur.value();
@@ -2637,10 +2645,10 @@ bool GameStateDelta::reconcile(Server_Game *game,
                                                      [id](const CounterValue &value) { return value.id == id; });
                     const int afterCount = before.countersAfter ? before.countersAfter->value(id, 0)
                                                                 : before.countersAfterAll->value(id, 0);
-                    // A counter the record added goes only while it still stands as the record left it: a hand-written
-                    // step that already took it to 0 (or a later change) keeps what it left.
+                    // A counter the record added goes while it still stands as the record left it, or a hand-written
+                    // step emptied it (the player had no such counter before). A later change keeps what it left.
                     if (baseIt != basePlayer->counters.cend() && baseIt->count == afterCount &&
-                        nowValue->count == afterCount) {
+                        (nowValue->count == afterCount || nowValue->count == 0)) {
                         desired.remove(id);
                     } else {
                         desired.insert(id, *nowValue);
