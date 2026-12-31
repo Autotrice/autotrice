@@ -395,6 +395,17 @@ bool parsePTSide(const QString &side, int &value)
     return ok;
 }
 
+bool sameFaceContent(const CardFace &a, const CardFace &b)
+{
+    // A field added to CardFace must be added here too, or an edit to it leaves every per-face cache stale
+    // (SameFaceContentTest.EveryFieldCounts lists them).
+    return a.name == b.name && a.manaCost == b.manaCost && a.types == b.types && a.pt == b.pt &&
+           a.loyalty == b.loyalty && a.colors == b.colors && a.oracle == b.oracle && a.copyFaceFrom == b.copyFaceFrom &&
+           a.prepareSpell == b.prepareSpell && a.specializeColor == b.specializeColor && a.keywords == b.keywords &&
+           a.abilities == b.abilities && a.triggers == b.triggers && a.statics == b.statics &&
+           a.replacements == b.replacements && a.svars == b.svars && a.unknownKeys == b.unknownKeys;
+}
+
 bool CardFace::basePowerToughness(int &power, int &toughness) const
 {
     return parsePT(pt, power, toughness);

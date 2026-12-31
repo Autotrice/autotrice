@@ -1,0 +1,209 @@
+// #4676: the per-face caches (parsed specs, support, memory use) must follow any edit of the face, not only a change in
+// how many lines it has. A text-changing or copy effect can rewrite one line in place and keep every count. Scripts
+// are made-up cards.
+
+#include <QDirIterator>
+#include <QFile>
+#include <QRegularExpression>
+#include <functional>
+#include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/memory_spec.h>
+#include <libcockatrice/rules/parsed_specs.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_spec.h>
+#include <utility>
+#include <vector>
+
+using namespace rules;
+
+#ifndef COCKATRICE_SOURCE_DIR
+#define COCKATRICE_SOURCE_DIR "."
+#endif
+
+namespace
+{
+CardFace faceOf(const QString &body)
+{
+    const QString text = QStringLiteral("Name:Cache Test 4676\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n") + body;
+    return CardScript::parse(text).faces[0];
+}
+
+EffectCheck plainCheck()
+{
+    EffectCheck check;
+    check.check = [](const ScriptAbility &, bool) { return QStringList{}; };
+    return check;
+}
+
+/// Registers @p api for the life of the test.
+struct RegisteredApi
+{
+    QString api;
+    explicit RegisteredApi(QString name) : api(std::move(name))
+    {
+        EffectRegistry::instance().add(api, plainCheck());
+    }
+    ~RegisteredApi()
+    {
+        EffectRegistry::instance().remove(api);
+    }
+};
+
+const QString kEntersTrigger = QStringLiteral(
+    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw\n"
+    "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n");
+} // namespace
+
+// specsMatchFace compared the number of lines only, so a trigger line rewritten in place kept its old parsed spec.
+TEST(FaceCacheContentsTest, ParsedSpecsFollowATriggerLineRewrite)
+{
+    CardFace face = faceOf(kEntersTrigger);
+    ASSERT_EQ(parsedSpecs(face)->triggers.size(), 1);
+    ASSERT_EQ(parsedSpecs(face)->triggers.first().event, TriggerSpec::Event::Entered);
+
+    face.triggers[0] = ScriptAbility::parse(QStringLiteral("Mode$ Phase | Phase$ Upkeep | Execute$ TrigDraw"));
+    ASSERT_EQ(face.triggers.size(), 1) << "the rewrite keeps every count";
+    EXPECT_EQ(parsedSpecs(face)->triggers.first().event, TriggerSpec::Event::Phase);
+    EXPECT_EQ(cachedTriggerSpec(face, face.triggers.first()).event, TriggerSpec::Event::Phase);
+}
+
+// CachedFaceSupport::matches compared counts and some strings, not the lines' contents.
+TEST(FaceCacheContentsTest, SupportFollowsAnAbilityLineRewrite)
+{
+    const RegisteredApi known(QStringLiteral("TestKnown4676"));
+    CardFace face = faceOf(QStringLiteral("A:AB$ TestKnown4676 | Cost$ T\n"));
+    const FaceSupport before = checkSupport(face);
+    ASSERT_EQ(before.abilities.size(), 1);
+    ASSERT_TRUE(before.abilities.first().supported) << before.abilities.first().reasons.join(QLatin1Char(',')).toStdString();
+
+    face.abilities[0] = ScriptAbility::parse(QStringLiteral("AB$ TestUnknown4676 | Cost$ T"));
+    const FaceSupport after = checkSupport(face);
+    ASSERT_EQ(after.abilities.size(), 1);
+    EXPECT_EQ(after.abilities.first().api, QStringLiteral("TestUnknown4676"));
+    EXPECT_FALSE(after.abilities.first().supported) << "nobody registered TestUnknown4676";
+}
+
+// No check reads `SPECIALIZE:` today, so no answer differs yet; the verdict still has to be the one made for this face,
+// so a check that does read it later is not served a verdict made for the other colour.
+TEST(FaceCacheContentsTest, SupportIsRemadeWhenSpecializeColorChanges)
+{
+    CardFace face = faceOf(kEntersTrigger);
+    checkSupport(face);
+    const auto kept = face.specCache.support;
+    ASSERT_TRUE(kept);
+    checkSupport(face);
+    ASSERT_EQ(face.specCache.support, kept) << "an unchanged face is served from its cache";
+
+    face.specializeColor = QStringLiteral("BLUE");
+    checkSupport(face);
+    EXPECT_NE(face.specCache.support, kept) << "the verdict made before SPECIALIZE: changed is stale";
+}
+
+// memoryUseOf keyed a process-wide hash on a serialization of the face. Its answer now lives on the face; it still has
+// to follow a line rewritten in place.
+TEST(FaceCacheContentsTest, MemoryUseFollowsALineRewrite)
+{
+    const RegisteredApi writer(QStringLiteral("TestMemoryWriter4676"));
+    CardFace face = faceOf(QStringLiteral("A:AB$ TestMemoryWriter4676 | Cost$ T | RememberObjects$ Self\n"
+                                          "T:Mode$ Phase | Phase$ Upkeep | Execute$ TrigDraw\n"
+                                          "SVar:TrigDraw:DB$ Draw | Defined$ Remembered | NumCards$ 1\n"));
+    ASSERT_TRUE(memoryUseOf(face).persistsRemembered);
+    ASSERT_TRUE(face.specCache.memory) << "the answer is kept on the face";
+
+    face.abilities[0] = ScriptAbility::parse(QStringLiteral("AB$ TestMemoryWriter4676 | Cost$ T"));
+    EXPECT_FALSE(memoryUseOf(face).persistsRemembered) << "nothing remembers any more";
+}
+
+// A copy of a face starts with no cached answers, so a cache made for one face is never read for another.
+TEST(FaceCacheContentsTest, ACopyStartsWithEmptyCaches)
+{
+    const CardFace face = faceOf(kEntersTrigger);
+    parsedSpecs(face);
+    checkSupport(face);
+    memoryUseOf(face);
+    const CardFace copy = face;
+    EXPECT_FALSE(copy.specCache.parsed);
+    EXPECT_FALSE(copy.specCache.support);
+    EXPECT_FALSE(copy.specCache.memory);
+}
+
+// sameFaceContent is what every per-face cache asks (and the server's caches of derived faces). Each field of CardFace
+// must count: one it forgot would leave an edit of that field unseen.
+TEST(SameFaceContentTest, EveryFieldCounts)
+{
+    const CardFace base = faceOf(kEntersTrigger + QStringLiteral("A:AB$ Draw | Cost$ T | NumCards$ 1\n"
+                                                                 "S:Mode$ Continuous | Affected$ Card.Self | AddPower$ 1\n"
+                                                                 "R:Event$ Moved | ValidCard$ Card.Self | Layer$ Other\n"
+                                                                 "K:Flying\n"));
+    ASSERT_TRUE(sameFaceContent(base, base));
+    ASSERT_TRUE(sameFaceContent(base, CardFace(base)));
+
+    const std::vector<std::pair<const char *, std::function<void(CardFace &)>>> edits = {
+        {"name", [](CardFace &f) { f.name += QLatin1Char('x'); }},
+        {"manaCost", [](CardFace &f) { f.manaCost = QStringLiteral("2"); }},
+        {"types", [](CardFace &f) { f.types = QStringLiteral("Creature Elf"); }},
+        {"pt", [](CardFace &f) { f.pt = QStringLiteral("2/2"); }},
+        {"loyalty", [](CardFace &f) { f.loyalty = QStringLiteral("3"); }},
+        {"colors", [](CardFace &f) { f.colors = QStringLiteral("blue"); }},
+        {"oracle", [](CardFace &f) { f.oracle = QStringLiteral("Other text."); }},
+        {"copyFaceFrom", [](CardFace &f) { f.copyFaceFrom = QStringLiteral("Other Card"); }},
+        {"prepareSpell", [](CardFace &f) { f.prepareSpell = !f.prepareSpell; }},
+        {"specializeColor", [](CardFace &f) { f.specializeColor = QStringLiteral("RED"); }},
+        {"keywords", [](CardFace &f) { f.keywords[0] = QStringLiteral("Reach"); }},
+        {"abilities kind", [](CardFace &f) { f.abilities[0].kind = QStringLiteral("SP"); }},
+        {"abilities api", [](CardFace &f) { f.abilities[0].api = QStringLiteral("Mill"); }},
+        {"abilities params", [](CardFace &f) { f.abilities[0].params[0].second = QStringLiteral("Q"); }},
+        {"triggers", [](CardFace &f) { f.triggers[0].params.last().second = QStringLiteral("TrigOther"); }},
+        {"statics", [](CardFace &f) { f.statics[0].params.last().second = QStringLiteral("2"); }},
+        {"replacements", [](CardFace &f) { f.replacements[0].api = QStringLiteral("Destroy"); }},
+        {"svars", [](CardFace &f) { f.svars[QStringLiteral("TrigDraw")] += QLatin1Char(' '); }},
+        {"unknownKeys", [](CardFace &f) { f.unknownKeys.append(QStringLiteral("Mystery")); }},
+    };
+    for (const auto &[field, edit] : edits) {
+        CardFace changed = base;
+        edit(changed);
+        EXPECT_FALSE(sameFaceContent(base, changed)) << field;
+        EXPECT_FALSE(sameFaceContent(changed, base)) << field;
+    }
+
+    CardFace cached = base;
+    cached.specCache.parsed = parsedSpecs(base);
+    EXPECT_TRUE(sameFaceContent(base, cached)) << "the caches are not contents";
+}
+
+// The server keeps faces it derives (a granted ability added, a text box stripped or exchanged) in caches keyed by the
+// face's address. Another face can be at that address later, or the face can be edited, so each such cache must ask
+// sameFace (rules::sameFaceContent) on a hit. Its own field list had missed `SPECIALIZE:`, and the exchanged face's had
+// missed most fields and compared svars by count.
+TEST(SameFaceContentTest, ServerFaceCachesAskSameFace)
+{
+    const QString root = QStringLiteral(COCKATRICE_SOURCE_DIR) + QStringLiteral("/libcockatrice_network/libcockatrice/network/server");
+    const QRegularExpression keyedByFace(
+        QStringLiteral(R"((map|QHash|QMap)<\s*(std::pair<\s*)?const (rules::)?CardFace\s*\*[^;]*>\s+cache;)"));
+    int caches = 0;
+    QDirIterator it(root, {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString path = it.next();
+        QFile file(path);
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly | QIODevice::Text)) << path.toStdString();
+        const QString text = QString::fromUtf8(file.readAll());
+        for (auto match = keyedByFace.globalMatch(text); match.hasNext();) {
+            const auto m = match.next();
+            ++caches;
+            const qsizetype end = text.indexOf(QStringLiteral("\n}\n"), m.capturedEnd());
+            const QString body = text.mid(m.capturedEnd(), end - m.capturedEnd());
+            const qsizetype line = text.left(m.capturedStart()).count(QLatin1Char('\n')) + 1;
+            EXPECT_TRUE(body.contains(QStringLiteral("sameFace("))) << path.toStdString() << ":" << line;
+        }
+        if (path.endsWith(QStringLiteral("server_rules_support.cpp"))) {
+            const qsizetype at = text.indexOf(QStringLiteral("bool sameFace(const rules::CardFace &kept"));
+            ASSERT_GE(at, 0);
+            EXPECT_TRUE(text.mid(at, text.indexOf(QStringLiteral("\n}\n"), at) - at)
+                            .contains(QStringLiteral("rules::sameFaceContent(")))
+                << "sameFace must compare every field";
+        }
+    }
+    EXPECT_GE(caches, 4) << "the guard no longer finds the caches it checks";
+}

@@ -23,9 +23,12 @@ namespace rules
 
 struct ParsedSpecs;
 struct CachedFaceSupport;
+struct CachedMemoryUse;
 
-/// Lazily built parse of a face's `T:` and `R:` lines (see parsed_specs.h) and checkSupport() verdict. Copying a
-/// face does not copy them, so a copy that is then edited cannot serve stale specs or support verdicts.
+/// Lazily built parse of a face's `T:` and `R:` lines (see parsed_specs.h), checkSupport() verdict and memoryUseOf()
+/// answer. Copying a face does not copy them, so a copy that is then edited cannot serve stale answers. Each entry
+/// also keeps a copy of the face it was made from and is used only while sameFaceContent() says the face still
+/// matches it, so a face edited in place is read afresh too.
 struct SpecCache
 {
     SpecCache() = default;
@@ -36,10 +39,12 @@ struct SpecCache
     {
         parsed.reset();
         support.reset();
+        memory.reset();
         return *this;
     }
     std::shared_ptr<const ParsedSpecs> parsed;
     std::shared_ptr<const CachedFaceSupport> support;
+    std::shared_ptr<const CachedMemoryUse> memory;
 };
 
 /// One `Key$ Value | Key$ Value` line, kept in source order.
@@ -79,6 +84,16 @@ struct ScriptAbility
     [[nodiscard]] bool isValid() const
     {
         return !kind.isEmpty();
+    }
+
+    /// Same kind, API and parameters, in the same order.
+    friend bool operator==(const ScriptAbility &a, const ScriptAbility &b)
+    {
+        return a.kind == b.kind && a.api == b.api && a.params == b.params;
+    }
+    friend bool operator!=(const ScriptAbility &a, const ScriptAbility &b)
+    {
+        return !(a == b);
     }
 };
 
@@ -134,6 +149,12 @@ struct CardFace
     /// Base power and toughness from `PT:`, or false when absent or not plain integers (`*/*`).
     bool basePowerToughness(int &power, int &toughness) const;
 };
+
+/// Whether @p a and @p b have the same contents: every field but specCache. The per-face caches keep a copy of the
+/// face they were made from and compare it with this. The copy shares its strings and lists with the face (Qt's
+/// implicit sharing), so while neither is edited each field compares by address; an edit detaches the face's field
+/// and it then compares by value.
+bool sameFaceContent(const CardFace &a, const CardFace &b);
 
 /// Cleave (CR 702.148): the index in `face.abilities` of the `SP$` line a cast runs: the normal spell line, or the
 /// cleave line (a second `SP$` line marked `NonBasicSpell$ True`) when @p cleave is true. Returns -1 when the face has

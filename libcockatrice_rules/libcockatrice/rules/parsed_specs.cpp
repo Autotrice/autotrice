@@ -22,9 +22,7 @@ QReadWriteLock &cacheLock()
 
 bool specsMatchFace(const std::shared_ptr<const ParsedSpecs> &slot, const CardFace &face)
 {
-    return slot && slot->triggers.size() == face.triggers.size() &&
-           slot->replacements.size() == face.replacements.size() && slot->typeGrants.size() == face.statics.size() &&
-           slot->abilityCount == face.abilities.size() && slot->keywordCount == face.keywords.size();
+    return slot && sameFaceContent(slot->source, face);
 }
 
 /// Index of @p line within @p list when it is one of its elements (same address), else -1.
@@ -105,8 +103,7 @@ std::shared_ptr<const ParsedSpecs> build(const CardFace &face)
         }
     }
     fresh->abilityFacts = AbilityFacts::ofFace(face);
-    fresh->abilityCount = face.abilities.size();
-    fresh->keywordCount = face.keywords.size();
+    fresh->source = face;
     return fresh;
 }
 
