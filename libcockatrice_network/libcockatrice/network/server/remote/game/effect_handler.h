@@ -210,9 +210,6 @@ struct EffectPlanContext
     Server_Player *caster = nullptr;
     const rules::CardScriptLibrary *library = nullptr;
     Server_Card *spell = nullptr; ///< the spell or offered trigger being resolved, on the caster's stack
-    /// Count$ResolvedThisTurn, fixed when the resolve began: a resolve that pauses and goes on is one resolution, and
-    /// its first part already counted it on the source. Unset: worked out from the source.
-    std::optional<int> resolutionNumber;
     /// SVars of the face being resolved, for amounts such as `NumDmg$ X` (effectsupport::amountOf). When null the
     /// spell's active face is used.
     /// Mutable so a `RollDice | ResultSVar$` link can point it at rolledSvars for the links planned after it.
@@ -406,6 +403,9 @@ struct EffectPlanContext
     /// A LosesGame link planned with this set concedes the losers without offering the choice (a replacement that
     /// says "if you can't, you lose the game": declining isn't allowed).
     bool mandatoryGameLoss = false;
+    /// Count$ResolvedThisTurn, fixed when the resolve began: a resolve that pauses and goes on is one resolution, and
+    /// its first part already counted it on the source. Unset: worked out from the source.
+    std::optional<int> resolutionNumber;
 
     /// The name a buff, effect or notice shows as its source: the resolving spell's name, or empty when there is
     /// no spell or it is face down (its real name must not reach other players).
