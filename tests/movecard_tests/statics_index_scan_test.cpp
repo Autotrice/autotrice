@@ -12,6 +12,7 @@
 #include "game/server_cant_actions.h"
 #include "game/server_eval_cache.h"
 #include "game/server_life_statics.h"
+#include "game/server_phasing.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
 #include "movecard_test_fixture.h"
@@ -135,4 +136,37 @@ TEST_F(StaticsIndexScanTest, FaceDownPermanentIsIgnoredUntilTurnedFaceUp)
     lock->setFaceDown(false);
     serverrules::invalidateActiveEvalCache(game);
     EXPECT_FALSE(serverrules::canGainLife(players[0]));
+}
+
+// Phasing out stops a lock applying and phasing in restores it, with the index built before each change. The index
+// is built while the lock is phased out, so a stale one would miss it once it phases back in.
+TEST_F(StaticsIndexScanTest, PhasingOutRemovesTheLockAndPhasingInRestoresIt)
+{
+    serverrules::BoardEvalScope scope(game, server.library);
+    Server_Card *lock = enter(players[0], "Test Lock");
+    ASSERT_NE(lock, nullptr);
+    EXPECT_FALSE(serverrules::canGainLife(players[0]));
+    GameEventStorage ges;
+    phasing::phaseOut(ges, lock);
+    EXPECT_TRUE(serverrules::canGainLife(players[0])); // builds the index with the lock phased out
+    phasing::phaseIn(ges, lock);
+    EXPECT_FALSE(serverrules::canGainLife(players[0]));
+    phasing::phaseOut(ges, lock);
+    EXPECT_TRUE(serverrules::canGainLife(players[0]));
+}
+
+// A permanent that leaves the battlefield stops applying, with the index built while it was there.
+TEST_F(StaticsIndexScanTest, LockThatLeftTheBattlefieldNoLongerApplies)
+{
+    serverrules::BoardEvalScope scope(game, server.library);
+    Server_Card *lock = enter(players[0], "Test Lock");
+    ASSERT_NE(lock, nullptr);
+    EXPECT_FALSE(serverrules::canGainLife(players[0]));
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    Server_CardZone *grave = players[0]->getZones().value(ZoneNames::GRAVE);
+    CardToMove move;
+    move.set_card_id(lock->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, table, {&move}, grave, 0, 0), Response::RespOk);
+    EXPECT_TRUE(serverrules::canGainLife(players[0]));
 }

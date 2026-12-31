@@ -64,6 +64,10 @@ bool locked(const Server_Player *player, LifeLock lock, rules::LifePayment payme
     // The scope's static index lists every face-up permanent printing a static line (#4654).
     if (const BoardEvalCache *index = scopeStaticIndex(game, *library)) {
         for (const BoardEvalCache::StaticCardRef &ref : index->cardsWithStatics) {
+            // The index only narrows which cards are looked at; each is rechecked as the full scan did.
+            if (ref.card->getFaceDown() || !exists(ref.card)) {
+                continue;
+            }
             const rules::CardFace *face = faceOf(*library, ref.card);
             if (!face) {
                 continue;

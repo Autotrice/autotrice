@@ -42,7 +42,8 @@ bool anyStatic(Server_Game *game,
     // vanilla permanents costs nothing here.
     if (const BoardEvalCache *index = scopeStaticIndex(game, library)) {
         for (const BoardEvalCache::StaticCardRef &ref : index->cardsWithStatics) {
-            if (ref.card->isOfferedTrigger()) {
+            // The index only narrows which cards are looked at; each is rechecked as the full scan did.
+            if (ref.card->getFaceDown() || ref.card->isOfferedTrigger() || !exists(ref.card)) {
                 continue;
             }
             const rules::CardFace *face = faceOf(library, ref.card);
