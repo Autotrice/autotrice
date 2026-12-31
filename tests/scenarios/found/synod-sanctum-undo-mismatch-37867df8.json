@@ -146,6 +146,10 @@
             "do": "resolve"
         },
         {
+            "do": "snapshot",
+            "name": "resolved-1"
+        },
+        {
             "do": "undo",
             "expect": {
                 "matches_snapshot": "before-2"
@@ -154,7 +158,10 @@
         },
         {
             "card": "Synod Sanctum",
-            "do": "resolve"
+            "do": "resolve",
+            "expect": {
+                "matches_snapshot": "resolved-1"
+            }
         },
         {
             "card": "Plains#2",
@@ -193,6 +200,10 @@
             ]
         },
         {
+            "do": "snapshot",
+            "name": "resolved-2"
+        },
+        {
             "do": "undo",
             "expect": {
                 "matches_snapshot": "before-3"
@@ -207,7 +218,10 @@
             "do": "answer_prompt",
             "options": [
                 8
-            ]
+            ],
+            "expect": {
+                "matches_snapshot": "resolved-2"
+            }
         },
         {
             "attr": "tapped",
@@ -240,6 +254,10 @@
             "source": "Synod Sanctum"
         },
         {
+            "do": "snapshot",
+            "name": "resolved-3"
+        },
+        {
             "do": "undo",
             "expect": {
                 "matches_snapshot": "before-4"
@@ -248,7 +266,10 @@
         },
         {
             "do": "resolve_offer",
-            "source": "Synod Sanctum"
+            "source": "Synod Sanctum",
+            "expect": {
+                "matches_snapshot": "resolved-3"
+            }
         },
         {
             "do": "set_phase",

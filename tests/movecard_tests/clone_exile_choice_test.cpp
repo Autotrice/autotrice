@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/copy_origin.h"
 #include "game/effect_handler.h"
 #include "game/effect_support_card_snapshot.h"
 #include "game/effect_support_offer_lifecycle.h"
@@ -188,7 +189,10 @@ public:
     {
         GameEventStorage ges;
         QList<ResolveUndoStep> steps;
-        effecthandlers::applyCloneCopy(card, players[0], name, ges, steps);
+        CopyOrigin origin;
+        origin.name = name;
+        origin.copyOf = name;
+        effecthandlers::applyCloneCopy(card, players[0], origin, ges, steps);
         ASSERT_EQ(card->getCopyOf(), name);
     }
 
