@@ -30,6 +30,7 @@ TEST(ValidSelectorPrecompile, PropertyMixAnswersLikeTheText)
     CardFacts c = creature(3, 4);
     c.countersKnown = true;
     c.counters.insert(QStringLiteral("LORE"), 1);
+    c.rememberedPlayerKnown = true;
     c.controlledByRememberedPlayer = true;
 
     const struct
