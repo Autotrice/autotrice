@@ -126,6 +126,7 @@ struct PauseResumeState
     bool spellAscends = false;
     int readAheadChapter = 0;
     bool chapterResolvedNoted = false;
+    std::optional<int> resolutionNumber; ///< which resolution of the ability this turn it is, for the resumed part
     int resolvedLimitPlayerId = -1;
     QString resolvedLimitZone;
     int resolvedLimitCardId = -1;
