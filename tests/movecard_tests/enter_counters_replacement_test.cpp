@@ -130,10 +130,10 @@ const char *kDynamicScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Revive", "Test Revive", "Test Takeback", "Test Scales", "Test Doubler", "Test Meddler", "Test Boost",
-          "Test Dawn Bear", "Test Dawn Bear", "Test Once", "Test Recall", "Test Zap", "Test Counter Bear",
-          "Test Grower", "Test Captain", "Test Painter", "Test Faerie", "Test Chef", "Test Solemnity", "Test Golem"}) {
+    for (const char *name : {"Test Revive",  "Test Revive", "Test Takeback",     "Test Scales",    "Test Doubler",
+                             "Test Meddler", "Test Boost",  "Test Dawn Bear",    "Test Dawn Bear", "Test Once",
+                             "Test Recall",  "Test Zap",    "Test Counter Bear", "Test Grower",    "Test Captain",
+                             "Test Painter", "Test Faerie", "Test Chef",         "Test Solemnity", "Test Golem"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
