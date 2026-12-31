@@ -28,6 +28,7 @@
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
+#include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -102,6 +103,13 @@ public:
 const char *kScripts[][2] = {
     {"gain1", "Name:Test Gain1\nManaCost:1 G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
     {"rush", "Name:Test Rush\nManaCost:R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature.YouCtrl | NumAtt$ +2\n"},
+    // Satsuki, the Living Lore under another name (#4732).
+    {"keeper", "Name:Test Keeper\nManaCost:G W\nTypes:Legendary Creature Human Druid\nPT:1/3\n"
+               "A:AB$ PutCounterAll | Cost$ T | ValidCards$ Saga.YouCtrl | CounterType$ LORE | CounterNum$ 1 | "
+               "SorcerySpeed$ True\n"},
+    {"tale", "Name:Test Tale\nManaCost:2 W\nTypes:Enchantment Saga\nK:Chapter:3:DBOne,DBOne,DBOne\n"
+             "SVar:DBOne:DB$ GainLife | LifeAmount$ 1\n"},
+    {"engine", "Name:Test Engine\nManaCost:1\nTypes:Artifact\nA:AB$ GainLife | Cost$ 1 T | LifeAmount$ 1\n"},
     {"meadow", "Name:Test Meadow\nTypes:Land\n"},
     {"top", "Name:Test Top\nManaCost:1\nTypes:Artifact\n"
             "A:AB$ RearrangeTopOfLibrary | Cost$ 0 | Defined$ You | NumCards$ 3\n"
@@ -136,7 +144,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Gain1", "Test Bear", "Test Elf", "Test Rush", "Test Watcher", "Test Top",
-                             "Test Clock", "Test Flicker", "Test Sphere"}) {
+                             "Test Clock", "Test Flicker", "Test Sphere", "Test Keeper", "Test Tale", "Test Engine"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -657,6 +665,114 @@ TEST_F(TopFixture, RewindAcrossEveryTopActionRestoresTheStateBeforeTheCast)
     ASSERT_EQ(undo(p, firstId), Response::RespOk);
     EXPECT_EQ(libraryIds(p), lib);
     expectSame(start);
+}
+
+class OwnTapUndoTest : public TopFixture
+{
+protected:
+    Server_Card *keeper = nullptr;
+    Server_Card *tale = nullptr;
+
+    void setUpKeeper(Server_Player *p)
+    {
+        keeper = put(p, "Test Keeper", ZoneNames::TABLE);
+        tale = put(p, "Test Tale", ZoneNames::TABLE);
+        ASSERT_TRUE(keeper && tale);
+        keeper->setSummoningSick(false);
+        // The first command writes the P/T text of a card put here outside any command; chat makes no undo entry.
+        GameCommand say;
+        say.MutableExtension(Command_GameSay::ext)->set_message("ready");
+        ASSERT_EQ(run(p, say), Response::RespOk);
+    }
+
+    /// Activates as the client does for a cost of only {T}: without pay_cost.
+    Response::ResponseCode activateKeeper(Server_Player *p)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
+        cmd->set_card_id(keeper->getId());
+        cmd->set_ability_index(0);
+        return run(p, command);
+    }
+
+    static int stackSize(Server_Player *p)
+    {
+        return int(p->getZones().value(ZoneNames::STACK)->getCards().size());
+    }
+
+    static Server_Counter *manaCounter(Server_Player *p, const QString &name)
+    {
+        for (Server_Counter *counter : p->getCounters()) {
+            if (counter->getName() == name) {
+                return counter;
+            }
+        }
+        return nullptr;
+    }
+};
+
+// #4732: the tap is part of the activation's own entry, so one undo takes both back and activating again pays again.
+TEST_F(OwnTapUndoTest, TheTapIsUndoneWithTheActivationAndPaidAgain)
+{
+    Server_Player *p = active();
+    setUpKeeper(p);
+    const QStringList start = dump();
+    const int entriesBefore = entries();
+    for (int pass = 0; pass < 2; ++pass) {
+        ASSERT_EQ(activateKeeper(p), Response::RespOk);
+        EXPECT_TRUE(keeper->getTapped());
+        EXPECT_EQ(stackSize(p), 1);
+        EXPECT_EQ(entries(), entriesBefore + 1) << "the activation has an entry of its own";
+        ASSERT_EQ(undo(p), Response::RespOk);
+        EXPECT_FALSE(keeper->getTapped());
+        EXPECT_EQ(entries(), entriesBefore);
+        expectSame(start);
+    }
+}
+
+TEST_F(OwnTapUndoTest, ARewindOverAResolvedAbilityUntapsItsSource)
+{
+    Server_Player *p = active();
+    setUpKeeper(p);
+    const QStringList start = dump();
+    for (int pass = 0; pass < 2; ++pass) {
+        ASSERT_EQ(activateKeeper(p), Response::RespOk);
+        const int activation = newest().id;
+        const QStringList activated = dump();
+        resolveStack(p);
+        EXPECT_EQ(tale->getCounters().value(tale->counterIdForType(QStringLiteral("lore")), 0), 1);
+        ASSERT_EQ(undo(p), Response::RespOk); // only the resolve: the cost stays paid
+        EXPECT_TRUE(keeper->getTapped());
+        expectSame(activated);
+        resolveStack(p);
+        ASSERT_EQ(undo(p, activation), Response::RespOk);
+        EXPECT_FALSE(keeper->getTapped());
+        expectSame(start);
+    }
+}
+
+// {1}, {T}: the tap goes with the mana it was paid with, and names no card that a rewind past the cast could trip on.
+TEST_F(OwnTapUndoTest, ARewindPastTheCastOfASourceThatPaidManaAndItsTapIsNotRefused)
+{
+    Server_Player *p = active();
+    top = put(p, "Test Engine", ZoneNames::HAND);
+    Server_Counter *green = manaCounter(p, QStringLiteral("g"));
+    ASSERT_TRUE(top && green);
+    ASSERT_TRUE(green->setCount(1));
+    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::STACK, top)), Response::RespOk);
+    const int cast = newest().id;
+    resolveStack(p);
+    GameEventStorage ges;
+    ASSERT_EQ(activate(p, 0, ges), Response::RespOk);
+    EXPECT_TRUE(top->getTapped());
+    EXPECT_EQ(green->getCount(), 0);
+    resolveStack(p);
+
+    ASSERT_EQ(undo(p, cast), Response::RespOk);
+    EXPECT_EQ(top->getZone()->getName(), QString(ZoneNames::HAND));
+    EXPECT_FALSE(top->getTapped());
+    EXPECT_EQ(green->getCount(), 1) << "the mana is back";
+    EXPECT_EQ(stackSize(p), 0);
 }
 
 } // namespace
