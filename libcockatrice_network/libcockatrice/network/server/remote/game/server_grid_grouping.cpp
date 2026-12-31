@@ -43,6 +43,15 @@ QString serializeCopyMods(const CardRulesState::CopyMods &m)
     parts << QStringLiteral("nl=") + (m.nonLegendary ? QStringLiteral("1") : QStringLiteral("0"));
     parts << QStringLiteral("ga=") + m.grantedAbility;
     parts << QStringLiteral("cf=") + m.copyFace;
+    for (const CardRulesState::CopyTypeChange &earlier : m.earlierTypes) {
+        parts << QStringLiteral("et=%1:%2%3%4%5:%6")
+                     .arg(earlier.addTypes.join(QLatin1Char(',')))
+                     .arg(int(earlier.removeCardTypes))
+                     .arg(int(earlier.removeSubTypes))
+                     .arg(int(earlier.setsCreatureTypes))
+                     .arg(int(earlier.nonLegendary))
+                     .arg(earlier.creatureTypes.join(QLatin1Char(',')));
+    }
     return parts.join(fieldSep);
 }
 
