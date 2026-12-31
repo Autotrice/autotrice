@@ -255,26 +255,13 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
                                          const DealDamageDeps &deps,
                                          bool &skipLink);
 
-/// The resolver state the PutCounter / RemoveCounter / PutCounterAll arm shares with it: the steps planned so far, the
-/// cards an earlier link sends away, the replacement check, the divide prompt and the link's targets.
-struct CounterPlanService
-{
-    QList<Step> &steps;
-    const QSet<const Server_Card *> &leaving;
-    const std::function<QString(int)> &blocked;
-    const std::function<bool(const QList<Target> &, int, const QString &, QList<int> &)> &divideAmong;
-    const std::function<bool(const PromptSpec &, QStringList &)> &ask;
-    PromptCursor &prompts;
-    const Target &target;
-    const QList<Target> &allTargets;
-};
-
 /// PutCounter, RemoveCounter and PutCounterAll (effects/counter_defined_handler.cpp). Nothing when the link is planned
-/// (the caller counts it); a value is the refusal the resolver returns, empty when a question is pending.
+/// (the caller counts it, @p steps holds its steps); a value is the refusal the resolver returns, empty when a question
+/// is pending.
 std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                                       const QString &api,
                                       const EffectPlanContext &handlerContext,
-                                      CounterPlanService &service);
+                                      QList<Step> &steps);
 
 /// Pump and PumpAll links (effects/pump_arm.cpp).
 QString planPumpArm(PlanArmContext &arm,
