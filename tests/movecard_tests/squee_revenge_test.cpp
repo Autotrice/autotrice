@@ -92,7 +92,6 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-
 class SqueeGame : public ::testing::Test
 {
 public:
@@ -293,7 +292,6 @@ Response::ResponseCode runWithPick(SqueeGame &t, Server_Card *spell, unsigned nu
     notice += SqueeGame::noticeText(picked).toStdString();
     return answered;
 }
-
 
 TEST_F(SqueeGame, WinningEveryFlipDrawsTwoCardsForEach)
 {

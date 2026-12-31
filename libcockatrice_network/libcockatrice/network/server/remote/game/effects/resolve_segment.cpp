@@ -1231,8 +1231,9 @@ QString runResolveSegment(SegmentContext &seg,
             }
             if (!lateState.branchTags.isEmpty() || !lateState.unlessSubRanges.isEmpty() ||
                 !lateState.repeatPass.isEmpty()) {
-                gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, QStringLiteral("Repeat"),
-                                       QStringLiteral("repeat:gate-late:tables"), QStringLiteral("resolve"));
+                gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
+                                       QStringLiteral("Repeat"), QStringLiteral("repeat:gate-late:tables"),
+                                       QStringLiteral("resolve"));
                 return QStringLiteral("this repeated effect can't be planned after the number is chosen; resolve it by "
                                       "hand");
             }

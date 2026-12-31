@@ -65,11 +65,13 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"karn",
      "Name:Karn, Living Legacy\nManaCost:4\nTypes:Legendary Planeswalker Karn\nLoyalty:4\n"
-     "A:AB$ Token | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | TokenTapped$ True | TokenScript$ c_a_powerstone | "
+     "A:AB$ Token | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | TokenTapped$ True | TokenScript$ c_a_powerstone "
+     "| "
      "TokenOwner$ You | SpellDescription$ Create a tapped Powerstone token.\n"
      "A:AB$ ChooseNumber | Cost$ SubCounter<1/LOYALTY> | Planeswalker$ True | Defined$ You | ChooseAnyNumber$ True | "
      "ListTitle$ amount of mana to pay | SubAbility$ DBDig | SpellDescription$ Pay any amount of mana. Look at that "
-     "many cards from the top of your library, then put one of those cards into your hand and the rest on the bottom of "
+     "many cards from the top of your library, then put one of those cards into your hand and the rest on the bottom "
+     "of "
      "your library in a random order.\n"
      "SVar:DBDig:DB$ Dig | DigNum$ Y | ChangeNum$ 1 | RestRandomOrder$ True | UnlessCost$ Y | UnlessPayer$ You | "
      "UnlessSwitched$ True\n"
@@ -85,7 +87,6 @@ std::string makeDeck()
     deck.addCard("Karn, Living Legacy", "main");
     return deck.writeToString_Native().toStdString();
 }
-
 
 class KarnGame : public ::testing::Test
 {
@@ -287,7 +288,6 @@ Response::ResponseCode runWithPick(KarnGame &t, Server_Card *spell, unsigned num
     notice += KarnGame::noticeText(picked).toStdString();
     return answered;
 }
-
 
 TEST_F(KarnGame, MinusAbilityAsksForTheAmountOfMana)
 {

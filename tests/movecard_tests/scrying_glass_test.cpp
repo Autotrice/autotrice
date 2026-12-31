@@ -15,6 +15,9 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QByteArray>
+#include <QDir>
+#include <QFile>
 #include <QList>
 #include <QString>
 #include <gtest/gtest.h>
@@ -83,6 +86,14 @@ protected:
     {
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
+        }
+        // Prefer the real Forge script so the test pins the actual card; the inline copy is the fallback.
+        const QByteArray folder = qgetenv("FORGE_CARDSFOLDER");
+        if (!folder.isEmpty()) {
+            QFile file(QDir(QString::fromLocal8Bit(folder)).filePath("s/scrying_glass.txt"));
+            if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                server.library.addScript("glass", QString::fromUtf8(file.readAll()));
+            }
         }
         MoveCardTestBase::SetUp();
         startSeatedGame({.deck = makeDeck()});
