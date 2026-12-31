@@ -14,9 +14,6 @@
 // (a PICK_CARDS prompt: the cards picked make pile 1, the rest pile 2) and the Chooser$ player picks a pile. The chain
 // becomes marker links around the two sub-abilities, so each of them sees its own pile as the remembered cards:
 //   TwoPiles(Split) TwoPiles(Chosen) <ChosenPile> TwoPiles(Unchosen) <UnchosenPile> TwoPiles(Restore)
-//
-// The handlers are registered here, the first time one of these links is expanded, so that this slice does not need
-// the registration files other open PRs edit (effect_handler.cpp, effect_registry.*, CMake lists).
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -507,6 +504,7 @@ public:
         if (step == QLatin1String("Split")) {
             return planSplit(link, ctx, out);
         }
+        QHash<const RememberedCards *, PileState> &states = planStates();
         const auto it = states.constFind(ctx.remembered);
         if (it == states.constEnd()) {
             return QStringLiteral("these piles were not separated; resolve it by hand");
@@ -760,28 +758,18 @@ private:
                                      pickedPile2 ? pile1Label : pile2Label),
                 effecthandlers::nameOf(ctx.spell)));
         }
-        states.insert(ctx.remembered, state);
+        planStates().insert(ctx.remembered, state);
         return {};
     }
 
-    mutable QHash<const RememberedCards *, PileState> states;
+    /// The piles of the plans running on this thread. A plan never leaves its thread, and every game shares this
+    /// handler.
+    static QHash<const RememberedCards *, PileState> &planStates()
+    {
+        static thread_local QHash<const RememberedCards *, PileState> states;
+        return states;
+    }
 };
-
-inline void ensureHandlers()
-{
-    static bool done = false;
-    if (done) {
-        return;
-    }
-    done = true;
-    EffectHandlerRegistry &registry = EffectHandlerRegistry::instance();
-    if (!registry.find(QStringLiteral("Clash"))) {
-        registry.add(std::make_shared<ClashHandler>());
-    }
-    if (!registry.find(QStringLiteral("TwoPiles"))) {
-        registry.add(std::make_shared<TwoPilesHandler>());
-    }
-}
 
 // ------------------------------------------------------------------------------------------------- expansion
 
@@ -805,7 +793,6 @@ bool expand(const rules::ScriptAbility &link,
     if (!clash && link.api != QLatin1String("TwoPiles")) {
         return false;
     }
-    ensureHandlers();
     auto subLink = [&](const QString &key, rules::ScriptAbility &sub) {
         const QString name = link.param(key).trimmed();
         if (name.isEmpty()) {

@@ -60,19 +60,6 @@ public:
     }
 };
 
-inline void ensureHandler()
-{
-    static bool done = false;
-    if (done) {
-        return;
-    }
-    done = true;
-    EffectHandlerRegistry &registry = EffectHandlerRegistry::instance();
-    if (!registry.find(QStringLiteral("BidLife"))) {
-        registry.add(std::make_shared<BidLifeHandler>());
-    }
-}
-
 /// Expands @p link when it is a BidLife: asks the bids, appends the marker link to @p chain, hands the winner and the
 /// winning bid to @p remember and splices BidSubAbility$ through @p spliceLink. Returns false (doing nothing) for any
 /// other API. With @p targetsGone (the link's target is already gone or has no arrow, so the effect will fizzle at
@@ -93,7 +80,6 @@ bool expand(const rules::ScriptAbility &link,
     if (link.api != QLatin1String("BidLife")) {
         return false;
     }
-    ensureHandler();
     if (targetsGone) {
         chain.append(link);
         return true;
