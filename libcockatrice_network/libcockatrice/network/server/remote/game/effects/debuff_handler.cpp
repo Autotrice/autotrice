@@ -125,7 +125,7 @@ public:
         if (!af.powerKnown || !bf.powerKnown) {
             return refuseExchangePower(ctx, link, !af.powerKnown ? a : b);
         }
-        const QString sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        const QString sourceName = ctx.sourceLabel();
         EndOfTurnBuff toA;
         toA.targetPlayerId = ac->getPlayerId();
         toA.targetCardId = a->getId();
@@ -238,7 +238,7 @@ public:
         const QString duration = link.param(QStringLiteral("Duration")).trimmed();
         const bool untilNextTurn = duration == QLatin1String("UntilYourNextTurn");
         const bool permanent = duration == QLatin1String("Permanent");
-        const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        const QString source = ctx.sourceLabel();
         for (const EffectTarget &each : subjects) {
             out.effects.append(std::make_shared<GrantEffect>(ctx.game, each.card, each.controller,
                                                              ctx.caster->getPlayerId(), source, keywords, untilNextTurn,

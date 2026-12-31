@@ -15,6 +15,7 @@
 #include "mana_ability.h"
 #include "play_permission_static.h"
 #include "replacement_spec.h"
+#include "rules_primitives.h"
 #include "script_support.h"
 #include "trigger_mode.h"
 
@@ -906,7 +907,6 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
     spec.all = isAnimateAll;
 
     static const QRegularExpression typeRegex(QStringLiteral("^[A-Z][A-Za-z'-]*( [A-Z][A-Za-z'-]*)*$"));
-    static const QSet<QString> colorNames = {"White", "Blue", "Black", "Red", "Green", "Colorless"};
     // Parsed by other code (the cost and the chain), or only for the AI and the text.
     static const QSet<QString> passive = {"Cost", "SubAbility", "TgtPrompt", "SpellDescription", "StackDescription"};
 
@@ -1070,9 +1070,6 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         } else if (key == QLatin1String("Colors")) {
-            static const QStringList allColors = {QStringLiteral("White"), QStringLiteral("Blue"),
-                                                  QStringLiteral("Black"), QStringLiteral("Red"),
-                                                  QStringLiteral("Green")};
             for (const QString &raw : value.split(QLatin1Char(','))) {
                 const QString name = raw.trimmed();
                 if (name == QLatin1String("ChosenColor")) {
@@ -1080,12 +1077,12 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 } else if (name == QLatin1String("All")) {
                     // "becomes all colours": the five colours, added like the named ones (a colourless card becomes
                     // all five, and a coloured one only gains the rest).
-                    for (const QString &color : allColors) {
+                    for (const QString &color : wubrgNames()) {
                         if (!spec.colors.contains(color)) {
                             spec.colors.append(color);
                         }
                     }
-                } else if (colorNames.contains(name)) {
+                } else if (isWubrgOrColorlessName(name)) {
                     spec.colors.append(name);
                 } else {
                     refuse(spec, QStringLiteral("colors:") + name);
