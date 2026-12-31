@@ -168,11 +168,22 @@
             "do": "resolve"
         },
         {
+            "do": "snapshot",
+            "name": "resolved-1"
+        },
+        {
             "do": "undo",
             "expect": {
                 "matches_snapshot": "before-3"
             },
             "what": "resolve"
+        },
+        {
+            "card": "Pack Rat",
+            "do": "resolve",
+            "expect": {
+                "matches_snapshot": "resolved-1"
+            }
         }
     ]
 }
