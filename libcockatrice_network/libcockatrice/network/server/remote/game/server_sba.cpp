@@ -468,10 +468,9 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
                     continue;
                 }
                 // CR 707.9: a copy's exceptions can take the Legendary supertype away or add it.
-                const CardRulesState::CopyMods &mods = card->getCopyMods();
-                const bool printed =
-                    face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Legendary"));
-                if (!mods.addTypes.contains(QStringLiteral("Legendary")) && (!printed || mods.nonLegendary)) {
+                QStringList types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+                card->getCopyMods().applyToTypes(types);
+                if (!types.contains(QStringLiteral("Legendary"))) {
                     continue;
                 }
                 // An IgnoreLegendRule static (with its ValidCard$ and condition) exempts the permanents it covers.

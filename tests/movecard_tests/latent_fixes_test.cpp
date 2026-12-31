@@ -357,8 +357,8 @@ static QString harmonizePrompt(Server_Game *game, Server_Player *player, Server_
     return prompt ? prompt->spec.text : QString();
 }
 
-// CR 702.180 / 702.51: Harmonize leaves the tap-a-creature pick to Convoke, whether the Convoke is printed or granted
-// on the stack (STACK-CONVOKE), so the two picks are never asked as separate prompts.
+// CR 702.51b: Harmonize reduces the cost and Convoke pays what is left, so the Harmonize pick is asked first whether or
+// not the spell has Convoke too (alt_cost_test pays with both).
 TEST_F(LatentFixesTest, HarmonizeAsksItsOwnTapPickWithoutConvoke)
 {
     startGame();
@@ -375,7 +375,7 @@ TEST_F(LatentFixesTest, HarmonizeAsksItsOwnTapPickWithoutConvoke)
     EXPECT_TRUE(harmonizePrompt(game, players[0], spell).contains(QStringLiteral("harmonize"), Qt::CaseInsensitive));
 }
 
-TEST_F(LatentFixesTest, HarmonizeLeavesThePickToConvokeGrantedOnTheStack)
+TEST_F(LatentFixesTest, HarmonizeStillAsksItsTapPickWithConvokeGrantedOnTheStack)
 {
     startGame();
     put(players[0], "Test Banner");
@@ -389,7 +389,7 @@ TEST_F(LatentFixesTest, HarmonizeLeavesThePickToConvokeGrantedOnTheStack)
                                    0, 0),
               Response::RespOk);
     spell = zone(players[0], ZoneNames::STACK)->getCard(spell->getId());
-    EXPECT_FALSE(harmonizePrompt(game, players[0], spell).contains(QStringLiteral("harmonize"), Qt::CaseInsensitive));
+    EXPECT_TRUE(harmonizePrompt(game, players[0], spell).contains(QStringLiteral("harmonize"), Qt::CaseInsensitive));
 }
 
 // CR 614.1: a replacement effect is not a triggered ability. A CantSacrifice `ValidCause$ Triggered` still refuses a

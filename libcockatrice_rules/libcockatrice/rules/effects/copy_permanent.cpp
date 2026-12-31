@@ -227,7 +227,9 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         if (spec.intoPlayTapped) {
             reasons.append(QStringLiteral("param:Clone.IntoPlayTapped"));
         }
-        if (!spec.choiceZone.isEmpty()) {
+        // `ChoiceZone$ Exile` is run for the source's own pick from `Choices$` (the permanent becomes a copy of a card
+        // in exile, CR 707.2); every other zone and form stays manual.
+        if (!spec.choiceZone.isEmpty() && !spec.picksCopiedCardFromExile()) {
             reasons.append(QStringLiteral("param:Clone.ChoiceZone"));
         }
         // `Defined$ Targeted` with no target of its own copies what an earlier link targeted (the handler's

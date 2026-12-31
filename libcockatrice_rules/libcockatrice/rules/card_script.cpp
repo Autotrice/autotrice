@@ -17,8 +17,11 @@
 #include "target_spec.h"
 #include "unless_spec.h"
 
+#include <QReadLocker>
+#include <QReadWriteLock>
 #include <QRegularExpression>
 #include <QSet>
+#include <QWriteLocker>
 #include <algorithm>
 
 namespace rules
@@ -394,6 +397,54 @@ bool parsePTSide(const QString &side, int &value)
         value = parsed;
     }
     return ok;
+}
+
+QReadWriteLock &specCacheLock()
+{
+    static QReadWriteLock lock;
+    return lock;
+}
+
+SpecCache::SpecCache(const SpecCache &other) noexcept
+{
+    const QReadLocker locker(&specCacheLock());
+    parsed = other.parsed;
+    support = other.support;
+    memory = other.memory;
+}
+
+SpecCache &SpecCache::operator=(const SpecCache &other) noexcept
+{
+    if (this != &other) {
+        const QWriteLocker locker(&specCacheLock());
+        parsed = other.parsed;
+        support = other.support;
+        memory = other.memory;
+    }
+    return *this;
+}
+
+namespace
+{
+/// Text equality that does not read the characters when both sides still share one buffer, as an unedited face and the
+/// copy a cache keeps of it do: QString::operator== compares them all, and `Oracle:` can be hundreds of them.
+bool sameText(const QString &a, const QString &b)
+{
+    return (a.size() == b.size() && a.constData() == b.constData()) || a == b;
+}
+} // namespace
+
+bool sameFaceContent(const CardFace &a, const CardFace &b)
+{
+    // A field added to CardFace must be added here too, or an edit to it leaves every per-face cache stale
+    // (SameFaceContentTest.EveryFieldCounts lists them). The lists and the map already skip shared data.
+    return sameText(a.name, b.name) && sameText(a.manaCost, b.manaCost) && sameText(a.types, b.types) &&
+           sameText(a.pt, b.pt) && sameText(a.loyalty, b.loyalty) && sameText(a.colors, b.colors) &&
+           sameText(a.oracle, b.oracle) && sameText(a.copyFaceFrom, b.copyFaceFrom) &&
+           a.prepareSpell == b.prepareSpell && sameText(a.specializeColor, b.specializeColor) &&
+           a.keywords == b.keywords && a.abilities == b.abilities && a.triggers == b.triggers &&
+           a.statics == b.statics && a.replacements == b.replacements && a.svars == b.svars &&
+           a.unknownKeys == b.unknownKeys;
 }
 
 bool CardFace::basePowerToughness(int &power, int &toughness) const

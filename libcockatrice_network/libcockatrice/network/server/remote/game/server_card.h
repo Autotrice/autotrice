@@ -321,27 +321,46 @@ struct CardRulesState
     QPointer<Server_ArrowTarget> departedAttachedTo;
     int departedAttachedToZoneChanges = -1;
     int departedAttachedToHostZoneChanges = -1;
-    /// ETB-CLONE-MODS: the exceptions a copy effect applied (CR 707.9), part of the copiable values: types and keywords
-    /// added, set power/toughness, and "isn't legendary". Empty when there are none. Z: any reset (with copyOf);
-    /// R: through the granted keywords, the "Copy of:" annotation and the copied P/T the server computes; U: yes
-    /// (restore() copies the struct; the Copy undo step puts the before value back).
-    struct CopyMods
+    /// The type exceptions of one copy effect (CR 707.9b).
+    struct CopyTypeChange
     {
         QStringList addTypes;
-        QStringList addKeywords;
-        bool setsColor = false; ///< "except it's red": `colors` replaces the copied colours (empty = colourless)
-        QStringList colors;
-        bool noManaCost = false;        ///< "has no mana cost" (Embalm token): mana value 0 (CR 707.9b, 202.3)
-        QStringList addColors;          ///< "in addition to its other colors": added to the copied colours
         bool removeCardTypes = false;   ///< "except it's no longer an X": the copied card types are dropped (CR 707.9b)
         bool removeSubTypes = false;    ///< the copied subtypes are dropped
         bool setsCreatureTypes = false; ///< `creatureTypes` replace the copied creature subtypes
         QStringList creatureTypes;
+        bool nonLegendary = false; ///< the copied Legendary supertype is not copied (the legend rule skips it)
+        bool operator==(const CopyTypeChange &) const = default;
+        [[nodiscard]] bool changesTypes() const
+        {
+            return !addTypes.isEmpty() || removeCardTypes || removeSubTypes || setsCreatureTypes || nonLegendary;
+        }
+        /// The type words it adds, one by one (without the set creature types).
+        [[nodiscard]] QStringList addedWords() const;
+        /// The flat type list (supertypes, card types, subtypes) after this one change: the copied types go
+        /// (RemoveCardTypes/RemoveSubTypes/SetCreatureTypes), then AddTypes and the new creature types are added.
+        void changeTypes(QStringList &types) const;
+    };
+    /// ETB-CLONE-MODS: the exceptions a copy effect applied (CR 707.9), part of the copiable values: types and keywords
+    /// added, set power/toughness, and "isn't legendary". Empty when there are none. Z: any reset (with copyOf);
+    /// R: through the granted keywords, the "Copy of:" annotation and the copied P/T the server computes; U: yes
+    /// (restore() copies the struct; the Copy undo step puts the before value back).
+    /// The type exceptions are the inherited fields. A copy of a copy applies its own on top of the copied ones (CR
+    /// 707.2), so those of the copies before it stay in @ref earlierTypes; read types only through applyToTypes().
+    struct CopyMods : CopyTypeChange
+    {
+        /// The type exceptions of the copies this is a copy of, oldest first, when they can't be joined with the
+        /// inherited ones without losing the order.
+        QList<CopyTypeChange> earlierTypes;
+        QStringList addKeywords;
+        bool setsColor = false; ///< "except it's red": `colors` replaces the copied colours (empty = colourless)
+        QStringList colors;
+        bool noManaCost = false; ///< "has no mana cost" (Embalm token): mana value 0 (CR 707.9b, 202.3)
+        QStringList addColors;   ///< "in addition to its other colors": added to the copied colours
         bool setsPower = false;
         bool setsToughness = false;
         QString
             newName; ///< "except its name is X" (CR 707.9b): the copy keeps this name; empty = the copied card's own
-        bool nonLegendary = false; ///< the copied Legendary supertype is not copied (the legend rule skips it)
         int power = 0;
         int toughness = 0;
         /// "except it has this ability" (Clone GainThisAbility$, activated form): the host's ability line as written,
@@ -352,26 +371,20 @@ struct CardRulesState
         /// script (empty = front face). Neither is a copy exception, so isEmpty() ignores them.
         QString copyTokenScript;
         QString copyFace;
+        bool operator==(const CopyMods &) const = default;
         [[nodiscard]] bool isEmpty() const
         {
-            return grantedAbility.isEmpty() && addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower &&
-                   !setsToughness && !nonLegendary && !setsColor && !noManaCost && addColors.isEmpty() &&
-                   !removeCardTypes && !removeSubTypes && !setsCreatureTypes && newName.isEmpty();
+            return grantedAbility.isEmpty() && !changesTypes() && earlierTypes.isEmpty() && addKeywords.isEmpty() &&
+                   !setsPower && !setsToughness && !setsColor && !noManaCost && addColors.isEmpty() &&
+                   newName.isEmpty();
         }
-        /// The copied flat type list (supertypes, card types, subtypes) as the copy has it: the copied types go
-        /// (RemoveCardTypes/RemoveSubTypes/SetCreatureTypes), then AddTypes and the new creature types are added.
-        void applyToTypes(QStringList &types) const
-        {
-            QStringList add;
-            for (const QString &type : addTypes) {
-                add.append(type.split(QLatin1Char(' '), Qt::SkipEmptyParts));
-            }
-            add.append(creatureTypes);
-            rules::applyTypeChange(types, removeCardTypes, removeSubTypes, setsCreatureTypes, add, false);
-            if (nonLegendary) {
-                types.removeAll(QStringLiteral("Legendary"));
-            }
-        }
+        /// The copied flat type list as the copy has it: every copy's type exceptions, in order.
+        void applyToTypes(QStringList &types) const;
+        /// The exceptions of a copy of a permanent (or spell) that has these: @p next, the new copy's own, applied on
+        /// top of them (CR 707.2, 707.9). The one place where the exceptions of two copies are joined.
+        [[nodiscard]] CopyMods withExceptions(const CopyMods &next) const;
+        /// What is left of all the type exceptions together, for the note players see.
+        [[nodiscard]] CopyTypeChange shownTypeChange() const;
     };
     CopyMods copyMods;
     /// A temporary copy (`Duration$ UntilEndOfTurn`, `UntilYourNextTurn`, `UntilUnattached`, `UntilHostLeavesPlay`
@@ -3193,6 +3206,11 @@ public:
     [[nodiscard]] bool isMerged() const
     {
         return !mergedCards.isEmpty();
+    }
+    /// The card this one replaced and keeps for an undo (null when none); it has no zone.
+    [[nodiscard]] Server_Card *getStashedCard() const
+    {
+        return stashedCard;
     }
     /// The merged cards, oldest first (not counting this card).
     [[nodiscard]] const QList<Server_Card *> &getMergedCards() const

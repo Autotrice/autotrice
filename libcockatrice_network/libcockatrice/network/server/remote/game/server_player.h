@@ -95,9 +95,11 @@ private:
     // the owner detaches them from every opponent's damage map (see detachCommanderDamage).
     // Owned commanders are tracked separately from commanderTaxCounters so deleting a tax counter
     // never drops ownership or leaves dangling pointers in opponents' damage maps.
-    QList<const Server_Card *> commanders;
-    QMap<const Server_Card *, int> commanderTaxCounters;    // own commander -> tax counter id
-    QMap<const Server_Card *, int> commanderDamageCounters; // opposing commander -> damage counter id
+    // #4660: all three name the commander by Server_Card::getSerial() (a serial survives zone changes, CR 903.3, and is
+    // never reused), so a deleted card's address taken by a new one is not mistaken for a commander.
+    QList<quintptr> commanders;
+    QMap<quintptr, int> commanderTaxCounters;    // own commander's serial -> tax counter id
+    QMap<quintptr, int> commanderDamageCounters; // opposing commander's serial -> damage counter id
     // Damage counters for commanders whose owner conceded, keyed by (owner player id, card name), so an
     // unconcede picks the same counter back up instead of creating a second one.
     QMap<QPair<int, QString>, int> detachedCommanderDamage;
@@ -215,21 +217,19 @@ public:
     void removeCounterById(int counterId, GameEventStorage *ges);
     void noticeCommanderPairing(const Server_Card *first, const Server_Card *second, GameEventStorage &ges);
     void addCommanderDamageCounter(const Server_Card *commander, const Server_Player *owner, GameEventStorage *ges);
-    const QList<const Server_Card *> &getCommanders() const
-    {
-        return commanders;
-    }
+    /// The commander cards found in the game now (a serial whose card is gone is skipped).
+    QList<const Server_Card *> getCommanders() const;
     bool ownsCommander(const Server_Card *commander) const
     {
-        return commanders.contains(commander);
+        return commander && commanders.contains(commander->getSerial());
     }
     int getCommanderTaxCounterId(const Server_Card *commander) const
     {
-        return commanderTaxCounters.value(commander, -1);
+        return commander ? commanderTaxCounters.value(commander->getSerial(), -1) : -1;
     }
     int getCommanderDamageCounterId(const Server_Card *commander) const
     {
-        return commanderDamageCounters.value(commander, -1);
+        return commander ? commanderDamageCounters.value(commander->getSerial(), -1) : -1;
     }
     int getPoisonCounterId() const
     {

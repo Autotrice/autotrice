@@ -4996,7 +4996,7 @@ static bool parseTurnFaceUpPrompt(const CardFace &face, const ScriptAbility &r, 
     if (body.api == QLatin1String("Clone")) {
         CopySpec clone;
         if (!CopySpec::parse(body, face.svars, clone) || !clone.isSupported() || clone.api != CopySpec::Api::Clone ||
-            clone.choices.isEmpty() || !clone.cloneTarget.isEmpty() ||
+            clone.choices.isEmpty() || !clone.cloneTarget.isEmpty() || clone.choiceZone == QLatin1String("Exile") ||
             (clone.duration != CopySpec::Duration::Permanent && clone.duration != CopySpec::Duration::UntilFaceDown)) {
             return false;
         }

@@ -31,6 +31,7 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "exiled_with.h"
 #include "resolve_arms.h"
 #include "token_replace.h"
 
@@ -66,32 +67,17 @@ const QString kTempBeforeCopy = QStringLiteral("tempBeforeCopy");
 const QString kTempBeforeNote = QStringLiteral("tempBeforeNote");
 const QString kTempBeforeMods = QStringLiteral("tempBeforeMods");
 const QString kNotePrefix = QStringLiteral("Copy of: ");
-const QString kBeforeAddTypes = QStringLiteral("beforeAddTypes");
-const QString kBeforeAddKeywords = QStringLiteral("beforeAddKeywords");
-const QString kBeforePower = QStringLiteral("beforePower");
-const QString kBeforeToughness = QStringLiteral("beforeToughness");
-const QString kBeforeNonLegendary = QStringLiteral("beforeNonLegendary");
-const QString kBeforeSetsColor = QStringLiteral("beforeSetsColor");
-const QString kBeforeNoManaCost = QStringLiteral("beforeNoManaCost");
-const QString kBeforeColors = QStringLiteral("beforeColors");
-const QString kBeforeAddColors = QStringLiteral("beforeAddColors");
-const QString kBeforeRemoveCardTypes = QStringLiteral("beforeRemoveCardTypes");
-const QString kBeforeRemoveSubTypes = QStringLiteral("beforeRemoveSubTypes");
-const QString kBeforeSetsCreatureTypes = QStringLiteral("beforeSetsCreatureTypes");
-const QString kBeforeCreatureTypes = QStringLiteral("beforeCreatureTypes");
-const QString kBeforeNewName = QStringLiteral("beforeNewName");
-const QString kBeforeGrantedAbility = QStringLiteral("beforeGrantedAbility");
-const QString kBeforeCopyTokenScript = QStringLiteral("beforeCopyTokenScript");
-const QString kBeforeCopyFace = QStringLiteral("beforeCopyFace");
+const QString kBeforeMods = QStringLiteral("beforeMods");
 
 /// "Name (also Artifact; has Haste; 7/7)": what the copy exceptions say, for the note clients see.
 QString copyNoteText(const QString &name, const CardRulesState::CopyMods &mods)
 {
     QStringList extras;
+    const CardRulesState::CopyTypeChange types = mods.shownTypeChange();
     if (!mods.newName.isEmpty()) {
         extras.append(QStringLiteral("named ") + mods.newName);
     }
-    if (mods.nonLegendary) {
+    if (types.nonLegendary) {
         extras.append(QStringLiteral("not legendary"));
     }
     // `Without:` / `Loyalty:` lines are face edits (DoesntHaveThisAbility$, SetLoyalty$), not a granted ability;
@@ -105,20 +91,20 @@ QString copyNoteText(const QString &name, const CardRulesState::CopyMods &mods)
     if (grantsLine) {
         extras.append(QStringLiteral("has this ability"));
     }
-    if (!mods.addTypes.isEmpty()) {
-        extras.append(QStringLiteral("also ") + mods.addTypes.join(QStringLiteral(" ")));
+    if (!types.addTypes.isEmpty()) {
+        extras.append(QStringLiteral("also ") + types.addTypes.join(QStringLiteral(" ")));
     }
     if (!mods.addKeywords.isEmpty()) {
         extras.append(QStringLiteral("has ") + mods.addKeywords.join(QStringLiteral(", ")));
     }
-    if (mods.removeCardTypes) {
+    if (types.removeCardTypes) {
         extras.append(QStringLiteral("no card types"));
     }
-    if (mods.removeSubTypes) {
+    if (types.removeSubTypes) {
         extras.append(QStringLiteral("no subtypes"));
     }
-    if (mods.setsCreatureTypes) {
-        extras.append(mods.creatureTypes.join(QStringLiteral(" ")));
+    if (types.setsCreatureTypes) {
+        extras.append(types.creatureTypes.join(QStringLiteral(" ")));
     }
     if (mods.setsColor) {
         extras.append(mods.colors.isEmpty() ? QStringLiteral("colorless") : mods.colors.join(QStringLiteral(" and ")));
@@ -136,50 +122,12 @@ QString copyNoteText(const QString &name, const CardRulesState::CopyMods &mods)
 /// Stores @p mods as the undo step's "before" values.
 void saveMods(ResolveUndoStep &step, const CardRulesState::CopyMods &mods)
 {
-    step.data.insert(kBeforeAddTypes, mods.addTypes);
-    step.data.insert(kBeforeAddKeywords, mods.addKeywords);
-    step.data.insert(kBeforePower, mods.setsPower ? QVariant(mods.power) : QVariant());
-    step.data.insert(kBeforeToughness, mods.setsToughness ? QVariant(mods.toughness) : QVariant());
-    step.data.insert(kBeforeNonLegendary, mods.nonLegendary);
-    step.data.insert(kBeforeSetsColor, mods.setsColor);
-    step.data.insert(kBeforeColors, mods.colors);
-    step.data.insert(kBeforeNoManaCost, mods.noManaCost);
-    step.data.insert(kBeforeAddColors, mods.addColors);
-    step.data.insert(kBeforeRemoveCardTypes, mods.removeCardTypes);
-    step.data.insert(kBeforeRemoveSubTypes, mods.removeSubTypes);
-    step.data.insert(kBeforeSetsCreatureTypes, mods.setsCreatureTypes);
-    step.data.insert(kBeforeCreatureTypes, mods.creatureTypes);
-    step.data.insert(kBeforeNewName, mods.newName);
-    step.data.insert(kBeforeGrantedAbility, mods.grantedAbility);
-    step.data.insert(kBeforeCopyTokenScript, mods.copyTokenScript);
-    step.data.insert(kBeforeCopyFace, mods.copyFace);
+    step.data.insert(kBeforeMods, QVariant::fromValue(mods));
 }
 
 CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
 {
-    CardRulesState::CopyMods mods;
-    mods.addTypes = step.data.value(kBeforeAddTypes).toStringList();
-    mods.addKeywords = step.data.value(kBeforeAddKeywords).toStringList();
-    mods.nonLegendary = step.data.value(kBeforeNonLegendary).toBool();
-    mods.setsColor = step.data.value(kBeforeSetsColor).toBool();
-    mods.colors = step.data.value(kBeforeColors).toStringList();
-    mods.noManaCost = step.data.value(kBeforeNoManaCost).toBool();
-    mods.addColors = step.data.value(kBeforeAddColors).toStringList();
-    mods.removeCardTypes = step.data.value(kBeforeRemoveCardTypes).toBool();
-    mods.removeSubTypes = step.data.value(kBeforeRemoveSubTypes).toBool();
-    mods.setsCreatureTypes = step.data.value(kBeforeSetsCreatureTypes).toBool();
-    mods.creatureTypes = step.data.value(kBeforeCreatureTypes).toStringList();
-    mods.newName = step.data.value(kBeforeNewName).toString();
-    mods.grantedAbility = step.data.value(kBeforeGrantedAbility).toString();
-    mods.copyTokenScript = step.data.value(kBeforeCopyTokenScript).toString();
-    mods.copyFace = step.data.value(kBeforeCopyFace).toString();
-    const QVariant power = step.data.value(kBeforePower);
-    const QVariant toughness = step.data.value(kBeforeToughness);
-    mods.setsPower = power.isValid() && !power.isNull();
-    mods.setsToughness = toughness.isValid() && !toughness.isNull();
-    mods.power = mods.setsPower ? power.toInt() : 0;
-    mods.toughness = mods.setsToughness ? toughness.toInt() : 0;
-    return mods;
+    return step.data.value(kBeforeMods).value<CardRulesState::CopyMods>();
 }
 
 /// COPY-PARENT-TARGET: `Defined$ Targeted` with no `ValidTgts$` of its own copies what an earlier link targeted.
@@ -478,69 +426,6 @@ QString publicZoneCopyOrigin(const rules::CardScriptLibrary &library, const Serv
     out.copyOf = card->getName();
     out.mods = card->getCopyMods();
     return {};
-}
-
-/// The merged copy exceptions of a copy of a copy: @p base are the copied permanent's copiable exceptions and @p extra
-/// the new link's exceptions (CR 707.2, 707.9). The copied token-script reference rides on @p base.
-CardRulesState::CopyMods mergeCopyMods(const CardRulesState::CopyMods &base, const CardRulesState::CopyMods &extra)
-{
-    CardRulesState::CopyMods out = base;
-    for (const QString &type : extra.addTypes) {
-        if (!out.addTypes.contains(type)) {
-            out.addTypes.append(type);
-        }
-    }
-    for (const QString &keyword : extra.addKeywords) {
-        if (!out.addKeywords.contains(keyword)) {
-            out.addKeywords.append(keyword);
-        }
-    }
-    if (extra.setsColor) {
-        out.setsColor = true;
-        out.colors = extra.colors;
-    }
-    for (const QString &color : extra.addColors) {
-        if (!out.addColors.contains(color)) {
-            out.addColors.append(color);
-        }
-    }
-    if (extra.noManaCost) {
-        out.noManaCost = true;
-    }
-    if (extra.removeCardTypes) {
-        out.removeCardTypes = true;
-    }
-    if (extra.removeSubTypes) {
-        out.removeSubTypes = true;
-    }
-    if (extra.setsCreatureTypes) {
-        out.setsCreatureTypes = true;
-        out.creatureTypes = extra.creatureTypes;
-    }
-    if (extra.setsPower) {
-        out.setsPower = true;
-        out.power = extra.power;
-    }
-    if (extra.setsToughness) {
-        out.setsToughness = true;
-        out.toughness = extra.toughness;
-    }
-    if (extra.nonLegendary) {
-        out.nonLegendary = true;
-    }
-    if (!extra.newName.isEmpty()) {
-        out.newName = extra.newName;
-    }
-    if (!extra.grantedAbility.isEmpty()) {
-        QStringList lines = out.grantedAbility.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-        for (const QString &line : extra.grantedAbility.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
-            if (!lines.contains(line)) {
-                lines.append(line);
-            }
-        }
-        out.grantedAbility = lines.join(QLatin1Char('\n'));
-    }
-    return out;
 }
 
 /// The new token's P/T from the copied face and its merged exceptions: SetPower$/SetToughness$ replace their side.
@@ -973,7 +858,7 @@ public:
         const QString beforeCopy = card->getCopyOf();
         const CardRulesState::CopyMods beforeMods = card->getCopyMods();
         const QString beforeNote = card->getAnnotation();
-        const CardRulesState::CopyMods mods = mergeCopyMods(origin.mods, modsOf(spec));
+        const CardRulesState::CopyMods mods = origin.mods.withExceptions(modsOf(spec));
         applyCopyToCard(card, controller, origin.copyOf, origin.name, mods, ges, undoSteps);
         const bool untilNextTurn = spec.duration == rules::CopySpec::Duration::UntilYourNextTurn;
         const bool whileSource = spec.duration == rules::CopySpec::Duration::UntilUnattached ||
@@ -1523,7 +1408,7 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
     rules::CardFacts copyFacts = serverrules::factsOf(*ctx.library, copied, true);
     applyMods(copyFacts, modsOf(spec));
     copyFacts.tapped = spec.tapped;
-    const CardRulesState::CopyMods mods = mergeCopyMods(origin.mods, modsOf(spec));
+    const CardRulesState::CopyMods mods = origin.mods.withExceptions(modsOf(spec));
     int numCopies = spec.numCopies;
     QString why;
     if (!effectsupport::replacedTokenCount(*ctx.library, ctx.players, ctx.caster, copyFacts, spec.numCopies, &numCopies,
@@ -1805,7 +1690,7 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
         if (!reason.isEmpty()) {
             return reason;
         }
-        const CardRulesState::CopyMods mods = mergeCopyMods(origin.mods, newMods);
+        const CardRulesState::CopyMods mods = origin.mods.withExceptions(newMods);
         rules::CardFacts copyFacts = serverrules::factsOf(*ctx.library, card, true);
         applyMods(copyFacts, newMods);
         copyFacts.youControl = true;
@@ -2076,7 +1961,10 @@ planNothingToCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, con
         PromptSpec may;
         may.kind = PromptSpec::Confirm;
         may.responderId = ctx.caster ? ctx.caster->getPlayerId() : -1;
-        may.text = QStringLiteral("Do you want %1 to become a copy of another permanent?").arg(nameOf(becomer));
+        may.text =
+            QStringLiteral("Do you want %1 to become a copy of %2?")
+                .arg(nameOf(becomer), spec.choiceZone == QLatin1String("Exile") ? QStringLiteral("a card in exile")
+                                                                                : QStringLiteral("another permanent"));
         may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
         QStringList keys;
         if (!ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
@@ -2084,6 +1972,46 @@ planNothingToCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, con
         }
     }
     return QStringLiteral("there is nothing the server can copy for %1; copy by hand").arg(nameOf(becomer));
+}
+
+/// `ChoiceZone$ Exile` (Clone): the cards in exile that `Choices$` names and the server can copy, for the source's own
+/// pick. `ExiledWithSource` reads the source's exiled-with records (the shared reader), so a source that exiles by a
+/// route the server doesn't record is refused rather than guessed. @p blocked: a card the selector could not judge.
+QString exileCloneCandidates(const rules::CopySpec &spec,
+                             const EffectPlanContext &ctx,
+                             Server_Card *source,
+                             QList<Server_Card *> &candidates,
+                             bool &blocked)
+{
+    const bool readsExiledWithSource = spec.choices.contains(QLatin1String("ExiledWithSource"));
+    QSet<const Server_Card *> exiledWithSource;
+    if (readsExiledWithSource) {
+        if (const QString reason = effecthandlers::exiledWithSourceCards(ctx, exiledWithSource, true);
+            !reason.isEmpty()) {
+            return reason;
+        }
+    }
+    for (Server_Player *player : ctx.players) {
+        Server_CardZone *exile = player->getZones().value(ZoneNames::EXILE);
+        for (Server_Card *card : exile ? exile->getCards() : QList<Server_Card *>()) {
+            if (!serverrules::exists(card)) {
+                continue;
+            }
+            rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, source);
+            facts.offBattlefield = true; // `Permanent` must not match an exiled card
+            facts.ownerKnown = true;     // an exile zone holds its owner's cards
+            facts.exiledWithSourceKnown = readsExiledWithSource;
+            facts.exiledWithSource = exiledWithSource.contains(card);
+            const rules::Match match = spec.choicesSelector.matches(facts);
+            CopyOrigin origin;
+            if (match == rules::Match::Yes && publicZoneCopyOrigin(*ctx.library, card, origin).isEmpty()) {
+                candidates.append(card);
+            } else if (match != rules::Match::No) {
+                blocked = true;
+            }
+        }
+    }
+    return {};
 }
 
 /// `CloneTarget$ Targeted` (Clone): who becomes a copy of what, on top of the `Duration$` forms the
@@ -2621,7 +2549,8 @@ public:
                 spec.duration == rules::CopySpec::Duration::UntilUnattached ||
                 spec.duration == rules::CopySpec::Duration::UntilHostLeavesPlay))) ||
             (spec.numCopiesIsExpr && !spec.numCopiesComputable()) || !cloneTargetIsSupported(spec) ||
-            (spec.api == rules::CopySpec::Api::Clone && (spec.intoPlayTapped || !spec.choiceZone.isEmpty())) ||
+            (spec.api == rules::CopySpec::Api::Clone &&
+             (spec.intoPlayTapped || (!spec.choiceZone.isEmpty() && !spec.picksCopiedCardFromExile()))) ||
             (!spec.pumpKeywords.isEmpty() && !pumpIsKeywords(spec)) ||
             (spec.mustAttackPlayer &&
              (spec.api != rules::CopySpec::Api::CopyPermanent || spec.populate ||
@@ -2935,7 +2864,7 @@ public:
             rules::CardFacts copiedFacts =
                 lastKnown ? *ctx.spell->getOfferedEvent().cardLki : serverrules::factsOf(*ctx.library, copied, true);
             const CardRulesState::CopyMods newMods = modsOf(spec);
-            const CardRulesState::CopyMods mods = mergeCopyMods(origin.mods, newMods);
+            const CardRulesState::CopyMods mods = origin.mods.withExceptions(newMods);
             applyMods(copiedFacts, newMods);
             const rules::CardFace *face = serverrules::printedFaceOf(*ctx.library, copied);
             // CR 707.9d: a set P/T also drops a defining ability; without a printed number to replace, copy by hand.
@@ -3024,14 +2953,22 @@ public:
         if (picked) {
             QList<Server_Card *> candidates;
             bool blocked = false;
-            for (Server_Player *player : ctx.players) {
-                for (Server_Card *card : serverrules::permanentsOf(player)) {
-                    const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, source);
-                    const rules::Match match = spec.choicesSelector.matches(facts);
-                    if (match == rules::Match::Yes && canCopyOrigin(*ctx.library, card)) {
-                        candidates.append(card);
-                    } else if (match != rules::Match::No) {
-                        blocked = true;
+            const bool fromExile = spec.choiceZone == QLatin1String("Exile");
+            if (fromExile) {
+                if (const QString reason = exileCloneCandidates(spec, ctx, source, candidates, blocked);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+            } else {
+                for (Server_Player *player : ctx.players) {
+                    for (Server_Card *card : serverrules::permanentsOf(player)) {
+                        const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, source);
+                        const rules::Match match = spec.choicesSelector.matches(facts);
+                        if (match == rules::Match::Yes && canCopyOrigin(*ctx.library, card)) {
+                            candidates.append(card);
+                        } else if (match != rules::Match::No) {
+                            blocked = true;
+                        }
                     }
                 }
             }
@@ -3042,13 +2979,14 @@ public:
             prompt.kind = PromptSpec::PickCards;
             prompt.min = spec.optional ? 0 : 1;
             prompt.max = 1;
-            prompt.text = QStringLiteral("Choose a permanent for %1 to copy").arg(nameOf(source));
+            prompt.text = fromExile ? QStringLiteral("Choose a card in exile for %1 to copy").arg(nameOf(source))
+                                    : QStringLiteral("Choose a permanent for %1 to copy").arg(nameOf(source));
             for (const Server_Card *card : candidates) {
                 PromptOption o;
                 o.key = effectsupport::cardOptionKey(card);
                 o.label = card->getName();
                 o.playerId = card->getZone()->getPlayer()->getPlayerId();
-                o.zoneName = ZoneNames::TABLE;
+                o.zoneName = fromExile ? QString(ZoneNames::EXILE) : QString(ZoneNames::TABLE);
                 o.cardId = card->getId();
                 prompt.options.append(o);
             }
