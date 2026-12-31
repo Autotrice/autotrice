@@ -64,7 +64,7 @@ TEST(T8_066Filters, CounterTestAgainstXOnATriggerGateIsRead)
 // The selector itself reads a bound X: at least X counters of the named kind.
 TEST(T8_066Filters, CounterTestAgainstXMatchesTheBoundValue)
 {
-    const ValidSelector sel = ValidSelector::parse(QStringLiteral("Card.Self+counters_GEX_CHARGE"), true);
+    const ValidSelector sel = ValidSelector::parse(QStringLiteral("Card.Self+counters_GEX_CHARGE"), {.allowX = true});
     ASSERT_TRUE(sel.isSupported()) << sel.unsupported.join(",").toStdString();
     EXPECT_TRUE(sel.usesX());
     EXPECT_EQ(sel.xVar, QStringLiteral("X"));

@@ -96,8 +96,8 @@ TEST(T8_491CombatWordsInsideCardLoops, PoolCombatWordsStillRefusedForOtherForms)
 
 TEST(T8_491CombatWordsInsideCardLoops, DefenderCtrlForRememberedNeedsCombatRefs)
 {
-    EXPECT_TRUE(
-        ValidSelector::parse(QStringLiteral("Creature.DefenderCtrlForRemembered"), false, false, true).isSupported());
+    EXPECT_TRUE(ValidSelector::parse(QStringLiteral("Creature.DefenderCtrlForRemembered"), {.allowCombatRefs = true})
+                    .isSupported());
     // Everywhere else it stays unsupported, so the ability is reported manual instead of answering Unknown forever.
     const ValidSelector plain = ValidSelector::parse(QStringLiteral("Creature.DefenderCtrlForRemembered"));
     EXPECT_FALSE(plain.isSupported());
@@ -107,7 +107,7 @@ TEST(T8_491CombatWordsInsideCardLoops, DefenderCtrlForRememberedNeedsCombatRefs)
 TEST(T8_491CombatWordsInsideCardLoops, DefenderCtrlForRememberedReadsTheAttack)
 {
     const ValidSelector selector =
-        ValidSelector::parse(QStringLiteral("Creature.DefenderCtrlForRemembered"), false, false, true);
+        ValidSelector::parse(QStringLiteral("Creature.DefenderCtrlForRemembered"), {.allowCombatRefs = true});
     ASSERT_TRUE(selector.isSupported());
 
     CardFacts facts = creatureFacts();

@@ -23,8 +23,8 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -75,7 +75,7 @@ CardFacts creatureFacts()
 /// A selector as a call site that reads combat parses it.
 ValidSelector combatSelector(const char *text)
 {
-    return ValidSelector::parse(QString::fromLatin1(text), false, false, true);
+    return ValidSelector::parse(QString::fromLatin1(text), {.allowCombatRefs = true});
 }
 
 Match test(const char *selector, const CardFacts &facts)

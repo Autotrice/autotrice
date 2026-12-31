@@ -525,7 +525,7 @@ inline ValidSelector cardSelector(const QString &text, TriggerSpec &spec, const 
     // COMBAT-REFS: a trigger's card selector reads the combat-reference forms the facts can answer
     // (gotBlockedThisTurn, blockingSource, ...). A form no server fact fills yet (IsGoaded, enlisted,
     // hadToAttackThisCombat) keeps its reason through appendSelectorReasons, so the trigger is reported manual.
-    const ValidSelector selector = ValidSelector::parse(text.trimmed(), false, false, true);
+    const ValidSelector selector = ValidSelector::parse(text.trimmed(), {.allowCombatRefs = true});
     appendSelectorReasons(selector, spec.unsupported);
     return selector;
 }

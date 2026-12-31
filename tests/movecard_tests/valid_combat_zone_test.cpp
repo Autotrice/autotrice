@@ -323,7 +323,7 @@ TEST_F(ValidCombatZoneTest, RememberedCombatFactsAndZoneFacts)
         return facts;
     };
     auto test = [&](const char *selector, const rules::CardFacts &facts) {
-        return rules::ValidSelector::parse(QString::fromLatin1(selector), false, false, true).matches(facts);
+        return rules::ValidSelector::parse(QString::fromLatin1(selector), {.allowCombatRefs = true}).matches(facts);
     };
     // The blocker blocks the remembered attacker; the attacker was blocked by the remembered blocker.
     EXPECT_EQ(test("Creature.blockingRemembered", filled(blocker, remembered)), rules::Match::Yes);

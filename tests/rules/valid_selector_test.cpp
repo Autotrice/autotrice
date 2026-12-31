@@ -94,7 +94,7 @@ TEST(ValidSelectorState, AttackingBlockingTokenTapped)
          {"Creature.blockingSource", "Creature.blockedBySource", "Creature.blockingTriggeredAttacker"}) {
         // Unsupported unless the caller opts in, so an ability reading them anywhere else stays manual.
         EXPECT_FALSE(ValidSelector::parse(ref).isSupported()) << ref;
-        const ValidSelector opted = ValidSelector::parse(ref, false, false, true);
+        const ValidSelector opted = ValidSelector::parse(ref, {.allowCombatRefs = true});
         EXPECT_TRUE(opted.isSupported()) << ref;
         EXPECT_EQ(opted.matches(c), Match::Unknown) << ref; // the facts carry no reference
     }
@@ -139,7 +139,7 @@ TEST(ValidSelectorNumeric, DynamicXThreshold)
     EXPECT_FALSE(ValidSelector::parse("Creature.cmcLEX").isSupported());
     EXPECT_FALSE(ValidSelector::parse("Creature.powerGEX").isSupported());
 
-    const ValidSelector cmcSel = ValidSelector::parse("Instant.OppOwn+cmcLEX", true);
+    const ValidSelector cmcSel = ValidSelector::parse("Instant.OppOwn+cmcLEX", {.allowX = true});
     ASSERT_TRUE(cmcSel.isSupported());
     EXPECT_TRUE(cmcSel.usesX());
 
@@ -159,7 +159,7 @@ TEST(ValidSelectorNumeric, DynamicXThreshold)
     bolt.xValue = 1;
     EXPECT_EQ(cmcSel.matches(bolt), Match::No);
 
-    const ValidSelector powSel = ValidSelector::parse("Creature.powerGEX", true);
+    const ValidSelector powSel = ValidSelector::parse("Creature.powerGEX", {.allowX = true});
     ASSERT_TRUE(powSel.isSupported());
     EXPECT_TRUE(powSel.usesX());
     CardFacts bear = creature(3, 3, 2);
@@ -231,7 +231,7 @@ TEST(ValidSelectorColor, MonoColor)
 TEST(ValidSelectorNumeric, EqualsX)
 {
     CardFacts c = creature(1, 1, 3);
-    const ValidSelector s = ValidSelector::parse("Creature.cmcEQX", true);
+    const ValidSelector s = ValidSelector::parse("Creature.cmcEQX", {.allowX = true});
     EXPECT_TRUE(s.isSupported());
     EXPECT_EQ(s.matches(c), Match::Unknown);
     c.xValue = 3;
@@ -392,14 +392,15 @@ TEST(ValidSelectorState, EquippedAndAttached)
 TEST(ValidSelector, VariableYOnlyWhenAllowed)
 {
     // Most X readers compute SVar X, so `powerLTY` stays unsupported unless the caller reads Y too (CANT-BLOCK-BY).
-    EXPECT_FALSE(ValidSelector::parse(QStringLiteral("Creature.powerLTY"), true).unsupported.isEmpty());
-    const ValidSelector y = ValidSelector::parse(QStringLiteral("Creature.powerLTY"), true, true);
+    EXPECT_FALSE(ValidSelector::parse(QStringLiteral("Creature.powerLTY"), {.allowX = true}).unsupported.isEmpty());
+    const ValidSelector y = ValidSelector::parse(QStringLiteral("Creature.powerLTY"), {.allowX = true, .allowY = true});
     EXPECT_TRUE(y.unsupported.isEmpty());
     EXPECT_EQ(y.xVar, QStringLiteral("Y"));
     // X and Y in one selector: only one value is read.
     EXPECT_FALSE(
-        ValidSelector::parse(QStringLiteral("Creature.powerLTX+toughnessGTY"), true, true).unsupported.isEmpty());
-    EXPECT_TRUE(ValidSelector::parse(QStringLiteral("Creature.cmcLT3"), false).unsupported.isEmpty());
+        ValidSelector::parse(QStringLiteral("Creature.powerLTX+toughnessGTY"), {.allowX = true, .allowY = true})
+            .unsupported.isEmpty());
+    EXPECT_TRUE(ValidSelector::parse(QStringLiteral("Creature.cmcLT3")).unsupported.isEmpty());
 }
 
 TEST(ValidSelectorState, HasABasicLandType)
@@ -445,7 +446,7 @@ TEST(ValidSelectorState, HasCountersAndEnchanted)
 
 TEST(ValidSelectorNumeric, BoundXFillsInForTheFacts)
 {
-    ValidSelector s = ValidSelector::parse(QStringLiteral("Creature.cmcLEX"), true);
+    ValidSelector s = ValidSelector::parse(QStringLiteral("Creature.cmcLEX"), {.allowX = true});
     ASSERT_TRUE(s.isSupported());
     const CardFacts c = creature(2, 2, 3);
     EXPECT_EQ(s.matches(c), Match::Unknown); // no X anywhere
@@ -573,7 +574,7 @@ TEST(ValidSelectorTargeted, TargetedPlayerOwnReadsTheOwner)
 TEST(ValidSelectorXY, YAndPowerXMatchOnceBound)
 {
     const QMap<QString, QString> svars{{"Y", "Count$xPaid"}};
-    ValidSelector le = ValidSelector::parse("Creature.cmcLEY", true, true, false, true);
+    ValidSelector le = ValidSelector::parse("Creature.cmcLEY", {.allowX = true, .allowY = true, .allowNamedVar = true});
     ASSERT_TRUE(le.isSupported());
     EXPECT_EQ(le.xVar, QString("Y"));
     EXPECT_EQ(le.matches(creature(1, 1, 3)), Match::Unknown);
@@ -581,7 +582,7 @@ TEST(ValidSelectorXY, YAndPowerXMatchOnceBound)
     EXPECT_EQ(le.matches(creature(1, 1, 3)), Match::Yes);
     EXPECT_EQ(le.matches(creature(1, 1, 4)), Match::No);
 
-    ValidSelector eq = ValidSelector::parse("Creature.cmcEQY", true, true, false, true);
+    ValidSelector eq = ValidSelector::parse("Creature.cmcEQY", {.allowX = true, .allowY = true, .allowNamedVar = true});
     eq.bindX(0);
     EXPECT_EQ(eq.matches(creature(1, 1, 0)), Match::Yes);
     EXPECT_EQ(eq.matches(creature(1, 1, 2)), Match::No);
@@ -593,7 +594,7 @@ TEST(ValidSelectorXY, YAndPowerXMatchOnceBound)
 
     EXPECT_TRUE(ValidSelector::unsupportedWithSVars("Creature.cmcEQY", &svars).isEmpty());
     EXPECT_FALSE(ValidSelector::unsupportedWithSVars("Creature.cmcEQY", nullptr).isEmpty());
-    EXPECT_FALSE(ValidSelector::parse("Creature.cmcEQY", true, false).isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.cmcEQY", {.allowX = true}).isSupported());
 }
 
 // J5c: the combat references are opt-in through every selector entry point, so a caller that cannot fill them refuses.
@@ -708,10 +709,10 @@ TEST(ValidSelectorJ5d, DrawnThisTurnReadsTheTurnHistoryFact)
 // J5e: `Spell` and `Any` as bases. Cards are made up.
 namespace
 {
-/// `Spell` is read only by a link's ConditionPresent$ gate, which passes allowSpellBase.
+/// Matches @p selector the way a link's ConditionPresent$ gate reads it.
 Match gate(const QString &selector, const CardFacts &card)
 {
-    const ValidSelector s = ValidSelector::parse(selector, true, false, false, false, true);
+    const ValidSelector s = ValidSelector::parse(selector, {.allowX = true});
     EXPECT_TRUE(s.isSupported()) << selector.toStdString();
     return s.matches(card);
 }
@@ -722,7 +723,7 @@ TEST(ValidSelectorJ5e, SpellBaseIsReadByEveryCaller)
     // T6-SEL-SPELL-BASE: a cost modifier or static may judge a card that is still in hand, but `Spell` is still
     // meaningful there (Forge writes it for an instant or sorcery card away from the stack), so it parses everywhere.
     EXPECT_TRUE(ValidSelector::parse("Spell.Blue").isSupported());
-    EXPECT_TRUE(ValidSelector::parse("Spell.Blue", true, false, false, false, true).isSupported());
+    EXPECT_TRUE(ValidSelector::parse("Spell.Blue", {.allowX = true}).isSupported());
 }
 
 TEST(ValidSelectorJ5e, SpellBaseIsACardSpellOnTheStackNotAnAbilityToken)

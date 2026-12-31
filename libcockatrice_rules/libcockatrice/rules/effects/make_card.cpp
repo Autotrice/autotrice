@@ -259,7 +259,7 @@ bool makeCardEntersAttacking(const ScriptAbility &make, const QMap<QString, QStr
     }
     const ScriptAbility set = linkAfter(make, svars);
     static const QSet<QString> setKeys = {"Defined", "Attacking", "ConditionDefined", "ConditionPresent", "SubAbility"};
-    if (!set.isValid() || set.api != QLatin1String("ChangeCombatants") || !onlyKeys(set, setKeys) ||
+    if (!set.isValid() || set.api != QLatin1String("ChangeCombatants") || !detail::onlyKeys(set, setKeys) ||
         set.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered") ||
         set.param(QStringLiteral("Attacking")).trimmed() != QLatin1String("True")) {
         return false;
@@ -277,7 +277,7 @@ bool makeCardEntersAttacking(const ScriptAbility &make, const QMap<QString, QStr
     if (tail.isValid()) {
         static const QSet<QString> cleanKeys = {"ClearRemembered"};
         if (tail.api != QLatin1String("Cleanup") || tail.has(QStringLiteral("SubAbility")) ||
-            !onlyKeys(tail, cleanKeys) ||
+            !detail::onlyKeys(tail, cleanKeys) ||
             tail.param(QStringLiteral("ClearRemembered")).trimmed() != QLatin1String("True")) {
             return false;
         }
@@ -300,20 +300,20 @@ bool makeCardDuplicatesSelf(const ScriptAbility &make, const QMap<QString, QStri
     // Self is remembered, both cards lose the keyword, then the memory is cleared: nothing else reads the made card.
     const ScriptAbility note = linkAfter(make, svars);
     if (!note.isValid() || note.api != QLatin1String("Bookkeeping") ||
-        !onlyKeys(note, {"RememberObjects", "SubAbility"}) ||
+        !detail::onlyKeys(note, {"RememberObjects", "SubAbility"}) ||
         note.param(QStringLiteral("RememberObjects")).trimmed() != QLatin1String("Self")) {
         return false;
     }
     const ScriptAbility lose = linkAfter(note, svars);
     if (!lose.isValid() || lose.api != QLatin1String("Animate") ||
-        !onlyKeys(lose, {"Duration", "Defined", "RemoveKeywords", "SubAbility"}) ||
+        !detail::onlyKeys(lose, {"Duration", "Defined", "RemoveKeywords", "SubAbility"}) ||
         lose.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Perpetual") ||
         lose.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered")) {
         return false;
     }
     const ScriptAbility tail = linkAfter(lose, svars);
     return tail.isValid() && tail.api == QLatin1String("Cleanup") && !tail.has(QStringLiteral("SubAbility")) &&
-           onlyKeys(tail, {"ClearRemembered"}) &&
+           detail::onlyKeys(tail, {"ClearRemembered"}) &&
            tail.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True");
 }
 

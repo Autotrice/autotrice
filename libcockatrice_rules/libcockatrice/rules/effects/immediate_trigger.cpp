@@ -515,7 +515,8 @@ ImmediateExecuteReads immediateExecuteReads(const QString &execute,
         // A selector's stat test (`cmcLEX`, `cmcLEFoo`) names its SVar only inside the word, so follow the variable
         // the selector names (`xVar`) as well.
         const auto followSelector = [&](const QString &candidate) {
-            const ValidSelector selector = ValidSelector::parse(candidate, true, true, false, true);
+            const ValidSelector selector =
+                ValidSelector::parse(candidate, {.allowX = true, .allowY = true, .allowNamedVar = true});
             if (selector.usesX() && !selector.xVar.isEmpty()) {
                 if (strictUnknown && !svars.contains(selector.xVar)) {
                     out.unknown = true;

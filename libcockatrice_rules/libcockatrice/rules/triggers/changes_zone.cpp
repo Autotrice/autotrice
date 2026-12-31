@@ -214,7 +214,7 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     // HOST-STAT-X: `Creature.powerGTX` with `SVar:X:Count$CardPower` compares the moved card with the watcher's own
     // power or toughness. X is read here; checkTrigger accepts it only when the face SVar names a host stat, and the
     // server binds it to the watcher's stat when it judges the event (server_trigger_offers.cpp).
-    spec.validCard = ValidSelector::parse(valid, true, true, true);
+    spec.validCard = ValidSelector::parse(valid, {.allowX = true, .allowY = true, .allowCombatRefs = true});
     // EquippedBy / EnchantedBy / AttachedBy: the watcher is attached to the card that moved (CardFacts::attachedBy).
     // IsGoaded: a leaver's facts (Dies event) are captured before it moves, while it is still on the battlefield, so
     // they carry the goad fill (buffs and statics): its last-known goad state (CR 701.15). Other origins have no fill.

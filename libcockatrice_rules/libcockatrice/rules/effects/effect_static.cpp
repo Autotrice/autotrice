@@ -526,7 +526,7 @@ bool isGainLifeBody(const QString &svarName, const QMap<QString, QString> &svars
     if (tail.isEmpty()) {
         return body.params.size() == 2;
     }
-    retires = isSelfExileTail(svars.value(tail));
+    retires = detail::isSelfExileTail(svars.value(tail));
     return retires && body.params.size() == 3;
 }
 } // namespace
@@ -585,7 +585,7 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
             body.param(QStringLiteral("VarType")).trimmed() == QLatin1String("Player") &&
             (to == QLatin1String("You") || to == QLatin1String("ReplacedSourceController")) &&
             (damageTarget.isEmpty() || damageTarget == to) &&
-            isSelfExileTail(svars.value(body.param(QStringLiteral("SubAbility")).trimmed()))) {
+            detail::isSelfExileTail(svars.value(body.param(QStringLiteral("SubAbility")).trimmed()))) {
             out.line.params.removeIf([](const QPair<QString, QString> &pair) {
                 return pair.first == QLatin1String("ReplaceWith") || pair.first == QLatin1String("DamageTarget");
             });
@@ -612,7 +612,7 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
     if (out.line.api == QLatin1String("DamageDone") &&
         out.line.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True") &&
         !out.line.has(QStringLiteral("Prevent")) && out.line.has(QStringLiteral("ReplaceWith")) &&
-        isSelfExileTail(svars.value(out.line.param(QStringLiteral("ReplaceWith")).trimmed()))) {
+        detail::isSelfExileTail(svars.value(out.line.param(QStringLiteral("ReplaceWith")).trimmed()))) {
         out.line.params.removeIf([](const QPair<QString, QString> &pair) {
             return pair.first == QLatin1String("ReplaceWith") || pair.first == QLatin1String("PreventionEffect");
         });
@@ -628,7 +628,8 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
         out.line.has(QStringLiteral("ReplaceWith"))) {
         const ScriptAbility body =
             ScriptAbility::parse(svars.value(out.line.param(QStringLiteral("ReplaceWith")).trimmed()));
-        if (body.isValid() && isSelfExileTail(svars.value(body.param(QStringLiteral("SubAbility")).trimmed()))) {
+        if (body.isValid() &&
+            detail::isSelfExileTail(svars.value(body.param(QStringLiteral("SubAbility")).trimmed()))) {
             out.retiresEffect = true;
         }
         // t8-438d: the tail may close a longer chain of links (Aladdin's Lamp: Dig, Draw, then the tail).
@@ -640,7 +641,7 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
                 break;
             }
             walked.insert(step);
-            if (isSelfExileTail(svars.value(step))) {
+            if (detail::isSelfExileTail(svars.value(step))) {
                 out.retiresEffect = true;
                 break;
             }
@@ -672,7 +673,7 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
         const ScriptAbility body =
             ScriptAbility::parse(svars.value(out.line.param(QStringLiteral("ReplaceWith")).trimmed()));
         if (body.isValid() && body.api == QLatin1String("ChangeZone") &&
-            isSelfExileTail(svars.value(body.param(QStringLiteral("SubAbility")).trimmed()))) {
+            detail::isSelfExileTail(svars.value(body.param(QStringLiteral("SubAbility")).trimmed()))) {
             out.line.params.append({QStringLiteral("RetiresEffect"), QStringLiteral("True")});
             out.retiresEffect = true;
         }
@@ -722,7 +723,7 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
             // "The next time": the body's self-exile tail only ends the Effect. Read the body without it, as the
             // inline form the damage-body reader takes, and retire the Effect once it replaced the damage.
             const QString tail = body.param(QStringLiteral("SubAbility")).trimmed();
-            if (!tail.isEmpty() && isSelfExileTail(svars.value(tail))) {
+            if (!tail.isEmpty() && detail::isSelfExileTail(svars.value(tail))) {
                 QString inlineBody = QStringLiteral("DB$ ReplaceEffect");
                 for (const auto &[key, value] : body.params) {
                     if (key != QLatin1String("SubAbility")) {
@@ -1837,7 +1838,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     // `RememberObjects$ Valid <selector>`: the permanents matching the selector when the effect resolves.
     if (spec.rememberObjects.startsWith(QLatin1String("Valid "))) {
         spec.rememberValid = spec.rememberObjects.mid(6).trimmed();
-        const ValidSelector selector = ValidSelector::parse(spec.rememberValid, false, false, true);
+        const ValidSelector selector = ValidSelector::parse(spec.rememberValid, {.allowCombatRefs = true});
         if (spec.rememberValid.isEmpty() || !selector.isSupported() || selector.usesDefender()) {
             spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.Valid"));
         } else {

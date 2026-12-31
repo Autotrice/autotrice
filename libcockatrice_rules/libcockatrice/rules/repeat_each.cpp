@@ -1589,7 +1589,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         // COMBAT-REFS: the pool is the battlefield, where the resolver fills the combat facts of every card (its
         // attack's recorded defender, who it is attacking) and refuses an Unknown answer, so combat words are accepted
         // here (Holga, Mirror Match, `attacking <player>`).
-        const ValidSelector selector = ValidSelector::parse(cards, false, false, true);
+        const ValidSelector selector = ValidSelector::parse(cards, {.allowCombatRefs = true});
         for (const QString &part : selector.unsupported) {
             r << QStringLiteral("valid:") + part;
         }
@@ -2003,7 +2003,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                             readsRealRememberedSet(trimmed) ||
                             (key != QLatin1String("Defined") && key != QLatin1String("DefinedCards") &&
                              iterationCardWords(trimmed) &&
-                             ValidSelector::parse(trimmed, false, false, true).isSupported()))) {
+                             ValidSelector::parse(trimmed, {.allowCombatRefs = true}).isSupported()))) {
                     // Defined/ValidCards/Choices/ChangeType... read Remembered: the pass is framed with the iteration
                     // card as the remembered one, so the handler's ordinary read finds it. With UseImprinted the
                     // iteration card is the imprinted one instead, so a Defined$ Imprinted names it the same way
@@ -2025,7 +2025,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key); // the source's own imprinted cards, not ours
                 } else if (sub.api == QLatin1String("Bookkeeping") && key == QLatin1String("ImprintCards") &&
                            !plan.useImprinted && trimmed.startsWith(QLatin1String("Valid ")) &&
-                           ValidSelector::parse(trimmed.mid(6), false, false, true).isSupported()) {
+                           ValidSelector::parse(trimmed.mid(6), {.allowCombatRefs = true}).isSupported()) {
                     // T8-820: a pass imprints the cards a selector reading the framed iteration card (`sharesNameWith
                     // Remembered`, `!IsRemembered`) names. The planned imprint set grows pass by pass and the
                     // links after the loop read all of it; the pass frame is only the selector's reference.

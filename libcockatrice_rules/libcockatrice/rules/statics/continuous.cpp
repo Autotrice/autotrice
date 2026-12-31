@@ -56,7 +56,7 @@ bool isGrantableKeyword(const QString &keyword, const QMap<QString, QString> &sv
         "Banding", "Phasing"};
     if (grantable.contains(keyword) || isFixedWard(keyword) || isGrantableParamKeyword(keyword, svars) ||
         isChosenPlayerProtection(keyword) || isVariableWard(keyword, svars) ||
-        grantedCostKeywordReadable(keyword, svars)) {
+        detail::grantedCostKeywordReadable(keyword, svars)) {
         return true;
     }
     return false;
@@ -458,9 +458,9 @@ void checkContinuous(const CardFace &face,
             // Goad$ and RemoveAllAbilities$ skip valid: reasons in their own readers, so a line carrying either (or an
             // unsupported P/T line) keeps the refusal here.
             const bool attackingAffected = ptOnOthers && !goad.present && !loseAbilities.present;
-            for (const QString &part :
-                 ValidSelector::parse(selector, false, false, combatAffected, false, false, false, attackingAffected)
-                     .unsupported) {
+            for (const QString &part : ValidSelector::parse(selector, {.allowCombatRefs = combatAffected,
+                                                                       .allowAttackingRefs = attackingAffected})
+                                           .unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
         } else if (key == QLatin1String("RemoveKeyword")) {

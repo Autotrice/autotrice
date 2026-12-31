@@ -186,7 +186,8 @@ ProtectionSpec ProtectionSpec::parse(const QString &keyword)
         }
         // X/Y and named SVar tests (Card.cmcNEChosenNumber) and the Spell base (Protection:Spell) are read; a stat
         // test against a value the board doesn't supply still answers Unknown when matched.
-        spec.selector = ValidSelector::parse(qualitySelectorText(quality), true, true, false, true, true);
+        spec.selector =
+            ValidSelector::parse(qualitySelectorText(quality), {.allowX = true, .allowY = true, .allowNamedVar = true});
         readExceptions(parts, spec);
     } else {
         return spec;

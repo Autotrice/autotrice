@@ -70,7 +70,7 @@ TEST(T8_025SelectorTerms, CombatPropsNeedTheCombatContext)
     for (const char *prop : kCombatProps) {
         const QString text = QStringLiteral("Creature.") + QLatin1String(prop);
         EXPECT_FALSE(ValidSelector::parse(text).isSupported()) << prop;
-        EXPECT_TRUE(ValidSelector::parse(text, false, false, true).isSupported()) << prop;
+        EXPECT_TRUE(ValidSelector::parse(text, {.allowCombatRefs = true}).isSupported()) << prop;
     }
 }
 
@@ -78,27 +78,27 @@ TEST(T8_025SelectorTerms, CombatPropsNeedTheCombatContext)
 TEST(T8_025SelectorTerms, CombatPropsAnswerFromFilledFacts)
 {
     CardFacts f = creature();
-    EXPECT_EQ(ValidSelector::parse("Creature.blockingSource", false, false, true).matches(f), Match::Unknown);
+    EXPECT_EQ(ValidSelector::parse("Creature.blockingSource", {.allowCombatRefs = true}).matches(f), Match::Unknown);
     f.blockingSourceKnown = true;
     f.blockingSource = true;
-    EXPECT_EQ(ValidSelector::parse("Creature.blockingSource", false, false, true).matches(f), Match::Yes);
-    EXPECT_EQ(ValidSelector::parse("Creature.blockingSelf", false, false, true).matches(f), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.blockingSource", {.allowCombatRefs = true}).matches(f), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.blockingSelf", {.allowCombatRefs = true}).matches(f), Match::Yes);
 
     f.blockedBySourceKnown = true;
     f.blockedBySource = false;
-    EXPECT_EQ(ValidSelector::parse("Creature.blockedBySource", false, false, true).matches(f), Match::No);
-    EXPECT_EQ(ValidSelector::parse("Creature.blockedBySourceLKI", false, false, true).matches(f), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Creature.blockedBySource", {.allowCombatRefs = true}).matches(f), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Creature.blockedBySourceLKI", {.allowCombatRefs = true}).matches(f), Match::No);
 
     f.blockedThisTurnKnown = true;
     f.blockedThisTurn = true;
-    EXPECT_EQ(ValidSelector::parse("Creature.blockedThisTurn", false, false, true).matches(f), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.blockedThisTurn", {.allowCombatRefs = true}).matches(f), Match::Yes);
 
     f.blockingRememberedKnown = true;
     f.blockingRemembered = true;
-    EXPECT_EQ(ValidSelector::parse("Creature.blockingRemembered", false, false, true).matches(f), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.blockingRemembered", {.allowCombatRefs = true}).matches(f), Match::Yes);
     f.blockedByRememberedKnown = true;
     f.blockedByRemembered = true;
-    EXPECT_EQ(ValidSelector::parse("Creature.isBlockedByRemembered", false, false, true).matches(f), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.isBlockedByRemembered", {.allowCombatRefs = true}).matches(f), Match::Yes);
 }
 
 // COMBAT-REFS: `attacking <player spec>` reads the attack's defender. TriggeredAttackedTarget parses as the
@@ -115,16 +115,16 @@ TEST(T8_025SelectorTerms, AttackingPlayerFormsReadTheFacts)
     for (const char *form : {"Creature.attacking You", "Creature.attacking TriggeredAttackedTarget",
                              "Creature.attacking TriggeredDefendingPlayer"}) {
         const QString text = QString::fromLatin1(form);
-        EXPECT_TRUE(ValidSelector::parse(text, false, false, true).isSupported()) << form;
-        EXPECT_EQ(ValidSelector::parse(text, false, false, true).matches(f), Match::Yes) << form;
+        EXPECT_TRUE(ValidSelector::parse(text, {.allowCombatRefs = true}).isSupported()) << form;
+        EXPECT_EQ(ValidSelector::parse(text, {.allowCombatRefs = true}).matches(f), Match::Yes) << form;
     }
-    EXPECT_EQ(ValidSelector::parse("Creature.!attacking You", false, false, true).matches(f), Match::No);
+    EXPECT_EQ(ValidSelector::parse("Creature.!attacking You", {.allowCombatRefs = true}).matches(f), Match::No);
     // `attacking Opponent` is the negation of the same fact.
     f.attackingYou = false;
-    EXPECT_EQ(ValidSelector::parse("Creature.attacking Opponent", false, false, true).matches(f), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.attacking Opponent", {.allowCombatRefs = true}).matches(f), Match::Yes);
     // Without the defender fact the form is Unknown, never No.
     f.combat.attackingDefenderKnown = false;
-    EXPECT_EQ(ValidSelector::parse("Creature.attacking TriggeredAttackedTarget", false, false, true).matches(f),
+    EXPECT_EQ(ValidSelector::parse("Creature.attacking TriggeredAttackedTarget", {.allowCombatRefs = true}).matches(f),
               Match::Unknown);
 }
 

@@ -4995,7 +4995,8 @@ private:
         QList<rules::ValidSelector> selectors;
         QList<std::optional<int>> selectorXs;
         for (const QString &want : each.isEmpty() ? QStringList{valid} : each) {
-            const rules::ValidSelector selector = rules::ValidSelector::parse(want, true, true, false, true);
+            const rules::ValidSelector selector =
+                rules::ValidSelector::parse(want, {.allowX = true, .allowY = true, .allowNamedVar = true});
             if (!selector.isSupported()) {
                 return manual;
             }
@@ -5976,7 +5977,8 @@ private:
             wanted < 0) {
             return manual;
         }
-        const rules::ValidSelector selector = rules::ValidSelector::parse(spec.changeType, true, true, false, true);
+        const rules::ValidSelector selector =
+            rules::ValidSelector::parse(spec.changeType, {.allowX = true, .allowY = true, .allowNamedVar = true});
         if (!selector.isSupported()) {
             return manual;
         }

@@ -1078,9 +1078,7 @@ TEST_F(GrantedManaTest, KeywordManaWithoutUntilStaysAndOnlyOnMatchingSpells)
     const rules::CardFacts runeFacts = serverrules::factsOf(server.library, rune, true);
     EXPECT_TRUE(runeFacts.onStackZone);
     EXPECT_FALSE(runeFacts.types.contains(QStringLiteral("Creature")));
-    EXPECT_EQ(rules::ValidSelector::parse(QStringLiteral("Spell.Creature"), false, false, false, false, true)
-                  .matches(runeFacts),
-              rules::Match::No);
+    EXPECT_EQ(rules::ValidSelector::parse(QStringLiteral("Spell.Creature")).matches(runeFacts), rules::Match::No);
     EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), rune->getId()).isEmpty());
 }
 

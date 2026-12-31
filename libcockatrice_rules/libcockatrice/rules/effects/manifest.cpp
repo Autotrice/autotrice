@@ -176,7 +176,7 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
     if (!targetsOk) {
         reasons.append(QStringLiteral("targets:%1").arg(ability.api));
     }
-    if (ability.has(QStringLiteral("Amount")) && !isComputedAmount(ability, QStringLiteral("Amount"), svars)) {
+    if (ability.has(QStringLiteral("Amount")) && !detail::isComputedAmount(ability, QStringLiteral("Amount"), svars)) {
         bool ok = false;
         const int amount = ability.param(QStringLiteral("Amount")).trimmed().toInt(&ok);
         const QString reason = QStringLiteral("expr:%1.Amount").arg(ability.api);
@@ -188,7 +188,7 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
         // A repeat count is a number of at least zero or an amount worked out at resolve.
         bool ok = false;
         const int times = ability.param(QStringLiteral("Times")).trimmed().toInt(&ok);
-        if ((ok && times < 0) || (!ok && !isComputedAmount(ability, QStringLiteral("Times"), svars))) {
+        if ((ok && times < 0) || (!ok && !detail::isComputedAmount(ability, QStringLiteral("Times"), svars))) {
             reasons.append(QStringLiteral("param:Incubate.Times"));
         }
     }

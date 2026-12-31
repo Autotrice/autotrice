@@ -40,7 +40,7 @@ QStringList checkAmass(const ScriptAbility &ability, bool playerChosen, const QM
     if (ability.param(QStringLiteral("Type")).trimmed().isEmpty()) {
         reasons.append(QStringLiteral("param:Amass.Type"));
     }
-    if (ability.has(QStringLiteral("Num")) && !isComputedAmount(ability, QStringLiteral("Num"), svars)) {
+    if (ability.has(QStringLiteral("Num")) && !detail::isComputedAmount(ability, QStringLiteral("Num"), svars)) {
         bool ok = false;
         const int amount = ability.param(QStringLiteral("Num")).trimmed().toInt(&ok);
         if (!ok || amount < 1) {
@@ -75,7 +75,7 @@ QStringList checkBlight(const ScriptAbility &ability, bool playerChosen, const Q
         !isRememberedPlayer(defined)) {
         reasons.append(QStringLiteral("defined:%1").arg(ability.api));
     }
-    if (!isComputedAmount(ability, QStringLiteral("Num"), svars)) {
+    if (!detail::isComputedAmount(ability, QStringLiteral("Num"), svars)) {
         bool ok = false;
         const int amount = ability.param(QStringLiteral("Num")).trimmed().toInt(&ok);
         if (!ok || amount < 1) {

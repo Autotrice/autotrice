@@ -4242,8 +4242,8 @@ ManaTapper::autoTapSources(const rules::SpendPurpose *purpose, const QSet<int> &
             if (!ability.addsKeywords.isEmpty()) {
                 if (purpose && purpose->kind == rules::SpendPurpose::Spell &&
                     (ability.addsKeywordsValidText.isEmpty() ||
-                     rules::ValidSelector::parse(ability.addsKeywordsValidText, false, false, false, false, true)
-                             .matches(purpose->facts) == rules::Match::Yes)) {
+                     rules::ValidSelector::parse(ability.addsKeywordsValidText).matches(purpose->facts) ==
+                         rules::Match::Yes)) {
                     grantsUseful = true;
                 } else {
                     grantsUnused = true;
@@ -5245,8 +5245,7 @@ void grantSpentManaKeywords(Server_Game *game,
             continue;
         }
         if (!lot.keywordValid.isEmpty() &&
-            rules::ValidSelector::parse(lot.keywordValid, false, false, false, false, true).matches(facts) !=
-                rules::Match::Yes) {
+            rules::ValidSelector::parse(lot.keywordValid).matches(facts) != rules::Match::Yes) {
             continue;
         }
         for (const QString &keyword : lot.keywords) {

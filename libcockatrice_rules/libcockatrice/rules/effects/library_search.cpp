@@ -496,9 +496,12 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     if (ability.has(QStringLiteral("SameNameAsEach"))) {
         // The count is one per referenced permanent, so a ChangeNum$ beside it would mean something else.
         const QString value = ability.param(QStringLiteral("SameNameAsEach")).trimmed();
-        const bool readable = value == QLatin1String("ChosenCard") ||
-                              (value.startsWith(QLatin1String("Valid ")) &&
-                               ValidSelector::parse(value.mid(6).trimmed(), true, true, true, true).isSupported());
+        const bool readable =
+            value == QLatin1String("ChosenCard") ||
+            (value.startsWith(QLatin1String("Valid ")) &&
+             ValidSelector::parse(value.mid(6).trimmed(),
+                                  {.allowX = true, .allowY = true, .allowCombatRefs = true, .allowNamedVar = true})
+                 .isSupported());
         if (!readable || eachSearch || ability.has(QStringLiteral("ChangeNum"))) {
             reasons.append(QStringLiteral("param:ChangeZone.SameNameAsEach"));
         }

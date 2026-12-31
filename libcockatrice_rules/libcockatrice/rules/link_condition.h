@@ -675,7 +675,7 @@ struct LinkGate
             }
             out.hasPresence = true;
             const QString present = link.param(QStringLiteral("IsPresent")).trimmed();
-            out.selector = ValidSelector::parse(present, true, false, false, false, true);
+            out.selector = ValidSelector::parse(present, {.allowX = true});
             for (const QString &part : out.selector.unsupported) {
                 out.reasons.append(QStringLiteral("valid:") + part);
             }
@@ -775,9 +775,7 @@ struct LinkGate
         }
         // SELX: the selector may read an SVar the ability carries (`Card.cmcLEX`, `Permanent.cmcLEY`); the caller
         // checks that the named value can be counted, and the resolver binds it before matching.
-        out.selector = ValidSelector::parse(present, /*allowX=*/true, /*allowY=*/true, /*allowCombatRefs=*/false,
-                                            /*allowNamedVar=*/false,
-                                            /*allowSpellBase=*/true); // J5e: `Spell.Blue` on a targeted spell
+        out.selector = ValidSelector::parse(present, {.allowX = true, .allowY = true});
         const QString definedConditionForm = link.has(QStringLiteral("ConditionDefined"))
                                                  ? link.param(QStringLiteral("ConditionDefined")).trimmed()
                                                  : QString();
@@ -875,7 +873,7 @@ struct LinkGate
             } else {
                 out.hasSecondPresence = true;
                 const QString present2 = link.param(QStringLiteral("ConditionPresent2")).trimmed();
-                out.selector2 = ValidSelector::parse(present2, true, false, false, false, true);
+                out.selector2 = ValidSelector::parse(present2, {.allowX = true});
                 for (const QString &part : out.selector2.unsupported) {
                     out.reasons.append(QStringLiteral("valid:") + part);
                 }

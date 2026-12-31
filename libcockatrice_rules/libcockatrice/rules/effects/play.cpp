@@ -86,7 +86,8 @@ bool validPlaySA(const QString &text, const QMap<QString, QString> *svars)
             if (selector.isEmpty()) {
                 return false;
             }
-            const ValidSelector sel = ValidSelector::parse(selector, true, true, false, true);
+            const ValidSelector sel =
+                ValidSelector::parse(selector, {.allowX = true, .allowY = true, .allowNamedVar = true});
             if (!sel.isSupported() || !playSAVarComputable(sel, svars)) {
                 return false;
             }
@@ -229,7 +230,8 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
     // readable selector is accepted and the server has nothing to do with it.
     if (ability.has(QStringLiteral("ShowCards"))) {
         const QString show = ability.param(QStringLiteral("ShowCards")).trimmed();
-        if (show.isEmpty() || !ValidSelector::parse(show, true, true, false, true).isSupported()) {
+        if (show.isEmpty() ||
+            !ValidSelector::parse(show, {.allowX = true, .allowY = true, .allowNamedVar = true}).isSupported()) {
             reasons.append(QStringLiteral("param:Play.ShowCards"));
         }
     }
@@ -394,7 +396,7 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
             ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True")) {
             reasons.append(QStringLiteral("param:Play.ValidTgts"));
         }
-        if (!ValidSelector::parse(ability.param(QStringLiteral("ValidTgts")), true).isSupported()) {
+        if (!ValidSelector::parse(ability.param(QStringLiteral("ValidTgts")), {.allowX = true}).isSupported()) {
             reasons.append(QStringLiteral("param:Play.ValidTgts"));
         }
     } else if (targetedPlayerPlay) {
@@ -413,7 +415,7 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         // PLAY-REMEMBERED-VALID: `Defined$ Remembered` with a `Valid$ ...IsRemembered` filter casts the remembered
         // cards that match (the filter only narrows them), so the pair reads like the remembered cards alone.
         const QString valid = ability.param(QStringLiteral("Valid")).trimmed();
-        const ValidSelector sel = ValidSelector::parse(valid, true, true, false, true);
+        const ValidSelector sel = ValidSelector::parse(valid, {.allowX = true, .allowY = true, .allowNamedVar = true});
         const bool badX = sel.isSupported() && !playSAVarComputable(sel, svars);
         if (ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered") ||
             !valid.contains(QLatin1String("IsRemembered")) || valid.contains(QLatin1String("!IsRemembered")) ||
@@ -448,7 +450,7 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         }
     } else if (hasValid) {
         const QString valid = ability.param(QStringLiteral("Valid")).trimmed();
-        const ValidSelector sel = ValidSelector::parse(valid, true, true, false, true);
+        const ValidSelector sel = ValidSelector::parse(valid, {.allowX = true, .allowY = true, .allowNamedVar = true});
         // `cmcLEX` / `cmcLEY`: the SVar the test names must be computable (trigger values are judged in
         // script_support).
         const bool badX = sel.isSupported() && !playSAVarComputable(sel, svars);

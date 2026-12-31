@@ -29,7 +29,7 @@ CardFacts named(const QString &name, int cmc = 3)
 
 Match test(const QString &selector, const CardFacts &card, bool x = false, std::optional<int> bound = std::nullopt)
 {
-    ValidSelector s = ValidSelector::parse(selector, x);
+    ValidSelector s = ValidSelector::parse(selector, {.allowX = x});
     EXPECT_TRUE(s.isSupported()) << selector.toStdString();
     if (bound) {
         s.bindX(*bound);
@@ -92,10 +92,11 @@ TEST(SelectorNegation, ChangelingIsEveryCreatureType)
 TEST(SelectorNegation, UnknownPropertiesAndXTestsStayUnsupported)
 {
     EXPECT_FALSE(ValidSelector::parse("Creature.!SomethingOdd").isSupported());
-    EXPECT_TRUE(ValidSelector::parse("Creature.!cmcLEX", true).isSupported()); // binds X like the plain form
+    EXPECT_TRUE(
+        ValidSelector::parse("Creature.!cmcLEX", {.allowX = true}).isSupported()); // binds X like the plain form
     EXPECT_FALSE(ValidSelector::parse("Creature.!cmcLEX").isSupported());
     EXPECT_FALSE(ValidSelector::parse("Creature.!!tapped").isSupported());
-    EXPECT_FALSE(ValidSelector::parse("Creature.!blockingSource", false, false, true).isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.!blockingSource", {.allowCombatRefs = true}).isSupported());
 }
 
 TEST(SelectorKeywordFlash, HasKeywordFlashReadsTheKeywordFact)
@@ -218,8 +219,8 @@ TEST(SelectorXConsumers, NewStatsNeedNoSVar)
     EXPECT_TRUE(ValidSelector::parse("Creature.basePowerEQ1+baseToughnessEQ1+Other+YouCtrl").isSupported());
     EXPECT_TRUE(ValidSelector::parse("Card.numColorsGE2").isSupported());
     EXPECT_FALSE(ValidSelector::parse("Card.numColorsGEX").isSupported()); // X needs a caller that binds it
-    EXPECT_TRUE(ValidSelector::parse("Card.numColorsGEX", true).isSupported());
-    EXPECT_TRUE(ValidSelector::parse("Card.numColorsNE2").isSupported()); // NE automated by #2049
+    EXPECT_TRUE(ValidSelector::parse("Card.numColorsGEX", {.allowX = true}).isSupported());
+    EXPECT_TRUE(ValidSelector::parse("Card.numColorsNE2").isSupported());  // NE automated by #2049
     EXPECT_FALSE(ValidSelector::parse("Card.numColorsZZ2").isSupported()); // an unknown operator stays refused
     EXPECT_FALSE(ValidSelector::parse("Card.basePowerEQ").isSupported());
 }

@@ -3826,7 +3826,7 @@ bool parseCountSelector(const QString &arg,
     node.readsZone = arg.contains(QLatin1String("inZone"));
     // Count$Valid reads a board the server fills the combat references of and refuses an Unknown answer.
     node.selector =
-        svars ? ValidSelector::parseWithSVars(arg, svars, true) : ValidSelector::parse(arg, false, false, true);
+        svars ? ValidSelector::parseWithSVars(arg, svars, true) : ValidSelector::parse(arg, {.allowCombatRefs = true});
     if (svars && node.selector.usesX() && !node.selector.xVar.isEmpty() && svars->contains(node.selector.xVar)) {
         // The stat test names an SVar (`powerLEY` names Y): keep the count that fills it, and bind it when this
         // node is evaluated. Binding here would freeze a value the board decides. A built-in count value
@@ -4420,7 +4420,8 @@ bool parseDamageRecipient(const QString &text, Node &node, QStringList &reasons)
         cards.append(part);
     }
     if (!cards.isEmpty()) {
-        node.listFilter = ValidSelector::parse(withNamedSpaces(cards.join(QLatin1Char(','))), false, false, true);
+        node.listFilter =
+            ValidSelector::parse(withNamedSpaces(cards.join(QLatin1Char(','))), {.allowCombatRefs = true});
         node.hasListFilter = true;
         for (const QString &unsupported : node.listFilter.unsupported) {
             reasons.append(QStringLiteral("valid:") + unsupported);

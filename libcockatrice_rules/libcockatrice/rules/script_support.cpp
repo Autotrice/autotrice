@@ -3459,9 +3459,10 @@ void checkParams(const ScriptAbility &ability,
                 if (set.isEmpty()) {
                     continue;
                 }
-                const QStringList badParts = nameFilter ? QStringList()
-                                             : bindsX   ? ValidSelector::unsupportedWithSVars(set, svars, combatRefs)
-                                                      : ValidSelector::parse(set, false, false, combatRefs).unsupported;
+                const QStringList badParts =
+                    nameFilter ? QStringList()
+                    : bindsX   ? ValidSelector::unsupportedWithSVars(set, svars, combatRefs)
+                               : ValidSelector::parse(set, {.allowCombatRefs = combatRefs}).unsupported;
                 for (const QString &part : badParts) {
                     reasons.append(QStringLiteral("valid:") + part);
                 }
@@ -5040,7 +5041,7 @@ void appendLinkManualReasons(const ScriptAbility &ability, const QMap<QString, Q
         if (ability.has(QStringLiteral("KW"))) {
             QStringList unsupported;
             for (const QString &keyword : pumpKeywords(ability.param(QStringLiteral("KW")), &unsupported)) {
-                add(pumpKeywordManualReason(ability, keyword));
+                add(detail::pumpKeywordManualReason(ability, keyword));
             }
         }
         if (ability.has(QStringLiteral("KWChoice"))) {
@@ -5048,7 +5049,7 @@ void appendLinkManualReasons(const ScriptAbility &ability, const QMap<QString, Q
             const QString replaced =
                 QString(ability.param(QStringLiteral("KWChoice"))).replace(QLatin1Char(','), QLatin1Char('&'));
             for (const QString &keyword : pumpKeywords(replaced, &unsupported)) {
-                add(pumpKeywordManualReason(ability, keyword));
+                add(detail::pumpKeywordManualReason(ability, keyword));
             }
         }
     } else if (ability.api == QLatin1String("Animate") || ability.api == QLatin1String("AnimateAll")) {
@@ -7455,18 +7456,25 @@ bool loneDirectionChoiceTrigger(const CardFace &face, const ScriptAbility &trigg
            execute.param(QStringLiteral("SubAbility")).trimmed().isEmpty();
 }
 
+/// How checkTrigger() reads one trigger line.
+struct TriggerCheckOptions
+{
+    bool remembers = false;
+    bool allowStaticRun = true;
+    bool effectHosted = false;
+    bool remembersPlayers = false;
+    bool delayed = false;
+    QStringList *manualReasons = nullptr;
+};
+
 /// A trigger the server can offer: an ETB or dies trigger on its own card or a watcher (see TriggerSpec) whose Execute$
 /// chain the resolver supports. Anything else about the trigger is a reason it stays manual.
-void checkTriggerImpl(const CardFace &face,
-                      const ScriptAbility &trigger,
-                      QStringList &reasons,
-                      bool remembers,
-                      bool allowStaticRun,
-                      bool effectHosted,
-                      bool remembersPlayers,
-                      bool delayed,
-                      QStringList *manualReasons)
+void checkTrigger(const CardFace &face,
+                  const ScriptAbility &trigger,
+                  QStringList &reasons,
+                  const TriggerCheckOptions &options = {})
 {
+    const auto [remembers, allowStaticRun, effectHosted, remembersPlayers, delayed, manualReasons] = options;
     if (staticTriggerIsNoop(face, trigger)) {
         return;
     }
@@ -7749,20 +7757,6 @@ void checkTriggerImpl(const CardFace &face,
     flow.tapRecorded = costRecordsTap(triggerRoot);
     checkChain(chainFace, UnlessSpec::fromTriggerCost(triggerRoot), reasons, targeted, playerChosen, flow, 0, scope,
                manualReasons);
-}
-
-void checkTrigger(const CardFace &face,
-                  const ScriptAbility &trigger,
-                  QStringList &reasons,
-                  bool remembers = false,
-                  bool allowStaticRun = true,
-                  bool effectHosted = false,
-                  bool remembersPlayers = false,
-                  bool delayed = false,
-                  QStringList *manualReasons = nullptr)
-{
-    checkTriggerImpl(face, trigger, reasons, remembers, allowStaticRun, effectHosted, remembersPlayers, delayed,
-                     manualReasons);
 }
 
 } // namespace
@@ -8658,7 +8652,8 @@ spliceChain(const CardFace &host, const CardFace &spliced, const QString &prefix
 QStringList checkTriggerLine(const CardFace &face, const ScriptAbility &trigger, bool remembers, bool remembersPlayers)
 {
     QStringList reasons;
-    checkTrigger(face, trigger, reasons, remembers, false, false, remembersPlayers);
+    checkTrigger(face, trigger, reasons,
+                 {.remembers = remembers, .allowStaticRun = false, .remembersPlayers = remembersPlayers});
     return attributedZoneReasons(reasons);
 }
 
@@ -8667,7 +8662,7 @@ QStringList checkEffectTriggerLine(const CardFace &face, const ScriptAbility &tr
     // P3b: an Effect's own trigger is run at the end of the causing command when its chain asks nothing, like a
     // printed `Static$ True` line (a granted trigger is not: it has no Effect entry to read or end).
     QStringList reasons;
-    checkTrigger(face, trigger, reasons, remembers, true, true, false, delayed);
+    checkTrigger(face, trigger, reasons, {.remembers = remembers, .effectHosted = true, .delayed = delayed});
     return attributedZoneReasons(reasons);
 }
 
@@ -8965,7 +8960,7 @@ bool pumpKeywordAutomated(const ScriptAbility &ability, const QString &keyword)
 }
 } // namespace
 
-QString pumpKeywordManualReason(const ScriptAbility &ability, const QString &keyword)
+QString detail::pumpKeywordManualReason(const ScriptAbility &ability, const QString &keyword)
 {
     if (!costBearingPumpKeyword(keyword) || pumpKeywordAutomated(ability, keyword)) {
         return {};
@@ -9004,7 +8999,7 @@ QString grantedKeywordManualFamily(const QString &keyword, const QMap<QString, Q
     if (family == QLatin1String("Equip") || family == QLatin1String("Crew") || family == QLatin1String("Saddle") ||
         family == QLatin1String("Outlast") || family == QLatin1String("Mobilize") || family == QLatin1String("Morph") ||
         family == QLatin1String("Megamorph") || family == QLatin1String("Disguise")) {
-        if (!grantedCostKeywordReadable(keyword, svars)) {
+        if (!detail::grantedCostKeywordReadable(keyword, svars)) {
             return {};
         }
     }
@@ -9135,7 +9130,7 @@ bool changesTypes(const ScriptAbility &ability)
 /// The server phase numbers an `ActivationPhases$` list names (`Upkeep->BeginCombat`, `Declare Attackers`, comma
 /// separated); empty when any name is unknown or a range runs backwards. Forge's Cleanup follows the end step and the
 /// server has no phase of its own for it, so it shares the end-of-turn phase (the end step covers both).
-QSet<int> activationPhaseNumbers(const QString &text)
+QSet<int> detail::activationPhaseNumbers(const QString &text)
 {
     static const QHash<QString, int> numbers = {{"Untap", 0},
                                                 {"Upkeep", 1},
@@ -9242,7 +9237,7 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability,
     printedOnly(QStringLiteral("Boast"), r.boast);
     r.oncePerGame = ability.param(QStringLiteral("GameActivationLimit")).trimmed() == QLatin1String("1");
     printedOnly(QStringLiteral("GameActivationLimit"), r.oncePerGame);
-    r.phases = activationPhaseNumbers(ability.param(QStringLiteral("ActivationPhases")));
+    r.phases = detail::activationPhaseNumbers(ability.param(QStringLiteral("ActivationPhases")));
     printedOnly(QStringLiteral("ActivationPhases"), !r.phases.isEmpty());
     if (ability.has(QStringLiteral("Activator"))) {
         // I6: read only where the server checks who activates (a printed activated ability), so a granted line with
@@ -9550,7 +9545,7 @@ static bool keywordXAmountReadable(const QString &line, const QMap<QString, QStr
            svars.contains(QStringLiteral("X")) && CountExpr::parseAmount(QStringLiteral("X"), svars).isSupported();
 }
 
-bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QString> &svars)
+bool detail::grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QString> &svars)
 {
     AttachSpec::Equip equip;
     if (AttachSpec::parseEquip(keyword, equip)) {
@@ -10870,7 +10865,7 @@ FaceSupport checkSupport(const CardFace &face)
         AbilitySupport entry;
         entry.source = QStringLiteral("T:%1").arg(i);
         entry.api = face.triggers[i].api;
-        checkTrigger(face, face.triggers[i], entry.reasons, false, true, false, false, false, &entry.manualReasons);
+        checkTrigger(face, face.triggers[i], entry.reasons, {.manualReasons = &entry.manualReasons});
         // Only the face's own trigger keeps its closing direction choice for the face's own static: a granted or
         // Effect-hosted trigger runs on a permanent whose face need not carry that static. The server's runtime asks
         // the same helper about the trigger it resolves.
@@ -11002,7 +10997,7 @@ bool isTrue(const ScriptAbility &ability, const char *key)
     return ability.flag(QString::fromLatin1(key), Qt::CaseInsensitive);
 }
 
-bool onlyKeys(const ScriptAbility &ability, const QSet<QString> &keys)
+bool detail::onlyKeys(const ScriptAbility &ability, const QSet<QString> &keys)
 {
     for (const auto &pair : ability.params) {
         if (!keys.contains(pair.first) && !isIgnoredParam(pair.first)) {
@@ -11012,7 +11007,7 @@ bool onlyKeys(const ScriptAbility &ability, const QSet<QString> &keys)
     return true;
 }
 
-bool isComputedAmount(const ScriptAbility &ability, const QString &key, const QMap<QString, QString> *svars)
+bool detail::isComputedAmount(const ScriptAbility &ability, const QString &key, const QMap<QString, QString> *svars)
 {
     bool isInteger = false;
     ability.param(key).trimmed().toInt(&isInteger);
@@ -11024,7 +11019,7 @@ bool isComputedAmount(const ScriptAbility &ability, const QString &key, const QM
            !num.usesTriggerAmount() && !num.usesTriggeredCard();
 }
 
-bool isSelfExileTail(const QString &svarValue)
+bool detail::isSelfExileTail(const QString &svarValue)
 {
     const ScriptAbility body = ScriptAbility::parse(svarValue);
     return body.isValid() && body.kind == QLatin1String("DB") && body.api == QLatin1String("ChangeZone") &&

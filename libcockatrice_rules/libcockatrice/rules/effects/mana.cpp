@@ -59,7 +59,7 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
             const QString valid = ability.param(QStringLiteral("AddsKeywordsValid")).trimmed();
             if (!valid.isEmpty()) {
                 // Judged against a spell on the stack, so the `Spell` base is read.
-                const ValidSelector selector = ValidSelector::parse(valid, false, false, false, false, true);
+                const ValidSelector selector = ValidSelector::parse(valid);
                 for (const QString &part : selector.unsupported) {
                     reasons.append(QStringLiteral("valid:") + part);
                 }

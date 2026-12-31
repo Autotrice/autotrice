@@ -313,7 +313,7 @@ struct Parser
         // COMBAT-REFS: a CopyPermanent targets a battlefield permanent, whose combat entry the target picker fills
         // (`Creature.attacking TriggeredAttackedTarget`), so its target may read them.
         out = allowX ? ValidSelector::parseWithSVars(text, &svars, allowCombatRefs)
-                     : ValidSelector::parse(text, false, false, allowCombatRefs);
+                     : ValidSelector::parse(text, {.allowCombatRefs = allowCombatRefs});
         for (const QString &part : out.unsupported) {
             refuse(QStringLiteral("valid:") + part);
         }

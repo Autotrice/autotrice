@@ -1093,7 +1093,7 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
             const QString valid = ability.param(QStringLiteral("AddsKeywordsValid")).trimmed();
             if (!valid.isEmpty()) {
                 // Judged against a spell on the stack, so the `Spell` base is read.
-                const ValidSelector selector = ValidSelector::parse(valid, false, false, false, false, true);
+                const ValidSelector selector = ValidSelector::parse(valid);
                 for (const QString &part : selector.unsupported) {
                     mana.unsupported << QStringLiteral("valid:") + part;
                 }
@@ -1162,7 +1162,7 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
             mana.unsupported << QStringLiteral("param:%1.SorcerySpeed").arg(ability.api);
         }
     }
-    mana.activationPhases = activationPhaseNumbers(ability.param(QStringLiteral("ActivationPhases")));
+    mana.activationPhases = detail::activationPhaseNumbers(ability.param(QStringLiteral("ActivationPhases")));
     if (ability.has(QStringLiteral("ActivationPhases")) && mana.activationPhases.isEmpty()) {
         mana.unsupported << QStringLiteral("param:%1.ActivationPhases").arg(ability.api);
     }

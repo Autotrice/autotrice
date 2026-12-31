@@ -430,7 +430,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
             alternatives = spells;
         }
     }
-    result.affected = ValidSelector::parse(alternatives.join(QLatin1Char(',')), /*allowX=*/true);
+    result.affected = ValidSelector::parse(alternatives.join(QLatin1Char(',')), {.allowX = true});
     for (const QString &part : result.affected.unsupported) {
         result.reasons.append(QStringLiteral("valid:") + part);
     }
@@ -683,14 +683,13 @@ LibraryPlotGrant LibraryPlotGrant::parse(const ScriptAbility &ability)
     for (const auto &param : ability.params) {
         const QString &key = param.first;
         if (key == QLatin1String("Mode") || key == QLatin1String("Affected") || key == QLatin1String("AffectedZone") ||
-            key == QLatin1String("AddKeyword") || key == QLatin1String("Secondary") || key.startsWith(QLatin1String("AI")) ||
-            key.endsWith(QLatin1String("Description"))) {
+            key == QLatin1String("AddKeyword") || key == QLatin1String("Secondary") ||
+            key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description"))) {
             continue;
         }
         result.reasons.append(QStringLiteral("param:") + key);
     }
     return result;
 }
-
 
 } // namespace rules

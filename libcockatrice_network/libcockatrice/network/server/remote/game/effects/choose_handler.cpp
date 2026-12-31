@@ -1195,8 +1195,9 @@ public:
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         rules::ChooseCardSpec spec = rules::ChooseCardSpec::parse(link, svars);
         // Without Choices$ every card in the zone is on offer (Forge's fallback).
-        rules::ValidSelector selector = rules::ValidSelector::parse(
-            spec.choices.isEmpty() ? QStringLiteral("Card") : spec.choices, true, true, false, true);
+        rules::ValidSelector selector =
+            rules::ValidSelector::parse(spec.choices.isEmpty() ? QStringLiteral("Card") : spec.choices,
+                                        {.allowX = true, .allowY = true, .allowNamedVar = true});
         const bool fromDefined = !spec.definedCards.isEmpty();
         // TRIGGER-POOL: `DefinedCards$ TriggeredAttackers|TriggeredBlockers|TriggeredCards|...`: the objects of the
         // event that set the trigger off, read by the shared Defined resolver from the offer's record.
