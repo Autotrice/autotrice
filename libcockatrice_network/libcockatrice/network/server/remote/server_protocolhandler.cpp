@@ -297,18 +297,18 @@ Response::ResponseCode Server_ProtocolHandler::processSessionCommandContainer(co
     return finalResponseCode;
 }
 
-bool Server_ProtocolHandler::countCommands(int weight)
+bool Server_ProtocolHandler::countCommands(int weight, QList<int> &countOverTime)
 {
     if (server->getCommandCountingInterval() <= 0) {
         return true;
     }
-    if (commandCountOverTime.isEmpty()) {
-        commandCountOverTime.prepend(0);
+    if (countOverTime.isEmpty()) {
+        countOverTime.prepend(0);
     }
-    commandCountOverTime[0] += weight;
+    countOverTime[0] += weight;
 
     int totalCount = 0;
-    for (int count : commandCountOverTime) {
+    for (int count : countOverTime) {
         totalCount += count;
     }
     const int maxCount = server->getMaxCommandCountPerInterval();
@@ -338,11 +338,12 @@ Response::ResponseCode Server_ProtocolHandler::processRoomCommandContainer(const
         if (logsDebugMessages()) {
             logDebugMessage(getSafeDebugString(sc));
         }
-        // #4682: nothing runs for a room an earlier command left, and room commands are flood-counted.
+        // #4682: nothing runs for a room an earlier command left, and room commands are flood-counted. Their budget is
+        // their own, so chatting or joining in a room never gets a player's game actions refused.
         if (!rooms.contains(cont.room_id())) {
             break;
         }
-        if (!countCommands(1)) {
+        if (!countCommands(1, roomCommandCountOverTime)) {
             finalResponseCode = Response::RespChatFlood;
             break;
         }
@@ -641,7 +642,7 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
                 weight = qMax(1, int(std::count_if(nested.begin(), nested.end(), counted)));
             }
 
-            if (!countCommands(weight)) {
+            if (!countCommands(weight, commandCountOverTime)) {
                 // Stop here but still send what the commands already run produced: dropping
                 // them would leave the clients out of sync with the server.
                 finalResponseCode = Response::RespChatFlood;
@@ -820,6 +821,7 @@ void Server_ProtocolHandler::pingClockTimeout()
         const int commandCountingInterval = server->getCommandCountingInterval();
         if (commandCountingInterval > 0) {
             advanceCountingWindow(commandCountOverTime, commandCountingInterval / keepAliveInterval);
+            advanceCountingWindow(roomCommandCountOverTime, commandCountingInterval / keepAliveInterval);
         }
     }
 
@@ -1090,7 +1092,7 @@ Response::ResponseCode Server_ProtocolHandler::cmdMessage(const Command_Message 
 
     databaseInterface->logMessage(
         userInfo->id(), QString::fromStdString(userInfo->name()), QString::fromStdString(userInfo->address()),
-        QString::fromStdString(cmd.message()), Server_DatabaseInterface::MessageTargetChat,
+        textFromStdString(cmd.message()), Server_DatabaseInterface::MessageTargetChat,
         // A federated user's id belongs to the remote server's
         // database, not ours. Logging it would collide with a
         // local id and corrupt local history lookups.

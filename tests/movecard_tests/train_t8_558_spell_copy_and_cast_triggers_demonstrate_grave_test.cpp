@@ -251,6 +251,7 @@ protected:
     Response::ResponseCode send(Server_Player *player, const GameCommand &command)
     {
         GameEventStorage ges;
+        resolveFromUnder(player, command, ges);
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         return response;
@@ -413,6 +414,7 @@ protected:
         GameCommand command;
         *command.MutableExtension(Command_ResolveCard::ext) = cmd;
         GameEventStorage ges;
+        resolveFromUnder(player, command, ges);
         EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
         return promptOf(ges);
     }

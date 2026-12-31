@@ -35,7 +35,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -115,8 +114,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Incubate", "Test Amass", "Test Amass", "Test Blight Me", "Test Blight Opp", "Test Dig Counters",
-                             "Test Season", "Test Lessener", "Test Oddity"}) {
+    for (const char *name : {"Test Incubate", "Test Amass", "Test Amass", "Test Blight Me", "Test Blight Opp",
+                             "Test Dig Counters", "Test Season", "Test Lessener", "Test Oddity"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -278,6 +277,7 @@ Oracle:
         Command_ResolveCard cmd;
         cmd.set_card_id(card->getId());
         ResponseContainer rc(0);
+        resolveFromUnder(player, cmd.card_id(), ges);
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
@@ -486,7 +486,7 @@ TEST_F(CounterWritersTest, BlightOnOpponentsAppliesEachOwnersLinesAndOneUndoRest
     Server_Card *theirs = put(players[1], "Test Lessener", ZoneNames::TABLE); // doubling and "one fewer"
     put(players[2], "Test Season", ZoneNames::TABLE);
     Server_Card *third = put(players[2], "Test Bear", ZoneNames::TABLE); // doubling only
-    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);   // not an opponent: untouched
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);  // not an opponent: untouched
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Blight Opp", ZoneNames::STACK), ges), Response::RespOk)
         << refusalOf(ges).toStdString();

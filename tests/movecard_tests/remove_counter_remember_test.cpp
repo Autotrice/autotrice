@@ -262,6 +262,7 @@ protected:
         cmd.set_card_id(token->getId());
         ResponseContainer rc(0);
         GameEventStorage ges;
+        resolveFromUnder(players[0], cmd.card_id(), ges);
         ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
     }
 
@@ -271,6 +272,7 @@ protected:
     {
         ResponseContainer rc(0);
         GameEventStorage ges;
+        resolveFromUnder(player, command, ges);
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         return response;
@@ -376,7 +378,6 @@ protected:
     }
 };
 
-
 TEST_F(RemoveCounterRememberTest, RemovedCountDrawsAndTheWholeResolveUndoes)
 {
     startGame();
@@ -420,7 +421,7 @@ TEST_F(RemoveCounterRememberTest, FixedAmountRemovesOneAndDraws)
 }
 
 /// Activates ability @p index with @p have +1/+1 counters, undoes it if @p undoes, and checks counters and cards drawn.
-#define EXPECT_REMOVE(index, have, left, drawn)                                                                       \
+#define EXPECT_REMOVE(index, have, left, drawn)                                                                        \
     do {                                                                                                               \
         startGame();                                                                                                   \
         Server_Card *card = put(players[0], QStringLiteral("Test Remover"));                                           \

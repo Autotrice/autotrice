@@ -7,8 +7,8 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
-#include "game/server_combat.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -20,41 +20,40 @@
 #include <QFile>
 #include <QList>
 #include <QProcessEnvironment>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
 // The global RNG_Abstract *rng these tests set is defined once in movecard_rng.cpp (grouped target).
-
 
 namespace
 {
@@ -134,8 +133,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Giant", "Test Giant", "Test Gust", "Test Overrun", "Test Shrivel", "Test Crown",
-                             "Test Vigil", "Test Warding", "Test Bear", "Test Bear", "Test Bear", "Test Banner", "Test Ogre", "Demonic Dread", "About Face", "About Face", "Chilling Grasp", "Chilling Grasp"}) {
+    for (const char *name :
+         {"Test Giant", "Test Giant", "Test Gust", "Test Overrun", "Test Shrivel", "Test Crown", "Test Vigil",
+          "Test Warding", "Test Bear", "Test Bear", "Test Bear", "Test Banner", "Test Ogre", "Demonic Dread",
+          "About Face", "About Face", "Chilling Grasp", "Chilling Grasp"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -325,6 +326,7 @@ protected:
         }
         GameCommand command;
         command.MutableExtension(Command_ResolveCard::ext)->set_card_id(onStack->getId());
+        resolveFromUnder(caster, command, ges);
         return send(caster, command, ges);
     }
 
@@ -551,7 +553,8 @@ TEST_F(EotBuffsTest, SimpleCasesAreSupportedAndVariableOnesAreNot)
     const QString head = QStringLiteral("Name:Test Spell\nManaCost:G\nTypes:Instant\n");
     auto reasons = [&](const QString &ability) { return reasonsFor((head + ability).toUtf8().constData()); };
     EXPECT_TRUE(reasons("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | NumDef$ +3\n").isEmpty());
-    EXPECT_TRUE(reasons("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ -1 | NumDef$ -1 | KW$ Flying & Lifelink\n").isEmpty());
+    EXPECT_TRUE(
+        reasons("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ -1 | NumDef$ -1 | KW$ Flying & Lifelink\n").isEmpty());
     EXPECT_TRUE(reasons("A:SP$ PumpAll | ValidCards$ Creature.YouCtrl | NumAtt$ 2 | KW$ Trample\n").isEmpty());
     EXPECT_TRUE(reasons("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ X\nSVar:X:Count$BogusCount\n")
                     .contains("count:BogusCount"));
@@ -587,7 +590,8 @@ TEST_F(EotBuffsTest, RealCantBlockPumpIsAnEotKeywordAndUndoRemovesIt)
     GameEventStorage ges;
     ASSERT_EQ(cast(players[0], "Demonic Dread", bear, ges), Response::RespOk);
     ASSERT_TRUE(resolved(ges));
-    EXPECT_TRUE(game->eotKeywordsOf(players[1]->getPlayerId(), bear->getId()).contains(QString::fromLatin1(rules::kPumpCantBlock)));
+    EXPECT_TRUE(game->eotKeywordsOf(players[1]->getPlayerId(), bear->getId())
+                    .contains(QString::fromLatin1(rules::kPumpCantBlock)));
     GameEventStorage undoGes;
     ASSERT_EQ(undo(players[0], undoGes), Response::RespOk);
     EXPECT_TRUE(game->eotKeywordsOf(players[1]->getPlayerId(), bear->getId()).isEmpty());
@@ -668,7 +672,9 @@ TEST_F(EotBuffsTest, RealHiddenKeywordsAreSupportedAndAutomationOffChangesNothin
     EXPECT_FALSE(resolved(ges));
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
     EXPECT_FALSE(ogre->getDoesntUntapOnce());
-    EXPECT_TRUE(reasonsFor("Name:Test Spell\nManaCost:G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | KW$ HIDDEN CARDNAME can't block.\n").isEmpty());
+    EXPECT_TRUE(reasonsFor("Name:Test Spell\nManaCost:G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | KW$ HIDDEN "
+                           "CARDNAME can't block.\n")
+                    .isEmpty());
 }
 
 TEST_F(EotBuffsTest, RealCantBlockRefusesTheBlockerAndUndoAllowsItAgain)

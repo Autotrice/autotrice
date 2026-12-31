@@ -672,7 +672,7 @@ TEST_F(OpponentResolvesTest, AResolveThatPausedHalfwayStillNamesWhoPressedResolv
 }
 
 // A spell cast in response has to resolve first, so the opponent can't resolve the trigger from under it (#4449).
-TEST_F(OpponentResolvesTest, NobodyButTheControllerResolvesATriggerThatHasAResponseOnTop)
+TEST_F(OpponentResolvesTest, NobodyResolvesATriggerThatHasAResponseOnTop)
 {
     for (const int responder : {0, 1}) {
         SCOPED_TRACE(responder);
@@ -714,12 +714,8 @@ TEST_F(OpponentResolvesTest, NobodyButTheControllerResolvesATriggerThatHasARespo
         ASSERT_EQ(undo(players[responder]), Response::RespOk);
         expectNotTheirs("an undo put the response back");
 
-        ASSERT_EQ(run(players[0], command), Response::RespOk) << "the controller may, as before";
-        EXPECT_EQ(offer(players[0]), nullptr);
-        ASSERT_EQ(undo(players[0]), Response::RespOk);
-        made = offer(players[0]);
-        ASSERT_NE(made, nullptr);
-        EXPECT_EQ(toldResolver(1, made), -1) << "it came back under the response";
+        EXPECT_EQ(run(players[0], command), Response::RespContextError) << "nor may its controller (CR 608.1)";
+        EXPECT_EQ(offer(players[0]), made);
     }
 }
 
@@ -742,6 +738,23 @@ TEST_F(OpponentResolvesTest, OfTwoTriggersOnlyTheTopOneIsTheirsUntilItResolved)
     ASSERT_EQ(run(players[0], resolveCommand(players[0], top)), Response::RespOk);
     ASSERT_EQ(game->getStackOrder().size(), 1);
     EXPECT_EQ(toldResolver(1, below), players[1]->getPlayerId());
+}
+
+// CR 603.3b: a player orders their own triggers, so the lower of two resolves first if they say so (#4680).
+TEST_F(OpponentResolvesTest, AControllerResolvesTheirOwnTriggersInEitherOrder)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(upkeepOffer("Test Minion", 1, "Test Sip"), nullptr);
+    GameCommand draw;
+    draw.MutableExtension(Command_DrawCards::ext)->set_number(1);
+    ASSERT_EQ(run(players[1], draw), Response::RespOk);
+    ASSERT_EQ(game->getStackOrder().size(), 2);
+    Server_CardZone *stack = players[0]->getZones().value(ZoneNames::STACK);
+    Server_Card *below = stack->getCard(game->getStackOrder().at(0).cardId);
+    ASSERT_NE(below, nullptr);
+    EXPECT_EQ(run(players[0], resolveCommand(players[0], below)), Response::RespOk);
+    EXPECT_EQ(game->getStackOrder().size(), 1);
 }
 
 } // namespace

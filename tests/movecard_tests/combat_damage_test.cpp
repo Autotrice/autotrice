@@ -127,6 +127,10 @@ const char *kScripts[][2] = {
     {"prevent", "Name:Test Prevention\nManaCost:1 W\nTypes:Enchantment\nR:Event$ DamageDone | ActiveZones$ Battlefield "
                 "| ValidTarget$ Player | Prevent$ True | PlayerTurn$ False\n"},
     {"trampler", "Name:Test Trampler\nManaCost:3 G\nTypes:Creature Beast\nPT:4/4\nK:Trample\n"},
+    {"thorn", "Name:Test Thorn\nManaCost:5 G G\nTypes:Creature Elemental\nPT:4/4\n"
+              "S:Mode$ AssignCombatDamageAsUnblocked | ValidCard$ Card.Self | Optional$ True\n"},
+    {"rhino", "Name:Test Rhino\nManaCost:5 G G\nTypes:Creature Rhino\nPT:4/4\nK:Trample\n"
+              "S:Mode$ AssignCombatDamageAsUnblocked | ValidCard$ Card.Self | Optional$ True\n"},
     {"assassin", "Name:Test Assassin\nManaCost:1 B\nTypes:Creature Assassin\nPT:1/1\nK:Deathtouch\n"},
     {"banner", "Name:Test Banner\nManaCost:2 W\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Lifelink\n"},
@@ -140,11 +144,11 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear",     "Test Bear",       "Test Wall",  "Test Knight",   "Test Walker",     "Test Flyer",
-          "Test Spider",   "Test Ogre",       "Test Shade", "Test Fog Bank", "Test Striker",    "Test Duelist",
-          "Test Vampire",  "Test Plague Rat", "Test Toxic", "Test Star",     "Test Prevention", "Test Hush",
-          "Test Trampler", "Test Assassin",   "Test Golem", "Test Banner",   "Test Siege"}) {
+    for (const char *name : {"Test Bear",    "Test Bear",       "Test Wall",    "Test Knight",     "Test Walker",
+                             "Test Flyer",   "Test Spider",     "Test Ogre",    "Test Shade",      "Test Fog Bank",
+                             "Test Striker", "Test Duelist",    "Test Vampire", "Test Plague Rat", "Test Toxic",
+                             "Test Star",    "Test Prevention", "Test Hush",    "Test Trampler",   "Test Assassin",
+                             "Test Golem",   "Test Banner",     "Test Siege",   "Test Thorn",      "Test Rhino"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -1494,6 +1498,73 @@ TEST_F(CombatDamageTest, ExplicitDeathtouchComesFromTheCard)
     ASSERT_GE(plan->assignment_size(), 1);
     EXPECT_FALSE(plan->assignment(0).deathtouch());
     EXPECT_FALSE(plan->assignment(0).lethal());
+}
+
+// "As though it weren't blocked" is all or nothing: without trample none of it can be split off.
+TEST_F(CombatDamageTest, ExplicitAsThoughUnblockedDamageIsAllOrNothing)
+{
+    startGame();
+    Server_Card *thorn = put(players[0], "Test Thorn");
+    Server_Card *wall = put(players[1], "Test Wall");
+    attackAndAdvance({thorn});
+    GameEventStorage c;
+    ASSERT_EQ(block(players[1], wall, 0, thorn->getId(), c), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
+    const int life = players[1]->getLifeTotal();
+
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    EXPECT_NE(dealRaw(players[0], ges, rc, false,
+                      {onCreature(0, thorn->getId(), 1, wall->getId(), 1), assignment(0, thorn->getId(), 1, 3)}),
+              Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), life);
+    GameEventStorage all;
+    ResponseContainer arc(0);
+    EXPECT_EQ(dealRaw(players[0], all, arc, false, {assignment(0, thorn->getId(), 1, 4)}), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), life - 4);
+}
+
+// CR 702.19b: splitting a trampler's damage is trampling over, so each blocker is owed lethal damage first, even when
+// the trampler may also assign as though unblocked. Deathtouch lowers lethal to 1.
+TEST_F(CombatDamageTest, ExplicitSplitOfAnOptionallyUnblockedTramplerOwesLethalDamage)
+{
+    startGame();
+    Server_Card *rhino = put(players[0], "Test Rhino");
+    Server_Card *wall = put(players[1], "Test Wall");
+    attackAndAdvance({rhino});
+    GameEventStorage c;
+    ASSERT_EQ(block(players[1], wall, 0, rhino->getId(), c), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
+    const int life = players[1]->getLifeTotal();
+
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    EXPECT_NE(dealRaw(players[0], ges, rc, false,
+                      {onCreature(0, rhino->getId(), 1, wall->getId(), 1), assignment(0, rhino->getId(), 1, 3)}),
+              Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), life);
+    GameEventStorage all;
+    ResponseContainer arc(0);
+    EXPECT_EQ(dealRaw(players[0], all, arc, false, {assignment(0, rhino->getId(), 1, 4)}), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), life - 4);
+}
+
+// CR 702.164: toxic applies to combat damage however it was assigned.
+TEST_F(CombatDamageTest, ExplicitAssignmentsAddToxicPoison)
+{
+    startGame();
+    Server_Card *toxic = put(players[0], "Test Toxic");
+    attackAndAdvance({toxic});
+    GameEventStorage c;
+    ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
+    const int poisonId = players[1]->getPoisonCounterId();
+    ASSERT_NE(poisonId, -1);
+    const int before = players[1]->getCounters().value(poisonId)->getCount();
+
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    ASSERT_EQ(dealRaw(players[0], ges, rc, false, {assignment(0, toxic->getId(), 1, 1)}), Response::RespOk);
+    EXPECT_EQ(players[1]->getCounters().value(poisonId)->getCount(), before + 1);
 }
 
 TEST_F(CombatDamageTest, CommanderDamageGoesThroughTheCounterOnceAndUndoesCleanly)

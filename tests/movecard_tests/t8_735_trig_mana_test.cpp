@@ -377,6 +377,7 @@ protected:
                 Command_ResolveCard cmd;
                 cmd.set_card_id(spell->getId());
                 ResponseContainer rc(0);
+                resolveFromUnder(player, cmd.card_id(), ges);
                 EXPECT_EQ(player->cmdResolveCard(cmd, rc, ges), Response::RespOk);
                 return spell;
             }
@@ -392,6 +393,7 @@ protected:
         cmd.set_card_id(card->getId());
         ResponseContainer rc(0);
         GameEventStorage ges;
+        resolveFromUnder(player, cmd.card_id(), ges);
         ASSERT_EQ(player->cmdResolveCard(cmd, rc, ges), Response::RespOk);
     }
 

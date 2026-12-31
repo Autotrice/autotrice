@@ -239,6 +239,7 @@ protected:
         Command_ResolveCard cmd;
         cmd.set_card_id(card ? card->getId() : 12345);
         ResponseContainer rc(0);
+        resolveFromUnder(player, cmd.card_id(), ges);
         return player->cmdResolveCard(cmd, rc, ges);
     }
 };
@@ -289,6 +290,7 @@ void chooseSource(Server_Game *game, Server_Player *caster, Server_Card *ward, c
     cmd.set_card_id(ward->getId());
     ResponseContainer rc(0);
     GameEventStorage ges;
+    resolveFromUnder(caster, cmd.card_id(), ges);
     ASSERT_EQ(caster->cmdResolveCard(cmd, rc, ges), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     GameEventStorage done;

@@ -87,7 +87,7 @@ protected:
     }
 
 private:
-    QList<int> messageSizeOverTime, messageCountOverTime, commandCountOverTime;
+    QList<int> messageSizeOverTime, messageCountOverTime, commandCountOverTime, roomCommandCountOverTime;
     SystemMonotonicClock ownedClock;
     MonotonicClock *clock;
     qint64 lastDataMs, lastActionMs;
@@ -198,7 +198,7 @@ public:
     int getLastCommandTime() const override;
     bool addSaidMessageSize(int size) override;
     /// Adds @p weight commands to the flood-counting window; false when that is more than the server allows.
-    bool countCommands(int weight);
+    bool countCommands(int weight, QList<int> &countOverTime);
     virtual void processCommandContainer(const CommandContainer &cont);
 
     void sendProtocolItem(const Response &item) override;

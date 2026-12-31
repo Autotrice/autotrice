@@ -32,7 +32,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -227,6 +226,7 @@ protected:
         Command_ResolveCard cmd;
         cmd.set_card_id(card->getId());
         ResponseContainer rc(0);
+        resolveFromUnder(player, cmd.card_id(), ges);
         return player->cmdResolveCard(cmd, rc, ges);
     }
 

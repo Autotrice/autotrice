@@ -3011,13 +3011,21 @@ Server_Player::cmdSetDesignation(const Command_SetDesignation &cmd, ResponseCont
             return Response::RespNameNotFound;
         }
     }
-    // CR 724, CR 725: outside a judge, only the active player or the holder moves the monarch or the initiative.
+    // CR 724, CR 725: outside a judge, only the active player or the holder moves the monarch or the initiative,
+    // except that a player takes it for themselves while something they control is resolving. Combat damage to the
+    // holder needs no case of its own: only the active player's creatures attack (CR 508.1).
     // CR 702.131: the city's blessing is a player's own.
     if (!isJudge() && ges.getForcedByJudge() == -1) {
-        const bool allowed =
-            cmd.designation() == Command_SetDesignation::CITYS_BLESSING
-                ? target == playerId
-                : game->getActivePlayer() == playerId || game->getDesignationHolder(cmd.designation()) == playerId;
+        // With automation off the top of the stack, or the waiting prompt, is what is resolving.
+        const PendingResolve *pending = game->getPendingResolve();
+        const bool resolving =
+            (!game->getStackOrder().isEmpty() && game->getStackOrder().last().playerId == playerId) ||
+            (pending && pending->casterId == playerId);
+        const bool allowed = cmd.designation() == Command_SetDesignation::CITYS_BLESSING
+                                 ? target == playerId
+                                 : game->getActivePlayer() == playerId ||
+                                       game->getDesignationHolder(cmd.designation()) == playerId ||
+                                       (target == playerId && resolving);
         if (!allowed) {
             return Response::RespContextError;
         }
@@ -3341,8 +3349,21 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
     const QList<StackRef> &order = game->getStackOrder(); // bottom to top; a grouped offer is one entry
     const int position = order.indexOf(StackRef{playerId, card->getId()});
     const PendingResolve *asking = game->getPendingResolve();
+    // CR 603.3b: a player orders their own triggers, and nothing here reorders the stack, so one of them may resolve
+    // from under the others.
+    const auto onlyOwnTriggersAbove = [&](int from) {
+        for (int i = from; i < order.size(); ++i) {
+            Server_AbstractPlayer *owner = game->getPlayers().value(order[i].playerId);
+            Server_CardZone *theirStack = owner ? owner->getZones().value(ZoneNames::STACK) : nullptr;
+            const Server_Card *entry = theirStack ? theirStack->getCard(order[i].cardId) : nullptr;
+            if (order[i].playerId != playerId || !entry || !entry->isOfferedTrigger() || entry->isOfferedAbility()) {
+                return false;
+            }
+        }
+        return true;
+    };
     if (!isJudge() && ges.getForcedByJudge() == -1 && position >= 0 && position != order.size() - 1 &&
-        !(asking && asking->cardId == card->getId())) {
+        !(asking && asking->cardId == card->getId()) && !onlyOwnTriggersAbove(position)) {
         const Event_GameLogNotice event =
             gaplog::resolveRefusedNotice(-1, serverrules::publicIdentityOf(card).name, {},
                                          QStringLiteral("what is above it on the stack resolves first"), true);

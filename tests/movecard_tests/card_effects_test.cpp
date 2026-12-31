@@ -976,6 +976,7 @@ protected:
         Command_ResolveCard cmd;
         cmd.set_card_id(card ? card->getId() : 12345);
         ResponseContainer rc(0);
+        resolveFromUnder(player, cmd.card_id(), ges);
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
@@ -4067,6 +4068,7 @@ TEST_F(TokenEffectsTest, TokenOwnerOpponentAndTriggeredCardControllerWithUndo)
     mv->mutable_cards_to_move()->add_card()->set_card_id(p1Bear->getId());
     ResponseContainer rc(0);
     GameEventStorage moveGes;
+    resolveFromUnder(players[1], moveCmd, moveGes);
     ASSERT_EQ(players[1]->processGameCommand(moveCmd, rc, moveGes), Response::RespOk);
 
     Server_Card *triggerOffer = nullptr;
@@ -4190,6 +4192,7 @@ TEST_F(CardEffectsTest, EvendoStyleLandEntersTappedThroughZoneChangeEffect)
     command.MutableExtension(Command_ResolveCard::ext)->set_card_id(reanim->getId());
     ResponseContainer rc(0);
     GameEventStorage ges;
+    resolveFromUnder(players[0], command, ges);
     ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Evendo"), 0);
     Server_Card *onTable = nullptr;
@@ -4286,6 +4289,7 @@ protected:
     static Response::ResponseCode run(Server_Player *player, const GameCommand &command, GameEventStorage &ges)
     {
         ResponseContainer rc(0);
+        resolveFromUnder(player, command, ges);
         return player->processGameCommand(command, rc, ges);
     }
 
@@ -5819,6 +5823,7 @@ protected:
 
     Response::ResponseCode send(Server_Player *player, const GameCommand &command, GameEventStorage &ges)
     {
+        resolveFromUnder(player, command, ges);
         return player->processGameCommand(command, rc, ges);
     }
 

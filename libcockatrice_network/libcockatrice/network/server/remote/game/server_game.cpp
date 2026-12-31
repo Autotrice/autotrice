@@ -10845,8 +10845,8 @@ Response::ResponseCode Server_Game::offerDraw(int playerId, GameEventStorage &ge
     if ((!match && !pod) || (match && match->isDecided()) || (pod && pod->isDecided())) {
         return Response::RespFunctionNotAllowed;
     }
-    if (const Response::ResponseCode refusal = drawVoteRefusal(playerId); refusal != Response::RespOk) {
-        return refusal;
+    if (const Response::ResponseCode verdict = drawVoteRefusal(playerId); verdict != Response::RespOk) {
+        return verdict;
     }
     if (drawOfferedBy == playerId) {
         return Response::RespOk;
@@ -10867,8 +10867,8 @@ Response::ResponseCode Server_Game::acceptDraw(int playerId, GameEventStorage &g
     if ((!match && !pod) || (match && match->isDecided()) || (pod && pod->isDecided())) {
         return Response::RespFunctionNotAllowed;
     }
-    if (const Response::ResponseCode refusal = drawVoteRefusal(playerId); refusal != Response::RespOk) {
-        return refusal;
+    if (const Response::ResponseCode verdict = drawVoteRefusal(playerId); verdict != Response::RespOk) {
+        return verdict;
     }
     if (drawOfferedBy < 0 || drawOfferedBy == playerId) {
         return Response::RespContextError; // nothing to accept, or your own offer

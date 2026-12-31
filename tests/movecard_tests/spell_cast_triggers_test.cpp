@@ -454,6 +454,7 @@ protected:
         cmd->set_x(0);
         cmd->set_y(0);
         GameEventStorage ges;
+        resolveFromUnder(player, command, ges);
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         return response;
@@ -466,6 +467,7 @@ protected:
         auto *cmd = command.MutableExtension(Command_ResolveCard::ext);
         cmd->set_card_id(card->getId());
         GameEventStorage ges;
+        resolveFromUnder(player, command, ges);
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         return response;
@@ -488,6 +490,7 @@ protected:
             cmd->add_sources()->set_card_id(source->getId());
         }
         GameEventStorage ges;
+        resolveFromUnder(player, command, ges);
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         return response;
@@ -501,6 +504,7 @@ protected:
         cmd->set_card_id(card->getId());
         cmd->set_ability_index(abilityIndex);
         GameEventStorage ges;
+        resolveFromUnder(player, command, ges);
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         return response;
@@ -612,6 +616,7 @@ TEST_F(SpellCastTriggersTest, CastingOffersMatchingWatchersOnEachControllersStac
     Command_ResolveCard cmd;
     cmd.set_card_id(mine[0]->getId());
     GameEventStorage ges;
+    resolveFromUnder(players[0], cmd.card_id(), ges);
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
@@ -753,6 +758,7 @@ TEST_F(SpellCastTriggersTest, RealWhenYouCastThisSpellCardOffersItsTriggerAndRes
     Command_ResolveCard cmd;
     cmd.set_card_id(mine[0]->getId());
     GameEventStorage ges;
+    resolveFromUnder(players[0], cmd.card_id(), ges);
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
     Command_UndoResolve undo;
@@ -854,6 +860,7 @@ TEST_F(SpellCastTriggersTest, MultiCardMoveCastEvaluatesCountsInOrder)
     cmd->set_x(0);
     cmd->set_y(0);
     GameEventStorage ges;
+    resolveFromUnder(players[0], command, ges);
     ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
     ges.sendToGame(game);
 
@@ -905,6 +912,7 @@ TEST_F(SpellCastTriggersTest, GreenPermanentCastWatcherPutsCountersOnEachCreatur
         Command_ResolveCard cmd;
         cmd.set_card_id(mine[0]->getId());
         GameEventStorage ges;
+        resolveFromUnder(player, cmd.card_id(), ges);
         ASSERT_EQ(player->cmdResolveCard(cmd, rc, ges), Response::RespOk);
     };
 
@@ -999,6 +1007,7 @@ TEST_F(SpellCastTriggersTest, AdventureHalfDoesNotOfferTheFrontFacesSelfTrigger)
     Command_ResolveCard resolve;
     resolve.set_card_id(knight->getId());
     GameEventStorage ges;
+    resolveFromUnder(players[0], resolve.card_id(), ges);
     ASSERT_EQ(players[0]->cmdResolveCard(resolve, rc, ges), Response::RespOk);
     ASSERT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
     Server_Card *exiled = zone(players[0], ZoneNames::EXILE)->getCards().first();
@@ -1387,6 +1396,7 @@ TEST_F(SpellCastTriggersTest, SpentManaOfAPalaceOnAManaAbilityOffersNothing)
         cmd->set_card_id(card->getId());
         cmd->set_ability_index(0);
         GameEventStorage ges;
+        resolveFromUnder(players[0], command, ges);
         const Response::ResponseCode response = players[0]->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         return response;

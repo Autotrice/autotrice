@@ -6,6 +6,7 @@
 #include "server_response_containers.h"
 
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 
@@ -24,6 +25,26 @@ inline void passAsJudge(const GameCommand &command, GameEventStorage &ges)
 {
     if (command.HasExtension(Command_NextTurn::ext) || command.HasExtension(Command_SetActivePhase::ext)) {
         ges.setForcedByJudge(0);
+    }
+}
+
+/// #4680: a seat resolves the top of the stack. A test about what a resolution does, not about the order, resolves from
+/// under as a judge's.
+template <typename Player> inline void resolveFromUnder(Player *player, int cardId, GameEventStorage &ges)
+{
+    const auto &order = player->getGame()->getStackOrder(); // bottom to top
+    for (int i = 0; i + 1 < order.size(); ++i) {
+        if (order[i].playerId == player->getPlayerId() && order[i].cardId == cardId) {
+            ges.setForcedByJudge(player->getPlayerId());
+        }
+    }
+}
+
+template <typename Player>
+inline void resolveFromUnder(Player *player, const GameCommand &command, GameEventStorage &ges)
+{
+    if (command.HasExtension(Command_ResolveCard::ext)) {
+        resolveFromUnder(player, command.GetExtension(Command_ResolveCard::ext).card_id(), ges);
     }
 }
 

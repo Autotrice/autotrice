@@ -580,6 +580,30 @@ TEST_F(InfectkwTest, RedirectedInfectCombatDamageChecksCounterLinesWhereItLands)
     EXPECT_EQ(bear->getCounter(bear->counterIdForType("M1M1")), 0);
 }
 
+/// #2992, #4679: hand-sent damage redirected to a player checks the counter lines there too.
+TEST_F(InfectkwTest, RedirectedHandSentToxicDamageChecksCounterLinesWhereItLands)
+{
+    startGame(true);
+    table(players[0], "Test Cure");
+    Server_Card *snake = table(players[0], "Test Snake");
+    Server_Card *spell = put(players[0], "Test Backfire", ZoneNames::STACK);
+    GameEventStorage cast;
+    ASSERT_EQ(resolve(players[0], spell, cast), Response::RespOk);
+    attack(snake, nullptr);
+    Command_DealCombatDamage cmd;
+    auto *a = cmd.add_assignments();
+    a->set_source_player_id(0);
+    a->set_source_card_id(snake->getId());
+    a->set_target_player_id(1);
+    a->set_target_card_id(-1);
+    a->set_amount(2);
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    EXPECT_EQ(players[0]->cmdDealCombatDamage(cmd, rc, ges), Response::RespContextError);
+    EXPECT_EQ(poisonOf(players[0]), 0);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
 /// #3019, #4679: hand-sent infect damage redirected to a player is poison (CR 702.90b), whatever flag is sent.
 TEST_F(InfectkwTest, RedirectedHandSentInfectDamageGivesPoisonWhateverIsSent)
 {

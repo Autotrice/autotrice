@@ -3771,7 +3771,8 @@ Server_AbstractPlayer::cmdDumpZone(const Command_DumpZone &cmd, ResponseContaine
         }
     }
     if (zone->getType() == ServerInfo_Zone::HiddenZone) {
-        zone->setCardsBeingLookedAt(numberCards);
+        // -1 asks for the whole zone, so every card in it counts as looked at.
+        zone->setCardsBeingLookedAt(numberCards == -1 ? int(cards.size()) : numberCards);
 
         Event_DumpZone event;
         event.set_zone_owner_id(otherPlayer->getPlayerId());

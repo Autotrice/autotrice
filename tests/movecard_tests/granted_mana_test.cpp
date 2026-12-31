@@ -490,6 +490,7 @@ protected:
     static Response::ResponseCode runCommand(Server_Player *player, const GameCommand &cmd, GameEventStorage &ges)
     {
         ResponseContainer rc(0);
+        resolveFromUnder(player, cmd, ges);
         return player->processGameCommand(cmd, rc, ges);
     }
 
@@ -519,6 +520,7 @@ Response::ResponseCode activateByKey(Server_Player *player, const Server_Card *c
     *command.MutableExtension(Command_ActivateAbility::ext) = cmd;
     ResponseContainer rc(0);
     GameEventStorage ges;
+    resolveFromUnder(player, command, ges);
     return player->processGameCommand(command, rc, ges);
 }
 
@@ -552,6 +554,7 @@ Response::ResponseCode resolveAbility(Server_Player *player, Server_Player *targ
     }
     Command_ResolveCard resolve;
     resolve.set_card_id(ability->getId());
+    resolveFromUnder(player, resolve.card_id(), ges);
     return player->cmdResolveCard(resolve, rc, ges);
 }
 

@@ -268,6 +268,7 @@ protected:
             ui->sentEvents.clear();
         }
         GameEventStorage ges;
+        resolveFromUnder(player, command, ges);
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
         // A rewind resync (for example when an undo gives a card back its old id) sends the events and full state
         // inside processGameCommand; otherwise they stay in ges until the caller sends them.

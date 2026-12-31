@@ -2987,6 +2987,24 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             a->set_source_player_id(pid);
             a->set_trample_over(source.attack && source.attack->blocked &&
                                 combatKeywordsOf(library, card).contains(QStringLiteral("Trample")));
+            // CR 702.164c: toxic adds poison to combat damage dealt to a player, however it was assigned.
+            int toxic = 0;
+            const bool toxicRead = toxicOf(combatKeywordsOf(library, card), toxic);
+            if (amount > 0 && !toxicRead) {
+                addIssue(out, Plan::Issue::INFO, pid, cid,
+                         QStringLiteral("%1 has toxic with an amount the server can't read: add the poison by hand")
+                             .arg(nameOf(card)));
+            } else if (amount > 0 && toxic > 0) {
+                if (victim->getPoisonCounterId() == -1) {
+                    refuse(QStringLiteral("%1 has no poison counter").arg(victim->getPlayerName()), pid, cid);
+                    continue;
+                }
+                toxicOwed[victim->getPlayerId()] += toxic;
+                addIssue(out, Plan::Issue::INFO, pid, cid,
+                         QStringLiteral("%1 has toxic: %2 gets %3 poison counter(s) if it takes the damage")
+                             .arg(nameOf(card), victim->getPlayerName())
+                             .arg(toxic));
+            }
         }
 
         for (auto it = sources.cbegin(); it != sources.cend(); ++it) {
@@ -3013,13 +3031,25 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                     QStringLiteral("%1 assigns all its damage to that creature or none of it").arg(nameOf(source.card)),
                     pid, cid);
             }
+            if (!source.attack->blocked || source.toDefender == 0 || keywords.contains(kDivideAnyKeyword)) {
+                continue;
+            }
+            // "As though it weren't blocked" is all or nothing (CR 609.4): a choice not taken for all of the damage is
+            // not taken, so what gets past the blockers has to trample over them.
+            bool optional = false;
+            const bool asUnblocked = combatAssignsAsUnblocked(game, library, source.card, pid, &optional);
+            if (asUnblocked && (!optional || source.toDefender == source.total)) {
+                continue;
+            }
+            if (!keywords.contains(QStringLiteral("Trample"))) {
+                refuse(QStringLiteral("%1 assigns all its damage as though it weren't blocked, or none of it")
+                           .arg(nameOf(source.card)),
+                       pid, cid);
+                continue;
+            }
             // CR 702.19b: a trampler reaches past its blockers only once each has been assigned lethal damage. A
             // banded block hands the division to the defending player, who owes none (CR 702.22j).
-            bool optional = false;
-            if (!source.attack->blocked || source.toDefender == 0 || !keywords.contains(QStringLiteral("Trample")) ||
-                keywords.contains(kDivideAnyKeyword) ||
-                combatAssignsAsUnblocked(game, library, source.card, pid, &optional) ||
-                groupHandsOverDamage(library, bandingGroupCards(game, source.attack->blockers))) {
+            if (groupHandsOverDamage(library, bandingGroupCards(game, source.attack->blockers))) {
                 continue;
             }
             const bool deathtouch = effectsupport::keywordDamageOf(keywords).deathtouch;
@@ -4211,11 +4241,7 @@ QString CombatResolver::deal(Server_Player *dealer,
             },
             [&](const damageplanner::CombatHit &hit, const effectsupport::DamageRedirect &redirect) -> QString {
                 // #2992: plan() judged the damage where it was aimed. The counters it puts where it lands (-1/-1 on a
-                // creature, poison from infect or toxic on a player) need the same check; damage sent by hand is the
-                // players'.
-                if (cmd.assignments_size() != 0) {
-                    return {};
-                }
+                // creature, poison from infect or toxic on a player) need the same check, hand-sent damage too.
                 const CombatAssignment &a = plan.assignment(hit.index);
                 const QStringList keywords = combatKeywordsOf(library, hit.source);
                 const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(keywords);
@@ -4831,8 +4857,7 @@ QString CombatResolver::deal(Server_Player *dealer,
         }
         int toxic = 0;
         const Server_Card *toxicSource = sourceCard ? sourceCard : h.source;
-        if (cmd.assignments_size() == 0 && toxicOf(combatKeywordsOf(library, toxicSource), toxic) && toxic > 0 &&
-            victim->getPoisonCounterId() != -1) {
+        if (toxicOf(combatKeywordsOf(library, toxicSource), toxic) && toxic > 0 && victim->getPoisonCounterId() != -1) {
             if (const int landed = givePoison(victim, controller, toxic); landed > 0) {
                 summary += QStringLiteral("; %1 gets %2 poison counter(s) from toxic")
                                .arg(victim->getPlayerName())

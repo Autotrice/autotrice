@@ -171,8 +171,8 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Study", "Test Plunge", "Test Heal Three", "Well of Lost Dreams", "Test Scent",
-                             "Test Scent Target"}) {
+    for (const char *name :
+         {"Test Study", "Test Plunge", "Test Heal Three", "Well of Lost Dreams", "Test Scent", "Test Scent Target"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -301,6 +301,7 @@ protected:
         Command_ResolveCard cmd;
         cmd.set_card_id(card ? card->getId() : 12345);
         ResponseContainer rc(0);
+        resolveFromUnder(player, cmd.card_id(), ges);
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
@@ -316,6 +317,7 @@ protected:
         cmd->set_target_card_id(target->getId());
         ResponseContainer rc(0);
         GameEventStorage ges;
+        resolveFromUnder(from, command, ges);
         return from->processGameCommand(command, rc, ges);
     }
 
@@ -465,6 +467,7 @@ TEST_F(T8796aGame, WellOfLostDreamsOffersUpToTheLifeGained)
         GameCommand command;
         command.MutableExtension(Command_ResolveCard::ext)->set_card_id(heal->getId());
         ResponseContainer rc(0);
+        resolveFromUnder(players[0], command, ges);
         ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
     }
     ges.sendToGame(game);

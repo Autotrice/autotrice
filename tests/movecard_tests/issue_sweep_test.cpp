@@ -1,5 +1,6 @@
 /** @file issue_sweep_test.cpp
- *  @brief Server bugs from live play, reproduced from real Forge scripts (read from FORGE_CARDSFOLDER; skipped when unset).
+ *  @brief Server bugs from live play, reproduced from real Forge scripts (read from FORGE_CARDSFOLDER; skipped when
+ * unset).
  *  @ingroup Tests
  */
 
@@ -8,44 +9,42 @@
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_capabilities.h"
 #include "game/server_sba.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
+#include <QProcessEnvironment>
 #include <QString>
 #include <gtest/gtest.h>
-#include <memory>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
-#include <libcockatrice/protocol/pb/command_create_token.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include "game/server_rules_capabilities.h"
-#include <libcockatrice/protocol/pb/response_card_support.pb.h>
-#include <QFile>
-#include <QProcessEnvironment>
-
+#include <memory>
 
 namespace
 {
@@ -99,7 +98,6 @@ public:
     }
 };
 
-
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -116,8 +114,8 @@ QString realScript(const QString &file)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "The Great Henge", "Herd Heirloom", "Aerid Konstrari", "Soul Warden",
-                             "Reckless Fireweaver"}) {
+    for (const char *name :
+         {"Test Bear", "The Great Henge", "Herd Heirloom", "Aerid Konstrari", "Soul Warden", "Reckless Fireweaver"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -141,8 +139,9 @@ protected:
     void SetUp() override
     {
         rng = &testRng;
-        for (const QString &file : {QString("t/the_great_henge.txt"), QString("h/herd_heirloom.txt"), QString("a/aerid_konstrari.txt"),
-                                  QString("s/soul_warden.txt"), QString("r/reckless_fireweaver.txt")}) {
+        for (const QString &file :
+             {QString("t/the_great_henge.txt"), QString("h/herd_heirloom.txt"), QString("a/aerid_konstrari.txt"),
+              QString("s/soul_warden.txt"), QString("r/reckless_fireweaver.txt")}) {
             const QString text = realScript(file);
             if (!text.isEmpty()) {
                 server.library.addScript(file, text);
@@ -220,6 +219,7 @@ protected:
     Response::ResponseCode send(Server_Player *player, const GameCommand &command)
     {
         last = std::make_unique<GameEventStorage>();
+        resolveFromUnder(player, command, *last);
         return player->processGameCommand(command, rc, *last);
     }
 
