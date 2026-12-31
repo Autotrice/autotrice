@@ -243,7 +243,6 @@ protected:
         ResponseContainer rc(0);
         return player->cmdResolveCard(cmd, rc, ges);
     }
-
 };
 
 } // namespace
