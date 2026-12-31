@@ -8,6 +8,7 @@
 // The family covers only that form (see EffectCheck::applies); the built-in table has every other pump. A
 // `Flashback:<cost>` stays there too, with its old reasons: its price is not the card's mana cost.
 
+#include "../check_context.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../play_permission_static.h"
@@ -64,10 +65,7 @@ void registerFlashbackGrantChecks(EffectRegistry &registry)
 {
     EffectCheck check;
     check.applies = isFlashbackPump;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkFlashbackPump(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkFlashbackPump;
+    check.check = listCheck(checkFlashbackPump);
     // #2283: checkFlashbackPump judges Defined$ against the card forms the handler reads; a player stays manual.
     check.readsDefined = [](const ScriptAbility &, const QString &) { return false; };
     registry.add(QStringLiteral("Pump"), check);

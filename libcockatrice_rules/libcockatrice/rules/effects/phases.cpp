@@ -14,9 +14,11 @@
 // WontPhaseInNormal$, AnyNumber$ and Tapped$ forms (Tapped$ only on the remembered toggle), UnlessCost$, Condition*.
 // The refusals are pinned in t8_691d_phases_refusal_tests_test.cpp.
 
+#include "../check_context.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../link_condition.h"
+#include "../refusal_reason.h"
 #include "../target_spec.h"
 #include "../token_effect.h"
 #include "../valid_selector.h"
@@ -142,7 +144,7 @@ QStringList checkEndTurn(const ScriptAbility &ability, bool playerChosen, const 
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     if (ability.has(QStringLiteral("Defined"))) {
         const QString who = ability.param(QStringLiteral("Defined")).trimmed();
-        reasons.removeAll(QStringLiteral("defined:EndTurn.") + who);
+        settle(reasons, RefusalReason::defined(QStringLiteral("EndTurn"), who));
         if (who != QLatin1String("ActivePlayer")) {
             reasons.append(QStringLiteral("param:EndTurn.Defined"));
         }
@@ -171,7 +173,7 @@ QStringList checkEndOfTurn(const ScriptAbility &ability, bool playerChosen, cons
     }
     if (ability.has(QStringLiteral("Defined"))) {
         const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
-        reasons.removeAll(QStringLiteral("defined:EndOfTurn.") + defined);
+        settle(reasons, RefusalReason::defined(QStringLiteral("EndOfTurn"), defined));
         if (!DefinedSpec::parse(defined).isSupported()) {
             reasons.append(QStringLiteral("defined:EndOfTurn.") + defined);
         }
@@ -204,38 +206,23 @@ QStringList checkReverseTurnOrder(const ScriptAbility &ability, bool playerChose
 void registerPhasesChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkPhases(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkPhases;
+    check.check = listCheck(checkPhases);
     registry.add(QStringLiteral("Phases"), check);
 
     EffectCheck endTurn;
-    endTurn.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkEndTurn(ability, playerChosen, nullptr);
-    };
-    endTurn.checkWithSvars = checkEndTurn;
+    endTurn.check = listCheck(checkEndTurn);
     registry.add(QStringLiteral("EndTurn"), endTurn);
 
     EffectCheck endOfTurn;
-    endOfTurn.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkEndOfTurn(ability, playerChosen, nullptr);
-    };
-    endOfTurn.checkWithSvars = checkEndOfTurn;
+    endOfTurn.check = listCheck(checkEndOfTurn);
     registry.add(QStringLiteral("EndOfTurn"), endOfTurn);
 
     EffectCheck endCombatPhase;
-    endCombatPhase.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkEndCombatPhase(ability, playerChosen, nullptr);
-    };
-    endCombatPhase.checkWithSvars = checkEndCombatPhase;
+    endCombatPhase.check = listCheck(checkEndCombatPhase);
     registry.add(QStringLiteral("EndCombatPhase"), endCombatPhase);
 
     EffectCheck reverseTurnOrder;
-    reverseTurnOrder.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkReverseTurnOrder(ability, playerChosen, nullptr);
-    };
-    reverseTurnOrder.checkWithSvars = checkReverseTurnOrder;
+    reverseTurnOrder.check = listCheck(checkReverseTurnOrder);
     registry.add(QStringLiteral("ReverseTurnOrder"), reverseTurnOrder);
 }
 

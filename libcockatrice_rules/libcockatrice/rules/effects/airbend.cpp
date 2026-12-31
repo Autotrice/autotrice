@@ -9,6 +9,7 @@
 // Stack) or a Defined$ subject (Targeted, TriggeredTarget, Valid <selector>...). Player targets and every other
 // parameter are refused with their own reason.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
 
@@ -52,10 +53,7 @@ QStringList checkAirbend(const ScriptAbility &ability, bool playerChosen, const 
 void registerAirbendChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkAirbend(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkAirbend;
+    check.check = listCheck(checkAirbend);
     check.changesBoard = true;
     registry.add(QStringLiteral("Airbend"), check);
 }

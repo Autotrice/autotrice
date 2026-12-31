@@ -8,6 +8,7 @@
 // the card onto the caster's battlefield; `Zone$ Library` puts it into their library at a random place
 // (`LibraryPosition$ 0`: on top). `Tapped$ True` makes those battlefield cards enter tapped.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
 #include "../link_condition.h"
 #include "../script_support.h"
@@ -339,23 +340,16 @@ bool changeCombatantsAfterMadeCard(const ScriptAbility &ability, const QMap<QStr
 void registerMakeCardChecks(EffectRegistry &registry)
 {
     EffectCheck makeCard;
-    makeCard.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkMakeCard(ability, playerChosen);
-    };
-    makeCard.checkWithSvars = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars) {
-        return checkMakeCard(ability, playerChosen, svars);
-    };
-    makeCard.checkWithScope = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars,
-                                 const TriggerScope &triggerScope) {
-        return checkMakeCard(ability, playerChosen, svars, triggerScope);
-    };
+    makeCard.check = listCheck(
+        [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars,
+           const TriggerScope &triggerScope) { return checkMakeCard(ability, playerChosen, svars, triggerScope); });
+    makeCard.judgesScope = true;
     makeCard.changesHand = true;
     makeCard.changesBoard = true;
     registry.add(QStringLiteral("MakeCard"), makeCard);
 
     EffectCheck draft;
-    draft.check = [](const ScriptAbility &ability, bool playerChosen) { return checkDraft(ability, playerChosen); };
-    draft.checkWithSvars = checkDraft;
+    draft.check = listCheck(checkDraft);
     draft.changesHand = true;
     registry.add(QStringLiteral("Draft"), draft);
 }

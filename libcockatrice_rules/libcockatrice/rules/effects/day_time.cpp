@@ -6,6 +6,7 @@
 // (night becomes day, everything else becomes night - The Celestus). The game keeps one day/night state; a change
 // notes a Mode$ DayTimeChanges event.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
 
 namespace rules
@@ -30,7 +31,7 @@ QStringList checkDayTime(const ScriptAbility &ability, bool playerChosen)
 void registerDayTimeChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkDayTime;
+    check.check = listCheck(checkDayTime);
     check.changesBoard = true;
     registry.add(QStringLiteral("DayTime"), check);
 }

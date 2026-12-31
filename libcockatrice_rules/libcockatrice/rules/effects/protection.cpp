@@ -3,6 +3,8 @@
 // Protection (gain protection from a colour until end of turn): the support side. The resolve side is
 // game/effects/protection_handler.cpp in the network library.
 
+#include "../chain_reads.h"
+#include "../check_context.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../protection_choices.h"
@@ -134,13 +136,25 @@ bool parseProtectionChoices(const QString &list, QList<ProtectionChoice> &out)
     return !out.isEmpty();
 }
 
+namespace
+{
+/// Protection of an earlier link's target.
+void protectionInContext(const CheckContext &context, CheckResult &out)
+{
+    const ScriptAbility &ability = context.ability;
+    // PROTECTION-PARENT-TARGET: `Protection | Defined$ Targeted` with no ValidTgts$ protects the permanent an
+    // earlier targeted link chose (the handler refuses a player or a card that has left, per resolve).
+    if (context.hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
+        ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted")) {
+        out.settle(RefusalReason::defined({}, QStringLiteral("Protection")));
+    }
+}
+} // namespace
+
 void registerProtectionChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkProtection(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkProtection;
+    check.check = inContext(listCheck(checkProtection), protectionInContext);
     check.changesBoard = true;
     registry.add(QStringLiteral("Protection"), check);
 }

@@ -42,6 +42,7 @@
 #include <libcockatrice/rules/memory_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/pt_static.h>
+#include <libcockatrice/rules/refusal_reason.h>
 #include <libcockatrice/rules/scoped_value.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_mode.h>
@@ -1535,7 +1536,8 @@ typeGrantOf(const rules::ScriptAbility &ability, const QMap<QString, QString> &s
     bool remove = false;
     if (grant.present && rules::TypeGrant::removesLandTypesOf(ability) &&
         grant.unsupported.contains(QStringLiteral("param:Continuous.RemoveLandTypes"))) {
-        grant.unsupported.removeAll(QStringLiteral("param:Continuous.RemoveLandTypes"));
+        rules::settle(grant.unsupported,
+                      rules::RefusalReason::param(QStringLiteral("Continuous"), QStringLiteral("RemoveLandTypes")));
         remove = true;
     }
     if (removesLandTypes) {
@@ -1550,7 +1552,8 @@ rules::TypeGrant typeGrantOf(const rules::CardFace &face, const rules::ScriptAbi
     bool remove = false;
     if (grant.present && rules::TypeGrant::removesLandTypesOf(ability) &&
         grant.unsupported.contains(QStringLiteral("param:Continuous.RemoveLandTypes"))) {
-        grant.unsupported.removeAll(QStringLiteral("param:Continuous.RemoveLandTypes"));
+        rules::settle(grant.unsupported,
+                      rules::RefusalReason::param(QStringLiteral("Continuous"), QStringLiteral("RemoveLandTypes")));
         remove = true;
     }
     if (removesLandTypes) {

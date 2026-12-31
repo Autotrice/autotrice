@@ -5,13 +5,13 @@
  *  @ingroup Tests
  */
 
-#include "keep_hands_test_helper.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_abstract_player.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "keep_hands_test_helper.h"
 #include "libcockatrice/protocol/pb/response.pb.h"
 #include "libcockatrice/protocol/pb/server_message.pb.h"
 #include "libcockatrice/server/dev/servatrice_in_memory_database_interface.h"
@@ -58,6 +58,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/check_context.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -103,10 +104,9 @@ public:
         }
         original = *registered;
         rules::EffectCheck switchedOn = original;
-        switchedOn.check = [check = original.check](const rules::ScriptAbility &ability, bool playerChosen) {
-            QStringList reasons = check(ability, playerChosen);
-            reasons.removeAll(QStringLiteral("controlPlayer:no-client"));
-            return reasons;
+        switchedOn.check = [check = original.check](const rules::CheckContext &context, rules::CheckResult &out) {
+            check(context, out);
+            out.settle(rules::RefusalReason::fromLegacy(QStringLiteral("controlPlayer:no-client")));
         };
         rules::EffectRegistry::instance().add(QStringLiteral("ControlPlayer"), switchedOn);
     }

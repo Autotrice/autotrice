@@ -3,6 +3,8 @@
 // Manifest, ManifestDread and Incubate: the support side. The resolve side is game/effects/manifest_handler.cpp in
 // the network library.
 
+#include "../chain_reads.h"
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
@@ -195,15 +197,26 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
 
 } // namespace
 
+namespace
+{
+/// Manifest for an earlier target's controller.
+void manifestInContext(const CheckContext &context, CheckResult &out)
+{
+    const ScriptAbility &ability = context.ability;
+    if ((ability.api == QLatin1String("Manifest") || ability.api == QLatin1String("ManifestDread")) &&
+        context.hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
+        ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController")) {
+        out.settle(RefusalReason::param(ability.api, QStringLiteral("DefinedPlayer")));
+    }
+}
+} // namespace
+
 void registerManifestChecks(EffectRegistry &registry)
 {
     for (const QString &api : {QStringLiteral("Manifest"), QStringLiteral("ManifestDread"), QStringLiteral("Incubate"),
                                QStringLiteral("Cloak")}) {
         EffectCheck check;
-        check.check = [](const ScriptAbility &ability, bool playerChosen) {
-            return checkAmountOnly(ability, playerChosen, nullptr);
-        };
-        check.checkWithSvars = checkAmountOnly;
+        check.check = inContext(listCheck(checkAmountOnly), manifestInContext);
         check.changesBoard = true;
         registry.add(api, check);
     }

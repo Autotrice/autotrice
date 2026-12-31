@@ -6,6 +6,7 @@
 // creation of the turn. ValidPlayer$ filters the creating player; ValidToken$ filters each created token (defaults to
 // Card, any token). TriggerZones$ Battlefield / Graveyard / Command and the central intervening-if gate are supported.
 
+#include "../refusal_reason.h"
 #include "../trigger_mode.h"
 #include "event_params.h"
 
@@ -24,7 +25,8 @@ void parseTokenCreatedKind(const ScriptAbility &trigger, TriggerSpec &spec, cons
     }
     eventparams::checkParams(trigger, spec, mode, known);
     if (eventparams::watchZonesSupported(trigger.param(QStringLiteral("TriggerZones")))) {
-        spec.unsupported.removeAll(QStringLiteral("trigger-param:") + mode + QStringLiteral(".TriggerZones"));
+        settle(spec.unsupported,
+               RefusalReason::fromLegacy(QStringLiteral("trigger-param:") + mode + QStringLiteral(".TriggerZones")));
     } else {
         spec.unsupported.append(QStringLiteral("trigger-param:") + mode + QStringLiteral(".TriggerZones"));
     }

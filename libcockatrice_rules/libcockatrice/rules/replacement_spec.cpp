@@ -8,6 +8,7 @@
 #include "effect_registry.h"
 #include "paused_pick.h"
 #include "player_spec.h"
+#include "refusal_reason.h"
 #include "script_support.h"
 #include "set_state_spec.h"
 #include "target_spec.h"
@@ -3643,13 +3644,13 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         out.filter.condition = gate;
         for (const auto &[key, value] : line.params) {
             if (StaticCondition::isGateKey(key) || key == QLatin1String("Delirium")) {
-                out.filter.permanentReasons.removeAll(QStringLiteral("prevent:") + key);
+                settle(out.filter.permanentReasons, RefusalReason::fromLegacy(QStringLiteral("prevent:") + key));
             }
         }
     }
     if (!out.filter.amountOp.isEmpty()) {
         // `DamageAmount$ <op><n>` bounds the damage: the server checks it for every line it applies.
-        out.filter.permanentReasons.removeAll(QStringLiteral("prevent:DamageAmount"));
+        settle(out.filter.permanentReasons, RefusalReason::fromLegacy(QStringLiteral("prevent:DamageAmount")));
     }
     if (!replace.isValid() || replace.kind != QLatin1String("DB")) {
         return false;
@@ -3662,13 +3663,13 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
                         r.param(QStringLiteral("DamageAmount")).trimmed() == QLatin1String("LT") + var &&
                         face.svars.value(var).trimmed() == QLatin1String("Count$CardPower");
     if (raises) {
-        out.filter.permanentReasons.removeAll(QStringLiteral("prevent:DamageAmount"));
+        settle(out.filter.permanentReasons, RefusalReason::fromLegacy(QStringLiteral("prevent:DamageAmount")));
     }
     // UNPREVENTABLE-EFFECTS: `AlwaysReplace$ True` on a "prevent that damage and put counters" line says the counters
     // come even when nothing could be prevented ("that many"); without it they are "for each 1 damage prevented".
     if (replace.api == QLatin1String("PutCounter") && prevention &&
         r.param(QStringLiteral("AlwaysReplace")).trimmed() == QLatin1String("True")) {
-        out.filter.permanentReasons.removeAll(QStringLiteral("prevent:AlwaysReplace"));
+        settle(out.filter.permanentReasons, RefusalReason::fromLegacy(QStringLiteral("prevent:AlwaysReplace")));
     }
     if (replace.api == QLatin1String("ReplaceEffect")) {
         static const QSet<QString> keys = {"VarName", "VarValue"};

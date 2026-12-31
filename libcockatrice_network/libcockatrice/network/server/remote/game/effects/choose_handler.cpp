@@ -32,6 +32,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/check_context.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
@@ -655,8 +656,7 @@ public:
                                                .arg(nameOf(ctx.spell), revealed.join(QStringLiteral(", ")))));
             return {};
         }
-        if (!check || !check->checkWithSvars || !check->checkWithSvars(link, false, svars).isEmpty() || !ctx.caster ||
-            !ctx.remembered) {
+        if (!check || !rules::runCheck(*check, link, false, svars).isEmpty() || !ctx.caster || !ctx.remembered) {
             return QStringLiteral("choose a number by hand");
         }
         rules::ChooseNumberSpec spec = rules::ChooseNumberSpec::parse(link, svars);
@@ -884,8 +884,8 @@ public:
             ctx.library && ctx.sourcePermanent ? serverrules::faceOf(*ctx.library, ctx.sourcePermanent) : nullptr;
         scope.keepsDirection = ctx.sourcePermanent && ctx.spell && ctx.spell->isOfferedTrigger() && face &&
                                rules::offeredTriggerKeepsDirection(*face, ctx.spell->getOfferedTrigger());
-        if (!check || !check->checkWithScope || !check->checkWithScope(link, false, ctx.svars, scope).isEmpty() ||
-            !ctx.caster || !ctx.remembered) {
+        if (!check || !rules::runCheck(*check, link, false, ctx.svars, &scope).isEmpty() || !ctx.caster ||
+            !ctx.remembered) {
             return QStringLiteral("choose a direction by hand");
         }
         if (link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
@@ -953,8 +953,7 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         const rules::EffectCheck *check = rules::EffectRegistry::instance().find(kEvenOddFamily);
-        if (!check || !check->checkWithSvars || !check->checkWithSvars(link, false, ctx.svars).isEmpty() ||
-            !ctx.caster || !ctx.remembered) {
+        if (!check || !rules::runCheck(*check, link, false, ctx.svars).isEmpty() || !ctx.caster || !ctx.remembered) {
             return QStringLiteral("choose odd or even by hand");
         }
         PromptSpec prompt;

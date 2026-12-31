@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 // Amass: the support side. The resolve side is game/effects/amass_handler.cpp in the network library.
 
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
@@ -104,24 +105,15 @@ QStringList checkEmpower(const ScriptAbility &ability, bool playerChosen, const 
 void registerAmassChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkAmass(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkAmass;
+    check.check = listCheck(checkAmass);
     check.changesBoard = true;
     registry.add(QStringLiteral("Amass"), check);
     EffectCheck blight;
-    blight.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkBlight(ability, playerChosen, nullptr);
-    };
-    blight.checkWithSvars = checkBlight;
+    blight.check = listCheck(checkBlight);
     blight.changesBoard = true;
     registry.add(QStringLiteral("Blight"), blight);
     EffectCheck empower;
-    empower.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkEmpower(ability, playerChosen, nullptr);
-    };
-    empower.checkWithSvars = checkEmpower;
+    empower.check = listCheck(checkEmpower);
     empower.changesBoard = true;
     registry.add(QStringLiteral("Empower"), empower);
 }

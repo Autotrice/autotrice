@@ -11,6 +11,7 @@
 // ChooseDirectionHandler in the same network file. A choice made by another player stays manual.
 
 #include "../card_script_library.h"
+#include "../check_context.h"
 #include "../choose_spec.h"
 #include "../cost.h"
 #include "../count_expr.h"
@@ -1970,46 +1971,27 @@ QStringList checkChooseNumber(const ScriptAbility &ability, bool playerChosen, c
 void registerChooseChecks(EffectRegistry &registry)
 {
     EffectCheck card;
-    card.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkChooseCard(ability, playerChosen, nullptr);
-    };
-    card.checkWithSvars = checkChooseCard;
+    card.check = listCheck(checkChooseCard);
     registry.add(QStringLiteral("ChooseCard"), card);
     EffectCheck source;
-    source.check = checkChooseSource;
+    source.check = listCheck(checkChooseSource);
     registry.add(QStringLiteral("ChooseSource"), source);
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkChoose(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkChoose;
+    check.check = listCheck(checkChoose);
     registry.add(QStringLiteral("ChooseType"), check);
     registry.add(QStringLiteral("ChooseColor"), check);
     registry.add(QStringLiteral("NameCard"), check);
     EffectCheck direction;
-    direction.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkChooseDirection(ability, playerChosen, nullptr, TriggerScope());
-    };
-    direction.checkWithScope = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars,
-                                  const TriggerScope &scope) {
-        return checkChooseDirection(ability, playerChosen, svars, scope);
-    };
-    direction.checkWithSvars = [](const ScriptAbility &ability, bool playerChosen,
-                                  const QMap<QString, QString> *svars) {
-        return checkChooseDirection(ability, playerChosen, svars, TriggerScope());
-    };
+    direction.check =
+        listCheck([](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars,
+                     const TriggerScope &scope) { return checkChooseDirection(ability, playerChosen, svars, scope); });
+    direction.judgesScope = true;
     registry.add(QStringLiteral("ChooseDirection"), direction);
     EffectCheck evenOdd;
-    evenOdd.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkChooseEvenOdd(ability, playerChosen, nullptr);
-    };
-    evenOdd.checkWithSvars = checkChooseEvenOdd;
+    evenOdd.check = listCheck(checkChooseEvenOdd);
     registry.add(QStringLiteral("ChooseEvenOdd"), evenOdd);
     EffectCheck number;
-    number.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkChooseNumber(ability, playerChosen, nullptr);
-    };
-    number.checkWithSvars = checkChooseNumber;
+    number.check = listCheck(checkChooseNumber);
     registry.add(QStringLiteral("ChooseNumber"), number);
 }
 

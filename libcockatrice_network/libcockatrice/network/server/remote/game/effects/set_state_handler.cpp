@@ -38,6 +38,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/refusal_reason.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/set_state_spec.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -643,7 +644,7 @@ public:
         // The resolver has already measured a ConditionCheckSVar$ gate; a link that reaches here passed it. That holds
         // for a Branch arm link's own gate too (t8-1006 hidden keys, measured by the plan loop: Primal Amulet).
         const bool parsed = rules::SetStateSpec::parseAbility(nullptr, rules::BranchPlan::withoutArmGate(link), spec);
-        spec.reasons.removeAll(QStringLiteral("condition:CheckSVar"));
+        rules::settle(spec.reasons, rules::RefusalReason::fromLegacy(QStringLiteral("condition:CheckSVar")));
         if (parsed && spec.mode == rules::SetStateSpec::Meld) {
             return planMeld(link, spec, ctx, out);
         }

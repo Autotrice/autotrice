@@ -4,12 +4,15 @@
 // Casts (or copies and casts) remembered card(s) without paying their mana costs by putting them (or token copies)
 // onto the controller's stack for normal resolution.
 
+#include "../chain_reads.h"
+#include "../check_context.h"
 #include "../cost.h"
 #include "../cost_payment.h"
 #include "../count_expr.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
+#include "../refusal_reason.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -175,8 +178,8 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
                        ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     if (noted) {
-        reasons.removeAll(QStringLiteral("param:Play.ZoneRegardless"));
-        reasons.removeAll(QStringLiteral("defined:Play.RememberedLKI"));
+        settle(reasons, RefusalReason::param(QStringLiteral("Play"), QStringLiteral("ZoneRegardless")));
+        settle(reasons, RefusalReason::defined(QStringLiteral("Play"), QStringLiteral("RememberedLKI")));
     }
     // Defined$ Remembered is validated below rather than as a player name; a filter the shared selector reads
     // (`Remembered.!ChosenCard`: everything remembered but the card a ChooseCard chose) is the same subject.
@@ -184,11 +187,11 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
     const DefinedSpec playDefined = DefinedSpec::parse(playDefinedForm);
     // Only the one remembered list, filtered or not: a union (`Remembered & Imprinted`) would drop its other parts.
     if (playDefined.isSupported() && playDefined.kind == DefinedSpec::Remembered) {
-        reasons.removeAll(QStringLiteral("defined:Play.") + playDefinedForm);
+        settle(reasons, RefusalReason::defined(QStringLiteral("Play"), playDefinedForm));
     }
     // Amount$ All is validated below rather than as an integer.
     if (ability.param(QStringLiteral("Amount")).trimmed() == QLatin1String("All")) {
-        reasons.removeAll(QStringLiteral("expr:Play.Amount"));
+        settle(reasons, RefusalReason::expr(QStringLiteral("Play"), QStringLiteral("Amount")));
     }
     // Z6: `Mandatory$ True` is Play's default (no may question); it can't sit beside Optional$.
     if (ability.has(QStringLiteral("Mandatory")) &&
@@ -427,13 +430,13 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         // PLAY-REMEMBERED-EXILED-WITH: the remembered cards that are still exiled with the source (Spell Queller).
         const bool rememberedExiledWith = defined == QLatin1String("Remembered.ExiledWithSource");
         if (stored.contains(defined) || rememberedExiledWith) {
-            reasons.removeAll(QStringLiteral("defined:Play.") + defined);
+            settle(reasons, RefusalReason::defined(QStringLiteral("Play"), defined));
         } else if (defined.startsWith(QLatin1String("ValidExile "))) {
             // PLAY-VALIDEXILE: a pool of the cards in exile the selector accepts (Spellweaver Helix casts an
             // imprinted card that does not share a name with the triggering spell). The shared Defined resolver
             // reads the pool; only exile is read, and the selector must be fully understood.
             const DefinedSpec spec = DefinedSpec::parse(defined);
-            reasons.removeAll(QStringLiteral("defined:Play.") + defined);
+            settle(reasons, RefusalReason::defined(QStringLiteral("Play"), defined));
             if (spec.kind != DefinedSpec::ValidZone || spec.zone != QLatin1String("Exile") || !spec.isSupported()) {
                 reasons.append(QStringLiteral("defined:Play.") + defined);
             }
@@ -554,13 +557,27 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
 
 } // namespace
 
+namespace
+{
+/// A Play bound that reads the trigger's event.
+void playInContext(const CheckContext &context, CheckResult &out)
+{
+    const ScriptAbility &ability = context.ability;
+    const QMap<QString, QString> *svars = context.svars;
+    // A Play's `cmcLEX` bound read from the trigger's event stands only when this trigger fills the value.
+    if (svars &&
+        (ability.param(QStringLiteral("Valid")).contains(QLatin1String("cmcLEX")) ||
+         ability.param(QStringLiteral("ValidSA")).contains(QLatin1String("cmcLEX"))) &&
+        !detail::triggerValuesAvailable(CountExpr::parseAmount(QStringLiteral("X"), *svars), context.trigger())) {
+        out.raise(QStringLiteral("param:Play.Valid"));
+    }
+}
+} // namespace
+
 void registerPlayChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkPlay(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkPlay;
+    check.check = inContext(listCheck(checkPlay), playInContext);
     check.changesHand = true;
     check.changesBoard = true;
     registry.add(QStringLiteral("Play"), check);

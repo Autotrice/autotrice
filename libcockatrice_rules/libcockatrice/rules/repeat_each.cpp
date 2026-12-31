@@ -5,6 +5,7 @@
 
 #include "repeat_each.h"
 
+#include "check_context.h"
 #include "choose_spec.h"
 #include "copy_spec.h"
 #include "count_expr.h"
@@ -2722,18 +2723,10 @@ QStringList passPlayerKeys()
 void registerRepeatEachChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        Q_UNUSED(ability)
-        Q_UNUSED(playerChosen)
-        return QStringList{QStringLiteral("param:RepeatEach.svars")};
-    };
-    check.checkWithSvars = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars) {
-        return checkRepeatEach(ability, playerChosen, svars, false);
-    };
-    check.checkWithTargets = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars,
-                                bool hasTarget, bool loneParentTarget) {
+    check.check = listCheck([](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars,
+                               bool hasTarget, bool loneParentTarget) {
         return checkRepeatEach(ability, playerChosen, svars, hasTarget && loneParentTarget);
-    };
+    });
     registry.add(QStringLiteral("RepeatEach"), check);
 }
 

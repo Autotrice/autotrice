@@ -7,7 +7,9 @@
 // on the source itself or one targeted permanent are resolved, and a well-formed `Meld` link (the server exiles the
 // pair and returns the melded permanent, #2067). Unspecialize stays manual.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
+#include "../refusal_reason.h"
 #include "../set_state_spec.h"
 #include "../target_spec.h"
 
@@ -33,7 +35,7 @@ QStringList checkSetState(const ScriptAbility &ability, const QMap<QString, QStr
     if (!svars && ability.has(QStringLiteral("CheckSVar"))) {
         reasons.append(QStringLiteral("param:SetState.CheckSVar"));
     }
-    reasons.removeAll(QStringLiteral("condition:CheckSVar"));
+    settle(reasons, RefusalReason::fromLegacy(QStringLiteral("condition:CheckSVar")));
     const bool meldApi = ability.api == QLatin1String("Meld");
     const bool knownMode = meldApi
                                ? spec.mode == SetStateSpec::Meld
@@ -105,15 +107,14 @@ QStringList checkUnlockDoor(const ScriptAbility &ability, bool playerChosen)
 void registerSetStateChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool) { return checkSetState(ability, nullptr); };
-    check.checkWithSvars = [](const ScriptAbility &ability, bool, const QMap<QString, QString> *svars) {
+    check.check = listCheck([](const ScriptAbility &ability, bool, const QMap<QString, QString> *svars) {
         return checkSetState(ability, svars);
-    };
+    });
     registry.add(QStringLiteral("SetState"), check);
     // MELD: the pair (Name/Primary/Secondary) is read by SetStateSpec; the server resolves it (set_state_handler.cpp).
     registry.add(QStringLiteral("Meld"), check);
     EffectCheck unlock;
-    unlock.check = checkUnlockDoor;
+    unlock.check = listCheck(checkUnlockDoor);
     registry.add(QStringLiteral("UnlockDoor"), unlock);
 }
 

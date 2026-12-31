@@ -15,6 +15,7 @@
 // `Start$ FromNext` with `Duration$ UntilTheEndOfTargetedNextTurn` on a target player (every one of that player's
 // next turn). Other steps, phases and spans are refused; extra_turn_handler.cpp reads exactly the same shapes.
 
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
@@ -158,20 +159,14 @@ QStringList checkExtraTurn(const ScriptAbility &ability, bool playerChosen, cons
 void registerExtraTurnChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkExtraTurn(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkExtraTurn;
+    check.check = listCheck(checkExtraTurn);
     check.changesBoard = false;
     check.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("AddTurn"), check);
     registry.add(QStringLiteral("SkipTurn"), check);
 
     EffectCheck phaseCheck;
-    phaseCheck.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkSkipPhase(ability, playerChosen, nullptr);
-    };
-    phaseCheck.checkWithSvars = checkSkipPhase;
+    phaseCheck.check = listCheck(checkSkipPhase);
     phaseCheck.changesBoard = false;
     phaseCheck.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("SkipPhase"), phaseCheck);

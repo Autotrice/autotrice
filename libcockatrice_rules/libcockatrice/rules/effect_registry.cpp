@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "effect_registry.h"
 
+#include "chain_reads.h"
+#include "check_context.h"
 #include "count_expr.h"
 #include "effects/seek_make_card.h"
 #include "script_support.h"
@@ -212,13 +214,49 @@ QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QStrin
 
 } // namespace
 
+namespace
+{
+/// The store's Expression shape depends on Type$, so its reason names the type (`expr:StoreSVar.Calculate`) instead
+/// of a parameter: settles the shapes the resolve handler (game/effects/dice_handler.cpp) works out.
+void storeSvarInContext(const CheckContext &context, CheckResult &out)
+{
+    const ScriptAbility &ability = context.ability;
+    const QMap<QString, QString> *svars = context.svars;
+    if (!svars) {
+        return;
+    }
+    const QString type = ability.param(QStringLiteral("Type")).trimmed();
+    const QString stored = ability.param(QStringLiteral("Expression")).trimmed();
+    const auto amount = [&](const QString &text) {
+        if (text.isEmpty()) {
+            return false;
+        }
+        const CountExpr e = CountExpr::parseAmount(text, *svars);
+        return e.isSupported() && (!e.usesTarget() || context.hasTarget || ability.has(QStringLiteral("ValidTgts")));
+    };
+    static const QRegularExpression countSvarOp(QStringLiteral("^([A-Za-z_][A-Za-z0-9_]*)/(Plus|Minus|Times)\\.(.+)$"));
+    static const QRegularExpression calculateOp(QStringLiteral("^([^/]+)/(Plus|Minus|Times)\\.([^/]+)$"));
+    bool readable = false;
+    if (type == QLatin1String("CountSVar")) {
+        const QRegularExpressionMatch op = countSvarOp.match(stored);
+        readable = op.hasMatch() ? amount(op.captured(1)) && amount(op.captured(3)) : amount(stored);
+    } else if (type == QLatin1String("Calculate")) {
+        const QRegularExpressionMatch op = calculateOp.match(stored);
+        readable = op.hasMatch() ? amount(op.captured(1)) && amount(op.captured(3)) : amount(stored);
+    } else if (type == QLatin1String("Count")) {
+        // Forge's Type$ Count writes `Count$` in front of the expression (`Delirium.1.0`).
+        readable = amount(stored) || amount(QStringLiteral("Count$") + stored);
+    }
+    if (readable) {
+        out.settle(RefusalReason::expr(ability.api, type.isEmpty() ? QStringLiteral("Type") : type));
+    }
+}
+} // namespace
+
 void registerStoreSvarChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkStoreSvar(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkStoreSvar;
+    check.check = inContext(listCheck(checkStoreSvar), storeSvarInContext);
     check.changesBoard = false;
     registry.add(QStringLiteral("StoreSVar"), check);
 }
@@ -325,7 +363,7 @@ EffectRegistry::EffectRegistry()
     registerPutStickerChecks(*this); // STICKERSHEET
     {
         EffectCheck speed;
-        speed.check = checkChangeSpeed;
+        speed.check = listCheck(checkChangeSpeed);
         add(QStringLiteral("ChangeSpeed"), speed);
     }
     registerDayTimeChecks(*this);

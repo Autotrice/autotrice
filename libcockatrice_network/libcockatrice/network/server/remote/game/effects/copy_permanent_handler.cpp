@@ -1007,8 +1007,8 @@ private:
     Server_Card *card;
     Server_Player *controller;
     Server_Player *abilityController; ///< whose ability made the copy: "until your next turn" is that player's
-    CopyOrigin origin;             ///< the copied copiable values snapshotted at plan time
-    Server_Card *source = nullptr; ///< the ability's source, for the durations that last while it stays
+    CopyOrigin origin;                ///< the copied copiable values snapshotted at plan time
+    Server_Card *source = nullptr;    ///< the ability's source, for the durations that last while it stays
     rules::CopySpec spec; ///< its addTypes, addKeywords and SetPower/SetToughness are the copy exceptions (CR 707.9)
 };
 

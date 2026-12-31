@@ -7,7 +7,10 @@
 // TargetMin$ is 0). ConniveNum$ N draws N, discards N and puts one counter per nonland card discarded; N is a number
 // of at least 1 or an amount the server works out when it resolves (`X`, `Count$...`).
 
+#include "../chain_reads.h"
+#include "../check_context.h"
 #include "../count_expr.h"
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
 
@@ -61,18 +64,30 @@ QStringList checkRecruit(const ScriptAbility &ability, bool playerChosen)
 
 } // namespace
 
+namespace
+{
+/// The triggering card, which only the offer's record names.
+void triggeredCardInContext(const CheckContext &context, CheckResult &out)
+{
+    const ScriptAbility &ability = context.ability;
+    // DR2d: Connive / Endure read `Defined$ TriggeredCard[LKICopy]` from the offer's record. The family check ran
+    // without the trigger, so it refused the form; it stands when this trigger's event fills the triggering card.
+    if (context.trigger().readsTriggeredCard() && !ability.has(QStringLiteral("ValidTgts")) &&
+        DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind == DefinedSpec::Triggered) {
+        out.settle(RefusalReason::defined(ability.api, ability.param(QStringLiteral("Defined")).trimmed()));
+    }
+}
+} // namespace
+
 void registerConniveChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkConnive(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkConnive;
+    check.check = inContext(listCheck(checkConnive), triggeredCardInContext);
     check.changesBoard = true;
     check.changesHand = true;
     registry.add(QStringLiteral("Connive"), check);
     EffectCheck recruit;
-    recruit.check = checkRecruit;
+    recruit.check = listCheck(checkRecruit);
     recruit.changesBoard = true;
     recruit.changesHand = true;
     registry.add(QStringLiteral("Recruit"), recruit);

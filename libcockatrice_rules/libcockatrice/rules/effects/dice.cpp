@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 // RollDice and FlipCoin: the support side. The resolve side is game/effects/dice_handler.cpp in the network library.
 
+#include "../check_context.h"
 #include "../cost.h"
 #include "../count_expr.h"
 #include "../dice_spec.h"
@@ -628,19 +629,18 @@ QStringList checkBlankLine(const ScriptAbility &ability, bool)
 void registerDiceChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkDice;
-    check.checkWithSvars = checkDiceWithSvars;
+    check.check = listCheck(checkDiceWithSvars);
     registry.add(QStringLiteral("RollDice"), check);
     registry.add(QStringLiteral("FlipCoin"), check);
     EffectCheck planar;
-    planar.check = checkPlanarDice;
+    planar.check = listCheck(checkPlanarDice);
     registry.add(QStringLiteral("RollPlanarDice"), planar);
     EffectCheck noop;
-    noop.check = checkPlanarNoop;
+    noop.check = listCheck(checkPlanarNoop);
     registry.add(QStringLiteral("Planeswalk"), noop);
     registry.add(QStringLiteral("ChaosEnsues"), noop);
     EffectCheck blank;
-    blank.check = checkBlankLine;
+    blank.check = listCheck(checkBlankLine);
     registry.add(QStringLiteral("BlankLine"), blank);
 }
 

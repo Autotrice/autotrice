@@ -10,6 +10,7 @@
 // outside combat (Indestructible, Hexproof, protection, banding). The parameterised families keep the parameter their
 // readers parse.
 
+#include "../check_context.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../protection_spec.h"
@@ -162,11 +163,11 @@ QStringList checkExchangePower(const ScriptAbility &ability, bool playerChosen)
 void registerDebuffChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkDebuff;
+    check.check = listCheck(checkDebuff);
     check.changesBoard = true;
     registry.add(QStringLiteral("Debuff"), check);
     EffectCheck power;
-    power.check = checkExchangePower;
+    power.check = listCheck(checkExchangePower);
     power.changesBoard = true;
     registry.add(QStringLiteral("ExchangePower"), power);
 }

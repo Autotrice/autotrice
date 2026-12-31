@@ -36,18 +36,33 @@ TEST(RefusalReason, legacyRoundTrip)
     EXPECT_EQ(RefusalReason::unsupportedApi(QStringLiteral("Heist")).toString(), QStringLiteral("api:Heist"));
 }
 
+// One reason added twice is one reason. A family's own list is taken as it wrote it, so the dump's text is unchanged.
 TEST(RefusalReason, resultDedupes)
 {
     CheckResult result;
-    result.refuse({QStringLiteral("expr:A.B"), QStringLiteral("param:A.B"), QStringLiteral("expr:A.B")});
+    result.refuse(RefusalReason::expr(QStringLiteral("A"), QStringLiteral("B")));
+    result.refuse(RefusalReason::param(QStringLiteral("A"), QStringLiteral("B")));
+    result.refuse(RefusalReason::expr(QStringLiteral("A"), QStringLiteral("B")));
     EXPECT_EQ(result.legacyStrings(), QStringList({QStringLiteral("expr:A.B"), QStringLiteral("param:A.B")}));
+    result.refuse(QStringList({QStringLiteral("cost:X"), QStringLiteral("cost:X")}));
+    EXPECT_EQ(result.legacyStrings().count(QStringLiteral("cost:X")), 2);
 }
 
-TEST(RefusalReason, settleRemovesInPlace)
+TEST(RefusalReason, settleRemovesEveryMatchInPlace)
 {
     CheckResult result;
-    result.refuse({QStringLiteral("expr:A.B"), QStringLiteral("param:A.C"), QStringLiteral("expr:A.D")});
-    EXPECT_TRUE(result.settle(RefusalReason::Category::Param, u"C"));
-    EXPECT_FALSE(result.settle(RefusalReason::Category::Param, u"C"));
+    result.refuse({QStringLiteral("expr:A.B"), QStringLiteral("param:A.C"), QStringLiteral("param:A.C"),
+                   QStringLiteral("expr:A.D")});
+    EXPECT_TRUE(result.contains(RefusalReason::param(QStringLiteral("A"), QStringLiteral("C"))));
+    result.settle(RefusalReason::param(QStringLiteral("A"), QStringLiteral("C")));
     EXPECT_EQ(result.legacyStrings(), QStringList({QStringLiteral("expr:A.B"), QStringLiteral("expr:A.D")}));
+}
+
+TEST(RefusalReason, answeredReasonsAreNotRaised)
+{
+    CheckResult result;
+    result.answered = [](const RefusalReason &reason) { return reason.category == RefusalReason::Category::Param; };
+    result.refuse({QStringLiteral("param:A.B"), QStringLiteral("expr:A.B")});
+    result.raise(QStringLiteral("param:A.C"));
+    EXPECT_EQ(result.legacyStrings(), QStringList({QStringLiteral("expr:A.B"), QStringLiteral("param:A.C")}));
 }

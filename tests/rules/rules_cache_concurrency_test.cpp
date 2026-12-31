@@ -9,6 +9,7 @@
 #include <atomic>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/check_context.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/memory_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
@@ -38,7 +39,7 @@ const QString kMemoryFace = QStringLiteral("A:AB$ TestMemoryWriter4650 | Cost$ T
 EffectCheck markedCheck(bool changesHand, bool changesBoard)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &, bool) { return QStringList{}; };
+    check.check = listCheck([](const ScriptAbility &, bool) { return QStringList{}; });
     check.changesHand = changesHand;
     check.changesBoard = changesBoard;
     return check;

@@ -7,6 +7,7 @@
 #include "defined_spec.h"
 #include "effect_registry.h"
 #include "keyword_grant.h"
+#include "refusal_reason.h"
 #include "replacement_spec.h"
 #include "rules_primitives.h"
 #include "script_support.h"
@@ -1436,7 +1437,7 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
     }
     // AddSVars$: a bare list of SVar names defined on this face. The generic Clone refuses the key (nothing there keeps
     // the SVars); the ETB form reads it, so that one reason is dropped and the names are checked here instead.
-    out.clone.unsupported.removeAll(QStringLiteral("param:Clone.AddSVars"));
+    settle(out.clone.unsupported, RefusalReason::param(QStringLiteral("Clone"), QStringLiteral("AddSVars")));
     if (out.clone.gainThisAbility) {
         out.unsupported.append(QStringLiteral("etbcopy:param:Clone.GainThisAbility"));
     }

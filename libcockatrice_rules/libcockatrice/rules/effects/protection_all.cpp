@@ -8,6 +8,7 @@
 // this link or an earlier one chose). `ValidPlayers$ You|Player|Opponent` gives the same protection to those players;
 // `Gains$ Everything` (players only) gives protection from everything.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
 
@@ -64,7 +65,7 @@ QStringList checkProtectionAll(const ScriptAbility &ability, bool playerChosen)
 void registerProtectionAllChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkProtectionAll;
+    check.check = listCheck(checkProtectionAll);
     check.changesBoard = true;
     registry.add(QStringLiteral("ProtectionAll"), check);
 }

@@ -7,6 +7,7 @@
 // token scripts (K:Dungeon lists the rooms); the server picks or advances the dungeon and puts the room's ability on
 // the stack.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
 
@@ -106,10 +107,7 @@ QStringList checkVenture(const ScriptAbility &ability, bool playerChosen, const 
 void registerVentureChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkVenture(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkVenture;
+    check.check = listCheck(checkVenture);
     // #2283: designation_handler needs exactly one player; a form that may name several keeps its reason.
     check.readsDefined = [](const ScriptAbility &, const QString &form) { return onePlayerForm(form); };
     check.definedNamesPlayers = true; // a damaged permanent is no venturing player
@@ -117,10 +115,7 @@ void registerVentureChecks(EffectRegistry &registry)
 
     // RING-TEMPTS: "The Ring tempts you" takes no parameters beyond `Defined$ You`, like Venture.
     EffectCheck ring;
-    ring.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkVenture(ability, playerChosen, nullptr);
-    };
-    ring.checkWithSvars = checkVenture;
+    ring.check = listCheck(checkVenture);
     registry.add(QStringLiteral("RingTemptsYou"), ring);
 }
 

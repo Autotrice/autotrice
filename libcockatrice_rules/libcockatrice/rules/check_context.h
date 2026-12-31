@@ -3,14 +3,18 @@
 #ifndef COCKATRICE_RULES_CHECK_CONTEXT_H
 #define COCKATRICE_RULES_CHECK_CONTEXT_H
 
+#include "effect_registry.h"
+#include "refusal_reason.h"
+#include "script_support.h"
+
 #include <QMap>
 #include <QString>
+#include <functional>
+#include <type_traits>
+#include <utility>
 
 namespace rules
 {
-
-struct ScriptAbility;
-struct TriggerScope;
 
 /// What an effect family's check may read about the link it judges (#4656). `svars` and `scope` are null when the
 /// caller has no face or offered trigger.
@@ -22,7 +26,60 @@ struct CheckContext
     bool playerChosen = false;
     bool hasTarget = false;
     bool loneParentTarget = false;
+
+    /// The offered trigger, or an empty one when the caller has none.
+    [[nodiscard]] TriggerScope trigger() const
+    {
+        return scope ? *scope : TriggerScope{};
+    }
 };
+
+using CheckFn = std::function<void(const CheckContext &, CheckResult &)>;
+
+/// @p base, then @p context on the same result: the family settles and raises what only the offered trigger or an
+/// earlier link's target can judge. @p context runs only when the caller offers a trigger scope (checkAbilityLink()
+/// does; a resolver that asks a family about one link doesn't).
+inline CheckFn inContext(CheckFn base, CheckFn context)
+{
+    return [base = std::move(base), context = std::move(context)](const CheckContext &c, CheckResult &out) {
+        base(c, out);
+        if (c.scope) {
+            context(c, out);
+        }
+    };
+}
+
+/// An EffectCheck::check made from a checker that returns its reasons as a list. It may take any of
+/// `(ability, playerChosen)`, `(..., svars)`, `(..., svars, triggerScope)` or
+/// `(..., svars, hasTarget, loneParentTarget)`.
+template <class F> std::function<void(const CheckContext &, CheckResult &)> listCheck(F f)
+{
+    return [f = std::move(f)](const CheckContext &c, CheckResult &out) {
+        using Ability = const ScriptAbility &;
+        using Svars = const QMap<QString, QString> *;
+        if constexpr (std::is_invocable_v<F, Ability, bool, Svars, bool, bool>) {
+            out.refuse(f(c.ability, c.playerChosen, c.svars, c.hasTarget, c.loneParentTarget));
+        } else if constexpr (std::is_invocable_v<F, Ability, bool, Svars, const TriggerScope &>) {
+            out.refuse(f(c.ability, c.playerChosen, c.svars, c.scope ? *c.scope : TriggerScope{}));
+        } else if constexpr (std::is_invocable_v<F, Ability, bool, Svars>) {
+            out.refuse(f(c.ability, c.playerChosen, c.svars));
+        } else {
+            out.refuse(f(c.ability, c.playerChosen));
+        }
+    };
+}
+
+/// The reasons @p family raises for one link asked about outside checkAbilityLink(): nothing re-judges them.
+inline QStringList runCheck(const EffectCheck &family,
+                            const ScriptAbility &ability,
+                            bool playerChosen,
+                            const QMap<QString, QString> *svars = nullptr,
+                            const TriggerScope *scope = nullptr)
+{
+    CheckResult result;
+    family.check({ability, svars, scope, playerChosen}, result);
+    return result.legacyStrings();
+}
 
 } // namespace rules
 

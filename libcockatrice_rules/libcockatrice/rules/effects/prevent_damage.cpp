@@ -9,6 +9,7 @@
 // ShieldEffectTarget$) is read only when it is a body the server can run (life gain, counters); see
 // ReplacementSpec::ShieldFollowUp.
 
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
@@ -152,10 +153,7 @@ QStringList checkPreventDamage(const ScriptAbility &ability, bool playerChosen, 
 void registerPreventDamageChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkPreventDamage(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkPreventDamage;
+    check.check = listCheck(checkPreventDamage);
     check.changesBoard = true;
     registry.add(QStringLiteral("PreventDamage"), check);
 }

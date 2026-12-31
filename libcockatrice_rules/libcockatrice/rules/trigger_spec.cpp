@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "trigger_spec.h"
 
+#include "refusal_reason.h"
 #include "rules_primitives.h"
 #include "trigger_mode.h"
 
@@ -221,7 +222,8 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     QStringList present;
     // The reason a mode gave for one parameter, dropped once something reads it.
     const auto dropReason = [&spec](const QString &key) {
-        spec.unsupported.removeAll(QStringLiteral("trigger-param:") + spec.mode + QLatin1Char('.') + key);
+        settle(spec.unsupported,
+               RefusalReason::fromLegacy(QStringLiteral("trigger-param:") + spec.mode + QLatin1Char('.') + key));
     };
     // A source that waits in the command zone or in exile asks `IsPresent$ Card.Self` (or StrictlySelf) /
     // `PresentZone$`. The board the gate measures has neither zone, so the server compares the source's zone.

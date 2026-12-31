@@ -14,6 +14,7 @@
 // the link runs (a ChooseColor link before it in the chain stores it); read as the mana is added, so a colour chosen
 // earlier in the same chain counts. Nothing chosen adds nothing, with a notice. Other forms and conditions stay manual.
 
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
@@ -159,16 +160,10 @@ QStringList checkManaReflected(const ScriptAbility &ability, bool playerChosen, 
 void registerManaChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkMana(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkMana;
+    check.check = listCheck(checkMana);
     registry.add(QStringLiteral("Mana"), check);
     EffectCheck reflected;
-    reflected.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkManaReflected(ability, playerChosen, nullptr);
-    };
-    reflected.checkWithSvars = checkManaReflected;
+    reflected.check = listCheck(checkManaReflected);
     registry.add(QStringLiteral("ManaReflected"), reflected);
 }
 

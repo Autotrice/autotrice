@@ -13,6 +13,7 @@
 #include "../mana_ability.h"
 #include "../play_permission_static.h"
 #include "../pt_static.h"
+#include "../refusal_reason.h"
 #include "../rules_primitives.h"
 #include "../script_support.h"
 #include "../static_condition.h"
@@ -310,7 +311,7 @@ void checkContinuous(const CardFace &face,
     // refuse the type grant: each reader applies its own layer in order.
     if (abilityGrantRuns) {
         for (const char *key : {"AddAbility", "AddTrigger", "AddSVar", "AddStaticAbility"}) {
-            typeGrant.unsupported.removeAll(QStringLiteral("param:Continuous.") + QLatin1String(key));
+            settle(typeGrant.unsupported, RefusalReason::param(QStringLiteral("Continuous"), QLatin1String(key)));
         }
     }
     // A type change whose AffectedZone$ names other zones is applied there by the server's cross-zone reader.
@@ -350,7 +351,8 @@ void checkContinuous(const CardFace &face,
     const bool removesLandTypes = typeGrant.present && TypeGrant::removesLandTypesOf(ability) &&
                                   typeGrant.unsupported.contains(QStringLiteral("param:Continuous.RemoveLandTypes"));
     if (removesLandTypes) {
-        typeGrant.unsupported.removeAll(QStringLiteral("param:Continuous.RemoveLandTypes"));
+        settle(typeGrant.unsupported,
+               RefusalReason::param(QStringLiteral("Continuous"), QStringLiteral("RemoveLandTypes")));
     }
     static const QSet<QString> cdaKeys = {"CharacteristicDefining", "EffectZone", "SetPower", "SetToughness"};
     // PLAYER-HEXPROOF: `Affected$ You | AddKeyword$ Hexproof|Shroud|Protection:...` gives the controller the keyword;

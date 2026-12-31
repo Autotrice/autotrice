@@ -17,9 +17,11 @@
 // remembers them. `RevealDefined$` shows the cards a Defined set names wherever they are and `RevealAllValid$` every
 // card of the named player matching a selector; the other options stay manual and report `param:Reveal.<key>`.
 
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../refusal_reason.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -162,7 +164,7 @@ QStringList checkLookAt(const ScriptAbility &ability, bool playerChosen)
         const QString raw = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
         const DefinedSpec defined = DefinedSpec::parse(raw);
         // checkLinkParams refuses a card-valued Defined$ for APIs it doesn't know read cards; this family does.
-        reasons.removeAll(QStringLiteral("defined:%1.%2").arg(ability.api, raw));
+        settle(reasons, RefusalReason::defined(ability.api, raw));
         if (defined.kind == DefinedSpec::ValidZone) {
             // A hand or library set: the reader finds it in that zone, so only its selector has to be understood.
             for (const QString &part : defined.selectorErrors) {
@@ -200,26 +202,20 @@ QStringList checkReorderZone(const ScriptAbility &ability, bool playerChosen)
 void registerRearrangeTopChecks(EffectRegistry &registry)
 {
     EffectCheck rearrange;
-    rearrange.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkRearrange(ability, playerChosen, nullptr);
-    };
-    rearrange.checkWithSvars = checkRearrange;
+    rearrange.check = listCheck(checkRearrange);
     registry.add(QStringLiteral("RearrangeTopOfLibrary"), rearrange);
     EffectCheck reveal;
-    reveal.check = checkRevealHand;
+    reveal.check = listCheck(checkRevealHand);
     reveal.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("RevealHand"), reveal);
     EffectCheck revealCards;
-    revealCards.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkReveal(ability, playerChosen, nullptr);
-    };
-    revealCards.checkWithSvars = checkReveal;
+    revealCards.check = listCheck(checkReveal);
     registry.add(QStringLiteral("Reveal"), revealCards);
     EffectCheck look;
-    look.check = checkLookAt;
+    look.check = listCheck(checkLookAt);
     registry.add(QStringLiteral("LookAt"), look);
     EffectCheck reorder;
-    reorder.check = checkReorderZone;
+    reorder.check = listCheck(checkReorderZone);
     registry.add(QStringLiteral("ReorderZone"), reorder);
 }
 

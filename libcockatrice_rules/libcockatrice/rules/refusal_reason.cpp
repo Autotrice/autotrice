@@ -2,6 +2,9 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "refusal_reason.h"
 
+#include "check_context.h"
+
+#include <algorithm>
 #include <array>
 #include <utility>
 
@@ -82,27 +85,37 @@ QStringList CheckResult::legacyStrings() const
 
 void CheckResult::refuse(RefusalReason reason)
 {
-    if (!refusals.contains(reason)) {
+    if (!(answered && answered(reason)) && !refusals.contains(reason)) {
         refusals.append(std::move(reason));
     }
 }
 
 void CheckResult::refuse(const QStringList &reasons)
 {
-    for (const QString &reason : reasons) {
-        refuse(RefusalReason::fromLegacy(reason));
+    for (const QString &text : reasons) {
+        RefusalReason reason = RefusalReason::fromLegacy(text);
+        if (!(answered && answered(reason))) {
+            refusals.append(std::move(reason));
+        }
     }
 }
 
-bool CheckResult::settle(RefusalReason::Category category, QStringView key)
+void CheckResult::raise(const QString &reason)
 {
-    for (qsizetype i = 0; i < refusals.size(); ++i) {
-        if (refusals[i].category == category && refusals[i].key == key) {
-            refusals.removeAt(i);
-            return true;
-        }
-    }
-    return false;
+    refusals.append(RefusalReason::fromLegacy(reason));
+}
+
+void CheckResult::settle(const RefusalReason &reason)
+{
+    const QString text = reason.toString();
+    refusals.removeIf([&](const RefusalReason &raised) { return raised.toString() == text; });
+}
+
+bool CheckResult::contains(const RefusalReason &reason) const
+{
+    const QString text = reason.toString();
+    return std::any_of(refusals.cbegin(), refusals.cend(),
+                       [&](const RefusalReason &raised) { return raised.toString() == text; });
 }
 
 } // namespace rules

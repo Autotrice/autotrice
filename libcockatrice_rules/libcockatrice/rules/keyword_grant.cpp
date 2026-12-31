@@ -12,6 +12,7 @@
 #include "mana_ability.h"
 #include "player_spec.h"
 #include "protection_spec.h"
+#include "refusal_reason.h"
 #include "script_support.h"
 
 #include <QRegularExpression>
@@ -552,7 +553,7 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
     // reads it. The keyword beside it is the permanent's own too.
     if (ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True") &&
         !ability.has(QStringLiteral("Affected")) && !ability.has(QStringLiteral("AffectedDefined"))) {
-        result.unsupported.removeAll(QStringLiteral("affected:missing"));
+        settle(result.unsupported, RefusalReason::fromLegacy(QStringLiteral("affected:missing")));
         selector = QStringLiteral("Card.Self");
     }
     // PLAYER-KEYWORD-MIXED: in `Affected$ You,Creature.YouCtrl | AddKeyword$ Hexproof` the `You` part is the

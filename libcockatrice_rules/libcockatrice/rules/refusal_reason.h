@@ -7,6 +7,7 @@
 #include <QString>
 #include <QStringList>
 #include <QStringView>
+#include <functional>
 
 namespace rules
 {
@@ -37,21 +38,53 @@ struct RefusalReason
     /// Parses a reason written as text. `fromLegacy(s).toString() == s` for every @p s.
     static RefusalReason fromLegacy(const QString &s);
     static RefusalReason unsupportedApi(const QString &api);
+    static RefusalReason param(const QString &api, const QString &key)
+    {
+        return {Category::Param, api, key, {}};
+    }
+    /// `defined:<api>.<form>`; an empty @p api writes `defined:<form>`.
+    static RefusalReason defined(const QString &api, const QString &form)
+    {
+        return {Category::Defined, api, form, {}};
+    }
+    static RefusalReason expr(const QString &api, const QString &key)
+    {
+        return {Category::Expr, api, key, {}};
+    }
     bool operator==(const RefusalReason &) const = default;
 };
+
+/// Takes @p reason back from a list a shared reader filled, because the caller answers it itself. A reason is matched
+/// on the text it writes, so on its category, API and key.
+inline void settle(QStringList &list, const RefusalReason &reason)
+{
+    list.removeAll(reason.toString());
+}
+
+/// settle() for the reasons a rule names by shape rather than by one text.
+template <class Predicate> void settleIf(QStringList &list, Predicate handled)
+{
+    list.removeIf(handled);
+}
 
 /// The reasons one check raised, in the order raised.
 struct CheckResult
 {
     QList<RefusalReason> refusals;
+    /// Set by the caller that knows more than the check (the offered trigger, an earlier link's target): true for a
+    /// reason that context answers, which refuse() then never records.
+    std::function<bool(const RefusalReason &)> answered;
 
     [[nodiscard]] QStringList legacyStrings() const;
-    /// Adds @p reason unless the same category, API and key (and detail) is already there.
+    /// Adds @p reason unless the context answers it or the same reason is already there.
     void refuse(RefusalReason reason);
+    /// Adds every reason of @p reasons the context doesn't answer, as written.
     void refuse(const QStringList &reasons);
-    /// Removes the reason of this category and key, keeping the others in order. A family check calls it to take back
-    /// a reason a shared reader raised that the family answers itself; true when one was removed.
-    bool settle(RefusalReason::Category category, QStringView key);
+    /// Adds a reason the context itself raises, so `answered` isn't asked.
+    void raise(const QString &reason);
+    /// Removes every reason written as @p reason, keeping the others in order.
+    void settle(const RefusalReason &reason);
+    [[nodiscard]] bool contains(const RefusalReason &reason) const;
 };
 
 } // namespace rules

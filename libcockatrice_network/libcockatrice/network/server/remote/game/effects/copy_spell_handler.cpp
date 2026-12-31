@@ -40,6 +40,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/refusal_reason.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -520,7 +521,8 @@ public:
             return reason;
         }
         // CopySpec refuses every Controller$ on this API; the reader above is what reads it.
-        spec.unsupported.removeAll(QStringLiteral("param:CopySpellAbility.Controller"));
+        rules::settle(spec.unsupported,
+                      rules::RefusalReason::param(QStringLiteral("CopySpellAbility"), QStringLiteral("Controller")));
         // SPAWNER-REF: the spell that spawned a reflex trigger, read from the spawning trigger's record.
         const rules::DefinedSpec definedSubject = rules::DefinedSpec::parse(spec.defined);
         const bool spawnerSubject = definedSubject.spawner && definedSubject.kind == rules::DefinedSpec::StackObject &&

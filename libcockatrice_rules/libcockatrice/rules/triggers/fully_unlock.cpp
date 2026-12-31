@@ -5,6 +5,7 @@
 // judged against the Room as it stands on the battlefield; ValidPlayer$ You is the Room's controller (who unlocked
 // it). Secondary$ is bookkeeping. Any other player filter, or no card filter, stays manual.
 
+#include "../refusal_reason.h"
 #include "../trigger_mode.h"
 #include "event_params.h"
 
@@ -25,7 +26,7 @@ void parseFullyUnlock(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     if (eventparams::watchZonesSupported(trigger.param(QStringLiteral("TriggerZones")))) {
         // A graveyard or command zone watcher judges the event like a battlefield one (TriggerSpec::watchZones).
-        spec.unsupported.removeAll(QStringLiteral("trigger-param:FullyUnlock.TriggerZones"));
+        settle(spec.unsupported, RefusalReason::fromLegacy(QStringLiteral("trigger-param:FullyUnlock.TriggerZones")));
     } else {
         spec.unsupported.append(QStringLiteral("trigger-param:FullyUnlock.TriggerZones"));
     }
@@ -33,8 +34,9 @@ void parseFullyUnlock(const ScriptAbility &trigger, TriggerSpec &spec)
     spec.selfOnly = valid == QLatin1String("Card.Self");
     // `Card.Room` is the type Room: the selector reads a bare type word, so drop the redundant `Card.`.
     QString text = valid;
-    if (text.startsWith(QLatin1String("Card.")) && !text.mid(5).contains(QRegularExpression(QStringLiteral("[.+,!]"))) &&
-        text != QLatin1String("Card.Self") && text != QLatin1String("Card.Other")) {
+    if (text.startsWith(QLatin1String("Card.")) &&
+        !text.mid(5).contains(QRegularExpression(QStringLiteral("[.+,!]"))) && text != QLatin1String("Card.Self") &&
+        text != QLatin1String("Card.Other")) {
         text = text.mid(5);
     }
     spec.validCard = eventparams::cardSelector(text, spec, QStringLiteral("ValidCard"));

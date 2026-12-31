@@ -5,6 +5,7 @@
 #include "count_expr.h"
 #include "goad_static.h"
 #include "keyword_grant.h"
+#include "refusal_reason.h"
 #include "script_support.h"
 
 #include <QRegularExpression>
@@ -878,7 +879,8 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability, const Q
     if (result.defenderNotNearestChosen) {
         // A face's own static (not an Effect's) can read the direction its permanent chose as it entered; the caller
         // checks the face has that choice.
-        result.reasons.removeAll(QStringLiteral("param:CantAttack.DefenderNotNearestToYouInChosenDirection"));
+        settle(result.reasons, RefusalReason::param(QStringLiteral("CantAttack"),
+                                                    QStringLiteral("DefenderNotNearestToYouInChosenDirection")));
     }
     const QString var = ability.param(QStringLiteral("Cost")).trimmed();
     // COST-VAR: `Cost$ X/Y/Z` (War Cadence) and any named SVar the card defines as a count (Whipgrass Entangler's
@@ -897,7 +899,7 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability, const Q
         (attackerCounters || CountExpr::parseAmount(var, svars).isSupported())) {
         result.costVar = var;
         result.costFromAttacker = attackerCounters;
-        result.reasons.removeAll(QStringLiteral("cost:unknown"));
+        settle(result.reasons, RefusalReason::fromLegacy(QStringLiteral("cost:unknown")));
     }
     return result;
 }

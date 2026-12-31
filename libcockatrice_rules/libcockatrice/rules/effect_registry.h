@@ -33,37 +33,19 @@ struct EffectCheck
     /// When set and false for a link, the family doesn't cover that link and the built-in check (and resolver) handles
     /// it instead. Lets a family take over only part of an API (RemoveCounter with a kind pick).
     std::function<bool(const ScriptAbility &ability)> applies;
-    /// The reasons one link with this API can't be automated, or an empty list when it can. Replaces the
-    /// built-in parameter and target checks for the API; checkLinkParams() covers the common parameters.
-    std::function<QStringList(const ScriptAbility &ability, bool playerChosen)> check;
-    /// Like `check`, for a family whose link names SVars of its face (`StaticAbilities$ Name`). When set, it is used
-    /// instead of `check` wherever the face's SVars are at hand.
-    std::function<QStringList(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)>
-        checkWithSvars;
-    /// Like `checkWithSvars`, for a family whose check runs sub-chains of the link (Repeat) and must judge them in
-    /// the offered trigger's context. Used instead of `checkWithSvars` where that context is known.
-    std::function<QStringList(const ScriptAbility &ability,
-                              bool playerChosen,
-                              const QMap<QString, QString> *svars,
-                              const TriggerScope &triggerScope)>
-        checkWithScope;
-    /// Like `checkWithSvars`, for a family whose check runs sub-chains of the link (RepeatEach) and must judge
-    /// them with the target the chain already took, which the resolver keeps as the parent target.
-    std::function<QStringList(const ScriptAbility &ability,
-                              bool playerChosen,
-                              const QMap<QString, QString> *svars,
-                              bool hasTarget,
-                              bool loneParentTarget)>
-        checkWithTargets;
-    /// The check over the whole context; set, it replaces the callbacks above.
-    std::function<void(const CheckContext &, CheckResult &)> check2;
+    /// Adds to @p out the reasons one link with this API can't be automated; adds nothing when it can. Replaces
+    /// the built-in parameter and target checks for the API; checkLinkParams() covers the common parameters.
+    std::function<void(const CheckContext &context, CheckResult &out)> check;
+    /// The check judges the link with the offered trigger itself (context.scope), so checkAbilityLink() doesn't
+    /// re-judge its reasons with that context.
+    bool judgesScope = false;
     /// Running the link may change a player's hand or the battlefield, so a later Discard or Sacrifice pick
     /// in the same chain can't be asked up front (reported as `prompt:after-<api>`).
     bool changesHand = false;
     bool changesBoard = false;
     /// The `Defined$` forms the family's handler reads once the offered trigger or an earlier link supplies them.
     /// The family checks a link without that context, and checkAbilityLink re-judges its `defined:<Api>.<form>`
-    /// reasons with it (settleRegisteredReasons); a form this refuses keeps its reason. Unset reads every form the
+    /// reasons with it as they are collected; a form this refuses keeps its reason. Unset reads every form the
     /// shared resolver answers. A family that judges `Defined$` against its own handler's forms refuses the rest here.
     std::function<bool(const ScriptAbility &ability, const QString &form)> readsDefined;
     /// The family's `Defined$` names players only, so a card the trigger's record supplies (`TriggeredTarget` as the
