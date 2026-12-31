@@ -337,7 +337,7 @@ public:
             duty.playerId = endStepPlayerId;
             duty.creatorId = endStepCreatorId; // CR 603.7c, 701.21a, 800.4a
             duty.cardId = endStepSubject->getId();
-            duty.card = endStepSubject;
+            duty.setCard(endStepSubject);
             duty.action = endStepAction;
             duty.source = endStepSubject->getName();
             game->addEndStepDuty(duty);

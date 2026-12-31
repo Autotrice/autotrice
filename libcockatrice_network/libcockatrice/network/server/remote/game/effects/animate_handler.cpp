@@ -192,7 +192,7 @@ public:
                 EndStepDuty duty;
                 duty.playerId = buff.targetPlayerId;
                 duty.cardId = buff.targetCardId;
-                duty.card = subject;
+                duty.setCard(subject);
                 duty.action = static_cast<int>(atEot);
                 duty.source = buff.sourceName;
                 game->addEndStepDuty(duty);

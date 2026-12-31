@@ -211,6 +211,163 @@ TEST(SerialIdentityGuard, EveryMakerThatSetsSourceCardRecordsItsSerial)
 
 namespace
 {
+/// The code lines of `struct @p name { ... }` in @p header (nested structs included); empty when it is not found.
+QStringList structBody(const QString &header, const QString &name)
+{
+    const QStringList lines = codeLines(readFile(QDir(gameDir()).filePath(header)));
+    const QRegularExpression opening(QStringLiteral("^\\s*struct\\s+%1\\s*$").arg(name));
+    QStringList body;
+    for (qsizetype i = 0; i < lines.size(); ++i) {
+        if (!opening.match(lines.at(i)).hasMatch()) {
+            continue;
+        }
+        int depth = 0;
+        bool opened = false;
+        for (qsizetype j = i + 1; j < lines.size(); ++j) {
+            depth += lines.at(j).count(QLatin1Char('{')) - lines.at(j).count(QLatin1Char('}'));
+            opened = opened || lines.at(j).contains(QLatin1Char('{'));
+            body.append(lines.at(j));
+            if (opened && depth <= 0) {
+                return body;
+            }
+        }
+    }
+    return body;
+}
+} // namespace
+
+// #4660: a record that lives across commands holds its cards by serial (or by a QPointer that goes null when the card
+// is deleted), never by a raw Server_Card pointer: a token is deleted once it leaves (CR 111.7, CR 400.7) and another
+// card can be made at its address.
+TEST(SerialIdentityGuard, NoRecordHeldAcrossCommandsKeepsARawCardPointer)
+{
+    struct Record
+    {
+        QString header;
+        QString name;
+        QStringList allowedFields; ///< raw pointers kept as a hint only, every read resolving by serial
+    };
+    const QList<Record> records = {
+        {QStringLiteral("server_card_effects.h"), QStringLiteral("EndOfTurnBuff"), {}},
+        {QStringLiteral("server_card_effects.h"), QStringLiteral("ResolveSnapshotCard"), {}},
+        {QStringLiteral("server_play_permissions.h"), QStringLiteral("PlayPermission"), {}},
+        {QStringLiteral("server_trigger_offers.h"), QStringLiteral("TriggerEvent"), {}},
+        {QStringLiteral("server_trigger_offers.h"), QStringLiteral("ZoneBatchCard"), {}},
+        {QStringLiteral("resolve_pause.h"), QStringLiteral("PausedResolve"), {}},
+        {QStringLiteral("resolve_pause.h"), QStringLiteral("PauseResumeState"), {}},
+        {QStringLiteral("server_game.h"), QStringLiteral("EndStepDuty"), {}},
+        {QStringLiteral("server_game_rules_state.h"), QStringLiteral("IgnoredEffect"), {}},
+        {QStringLiteral("server_player.h"), QStringLiteral("MiracleCast"), {}},
+        // A hint while no serial is recorded: rememberedCard / isRememberedCard resolve by serial (see the tests
+        // below).
+        {QStringLiteral("remembered_object.h"), QStringLiteral("RememberedObject"), {QStringLiteral("card")}},
+        // A hint while no serial is recorded: findEffectSource / isEffectSource resolve by serial (see above).
+        {QStringLiteral("server_effect_statics.h"), QStringLiteral("EffectStatic"), {QStringLiteral("sourceCard")}},
+    };
+    const QRegularExpression rawField(
+        QStringLiteral("^\\s*(const\\s+)?Server_Card\\s*(const\\s*)?\\*\\s*(const\\s+)?([A-Za-z_]\\w*)\\s*(=[^;]*)?;"));
+    QStringList bad;
+    for (const Record &record : records) {
+        const QStringList body = structBody(record.header, record.name);
+        EXPECT_FALSE(body.isEmpty()) << "struct " << record.name.toStdString() << " not found in "
+                                     << record.header.toStdString();
+        for (const QString &line : body) {
+            const auto match = rawField.match(line);
+            if (match.hasMatch() && !record.allowedFields.contains(match.captured(4))) {
+                bad.append(QStringLiteral("%1 %2: %3").arg(record.header, record.name, line.trimmed()));
+            }
+        }
+    }
+    EXPECT_TRUE(bad.isEmpty()) << "raw Server_Card pointers in records kept across commands (hold the serial, or a "
+                                  "QPointer<QObject>, instead):\n"
+                               << bad.join(QLatin1Char('\n')).toStdString();
+}
+
+namespace
+{
+/// One function of a source: its first line number and its code lines, split at lines that open at column 0.
+struct SourceFunction
+{
+    qsizetype firstLine = 0;
+    QStringList lines;
+};
+
+QList<SourceFunction> functionsOf(const QStringList &lines)
+{
+    QList<SourceFunction> functions;
+    SourceFunction current;
+    for (qsizetype i = 0; i < lines.size(); ++i) {
+        if (lines.at(i).startsWith(QLatin1Char('{')) && !current.lines.isEmpty()) {
+            functions.append(current);
+            current = {i - 1, {lines.at(i - 1)}};
+        }
+        current.lines.append(lines.at(i));
+    }
+    functions.append(current);
+    return functions;
+}
+} // namespace
+
+// #4673 (CR 702.165a backup): card ids start at 0 for every player, so a QSet<int> / QHash<int,...> of card ids filled
+// while walking every player's cards treats two players' cards with the same id as one card. A container of card ids
+// declared above a loop over every player (in the same function) must hold cards (or serials) instead, or be listed
+// here with the reason it only ever holds one player's cards.
+TEST(SerialIdentityGuard, NoCardIdSetSpansEveryPlayer)
+{
+    // file|name: why the container holds one player's cards only.
+    const QMap<QString, QString> allowed = {
+        {QStringLiteral("server_game.cpp|shown"), QStringLiteral("declared inside the per-owner loop")},
+        {QStringLiteral("server_mana.cpp|tappedForCost"), QStringLiteral("the paying player's own permanents")},
+        {QStringLiteral("server_mana.cpp|tappedForMana"), QStringLiteral("convoke picks of the paying player")},
+        {QStringLiteral("server_mana.cpp|tapIds"), QStringLiteral("the player's own permanents")},
+        {QStringLiteral("server_mana.cpp|beholdInHand"), QStringLiteral("the player's own hand and battlefield")},
+        {QStringLiteral("effects/zone_handler.cpp|taken"), QStringLiteral("the caster's own zones (craft)")},
+    };
+    const QRegularExpression declaration(QStringLiteral(
+        "\\b(QSet\\s*<\\s*int\\s*>|QHash\\s*<\\s*int\\s*,[^;]*>|QMap\\s*<\\s*int\\s*,[^;]*>)\\s+([A-Za-z_]"
+        "\\w*)\\s*[;={(]"));
+    const QRegularExpression everyPlayer(
+        QStringLiteral("\\bfor\\s*\\(.*:\\s*(serverrules::)?(livePlayers|permanentsInPlay)\\s*\\(|\\bfor\\s*\\(.*:\\s*("
+                       "game|this|g)?(->)?getPlayers\\s*\\(\\s*\\)|\\bfor\\s*\\(.*:\\s*players\\b"));
+    QStringList bad;
+    for (const QString &path : gameSources()) {
+        if (!path.endsWith(QStringLiteral(".cpp"))) {
+            continue;
+        }
+        const QString relative = QDir(gameDir()).relativeFilePath(path);
+        for (const SourceFunction &function : functionsOf(codeLines(readFile(path)))) {
+            for (qsizetype i = 0; i < function.lines.size(); ++i) {
+                const auto match = declaration.match(function.lines.at(i));
+                if (!match.hasMatch()) {
+                    continue;
+                }
+                const QString name = match.captured(2);
+                const QRegularExpression usedWithId(
+                    QStringLiteral("\\b%1\\s*(\\.|->)\\s*(insert|contains|remove|value|operator\\[\\])\\s*\\([^)]*->"
+                                   "getId\\(\\)|\\b%1\\s*\\[[^\\]]*->getId\\(\\)")
+                        .arg(QRegularExpression::escape(name)));
+                bool loops = false;
+                bool ids = false;
+                for (qsizetype j = i + 1; j < function.lines.size(); ++j) {
+                    loops = loops || everyPlayer.match(function.lines.at(j)).hasMatch();
+                    ids = ids || usedWithId.match(function.lines.at(j)).hasMatch();
+                }
+                if (loops && ids && !allowed.contains(relative + QLatin1Char('|') + name)) {
+                    bad.append(QStringLiteral("%1:%2: %3")
+                                   .arg(relative)
+                                   .arg(function.firstLine + i + 1)
+                                   .arg(function.lines.at(i).trimmed()));
+                }
+            }
+        }
+    }
+    EXPECT_TRUE(bad.isEmpty()) << "a container of per-player card ids filled across every player (hold the cards, as "
+                                  "#4673 did, or list it with its reason):\n"
+                               << bad.join(QLatin1Char('\n')).toStdString();
+}
+
+namespace
+{
 
 class LowestRng : public RNG_Abstract
 {
@@ -431,4 +588,43 @@ TEST_F(DeletedTokenSourceTest, ARememberedTokenThatIsDeletedIsNotFoundAtItsOldAd
     deleteToken(token, gone);
     EXPECT_EQ(serverrules::rememberedCard(game, object), nullptr);
     EXPECT_FALSE(serverrules::isRememberedCard(object, other));
+}
+
+// EndStepDuty: a duty names its permanent by serial and a QPointer (CR 400.7). Forgetting another card leaves it alone;
+// the token leaving drops it, and nothing is left that names the deleted token.
+TEST_F(DeletedTokenSourceTest, AnEndStepDutyForADeletedTokenNamesNoCard)
+{
+    Server_Card *token = makeToken();
+    Server_Card *other = makeToken();
+    const quintptr serial = token->getSerial();
+    EndStepDuty duty;
+    duty.playerId = 0;
+    duty.cardId = token->getId();
+    duty.setCard(token);
+    game->addEndStepDuty(duty);
+    ASSERT_EQ(game->getEndStepDuties().size(), 1);
+    EXPECT_EQ(game->getEndStepDuties().first().cardSerial, serial);
+    EXPECT_EQ(game->getEndStepDuties().first().object.data(), token);
+
+    game->forgetEndStepDutiesOf(other);
+    EXPECT_EQ(game->getEndStepDuties().size(), 1) << "another card is not the duty's permanent";
+
+    QPointer<Server_Card> gone;
+    deleteToken(token, gone);
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty()) << "the permanent left: its duty is gone (CR 400.7)";
+    EXPECT_EQ(serverrules::findCardBySerial(game, serial), nullptr);
+}
+
+// IgnoredEffect (IgnoreEffectCost$): the paid ignore names its source by serial, so another card is never taken for it.
+TEST_F(DeletedTokenSourceTest, AnIgnoredEffectNamesItsSourceBySerial)
+{
+    Server_Card *token = makeToken();
+    Server_Card *other = makeToken();
+    game->ignoreEffect(1, token);
+    EXPECT_TRUE(game->ignoresEffect(1, token));
+    EXPECT_FALSE(game->ignoresEffect(1, other));
+
+    QPointer<Server_Card> gone;
+    deleteToken(token, gone);
+    EXPECT_FALSE(game->ignoresEffect(1, other));
 }

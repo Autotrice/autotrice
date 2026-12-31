@@ -1608,7 +1608,7 @@ private:
                     EndStepDuty duty;
                     duty.playerId = controller->getPlayerId();
                     duty.cardId = card->getId();
-                    duty.card = card;
+                    duty.setCard(card);
                     duty.action = static_cast<int>(atEot);
                     duty.source = dutySource;
                     game->addEndStepDuty(duty);

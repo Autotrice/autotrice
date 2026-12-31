@@ -2639,10 +2639,13 @@ Server_Player::answerMiracle(const PendingResolve &pending, const QStringList &k
     }
     // Forget casts whose spell has since left the stack, then note this one.
     miracleCasts.removeIf([stack](const MiracleCast &cast) {
-        return cast.spell->getZone() != stack || cast.spell->getZoneChanges() != cast.zoneChanges;
+        const auto &onStack = stack->getCards();
+        return std::none_of(onStack.cbegin(), onStack.cend(), [&cast](const Server_Card *card) {
+            return card->getSerial() == cast.spellSerial && card->getZoneChanges() == cast.zoneChanges;
+        });
     });
     if (spell) {
-        miracleCasts.append({spell, spell->getZoneChanges(), pending.miracleKeyword});
+        miracleCasts.append({spell->getSerial(), spell->getZoneChanges(), pending.miracleKeyword});
     }
     return Response::RespOk;
 }
@@ -2654,7 +2657,7 @@ QString Server_Player::miracleKeywordOf(const Server_Card *spell) const
         return {};
     }
     for (const MiracleCast &cast : miracleCasts) {
-        if (cast.spell == spell && cast.zoneChanges == spell->getZoneChanges()) {
+        if (cast.spellSerial == spell->getSerial() && cast.zoneChanges == spell->getZoneChanges()) {
             return cast.keyword;
         }
     }
@@ -4929,7 +4932,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     EndStepDuty exileDuty; // CR 702.84a: "exile it at the beginning of the next end step"
     exileDuty.playerId = playerId;
     exileDuty.cardId = card->getId();
-    exileDuty.card = card;
+    exileDuty.setCard(card);
     exileDuty.action = static_cast<int>(rules::TokenEffect::EndStep::Exile);
     exileDuty.source = QString::fromLatin1(Server_Game::UNEARTH_DUTY);
     game->addEndStepDuty(exileDuty);
