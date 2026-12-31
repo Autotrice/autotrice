@@ -249,7 +249,8 @@ public:
         QVariantMap exiledRecord;
         if (Server_Game *game = caster->getGame()) {
             for (const EffectStatic &entry : game->getEffectStatics()) {
-                if (entry.exiledWith && !entry.remembered.isEmpty() && serverrules::isRememberedCard(entry.remembered.first(), card)) {
+                if (entry.exiledWith && !entry.remembered.isEmpty() &&
+                    serverrules::isRememberedCard(entry.remembered.first(), card)) {
                     exiledRecord.insert(QStringLiteral("controllerId"), entry.controllerId);
                     exiledRecord.insert(QStringLiteral("sourcePlayerId"), entry.sourcePlayerId);
                     exiledRecord.insert(QStringLiteral("sourceCardId"), entry.sourceCardId);
@@ -1292,7 +1293,8 @@ public:
         if (!record.isEmpty() && origin == QLatin1String(ZoneNames::EXILE) && origZone->getCards().contains(card)) {
             // Put back the exiled-with record the cast made pruneEffectStatics drop (unless it survived).
             for (const EffectStatic &entry : game->getEffectStatics()) {
-                if (entry.exiledWith && !entry.remembered.isEmpty() && serverrules::isRememberedCard(entry.remembered.first(), card)) {
+                if (entry.exiledWith && !entry.remembered.isEmpty() &&
+                    serverrules::isRememberedCard(entry.remembered.first(), card)) {
                     return;
                 }
             }
