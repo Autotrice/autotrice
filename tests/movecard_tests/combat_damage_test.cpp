@@ -900,6 +900,7 @@ TEST_F(CombatDamageTest, OneShieldCounterPreventsAllTheDamageOfAStep)
 TEST_F(CombatDamageTest, TrampleAssignsLethalToBlockersAndTheRestToThePlayer)
 {
     startGame();
+    Server_Card *trampler = put(players[0], "Test Trampler");
     Server_Card *bear = put(players[1], "Test Bear");
     attackAndAdvance({trampler});
     GameEventStorage b;
@@ -917,6 +918,7 @@ TEST_F(CombatDamageTest, TrampleAssignsLethalToBlockersAndTheRestToThePlayer)
 TEST_F(CombatDamageTest, TrampleRemainderNeedsLethalOnEveryBlocker)
 {
     startGame();
+    Server_Card *trampler = put(players[0], "Test Trampler"); // 4/4 trample
     Server_Card *bear = put(players[1], "Test Bear");         // 2/2: lethal 2
     Server_Card *spider = put(players[1], "Test Spider");     // 1/3: lethal 3
     attackAndAdvance({trampler});
@@ -1045,6 +1047,7 @@ TEST_F(CombatDamageTest, ABlockerMovedAwayByHandLeavesTheAttackerBlocked)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *trampler = put(players[0], "Test Trampler");
     Server_Card *wall = put(players[1], "Test Wall");
     Server_Card *spider = put(players[1], "Test Spider");
     attackAndAdvance({bear, trampler});
