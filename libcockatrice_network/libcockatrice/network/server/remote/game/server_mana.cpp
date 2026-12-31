@@ -7896,7 +7896,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     std::optional<rules::SpendSourceRule> altSourceRule; ///< the chosen alternative cost's `ManaRestriction$`
     std::optional<rules::AltCostPick> graveyardPick; ///< Cast from the graveyard with Escape / Retrace / Jump-start:
                                                      ///< the cards the payer exiles or discards with it
-    bool altPickIsOwn = true;    ///< EXILED-WITH: the pick belongs to the host's own cost, not one another source grants
+    bool altPickIsOwn = true; ///< EXILED-WITH: the pick belongs to the host's own cost, not one another source grants
     int harmonizeTapId = -1;     ///< KW-HARMONIZE: the creature tapped to reduce the cost (its power is in the plan)
     bool emergeAsked = false;    ///< KW-EMERGE: the cast is paid with an emerge cost, whose sacrifice sets the price
     bool harmonizeAsked = false; ///< KW-HARMONIZE: the tap-a-creature question was set up for the cost prompt
