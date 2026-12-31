@@ -79,7 +79,7 @@ TEST(AutomatedMoveGuard, NoAutomatedMoveCallsMoveVerdictWithoutTheSharedStep)
                     continue;
                 }
             }
-            if (fileName == QLatin1String("effect_support.h") &&
+            if (fileName == QLatin1String("effect_support_move_verdict.h") &&
                 code.startsWith(QStringLiteral("MoveVerdict moveVerdict("))) {
                 continue;
             }

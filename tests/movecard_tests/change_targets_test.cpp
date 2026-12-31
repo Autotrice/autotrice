@@ -375,6 +375,22 @@ protected:
         return result;
     }
 
+    /// An arrow drawn by @p drawer from @p spell on @p holder's stack to a card: a pointer when @p drawer is not the
+    /// holder.
+    Response::ResponseCode
+    pointFrom(Server_Player *drawer, Server_Player *holder, Server_Card *spell, Server_Card *target)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
+        cmd->set_start_player_id(holder->getPlayerId());
+        cmd->set_start_zone(ZoneNames::STACK);
+        cmd->set_start_card_id(spell->getId());
+        cmd->set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd->set_target_zone(target->getZone()->getName().toStdString());
+        cmd->set_target_card_id(target->getId());
+        return send(drawer, command);
+    }
+
     /// An arrow from @p source on @p from's stack to a card (on whatever zone it is in) or, with no card, to @p to.
     Response::ResponseCode arrowTo(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target)
     {
@@ -1347,4 +1363,43 @@ TEST_F(ChangeTargetsTest, TargetRestrictionCardSelectorNarrowsTheNewTarget)
 
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), bear);
+}
+
+// #2906, CR 115.1: another player's pointer on the spell is not one of its targets: it is not changed, and what it
+// points at is still a legal new target.
+TEST_F(ChangeTargetsTest, AnotherPlayersPointerIsNotAChangedTargetOrTaken)
+{
+    startGame();
+    Server_Card *bear = place(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+    Server_Card *deflect = place(players[0], "Test Deflect", ZoneNames::HAND);
+    ASSERT_TRUE(bear && bolt && deflect);
+    ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk);
+    ASSERT_EQ(pointFrom(players[2], players[0], bolt, bear), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {deflect}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], deflect, players[0], bolt), Response::RespOk);
+
+    ASSERT_EQ(resolveCmd(players[0], deflect), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const PromptSpec &spec = game->getPendingResolve()->spec;
+    int bearIndex = -1;
+    for (int i = 0; i < spec.options.size(); ++i) {
+        if (spec.options[i].cardId == bear->getId()) {
+            bearIndex = i;
+        }
+    }
+    ASSERT_GE(bearIndex, 0) << "the pointer's card is still a legal new target";
+    Command_PromptResponse answer;
+    answer.set_prompt_id(game->getPendingResolve()->promptId);
+    answer.add_option(unsigned(bearIndex));
+    GameEventStorage done;
+    ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "one prompt: only the controller's own arrow is changed";
+    const QList<Server_Arrow *> own = arrowsFrom(players[0], bolt);
+    ASSERT_EQ(own.size(), 1);
+    EXPECT_EQ(own.first()->getTargetItem(), bear);
+    const QList<Server_Arrow *> pointer = arrowsFrom(players[2], bolt);
+    ASSERT_EQ(pointer.size(), 1) << "the pointer is left as it was";
+    EXPECT_EQ(pointer.first()->getTargetItem(), bear);
 }

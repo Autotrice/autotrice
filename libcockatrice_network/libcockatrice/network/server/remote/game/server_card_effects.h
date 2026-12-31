@@ -828,7 +828,7 @@ LethalLeft lethalLeft(const rules::CardScriptLibrary &library,
                       const rules::CardFacts *facts = nullptr);
 
 /// Ogre Enforcer: the creature is destroyed by lethal damage only when one source marked it. This decides whether
-/// lethal damage destroys (lethalVerdict, the state-based pass), never how much damage is lethal (lethalLeft).
+/// lethal damage destroys (asked only by lethalVerdict), never how much damage is lethal (lethalLeft).
 bool needsSingleSourceLethal(const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /// What the lethal-damage decision says about one creature.
@@ -837,7 +837,7 @@ enum class LethalVerdict
     Survives,          ///< the damage is not lethal
     Lethal,            ///< the creature is destroyed by it
     SingleSourceShort, ///< a creature that needs one source's lethal damage got less than lethal from any one source
-    SourceUnknown ///< as SingleSourceShort, but damage marked earlier (source unknown) already reached the toughness
+    SourceUnknown ///< as SingleSourceShort, but with damage marked earlier (source unknown) one source may reach it
 };
 
 /// Toughness changes a resolve has planned but not yet run, which the lethal check counts (the steps have run by the
@@ -854,9 +854,9 @@ struct PlannedToughness
 /// is lethal (even as -1/-1 counters). With @p planned the toughness first takes the planned changes; the toughness
 /// used is returned in @p effectiveToughness when given. A creature that can't be destroyed by lethal damage unless
 /// a single source marked it needs @p largestSingle (the most one source marked) to reach the toughness. Damage
-/// marked before (@p priorDamage, source unknown) survived the last state-based check, so no single source in it was
-/// lethal: it is SingleSourceShort, and only SourceUnknown when that damage alone reached the toughness (a creature
-/// that was indestructible then), which the caller leaves to the players.
+/// marked before (@p priorDamage) has no recorded source and may be from the same one (double strike, or a toughness
+/// that dropped since): when both together reach the toughness it is SourceUnknown, which the caller must leave to the
+/// players with a notice. SingleSourceShort means that no single source can have marked enough.
 LethalVerdict lethalVerdict(const rules::CardScriptLibrary &library,
                             const Server_Card *creature,
                             int damage,

@@ -1,0 +1,246 @@
+name: Server Sanitizers
+
+# The headless server tests again, built with AddressSanitizer and UndefinedBehaviorSanitizer. A use-after-free or
+# undefined behaviour often passes a normal build; here it aborts the test that runs into it, and the check fails.
+#
+# It runs on PRs that change what the headless build compiles, and once a day on develop. The daily run tests the
+# newest develop and writes the compiler cache that the PRs start from.
+#
+#   shards   each builds its share of the test programs, a batch at a time, and runs the tests in them
+#            (.ci/server_test_shards.py)
+#   result   passes only if every shard did and every test ran exactly once
+#   cache    merges the shards' compiler caches and prints the size; on develop it also saves the entry
+#
+# Compiler cache: one entry for all shards, at most CACHE_LIMIT. The repository's caches share 10 GB, and the 1.2 GB
+# entry of a full sanitized build was why sanitizers left pull requests. PR runs save nothing, and the daily run
+# deletes the entry it replaces. Measured: the six shards' caches merge to 1.5G, so the limit cuts off a third.
+
+permissions:
+  contents: read
+
+on:
+  # Unlike Server Tests, drafts run it too.
+  # The path filter means this check cannot be made required: a PR it does not run on would wait for it for ever.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches:
+      - develop
+      - main
+    paths:
+      - 'servatrice/**'
+      - 'libcockatrice_*/**'
+      - 'tests/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - '.ci/server_test_shards.py'
+      - '.ci/link_fast.sh'
+      - '.github/actions/server-tests-setup/**'
+      - '.github/workflows/server-sanitize.yml'
+  schedule:
+    - cron: '41 8 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }} @ ${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
+
+env:
+  # Per job. ccache must not evict during a build; the merged cache is cut down to CACHE_LIMIT afterwards.
+  CCACHE_MAXSIZE: 3G
+  CCACHE_COMPRESS: "1"
+  CCACHE_SLOPPINESS: "pch_defines,time_macros,include_file_mtime,include_file_ctime"
+  CACHE_LIMIT: 1G
+  # The build needs these too: it runs every test program to list its tests.
+  # detect_leaks=0: Qt leaks at exit by design. halt_on_error=1: without it UBSan only prints and the test passes.
+  # The same as the nightly sanitizer leg in .ci/compile.sh.
+  ASAN_OPTIONS: "detect_leaks=0:abort_on_error=1:print_stacktrace=1:symbolize=1"
+  UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1:symbolize=1"
+  SHARDS: 6
+
+jobs:
+  shards:
+    name: Sanitized shard ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    # A PR that changes a widely used header misses the cache and compiles nearly everything.
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep SHARDS above equal to the number of entries; the first step checks it.
+        shard: [1, 2, 3, 4, 5, 6]
+
+    steps:
+      - name: "Check the number of shards"
+        shell: bash
+        run: test "$SHARDS" = "${{ strategy.job-total }}"
+
+      - name: "Checkout"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The test programs link the libraries statically, so instrumented they fill the runner's disk. These are
+      # tools this build does not use.
+      - name: "Free disk space"
+        shell: bash
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift \
+            /opt/hostedtoolcache/CodeQL
+          df -h .
+
+      # Debug: asserts stay on and nothing strips the symbols. -g1 keeps file and line for the reports. -O1 and
+      # compressed debug information make the programs much smaller. -O1 comes after Debug's -O0 on every compile
+      # line, so it wins; the -O0 that is left on the link lines does nothing.
+      - name: "Set up the build"
+        uses: ./.github/actions/server-tests-setup
+        with:
+          ccache-name: server-asan-ccache
+          cmake-args: >-
+            -DCMAKE_BUILD_TYPE=Debug -DENABLE_SANITIZERS=ON -DCOCKATRICE_SANITIZER_OPTIMIZATION=-O1
+            -DCOCKATRICE_DEBUG_INFO_LEVEL=1 -DCMAKE_CXX_FLAGS=-gz
+            -DCMAKE_EXE_LINKER_FLAGS=-Wl,--compress-debug-sections=zlib
+
+      # A whole shard of sanitized test programs does not fit on the disk (over 100 GB), so they are built, run and
+      # deleted a batch at a time. Each batch prints the disk use after building and after deleting.
+      - name: "Build and run the tests of this shard"
+        id: build
+        shell: bash
+        run: |
+          python3 .ci/server_test_shards.py shard \
+            --index ${{ strategy.job-index }} --count ${{ strategy.job-total }} > targets.txt
+          df -h .
+          status=0
+          python3 .ci/server_test_shards.py test --batch-size 20 \
+            --index ${{ strategy.job-index }} --count ${{ strategy.job-total }} || status=$?
+          ccache -s
+          df -h .
+          du -sh build
+          exit "$status"
+
+      - name: "Sim gate (sim_runner Tier A)"
+        if: ${{ !cancelled() && steps.build.outputs.built == 'true' && steps.build.outputs.has_sim == 'true' }}
+        shell: bash
+        run: |
+          python3 .ci/server_test_shards.py gate \
+            --index ${{ strategy.job-index }} --count ${{ strategy.job-total }}
+
+      # Also when some programs did not build: the report names them, and the tests of the others still count.
+      - name: "Upload report"
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-${{ matrix.shard }}
+          path: reports
+          retention-days: 7
+          overwrite: true
+
+      - name: "Pack compiler cache"
+        if: ${{ !cancelled() && steps.build.outputs.built == 'true' }}
+        shell: bash
+        run: |
+          ccache --evict-older-than "$(( $(date +%s) - BUILD_STARTED ))s"
+          tar -cf ccache.tar .ccache
+
+      - name: "Upload compiler cache"
+        if: ${{ !cancelled() && steps.build.outputs.built == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ccache-shard-${{ matrix.shard }}
+          path: ccache.tar
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+
+  result:
+    name: Server tests under ASan and UBSan
+    needs: shards
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: "Checkout"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: "Download reports"
+        # Without any report this step may fail; the next one then says what is missing.
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: report-*
+          path: reports
+
+      - name: "Check that every shard passed and no test is missing"
+        shell: bash
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 .ci/server_test_shards.py verify
+
+  cache:
+    name: Sanitizer compiler cache
+    needs: shards
+    # Failing tests are fine, an incomplete build is not: the first step wants the cache of every shard.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write  # to delete the replaced entry
+      contents: read
+
+    steps:
+      - name: "Download the shards' compiler caches"
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ccache-shard-*
+          path: parts
+
+      - name: "Merge them and cut down to the limit"
+        id: merge
+        shell: bash
+        run: |
+          mkdir -p parts
+          archives=$(find parts -name ccache.tar)
+          found=$(wc -w <<< "$archives")
+          if [ "$found" != "$SHARDS" ]; then
+            echo "::notice::Only $found of $SHARDS shards finished building; keeping the previous cache."
+            exit 0
+          fi
+          for archive in $archives; do tar -xf "$archive"; done
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y --no-install-recommends ccache
+          echo "::notice::Sanitizer compiler cache, merged: $(du -sh .ccache | cut -f1)"
+          # The first pass only recounts: every shard's archive overwrote the counters of the one before.
+          # The second one then removes what is over the limit.
+          export CCACHE_DIR="$PWD/.ccache" CCACHE_MAXSIZE="$CACHE_LIMIT"
+          ccache --cleanup
+          ccache --cleanup
+          echo "::notice::Sanitizer compiler cache, limit $CACHE_LIMIT: $(du -sh .ccache | cut -f1)"
+          echo "complete=true" >> "$GITHUB_OUTPUT"
+
+      - name: "Save compiler cache"
+        id: save
+        if: steps.merge.outputs.complete == 'true' && github.ref == 'refs/heads/develop'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: server-asan-ccache-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: "Delete the replaced entry"
+        if: steps.save.outcome == 'success'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEW_KEY: server-asan-ccache-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          PREFIX: server-asan-ccache-${{ runner.os }}-
+        run: |
+          list() {
+            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100&ref=refs/heads/develop&key=$PREFIX" \
+              --jq '.actions_caches[] | [.id, .key] | @tsv'
+          }
+          entries=$(list)
+          # A failed save only warns. Then the old entry is all there is.
+          if ! cut -f2 <<< "$entries" | grep -qxF "$NEW_KEY"; then
+            echo "::warning::The new cache entry is not there; keeping the old one."
+            exit 0
+          fi
+          while IFS=$'\t' read -r id key; do
+            [[ $key == "$NEW_KEY" ]] || gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id"
+          done <<< "$entries"

@@ -5,8 +5,7 @@
  *  @ingroup Tests
  */
 
-#include "keep_hands_test_helper.h"
-#include "game/effect_support.h"
+#include "game/effect_support_move_verdict.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_abstract_player.h"
 #include "game/server_card.h"
@@ -14,6 +13,7 @@
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
+#include "keep_hands_test_helper.h"
 #include "libcockatrice/protocol/pb/response.pb.h"
 #include "libcockatrice/protocol/pb/server_message.pb.h"
 #include "libcockatrice/server/dev/servatrice_in_memory_database_interface.h"
@@ -1281,8 +1281,7 @@ TEST_F(SearchControlTest, TheControllerOfTheAgentsControllerSeesAndAnswersTheCon
 
     EXPECT_TRUE(game->controlsSearchOf(players[1], aliceSeat));
     EXPECT_EQ(game->searchControlledBy(players[1]), aliceSeat);
-    EXPECT_TRUE(game->controlsSearchOf(players[2], aliceSeat))
-        << "the controller of the search responder acts for it";
+    EXPECT_TRUE(game->controlsSearchOf(players[2], aliceSeat)) << "the controller of the search responder acts for it";
     EXPECT_EQ(game->searchControlledBy(players[2]), aliceSeat);
     EXPECT_FALSE(game->controlsSearchOf(players[0], aliceSeat));
     EXPECT_TRUE(sees(players[2], players[0], ZoneNames::HAND))
@@ -1319,11 +1318,9 @@ TEST_F(SearchControlTest, TheControllerOfTheAgentsControllerSeesAndAnswersTheCon
     auto *answer = response.MutableExtension(Command_PromptResponse::ext);
     answer->set_prompt_id(prompt->promptId);
     answer->add_option(0);
-    ASSERT_EQ(command(carol, response, annSeat), Response::RespOk)
-        << "Carol answers the controlled search for Ann";
+    ASSERT_EQ(command(carol, response, annSeat), Response::RespOk) << "Carol answers the controlled search for Ann";
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_FALSE(sees(players[2], players[0], ZoneNames::HAND))
-        << "the CR 722.2 view ends with the search";
+    EXPECT_FALSE(sees(players[2], players[0], ZoneNames::HAND)) << "the CR 722.2 view ends with the search";
 }
 
 TEST_F(SearchControlTest, TheControllersOwnSearchIsNotControlled)

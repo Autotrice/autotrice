@@ -1,7 +1,13 @@
 #include "server_mana.h"
 
 #include "effect_handler.h"
-#include "effect_support.h"
+#include "effect_support_card_snapshot.h"
+#include "effect_support_damage.h"
+#include "effect_support_identity.h"
+#include "effect_support_move_verdict.h"
+#include "effect_support_offer_lifecycle.h"
+#include "effect_support_replacement_gates.h"
+#include "effect_support_untap_face_up.h"
 #include "effects/exiled_with.h"
 #include "server_abilities.h"
 #include "server_arrow.h"
@@ -7677,15 +7683,18 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     struct PrototypeProbe
     {
         Server_Card *card;
+        Server_Game *game;
         bool before;
         bool keep = false;
         ~PrototypeProbe()
         {
-            if (!keep) {
+            // #4651: an outer BoardEvalScope still holds the prototyped facts (mana value 3, not 7), so drop them.
+            if (!keep && card->isPrototyped() != before) {
                 card->setPrototyped(before);
+                serverrules::invalidateActiveEvalCache(game);
             }
         }
-    } prototypeProbe{spell, spell->isPrototyped()};
+    } prototypeProbe{spell, game, spell->isPrototyped()};
     // KW-BESTOW (CR 702.103b): likewise the spell is an Aura, not a creature spell, as soon as the bestow cost is
     // chosen.
     struct BestowProbe
@@ -8081,7 +8090,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
                 if (haveOffered) {
                     spellAbility = offered;
-                    cost = rules::Cost::parse(offered.param(QStringLiteral("Cost")));
+                    // The payer enforces `XMin<N>` (X must reach it, below), so that token is read.
+                    cost = rules::Cost::parse(offered.param(QStringLiteral("Cost"))).withXMinRead();
                     // COST-S1: ReduceCost / RaiseCost statics that name abilities price it too.
                     // An Equip keyword ability (not Fortify) is told apart for `ValidSpell$ Activated.Equip`.
                     rules::ScriptAbility keywordAbility;

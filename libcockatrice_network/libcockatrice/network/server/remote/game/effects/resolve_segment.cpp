@@ -1,3 +1,13 @@
+#include "../effect_support_board_eval.h"
+#include "../effect_support_card_snapshot.h"
+#include "../effect_support_counter_mill.h"
+#include "../effect_support_damage.h"
+#include "../effect_support_draw.h"
+#include "../effect_support_identity.h"
+#include "../effect_support_move_verdict.h"
+#include "../effect_support_offer_lifecycle.h"
+#include "../effect_support_repeat.h"
+#include "../effect_support_replacement_gates.h"
 #include "resolve_internal.h"
 
 using namespace resolveinternal;
@@ -3295,8 +3305,8 @@ QString runResolveSegment(SegmentContext &seg,
             if (!toughnessKnown) {
                 flags.append({creature, QStringLiteral("its toughness is not known")});
             } else if (verdict == creaturedamage::LethalVerdict::SourceUnknown) {
-                // Ogre Enforcer: only one source's damage counts, and damage marked before this plan reached the
-                // toughness with no recorded source, so that case is left to the players with a notice.
+                // Ogre Enforcer: only one source's damage counts, and damage marked before this plan may be from the
+                // same source, so that case is left to the players with a notice.
                 flags.append({creature, QStringLiteral("the source of the damage already on it is not known")});
             } else if (verdict == creaturedamage::LethalVerdict::Lethal) {
                 // F2-7: the toughness shown still counts the +1/+1 counters this plan takes off.

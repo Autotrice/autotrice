@@ -4,9 +4,8 @@
  *  @ingroup Tests
  */
 
-#include <cstdint>
 #include "game/effect_handler.h"
-#include "game/effect_support.h"
+#include "game/effect_support_utils.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -20,6 +19,7 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <cstdint>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -444,7 +444,8 @@ TEST(FightPlanContext, LeavingIsFalseWhenTheContextHasNoIsLeaving)
 
 TEST(FightPlanContext, LiveSubjectsKeepsEveryCardWhenTheContextHasNoIsLeaving)
 {
-    // A card is never dereferenced under Skip, so a stand-in address is enough to prove the empty callback isn't called.
+    // A card is never dereferenced under Skip, so a stand-in address is enough to prove the empty callback isn't
+    // called.
     auto *fake = reinterpret_cast<Server_Card *>(static_cast<std::uintptr_t>(0x10));
     EffectTarget target;
     target.card = fake;

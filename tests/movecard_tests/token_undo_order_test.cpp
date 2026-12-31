@@ -111,14 +111,20 @@ const char *kScripts[][2] = {
      "SubAbility$ DBClone\nSVar:DBClone:DB$ Clone | Choices$ Card.token+YouCtrl | ChoiceTitle$ You may choose a token "
      "you control | ChoiceOptional$ True | ExcludeChosen$ True | CloneTarget$ Valid Card.token+YouCtrl\n"},
     {"mint", "Name:Test Mint\nManaCost:1\nTypes:Sorcery\nA:SP$ Token | TokenScript$ c_a_treasure_sac\n"},
+    {"charm", "Name:Test Charm\nManaCost:1 B\nTypes:Instant\nA:SP$ Charm | Choices$ Gain,Lose\n"
+              "SVar:Gain:DB$ GainLife | LifeAmount$ 1 | SpellDescription$ You gain 1 life.\n"
+              "SVar:Lose:DB$ LoseLife | LifeAmount$ 1 | SpellDescription$ You lose 1 life.\n"},
+    {"tutor", "Name:Test Tutor\nManaCost:1 B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
+              "Destination$ Hand | ChangeType$ Card | ChangeNum$ 1 | Mandatory$ True\n"},
     {"blade", "Name:Test Blade\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Beast", "Test Soldier", "Test Engineer", "Test Engineer", "Test Brudiclad",
-                             "Test Brudiclad", "Test Brudiclad", "Test Mint", "Test Mint", "Test Blade"}) {
+    for (const char *name :
+         {"Test Beast", "Test Soldier", "Test Engineer", "Test Engineer", "Test Brudiclad", "Test Brudiclad",
+          "Test Brudiclad", "Test Mint", "Test Mint", "Test Blade", "Test Tutor", "Test Charm"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -374,6 +380,58 @@ TEST_F(TokenUndoOrderTest, ByCommandAResolveThenOneThatCopiesItsNonCopyToken)
     ASSERT_EQ(undoByCommand(players[0]), Response::RespOk);
     EXPECT_EQ(tokensOnTable(players[0]), 0);
     EXPECT_EQ(stack->getCards().size(), 2);
+}
+
+// Demonic Tutor: the search is asked before anything happened. Opening that question is no undo entry of its own.
+TEST_F(TokenUndoOrderTest, ByCommandAResolveThatStartsWithAQuestionIsOneEntry)
+{
+    startGame();
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    Server_CardZone *stack = players[0]->getZones().value(ZoneNames::STACK);
+    Server_Card *tutor = put(players[0], "Test Tutor", ZoneNames::STACK);
+    const int cardsInHand = int(hand->getCards().size());
+    const int entries = game->nextUndoEntryId();
+    ASSERT_EQ(resolveByCommand(players[0], tutor), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->paused, nullptr);
+    EXPECT_EQ(game->nextUndoEntryId(), entries);
+    ASSERT_TRUE(answerOpen(game, players[0], 0));
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(hand->getCards().size(), cardsInHand + 1);
+    EXPECT_EQ(game->nextUndoEntryId(), entries + 1);
+
+    ASSERT_EQ(undoByCommand(players[0]), Response::RespOk);
+    EXPECT_EQ(hand->getCards().size(), cardsInHand);
+    ASSERT_EQ(stack->getCards().size(), 1);
+    EXPECT_EQ(stack->getCards().first()->getName(), QStringLiteral("Test Tutor"));
+}
+
+// A modal spell asks for its mode as it is cast. The cast is an entry of its own, whether or not that is answered.
+TEST_F(TokenUndoOrderTest, CastingASpellThatAsksForItsModeKeepsTheCastsEntry)
+{
+    startGame();
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    const Server_Card *charm = put(players[0], "Test Charm", ZoneNames::HAND);
+    const int cardsInHand = int(hand->getCards().size());
+    const int entries = game->nextUndoEntryId();
+    GameCommand command;
+    auto *cast = command.MutableExtension(Command_MoveCard::ext);
+    cast->set_start_player_id(players[0]->getPlayerId());
+    cast->set_start_zone(ZoneNames::HAND);
+    cast->mutable_cards_to_move()->add_card()->set_card_id(charm->getId());
+    cast->set_target_player_id(players[0]->getPlayerId());
+    cast->set_target_zone(ZoneNames::STACK);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->nextUndoEntryId(), entries + 1);
+    EXPECT_EQ(game->lastUndoEntry().casterPlayerId, players[0]->getPlayerId());
+    ASSERT_TRUE(answerOpen(game, players[0], 0));
+    for (int i = 0; i < 3 && int(hand->getCards().size()) < cardsInHand; ++i) {
+        ASSERT_EQ(undoByCommand(players[0]), Response::RespOk) << "undo " << i;
+    }
+    EXPECT_EQ(hand->getCards().size(), cardsInHand);
 }
 
 // Pacing that runs inside a command, with no paused resolve open, still records its untap for undo.

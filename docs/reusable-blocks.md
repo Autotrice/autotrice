@@ -34,7 +34,7 @@ Blocks live in predictable places. Look there before you write:
 |---|---|
 | Event planners | `libcockatrice_network/.../server/remote/game/effects/<event>_planner.h` |
 | Event and static checks | `server_<concern>.h` next to `server_game.cpp` (`server_cant_actions.h`, `server_life_statics.h`, ...) |
-| Small effect helpers | `effect_support.h`, `effect_handler.h` |
+| Small effect helpers | `effect_support_<subsystem>.h` (one per `effect_support_*.cpp`; `effect_support.h` includes them all), `effect_handler.h` |
 | Reading and classifying scripts | `libcockatrice_rules/libcockatrice/rules/` |
 
 Then grep by **operation**, not by text: what the code does to the game (`sacrifice`, `discard`, `moveVerdict`,

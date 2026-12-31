@@ -1,6 +1,5 @@
 #include "server_mill_cost.h"
 
-#include "effect_support.h"
 #include "effects/library_ledger.h"
 #include "server_card.h"
 #include "server_cardzone.h"

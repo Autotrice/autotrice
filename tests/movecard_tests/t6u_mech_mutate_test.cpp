@@ -69,9 +69,9 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 10; ++i) {
-        for (const char *name : {"Test Host", "Test Component", "Test Third", "Test Clash Host",
-                                 "Test Clash Component", "Test Equal Component", "Test Count Host",
-                                 "Test Count Component", "Test Count Component Two"}) {
+        for (const char *name :
+             {"Test Host", "Test Component", "Test Third", "Test Clash Host", "Test Clash Component",
+              "Test Equal Component", "Test Count Host", "Test Count Component", "Test Count Component Two"}) {
             deck.addCard(name, "main");
         }
     }
@@ -167,8 +167,7 @@ protected:
                 CardToMove move;
                 move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
                 for (Server_Card *moved : zone(player, to)->getCards()) {
                     if (moved->getName() == name) {
                         return moved;
@@ -330,8 +329,7 @@ TEST_F(T6uMechMutateTest, TimesMutatedCountsTheMergedCards)
 
     const int life = lifeOf(players[0]);
     QString reason;
-    ASSERT_TRUE(serverrules::mergeCardInto(game, server.library, host, first, true, &reason))
-        << reason.toStdString();
+    ASSERT_TRUE(serverrules::mergeCardInto(game, server.library, host, first, true, &reason)) << reason.toStdString();
     {
         GameEventStorage ges;
         game->offerTriggers(ges);
@@ -345,8 +343,7 @@ TEST_F(T6uMechMutateTest, TimesMutatedCountsTheMergedCards)
 
     Server_Card *second = put(players[0], "Test Count Component Two", ZoneNames::HAND);
     ASSERT_TRUE(second);
-    ASSERT_TRUE(serverrules::mergeCardInto(game, server.library, host, second, false, &reason))
-        << reason.toStdString();
+    ASSERT_TRUE(serverrules::mergeCardInto(game, server.library, host, second, false, &reason)) << reason.toStdString();
     {
         GameEventStorage ges;
         game->offerTriggers(ges);
@@ -359,9 +356,9 @@ TEST_F(T6uMechMutateTest, TimesMutatedCountsTheMergedCards)
     EXPECT_EQ(lifeOf(players[0]) - life, 3) << "a second merge makes TimesMutated 2";
 }
 
-/// The merged face is cached by its components' script addresses, so the cache has to keep those scripts: otherwise
-/// another script could get the address of a freed one and be shown with its face.
-TEST_F(T6uMechMutateTest, TheMergedFaceKeepsTheScriptsItWasMadeFrom)
+/// The merged face is cached by its components' script addresses. The cache watches those scripts without keeping
+/// them (#4651), so they go with their library, and a script that gets a freed one's address reads its own face.
+TEST_F(T6uMechMutateTest, TheMergedFaceDoesNotKeepTheScriptsItWasMadeFrom)
 {
     Server_Card host({"Test Host", ""}, 1, 0, 0);
     host.appendMergedCard(new Server_Card({"Test Component", ""}, 2, 0, 0));
@@ -375,8 +372,18 @@ TEST_F(T6uMechMutateTest, TheMergedFaceKeepsTheScriptsItWasMadeFrom)
         hostScript = library.find(QStringLiteral("Test Host")).script;
         componentScript = library.find(QStringLiteral("Test Component")).script;
     }
-    EXPECT_FALSE(hostScript.expired());
-    EXPECT_FALSE(componentScript.expired());
+    EXPECT_TRUE(hostScript.expired());
+    EXPECT_TRUE(componentScript.expired());
+    // CR 730.2a: the merged permanent has the characteristics of its top card. A second library's scripts, whatever
+    // addresses they get, give their own face.
+    {
+        rules::CardScriptLibrary library;
+        library.addScript("host", "Name:Test Host\nManaCost:1 G\nTypes:Creature Bear\nPT:4/4\n");
+        library.addScript("component", "Name:Test Component\nManaCost:2 G\nTypes:Creature Bird\nPT:6/7\n");
+        const serverrules::FaceChoice merged = serverrules::mergedFaceOf(library, &host);
+        ASSERT_TRUE(merged);
+        EXPECT_EQ(merged.script->faces[merged.face].pt, QStringLiteral("4/4"));
+    }
     qDeleteAll(host.takeMergedCards());
 }
 

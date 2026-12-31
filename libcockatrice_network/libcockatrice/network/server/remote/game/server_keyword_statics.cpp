@@ -101,6 +101,8 @@ thread_local int keywordWalkDepth = 0;
 
 struct KeywordWalkGuard
 {
+    serverrules::SettledWalkBit settled{serverrules::kKeywordWalkBit};
+
     KeywordWalkGuard()
     {
         ++keywordWalkDepth;
@@ -627,6 +629,12 @@ bool keywordWalkActive()
     return keywordWalkDepth > 0;
 }
 
+bool keywordWalkRead()
+{
+    serverrules::noteWalkRead(serverrules::kKeywordWalkBit);
+    return keywordWalkActive();
+}
+
 GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     GrantedKeywords result;
@@ -644,14 +652,18 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     const bool canCache = onTable && !serverrules::readingHalfway() && !keywordWalkActive() &&
                           !abilityLossWalkActive() && !serverrules::isGrantingTypes();
     serverrules::BoardEvalCache *cache = canCache ? serverrules::activeEvalCache(game, library) : nullptr;
+    const serverrules::FactsKey key = serverrules::factsKey(card);
+    const serverrules::WalkReads reads;
     if (cache) {
-        if (const auto it = cache->grantedKeywords.constFind(card); it != cache->grantedKeywords.cend()) {
-            return *it;
+        if (const GrantedKeywords *kept = cache->grantedKeywords.find(key)) {
+            return *kept;
         }
     }
-    auto storeAndReturn = [cache, card](GrantedKeywords out) {
-        if (cache) {
-            cache->grantedKeywords.insert(card, out);
+    const serverrules::KeepableRead keepable;
+    auto storeAndReturn = [cache, key, &keepable, &reads](GrantedKeywords out) {
+        // #4651: not a grant judged from greatestPower's board with a comparison left out
+        if (cache && keepable.keep()) {
+            cache->grantedKeywords.insert(key, out, reads.bits());
         }
         return out;
     };

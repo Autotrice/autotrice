@@ -13,7 +13,10 @@
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_board_eval.h"
+#include "../effect_support_card_snapshot.h"
+#include "../effect_support_counter_mill.h"
+#include "../effect_support_utils.h"
 #include "../server_arrow.h"
 #include "../server_cant_actions.h"
 #include "../server_cant_target.h"
@@ -25,6 +28,7 @@
 #include "../server_keyword_statics.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "resolve_internal.h"
 
 #include <QSet>
 #include <QVariantList>
@@ -41,6 +45,7 @@
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 using effectsupport::stackKindOf;
+using resolveinternal::arrowsFrom;
 using serverrules::isPermanentFace;
 
 namespace
@@ -144,20 +149,17 @@ public:
         if (!originalController) {
             originalController = caster;
         }
-        QList<Server_Arrow *> originalArrows;
-        for (Server_Arrow *arrow : originalController->getArrows()) {
-            if (arrow->getStartCard() == original) {
-                originalArrows.append(arrow);
-            }
-        }
+        const QList<Server_Arrow *> originalArrows = arrowsFrom(originalController, original);
         QVariantList ids;
         for (int i = 0; i < amount; ++i) {
             AbilityTokenMark mark;
             if (original->isOfferedAbility()) { // first: isOfferedTrigger() is true for an activated ability too
-                mark = AbilityTokenMark{original->getOfferedTriggerSource(), original->getOfferedAbility(), -1, nullptr,
-                                        original->getOfferedSourceZoneChanges(), original->getOfferedSourceSerial()};
+                mark = AbilityTokenMark{
+                    original->getOfferedTriggerSource(),     original->getOfferedAbility(),     -1, nullptr,
+                    original->getOfferedSourceZoneChanges(), original->getOfferedSourceSerial()};
             } else if (original->isOfferedTrigger()) {
-                mark = AbilityTokenMark{original->getOfferedTriggerSource(), -1, original->getOfferedTrigger(), nullptr,
+                mark = AbilityTokenMark{original->getOfferedTriggerSource(),     -1,
+                                        original->getOfferedTrigger(),           nullptr,
                                         original->getOfferedSourceZoneChanges(), original->getOfferedSourceSerial()};
             }
             Server_Card *copy = caster->createTokenCard(
@@ -431,10 +433,8 @@ QString forEachTargets(const rules::CopySpec &spec,
     // CR 707.10, 115.1: the copy's new targets are chosen for the spell's controller once earlier links ran.
     Server_Player *spellController = ctx.spellControllerAfterPlan(spell, holder);
     QList<const Server_Card *> already;
-    for (const Server_Arrow *arrow : holder->getArrows()) {
-        if (arrow->getStartCard() == spell) {
-            already.append(qobject_cast<const Server_Card *>(arrow->getTargetItem()));
-        }
+    for (const Server_Arrow *arrow : arrowsFrom(holder, spell)) {
+        already.append(qobject_cast<const Server_Card *>(arrow->getTargetItem()));
     }
     for (Server_Player *owner : ctx.players) {
         // permanentsOf leaves out a phased-out permanent, which can't be targeted (CR 702.26b). A face-down
@@ -535,13 +535,8 @@ public:
                 return QStringLiteral(
                     "draw an arrow from this to the spell or ability on the stack to copy, then resolve");
             }
-            int targetCount = 0;
             Server_Player *targetOwner = ctx.targetController ? ctx.targetController : ctx.caster;
-            for (const Server_Arrow *arrow : targetOwner->getArrows()) {
-                if (arrow->getStartCard() == ctx.targetCard) {
-                    ++targetCount;
-                }
-            }
+            const int targetCount = int(arrowsFrom(targetOwner, ctx.targetCard).size());
             if (!targetTypeAllows(spec.targetTypeSpec, ctx.targetCard,
                                   ctx.spellControllerAfterPlan(ctx.targetCard, targetOwner), ctx.caster, ctx.library,
                                   targetCount)) {

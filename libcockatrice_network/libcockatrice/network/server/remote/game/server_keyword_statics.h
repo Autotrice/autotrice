@@ -63,6 +63,10 @@ rules::Match sharedKeywordAmong(Server_Game *game,
  */
 bool keywordWalkActive();
 
+/// keywordWalkActive() for a place where the walk changes what is returned: the read is recorded (noteWalkRead()), so
+/// no cache shares that answer with a read outside the walk.
+bool keywordWalkRead();
+
 /**
  * Works out the keywords granted to @p card from the live board. Nothing is cached: every call walks every
  * live player's face-up permanents. A grant the server can't evaluate, or a selector that can't be decided,
