@@ -408,6 +408,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
         EffectReplacementSource source{controller, card, face, {}, {}, {}, {}, {}};
         source.effectId = entry.id;
         source.rememberedCount = int(entry.remembered.size());
+        source.leftCopyOrigin = entry.leftCopyOrigin;
         source.chosenNumber = entry.chosenNumber;
         source.chosenColor = entry.chosenColor;
         source.chosenName = entry.chosenName;

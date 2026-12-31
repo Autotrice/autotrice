@@ -54,16 +54,16 @@ static_assert(HasAllCardRulesStateFields<CardRulesState>,
 template <class T>
 concept HasAllTriggerEventRecordFields = requires(const T &s) {
     [](const T &x) {
-        const auto &[departedCard, player, abilityController, cmc, owner, amount, addedCounterType, scryBottom, rollHighest,
-                     rememberedAmount, returnedFromExile, opponentsAttacked, attackers, matchedAttackers, card, spell,
-                     sourceSa, activator, cardController, defendingPlayer, defendingCardId, defendingIsPlaneswalker,
-                     attackerController, damagedPlayer, damagedCard, damagedCardZoneChanges, cardLki, cardIsSource,
-                     cardLkiController, cardZoneChanges, newCard, newCardZoneChanges, attacker, attackerZoneChanges,
-                     blocker, blockerZoneChanges, blockerController, damageSource, damageSourceZoneChanges,
-                     damageSourceController, causeController, batch, batchZoneChanges, eventAttackers,
-                     eventAttackerZoneChanges, eventBlockers, eventBlockerZoneChanges, eventSources,
-                     eventSourceZoneChanges, eventTargets, eventTargetZoneChanges, eventTargetPlayers, votedSame,
-                     votedDiff, produced, producedKnown] = x;
+        const auto &[departedCard, player, abilityController, cmc, owner, amount, addedCounterType, scryBottom,
+                     rollHighest, rememberedAmount, returnedFromExile, opponentsAttacked, attackers, matchedAttackers,
+                     card, spell, sourceSa, activator, cardController, defendingPlayer, defendingCardId,
+                     defendingIsPlaneswalker, attackerController, damagedPlayer, damagedCard, damagedCardZoneChanges,
+                     cardLki, cardIsSource, cardLkiController, cardCopyOrigin, cardZoneChanges, newCard,
+                     newCardZoneChanges, attacker, attackerZoneChanges, blocker, blockerZoneChanges, blockerController,
+                     damageSource, damageSourceZoneChanges, damageSourceController, causeController, batch,
+                     batchZoneChanges, eventAttackers, eventAttackerZoneChanges, eventBlockers, eventBlockerZoneChanges,
+                     eventSources, eventSourceZoneChanges, eventTargets, eventTargetZoneChanges, eventTargetPlayers,
+                     votedSame, votedDiff, produced, producedKnown] = x;
     }(s);
 };
 
@@ -75,17 +75,17 @@ template <class T>
 concept HasAllEffectStaticFields = requires(const T &s) {
     [](const T &x) {
         const auto &[controllerId, sourcePlayerId, sourceCardId, statics, replacements, id, triggers, abilities,
-                     emblemCardId, emblemName, emblemText, duration, remembered, rememberedNames, exileOnMoved,
-                     forgetOnMoved, forgetOnPhasedIn, phaseInTapped, exileOnMovedSource, exileOnMovedSourceZones,
-                     watchedSourceZoneChanges, boon, boonRemaining, exileOnImprintedMoved, forgetOnCast, castBound,
-                     boundSpell, forgetUntapped, forgetCounter, remembers, imprints, imprinted, rememberedNumber,
-                     chosenNumber, chosenName, chosenColor, chosenPlayerId, remembersPlayer, rememberedPlayers, delayed,
-                     extraTurnDelayed, delayedExecute, detachedSource, sourceName, sourceProviderId, sourceActiveFace,
-                     sourceCopyOf, sourceTokenScript, faceScript, faceName, spawnerEvent, spellCopy, armed, fired,
-                     oneOffTriggers, spentTriggers, sourceCard, sourceObject, sourceRecorded, sourceSerial,
-                     hostZoneChanges, exileLink, returnSvar, returnValid, returnText, returnName, returnProviderId,
-                     returnFace, returnPlayerId, exiledWith, fromCost, hauntLink, melded, sourceZoneChanges,
-                     lkiZoneChanges, lkiPower, lkiToughness, lkiCounters, timestamp] = x;
+                     emblemCardId, emblemName, emblemText, duration, remembered, leftCopyOrigin, rememberedNames,
+                     exileOnMoved, forgetOnMoved, forgetOnPhasedIn, phaseInTapped, exileOnMovedSource,
+                     exileOnMovedSourceZones, watchedSourceZoneChanges, boon, boonRemaining, exileOnImprintedMoved,
+                     forgetOnCast, castBound, boundSpell, forgetUntapped, forgetCounter, remembers, imprints, imprinted,
+                     rememberedNumber, chosenNumber, chosenName, chosenColor, chosenPlayerId, remembersPlayer,
+                     rememberedPlayers, delayed, extraTurnDelayed, delayedExecute, detachedSource, sourceName,
+                     sourceProviderId, sourceActiveFace, sourceCopyOf, sourceTokenScript, faceScript, faceName,
+                     spawnerEvent, spellCopy, armed, fired, oneOffTriggers, spentTriggers, sourceCard, sourceObject,
+                     sourceRecorded, sourceSerial, hostZoneChanges, exileLink, returnSvar, returnValid, returnText,
+                     returnName, returnProviderId, returnFace, returnPlayerId, exiledWith, fromCost, hauntLink, melded,
+                     sourceZoneChanges, lkiZoneChanges, lkiPower, lkiToughness, lkiCounters, timestamp] = x;
     }(s);
 };
 

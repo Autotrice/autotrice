@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/copy_origin.h"
 #include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
@@ -415,9 +416,10 @@ TEST_F(PrototypeTest, APrototypedPermanentIsNotCopiedByTheServer)
     Server_Card *card = cast(players[0], true);
     ASSERT_NE(card, nullptr);
     enter(players[0], card);
-    EXPECT_FALSE(effecthandlers::copyBlockReason(server.library, card).isEmpty());
+    CopyOrigin origin;
+    EXPECT_FALSE(effecthandlers::copyOriginOf(server.library, card, origin).isEmpty());
     card->setPrototyped(false);
-    EXPECT_TRUE(effecthandlers::copyBlockReason(server.library, card).isEmpty());
+    EXPECT_TRUE(effecthandlers::copyOriginOf(server.library, card, origin).isEmpty());
 }
 
 TEST_F(PrototypeTest, AnUnpaidPrototypeCastLeavesTheSpellUnprototyped)
