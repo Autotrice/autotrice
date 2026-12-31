@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -260,12 +261,36 @@ TEST_F(LudevicCostExileTest, TransformCostExilesAreExiledWithTheCardForTheBackFa
     ResponseContainer rcResolve(0);
     GameEventStorage resolveEvents;
     ASSERT_EQ(p->cmdResolveCard(resolveCmd, rcResolve, resolveEvents), Response::RespOk);
+    // Olag copies a creature card exiled with it: the controller picks one (CR 707.9b).
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the copy asks which exiled creature card to copy";
+    {
+        GameCommand answerCmd;
+        auto *answer = answerCmd.MutableExtension(Command_PromptResponse::ext);
+        answer->set_prompt_id(game->getPendingResolve()->promptId);
+        answer->add_option(0);
+        ResponseContainer rcAnswer(0);
+        GameEventStorage answerPromptEvents;
+        ASSERT_EQ(p->processGameCommand(answerCmd, rcAnswer, answerPromptEvents), Response::RespOk);
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(ludevic->getActiveFace(), QStringLiteral("Olag, Ludevic's Hubris")) << "the card transformed";
     int stillRecorded = 0;
     for (const EffectStatic &entry : game->getEffectStatics()) {
         stillRecorded += entry.exiledWith && entry.sourceCardId == ludevic->getId() && entry.fromCost;
     }
     EXPECT_EQ(stillRecorded, 1) << "the record is still there for Olag to read once the card has turned over";
+
+    // CR 707.9b, 614.1: Olag's transform replacement makes it a copy of the exiled creature card with the stated
+    // exceptions, then puts one +1/+1 counter per creature card exiled with it.
+    EXPECT_EQ(ludevic->getCopyOf(), QStringLiteral("Test Bear")) << "a copy of the exiled creature card";
+    const auto &mods = ludevic->getCopyMods();
+    EXPECT_EQ(mods.newName, QStringLiteral("Olag, Ludevic's Hubris"));
+    EXPECT_TRUE(mods.setsPower && mods.setsToughness && mods.power == 4 && mods.toughness == 4) << "4/4";
+    EXPECT_TRUE(mods.addTypes.contains(QStringLiteral("Legendary")) && mods.addTypes.contains(QStringLiteral("Zombie")))
+        << "legendary Zombie in addition to the copied types";
+    EXPECT_TRUE(mods.addColors.contains(QStringLiteral("Blue")) && mods.addColors.contains(QStringLiteral("Black")))
+        << "blue and black";
+    EXPECT_EQ(ludevic->getCounter(ludevic->counterIdForType("+1/+1")), 1) << "one creature card was exiled with it";
 }
 
 TEST_F(LudevicCostExileTest, XMin1RefusesAnXOfZero)

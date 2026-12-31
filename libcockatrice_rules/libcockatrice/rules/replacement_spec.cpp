@@ -6135,7 +6135,7 @@ const QSet<QString> &bodyAllowFor(const QString &event)
     static const QSet<QString> gameLossApis = {"Draw", "SetLife", "ChangeZoneAll"};
     // t8-1052: what a permanent's own `Event$ Transform` line runs as it turns to that face. Another API is
     // enabled by adding it here (and its limits to linkOk below): every way of transforming then runs it (#4783).
-    static const QSet<QString> transformApis = {"Effect", "ChoosePlayer", "Attach"};
+    static const QSet<QString> transformApis = {"Effect", "ChoosePlayer", "Attach", "Clone", "PutCounter"};
     static const QHash<QString, QSet<QString>> table = {
         {QStringLiteral("Draw"), drawApis},
         {QStringLiteral("DrawCards"), drawApis},
