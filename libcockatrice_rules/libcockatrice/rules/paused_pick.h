@@ -239,8 +239,7 @@ linkOrBranchTargets(const ScriptAbility &link, const QMap<QString, QString> &sva
             continue;
         }
         static const QRegularExpression nameSep(QStringLiteral("[^A-Za-z0-9_]+"));
-        const QStringList names =
-            link.param(key).split(nameSep, Qt::SkipEmptyParts);
+        const QStringList names = link.param(key).split(nameSep, Qt::SkipEmptyParts);
         for (const QString &name : names) {
             if (!svars.contains(name) || seen.contains(name)) {
                 continue;

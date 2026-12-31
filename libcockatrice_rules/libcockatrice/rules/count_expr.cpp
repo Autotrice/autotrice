@@ -6526,8 +6526,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     if (commandZone) {
         static const QRegularExpression effectWord(QStringLiteral("[.+$ ]"));
         for (const QString &alternative : arg.split(QLatin1Char(','))) {
-            if (alternative.trimmed().section(effectWord, 0, 0) ==
-                QLatin1String("Effect")) {
+            if (alternative.trimmed().section(effectWord, 0, 0) == QLatin1String("Effect")) {
                 reasons.append(QStringLiteral("count:") + keyword);
                 return nullptr;
             }

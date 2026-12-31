@@ -543,8 +543,7 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
             spec.unsupported.append(QStringLiteral("unless:cost:") + costText + QLatin1Char(':') +
                                     (expr.unsupported.isEmpty() ? QStringLiteral("count") : expr.unsupported.first()));
         }
-    } else if (const QRegularExpressionMatch waterbend =
-                   waterbendCost().match(costText);
+    } else if (const QRegularExpressionMatch waterbend = waterbendCost().match(costText);
                waterbend.hasMatch() && !link.has(QStringLiteral("UnlessTriggerCost")) &&
                !link.has(QStringLiteral("UnlessPerCounter")) && !link.has(QStringLiteral("UnlessSwitched")) &&
                link.param(QStringLiteral("UnlessPayer")).trimmed() == QLatin1String("You")) {

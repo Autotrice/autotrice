@@ -35,9 +35,8 @@ void parseFullyUnlock(const ScriptAbility &trigger, TriggerSpec &spec)
     // `Card.Room` is the type Room: the selector reads a bare type word, so drop the redundant `Card.`.
     QString text = valid;
     static const QRegularExpression compound(QStringLiteral("[.+,!]"));
-    if (text.startsWith(QLatin1String("Card.")) &&
-        !text.mid(5).contains(compound) && text != QLatin1String("Card.Self") &&
-        text != QLatin1String("Card.Other")) {
+    if (text.startsWith(QLatin1String("Card.")) && !text.mid(5).contains(compound) &&
+        text != QLatin1String("Card.Self") && text != QLatin1String("Card.Other")) {
         text = text.mid(5);
     }
     spec.validCard = eventparams::cardSelector(text, spec, QStringLiteral("ValidCard"));
