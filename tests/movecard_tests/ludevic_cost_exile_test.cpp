@@ -598,6 +598,20 @@ TEST_F(LudevicCostExileTest, ALineThatCantBeWorkedOutDoesntStopTheOnlyPermanentT
     EXPECT_EQ(players[1]->getLifeTotal(), 40) << "the Bear's combat damage is prevented";
 }
 
+/// CR 707.2: a copy of the card itself has the text, so its line is read (and here left to the players).
+TEST_F(LudevicCostExileTest, ACopyOfItsOwnCardStillHasTheLine)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *ludevic = put(p, "Ludevic, Necrogenius");
+    ASSERT_NE(ludevic, nullptr);
+    ludevic->setCopyOf(ludevic->getName()); // as the copy of a permanent spell is marked
+
+    ASSERT_EQ(resolve(put(p, "Moonmist", ZoneNames::STACK)), Response::RespOk) << notices.join('\n').toStdString();
+    EXPECT_EQ(ludevic->getActiveFace(), kOlag);
+    EXPECT_EQ(noticed(kLeftToThePlayers), 1) << notices.join('\n').toStdString();
+}
+
 /// #4809, CR 707.2: Olag as a copy of Delver of Secrets has Delver's text, not its own. Delver's ability turns it to
 /// the other side and back; coming back asks for no new copy and adds no counters.
 TEST_F(LudevicCostExileTest, OlagAsACopyOfDelverDoesntCopyAgainWhenItTurnsBack)

@@ -52,7 +52,8 @@ void effecthandlers::planTransformLines(const EffectPlanContext &ctx,
                                         const rules::CardFace &toFace,
                                         QList<std::shared_ptr<PlannedEffect>> &out)
 {
-    if (!card->getCopyOf().isEmpty()) {
+    // A copy of a permanent spell is marked as a copy of its own card, which has the text.
+    if (!card->getCopyOf().isEmpty() && card->getCopyOf() != card->getName()) {
         return;
     }
     for (const rules::ScriptAbility &line : toFace.replacements) {
