@@ -3713,7 +3713,7 @@ Server_AbstractPlayer::cmdDumpZone(const Command_DumpZone &cmd, ResponseContaine
 
     for (qsizetype findId = cardRange.first; findId < cardRange.second; ++findId) {
         Server_Card *card = cards.at(findId);
-        QString displayedName = card->getFaceDown() ? QString() : card->getName();
+        QString displayedName = effecthandlers::sourceLabelOf(card);
         ServerInfo_Card *cardInfo = zoneInfo->add_card_list();
         if (!card->getFaceDown()) {
             cardInfo->set_provider_id(card->getProviderId().toStdString());
