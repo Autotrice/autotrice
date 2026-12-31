@@ -262,6 +262,37 @@ protected:
         return nullptr;
     }
 
+    /// Moves a card from hand to the battlefield through the command, so enter replacements and triggers run.
+    static Server_Card *enter(Server_Player *player, const QString &name)
+    {
+        Server_Card *card = put(player, name, ZoneNames::HAND);
+        if (!card) {
+            return nullptr;
+        }
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        return zone(player, ZoneNames::TABLE)->getCard(card->getId());
+    }
+
+    static void concede(Server_Player *player)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_Concede::ext);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+    }
+
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
@@ -392,7 +423,7 @@ TEST_F(LatentFixesTest, AnEnterReplacementsSacrificeAllInsideATriggerIsNotRefuse
     Server_Card *first = put(players[0], "Test Valley");
     ASSERT_NE(first, nullptr);
     game->setResolvingTriggered(true);
-    Server_Card *second = put(players[0], "Test Valley");
+    Server_Card *second = enter(players[0], "Test Valley");
     game->setResolvingTriggered(false);
     ASSERT_NE(second, nullptr);
     EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().contains(first)) << "the first Valley is sacrificed";
@@ -425,20 +456,18 @@ TEST_F(LatentFixesTest, ConcedeTeardownWindowSeesNoPermanentOfTheConceder)
     ASSERT_NE(watcher, nullptr);
     ASSERT_NE(own, nullptr);
     ASSERT_EQ(serverrules::permanentsInPlay(game).size(), 2);
-    GameEventStorage ges;
-    ResponseContainer rc(0);
-    Command_Concede cmd;
-    ASSERT_EQ(players[1]->cmdConcede(cmd, rc, ges), Response::RespOk);
+    concede(players[1]);
     const auto offers = [&](Server_Player *player) {
         int n = 0;
-        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+        const Server_CardZone *stack = zone(player, ZoneNames::STACK);
+        for (Server_Card *card : stack ? stack->getCards() : QList<Server_Card *>()) {
             n += card->isOfferedTrigger() ? 1 : 0;
         }
         return n;
     };
     EXPECT_EQ(offers(players[0]), 1) << "the opponent's watcher sees the loss";
     EXPECT_EQ(offers(players[1]), 0) << "the conceder's own permanent left with them";
-    EXPECT_TRUE(zone(players[1], ZoneNames::TABLE)->getCards().isEmpty());
+    EXPECT_TRUE(!zone(players[1], ZoneNames::TABLE) || zone(players[1], ZoneNames::TABLE)->getCards().isEmpty());
     for (const auto &[holder, card] : serverrules::permanentsInPlay(game)) {
         EXPECT_NE(holder, players[1]);
     }
@@ -482,7 +511,7 @@ TEST_F(LatentFixesTest, ExileLinksOfAConcededPlayerReturnNothingAndOthersStillRe
     startGame();
     put(players[1], "Test Bear");
     put(players[2], "Test Bear");
-    Server_Card *sweeper = put(players[0], "Test Sweeper");
+    Server_Card *sweeper = enter(players[0], "Test Sweeper");
     ASSERT_NE(sweeper, nullptr);
     Server_Card *offer = nullptr;
     for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
@@ -493,19 +522,20 @@ TEST_F(LatentFixesTest, ExileLinksOfAConcededPlayerReturnNothingAndOthersStillRe
     ASSERT_EQ(resolve(players[0], offer, resolved), Response::RespOk);
     ASSERT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 1);
     ASSERT_EQ(zone(players[2], ZoneNames::EXILE)->getCards().size(), 1);
-    {
-        GameEventStorage ges;
-        ResponseContainer rc(0);
-        Command_Concede cmd;
-        ASSERT_EQ(players[1]->cmdConcede(cmd, rc, ges), Response::RespOk);
-    }
-    CardToMove move;
-    move.set_card_id(sweeper->getId());
+    concede(players[1]);
+    GameCommand command;
+    auto *move = command.MutableExtension(Command_MoveCard::ext);
+    move->set_start_player_id(0);
+    move->set_start_zone(ZoneNames::TABLE);
+    move->mutable_cards_to_move()->add_card()->set_card_id(sweeper->getId());
+    move->set_target_player_id(0);
+    move->set_target_zone(ZoneNames::GRAVE);
+    move->set_x(0);
+    move->set_y(0);
+    ResponseContainer rc(0);
     GameEventStorage ges;
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
-                                   0, 0),
-              Response::RespOk);
-    EXPECT_TRUE(zone(players[1], ZoneNames::TABLE)->getCards().isEmpty());
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    EXPECT_TRUE(!zone(players[1], ZoneNames::TABLE) || zone(players[1], ZoneNames::TABLE)->getCards().isEmpty());
     EXPECT_EQ(zone(players[2], ZoneNames::TABLE)->getCards().size(), 1) << "the live player's creature is back";
     EXPECT_TRUE(zone(players[2], ZoneNames::EXILE)->getCards().isEmpty());
 }
