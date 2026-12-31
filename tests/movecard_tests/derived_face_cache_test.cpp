@@ -2,6 +2,7 @@
  *  @file derived_face_cache_test.cpp
  *  @brief #4651: the faces the server builds from a script's faces (bestowed, fused, merged, prototype, granted
  * ability, stripped, exchanged text box) go when their library does, and read the same as before while it lives.
+ * #4676: they also follow an edit of the face they were built from.
  */
 
 #include "game/server_card.h"
@@ -29,6 +30,16 @@ const QString kFireIce = QStringLiteral("Name:Test Fire\nManaCost:R\nTypes:Sorce
                                         "A:SP$ GainLife | Defined$ You | LifeAmount$ 5 | SpellDescription$ gain 5.\n");
 const QString kProxy =
     QStringLiteral("Name:Test Proxy\nManaCost:7\nTypes:Artifact Creature Construct\nPT:4/3\nK:Prototype:1 U U:2:1\n");
+
+const QString kVar = QStringLiteral("X");
+
+rules::CardFace faceOf(const QString &name, const QString &amount)
+{
+    const QString text = QStringLiteral("Name:%1\nManaCost:5\nTypes:Creature Bear\nPT:4/4\nK:Prototype:2 U:1:1\n"
+                                        "A:AB$ Draw | Cost$ T | NumCards$ X\nSVar:X:Number$%2\n")
+                             .arg(name, amount);
+    return rules::CardScript::parse(text).faces[0];
+}
 
 /// CR 702.103b, 702.102a: the Aura face of a bestowed card and the fused face of a split card are built from the
 /// card's script, and used to keep that script for the life of the thread. They now let it go with its library.
@@ -128,6 +139,53 @@ TEST(DerivedFaceCacheTest, AlternatingFacesKeepBothPrototypeFaces)
         EXPECT_EQ(second->manaCost, QStringLiteral("2 G"));
     }
     EXPECT_EQ(serverrules::derivedFaceCountForTest(), before + 2);
+}
+
+/// #4676: the stripped and exchanged faces follow any edit of a source face and rebuild in place, so a pointer handed
+/// out earlier reads the fresh face.
+TEST(DerivedFaceCacheTest, StrippedFaceFollowsAnSVarValueAndSpecializeColor)
+{
+    const rules::CardScriptLibrary library;
+    rules::CardFace printed = faceOf(QStringLiteral("Stripped 4676"), QStringLiteral("1"));
+    const rules::CardFace *stripped = serverrules::strippedFaceForTest(library, &printed);
+    ASSERT_EQ(stripped->svars.value(kVar), QStringLiteral("Number$1"));
+    ASSERT_TRUE(stripped->abilities.isEmpty());
+
+    printed.svars[kVar] = QStringLiteral("Number$2");
+    ASSERT_EQ(serverrules::strippedFaceForTest(library, &printed), stripped) << "rebuilt in place";
+    EXPECT_EQ(stripped->svars.value(kVar), QStringLiteral("Number$2"));
+
+    printed.specializeColor = QStringLiteral("BLUE");
+    ASSERT_EQ(serverrules::strippedFaceForTest(library, &printed), stripped);
+    EXPECT_EQ(stripped->specializeColor, QStringLiteral("BLUE"));
+}
+
+TEST(DerivedFaceCacheTest, ExchangedFaceFollowsAReceivedSVarValue)
+{
+    const rules::CardScriptLibrary library;
+    rules::CardFace own = faceOf(QStringLiteral("Own 4676"), QStringLiteral("1"));
+    own.svars.clear();
+    rules::CardFace received = faceOf(QStringLiteral("Received 4676"), QStringLiteral("1"));
+    const rules::CardFace *exchanged = serverrules::exchangedFaceForTest(library, &own, &received);
+    ASSERT_EQ(exchanged->svars.value(kVar), QStringLiteral("Number$1"));
+
+    received.svars[kVar] = QStringLiteral("Number$2");
+    ASSERT_EQ(received.svars.size(), 1) << "the count stays the same";
+    ASSERT_EQ(serverrules::exchangedFaceForTest(library, &own, &received), exchanged) << "rebuilt in place";
+    EXPECT_EQ(exchanged->svars.value(kVar), QStringLiteral("Number$2"));
+}
+
+TEST(DerivedFaceCacheTest, ExchangedFaceFollowsOwnSpecializeColor)
+{
+    const rules::CardScriptLibrary library;
+    rules::CardFace own = faceOf(QStringLiteral("Own Color 4676"), QStringLiteral("1"));
+    const rules::CardFace received = faceOf(QStringLiteral("Received Color 4676"), QStringLiteral("1"));
+    const rules::CardFace *exchanged = serverrules::exchangedFaceForTest(library, &own, &received);
+    ASSERT_TRUE(exchanged->specializeColor.isEmpty());
+
+    own.specializeColor = QStringLiteral("BLUE");
+    ASSERT_EQ(serverrules::exchangedFaceForTest(library, &own, &received), exchanged);
+    EXPECT_EQ(exchanged->specializeColor, QStringLiteral("BLUE"));
 }
 
 } // namespace

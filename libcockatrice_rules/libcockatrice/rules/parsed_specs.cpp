@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "parsed_specs.h"
 
+#include "effect_registry.h"
 #include "script_support.h"
 
 #include <QReadLocker>
@@ -14,17 +15,10 @@ namespace rules
 
 namespace
 {
-QReadWriteLock &cacheLock()
-{
-    static QReadWriteLock lock;
-    return lock;
-}
-
 bool specsMatchFace(const std::shared_ptr<const ParsedSpecs> &slot, const CardFace &face)
 {
-    return slot && slot->triggers.size() == face.triggers.size() &&
-           slot->replacements.size() == face.replacements.size() && slot->typeGrants.size() == face.statics.size() &&
-           slot->abilityCount == face.abilities.size() && slot->keywordCount == face.keywords.size();
+    return slot && slot->registryGeneration == EffectRegistry::instance().generation() &&
+           sameFaceContent(slot->source, face);
 }
 
 /// Index of @p line within @p list when it is one of its elements (same address), else -1.
@@ -63,6 +57,8 @@ int indexInOrEqual(const QList<ScriptAbility> &list, const ScriptAbility &line)
 std::shared_ptr<const ParsedSpecs> build(const CardFace &face)
 {
     auto fresh = std::make_shared<ParsedSpecs>();
+    // Read before parsing, so a registration made meanwhile leaves these specs stale rather than current.
+    fresh->registryGeneration = EffectRegistry::instance().generation();
     fresh->triggers.reserve(face.triggers.size());
     for (const ScriptAbility &t : face.triggers) {
         TriggerSpec spec = TriggerSpec::parse(t);
@@ -105,21 +101,21 @@ std::shared_ptr<const ParsedSpecs> build(const CardFace &face)
         }
     }
     fresh->abilityFacts = AbilityFacts::ofFace(face);
-    fresh->abilityCount = face.abilities.size();
-    fresh->keywordCount = face.keywords.size();
+    fresh->source = face;
+    fresh->source.specCache.clear();
     return fresh;
 }
 
 std::shared_ptr<const ParsedSpecs> parsedSpecsPtr(const CardFace &face)
 {
     {
-        QReadLocker locker(&cacheLock());
+        QReadLocker locker(&specCacheLock());
         if (specsMatchFace(face.specCache.parsed, face)) {
             return face.specCache.parsed;
         }
     }
     std::shared_ptr<const ParsedSpecs> fresh = build(face);
-    QWriteLocker locker(&cacheLock());
+    QWriteLocker locker(&specCacheLock());
     std::shared_ptr<const ParsedSpecs> &slot = face.specCache.parsed;
     // Another thread may have parsed the same face meanwhile: keep its copy, so every caller shares one.
     if (!specsMatchFace(slot, face)) {

@@ -174,6 +174,122 @@ void Server_Card::setOfferedTrigger(int index, Server_Card *source, bool keepZon
     offerMut().offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
 }
 
+QStringList CardRulesState::CopyTypeChange::addedWords() const
+{
+    return addTypes.join(QLatin1Char(' ')).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+}
+
+void CardRulesState::CopyTypeChange::changeTypes(QStringList &types) const
+{
+    rules::applyTypeChange(types, removeCardTypes, removeSubTypes, setsCreatureTypes, addedWords() + creatureTypes,
+                           false);
+    if (nonLegendary) {
+        types.removeAll(QStringLiteral("Legendary"));
+    }
+}
+
+void CardRulesState::CopyMods::applyToTypes(QStringList &types) const
+{
+    for (const CopyTypeChange &earlier : earlierTypes) {
+        earlier.changeTypes(types);
+    }
+    changeTypes(types);
+}
+
+CardRulesState::CopyMods CardRulesState::CopyMods::withExceptions(const CopyMods &next) const
+{
+    CopyMods out = *this;
+    CopyTypeChange &types = out;
+    const CopyTypeChange &nextTypes = next;
+    const bool onlyAdds = !nextTypes.removeCardTypes && !nextTypes.removeSubTypes && !nextTypes.setsCreatureTypes;
+    const bool legendaryAgain = types.nonLegendary && nextTypes.addedWords().contains(QStringLiteral("Legendary"));
+    if (!types.changesTypes()) {
+        types = nextTypes;
+    } else if (onlyAdds && !legendaryAgain && !types.removeCardTypes) {
+        // More types on top of the ones before: one list says the same.
+        for (const QString &type : nextTypes.addTypes) {
+            if (!types.addTypes.contains(type)) {
+                types.addTypes.append(type);
+            }
+        }
+        types.nonLegendary = types.nonLegendary || nextTypes.nonLegendary;
+    } else if (nextTypes.changesTypes()) {
+        out.earlierTypes.append(types);
+        types = nextTypes;
+    }
+    for (const QString &keyword : next.addKeywords) {
+        if (!out.addKeywords.contains(keyword)) {
+            out.addKeywords.append(keyword);
+        }
+    }
+    if (next.setsColor) {
+        // "except it's green": the colours the copy before added are replaced too.
+        out.setsColor = true;
+        out.colors = next.colors;
+        out.addColors.clear();
+    }
+    for (const QString &color : next.addColors) {
+        if (!out.addColors.contains(color)) {
+            out.addColors.append(color);
+        }
+    }
+    out.noManaCost = out.noManaCost || next.noManaCost;
+    if (next.setsPower) {
+        out.setsPower = true;
+        out.power = next.power;
+    }
+    if (next.setsToughness) {
+        out.setsToughness = true;
+        out.toughness = next.toughness;
+    }
+    if (!next.newName.isEmpty()) {
+        out.newName = next.newName;
+    }
+    if (!next.grantedAbility.isEmpty()) {
+        QStringList lines = out.grantedAbility.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        for (const QString &line : next.grantedAbility.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            if (!lines.contains(line)) {
+                lines.append(line);
+            }
+        }
+        out.grantedAbility = lines.join(QLatin1Char('\n'));
+    }
+    return out;
+}
+
+CardRulesState::CopyTypeChange CardRulesState::CopyMods::shownTypeChange() const
+{
+    CopyTypeChange shown;
+    for (const CopyTypeChange &change : earlierTypes + QList<CopyTypeChange>{*this}) {
+        const QStringList added = change.addedWords();
+        // What the copies before added goes as the copied types do.
+        QStringList kept = shown.addTypes + shown.creatureTypes;
+        rules::applyTypeChange(kept, change.removeCardTypes, change.removeSubTypes, change.setsCreatureTypes, added,
+                               false);
+        const auto gone = [&kept](const QString &type) { return !kept.contains(type); };
+        shown.addTypes.removeIf(gone);
+        shown.creatureTypes.removeIf(gone);
+        for (const QString &type : added) {
+            if (!shown.addTypes.contains(type)) {
+                shown.addTypes.append(type);
+            }
+        }
+        if (change.setsCreatureTypes) {
+            shown.creatureTypes = change.creatureTypes;
+        }
+        shown.setsCreatureTypes = !shown.creatureTypes.isEmpty() || change.setsCreatureTypes;
+        shown.removeCardTypes = shown.removeCardTypes || change.removeCardTypes;
+        shown.removeSubTypes = shown.removeSubTypes || change.removeSubTypes;
+        if (change.nonLegendary) {
+            shown.nonLegendary = true;
+            shown.addTypes.removeAll(QStringLiteral("Legendary"));
+        } else if (added.contains(QStringLiteral("Legendary"))) {
+            shown.nonLegendary = false;
+        }
+    }
+    return shown;
+}
+
 void CardRulesState::resetPermanent(bool keepAnnotations)
 {
     if (!keepAnnotations) {

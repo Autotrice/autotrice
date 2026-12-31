@@ -11057,47 +11057,22 @@ static bool rollsAsItEnters(const CardFace &face)
 struct CachedFaceSupport
 {
     FaceSupport result;
-    QString name;
-    QString manaCost;
-    QString types;
-    QString pt;
-    QString colors;
-    QString copyFaceFrom;
-    QStringList keywords;
-    QMap<QString, QString> svars;
-    QStringList unknownKeys;
-    qsizetype abilitiesCount = 0;
-    qsizetype triggersCount = 0;
-    qsizetype staticsCount = 0;
-    qsizetype replacementsCount = 0;
-    bool prepareSpell = false;
+    /// The face the verdict was made for (shares its data while the face is not edited): every field counts, the
+    /// lines' contents and `SPECIALIZE:` included, not only how many lines there are.
+    CardFace source;
     /// EffectRegistry::generation() when the verdict was made: a check registered or removed since makes it stale.
     quint64 registryGeneration = 0;
 
     [[nodiscard]] bool matches(const CardFace &face) const
     {
-        return registryGeneration == EffectRegistry::instance().generation() &&
-               abilitiesCount == face.abilities.size() && triggersCount == face.triggers.size() &&
-               staticsCount == face.statics.size() && replacementsCount == face.replacements.size() &&
-               prepareSpell == face.prepareSpell && name == face.name && manaCost == face.manaCost &&
-               types == face.types && pt == face.pt && colors == face.colors && copyFaceFrom == face.copyFaceFrom &&
-               keywords == face.keywords && unknownKeys == face.unknownKeys && svars == face.svars;
+        return registryGeneration == EffectRegistry::instance().generation() && sameFaceContent(source, face);
     }
 };
-
-namespace
-{
-QReadWriteLock &supportCacheLock()
-{
-    static QReadWriteLock lock;
-    return lock;
-}
-} // namespace
 
 FaceSupport checkSupport(const CardFace &face)
 {
     {
-        QReadLocker locker(&supportCacheLock());
+        QReadLocker locker(&specCacheLock());
         if (const auto &cached = face.specCache.support; cached && !memoryProbeActive() && cached->matches(face)) {
             return cached->result;
         }
@@ -11332,26 +11307,10 @@ FaceSupport checkSupport(const CardFace &face)
     for (KeywordSupport &line : result.keywordLines) {
         line.reasons = attributedZoneReasons(line.reasons);
     }
-    auto cached = std::make_shared<CachedFaceSupport>(CachedFaceSupport{
-        result,
-        face.name,
-        face.manaCost,
-        face.types,
-        face.pt,
-        face.colors,
-        face.copyFaceFrom,
-        face.keywords,
-        face.svars,
-        face.unknownKeys,
-        face.abilities.size(),
-        face.triggers.size(),
-        face.statics.size(),
-        face.replacements.size(),
-        face.prepareSpell,
-        registryGeneration,
-    });
+    auto cached = std::make_shared<CachedFaceSupport>(CachedFaceSupport{result, face, registryGeneration});
+    cached->source.specCache.clear();
     if (!memoryProbeActive()) {
-        QWriteLocker locker(&supportCacheLock());
+        QWriteLocker locker(&specCacheLock());
         face.specCache.support = std::move(cached);
     }
     return result;

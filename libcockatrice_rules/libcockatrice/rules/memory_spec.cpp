@@ -8,10 +8,10 @@
 #include "scoped_value.h"
 #include "script_support.h"
 
-#include <QHash>
-#include <QMutex>
-#include <QMutexLocker>
+#include <QReadLocker>
+#include <QReadWriteLock>
 #include <QSet>
+#include <QWriteLocker>
 
 namespace rules
 {
@@ -230,42 +230,6 @@ MemoryUse compute(const CardFace &face)
     return use;
 }
 
-/// Everything about the face that decides the answer, so equal faces share one entry.
-QString keyOf(const CardFace &face)
-{
-    QStringList parts{face.name, face.keywords.join(QLatin1Char('\n'))};
-    for (const QList<ScriptAbility> *lines : {&face.abilities, &face.triggers, &face.statics, &face.replacements}) {
-        for (const ScriptAbility &line : *lines) {
-            parts.append(line.kind + QLatin1Char('$') + line.api);
-            for (const auto &param : line.params) {
-                parts.append(param.first + QLatin1Char('$') + param.second);
-            }
-            parts.append(QStringLiteral("|"));
-        }
-        parts.append(QStringLiteral("||"));
-    }
-    for (auto it = face.svars.cbegin(); it != face.svars.cend(); ++it) {
-        parts.append(it.key() + QLatin1Char(':') + it.value());
-    }
-    return parts.join(QLatin1Char('\x1f'));
-}
-
-/// The process-wide memoryUseOf answers, keyed by face contents. Emptied when EffectRegistry::generation() moves (a
-/// check registered or removed can change whether a writer is automated) and when it reaches kMemoryUseCacheLimit, so
-/// faces made on the fly (probe faces, test faces) cannot grow it over the server's uptime.
-struct MemoryUseCache
-{
-    QMutex mutex;
-    QHash<QString, MemoryUse> entries;
-    quint64 generation = 0;
-};
-
-MemoryUseCache &memoryUseCache()
-{
-    static MemoryUseCache cache;
-    return cache;
-}
-
 } // namespace
 
 bool memoryProbeActive()
@@ -304,41 +268,29 @@ bool readsStoredMemory(const CardFace &face)
     return use.persistsRemembered && !use.writerUnsupported;
 }
 
+bool CachedMemoryUse::matches(const CardFace &face) const
+{
+    return registryGeneration == EffectRegistry::instance().generation() && sameFaceContent(source, face);
+}
+
 MemoryUse memoryUseOf(const CardFace &face)
 {
     if (probing) {
         return {};
     }
-    MemoryUseCache &cache = memoryUseCache();
-    // Read before computing, so a registration made meanwhile leaves this answer out of the cache rather than in it.
-    const quint64 generation = EffectRegistry::instance().generation();
-    const QString key = keyOf(face);
     {
-        QMutexLocker lock(&cache.mutex);
-        if (cache.generation == generation) {
-            if (const auto it = cache.entries.constFind(key); it != cache.entries.constEnd()) {
-                return *it;
-            }
+        QReadLocker locker(&specCacheLock());
+        if (const auto &cached = face.specCache.memory; cached && cached->matches(face)) {
+            return cached->use;
         }
     }
-    const MemoryUse use = compute(face);
-    QMutexLocker lock(&cache.mutex);
-    if (generation != EffectRegistry::instance().generation()) {
-        return use; // worked out against checks that have changed since: answer it, don't keep it
-    }
-    if (cache.generation != generation || cache.entries.size() >= kMemoryUseCacheLimit) {
-        cache.entries.clear();
-        cache.generation = generation;
-    }
-    cache.entries.insert(key, use);
-    return use;
-}
-
-qsizetype memoryUseCacheSize()
-{
-    MemoryUseCache &cache = memoryUseCache();
-    QMutexLocker lock(&cache.mutex);
-    return cache.entries.size();
+    // Read before computing, so a registration made meanwhile leaves this answer stale rather than current.
+    const quint64 generation = EffectRegistry::instance().generation();
+    auto cached = std::make_shared<CachedMemoryUse>(CachedMemoryUse{compute(face), face, generation});
+    cached->source.specCache.clear();
+    QWriteLocker locker(&specCacheLock());
+    face.specCache.memory = cached;
+    return cached->use;
 }
 
 bool chainRemembers(const CardFace &face, const ScriptAbility &root)
