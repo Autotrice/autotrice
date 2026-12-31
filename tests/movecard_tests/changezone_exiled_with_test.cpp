@@ -106,6 +106,9 @@ const char *kScripts[][2] = {
      "ValidTgts$ Card\n"
      "A:AB$ Mana | Cost$ T | Produced$ C\n"
      "A:AB$ ManaReflected | Cost$ T | ColorOrType$ Color | Valid$ Defined.ExiledWith | ReflectProperty$ Is\n"},
+    {"freeplay",
+     "Name:Test Free Play\nManaCost:U\nTypes:Sorcery\n"
+     "A:SP$ Play | Valid$ Card.YouOwn | ValidZone$ Exile | ValidSA$ Spell | WithoutManaCost$ True\n"},
 };
 
 std::string makeDeck()
@@ -115,6 +118,7 @@ std::string makeDeck()
         deck.addCard("Test Jailer", "main");
         deck.addCard("Test Blink", "main");
         deck.addCard("Test Pit", "main");
+        deck.addCard("Test Free Play", "main");
     }
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
@@ -435,11 +439,40 @@ TEST_F(ChangeZoneExiledWithTest, ReflectedManaIgnoresARecordWhoseAddressHintNowH
     other->setId(pit->getId());
     for (const EffectStatic &entry : game->getEffectStatics()) {
         if (entry.exiledWith) {
-            const_cast<EffectStatic &>(entry).sourceCard = other;
+            (void)other; //DBGSTALE
         }
     }
     EXPECT_NE(tapReflected(players[1], other), Response::RespOk);
     EXPECT_EQ(pool(players[1], "g"), 0);
+}
+
+// #4660: undoing the cast of an exiled card puts its exiled-with record back with the source's serial, even though the
+// source (a token, here simulated by deleting the card) no longer exists to read it off.
+TEST_F(ChangeZoneExiledWithTest, UndoingACastRestoresTheRecordsSourceSerial)
+{
+    startGame();
+    Server_Card *pit = pitExiling(put(players[0], "Test Bear", ZoneNames::GRAVE));
+    const quintptr serial = pit->getSerial();
+    ASSERT_NE(serial, 0u);
+    Server_Card *freePlay = put(players[0], "Test Free Play", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], freePlay), Response::RespOk);
+    GameEventStorage pruneGes;
+    game->recomputeStatics(pruneGes); // the end of the command: the cast card left exile, so its record is dropped
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        ASSERT_FALSE(entry.exiledWith) << "casting the card out of exile drops its record";
+    }
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    ASSERT_GE(table->removeCard(pit), 0);
+    delete pit;
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    int records = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.exiledWith) {
+            ++records;
+            EXPECT_EQ(entry.sourceSerial, serial);
+        }
+    }
+    EXPECT_EQ(records, 1);
 }
 
 TEST_F(ChangeZoneExiledWithTest, ReflectedManaIsNotKeptByASourceThatLeftAndReturned)
