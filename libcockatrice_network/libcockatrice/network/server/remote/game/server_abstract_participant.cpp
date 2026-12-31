@@ -569,6 +569,10 @@ Server_AbstractParticipant::cmdJudge(const Command_Judge &cmd, ResponseContainer
         return Response::RespFunctionNotAllowed;
     }
 
+    if (cmd.game_command_size() > MaxGameCommandsPerContainer) {
+        return Response::RespInvalidCommand; // #4662
+    }
+
     auto *player = this->game->getPlayer(cmd.target_id());
 
     ges.setForcedByJudge(playerId);
@@ -577,10 +581,19 @@ Server_AbstractParticipant::cmdJudge(const Command_Judge &cmd, ResponseContainer
     }
 
     for (int i = 0; i < cmd.game_command_size(); ++i) {
+        // #4662: a player the judge removed has no zones left for the commands after it.
+        if (!player->isSeatedInGame() || !isSeatedInGame()) {
+            break;
+        }
         player->processGameCommand(cmd.game_command(i), rc, ges);
     }
 
     return Response::RespOk;
+}
+
+bool Server_AbstractParticipant::isSeatedInGame() const
+{
+    return game && !game->isGameClosed() && game->getParticipants().value(playerId) == this;
 }
 
 Response::ResponseCode Server_AbstractParticipant::cmdAddTestPlayer(const Command_AddTestPlayer &cmd,

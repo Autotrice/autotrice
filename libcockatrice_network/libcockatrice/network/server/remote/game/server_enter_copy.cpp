@@ -1322,11 +1322,12 @@ void sacrificeAllAsEntering(Server_Game *game,
 {
     const rules::ValidSelector selector = rules::ValidSelector::parse(spec.sacrificeAll);
     QList<Server_Card *> others;
+    // The helper already drops the entering card and its batch (CR 614.13a), phased-out permanents (CR 702.26b) and any
+    // CantSacrifice static, one by a triggered ability included (it reads the resolving ability). A forced sacrifice
+    // takes only what the selector surely matches, so an Unknown match is left out (devour counts it, the player
+    // picks).
     for (Server_Card *other : sacrificeCandidates(game, library, spec.sacrificeAll, controller, card)) {
-        if (other != card && selector.matches(serverrules::factsOf(library, other, true, false)) == rules::Match::Yes &&
-            effectsupport::moveProhibitedRefusal(other, /*sacrifice=*/true, QStringLiteral("Graveyard"), controller,
-                                                 game && game->isResolvingTriggered())
-                .isEmpty()) {
+        if (selector.matches(serverrules::factsOf(library, other, true, false)) == rules::Match::Yes) {
             others.append(other);
         }
     }

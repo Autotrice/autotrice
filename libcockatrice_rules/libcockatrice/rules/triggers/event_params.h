@@ -5,6 +5,7 @@
 
 // Parameter handling the event trigger modes (Drawn, Taps, LifeGained, BecomesTarget) share.
 
+#include "../rules_primitives.h"
 #include "../script_support.h"
 #include "../trigger_spec.h"
 
@@ -22,16 +23,16 @@ namespace eventparams
 /// event knows; a filter naming something the event did not describe accepts nothing (it is never guessed).
 struct PlayerFacts
 {
-    bool isController = false;           ///< the watcher's controller
-    bool isTurnPlayer = false;           ///< the turn player (`+Active` / `+!Active`)
-    bool isMonarch = false;              ///< `Player.isMonarch`
-    bool isEnchantedPlayer = false;      ///< `Player.EnchantedBy`
-    bool controlsEnchanted = false;      ///< `Player.EnchantedController`
-    bool isRemembered = false;           ///< `Player.IsRemembered`
-    bool controlsRememberedCard = false; ///< `Player.controlsCard.IsRemembered`
+    bool isController = false;               ///< the watcher's controller
+    bool isTurnPlayer = false;               ///< the turn player (`+Active` / `+!Active`)
+    bool isMonarch = false;                  ///< `Player.isMonarch`
+    bool isEnchantedPlayer = false;          ///< `Player.EnchantedBy`
+    bool controlsEnchanted = false;          ///< `Player.EnchantedController`
+    bool isRemembered = false;               ///< `Player.IsRemembered`
+    bool controlsRememberedCard = false;     ///< `Player.controlsCard.IsRemembered`
     bool controlsRememberedCreature = false; ///< `Player.controlsCreature.IsRemembered_GE1`
-    bool isChosen = false;               ///< `Player.Chosen`: the player the watcher chose
-    bool isCardOwner = false;            ///< `Player.CardOwner`: owns the card the event (or delayed trigger) is about
+    bool isChosen = false;                   ///< `Player.Chosen`: the player the watcher chose
+    bool isCardOwner = false; ///< `Player.CardOwner`: owns the card the event (or delayed trigger) is about
 };
 
 /// Which player words a caller's matcher can judge. Base: You / Opponent / any player (and the Active forms when the
@@ -528,25 +529,14 @@ inline ValidSelector cardSelector(const QString &text, TriggerSpec &spec, const 
 
 /// The shared shape of an event about a card that only takes ValidCard$: sets the event, checks the common parameters,
 /// records `Card.Self` and reads the selector. OptionalDecider$ is checked but left for the event's caller.
-inline void simpleCardEvent(const ScriptAbility &trigger,
-                            TriggerSpec &spec,
-                            TriggerSpec::Event event,
-                            const QString &mode)
+inline void
+simpleCardEvent(const ScriptAbility &trigger, TriggerSpec &spec, TriggerSpec::Event event, const QString &mode)
 {
     spec.event = event;
     checkParams(trigger, spec, mode, {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.validCard = cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
-}
-
-/// Forge zone name to the server's zone name; empty for a zone the server has no representation for.
-inline QString serverZone(const QString &forge)
-{
-    static const QHash<QString, QString> zones = {{"Battlefield", "table"}, {"Graveyard", "grave"}, {"Hand", "hand"},
-                                                  {"Library", "deck"},      {"Exile", "rfg"},       {"Stack", "stack"},
-                                                  {"Command", "command"}};
-    return zones.value(forge);
 }
 
 /// Fills @p out from a Forge zone list; an empty list or "Any" leaves it empty (every zone). An `Ante` entry is
@@ -570,7 +560,7 @@ inline void parseZones(const QString &text, const QString &key, QStringList &out
         if (forge == QLatin1String("Ante") && hasOtherZone) {
             continue;
         }
-        const QString zone = serverZone(forge);
+        const QString zone = forgeZoneToServerZone(forge);
         if (zone.isEmpty()) {
             spec.unsupported.append(QStringLiteral("trigger-zone:") + key + QLatin1Char('.') + forge);
         } else if (!out.contains(zone)) {
