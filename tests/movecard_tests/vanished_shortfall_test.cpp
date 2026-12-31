@@ -878,6 +878,55 @@ TEST_F(VanishedShortfallTest, ARedrawnTargetTakesTheLostOnesPlace)
     EXPECT_EQ(plusCounters(c), 4);
 }
 
+// Two targets lost and two drawn for them: they take the lost ones' places in the order drawn.
+TEST_F(VanishedShortfallTest, TwoRedrawnTargetsTakeTheLostOnesPlacesInOrder)
+{
+    startGame();
+    Server_Card *a = put(players[1], "Test Bear");
+    Server_Card *b = put(players[1], "Test Bear");
+    Server_Card *c = put(players[1], "Test Bear");
+    Server_Card *d = put(players[1], "Test Bear");
+    Server_Card *e = put(players[1], "Test Bear");
+    ASSERT_TRUE(a && b && c && d && e);
+    Server_Card *spell = put(players[0], "Triple Boon", ZoneNames::STACK);
+    for (const Server_Card *each : {a, b, c}) {
+        ASSERT_EQ(arrow(players[0], spell, each), Response::RespOk);
+    }
+    toGraveyard(a);
+    toGraveyard(b);
+    ASSERT_EQ(arrow(players[0], spell, d), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, e), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(plusCounters(d), 1);
+    EXPECT_EQ(plusCounters(e), 2);
+    EXPECT_EQ(plusCounters(c), 4);
+}
+
+// Two targets lost and one drawn: nothing says whose place it takes, so the spell waits.
+TEST_F(VanishedShortfallTest, OneRedrawnTargetForTwoLostOnesIsNotGuessed)
+{
+    startGame();
+    Server_Card *a = put(players[1], "Test Bear");
+    Server_Card *b = put(players[1], "Test Bear");
+    Server_Card *c = put(players[1], "Test Bear");
+    Server_Card *d = put(players[1], "Test Bear");
+    ASSERT_TRUE(a && b && c && d);
+    Server_Card *spell = put(players[0], "Triple Boon", ZoneNames::STACK);
+    for (const Server_Card *each : {a, b, c}) {
+        ASSERT_EQ(arrow(players[0], spell, each), Response::RespOk);
+    }
+    toGraveyard(a);
+    toGraveyard(b);
+    ASSERT_EQ(arrow(players[0], spell, d), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_NE(refusalOf(ges).indexOf(QStringLiteral("which lost target")), -1) << refusalOf(ges).toStdString();
+    EXPECT_EQ(plusCounters(c), 0);
+    EXPECT_EQ(plusCounters(d), 0);
+    EXPECT_TRUE(contains(players[0], ZoneNames::STACK, spell));
+}
+
 // One object chosen for two links can't be drawn (a second arrow to it is refused), so the server never guesses: with
 // one arrow too few the spell waits, and losing that target doesn't hand its links to anyone else.
 TEST_F(VanishedShortfallTest, OneTargetChosenForTwoLinksStaysManual)

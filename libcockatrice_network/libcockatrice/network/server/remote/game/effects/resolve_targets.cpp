@@ -1532,6 +1532,75 @@ QList<int> splitTargets(const QList<ChosenTarget> &chosen, const QList<LinkCount
     return linkOf;
 }
 
+/// More of @p chosen (in the order chosen) than the links take: the later ones were drawn for targets that left. Each
+/// takes the place of the lost target it replaces, and what is left over of the lost ones is dropped.
+///
+/// An arrow doesn't say which target it replaces. That is clear when the lost targets it fits were all on one link, or
+/// when as many arrows were drawn as targets were lost: they replace them in order. Otherwise returns false, as the
+/// place decides which effect the new target gets.
+bool placeRedrawnTargets(QList<ChosenTarget> &chosen, const QList<LinkCount> &counts)
+{
+    int room = 0;
+    for (const LinkCount &each : counts) {
+        room += each.max;
+    }
+    if (chosen.size() <= room) {
+        return true;
+    }
+    QList<ChosenTarget> placed = chosen.mid(0, room);
+    const QList<ChosenTarget> redrawn = chosen.mid(room);
+    const QList<int> linkOf = splitTargets(placed, counts, true);
+    QList<QList<int>> replaceable; // per redrawn target: the places of the lost targets it could stand in for
+    for (const ChosenTarget &each : redrawn) {
+        QList<int> places;
+        for (int p = 0; p < placed.size(); ++p) {
+            if (placed.at(p).vanished >= 0 && (placed.at(p).links & each.links) != 0) {
+                places.append(p);
+            }
+        }
+        replaceable.append(places);
+    }
+    QList<bool> replaced(placed.size(), false);
+    QList<ChosenTarget> unplaced;
+    for (int r = 0; r < redrawn.size(); ++r) {
+        const ChosenTarget &target = redrawn.at(r);
+        const QList<int> &places = replaceable.at(r);
+        const bool oneLink = std::all_of(places.cbegin(), places.cend(),
+                                         [&](int p) { return linkOf.at(p) == linkOf.at(places.first()); });
+        if (target.arrow >= 0 && !oneLink) {
+            if (replaceable.count(places) != places.size()) {
+                return false;
+            }
+            for (int before = 0; before < r; ++before) {
+                if (redrawn.at(before).vanished >= 0 && replaceable.at(before) == places) {
+                    return false; // it may stand in for a redrawn target that left as well
+                }
+            }
+        }
+        const auto untouched =
+            std::find_if(places.cbegin(), places.cend(), [&replaced](int p) { return !replaced.at(p); });
+        const auto lost =
+            std::find_if(places.cbegin(), places.cend(), [&placed](int p) { return placed.at(p).vanished >= 0; });
+        if (untouched != places.cend() || lost != places.cend()) {
+            const int place = untouched != places.cend() ? *untouched : *lost;
+            placed[place] = target;
+            replaced[place] = true;
+        } else if (target.arrow >= 0) {
+            unplaced.append(target);
+        }
+    }
+    chosen = placed + unplaced;
+    while (chosen.size() > room) {
+        const auto left =
+            std::find_if(chosen.begin(), chosen.end(), [](const ChosenTarget &each) { return each.vanished >= 0; });
+        if (left == chosen.end()) {
+            break; // too many arrows
+        }
+        chosen.erase(left);
+    }
+    return true;
+}
+
 /// The refusal for @p count arrows on a link that takes @p min..@p max, or an empty string.
 QString arrowCountReason(const Server_Card *spell, const rules::ScriptAbility &link, int min, int max, int count)
 {

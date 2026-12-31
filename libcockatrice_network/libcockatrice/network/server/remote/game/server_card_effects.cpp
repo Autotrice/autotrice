@@ -2190,29 +2190,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                      [](const ChosenTarget &a, const ChosenTarget &b) { return a.order < b.order; });
                     // More targets than the links take: the player drew new arrows for targets that left. Each takes
                     // the place of the one it replaces.
-                    while (chosen.size() > sumMax) {
-                        int redrawn = int(chosen.size()) - 1;
-                        while (redrawn >= 0 && chosen.at(redrawn).arrow < 0) {
-                            --redrawn;
-                        }
-                        int replaced = -1;
-                        for (int t = 0; t < redrawn; ++t) {
-                            if (chosen.at(t).vanished >= 0 && (chosen.at(t).links & chosen.at(redrawn).links) != 0) {
-                                replaced = t;
-                                break;
-                            }
-                        }
-                        if (replaced >= 0) {
-                            chosen[replaced] = chosen.at(redrawn);
-                            chosen.removeAt(redrawn);
-                            continue;
-                        }
-                        const auto left = std::find_if(chosen.begin(), chosen.end(),
-                                                       [](const ChosenTarget &each) { return each.vanished >= 0; });
-                        if (left == chosen.end()) {
-                            break;
-                        }
-                        chosen.erase(left); // nothing drawn replaces it: judge the arrows as they are
+                    if (!placeRedrawnTargets(chosen, counts)) {
+                        return QStringLiteral("can't tell which lost target the new arrow replaces; draw an arrow for "
+                                              "each lost target, in order, or resolve it by hand");
                     }
                     if (chosen.size() < sumMin || chosen.size() > sumMax) {
                         return QStringLiteral(

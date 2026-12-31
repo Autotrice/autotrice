@@ -380,6 +380,8 @@ struct LinkCount
 
 QList<int> splitTargets(const QList<ChosenTarget> &chosen, const QList<LinkCount> &counts, bool fillMinimums);
 
+bool placeRedrawnTargets(QList<ChosenTarget> &chosen, const QList<LinkCount> &counts);
+
 QString arrowCountReason(const Server_Card *spell, const rules::ScriptAbility &link, int min, int max, int count);
 
 QString controllerSetReason(const rules::ScriptAbility &link, const QList<Target> &targets);
