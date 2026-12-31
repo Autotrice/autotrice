@@ -4,16 +4,19 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
-#include <QFileInfo>
 #include <QRegularExpression>
 #include <QStringList>
+
+#ifndef COCKATRICE_SOURCE_DIR
+#error "add this test to the files that get COCKATRICE_SOURCE_DIR in tests/rules/CMakeLists.txt"
+#endif
 
 /// `file:line` of every match of @p pattern, comments left out, in the .cpp and .h files under @p directory (relative
 /// to the repository). A directory with no such file is reported too, so a moved tree cannot pass the guard.
 inline QStringList
 sourceMatches(const QString &directory, const QRegularExpression &pattern, const QStringList &skippedFiles = {})
 {
-    const QDir repo(QFileInfo(QString::fromUtf8(__FILE__)).dir().absoluteFilePath(QStringLiteral("../..")));
+    const QDir repo(QStringLiteral(COCKATRICE_SOURCE_DIR));
     static const QRegularExpression comment(QStringLiteral("//[^\\n]*|/\\*[\\s\\S]*?\\*/"));
     QStringList matches;
     int files = 0;
