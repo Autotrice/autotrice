@@ -6,6 +6,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_cast_preview.h"
 #include "game/server_combat.h"
 #include "game/server_combat_restrictions.h"
 #include "game/server_eval_cache.h"
@@ -354,3 +355,20 @@ TEST_F(BoardEvalScopeTest, CombatDamagePlanningAndKeywordDivisionBuildOneScopedI
 }
 
 } // namespace
+
+// #4657 D.4: a preview, and putting it back, both drop what an open scope had read.
+TEST_F(BoardEvalScopeTest, CastPreviewOverlayInvalidatesOnPreviewAndRestore)
+{
+    Server_Card spell(CardRef{QStringLiteral("Test Bear"), QString()}, 1000, 0, 0);
+    serverrules::BoardEvalScope scope(game, server.library);
+    ASSERT_NE(serverrules::scopeStaticIndex(game, server.library), nullptr);
+    const quint64 built = serverrules::boardIndexBuiltCount();
+    {
+        CastPreviewOverlay overlay(game, &spell);
+        overlay.previewFace(QStringLiteral("Back Face"));
+        serverrules::scopeStaticIndex(game, server.library);
+        EXPECT_EQ(serverrules::boardIndexBuiltCount(), built + 1);
+    }
+    serverrules::scopeStaticIndex(game, server.library);
+    EXPECT_EQ(serverrules::boardIndexBuiltCount(), built + 2);
+}
