@@ -10,6 +10,7 @@
 #include <QMutex>
 #include <QString>
 #include <libcockatrice/protocol/pb/command_prerelease_pool.pb.h>
+#include <libcockatrice/utility/string_limits.h>
 #include <optional>
 
 /**
@@ -33,6 +34,14 @@ public:
 
     /** Upper bound on the copies in one pool: a Play Booster box (Commander Box League) and promos, with room. */
     static constexpr int kMaxPoolCopies = 1000;
+
+    /** Whether a text field of @p card is longer than a name may be. */
+    static bool hasOversizedField(const PrereleasePoolCard &card)
+    {
+        const auto tooLong = [](const std::string &field) { return field.size() > MAX_NAME_LENGTH; };
+        return tooLong(card.name()) || tooLong(card.set()) || tooLong(card.collector_number()) ||
+               tooLong(card.provider_id());
+    }
 
     void registerEvent(int eventId, const QString &hostName, const QString &code = {});
     void unregisterEvent(int eventId);

@@ -128,6 +128,7 @@ protected:
     {
         ResponseContainer rc(0);
         GameEventStorage ges;
+        asJudgeIfBuried(player, command, ges);
         return player->processGameCommand(command, rc, ges);
     }
 

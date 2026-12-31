@@ -35,8 +35,9 @@ Response::ResponseCode open(Server_Game *game,
                             const QMap<int, int> &owners,
                             GameEventStorage &ges);
 
-/// An answer from @p playerId. @p vote is Command_RewindVote::Vote.
-Response::ResponseCode vote(Server_Game *game, int playerId, int vote, GameEventStorage &ges);
+/// An answer from @p playerId. @p vote is Command_RewindVote::Vote. @p requestId is the request the answer is for,
+/// refused when another one is pending by now; -1 (a client that does not say) answers the pending one.
+Response::ResponseCode vote(Server_Game *game, int playerId, int vote, int requestId, GameEventStorage &ges);
 
 /// A player sent a state-changing command (or an own-only undo): the pending request is cancelled.
 void cancelOnAction(Server_Game *game, int playerId, GameEventStorage &ges);

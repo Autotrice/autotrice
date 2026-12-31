@@ -152,6 +152,7 @@ protected:
         Command_ResolveCard cmd;
         cmd.set_card_id(card ? card->getId() : 12345);
         ResponseContainer rc(0);
+        asJudgeIfBuried(player, cmd.card_id(), ges);
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
@@ -179,6 +180,7 @@ protected:
         mv->set_x(0);
         mv->set_y(0);
         GameEventStorage moveGes;
+        asJudgeIfBuried(players[0], move, moveGes);
         EXPECT_EQ(players[0]->processGameCommand(move, rc, moveGes), Response::RespOk);
         moveGes.sendToGame(game);
         GameCommand pay;
@@ -192,6 +194,7 @@ protected:
             }
         }
         GameEventStorage payGes;
+        asJudgeIfBuried(players[0], pay, payGes);
         const int payCode = players[0]->processGameCommand(pay, rc, payGes);
         EXPECT_EQ(payCode, int(Response::RespOk)) << "paying " << name.toStdString();
         payGes.sendToGame(game);

@@ -440,6 +440,23 @@ TEST_F(UndoRewindVoteTest, OnlyAskedPlayersMayAnswerAndTheRequesterMayWithdraw)
     expectSame(now);
 }
 
+// #4683: an answer to an earlier request does not count for this one, and a player who conceded has no say.
+TEST_F(UndoRewindVoteTest, AStaleOrConcededAnswerIsRefused)
+{
+    const auto s = setup();
+    ASSERT_EQ(undo(s.a, s.landEntry), Response::RespOk);
+    const int requestId = game->undoState().rewind->id;
+    GameCommand stale;
+    auto *answer = stale.MutableExtension(Command_RewindVote::ext);
+    answer->set_vote(Command_RewindVote::APPROVE);
+    answer->set_request_id(requestId + 1);
+    EXPECT_EQ(run(s.b, stale), Response::RespContextError);
+    ASSERT_TRUE(rewindvote::isPending(game));
+    s.b->setConceded(true);
+    EXPECT_EQ(vote(s.b, Command_RewindVote::APPROVE), Response::RespContextError);
+    EXPECT_TRUE(rewindvote::isPending(game));
+}
+
 TEST_F(UndoRewindVoteTest, AStateChangingCommandCancelsTheRequest)
 {
     const auto s = setup();
