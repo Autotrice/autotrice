@@ -139,9 +139,8 @@ const char *kScripts[][2] = {
      "Name:Test Delver\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
      "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigReturn\n"
      "SVar:TrigReturn:DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Hand\n"},
-    {"delve_granter",
-     "Name:Test Delve Granter\nManaCost:G\nTypes:Enchantment\n"
-     "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Delve\n"},
+    {"delve_granter", "Name:Test Delve Granter\nManaCost:G\nTypes:Enchantment\n"
+                      "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Delve\n"},
     {"instant", "Name:Test Instant\nManaCost:U\nTypes:Instant\n"},
     {"sorcery", "Name:Test Sorcery\nManaCost:U\nTypes:Sorcery\n"},
     // The real Forge scripts of Fear of Abduction and Murktide Regent.

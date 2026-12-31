@@ -1,10 +1,10 @@
 #ifndef EXILED_WITH_H
 #define EXILED_WITH_H
 
-#include <libcockatrice/rules/cost.h>
 #include "../effect_handler.h"
 
 #include <functional>
+#include <libcockatrice/rules/cost.h>
 
 namespace effecthandlers
 {
