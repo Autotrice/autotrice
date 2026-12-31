@@ -263,11 +263,13 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Recycler", "Test Returner", "Test Powerer", "Test Cheap Bolt", "Test Target Returner", "Test Lki Biter",
-          "Test Player Returner", "Test Card Player Reader", "Test Parent Player Reader", "Test Chosen Player", "Test Chosen Carder", "Test Sac Imm",
-          "Test Discard Imm", "Test Selector Discard", "Test Amount Mover", "Test Half Mover", "Test Amount Gapper",
-          "Test Unrelated Remembered", "Test Carried Remembered", "Test Delay Remembered"}) {
+    for (const char *name : {"Test Recycler",           "Test Returner",           "Test Powerer",
+                             "Test Cheap Bolt",         "Test Target Returner",    "Test Lki Biter",
+                             "Test Player Returner",    "Test Card Player Reader", "Test Parent Player Reader",
+                             "Test Chosen Player",      "Test Chosen Carder",      "Test Sac Imm",
+                             "Test Discard Imm",        "Test Selector Discard",   "Test Amount Mover",
+                             "Test Half Mover",         "Test Amount Gapper",      "Test Unrelated Remembered",
+                             "Test Carried Remembered", "Test Delay Remembered"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {

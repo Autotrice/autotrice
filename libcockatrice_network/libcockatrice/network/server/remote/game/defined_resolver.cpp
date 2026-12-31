@@ -1352,7 +1352,8 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
         case Kind::TargetedPlayer:
             // DR2c: a card target is not a player; reading it as "nobody" would let the effect silently do nothing.
             if (const QString why =
-                    ctx.targetPlayer ? QString() : effectsupport::targetedPlayerRefusal(effectsupport::linkTargets(ctx), spec.form);
+                    ctx.targetPlayer ? QString()
+                                     : effectsupport::targetedPlayerRefusal(effectsupport::linkTargets(ctx), spec.form);
                 !why.isEmpty()) {
                 gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, spec.form,
                                        why, QStringLiteral("resolve"));
