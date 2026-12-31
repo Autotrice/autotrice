@@ -366,8 +366,9 @@ TEST_F(LudevicCostExileTest, UncopyableExiledCardsStillGiveTheCountersAndTheNoti
     ASSERT_EQ(p->cmdPayCost(payCmd, rcPay, payEvents), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     GameEventStorage answerEvents;
-    ASSERT_EQ(p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(xantcha->getId())}, answerEvents),
-              Response::RespOk);
+    ASSERT_EQ(
+        p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(xantcha->getId())}, answerEvents),
+        Response::RespOk);
     Server_CardZone *exile = zone(p, ZoneNames::EXILE);
     ASSERT_EQ(exile->getCards().size(), 1);
 
