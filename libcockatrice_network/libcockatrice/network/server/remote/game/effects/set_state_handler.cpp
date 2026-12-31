@@ -886,7 +886,7 @@ public:
             planned.append(std::make_shared<SetStateEffect>(controller, card, layout.faceNames, flip));
             if (!flip) {
                 // t8-1052: what the face it turns to says happens as it transforms (CR 614.1c) runs after the turn and
-                // undoes with it.
+                // undoes with it. A line that can't be worked out is left to the players and never stops the turn.
                 int current = layout.faceNames.indexOf(card->getActiveFace());
                 if (current < 0) {
                     current = qMax(0, int(layout.faceNames.indexOf(card->getName())));
@@ -894,12 +894,7 @@ public:
                 const int to = lookup.script->faceIndex(layout.faceNames.value(1 - current));
                 auto *player = qobject_cast<Server_Player *>(controller);
                 if (to >= 0 && to < lookup.script->faces.size() && player) {
-                    if (const QString why =
-                            effecthandlers::planTransformLines(ctx, card, player, lookup.script->faces.at(to), planned);
-                        !why.isEmpty()) {
-                        planned.clear();
-                        return why;
-                    }
+                    effecthandlers::planTransformLines(ctx, card, player, lookup.script->faces.at(to), planned);
                 }
             }
             return {};

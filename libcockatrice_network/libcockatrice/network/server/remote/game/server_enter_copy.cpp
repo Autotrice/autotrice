@@ -2619,21 +2619,17 @@ void EnterPromptQueue::runTransform(Server_Game *game, TurnUpEntry &entry, GameE
     }
     PromptCursor cursor(entry.answers);
     QList<std::shared_ptr<PlannedEffect>> planned;
-    QString reason;
     {
         // Planning only reads the board; the scope ends before anything changes it.
         const serverrules::BoardEvalScope evalScope(game, library);
         EffectPlanContext ctx = effectsupport::makePlanContext(game, library, controller, nullptr, card, &face->svars,
                                                                serverrules::livePlayers(game));
         ctx.ask = [&cursor](const PromptSpec &spec, QStringList &keys) { return cursor.ask(spec, keys); };
-        reason = effecthandlers::planTransformLines(ctx, card, controller, *face, planned);
+        effecthandlers::planTransformLines(ctx, card, controller, *face, planned);
     }
-    if (reason.isEmpty()) {
-        reason = cursor.refusal;
-    }
-    if (!reason.isEmpty()) {
+    if (!cursor.refusal.isEmpty()) {
         // The permanent has already turned, so nothing can be refused: the players are told what is left to them.
-        effecthandlers::emitManualEnterNotice(ges, controller->getPlayerId(), card, reason);
+        effecthandlers::emitManualEnterNotice(ges, controller->getPlayerId(), card, cursor.refusal);
         return;
     }
     if (cursor.needed.valid) {
