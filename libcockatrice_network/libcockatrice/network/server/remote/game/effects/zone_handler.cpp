@@ -5463,9 +5463,10 @@ private:
             // Every card gets a random rank kept on the spell, so planning again after a prompt answer picks the same
             // cards instead of drawing anew (the keys are negative: dice rolls count from 0).
             // Card ids are only unique per player: the key names the player holding the card.
-            chosen.append(effectsupport::randomSubset(ctx.spell, candidates, most, 1000000, [&](const Server_Card *c) {
-                return -(5000000 + holderOf(c)->getPlayerId() * 100000 + c->getId() + 1);
-            }));
+            chosen.append(
+                effectsupport::randomSubset(ctx.spell, candidates, most, 1000000, [&](const Server_Card *c) {
+                    return -(5000000 + holderOf(c)->getPlayerId() * 100000 + c->getId() + 1);
+                }));
         } else {
             for (int type = 0; type < matching.size(); ++type) {
                 QList<Server_Card *> offered;
@@ -7191,10 +7192,9 @@ int effecthandlers::costPickParts(const rules::Cost &paid)
     return count;
 }
 
-/// EXILED-WITH: the face the ability @p spell is printed on, read the way the resolver reads it. No choice when the
-/// face
-/// @p host shows has to answer: for a spell, a granted ability (the grantor's face is not linked to the host) and a
-/// merged permanent.
+/// EXILED-WITH: the face the ability @p spell is printed on, read the way the resolver reads it. Empty for a spell, a
+/// granted ability (the grantor's face is not linked to the host) and a merged permanent: then the face @p host shows
+/// answers.
 static serverrules::FaceChoice
 linkedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *spell, const Server_Card *host)
 {
