@@ -2102,6 +2102,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             arrow->wasDrawnLegalForLink(linkOrdinal));
                 };
                 QList<QList<int>> goneFromLink(ranges.size()); // indexes into getVanishedFacts, per link
+                bool splitWithLost = false;                    // the split kept lost targets on their own links
                 if (ranges.size() == 1) {
                     const LinkRange &range = ranges.first();
                     if (const QString reason =
@@ -2151,17 +2152,24 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         counts.append({range.min, range.max});
                     }
                     QList<ChosenTarget> chosen;
-                    QList<int> unplaced; // arrows whose target is illegal now and that nothing ties to a link
+                    QList<int> unplaced;  // arrows whose target is illegal now and that nothing ties to a link
+                    bool hasLost = false; // a target left, or can't be taken any more by the link it was chosen for
                     for (int a = 0; a < arrows.size(); ++a) {
                         const Server_Arrow *arrow = arrows.at(a);
                         ChosenTarget each;
                         each.order = arrow->getId();
                         each.arrow = a;
+                        bool illegalEverywhere = true;
                         for (int i = 0; i < ranges.size() && i < 64; ++i) {
-                            if (arrowFits(supportedLinks.at(ranges.at(i).index), arrow, ranges.at(i).otherZones)) {
+                            const Legality now =
+                                arrowLegalityFor(supportedLinks.at(ranges.at(i).index), arrow, ranges.at(i).otherZones);
+                            illegalEverywhere = illegalEverywhere && now == Legality::Illegal;
+                            if (now == Legality::Legal) {
                                 each.otherLinks |= quint64{1} << i;
                             }
                         }
+                        hasLost = hasLost || (illegalEverywhere &&
+                                              arrow->getDrawnLegality() != Server_Arrow::DrawnLegality::Illegal);
                         if (drawnLinksUsable && arrow->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal) {
                             each.links = arrow->getDrawnLegalLinks() & allLinks;
                         } else {
@@ -2184,15 +2192,38 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                                                                : linksFitting(gone.at(v));
                         if (each.links != 0) {
                             chosen.append(each); // one that fits no link excuses none
+                            hasLost = true;
                         }
                     }
                     std::stable_sort(chosen.begin(), chosen.end(),
                                      [](const ChosenTarget &a, const ChosenTarget &b) { return a.order < b.order; });
-                    // More targets than the links take: the player drew new arrows for targets that left. Each takes
-                    // the place of the one it replaces.
-                    if (!placeRedrawnTargets(chosen, counts)) {
-                        return QStringLiteral("can't tell which lost target the new arrow replaces; draw an arrow for "
-                                              "each lost target, in order, or resolve it by hand");
+                    // Whether the target at @p t would be a lost target of link @p i: one that left, or one that is
+                    // illegal for it now, and that the link could have been given.
+                    const auto lostFor = [&](int t, int i) {
+                        const ChosenTarget &each = chosen.at(t);
+                        return i < 64 && (each.links & (quint64{1} << i)) != 0 &&
+                               (each.vanished >= 0 ||
+                                arrowLegalityFor(supportedLinks.at(ranges.at(i).index), arrows.at(each.arrow),
+                                                 ranges.at(i).otherZones) == Legality::Illegal);
+                    };
+                    if (!hasLost) {
+                        const QList<int> drawnFor = splitTargets(chosen, counts, false);
+                        for (int t = 0; t < chosen.size(); ++t) {
+                            hasLost = hasLost || (drawnFor.at(t) >= 0 && lostFor(t, drawnFor.at(t)));
+                        }
+                    }
+                    if (hasLost) {
+                        // More targets than the links take: the player drew new arrows for targets that left. Each
+                        // takes the place of the one it replaces.
+                        if (!placeRedrawnTargets(chosen, counts)) {
+                            return QStringLiteral("can't tell which lost target the new arrow replaces; draw an arrow "
+                                                  "for each lost target, in order, or resolve it by hand");
+                        }
+                    } else {
+                        // Nothing was lost: the arrows are split by what each link can take now.
+                        for (ChosenTarget &each : chosen) {
+                            each.links = each.otherLinks;
+                        }
                     }
                     if (chosen.size() < sumMin || chosen.size() > sumMax) {
                         return QStringLiteral(
@@ -2202,20 +2233,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                                   : QStringLiteral("%1 to %2").arg(sumMin).arg(sumMax))
                             .arg(arrows.size());
                     }
-                    // Whether the target at @p t would be a lost target of link @p i: one that left, or one that was
-                    // drawn for the link and is illegal for it now.
-                    const auto lostFor = [&](int t, int i) {
-                        const ChosenTarget &each = chosen.at(t);
-                        if (each.vanished >= 0) {
-                            return i < 64 && (each.links & (quint64{1} << i)) != 0;
-                        }
-                        return arrowWasDrawnForLink(arrows.at(each.arrow), i) &&
-                               arrowLegalityFor(supportedLinks.at(ranges.at(i).index), arrows.at(each.arrow),
-                                                ranges.at(i).otherZones) == Legality::Illegal;
-                    };
                     QList<int> linkOf = splitTargets(chosen, counts, false);
-                    bool anyLost = false;
-                    for (int t = 0; t < chosen.size(); ++t) {
+                    bool anyLost = false; // a lost target no new arrow replaced
+                    for (int t = 0; hasLost && t < chosen.size(); ++t) {
                         anyLost =
                             anyLost || chosen.at(t).vanished >= 0 || (linkOf.at(t) >= 0 && lostFor(t, linkOf.at(t)));
                     }
@@ -2229,7 +2249,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                     // A target illegal now that fits no link by what it is (it was never judged when drawn) could have
                     // been any link's. When that changes what another target gets, the server can't tell.
-                    for (int t = 0; allFixed && t < chosen.size(); ++t) {
+                    for (int t = 0; hasLost && allFixed && t < chosen.size(); ++t) {
                         if (chosen.at(t).arrow < 0 || !unplaced.contains(chosen.at(t).arrow)) {
                             continue;
                         }
@@ -2249,6 +2269,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             }
                         }
                     }
+                    splitWithLost = anyLost;
                     QList<int> rest; // indexes into chosen
                     for (int t = 0; t < chosen.size(); ++t) {
                         rest.append(t);
@@ -2300,9 +2321,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             PromptSpec spec;
                             spec.kind = PromptSpec::PickMode;
                             QList<int> fitting;
-                            int lostHere = 0;
+                            int lostHere = 0; // lost targets that may have been this link's
                             for (const int t : std::as_const(rest)) {
-                                lostHere += lostFor(t, i) ? 1 : 0;
+                                lostHere += anyLost && lostFor(t, i) ? 1 : 0;
                                 if (chosen.at(t).arrow < 0) {
                                     continue;
                                 }
@@ -2320,6 +2341,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                 }
                                 spec.options.append({QString::number(arrow->getId()), label});
                             }
+                            if (!anyLost && int(fitting.size()) < lo) {
+                                // An arrow that couldn't be judged when drawn may have been drawn for this link.
+                                for (const int t : std::as_const(rest)) {
+                                    const Server_Arrow *arrow = arrows.at(chosen.at(t).arrow);
+                                    lostHere += arrowWasDrawnForLink(arrow, i) &&
+                                                        arrowLegalityFor(supportedLinks.at(range.index), arrow,
+                                                                         range.otherZones) == Legality::Illegal
+                                                    ? 1
+                                                    : 0;
+                                }
+                            }
                             // Lost targets that may have been this link's count toward it (CR 608.2b); only arrows
                             // that never fitted it are a missing target.
                             if (int(fitting.size()) + lostHere < lo) {
@@ -2336,7 +2368,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                                      spec.min == spec.max
                                                          ? QString::number(spec.min)
                                                          : QStringLiteral("%1 to %2").arg(spec.min).arg(spec.max));
-                                if (lostHere > 0) {
+                                if (anyLost && lostHere > 0) {
                                     spec.text += QStringLiteral("; leave out a target that is gone or no longer legal");
                                 }
                                 QStringList keys;
@@ -2349,8 +2381,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                 });
                             }
                             // The link's other targets are lost ones, the split's own choice first.
-                            takeWhere(lo, [&](int t) { return linkOf.at(t) == i && lostFor(t, i); });
-                            takeWhere(lo, [&](int t) { return lostFor(t, i); });
+                            if (anyLost) {
+                                takeWhere(lo, [&](int t) { return linkOf.at(t) == i && lostFor(t, i); });
+                                takeWhere(lo, [&](int t) { return lostFor(t, i); });
+                            }
                         }
                         std::sort(took.begin(), took.end());
                         for (const int t : std::as_const(took)) {
@@ -2444,41 +2478,61 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 if (ranges.size() > 1) {
                     // Judge every link's minimum on the targets left after dropIllegal (CR 601.2c, 608.2b): a shortfall
-                    // is excused only by the link's own lost targets, those that left and those that were drawn for it
-                    // (or unjudged) and became illegal. A link left short by an arrow that never fitted it (the
-                    // fallback split, #4418) or by a target that was illegal when drawn stays refused.
+                    // is excused 1-to-1 by distinct targets the link lost: those that left, and arrows drawn for it (or
+                    // unjudged) that are illegal for it now. When the split kept lost targets on their own links, only
+                    // the link's own count. A link left short by an arrow that never fitted it (the fallback split,
+                    // #4418), by a target that was illegal when drawn, or by counting one lost arrow for two short
+                    // links stays refused.
+                    QList<LinkCount> unmet;
+                    int shortBy = 0;
+                    for (const LinkRange &range : ranges) {
+                        const int missing = qMax(0, range.min - int(linkTargets.value(range.index).size()));
+                        unmet.append({0, missing});
+                        shortBy += missing;
+                    }
+                    QList<ChosenTarget> excuses;
+                    QHash<const Server_Arrow *, quint64> arrowExcuses;
                     Server_Player *parentTargetController = nullptr;
-                    for (int i = 0; i < ranges.size(); ++i) {
+                    for (int i = 0; shortBy > 0 && i < ranges.size() && i < 64; ++i) {
                         const LinkRange &range = ranges.at(i);
                         const rules::ScriptAbility &link = supportedLinks.at(range.index);
-                        const QList<Target> &taken = linkTargets.value(range.index);
-                        int missing = range.min - int(taken.size());
-                        for (const Server_Arrow *arrow : assigned.at(i)) {
+                        for (const Server_Arrow *arrow : splitWithLost ? assigned.at(i) : arrows) {
                             Target probe;
                             QString reason;
-                            if (missing > 0 && !usedArrows.contains(arrow) && arrowWasDrawnForLink(arrow, i) &&
+                            if (unmet.at(i).max > 0 && !usedArrows.contains(arrow) && arrowWasDrawnForLink(arrow, i) &&
                                 readTarget(library, caster, card, sourcePermanent, link, arrow, probe, range.otherZones,
                                            reason, allowX, targetX, parentTargetController) == Legality::Illegal) {
-                                --missing;
+                                arrowExcuses[arrow] |= quint64{1} << i;
                             }
                         }
                         for (const int v : goneFromLink.at(i)) {
-                            if (missing > 0 && vanishedControllerFits(card->getVanishedFacts().at(v), caster, card,
-                                                                      sourcePermanent, link, parentTargetController)) {
-                                --missing;
+                            if (vanishedControllerFits(card->getVanishedFacts().at(v), caster, card, sourcePermanent,
+                                                       link, parentTargetController)) {
+                                ChosenTarget each;
+                                each.links = quint64{1} << i;
+                                excuses.append(each);
                             }
                         }
-                        if (missing > 0) {
-                            return QStringLiteral("this spell needs %1 targets across its effects, but has %2 usable "
-                                                  "arrows; draw or remove arrows")
-                                .arg(sumMin)
-                                .arg(arrows.size());
-                        }
+                        const QList<Target> &taken = linkTargets.value(range.index);
                         if (!taken.isEmpty()) {
                             parentTargetController =
                                 taken.size() != 1
                                     ? nullptr
                                     : (taken.first().controller ? taken.first().controller : taken.first().player);
+                        }
+                    }
+                    for (const quint64 links : std::as_const(arrowExcuses)) {
+                        ChosenTarget each;
+                        each.links = links;
+                        excuses.append(each);
+                    }
+                    if (shortBy > 0) {
+                        const QList<int> excused = splitTargets(excuses, unmet, false);
+                        if (excused.size() - excused.count(-1) < shortBy) {
+                            return QStringLiteral("this spell needs %1 targets across its effects, but has %2 usable "
+                                                  "arrows; draw or remove arrows")
+                                .arg(sumMin)
+                                .arg(arrows.size());
                         }
                     }
                 }

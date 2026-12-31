@@ -1535,9 +1535,9 @@ QList<int> splitTargets(const QList<ChosenTarget> &chosen, const QList<LinkCount
 /// More of @p chosen (in the order chosen) than the links take: the later ones were drawn for targets that left. Each
 /// takes the place of the lost target it replaces, and what is left over of the lost ones is dropped.
 ///
-/// An arrow doesn't say which target it replaces. That is clear when the lost targets it fits were all on one link, or
-/// when as many arrows were drawn as targets were lost: they replace them in order. Otherwise returns false, as the
-/// place decides which effect the new target gets.
+/// An arrow doesn't say which target it replaces. When as many were drawn as targets they fit were lost, they replace
+/// them in order, as far as each fits. Otherwise every new target must have one link it can go to, or this returns
+/// false, as the place decides which effect the new target gets.
 bool placeRedrawnTargets(QList<ChosenTarget> &chosen, const QList<LinkCount> &counts)
 {
     int room = 0;
@@ -1548,45 +1548,66 @@ bool placeRedrawnTargets(QList<ChosenTarget> &chosen, const QList<LinkCount> &co
         return true;
     }
     QList<ChosenTarget> placed = chosen.mid(0, room);
-    const QList<ChosenTarget> redrawn = chosen.mid(room);
+    const QList<ChosenTarget> later = chosen.mid(room);
     const QList<int> linkOf = splitTargets(placed, counts, true);
-    QList<QList<int>> replaceable; // per redrawn target: the places of the lost targets it could stand in for
-    for (const ChosenTarget &each : redrawn) {
-        QList<int> places;
-        for (int p = 0; p < placed.size(); ++p) {
-            if (placed.at(p).vanished >= 0 && (placed.at(p).links & each.links) != 0) {
-                places.append(p);
+    QList<int> places; // the lost targets a later one could replace
+    for (int p = 0; p < placed.size(); ++p) {
+        if (placed.at(p).vanished >= 0 && std::any_of(later.cbegin(), later.cend(), [&](const ChosenTarget &each) {
+                return (each.links & placed.at(p).links) != 0;
+            })) {
+            places.append(p);
+        }
+    }
+    // A later target that left as well may have been drawn again too, so the count says nothing if one follows it.
+    bool inOrder = later.size() == places.size();
+    bool leftBefore = false;
+    for (const ChosenTarget &each : later) {
+        inOrder = inOrder && !(leftBefore && each.arrow >= 0);
+        leftBefore = leftBefore || each.vanished >= 0;
+    }
+    QList<ChosenTarget> redrawn;
+    QList<ChosenTarget> fits; // the same targets, their links being the places they fit
+    for (const ChosenTarget &each : later) {
+        if (!inOrder && each.vanished >= 0) {
+            continue;
+        }
+        ChosenTarget fit;
+        for (int q = 0; q < places.size() && q < 64; ++q) {
+            if ((each.links & placed.at(places.at(q)).links) != 0) {
+                fit.links |= quint64{1} << q;
             }
         }
-        replaceable.append(places);
+        redrawn.append(each);
+        fits.append(fit);
     }
-    QList<bool> replaced(placed.size(), false);
-    QList<ChosenTarget> unplaced;
-    for (int r = 0; r < redrawn.size(); ++r) {
-        const ChosenTarget &target = redrawn.at(r);
-        const QList<int> &places = replaceable.at(r);
-        const bool oneLink = std::all_of(places.cbegin(), places.cend(),
-                                         [&](int p) { return linkOf.at(p) == linkOf.at(places.first()); });
-        if (target.arrow >= 0 && !oneLink) {
-            if (replaceable.count(places) != places.size()) {
+    const QList<LinkCount> spots(places.size(), LinkCount{0, 1});
+    const QList<int> spotOf = splitTargets(fits, spots, false);
+    for (int r = 0; !inOrder && r < fits.size(); ++r) {
+        int onlyLink = -1;
+        for (int q = 0; q < places.size() && q < 64; ++q) {
+            if ((fits.at(r).links & (quint64{1} << q)) == 0) {
+                continue;
+            }
+            QList<ChosenTarget> other = fits;
+            other[r].links = quint64{1} << q;
+            const QList<int> otherSpotOf = splitTargets(other, spots, false);
+            if (otherSpotOf.at(r) < 0 || otherSpotOf.count(-1) > spotOf.count(-1)) {
+                continue; // it would leave another new target without a place
+            }
+            const int place = places.at(q);
+            const int link = linkOf.at(place) >= 0 ? linkOf.at(place) : int(counts.size()) + place;
+            if (onlyLink >= 0 && link != onlyLink) {
                 return false;
             }
-            for (int before = 0; before < r; ++before) {
-                if (redrawn.at(before).vanished >= 0 && replaceable.at(before) == places) {
-                    return false; // it may stand in for a redrawn target that left as well
-                }
-            }
+            onlyLink = link;
         }
-        const auto untouched =
-            std::find_if(places.cbegin(), places.cend(), [&replaced](int p) { return !replaced.at(p); });
-        const auto lost =
-            std::find_if(places.cbegin(), places.cend(), [&placed](int p) { return placed.at(p).vanished >= 0; });
-        if (untouched != places.cend() || lost != places.cend()) {
-            const int place = untouched != places.cend() ? *untouched : *lost;
-            placed[place] = target;
-            replaced[place] = true;
-        } else if (target.arrow >= 0) {
-            unplaced.append(target);
+    }
+    QList<ChosenTarget> unplaced;
+    for (int r = 0; r < redrawn.size(); ++r) {
+        if (spotOf.at(r) >= 0) {
+            placed[places.at(spotOf.at(r))] = redrawn.at(r);
+        } else if (redrawn.at(r).arrow >= 0) {
+            unplaced.append(redrawn.at(r));
         }
     }
     chosen = placed + unplaced;
