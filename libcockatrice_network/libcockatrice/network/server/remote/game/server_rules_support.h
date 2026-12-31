@@ -140,6 +140,9 @@ struct FaceChoice
 /// KW-FUSE: the one-face script of @p script's fused cast (both halves as one spell), kept alive for the thread; null
 /// when @p script is not a split card with a usable Fuse. Its only face is named by the card's whole name ("A // B").
 std::shared_ptr<const rules::CardScript> fusedScriptOf(const std::shared_ptr<const rules::CardScript> &script);
+/// #4651: how many faces built from other faces (prototype, granted ability, stripped, exchanged text box) this thread
+/// keeps for the libraries still alive. A library's go when it does. For tests.
+std::size_t derivedFaceCountForTest();
 
 /// Which face of the card's script it is: @p faceName if it names one of the script's faces, else the card's
 /// active face, else the face its own name is, else the front face of a card that is not split. A split card
@@ -639,7 +642,8 @@ rules::Match gateConditionHolds(Server_Game *game,
 bool isGrantingTypes();
 
 /// Facts read halfway through a keyword removal or a pair check: the card still has a keyword or a partner that it may
-/// be about to lose, and a selector can ask for either, so they (and what is judged from them) aren't kept.
+/// be about to lose, and a selector can ask for either, so they (and what is judged from them) aren't kept. Also while
+/// a name static's Affected$ is matched (#4651): the name it sets is left out of those facts.
 bool readingHalfway();
 
 /// #4651: watches one read whose answer a BoardEvalCache keeps. keep() is false when the read was halfway
@@ -664,6 +668,9 @@ int factsWalkFlagsBesideResolveObjects();
 
 /// How many times this thread worked out a card's facts from scratch (not served from a BoardEvalScope). For tests.
 quint64 factsBuiltCount();
+/// #4651: how many times this thread read a whole board in buildBoardShared (not served from a BoardEvalScope). For
+/// tests.
+quint64 boardsBuiltCount();
 
 /// The one evaluator of a static's condition (`IsPresent$`, `CheckSVar$`, `Condition$`...) as it stands now for
 /// @p controller: Yes when it holds or there is none, No when it certainly does not, Unknown when the server can't

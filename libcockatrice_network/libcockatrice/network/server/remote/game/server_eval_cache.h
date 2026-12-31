@@ -31,6 +31,28 @@ struct CardFace;
 namespace serverrules
 {
 
+/// #4651: the one key of every per-card facts answer a BoardEvalCache keeps: the card, and the walk state it was read
+/// in (factsCacheWalk()). Built only by factsKey(), so no cache can key on its own subset of the walk flags.
+struct FactsKey
+{
+    const Server_Card *card = nullptr;
+    int walk = 0;
+
+    bool operator==(const FactsKey &other) const = default;
+};
+
+inline size_t qHash(const FactsKey &key, size_t seed = 0) noexcept
+{
+    return qHashMulti(seed, key.card, key.walk);
+}
+
+/// #4651: the walk state a per-card facts answer is kept under: factsWalkFlagsBesideResolveObjects() without the
+/// greatestPower board fill, whose reads are kept only when KeepableRead finds them plain (they then share the plain
+/// key). The caches that leave out reads lent a resolving ability's objects still say so at their call site.
+int factsCacheWalk();
+/// The key of @p card's answer read now. Every per-card facts cache reads and writes through it.
+FactsKey factsKey(const Server_Card *card);
+
 /**
  * Per-thread, strictly read-only evaluation cache valid only inside a BoardEvalScope.
  * Never spans mutations (Layer 2 moves, attribute writes, SBA moves, or trigger offer creation).
@@ -145,24 +167,34 @@ struct BoardEvalCache
     QList<ReplacementRef> cardsWithReplacements;
     int replacementEventsMask = 0;
 
-    QHash<const Server_Card *, AbilityLoss> abilityLosses;
-    QHash<const Server_Card *, QList<TypeGrantStep>> typeGrants;
-    QHash<const Server_Card *, QList<TypeGrantStep>> typeGrantsPrintedKw;
+    // #4651: every per-card facts answer is keyed by factsKey(): the walk state (a keyword walk's printed keywords, a
+    // type walk's printed types...) is part of the key, not a map of its own.
+    QHash<FactsKey, AbilityLoss> abilityLosses;
+    QHash<FactsKey, QList<TypeGrantStep>> typeGrants;
     QHash<BoardViewKey, std::shared_ptr<const rules::BoardView>> boardViews;
-    QHash<const Server_Card *, GrantedKeywords> grantedKeywords;
-    QHash<const Server_Card *, CachedCombatKeywords> combatKeywords;
-    QHash<const Server_Card *, rules::CardFacts> sourceFactsNoHost;
-    QHash<const Server_Card *, rules::CardFacts> baseFactsFullKw;
-    QHash<const Server_Card *, rules::CardFacts> baseFactsPrintedKw;
-    QHash<const Server_Card *, rules::CardFacts> baseFactsNoTypeGrantsFullKw;
-    QHash<const Server_Card *, rules::CardFacts> baseFactsNoTypeGrantsPrintedKw;
+    /// #4651: boards read under a RefCardsScope, where boardViews keeps none (factsWalkFlags() is -1): a static's gate
+    /// read for every card a resolve judges would otherwise build the whole board each time. Keyed as boardViews, by
+    /// the walk state beside the resolve's objects; each names the RefCardsScope it was read in and is served only
+    /// there.
+    struct RefScopedBoard
+    {
+        std::array<qint64, 5> refKey{};
+        std::shared_ptr<const rules::BoardView> board;
+    };
+    QHash<BoardViewKey, RefScopedBoard> refBoards;
+    QHash<FactsKey, GrantedKeywords> grantedKeywords;
+    QHash<FactsKey, CachedCombatKeywords> combatKeywords;
+    QHash<FactsKey, rules::CardFacts> sourceFactsNoHost;
+    /// Base facts with every keyword, and with printed keywords only (a read that needs none, or a keyword walk).
+    QHash<FactsKey, rules::CardFacts> baseFactsFullKw;
+    QHash<FactsKey, rules::CardFacts> baseFactsPrintedKw;
     std::shared_ptr<const void> parsedRemovers;
     std::shared_ptr<const void> parsedKeywordGrants;
     std::shared_ptr<const void> parsedAbilityChanges;
     /// GRANT-STATIC: every static one permanent grants another, per factsWalkFlags() (the walk state the grantors'
     /// selectors were judged in). The list doesn't depend on the card a ContinuousWalk is about.
     QHash<int, std::shared_ptr<const void>> grantedStatics;
-    QHash<const Server_Card *, rules::AbilityFacts> abilityFacts;
+    QHash<FactsKey, rules::AbilityFacts> abilityFacts;
     QHash<QPair<const rules::CardFace *, bool>, QString> ptFaceUntrusted;
 
     /// ControllerControls: the permanents each player controls by printed type word, from one board pass. Built
@@ -185,9 +217,12 @@ inline size_t qHash(const BoardEvalCache::BoardViewKey &key, size_t seed = 0) no
 /// #4651: what greatestPower takes from its board (the power extremes and the board summary), read under one
 /// RefCardsScope. @c refKey names that scope (its serial) and the sizes of its memory lists when it was read: a list
 /// that grew since is a different read.
+/// #4651: which RefCardsScope a read was taken in, and how many objects it lent then (refScopeKey()).
+using RefScopeKey = std::array<qint64, 5>;
+
 struct RefScopedExtremes
 {
-    std::array<qint64, 5> refKey{};
+    RefScopeKey refKey{};
     bool filled = false;
     rules::PowerExtremes powerExtremes;
     rules::BoardSummary boardSummary;
@@ -216,6 +251,7 @@ private:
     friend void invalidateActiveEvalCache(Server_Game *game);
     friend RefScopedExtremes *
     refScopedExtremes(Server_Game *game, const rules::CardScriptLibrary &library, int walkFlags);
+    friend BoardEvalCache *scopeStaticIndex(Server_Game *game, const rules::CardScriptLibrary &library);
 
     std::optional<BoardEvalCache> storage;
     BoardEvalCache *prev = nullptr;
@@ -232,6 +268,9 @@ private:
     // #4651: the same two reads of greatestPower's board under a RefCardsScope, cache on or off, by walk state beside
     // the resolve's objects. Each entry names the RefCardsScope it was read in, so it is never served outside it.
     QHash<int, RefScopedExtremes> refExtremes;
+    // #4651: the board's static index when the cache is off (only the index: no per-card answer is kept in it), so a
+    // read that chooses by what the board holds chooses the same way with the cache on or off.
+    std::optional<BoardEvalCache> uncachedIndex;
     BoardEvalScope *boardsOwner = nullptr;
 };
 
@@ -245,6 +284,10 @@ RefScopedExtremes *refScopedExtremes(Server_Game *game, const rules::CardScriptL
 /// nothing). A choice of what to read (not just whether to keep it) asks this, never activeEvalCache: cached and
 /// uncached reads must give the same facts (#4651).
 bool evalScopeOpen(Server_Game *game, const rules::CardScriptLibrary &library);
+/// #4651: the open scope's static board index (ensureStaticIndex has run on it), from the cache when it is on and from
+/// the scope itself when it is off; nullptr when no scope for @p game and @p library is open. Read only its index
+/// fields: with the cache off it keeps no per-card answers. Dropped by invalidateActiveEvalCache.
+BoardEvalCache *scopeStaticIndex(Server_Game *game, const rules::CardScriptLibrary &library);
 /// The open scope's slot for greatestPower's board read in walk state @p walkFlags (factsWalkFlags(), >= 0) when the
 /// cache is off; nullptr when the cache is on (the BoardView cache keeps it then) or no scope for @p game and
 /// @p library is open.

@@ -127,6 +127,17 @@ public:
 
 const char *kScripts[][2] = {
     {"test_forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
+    {"test_mana_elf", "Name:Test Mana Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"
+                      "A:AB$ Mana | Cost$ T | Produced$ G | SpellDescription$ Add {G}.\n"},
+    {"test_gated_banner", "Name:Test Gated Banner\nManaCost:2 W\nTypes:Enchantment\n"
+                          "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddType$ Soldier | "
+                          "IsPresent$ Enchantment.YouCtrl | PresentCompare$ GE1\n"},
+    {"test_self_namer", "Name:Test Self Namer\nManaCost:1 R\nTypes:Creature Goblin\nPT:1/1\n"
+                        "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Creature | SetName$ Foo\n"},
+    {"test_foo_lord", "Name:Test Foo Lord\nManaCost:1 U\nTypes:Enchantment\n"
+                      "S:Mode$ Continuous | Affected$ Creature.namedFoo | AddKeyword$ Flying\n"},
+    {"test_mana_crown", "Name:Test Mana Crown\nManaCost:1 G\nTypes:Enchantment\n"
+                        "S:Mode$ Continuous | Affected$ Creature.hasManaAbility | AddType$ Druid\n"},
     {"test_bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"test_flyer", "Name:Test Flyer\nManaCost:2 U\nTypes:Creature Bird\nPT:2/1\nK:Flying\n"},
     {"test_anthem", "Name:Test Anthem\nManaCost:1 W W\nTypes:Enchantment\n"
@@ -2710,5 +2721,132 @@ TEST_F(RulesRecomputePerfTest, AResolveNamingRememberedReadsTheGreatestPowerBoar
         // per judged card.
         EXPECT_LE(underRefs.built, plain.built + static_cast<quint64>(judged.size()))
             << "cache " << (cacheEnabled ? "on" : "off");
+    }
+}
+
+// #4651: a type grant whose Affected$ reads a card's mana abilities (CR 605.1a) judges that selector inside a
+// type-grant walk. With no static that changes abilities on the board, the printed ability is what the card has
+// (CR 613.1f), with the cache on or off: the cache-off read used to call every such ability unknown.
+TEST_F(RulesRecomputePerfTest, AbilityFactsInsideATypeGrantWalkAreTheSameWithTheCacheOff)
+{
+    struct ResetGuard
+    {
+        ~ResetGuard()
+        {
+            serverrules::setEvalCacheEnabledForTest(true);
+        }
+    } guard;
+    Server_Card *elf = makeCard(players[0], QStringLiteral("Test Mana Elf"));
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
+    Server_Card *crown = makeCard(players[0], QStringLiteral("Test Mana Crown"));
+    ASSERT_NE(elf, nullptr);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(crown, nullptr);
+
+    auto typesOf = [&](bool cacheEnabled, const Server_Card *card) {
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        const serverrules::BoardEvalScope scope(game, server.library);
+        const rules::CardFacts facts = serverrules::factsOf(server.library, card, true);
+        QStringList types = facts.types;
+        types.sort();
+        return std::make_pair(facts.typesKnown, types);
+    };
+    const auto cachedElf = typesOf(true, elf);
+    const auto uncachedElf = typesOf(false, elf);
+    EXPECT_TRUE(cachedElf.first);
+    EXPECT_TRUE(cachedElf.second.contains(QStringLiteral("Druid"))) << cachedElf.second.join(' ').toStdString();
+    EXPECT_EQ(uncachedElf, cachedElf) << uncachedElf.second.join(' ').toStdString();
+    const auto cachedBear = typesOf(true, bear);
+    EXPECT_FALSE(cachedBear.second.contains(QStringLiteral("Druid")));
+    EXPECT_EQ(typesOf(false, bear), cachedBear);
+}
+
+// #4651: a name static's Affected$ (CR 613.1c, layer 3) is matched with the name it sets left out, so a keyword grant
+// that reads the name (CR 613.1f, layer 6) is judged then from the printed name. That answer is halfway: the cache
+// must not keep it for the plain read that follows, which sees the name and the keyword the name brings.
+TEST_F(RulesRecomputePerfTest, KeywordsJudgedWhileANameStaticIsMatchedAreNotKept)
+{
+    struct ResetGuard
+    {
+        ~ResetGuard()
+        {
+            serverrules::setEvalCacheEnabledForTest(true);
+        }
+    } guard;
+    Server_Card *namer = makeCard(players[0], QStringLiteral("Test Self Namer"));
+    Server_Card *lord = makeCard(players[0], QStringLiteral("Test Foo Lord"));
+    ASSERT_NE(namer, nullptr);
+    ASSERT_NE(lord, nullptr);
+
+    auto read = [&](bool cacheEnabled) {
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        const serverrules::BoardEvalScope scope(game, server.library);
+        const rules::CardFacts facts = serverrules::factsOf(server.library, namer, true);
+        return std::make_tuple(facts.name, facts.keywordsKnown, facts.keywords.contains(QStringLiteral("Flying")));
+    };
+    const auto uncached = read(false);
+    const auto cached = read(true);
+    EXPECT_EQ(std::get<0>(uncached), QStringLiteral("Foo"));
+    EXPECT_TRUE(std::get<2>(uncached)) << "the name Foo brings Flying";
+    EXPECT_EQ(cached, uncached) << std::get<0>(cached).toStdString();
+}
+
+/// #4651: under a RefCardsScope the BoardView cache keeps no board, so a static's gate (`IsPresent$`, CR 604.2) judged
+/// for every card a resolve looks at built the whole board once per card. The board is now kept for that RefCardsScope,
+/// as greatestPower's is: the resolve reads about what a plain one does, and gets the same answers (CR 613.1d: the
+/// banner's grant applies while its gate holds).
+TEST_F(RulesRecomputePerfTest, AResolveNamingRememberedReadsAGateBoardOnce)
+{
+    struct ResetGuard
+    {
+        ~ResetGuard()
+        {
+            serverrules::setEvalCacheEnabledForTest(true);
+        }
+    } guard;
+    ASSERT_NE(makeCard(players[0], QStringLiteral("Test Gated Banner")), nullptr);
+    for (int i = 0; i < 30; ++i) {
+        ASSERT_NE(makeCard(players[0], QStringLiteral("Test Bear")), nullptr);
+    }
+    const QList<Server_Card *> judged = zone(players[0], ZoneNames::TABLE)->getCards();
+    ASSERT_GE(judged.size(), 31);
+
+    struct Read
+    {
+        quint64 boards = 0;
+        int soldiers = 0;
+    };
+    auto judgeAll = [&](bool underRefs) {
+        Read out;
+        const serverrules::BoardEvalScope scope(game, server.library);
+        const QList<Server_Card *> remembered;
+        std::optional<serverrules::RefCardsScope> refs;
+        if (underRefs) {
+            refs.emplace(nullptr, false, nullptr, false, &remembered);
+        }
+        const quint64 before = serverrules::boardsBuiltCount();
+        for (const Server_Card *card : std::as_const(judged)) {
+            if (serverrules::factsOf(server.library, card, true).types.contains(QStringLiteral("Soldier"))) {
+                ++out.soldiers;
+            }
+        }
+        out.boards = serverrules::boardsBuiltCount() - before;
+        return out;
+    };
+    for (const bool cacheEnabled : {true, false}) {
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        const Read plain = judgeAll(false);
+        const Read underRefs = judgeAll(true);
+        std::cerr << "[PERF] AResolveNamingRememberedReadsAGateBoardOnce: cache " << (cacheEnabled ? "on" : "off")
+                  << ", boards built judging " << judged.size() << " cards: plain=" << plain.boards
+                  << ", under RefCardsScope=" << underRefs.boards << "\n";
+        EXPECT_EQ(plain.soldiers, 30);
+        EXPECT_EQ(underRefs.soldiers, plain.soldiers);
+        // With the cache on, the gate's board is read once for the RefCardsScope, as for a plain resolve, not once per
+        // judged card. With it off nothing is kept, under RefCardsScope or not.
+        if (cacheEnabled) {
+            EXPECT_EQ(underRefs.boards, plain.boards);
+            EXPECT_LT(underRefs.boards, static_cast<quint64>(judged.size()));
+        }
     }
 }

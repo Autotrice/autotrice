@@ -30,7 +30,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/grouped-tests.cmake)
 set_source_files_properties(
   automated_move_guard_test.cpp direction_seat_order_test.cpp facedown_identity_test.cpp gap_guard_test.cpp
   keyword_damage_guard_test.cpp loss_point_test.cpp object_gone_resolution_test.cpp one_draw_path_test.cpp
-  phasing_gate_test.cpp board_shared_guard_test.cpp
+  phasing_gate_test.cpp board_shared_guard_test.cpp eval_cache_key_guard_test.cpp
   serial_identity_guard_test.cpp
   replacement_gate_retire_test.cpp sba_lethal_damage_test.cpp
   t8_951_manifest_targeted_players_choose_from_hand_test.cpp

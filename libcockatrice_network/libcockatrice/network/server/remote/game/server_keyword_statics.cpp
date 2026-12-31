@@ -644,16 +644,17 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     const bool canCache = onTable && !serverrules::readingHalfway() && !keywordWalkActive() &&
                           !abilityLossWalkActive() && !serverrules::isGrantingTypes();
     serverrules::BoardEvalCache *cache = canCache ? serverrules::activeEvalCache(game, library) : nullptr;
+    const serverrules::FactsKey key = serverrules::factsKey(card);
     if (cache) {
-        if (const auto it = cache->grantedKeywords.constFind(card); it != cache->grantedKeywords.cend()) {
+        if (const auto it = cache->grantedKeywords.constFind(key); it != cache->grantedKeywords.cend()) {
             return *it;
         }
     }
     const serverrules::KeepableRead keepable;
-    auto storeAndReturn = [cache, card, &keepable](GrantedKeywords out) {
+    auto storeAndReturn = [cache, key, &keepable](GrantedKeywords out) {
         // #4651: not a grant judged from greatestPower's board with a comparison left out
         if (cache && keepable.keep()) {
-            cache->grantedKeywords.insert(card, out);
+            cache->grantedKeywords.insert(key, out);
         }
         return out;
     };

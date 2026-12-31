@@ -54,6 +54,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/scoped_value.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -124,7 +125,7 @@ removedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, co
     if (!possible) {
         return removals;
     }
-    keywordRemovalWalk = true;
+    const rules::ScopedValue<bool> removing(keywordRemovalWalk, true);
     ContinuousWalk walk(game, library, card);
     walk.forEach(
         [&](const ContinuousStatic &line) {
@@ -143,7 +144,6 @@ removedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, co
             }
         },
         QStringLiteral("RemoveKeyword"));
-    keywordRemovalWalk = false;
     return removals;
 }
 
@@ -173,8 +173,9 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
     const bool canCache = !serverrules::readingHalfway() && !keywordWalkActive() && !abilityLossWalkActive() &&
                           !serverrules::isGrantingTypes();
     serverrules::BoardEvalCache *cache = (canCache && game) ? serverrules::activeEvalCache(game, library) : nullptr;
+    const serverrules::FactsKey key = serverrules::factsKey(card);
     if (cache) {
-        if (const auto it = cache->combatKeywords.constFind(card); it != cache->combatKeywords.cend()) {
+        if (const auto it = cache->combatKeywords.constFind(key); it != cache->combatKeywords.cend()) {
             if (unknown) {
                 *unknown = it->unknown;
             }
@@ -186,7 +187,7 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
     auto storeAndReturn = [&](QStringList out) {
         // #4651: not keywords judged from greatestPower's board with a comparison left out
         if (cache && keepable.keep()) {
-            cache->combatKeywords.insert(card, {out, isUnknown});
+            cache->combatKeywords.insert(key, {out, isUnknown});
         }
         if (unknown) {
             *unknown = isUnknown;

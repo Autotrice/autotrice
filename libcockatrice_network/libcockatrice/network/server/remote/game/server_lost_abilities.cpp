@@ -227,17 +227,20 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
     // While a type grant is being matched the facts carry printed types only, so an answer given then (a God that is no
     // creature now still reads as one) must not be kept for later readers, nor a kept one be used.
     const bool shareAnswers = cache && !serverrules::isGrantingTypes();
+    // #4651: taken before the walk guard below is set, so the answer is kept under the key it is looked up by.
+    const serverrules::FactsKey key = serverrules::factsKey(card);
     if (cache) {
         serverrules::ensureStaticIndex(*cache);
         if (!cache->anyRemoveAllAbilities) {
             return result;
         }
-        if (const auto it = cache->abilityLosses.constFind(card);
+        if (const auto it = cache->abilityLosses.constFind(key);
             shareAnswers && onTable && !asInGraveyard && it != cache->abilityLosses.cend()) {
             return *it;
         }
     }
 
+    const serverrules::KeepableRead keepable;
     const AbilityLossWalkGuard guard;
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     std::shared_ptr<const CachedRemovers> cachedRemovers =
@@ -406,8 +409,9 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
     } else if (anyUnknown) {
         result.kind = AbilityLossKind::Unknown;
     }
-    if (shareAnswers && onTable && !asInGraveyard) {
-        cache->abilityLosses.insert(card, result);
+    // #4651: not a loss judged halfway, or from greatestPower's board with a board comparison left out.
+    if (shareAnswers && onTable && !asInGraveyard && keepable.keep()) {
+        cache->abilityLosses.insert(key, result);
     }
     return result;
 }

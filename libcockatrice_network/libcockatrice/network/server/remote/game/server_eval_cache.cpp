@@ -126,6 +126,25 @@ RefScopedExtremes *refScopedExtremes(Server_Game *game, const rules::CardScriptL
     return &t_openScope->boardsOwner->refExtremes[walkFlags];
 }
 
+BoardEvalCache *scopeStaticIndex(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    if (BoardEvalCache *cache = activeEvalCache(game, library)) {
+        ensureStaticIndex(*cache);
+        return cache;
+    }
+    if (!evalScopeOpen(game, library)) {
+        return nullptr;
+    }
+    std::optional<BoardEvalCache> &index = t_openScope->boardsOwner->uncachedIndex;
+    if (!index) {
+        index.emplace();
+        index->game = game;
+        index->library = &library;
+    }
+    ensureStaticIndex(*index);
+    return &*index;
+}
+
 BoardEvalCache *activeEvalCache(Server_Game *game)
 {
     if (t_evalCache && t_evalCache->game == game) {
@@ -158,6 +177,7 @@ void invalidateActiveEvalCache(Server_Game *game)
     if (t_openScope && t_openScope->scopeGame == game) {
         t_openScope->boardsOwner->extremesBoards.clear();
         t_openScope->boardsOwner->refExtremes.clear();
+        t_openScope->boardsOwner->uncachedIndex.reset();
     }
     if (t_evalCache && t_evalCache->game == game) {
         const rules::CardScriptLibrary *lib = t_evalCache->library;

@@ -113,6 +113,12 @@ public:
     /// Every indexed file, for the coverage tool.
     [[nodiscard]] QStringList paths() const;
     [[nodiscard]] std::shared_ptr<const CardScript> load(const QString &path) const;
+    /// A token that lives exactly as long as this library. A cache of faces built from this library's scripts keeps a
+    /// weak reference to it and drops those faces once it has expired, so they don't outlive the scripts.
+    [[nodiscard]] std::weak_ptr<const void> lifetime() const
+    {
+        return lifetimeToken;
+    }
 
 private:
     struct Entry
@@ -135,8 +141,9 @@ private:
     static const QSet<QString> &twoFacedModes();
 
     mutable QMutex mutex;
-    QHash<QString, Entry> byName;       ///< Keyed by lower-case name.
-    QHash<QString, Entry> byFoldedName; ///< Keyed by foldName().
+    std::shared_ptr<const int> lifetimeToken = std::make_shared<const int>(0); ///< See lifetime().
+    QHash<QString, Entry> byName;                                              ///< Keyed by lower-case name.
+    QHash<QString, Entry> byFoldedName;                                        ///< Keyed by foldName().
     /// Alternate names, keyed by foldName(). Read only when no card has the name itself; an entry without a path is a
     /// name two cards share.
     QHash<QString, Entry> byAlternateName;
