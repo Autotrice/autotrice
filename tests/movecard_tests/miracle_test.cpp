@@ -11,6 +11,7 @@
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_prompt.h"
+#include "game/undo_entries.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -28,6 +29,7 @@
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
@@ -402,6 +404,19 @@ protected:
         return command;
     }
 
+    void aHandDrawIsTheDrawersEntry();
+
+    /// How many undo entries of the current turn are called @p label.
+    int entriesNamed(const QString &label) const
+    {
+        int n = 0;
+        for (int i = 0; i < game->resolveRecordCount(); ++i) {
+            const ResolveRecord &entry = game->resolveRecordAt(i);
+            n += entry.spellName == label && entry.turn == game->getTurnNumber() ? 1 : 0;
+        }
+        return n;
+    }
+
     QStringList optionLabels() const
     {
         QStringList labels;
@@ -731,6 +746,7 @@ TEST_F(MiracleTest, UndoingPastADeclinedTurnDrawPutsTheCardBack)
     ASSERT_TRUE(game->getPendingResolve()->miracle);
     ASSERT_NE(find(players[0], ZoneNames::HAND, "Test Miracle"), nullptr);
     const int bearsInHand = int(zone(players[0], ZoneNames::HAND)->getCards().size()) - 1;
+    EXPECT_EQ(entriesNamed(QStringLiteral("Turn draw")), 1);
     ASSERT_EQ(run(0, answerCommand(1)), Response::RespOk); // decline
     ASSERT_EQ(game->getPendingResolve(), nullptr);
     ASSERT_EQ(find(players[0], ZoneNames::HAND, "Test Miracle"), card);
@@ -743,6 +759,56 @@ TEST_F(MiracleTest, UndoingPastADeclinedTurnDrawPutsTheCardBack)
     EXPECT_EQ(find(players[0], ZoneNames::HAND, "Test Miracle"), nullptr);
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().first()->getName(), QStringLiteral("Test Miracle"));
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), bearsInHand);
+}
+
+// A draw by hand that asks about miracle is one entry of the player who drew, on their own turn and on another's. It is
+// not the server's: an opponent needs their approval to take it back.
+void MiracleTest::aHandDrawIsTheDrawersEntry()
+{
+    onTop(QStringLiteral("Test Miracle"));
+    const int inHand = int(zone(players[0], ZoneNames::HAND)->getCards().size());
+    const int entries = game->nextUndoEntryId();
+    GameCommand drawing;
+    drawing.MutableExtension(Command_DrawCards::ext)->set_number(1);
+    ASSERT_EQ(run(0, drawing), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_TRUE(game->getPendingResolve()->miracle);
+    ASSERT_EQ(game->nextUndoEntryId(), entries + 1);
+    EXPECT_EQ(game->lastUndoEntry().spellName, QStringLiteral("Draw"));
+    EXPECT_EQ(game->lastUndoEntry().casterPlayerId, players[0]->getPlayerId());
+    EXPECT_TRUE(undoentries::needsApprovalFrom(game->lastUndoEntry(), players[1]->getPlayerId()));
+
+    ASSERT_EQ(run(0, answerCommand(1)), Response::RespOk); // decline
+    for (int i = 0; i < 4 && find(players[0], ZoneNames::HAND, "Test Miracle"); ++i) {
+        GameCommand undo;
+        undo.MutableExtension(Command_UndoResolve::ext);
+        ASSERT_EQ(run(0, undo), Response::RespOk) << "undo " << i;
+    }
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().first()->getName(), QStringLiteral("Test Miracle"));
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), inHand);
+}
+
+TEST_F(MiracleTest, ADrawByHandOnYourTurnThatAsksIsYourEntry)
+{
+    startGame();
+    constexpr int upkeep = 1;
+    GameCommand stops;
+    stops.MutableExtension(Command_SetPhaseStops::ext)->set_phase_mask(1U << upkeep);
+    ASSERT_EQ(run(0, stops), Response::RespOk);
+    passToPlayerZero();
+    ASSERT_EQ(game->getActivePhase(), upkeep); // before the turn draw
+    aHandDrawIsTheDrawersEntry();
+}
+
+TEST_F(MiracleTest, ADrawByHandOnAnotherTurnThatAsksIsYourEntry)
+{
+    startGame();
+    passToPlayerZero();
+    GameCommand pass;
+    pass.MutableExtension(Command_NextTurn::ext);
+    ASSERT_EQ(run(0, pass), Response::RespOk);
+    ASSERT_NE(game->getActivePlayer(), players[0]->getPlayerId());
+    aHandDrawIsTheDrawersEntry();
 }
 
 // Aminatou, Veil Piercer: the cost is the card's own reduced by {4}, which the server can't read.
