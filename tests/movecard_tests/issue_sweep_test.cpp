@@ -90,8 +90,9 @@ protected:
 
     void SetUp() override
     {
-        for (const QString &file : {QString("t/the_great_henge.txt"), QString("h/herd_heirloom.txt"), QString("a/aerid_konstrari.txt"),
-                                  QString("s/soul_warden.txt"), QString("r/reckless_fireweaver.txt")}) {
+        for (const QString &file :
+             {QString("t/the_great_henge.txt"), QString("h/herd_heirloom.txt"), QString("a/aerid_konstrari.txt"),
+              QString("s/soul_warden.txt"), QString("r/reckless_fireweaver.txt")}) {
             const QString text = realScript(file);
             if (!text.isEmpty()) {
                 server.library.addScript(file, text);

@@ -104,9 +104,8 @@ class DoubleTokenTest : public movecard_test::MoveCardTestBase<3, LowestRng, Qui
 protected:
     void SetUp() override
     {
-        server.library.addTokenScript("c_a_clue_draw",
-                                      "Name:Clue Token\nManaCost:no cost\nTypes:Artifact Clue\n"
-                                      "Oracle:{2}, Sacrifice this artifact: Draw a card.\n");
+        server.library.addTokenScript("c_a_clue_draw", "Name:Clue Token\nManaCost:no cost\nTypes:Artifact Clue\n"
+                                                       "Oracle:{2}, Sacrifice this artifact: Draw a card.\n");
         server.library.addTokenScript("g_1_1_saproling",
                                       "Name:Saproling Token\nManaCost:no cost\nTypes:Creature Saproling\nPT:1/1\n");
         server.library.addTokenScript("w_4_4_angel",

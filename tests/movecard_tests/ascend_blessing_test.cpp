@@ -81,9 +81,8 @@ protected:
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
-        server.library.addTokenScript("w_1_1_soldier",
-                                      "Name:Soldier Token\nManaCost:no cost\nColors:white\n"
-                                      "Types:Creature Soldier\nPT:1/1\nOracle:\n");
+        server.library.addTokenScript("w_1_1_soldier", "Name:Soldier Token\nManaCost:no cost\nColors:white\n"
+                                                       "Types:Creature Soldier\nPT:1/1\nOracle:\n");
         MoveCardTestBase::SetUp();
     }
 
