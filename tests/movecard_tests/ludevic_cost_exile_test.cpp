@@ -264,13 +264,16 @@ protected:
         return players[0]->cmdUndoResolve(Command_UndoResolve(), rc, ges);
     }
 
-    /// Answers the open question of player 0 with its first option.
+    /// Answers the open question of player 0 with its first option (with none when it only shows cards).
     void answerFirst()
     {
         GameCommand command;
         auto *answer = command.MutableExtension(Command_PromptResponse::ext);
         answer->set_prompt_id(game->getPendingResolve()->promptId);
-        answer->add_option(0);
+        const PromptSpec &spec = game->getPendingResolve()->spec;
+        if (spec.kind != PromptSpec::PickCards || spec.max > 0) {
+            answer->add_option(0);
+        }
         ResponseContainer rc(0);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
@@ -296,30 +299,42 @@ protected:
         ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, ges), Response::RespOk);
     }
 
-    /// Begins player 0's upkeep and resolves the one trigger it offers, revealing the instant on top of the library.
+    /// Goes to player 0's next turn (an upkeep triggers once a turn) and resolves the one trigger it offers, revealing
+    /// the instant on top of the library.
     void resolveDelverUpkeep()
     {
         Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
-        for (int i = 0; i < deck->getCards().size(); ++i) {
-            if (deck->getCards().at(i)->getName() == QLatin1String("Moonmist")) {
-                CardToMove move;
-                move.set_card_id(i);
-                GameEventStorage ges;
-                ASSERT_EQ(players[0]->moveCard(ges, deck, {&move}, deck, 0, 0), Response::RespOk);
-                break;
+        for (Server_CardZone *from : {deck, zone(players[0], ZoneNames::HAND)}) {
+            const QList<Server_Card *> cards = from->getCards();
+            for (int i = 0; i < cards.size() && deck->getCards().first()->getName() != "Moonmist"; ++i) {
+                if (cards[i]->getName() == "Moonmist") {
+                    CardToMove move;
+                    move.set_card_id(from == deck ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    ASSERT_EQ(players[0]->moveCard(ges, from, {&move}, deck, 0, 0), Response::RespOk);
+                    break;
+                }
             }
         }
         ASSERT_EQ(deck->getCards().first()->getName(), "Moonmist");
-        const QList<Server_Card *> before = zone(players[0], ZoneNames::STACK)->getCards(); // Ludevic's mill trigger
-        game->setActivePhase(0);
-        game->setActivePhase(1);
+        QList<int> before; // Ludevic's mill trigger
+        for (const Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+            before.append(card->getId());
+        }
+        do {
+            game->nextTurn(true);
+        } while (game->getActivePlayer() != players[0]->getPlayerId());
+        if (game->getActivePhase() < 1) {
+            game->setActivePhase(1);
+        }
         QList<Server_Card *> offered = zone(players[0], ZoneNames::STACK)->getCards();
-        offered.removeIf([&](Server_Card *card) { return before.contains(card); });
-        ASSERT_EQ(offered.size(), 1) << "Delver's upkeep trigger";
+        offered.removeIf([&](Server_Card *card) { return before.contains(card->getId()); });
+        ASSERT_EQ(offered.size(), 1) << "Delver's upkeep trigger, in phase " << game->getActivePhase();
         ASSERT_EQ(resolve(offered.first()), Response::RespOk) << notices.join('\n').toStdString();
         while (game->getPendingResolve()) {
-            ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::Confirm)
-                << "only whether to reveal the card is asked: " << game->getPendingResolve()->spec.text.toStdString();
+            const QString question = game->getPendingResolve()->spec.text;
+            ASSERT_TRUE(question.contains(QLatin1String("top"))) // the look at the card, then whether to reveal it
+                << "only Delver's own questions are asked: " << question.toStdString();
             ASSERT_NO_FATAL_FAILURE(answerFirst());
         }
     }
@@ -588,6 +603,7 @@ TEST_F(LudevicCostExileTest, ALineThatCantBeWorkedOutDoesntStopTheOnlyPermanentT
 TEST_F(LudevicCostExileTest, OlagAsACopyOfDelverDoesntCopyAgainWhenItTurnsBack)
 {
     startGame();
+    game->setActivePhase(3); // main phase: this turn's upkeep is over
     Server_Player *p = players[0];
     Server_Card *ludevic = put(p, "Ludevic, Necrogenius");
     Server_Card *delver = put(p, "Delver of Secrets", ZoneNames::GRAVE);
