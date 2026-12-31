@@ -39,7 +39,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -59,7 +59,8 @@ const char *kScripts[][2] = {
               "life plus 3 for each additional.\n"
               "SVar:X:SVar$PseudoKicker/Plus.1\nSVar:PseudoKicker:Number$0\n"},
     {"watcher", "Name:Test Watcher\nManaCost:2\nTypes:Creature Lizard\nPT:1/1\n"
-                "T:Mode$ SpellCast | ValidCard$ Card.YouCtrl | ValidSA$ Spell.Kicked | TriggerZones$ Battlefield | Execute$ TrigGain | "
+                "T:Mode$ SpellCast | ValidCard$ Card.YouCtrl | ValidSA$ Spell.Kicked | TriggerZones$ Battlefield | "
+                "Execute$ TrigGain | "
                 "TriggerDescription$ Whenever you cast a kicked spell, you gain 1 life.\n"
                 "SVar:TrigGain:DB$ GainLife | LifeAmount$ 1\n"},
     {"kicked", "Name:Test Kicked\nManaCost:G\nTypes:Sorcery\nK:Kicker:1 G\n"

@@ -53,7 +53,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -235,6 +235,9 @@ protected:
 } // namespace
 // namespace end
 
+namespace
+{
+
 class MayPlayFreeTest : public ActivateAbilityTest
 {
 protected:
@@ -323,6 +326,8 @@ protected:
         return false;
     }
 };
+
+} // namespace
 
 TEST_F(MayPlayFreeTest, GraveyardCastThroughAFreeStaticIsNotCharged)
 {
@@ -481,10 +486,4 @@ TEST_F(MayPlayFreeTest, MayPlayAltManaCostSwapsManaPreservesNonManaAndUndoes)
     const Response_PayCost fallbackPreview = preview(bearSpell);
     EXPECT_FALSE(hasIssue(fallbackPreview, "cast for the alternative mana cost"));
     EXPECT_EQ(fallbackPreview.cost(), "2 G");
-}
-
-int main(int argc, char **argv)
-{
-    ::testing::InitGoogleTest(&argc, argv);
-    return RUN_ALL_TESTS();
 }

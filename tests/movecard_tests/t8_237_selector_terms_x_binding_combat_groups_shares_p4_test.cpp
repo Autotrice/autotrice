@@ -33,7 +33,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -110,8 +110,6 @@ std::string makeDeck()
     }
     return deck.writeToString_Native().toStdString();
 }
-
-} // namespace
 
 class T8_237SelectorSharesP4Test
     : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
@@ -291,6 +289,8 @@ protected:
     }
 };
 
+} // namespace
+
 // `sharesNameWith ValidExile Card.ExiledWithSource` (Ashiok's Erasure family): a spell named like the exiled card
 // is refused for the opponent; a differently named spell is not.
 TEST_F(T8_237SelectorSharesP4Test, ValidExileReferenceRefusesASpellWithTheExiledName)
@@ -329,10 +329,4 @@ TEST_F(T8_237SelectorSharesP4Test, NothingExiledRefusesNothing)
     ASSERT_NE(theirCard, nullptr);
     EXPECT_EQ(castFromHand(players[1], theirCard), Response::RespOk);
     EXPECT_EQ(uis[1]->castNotices, 0);
-}
-
-int main(int argc, char **argv)
-{
-    ::testing::InitGoogleTest(&argc, argv);
-    return RUN_ALL_TESTS();
 }

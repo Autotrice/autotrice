@@ -13,7 +13,7 @@
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/script_support.h>
 
-RNG_Abstract *rng = nullptr;
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 using namespace rules;
 

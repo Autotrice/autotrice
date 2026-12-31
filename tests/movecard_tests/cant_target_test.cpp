@@ -62,7 +62,7 @@
 #include "game/server_cant_target.h"
 #include <libcockatrice/rules/cant_target.h>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {

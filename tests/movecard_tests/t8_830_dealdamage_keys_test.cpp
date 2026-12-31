@@ -39,7 +39,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -204,8 +204,6 @@ void expectNoReason(const char *file, const char *needle)
         EXPECT_FALSE(reason.contains(QLatin1String(needle))) << file << ": " << reason.toStdString();
     }
 }
-} // namespace
-
 bool refusesDamageSource(const QString &lines)
 {
     for (const QString &reason :
@@ -216,6 +214,8 @@ bool refusesDamageSource(const QString &lines)
     }
     return false;
 }
+
+} // namespace
 
 TEST_F(T8830Fixture, ThisTargetedCardDealsDamageToItselfAndUndoRestores)
 {

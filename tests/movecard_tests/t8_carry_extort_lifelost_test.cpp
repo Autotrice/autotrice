@@ -42,7 +42,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -59,7 +59,8 @@ const char *kScripts[][2] = {
     {"extorter", "Name:Test Extorter\nManaCost:1 W/B\nTypes:Creature Human Cleric\nPT:1/2\nK:Extort\n"},
     {"bolt", "Name:Test Bolt\nManaCost:2\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
     {"doubler", "Name:Test Doubler\nManaCost:2 B\nTypes:Enchantment\n"
-                "R:Event$ LifeReduced | ValidPlayer$ Opponent | PlayerTurn$ True | ReplaceWith$ LoseTwice | ActiveZones$ Battlefield | "
+                "R:Event$ LifeReduced | ValidPlayer$ Opponent | PlayerTurn$ True | ReplaceWith$ LoseTwice | "
+                "ActiveZones$ Battlefield | "
                 "Description$ x\n"
                 "SVar:LoseTwice:DB$ ReplaceEffect | VarName$ Amount | VarValue$ ReplaceCount$Amount/Twice\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -68,8 +69,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Extorter", "Test Bolt", "Test Doubler"}) {
+    for (const char *name : {"Test Extorter", "Test Bolt", "Test Doubler"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
@@ -299,7 +299,8 @@ TEST_F(ExtortLifeLostTest, PayingDrainsEachOpponentAndGainsTheLifeLost)
     ASSERT_NE(game->getPendingResolve(), nullptr) << "the controller is asked whether to pay";
     GameEventStorage paid;
     const auto code = answer(0, paid);
-    ASSERT_EQ(code, Response::RespOk) << "error: code " << int(code) << " " << notices(paid).toStdString().substr(0, 400);
+    ASSERT_EQ(code, Response::RespOk) << "error: code " << int(code) << " "
+                                      << notices(paid).toStdString().substr(0, 400);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(life(players[1]), 39);
     EXPECT_EQ(life(players[2]), 39);
@@ -352,7 +353,8 @@ TEST_F(ExtortLifeLostTest, DoubledDrainGainsWhatWasReallyLost)
     ASSERT_NE(game->getPendingResolve(), nullptr);
     GameEventStorage paid;
     const auto code = answer(0, paid);
-    ASSERT_EQ(code, Response::RespOk) << "error: code " << int(code) << " " << notices(paid).toStdString().substr(0, 400);
+    ASSERT_EQ(code, Response::RespOk) << "error: code " << int(code) << " "
+                                      << notices(paid).toStdString().substr(0, 400);
     EXPECT_EQ(life(players[1]), 38);
     EXPECT_EQ(life(players[2]), 38);
     EXPECT_EQ(life(players[0]), 44) << notices(paid).toStdString();

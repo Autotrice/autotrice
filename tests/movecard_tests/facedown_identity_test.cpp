@@ -47,7 +47,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -121,8 +121,6 @@ std::string makeDeck()
     }
     return deck.writeToString_Native().toStdString();
 }
-
-} // namespace
 
 class FaceDownIdentityTest : public movecard_test::MoveCardTestBase<3, LowestRng, QuietUserInterface, ScriptedServer>
 {
@@ -345,6 +343,8 @@ protected:
         return zone(player, ZoneNames::STACK)->getCard(card->getId());
     }
 };
+
+} // namespace
 
 TEST_F(FaceDownIdentityTest, EchoingTruthOnAFaceDownWillbenderLeavesTheFaceUpOne)
 {

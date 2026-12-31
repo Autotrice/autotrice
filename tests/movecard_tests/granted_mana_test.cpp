@@ -55,7 +55,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -663,6 +663,9 @@ TEST_F(GrantedManaTest, OnlyAffectedPermanentsHaveItAndTwoLordsGiveTwo)
     (void)patron;
 }
 
+namespace
+{
+
 /// The options of @p answer that add @p mana, each as `<ability key or index> <mana cost> <damage>`.
 QStringList optionsFor(const Response_TapForMana &answer, const char *mana)
 {
@@ -678,6 +681,8 @@ QStringList optionsFor(const Response_TapForMana &answer, const char *mana)
     }
     return result;
 }
+
+} // namespace
 
 // #4749: a land's paid ability and the granted free one make the same mana. Both are listed, and the picked one runs.
 TEST_F(GrantedManaTest, APaidAndAGrantedAbilityForTheSameManaAreBothOffered)

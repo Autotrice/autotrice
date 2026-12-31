@@ -47,7 +47,7 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (sba_test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -1131,6 +1131,9 @@ TEST_F(SbaTest, APromptAnswerThatFinishesAResolveGivesTheStateBasedActionToTheCa
     EXPECT_TRUE(effectRuns(effectId));
 }
 
+namespace
+{
+
 // Player report: #1226. CR 704.5i: a planeswalker with 0 loyalty goes to its owner's graveyard.
 class LoyaltyZeroTest : public SbaTest
 {
@@ -1147,6 +1150,8 @@ protected:
         ASSERT_EQ(send(players[0], undo), Response::RespOk);
     }
 };
+
+} // namespace
 
 TEST_F(LoyaltyZeroTest, RemovingTheLastLoyaltyCounterPutsItInTheGraveyardAndUndoBringsItBack)
 {
@@ -1270,11 +1275,16 @@ TEST_F(LoyaltyZeroTest, AutomationOffLeavesItToThePlayers)
     EXPECT_FALSE(game->hasResolveHistory());
 }
 
+namespace
+{
+
 /// CR 704.5n: Equipment attached to a permanent that isn't a creature, and a Fortification attached to one that isn't
 /// a land, becomes unattached and stays on the battlefield.
 class IllegalAttachmentTest : public SbaTest
 {
 };
+
+} // namespace
 
 TEST_F(IllegalAttachmentTest, EquipmentOnANonCreatureBecomesUnattachedAndStays)
 {

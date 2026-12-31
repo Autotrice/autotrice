@@ -12,8 +12,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
 
-// The server test support refers to the shared RNG; this test runs no game, so it is null.
-RNG_Abstract *rng = nullptr;
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {

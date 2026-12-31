@@ -31,7 +31,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -81,8 +81,6 @@ std::string makeDeck()
     deck.addCard("Test Forest", "main"); // a second one: one on the board, one in the library
     return deck.writeToString_Native().toStdString();
 }
-
-} // namespace
 
 class T8_234SelectorSharesP1Test
     : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
@@ -221,6 +219,8 @@ protected:
     }
 };
 
+} // namespace
+
 // `ChangeValid$ Creature.!sharesCreatureTypeWith Valid Creature.YouCtrl` (Radagast the Brown): the nested selector
 // is the creatures you control, so a looked card sharing a creature type with one of them is not taken.
 TEST_F(T8_234SelectorSharesP1Test, DigReadsTheCreatureTypesOfTheCreaturesYouControl)
@@ -317,10 +317,4 @@ TEST_F(T8_234SelectorSharesP1Test, GainsAbilitiesOfExiledWithSourceCards)
         stillGranted = stillGranted || ability.printedOn == beast;
     }
     EXPECT_FALSE(stillGranted);
-}
-
-int main(int argc, char **argv)
-{
-    ::testing::InitGoogleTest(&argc, argv);
-    return RUN_ALL_TESTS();
 }

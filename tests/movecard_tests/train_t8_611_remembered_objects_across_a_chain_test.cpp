@@ -19,8 +19,8 @@
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <QStringList>
 #include <QString>
+#include <QStringList>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -42,7 +42,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 // CostPayer::pay has a frame of over 1 MB in an unoptimized MSVC build, more than the default 1 MB stack:
 // reserve room for it so this test runs in Debug as well as Release.
@@ -65,36 +65,48 @@ const char *kScripts[][2] = {
     {"gem", "Name:Test Gem\nManaCost:1\nTypes:Artifact Creature Golem\nPT:1/1\n"},
     {"van", "Name:Test Van\nManaCost:1\nTypes:Artifact Vehicle\nPT:3/3\n"},
     {"foundry_helix",
-        "Name:Foundry Helix\n"
-        "ManaCost:1 R W\n"
-        "Types:Instant\n"
-        "A:SP$ DealDamage | Cost$ 1 R W Sac<1/Permanent> | ValidTgts$ Any | NumDmg$ 4 | SubAbility$ DBGainLife | SpellDescription$ CARDNAME deals 4 damage to any target. If the sacrificed permanent was an artifact, you gain 4 life.\n"
-        "SVar:DBGainLife:DB$ GainLife | ConditionDefined$ Sacrificed | ConditionPresent$ Artifact | LifeAmount$ 4\n"
-        "DeckHints:Type$Artifact\n"
-        "DeckHas:Ability$LifeGain\n"
-        "Oracle:As an additional cost to cast this spell, sacrifice a permanent.\\nFoundry Helix deals 4 damage to any target. If the sacrificed permanent was an artifact, you gain 4 life.\n"},
+     "Name:Foundry Helix\n"
+     "ManaCost:1 R W\n"
+     "Types:Instant\n"
+     "A:SP$ DealDamage | Cost$ 1 R W Sac<1/Permanent> | ValidTgts$ Any | NumDmg$ 4 | SubAbility$ DBGainLife | "
+     "SpellDescription$ CARDNAME deals 4 damage to any target. If the sacrificed permanent was an artifact, you gain 4 "
+     "life.\n"
+     "SVar:DBGainLife:DB$ GainLife | ConditionDefined$ Sacrificed | ConditionPresent$ Artifact | LifeAmount$ 4\n"
+     "DeckHints:Type$Artifact\n"
+     "DeckHas:Ability$LifeGain\n"
+     "Oracle:As an additional cost to cast this spell, sacrifice a permanent.\\nFoundry Helix deals 4 damage to any "
+     "target. If the sacrificed permanent was an artifact, you gain 4 life.\n"},
     {"hellish_sideswipe",
-        "Name:Hellish Sideswipe\n"
-        "ManaCost:B\n"
-        "Types:Sorcery\n"
-        "A:SP$ Destroy | Cost$ B Sac<1/Artifact;Creature/artifact or creature> | ValidTgts$ Creature,Vehicle | TgtPrompt$ Select target creature or Vehicle | SubAbility$ DBDraw | SpellDescription$ Destroy target creature or Vehicle. If the sacrificed permanent was a Vehicle, draw a card.\n"
-        "SVar:DBDraw:DB$ Draw | ConditionDefined$ Sacrificed | ConditionPresent$ Vehicle\n"
-        "DeckHints:Type$Vehicle\n"
-        "Oracle:As an additional cost to cast this spell, sacrifice an artifact or creature.\\nDestroy target creature or Vehicle. If the sacrificed permanent was a Vehicle, draw a card.\n"},
-    {"lethal_throwdown",
-        "Name:Lethal Throwdown\n"
-        "ManaCost:B\n"
-        "Types:Sorcery\n"
-        "A:SP$ Destroy | Cost$ B Sac<1/Creature/creature or sacrifice a modified creature> | ValidTgts$ Creature,Planeswalker | TgtPrompt$ Select target creature or planeswalker | SubAbility$ DBDraw | SpellDescription$ Destroy target creature or planeswalker.\n"
-        "SVar:DBDraw:DB$ Draw | StackDescription$ SpellDescription | ConditionDefined$ Sacrificed | ConditionPresent$ Card.modified | SpellDescription$ If the modified creature was sacrificed, draw a card. (Equipment, Auras you control, and counters are modifications.)\n"
-        "DeckHas:Ability$Sacrifice\n"
-        "Oracle:As an additional cost to cast this spell, sacrifice a creature or sacrifice a modified creature. (Equipment, Auras you control, and counters are modifications.)\\nDestroy target creature or planeswalker. If the modified creature was sacrificed, draw a card.\n"},
+     "Name:Hellish Sideswipe\n"
+     "ManaCost:B\n"
+     "Types:Sorcery\n"
+     "A:SP$ Destroy | Cost$ B Sac<1/Artifact;Creature/artifact or creature> | ValidTgts$ Creature,Vehicle | TgtPrompt$ "
+     "Select target creature or Vehicle | SubAbility$ DBDraw | SpellDescription$ Destroy target creature or Vehicle. "
+     "If the sacrificed permanent was a Vehicle, draw a card.\n"
+     "SVar:DBDraw:DB$ Draw | ConditionDefined$ Sacrificed | ConditionPresent$ Vehicle\n"
+     "DeckHints:Type$Vehicle\n"
+     "Oracle:As an additional cost to cast this spell, sacrifice an artifact or creature.\\nDestroy target creature or "
+     "Vehicle. If the sacrificed permanent was a Vehicle, draw a card.\n"},
+    {"lethal_throwdown", "Name:Lethal Throwdown\n"
+                         "ManaCost:B\n"
+                         "Types:Sorcery\n"
+                         "A:SP$ Destroy | Cost$ B Sac<1/Creature/creature or sacrifice a modified creature> | "
+                         "ValidTgts$ Creature,Planeswalker | TgtPrompt$ Select target creature or planeswalker | "
+                         "SubAbility$ DBDraw | SpellDescription$ Destroy target creature or planeswalker.\n"
+                         "SVar:DBDraw:DB$ Draw | StackDescription$ SpellDescription | ConditionDefined$ Sacrificed | "
+                         "ConditionPresent$ Card.modified | SpellDescription$ If the modified creature was sacrificed, "
+                         "draw a card. (Equipment, Auras you control, and counters are modifications.)\n"
+                         "DeckHas:Ability$Sacrifice\n"
+                         "Oracle:As an additional cost to cast this spell, sacrifice a creature or sacrifice a "
+                         "modified creature. (Equipment, Auras you control, and counters are modifications.)\\nDestroy "
+                         "target creature or planeswalker. If the modified creature was sacrificed, draw a card.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Gem", "Test Van", "Foundry Helix", "Hellish Sideswipe", "Lethal Throwdown"}) {
+    for (const char *name :
+         {"Test Bear", "Test Gem", "Test Van", "Foundry Helix", "Hellish Sideswipe", "Lethal Throwdown"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -256,7 +268,6 @@ protected:
     }
 };
 
-
 } // namespace
 
 namespace
@@ -348,9 +359,9 @@ TEST(T8_611RememberDrawn, TwoDrawsFromTheSamePlayerAreRead)
         GameEventStorage castEvents;                                                                                   \
         fundPool(caster, pay_);                                                                                        \
         const Paid castPaid = pay(caster, spellVar, castEvents, pay_);                                                 \
-        ASSERT_NE(game->getPendingResolve(), nullptr) << "the sacrifice prompt opens: code=" << int(castPaid.code)    \
-                                                      << " " << castPaid.response.ShortDebugString() << " "           \
-                                                      << firstNotice(castEvents).toStdString();                      \
+        ASSERT_NE(game->getPendingResolve(), nullptr)                                                                  \
+            << "the sacrifice prompt opens: code=" << int(castPaid.code) << " "                                        \
+            << castPaid.response.ShortDebugString() << " " << firstNotice(castEvents).toStdString();                   \
         GameEventStorage sacEvents;                                                                                    \
         ASSERT_EQ(answer(caster, {(sacCard)->getId()}, sacEvents), Response::RespOk);                                  \
         ASSERT_NE(zone(caster, ZoneNames::GRAVE)->getCard((sacCard)->getId()), nullptr) << "sacrificed to the grave";  \

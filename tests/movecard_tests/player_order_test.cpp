@@ -21,6 +21,9 @@
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in a grouped suite).
 
+namespace
+{
+
 class ScriptedRng : public RNG_Abstract
 {
 public:
@@ -70,8 +73,6 @@ public:
     }
 };
 
-namespace
-{
 QStringList participantNamesInOrder(const Server_Game &game)
 {
     QStringList names;
@@ -88,8 +89,6 @@ QList<int> participantIdsInOrder(const Server_Game &game)
 {
     return game.getSeatOrder();
 }
-} // namespace
-
 class PlayerOrderTest : public ::testing::Test
 {
 protected:
@@ -107,6 +106,8 @@ protected:
         userC.set_user_level(ServerInfo_User::IsRegistered);
     }
 };
+
+} // namespace
 
 TEST_F(PlayerOrderTest, JoinOrderIsSeatOrder)
 {

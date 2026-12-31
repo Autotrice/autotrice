@@ -4,7 +4,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rng/rng_abstract.h>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {

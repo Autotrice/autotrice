@@ -20,7 +20,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/gap_report.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 // GAP-LOG-2: an amount the server cannot read is reported with its own code, whatever effect asked for it.
 namespace
@@ -68,6 +68,9 @@ TEST(GapGuardTest, ToleratedProbeRecordsNothing)
 // GAP-LOG-2: the guard. A new refusal / fallback construct must route through the recorder or be listed here with a
 // reason. Reads the sources (located from this file), so it is cheap and deterministic.
 namespace guard
+{
+
+namespace
 {
 
 QString repoRoot()
@@ -123,6 +126,8 @@ const QString kGameDir = QStringLiteral("libcockatrice_network/libcockatrice/net
 const QString kRulesDir = QStringLiteral("libcockatrice_rules/libcockatrice/rules");
 const QStringList kRecorderCalls{QStringLiteral("noteResolveGap"), QStringLiteral("noteResolveGaps"),
                                  QStringLiteral("recordGap"), QStringLiteral("reportGap")};
+
+} // namespace
 
 } // namespace guard
 
