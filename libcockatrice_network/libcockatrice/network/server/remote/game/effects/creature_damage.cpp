@@ -831,6 +831,9 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
         bool sacrifice;
     };
     QList<UmbraSaved> umbraSaved; // saved by an Aura with Umbra armor
+    // #4724: who dies is decided before anything moves, so all of them are judged from one reading of the board.
+    std::optional<serverrules::BoardEvalScope> judging;
+    judging.emplace(game, library);
     for (const Damaged &m : merged) {
         int toughness = 0;
         const bool known = ::toughnessOf(library, m.card, toughness);
@@ -880,6 +883,7 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
         killed.insert(m.card);
         died.append({m.controller->getPlayerId(), m.card->getId()});
     }
+    judging.reset();
 
     QMap<const Server_Card *, int> dealt;
     for (const Damaged &m : merged) {
