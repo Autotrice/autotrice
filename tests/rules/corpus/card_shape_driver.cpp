@@ -419,7 +419,7 @@ TEST(CardShapes, Census)
 #ifdef COCKATRICE_SOURCE_DIR
     const QDir repo(QString::fromUtf8(COCKATRICE_SOURCE_DIR));
 #else
-    const QDir repo(QFileInfo(QString::fromUtf8(__FILE__)).dir().absoluteFilePath("../.."));
+    const QDir repo(QFileInfo(QString::fromUtf8(__FILE__)).dir().absoluteFilePath("../../.."));
 #endif
 
     // Deck weights: decks per folded front-face name.

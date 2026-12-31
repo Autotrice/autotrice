@@ -316,7 +316,6 @@ cockatrice_add_test(NAME train_t5b_api_meld_test SOURCES t5_api_meld_test.cpp LI
 cockatrice_add_test(NAME train_t5b_attach_shapes_test SOURCES t5_attach_shapes_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME train_t5b_cost_trigger_test SOURCES t5_cost_trigger_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME train_t5b_cost_unless_test SOURCES t5_cost_unless_test.cpp LIBS libcockatrice_rules)
-cockatrice_add_test(NAME train_t5b_dig_destinations_test SOURCES t5_dig_destinations_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME train_t5b_flow_remembered_optional_test SOURCES t5_flow_remembered_optional_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME train_t5b_kw_combat_text_test SOURCES t5_kw_combat_text_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME train_t5b_kw_cost_forms_test SOURCES t5_kw_cost_forms_test.cpp LIBS libcockatrice_rules)
@@ -331,7 +330,6 @@ cockatrice_add_test(NAME train_t6_kw_cost_forms_test SOURCES t6_kw_cost_forms_te
 cockatrice_add_test(NAME train_t6_remember_zone_move_producers_a_test SOURCES t6_remember_zone_move_producers_a_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME train_t6_remember_zone_move_producers_b_test SOURCES t6_remember_zone_move_producers_b_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME train_t6_sel_subtype_table_test SOURCES t6_sel_subtype_table_test.cpp LIBS libcockatrice_rules)
-cockatrice_add_test(NAME train_t6_static_altcost_test SOURCES t6_static_altcost_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME train_t6_zone_origin_destination_a_test SOURCES t6_zone_origin_destination_a_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME train_t6_zone_origin_destination_b_test SOURCES t6_zone_origin_destination_b_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME train_t8_058_targeting_small_single_effect_pieces_target_sh_test SOURCES t8_058_targeting_small_single_effect_pieces_target_sh_test.cpp LIBS libcockatrice_rules)
@@ -382,7 +380,6 @@ cockatrice_add_test(NAME copy_spec_triggeredcards_test SOURCES copy_triggeredcar
 cockatrice_add_test(NAME copy_setcolor_rules_test SOURCES copy_setcolor_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_types_rules_test SOURCES copy_types_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME etb_other_counter_rules_test SOURCES etb_other_counter_test.cpp LIBS libcockatrice_rules)
-cockatrice_add_test(NAME registered_condition_svar_rules_test SOURCES registered_condition_svar_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_exceptions_rules_test SOURCES copy_exceptions_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME train_t8_344_card_valued_references_smaller_keys_part_3_p3_test SOURCES t8_344_card_valued_references_smaller_keys_part_3_p3_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME t8_346_card_valued_references_smaller_keys_part_3_p5_test SOURCES t8_346_card_valued_references_smaller_keys_part_3_p5_test.cpp LIBS libcockatrice_rules)
@@ -390,10 +387,9 @@ cockatrice_add_test(NAME t8_346_card_valued_references_smaller_keys_part_3_p5_te
 set_source_files_properties(
   deck_audit_driver.cpp card_shape_driver.cpp doc_citations_test.cpp face_cache_contents_test.cpp
   primitives_guard_test.cpp refusal_guard_test.cpp PROPERTIES COMPILE_DEFINITIONS
+  doc_citations_test.cpp face_cache_contents_test.cpp PROPERTIES COMPILE_DEFINITIONS
                                                                               "COCKATRICE_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
 )
-cockatrice_add_test(NAME deck_audit_driver SOURCES deck_audit_driver.cpp LIBS libcockatrice_rules)
-cockatrice_add_test(NAME card_shape_driver SOURCES card_shape_driver.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME face_cache_contents_test SOURCES face_cache_contents_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME primitives_guard_test SOURCES primitives_guard_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME refusal_guard_test SOURCES refusal_guard_test.cpp LIBS libcockatrice_rules)
@@ -403,3 +399,5 @@ cockatrice_add_test(NAME asks_pick_test SOURCES asks_pick_test.cpp LIBS libcocka
 cockatrice_add_test(NAME fold_generic_test SOURCES fold_generic_test.cpp LIBS libcockatrice_rules)
 
 cockatrice_add_test(NAME effect_registry_owner_test SOURCES effect_registry_owner_test.cpp LIBS libcockatrice_rules)
+# Tests that read real card scripts from FORGE_CARDSFOLDER.
+add_subdirectory(corpus)

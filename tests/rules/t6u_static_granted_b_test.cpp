@@ -6,6 +6,8 @@
  * reads one; nothing here special-cases a card name.
  */
 
+#include "test_helpers.h"
+
 #include <QMap>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/ability_grant.h>
@@ -19,16 +21,13 @@ using namespace rules;
 
 namespace
 {
-CardFace face(const char *text)
-{
-    return CardScript::parse(QString::fromUtf8(text)).faces.value(0);
-}
+using rules_test::parseFace;
 
 const char *kHead = "Name:Test Permanent\nManaCost:2 G\nTypes:Enchantment\n";
 
 CardFace card(const char *body)
 {
-    return face((QByteArray(kHead) + body).constData());
+    return parseFace((QByteArray(kHead) + body).constData());
 }
 
 QString joined(const QStringList &reasons)

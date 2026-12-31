@@ -302,7 +302,7 @@ const QList<KnownProblem> &knownProblems()
 {
     // Empty while no such issue is open. Each row is verified by its issue, and goes when the issue is closed: a stale
     // one tells a player to do by hand what the server does. Card rows are keyed by name;
-    // tests/rules/known_problems_test.cpp checks the names against the card data where it is present.
+    // tests/rules/corpus/known_problems_test.cpp checks the names against the card data where it is present.
     static const QList<KnownProblem> problems;
     return problems;
 }
