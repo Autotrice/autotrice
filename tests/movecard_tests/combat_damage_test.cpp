@@ -637,8 +637,8 @@ TEST_F(CombatDamageTest, BlockedAttackersDamageTheirBlockersInsteadOfThePlayer)
 
 TEST_F(CombatDamageTest, PreviewDoesNotFlagEarlierPlusNewDamageOnASingleSourceCreatureAsLethal)
 {
-    // Ogre Enforcer text: lethal damage must come from one source (CR 120.6, 704.5g). The 1 marked earlier survived
-    // the last state-based check, so no single source in it was lethal; 1 + 2 from the bear is not lethal either.
+    // Ogre Enforcer text: lethal damage must come from one source (CR 120.6, 704.5g). The source of the 1 marked
+    // earlier isn't known, so the preview doesn't promise that 2 more from the bear destroy it.
     server.library.addScript("ogre", "Name:Test Ogre\nManaCost:3 R\nTypes:Creature Ogre\nPT:3/3\n"
                                      "K:CARDNAME can't be destroyed by lethal damage unless lethal damage dealt by a "
                                      "single source is marked on it.\n");
@@ -693,6 +693,36 @@ TEST_F(CombatDamageTest, PreviewDoesNotFlagDamageOfUnknownSourceAlreadyAtToughne
         }
     }
     EXPECT_TRUE(seen);
+}
+
+TEST_F(CombatDamageTest, DoubleStrikeAddingUpToLethalOnASingleSourceCreatureIsToldToThePlayers)
+{
+    // The duelist marks 3 twice on a 0/5 that only one source's lethal damage destroys: one source marked 6 (CR 702.4b,
+    // 704.5g). The server doesn't keep which source marked the first 3, so it leaves the creature and says so.
+    server.library.addScript("ogre", "Name:Test Ogre\nManaCost:3 R\nTypes:Creature Ogre\nPT:0/5\n"
+                                     "K:CARDNAME can't be destroyed by lethal damage unless lethal damage dealt by a "
+                                     "single source is marked on it.\n");
+    startGame();
+    Server_Card *duelist = put(players[0], "Test Duelist");
+    Server_Card *ogre = put(players[1], "Test Ogre");
+    ogre->setPT("0/5");
+    attackAndAdvance({duelist});
+    GameEventStorage b;
+    ASSERT_EQ(block(players[1], ogre, 0, duelist->getId(), b), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+    GameEventStorage first;
+    ResponseContainer rc(0);
+    ASSERT_EQ(dealRaw(players[0], first, rc), Response::RespOk);
+    EXPECT_EQ(ogre->getDamage(), 3);
+    EXPECT_TRUE(noticesOf(first, Event_GameLogNotice::LETHAL_DAMAGE).isEmpty());
+    GameEventStorage second;
+    ResponseContainer rc2(0);
+    ASSERT_EQ(dealRaw(players[0], second, rc2), Response::RespOk);
+    EXPECT_EQ(ogre->getDamage(), 6);
+    EXPECT_EQ(ogre->getZone()->getName(), QString::fromLatin1(ZoneNames::TABLE));
+    const auto notices = noticesOf(second, Event_GameLogNotice::LETHAL_DAMAGE);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices.first().card_id(), ogre->getId());
 }
 
 TEST_F(CombatDamageTest, CreaturesWithLethalDamageDieInsideTheUnitAndComeBackOnUndo)
