@@ -54,6 +54,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/scoped_value.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -111,7 +112,7 @@ QList<RemovedKeyword> removedKeywordsOf(Server_Game *game,
 {
     QList<RemovedKeyword> removals;
     // factsOf may ask for this card's keywords while a selector is judged: a nested call answers nothing removed.
-    if (keywordRemovalWalk || keywordWalkActive()) {
+    if (keywordRemovalWalk || keywordWalkRead()) {
         return removals;
     }
     bool possible = hasAnyGrantedLines(game, GrantedLineKind::Statics); // 687b: an Animate buff's static can too
@@ -128,7 +129,7 @@ QList<RemovedKeyword> removedKeywordsOf(Server_Game *game,
     if (!possible) {
         return removals;
     }
-    keywordRemovalWalk = true;
+    const rules::ScopedValue<bool> removing(keywordRemovalWalk, true);
     ContinuousWalk walk(game, library, card);
     walk.forEach(
         [&](const ContinuousStatic &line) {
@@ -148,7 +149,6 @@ QList<RemovedKeyword> removedKeywordsOf(Server_Game *game,
             }
         },
         QStringLiteral("RemoveKeyword"));
-    keywordRemovalWalk = false;
     return removals;
 }
 
@@ -184,23 +184,27 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
     const bool canCache = !serverrules::readingHalfway() && !keywordWalkActive() && !abilityLossWalkActive() &&
                           !serverrules::isGrantingTypes();
     serverrules::BoardEvalCache *cache = (canCache && game) ? serverrules::activeEvalCache(game, library) : nullptr;
+    const serverrules::FactsKey key = serverrules::factsKey(card);
+    const serverrules::WalkReads reads;
     if (cache) {
-        if (const auto it = cache->combatKeywords.constFind(card); it != cache->combatKeywords.cend()) {
+        if (const auto *kept = cache->combatKeywords.find(key)) {
             if (unknown) {
-                *unknown = it->unknown;
+                *unknown = kept->unknown;
             }
             if (uncertain) {
-                *uncertain = it->uncertain;
+                *uncertain = kept->uncertain;
             }
-            return it->keywords;
+            return kept->keywords;
         }
     }
     bool isUnknown = false;
     QStringList inDoubt;   // the keywords isUnknown is about
     QStringList neverHeld; // CantHaveKeyword$ of a buff: no doubt about these, whatever else depends on one
+    const serverrules::KeepableRead keepable;
     auto storeAndReturn = [&](QStringList out) {
-        if (cache) {
-            cache->combatKeywords.insert(card, {out, isUnknown, inDoubt});
+        // #4651: not keywords judged from greatestPower's board with a comparison left out
+        if (cache && keepable.keep()) {
+            cache->combatKeywords.insert(key, {out, isUnknown, inDoubt}, reads.bits());
         }
         if (unknown) {
             *unknown = isUnknown;

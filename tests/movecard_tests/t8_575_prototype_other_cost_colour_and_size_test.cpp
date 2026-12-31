@@ -9,6 +9,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_eval_cache.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_prompt.h"
@@ -512,6 +513,26 @@ TEST_F(PrototypeTest, AnUnpaidPrototypeCastLeavesTheSpellUnprototyped)
     const Response_PayCost response = pay(players[0], card, true, 1); // 1 U of the 1 U U it needs
     EXPECT_FALSE(response.paid());
     EXPECT_FALSE(card->isPrototyped());
+}
+
+/// #4651: choosing the prototype cost makes the spell prototyped while it is priced (CR 601.2b, 718.3a); a payment
+/// that falls through puts it back. A BoardEvalScope open around the attempt kept the prototyped facts (mana value 3,
+/// 2/1, blue) and answered with them after the spell was the printed card again (mana value 7, 4/3, CR 702.160a).
+TEST_F(PrototypeTest, AnUnpaidPrototypeCastLeavesNoPrototypedFactsInAnOpenScope)
+{
+    startGame();
+    Server_Card *card = put(players[0], "Test Proxy", ZoneNames::HAND);
+    ASSERT_NE(card, nullptr);
+    move(players[0], card, ZoneNames::HAND, ZoneNames::STACK);
+    const serverrules::BoardEvalScope scope(game, server.library);
+    EXPECT_FALSE(pay(players[0], card, true, 1).paid()); // 1 U of the 1 U U it needs
+    ASSERT_FALSE(card->isPrototyped());
+    const rules::CardFacts facts = serverrules::factsOf(server.library, card, true);
+    EXPECT_TRUE(facts.cmcKnown);
+    EXPECT_EQ(facts.cmc, 7);
+    EXPECT_EQ(facts.power, 4);
+    EXPECT_EQ(facts.toughness, 3);
+    EXPECT_FALSE(facts.colors.contains(QStringLiteral("Blue")));
 }
 
 TEST_F(PrototypeTest, AnEnterReplacementSeesThePrototypeColourAndPower)

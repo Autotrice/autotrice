@@ -956,6 +956,11 @@ enum class Match
     Unknown, ///< the answer depends on types the server does not know
 };
 
+/// #4651: how many times, on this thread, a selector met a board comparison (greatestPower, leastToughness,
+/// MostProminentColor, lowestCMC, ...) the facts carry no board read for, and answered Unknown. A caller that keeps
+/// answers compares it before and after a read: a read that met one judged from facts with the board left out.
+quint64 boardReadMissCount();
+
 /// Three-valued AND.
 inline Match both(Match a, Match b)
 {
