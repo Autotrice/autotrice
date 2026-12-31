@@ -155,8 +155,8 @@ struct Parser
                                             "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
                                             "IntoPlayTapped",   "ChoiceZone",      "NewName",
                                             "TargetUnique",     "TgtZone",         "ImprintRememberedNoCleanup",
-                                            "AddColors",
-                                            "CloneZone",        "ChoiceOptional",  "ExcludeChosen"};
+                                            "AddColors",        "CloneZone",       "ChoiceOptional",
+                                            "ExcludeChosen"};
         // NonLegendary: the copy of a legendary permanent spell isn't legendary (CR 707.9b), applied by
         // copy_spell_handler to the copy token's mods.
         static const QSet<QString> spell = {
@@ -1435,7 +1435,8 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
         out.unsupported.append(QStringLiteral("etbcopy:not-clone"));
         return out;
     }
-    // The enter-as-a-copy pick reads the battlefield or a graveyard only; a card in exile is copied by the ability form.
+    // The enter-as-a-copy pick reads the battlefield or a graveyard only; a card in exile is copied by the ability
+    // form.
     if (out.clone.choiceZone == QLatin1String("Exile")) {
         out.unsupported.append(QStringLiteral("etbcopy:param:Clone.ChoiceZone"));
     }
