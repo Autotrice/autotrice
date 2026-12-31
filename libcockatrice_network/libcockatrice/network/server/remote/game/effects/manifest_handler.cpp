@@ -119,10 +119,7 @@ public:
             event.turnPlayerId = game->getActivePlayer();
             game->noteTriggerEvent(event);
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kManifest;
-        step.playerId = player->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kManifest, player->getPlayerId(), -1);
         step.data.insert(QStringLiteral("placed"), placed);
         step.data.insert(QStringLiteral("fromIds"), fromIds);
         undoSteps.append(step);
@@ -197,11 +194,7 @@ public:
             if (cloaked) {
                 entered->setCloaked(true);
             }
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::Handler;
-            step.handler = kManifest;
-            step.playerId = ownerId;
-            step.cardId = card->getId();
+            ResolveUndoStep step = effecthandlers::handlerStep(kManifest, ownerId, card->getId());
             step.data.insert(QStringLiteral("origin"), from->getName());
             step.data.insert(QStringLiteral("fromId"), before.id);
             step.data.insert(QStringLiteral("slot"), slot);
@@ -591,7 +584,7 @@ public:
             // Already a permanent: nothing to manifest. A permanent an earlier link of this resolve exiles is not one
             // by the time this link runs (t8-954: exile it face down, then cloak it).
             if (card->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
-                !(ctx.isLeaving && ctx.isLeaving(card))) {
+                !ctx.leaving(card)) {
                 continue;
             }
             picked.append(card);
