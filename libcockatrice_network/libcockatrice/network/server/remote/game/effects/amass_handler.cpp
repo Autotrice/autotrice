@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
@@ -367,7 +368,7 @@ public:
                 addType = type;
             }
             const rules::ScriptAbility token =
-                rules::ScriptAbility::parse(QStringLiteral("DB$ Token | TokenScript$ %1 | TokenAmount$ 1").arg(script));
+                rules::LinkBuilder::db("Token").param("TokenScript", script).param("TokenAmount", "1").build();
             effectsupport::TokenPlan tokenPlan;
             tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
             if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {

@@ -50,6 +50,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/gap_report.h>
+#include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -73,16 +74,26 @@ const QString kStageSubject = QStringLiteral("ConniveSubject");
 // one before has drawn, discarded and countered, so each asks its own discard against the hand the last one left.
 const QString kStageRest = QStringLiteral("ConniveRest");
 
-QString restParam(const QList<int> &rest)
+// The stage link: which half of one creature's connive runs next, and the creatures still to connive after it.
+rules::LinkBuilder stageLink(const QString &stage, int controllerId, int subjectId, int num)
 {
-    if (rest.isEmpty()) {
-        return {};
+    return rules::LinkBuilder::db("Connive")
+        .param(kStage, stage)
+        .param(kStageCtrl, controllerId)
+        .param(kStageSubject, subjectId)
+        .param("ConniveNum", num);
+}
+
+rules::ScriptAbility withRest(rules::LinkBuilder link, const QList<int> &rest)
+{
+    if (!rest.isEmpty()) {
+        QStringList ids;
+        for (int id : rest) {
+            ids.append(QString::number(id));
+        }
+        link.param(kStageRest, ids.join(QLatin1Char(',')));
     }
-    QStringList ids;
-    for (int id : rest) {
-        ids.append(QString::number(id));
-    }
-    return QStringLiteral(" | %1$ %2").arg(kStageRest, ids.join(QLatin1Char(',')));
+    return link.build();
 }
 
 QList<int> restOf(const rules::ScriptAbility &link)
@@ -333,21 +344,10 @@ public:
                                                                drawPlan.loseLife));
         }
         if (split) {
-            out.continuation = QStringLiteral("DB$ Connive | %1$ Draw | %2$ %3 | %4$ %5 | ConniveNum$ %6 | "
-                                              "ConniveLeft$ %7")
-                                   .arg(kStage, kStageCtrl)
-                                   .arg(controller->getPlayerId())
-                                   .arg(kStageSubject)
-                                   .arg(subjectId)
-                                   .arg(num)
-                                   .arg(left - 1);
+            out.continuation =
+                stageLink("Draw", controller->getPlayerId(), subjectId, num).param("ConniveLeft", left - 1).build();
         } else {
-            out.continuation = QStringLiteral("DB$ Connive | %1$ Discard | %2$ %3 | %4$ %5 | ConniveNum$ %6")
-                                   .arg(kStage, kStageCtrl)
-                                   .arg(controller->getPlayerId())
-                                   .arg(kStageSubject)
-                                   .arg(subjectId)
-                                   .arg(num);
+            out.continuation = stageLink("Discard", controller->getPlayerId(), subjectId, num).build();
         }
         out.continuationRefusal =
             QStringLiteral("a draw replacement changes the cards %1 draws before discarding, and this chain can't "
@@ -395,13 +395,7 @@ public:
             }
             out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, nullptr, QList<int>(), 0, 0,
                                                                drawPlan.draws, drawPlan.loseLife));
-            out.continuation = QStringLiteral("DB$ Connive | %1$ Discard | %2$ %3 | %4$ %5 | ConniveNum$ %6%7")
-                                   .arg(kStage, kStageCtrl)
-                                   .arg(controllerId)
-                                   .arg(kStageSubject)
-                                   .arg(subjectId)
-                                   .arg(num)
-                                   .arg(restParam(restOf(link)));
+            out.continuation = withRest(stageLink("Discard", controllerId, subjectId, num), restOf(link));
             out.continuationRefusal = QStringLiteral("this chain can't stop to ask the discard; resolve it by hand");
             return {};
         }
@@ -447,12 +441,7 @@ public:
                 return;
             }
             const int next = rest.takeFirst();
-            out.continuation = QStringLiteral("DB$ Connive | %1$ Draw | %2$ %3 | %4$ %5 | ConniveNum$ 1%6")
-                                   .arg(kStage, kStageCtrl)
-                                   .arg(controller->getPlayerId())
-                                   .arg(kStageSubject)
-                                   .arg(next)
-                                   .arg(restParam(rest));
+            out.continuation = withRest(stageLink("Draw", controller->getPlayerId(), next, 1), rest);
             out.continuationRefusal = QStringLiteral("this chain can't stop to ask the discard; resolve it by hand");
         };
         Server_Card *subject = table->getCard(link.param(kStageSubject).toInt());
@@ -726,8 +715,10 @@ public:
                 return why;
             }
             if (replaced > 0) {
-                const rules::ScriptAbility tokenLink = rules::ScriptAbility::parse(
-                    QStringLiteral("DB$ Token | TokenScript$ %1 | TokenAmount$ %2").arg(kSoldierScript).arg(replaced));
+                const rules::ScriptAbility tokenLink = rules::LinkBuilder::db("Token")
+                                                           .param("TokenScript", kSoldierScript)
+                                                           .param("TokenAmount", replaced)
+                                                           .build();
                 effectsupport::TokenPlan tokenPlan;
                 tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
                 if (const QString reason = effectsupport::planTokens(*ctx.library, tokenLink, tokenPlan);
@@ -748,13 +739,7 @@ public:
             // for a replaced draw; the draw, the discard and the counter stay separate undo steps.
             out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, nullptr, QList<int>(), 0, 0,
                                                                drawPlan.draws, drawPlan.loseLife));
-            out.continuation = QStringLiteral("DB$ Connive | %1$ Discard | %2$ %3 | %4$ %5 | ConniveNum$ %6%7")
-                                   .arg(kStage, kStageCtrl)
-                                   .arg(controller->getPlayerId())
-                                   .arg(kStageSubject)
-                                   .arg(subject->getId())
-                                   .arg(num)
-                                   .arg(restParam(rest));
+            out.continuation = withRest(stageLink("Discard", controller->getPlayerId(), subject->getId(), num), rest);
             out.continuationRefusal = QStringLiteral("this chain can't stop to ask the discard; resolve it by hand");
             return {};
         }

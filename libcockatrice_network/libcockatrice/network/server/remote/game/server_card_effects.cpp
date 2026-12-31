@@ -94,6 +94,7 @@
 #include <libcockatrice/rules/effects/seek_make_card.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_facts.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/memory_spec.h>
@@ -548,7 +549,7 @@ Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
             if (restriction.isEmpty() || restriction.contains(QLatin1Char(' '))) {
                 return Drawn::Unknown;
             }
-            first = rules::ScriptAbility::parse(QStringLiteral("SP$ Attach | ValidTgts$ %1").arg(restriction));
+            first = rules::LinkBuilder("SP", "Attach").param("ValidTgts", restriction).build();
         } else {
             first = face.abilities[spell];
         }
@@ -902,8 +903,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
         }
-        const rules::UnlessSpec wardSpec = rules::UnlessSpec::parse(
-            rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ %1").arg(wardCost)));
+        const rules::UnlessSpec wardSpec =
+            rules::UnlessSpec::parse(rules::LinkBuilder::db("GainLife").param("UnlessCost", wardCost).build());
         // Ward {N} is paid from the mana pool; PayLife, Discard, Sac and Blight go through the ordinary Unless payment
         // links (UnlessSpec::paymentLinks). Anything else, or a cost mixing mana with those, stays by hand.
         if (!wardedGone &&
@@ -915,7 +916,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                   "countered by hand")
                 .arg(wardCost, nameOf(warded));
         }
-        firstLink = rules::ScriptAbility::parse(QStringLiteral("DB$ Counter | ValidTgts$ Card | TargetType$ Spell"));
+        firstLink = rules::LinkBuilder::db("Counter").param("ValidTgts", "Card").param("TargetType", "Spell").build();
     } else if (card->isOfferedTrigger() && rules::isTypeCyclingOffer(card->getOfferedTrigger())) {
         // The search a TypeCycling card put on the stack when it was cycled (TRIG-CYCLE). It stands for the keyword,
         // not for anything else on the face, so the rest of the face is not judged.
@@ -952,13 +953,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (index == rules::kImmediateTriggerOffer) {
             const QString execute = card->getOfferedTriggerSvar().trimmed();
             if (execute == effecthandlers::kInitiativeUpkeepSvar) {
-                firstLink = rules::ScriptAbility::parse(QStringLiteral("DB$ Venture | Undercity$ True"));
+                firstLink = rules::LinkBuilder::db("Venture").param("Undercity", "True").build();
             } else if (execute == effecthandlers::kInitiativeStealSvar) {
-                firstLink = rules::ScriptAbility::parse(QStringLiteral("DB$ TakeInitiative"));
+                firstLink = rules::LinkBuilder::db("TakeInitiative").build();
             } else if (execute == effecthandlers::kMonarchStealSvar) {
-                firstLink = rules::ScriptAbility::parse(QStringLiteral("DB$ BecomeMonarch"));
+                firstLink = rules::LinkBuilder::db("BecomeMonarch").build();
             } else if (execute == effecthandlers::kCyclingDrawSvar || execute == effecthandlers::kMonarchDrawSvar) {
-                firstLink = rules::ScriptAbility::parse(QStringLiteral("DB$ Draw | Defined$ You | NumCards$ 1"));
+                firstLink = rules::LinkBuilder::db("Draw").param("Defined", "You").param("NumCards", "1").build();
             } else if (execute.isEmpty() || !face.svars.contains(execute)) {
                 return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
             } else {
@@ -1300,7 +1301,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         } else if (auraLostTarget) {
             // 608.3b: an Aura spell whose target is gone is not put onto the battlefield; it fizzles to the graveyard.
             // A stand-in targeted link sends it down the fizzle path below (no arrow is left, so it reads as lost).
-            firstLink = rules::ScriptAbility::parse(QStringLiteral("SP$ Destroy | ValidTgts$ Card"));
+            firstLink = rules::LinkBuilder("SP", "Destroy").param("ValidTgts", "Card").build();
         } else if (spell == -1 && serverrules::isPermanentFace(face)) {
             // A permanent spell has no effect to run: Resolve puts it onto the battlefield, as Play does.
             costAnswerOwnedByPermanentPath = true;
@@ -1464,9 +1465,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             return prompts.refusal;
         }
         readAheadChapter = keys.first().mid(1).toInt();
-        firstLink = rules::ScriptAbility::parse(
-            QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ LORE | CounterNum$ %1")
-                .arg(readAheadChapter));
+        firstLink = rules::LinkBuilder::db("PutCounter")
+                        .param("Defined", "Self")
+                        .param("CounterType", "LORE")
+                        .param("CounterNum", readAheadChapter)
+                        .build();
     }
     // G9a: a trigger's or chapter's own `Cost$` is "you may pay it; if you do, the whole chain": charged through the
     // Unless prompt and payment. An activated ability offer was charged when it was activated, so it is left alone.
@@ -1480,8 +1483,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // The payer or the spell is gone, or the spell can't be countered: Ward has nothing to do.
             choiceResolvedToNoOp = true;
         } else {
-            const rules::UnlessSpec wardSpec = rules::UnlessSpec::parse(
-                rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ %1").arg(wardCost)));
+            const rules::UnlessSpec wardSpec =
+                rules::UnlessSpec::parse(rules::LinkBuilder::db("GainLife").param("UnlessCost", wardCost).build());
             QStringList keys;
             const QString costWords = wardSpec.manaOnly() ? wardCost : wardSpec.partText();
             PromptSpec spec = twoOptionPrompt(PromptSpec::UnlessPay, payer->getPlayerId(),
@@ -1648,7 +1651,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         const resolvesegment::LateLink *late = resolvesegment::lateLinkAt(expansion.lateLinks, int(at));
         if (late && (late->why == resolvesegment::LateLink::Why::VoteAfterQuestion ||
                      late->why == resolvesegment::LateLink::Why::ClashAfterHandMove)) {
-            judged = rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing")); // judged when it is expanded
+            judged = rules::LinkBuilder::db("Nothing").build(); // judged when it is expanded
         }
         const rules::LateUnless judgedLate = !resolvesegment::isLateUnless(late) ? rules::LateUnless::No
                                              : late->why == resolvesegment::LateLink::Why::UnlessPerPass
@@ -1700,8 +1703,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     if (!skippedClears.isEmpty() && !supportedLinks.isEmpty() && !repeatPass.contains(int(supportedLinks.size()))) {
         // The notes are kept for the whole game by a name several cards share, so the clear still runs when the players
         // finish the rest by hand (#3327).
-        const rules::ScriptAbility clear = rules::ScriptAbility::parse(
-            QStringLiteral("DB$ Bookkeeping | ClearNotedCardsFor$ %1").arg(skippedClears.join(QLatin1Char(','))));
+        const rules::ScriptAbility clear = rules::LinkBuilder::db("Bookkeeping")
+                                               .param("ClearNotedCardsFor", skippedClears.join(QLatin1Char(',')))
+                                               .build();
         skippedTargetedBefore.append(false);
         linkGates.append(clear);
         supportedLinks.append(clear);
@@ -2961,8 +2965,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     if (!rules::wardCostOf(keyword, cost)) {
                         continue;
                     }
-                    const rules::UnlessSpec wardSpec = rules::UnlessSpec::parse(
-                        rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ %1").arg(cost)));
+                    const rules::UnlessSpec wardSpec =
+                        rules::UnlessSpec::parse(rules::LinkBuilder::db("GainLife").param("UnlessCost", cost).build());
                     if (!wardSpec.isSupported() || !wardSpec.manaOnly()) {
                         gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(subject),
                                                QStringLiteral("K:Ward"), QStringLiteral("Ward"),
@@ -3187,11 +3191,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 // A link with no target of its own is skipped by making it an explicit no-op. A StoreSVar keeps its
                 // target on the no-op: it only writes an SVar, and its sub-link (`Defined$ Targeted`) still reads the
                 // arrow (Rhystic Lightning pays {2} and takes 2, not 0).
-                const rules::ScriptAbility none =
-                    rules::ScriptAbility::parse(withUnless.has(QStringLiteral("ValidTgts"))
-                                                    ? QStringLiteral("DB$ Nothing | ValidTgts$ %1")
-                                                          .arg(withUnless.param(QStringLiteral("ValidTgts")))
-                                                    : QStringLiteral("DB$ Nothing"));
+                rules::LinkBuilder nothing = rules::LinkBuilder::db("Nothing");
+                if (withUnless.has(QStringLiteral("ValidTgts"))) {
+                    nothing.param("ValidTgts", withUnless.param(QStringLiteral("ValidTgts")));
+                }
+                const rules::ScriptAbility none = nothing.build();
                 supportedLinks[index] = none;
                 linkGates[index] = none;
                 resolvesegment::dropLateLinkAt(supportedLate, index);
@@ -3203,7 +3207,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             for (const auto &[owner, first, count] : std::as_const(unlessSubRanges)) {
                 for (int sub = first; owner == index && sub < first + count && sub < int(supportedLinks.size());
                      ++sub) {
-                    const rules::ScriptAbility none = rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing"));
+                    const rules::ScriptAbility none = rules::LinkBuilder::db("Nothing").build();
                     supportedLinks[sub] = none;
                     linkGates[sub] = none;
                     resolvesegment::dropLateLinkAt(supportedLate, sub);

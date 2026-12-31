@@ -3,6 +3,8 @@
 #include "../effect_support_offer_lifecycle.h"
 #include "resolve_internal.h"
 
+#include <libcockatrice/rules/link_builder.h>
+
 using namespace resolveinternal;
 
 namespace
@@ -2192,8 +2194,8 @@ static QString formatWardCost(const QString &rawCost)
     if (trimmed.isEmpty()) {
         return {};
     }
-    const rules::UnlessSpec wardSpec = rules::UnlessSpec::parse(
-        rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ %1").arg(trimmed)));
+    const rules::UnlessSpec wardSpec =
+        rules::UnlessSpec::parse(rules::LinkBuilder::db("GainLife").param("UnlessCost", trimmed).build());
     if (!wardSpec.isSupported()) {
         return trimmed;
     }

@@ -122,6 +122,7 @@
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -4685,7 +4686,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
     }
     // CAST-RESTRICT: cycling is an activated ability, so CantBeActivated (split second) reaches it in the hand.
     {
-        static const rules::ScriptAbility cyclingAbility = rules::ScriptAbility::parse(QStringLiteral("AB$ Cycling"));
+        static const rules::ScriptAbility cyclingAbility = rules::LinkBuilder("AB", "Cycling").build();
         if (const QString forbidden = serverrules::activationRefusal(game, *library, playerId, card, &cyclingAbility);
             !forbidden.isEmpty()) {
             gaplog::noteResolveGap(game, QStringLiteral("refused:cycling"), cardName, {},
@@ -4918,7 +4919,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     }
     // CAST-RESTRICT: unearth is an activated ability, so CantBeActivated (split second) reaches it in the graveyard.
     {
-        static const rules::ScriptAbility unearthAbility = rules::ScriptAbility::parse(QStringLiteral("AB$ Unearth"));
+        static const rules::ScriptAbility unearthAbility = rules::LinkBuilder("AB", "Unearth").build();
         if (const QString forbidden = serverrules::activationRefusal(game, *library, playerId, card, &unearthAbility);
             !forbidden.isEmpty()) {
             gaplog::noteResolveGap(game, QStringLiteral("refused:unearth"), cardName, {},

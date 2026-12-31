@@ -6,6 +6,8 @@
 #include "../effect_support_utils.h"
 #include "resolve_internal.h"
 
+#include <libcockatrice/rules/link_builder.h>
+
 using namespace resolveinternal;
 
 namespace linkexpand
@@ -530,13 +532,13 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             // for the later links that read Defined$ Targeted.
             const QString ownValid = rawLink.param(QStringLiteral("ValidTgts")).trimmed();
             if (!ownValid.isEmpty()) {
-                QString carrier = QStringLiteral("DB$ TargetOnly | ValidTgts$ %1").arg(ownValid);
+                rules::LinkBuilder carrier = rules::LinkBuilder::db("TargetOnly").param("ValidTgts", ownValid);
                 for (const QString &key : {QStringLiteral("TargetMin"), QStringLiteral("TargetMax")}) {
                     if (rawLink.has(key)) {
-                        carrier += QStringLiteral(" | %1$ %2").arg(key, rawLink.param(key).trimmed());
+                        carrier.param(key, rawLink.param(key).trimmed());
                     }
                 }
-                chain.append(rules::ScriptAbility::parse(carrier));
+                chain.append(carrier.build());
                 expandedHasTarget = true;
             }
             followSubAbility(rawLink);
@@ -652,7 +654,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         }
         if (!*holds) {
             // The failed link does nothing, but the spell still counts as automated; its SubAbility$ goes on.
-            rules::ScriptAbility nothing = rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing"));
+            rules::ScriptAbility nothing = rules::LinkBuilder::db("Nothing").build();
             if (link.has(QStringLiteral("SubAbility"))) {
                 nothing.params.append({QStringLiteral("SubAbility"), link.param(QStringLiteral("SubAbility"))});
             }
@@ -696,7 +698,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             : deferLoopGate ? QString()
                             : linkgate::check(gates, int(gates.size()) - 1, gateContext);
         if (gate == linkgate::skip()) {
-            rules::ScriptAbility nothing = rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing"));
+            rules::ScriptAbility nothing = rules::LinkBuilder::db("Nothing").build();
             if (link.has(QStringLiteral("SubAbility"))) {
                 nothing.params.append({QStringLiteral("SubAbility"), link.param(QStringLiteral("SubAbility"))});
             }
@@ -1009,7 +1011,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // ClearRemembered$ on a loop that is not over the remembered set: the set is cleared once before
                 // the first pass (the subjects are already taken above), so the chain's own Remember writes
                 // accumulate across the passes.
-                chain.append(rules::ScriptAbility::parse(QStringLiteral("DB$ Cleanup | ClearRemembered$ True")));
+                chain.append(rules::LinkBuilder::db("Cleanup").param("ClearRemembered", "True").build());
             }
             int pass = 0;
             for (const auto &entry : eachCard) {
@@ -1861,13 +1863,13 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         if (ownTarget) {
             // L6a: the choice's own target rides on a TargetOnly link ahead of the picked choice, so it is read
             // with the other arrows and the choice reads it as Defined$ Targeted. It changes nothing itself.
-            QString carrier = QStringLiteral("DB$ TargetOnly | ValidTgts$ %1").arg(ownValid);
+            rules::LinkBuilder carrier = rules::LinkBuilder::db("TargetOnly").param("ValidTgts", ownValid);
             for (const QString &key : {QStringLiteral("TargetMin"), QStringLiteral("TargetMax")}) {
                 if (link.has(key)) {
-                    carrier += QStringLiteral(" | %1$ %2").arg(key, link.param(key).trimmed());
+                    carrier.param(key, link.param(key).trimmed());
                 }
             }
-            chain.append(rules::ScriptAbility::parse(carrier));
+            chain.append(carrier.build());
             expandedHasTarget = true;
         }
         // DR2h: TempRemember$ Chooser: the picked branch (and the fallback) read the chooser as `Remembered`. The
@@ -2035,10 +2037,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             if (link.param(QStringLiteral("SetChosenMode")).compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
                 // E3: the picked choice becomes the source's chosen mode (`ChosenMode<Name>`); the link records
                 // it with its own undo step.
-                expandLink(
-                    state,
-                    rules::ScriptAbility::parse(QStringLiteral("DB$ ChosenModeRecord | Mode$ %1").arg(keys.first())),
-                    depth + 1);
+                expandLink(state, rules::LinkBuilder::db("ChosenModeRecord").param("Mode", keys.first()).build(),
+                           depth + 1);
             }
             expandBranch(keys.first(), chooser);
             if (halted) {
@@ -2590,10 +2590,11 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         const bool hadSaved = expandedSvars.contains(dice.countSVar);
                         const QString saved = expandedSvars.value(dice.countSVar);
                         expandedSvars.insert(dice.countSVar, QStringLiteral("Number$%1").arg(count));
-                        chain.append(rules::ScriptAbility::parse(
-                            QStringLiteral("DB$ StoreSVar | SVar$ %1 | Type$ Number | Expression$ %2")
-                                .arg(dice.countSVar)
-                                .arg(count)));
+                        chain.append(rules::LinkBuilder::db("StoreSVar")
+                                         .param("SVar", dice.countSVar)
+                                         .param("Type", "Number")
+                                         .param("Expression", count)
+                                         .build());
                         runBranch(1);
                         if (hadSaved) {
                             expandedSvars.insert(dice.countSVar, saved);
@@ -2634,10 +2635,11 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         const bool hadSaved = expandedSvars.contains(countName);
                         const QString saved = expandedSvars.value(countName);
                         expandedSvars.insert(countName, QStringLiteral("Number$%1").arg(count));
-                        chain.append(rules::ScriptAbility::parse(
-                            QStringLiteral("DB$ StoreSVar | SVar$ %1 | Type$ Number | Expression$ %2")
-                                .arg(countName)
-                                .arg(count)));
+                        chain.append(rules::LinkBuilder::db("StoreSVar")
+                                         .param("SVar", countName)
+                                         .param("Type", "Number")
+                                         .param("Expression", count)
+                                         .build());
                         runBranch(side);
                         if (hadSaved) {
                             expandedSvars.insert(countName, saved);
@@ -3971,11 +3973,15 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     if (paid && waterbendTaps > 0) {
                         // t8-1037: the permanents tapped to waterbend are picked and tapped through the Tap link, so
                         // undo untaps them with the rest of the resolve.
-                        chain.append(rules::ScriptAbility::parse(
-                            QStringLiteral("DB$ Tap | Defined$ You | CardChoices$ Artifact.YouCtrl,Creature.YouCtrl | "
-                                           "AnyNumber$ True | ChoiceAmount$ %1 | ChoiceExactly$ True | "
-                                           "ChoicePrompt$ Tap %1 permanent(s) to waterbend")
-                                .arg(waterbendTaps)));
+                        chain.append(rules::LinkBuilder::db("Tap")
+                                         .param("Defined", "You")
+                                         .param("CardChoices", "Artifact.YouCtrl,Creature.YouCtrl")
+                                         .param("AnyNumber", "True")
+                                         .param("ChoiceAmount", waterbendTaps)
+                                         .param("ChoiceExactly", "True")
+                                         .param("ChoicePrompt",
+                                                QStringLiteral("Tap %1 permanent(s) to waterbend").arg(waterbendTaps))
+                                         .build());
                     }
                     paidBy = payer->getPlayerId();
                     break;

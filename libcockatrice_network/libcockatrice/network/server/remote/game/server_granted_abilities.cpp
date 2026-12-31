@@ -23,6 +23,7 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -920,7 +921,7 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
                 for (const auto &[type, letter] : basics) {
                     if (facts.types.contains(type)) {
                         const rules::ScriptAbility mana =
-                            rules::ScriptAbility::parse(QStringLiteral("AB$ Mana | Cost$ T | Produced$ ") + letter);
+                            rules::LinkBuilder("AB", "Mana").param("Cost", "T").param("Produced", letter).build();
                         if (gains.filter.accepts(mana)) {
                             add(face, QLatin1Char('#') + letter, mana, from);
                         }

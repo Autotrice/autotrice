@@ -12,6 +12,7 @@
 #include <QRegularExpression>
 #include <algorithm>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/paused_pick.h>
 #include <libcockatrice/rules/planned_set_zones.h>
 #include <libcockatrice/rules/repeat_each.h>
@@ -62,15 +63,14 @@ void repeatPasses(const rules::ScriptAbility &link,
     }
     if (link.has(QStringLiteral("ValidTgts"))) {
         // the Repeat's own targets are picked once, ahead of every pass
-        QString line = QStringLiteral("DB$ TargetOnly");
+        rules::LinkBuilder carrier = rules::LinkBuilder::db("TargetOnly");
         for (const char *key : {"ValidTgts", "TargetMin", "TargetMax", "TgtPrompt"}) {
             if (link.has(QString::fromLatin1(key))) {
-                line += QStringLiteral(" | ") + QString::fromLatin1(key) + QStringLiteral("$ ") +
-                        link.param(QString::fromLatin1(key));
+                carrier.param(QString::fromLatin1(key), link.param(QString::fromLatin1(key)));
             }
         }
         if (times > 0) {
-            pass(rules::ScriptAbility::parse(line));
+            pass(carrier.build());
         }
     }
     if (stops && times > 1) {

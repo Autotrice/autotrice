@@ -5,6 +5,8 @@
 #include "../effect_support_utils.h"
 #include "resolve_internal.h"
 
+#include <libcockatrice/rules/link_builder.h>
+
 using namespace resolveinternal;
 
 namespace laterepeat
@@ -905,8 +907,7 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
             }
         }
         const bool runs = unless.switched ? paid : !paid;
-        replacement.append(runs ? rules::UnlessSpec::stripped(withUnless)
-                                : rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing")));
+        replacement.append(runs ? rules::UnlessSpec::stripped(withUnless) : rules::LinkBuilder::db("Nothing").build());
         spliced.removeAt(at);
         passOf.removeAt(at);
         for (int k = 0; k < replacement.size(); ++k) {

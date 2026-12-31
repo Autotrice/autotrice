@@ -12,6 +12,7 @@
 #include "../server_player.h"
 
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -237,10 +238,11 @@ bool effecthandlers::charmModeBarred(const Server_Card *source,
 
 rules::ScriptAbility effecthandlers::charmMemoryLink(const rules::ScriptAbility &charm, const QStringList &picked)
 {
-    return rules::ScriptAbility::parse(QStringLiteral("DB$ CharmMemory | Ability$ %1 | Restriction$ %2 | Modes$ %3")
-                                           .arg(charm.param(QStringLiteral("Choices")),
-                                                charm.param(QStringLiteral("ChoiceRestriction")).trimmed(),
-                                                picked.join(QLatin1Char(','))));
+    return rules::LinkBuilder::db("CharmMemory")
+        .param("Ability", charm.param(QStringLiteral("Choices")))
+        .param("Restriction", charm.param(QStringLiteral("ChoiceRestriction")).trimmed())
+        .param("Modes", picked.join(QLatin1Char(',')))
+        .build();
 }
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeCharmMemoryHandler()

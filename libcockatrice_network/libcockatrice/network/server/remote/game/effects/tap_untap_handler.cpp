@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/player_spec.h>
@@ -448,10 +449,12 @@ public:
         if (!animate) {
             return QStringLiteral("Animate is not available; crew by hand");
         }
-        const QString reason =
-            animate->plan(rules::ScriptAbility::parse(QStringLiteral(
-                              "DB$ Animate | Defined$ Self | Types$ Creature,Artifact | Duration$ UntilEndOfTurn")),
-                          ctx, out);
+        const QString reason = animate->plan(rules::LinkBuilder::db("Animate")
+                                                 .param("Defined", "Self")
+                                                 .param("Types", "Creature,Artifact")
+                                                 .param("Duration", "UntilEndOfTurn")
+                                                 .build(),
+                                             ctx, out);
         if (!reason.isEmpty()) {
             return reason;
         }
@@ -559,10 +562,12 @@ public:
         if (!counter) {
             return QStringLiteral("PutCounter is not available; station by hand");
         }
-        return counter->plan(
-            rules::ScriptAbility::parse(
-                QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ CHARGE | CounterNum$ %1").arg(power)),
-            ctx, out);
+        return counter->plan(rules::LinkBuilder::db("PutCounter")
+                                 .param("Defined", "Self")
+                                 .param("CounterType", "CHARGE")
+                                 .param("CounterNum", power)
+                                 .build(),
+                             ctx, out);
     }
 
     /// KW-SADDLE (CR 702.171): "Tap any number of other untapped creatures you control with total power N or greater:

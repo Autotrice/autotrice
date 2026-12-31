@@ -25,6 +25,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -140,8 +141,8 @@ public:
         }
         const bool onTable = !(ctx.isLeaving && ctx.isLeaving(subject));
         // The token side, planned the way Amass plans its Army.
-        const rules::ScriptAbility tokenLink = rules::ScriptAbility::parse(
-            QStringLiteral("DB$ Token | TokenScript$ %1 | TokenAmount$ 1").arg(kSpiritScript));
+        const rules::ScriptAbility tokenLink =
+            rules::LinkBuilder::db("Token").param("TokenScript", kSpiritScript).param("TokenAmount", "1").build();
         QString tokenWhy;
         effectsupport::TokenPlan tokenPlan;
         tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;

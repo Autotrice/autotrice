@@ -65,6 +65,7 @@
 #include <libcockatrice/rules/etb_counter.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/gap_report.h>
+#include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/refusal_reason.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -2413,7 +2414,7 @@ public:
             return QStringLiteral("turning the card over is not available; craft by hand");
         }
         return setState->plan(
-            rules::ScriptAbility::parse(QStringLiteral("DB$ SetState | Mode$ Transform | Defined$ Self")), ctx, out);
+            rules::LinkBuilder::db("SetState").param("Mode", "Transform").param("Defined", "Self").build(), ctx, out);
     }
 
     /// T8-308-S3: the move reads one origin only, the caster's sideboard ("outside the game").

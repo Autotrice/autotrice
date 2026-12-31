@@ -41,6 +41,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -1003,7 +1004,7 @@ bool expand(const rules::ScriptAbility &link,
     } else if (!won && face.svars.value(link.param(QStringLiteral("WinSubAbility")).trimmed())
                            .contains(QLatin1String("Remember"))) {
         // T8-675: the branch that would have remembered did not run, so later links read a known empty set.
-        chain.append(rules::ScriptAbility::parse(QStringLiteral("DB$ Cleanup | EmptyRemembered$ True")));
+        chain.append(rules::LinkBuilder::db("Cleanup").param("EmptyRemembered", "True").build());
     }
     return true;
 }

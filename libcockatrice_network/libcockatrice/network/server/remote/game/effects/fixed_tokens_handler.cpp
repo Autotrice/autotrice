@@ -22,6 +22,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/fixed_tokens.h>
+#include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -155,10 +156,10 @@ public:
                 }
                 ctx.remembered->playersProduced = true;
             }
-            const rules::ScriptAbility token =
-                rules::ScriptAbility::parse(QStringLiteral("DB$ Token | TokenScript$ %1 | TokenAmount$ %2")
-                                                .arg(QString::fromLatin1(maker->tokenScript))
-                                                .arg(amount));
+            const rules::ScriptAbility token = rules::LinkBuilder::db("Token")
+                                                   .param("TokenScript", QString::fromLatin1(maker->tokenScript))
+                                                   .param("TokenAmount", amount)
+                                                   .build();
             effectsupport::TokenPlan tokenPlan;
             tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
             if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {

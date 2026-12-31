@@ -10,6 +10,8 @@
 #include "../effect_support_replacement_gates.h"
 #include "resolve_internal.h"
 
+#include <libcockatrice/rules/link_builder.h>
+
 using namespace resolveinternal;
 
 namespace resolveinternal
@@ -1458,7 +1460,7 @@ QString runResolveSegment(SegmentContext &seg,
                 written.add(before);
             }
             if (!armsBefore && written.any) {
-                rules::ScriptAbility probe = rules::ScriptAbility::parse(QStringLiteral("DB$ Branch"));
+                rules::ScriptAbility probe = rules::LinkBuilder::db("Branch").build();
                 probe.params.append({QStringLiteral("BranchConditionSVar"),
                                      link.param(QStringLiteral("ConditionCheckSVar")).trimmed()});
                 // liveSvars, not face.svars: a value an earlier link stored (ExcessSVar$, StoreSVar$) is worked out
@@ -2352,7 +2354,7 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
             if (spliced.isEmpty()) {
-                spliced.append(rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing")));
+                spliced.append(rules::LinkBuilder::db("Nothing").build());
             }
             spliceAt(linkIndex, spliced, nullptr, 0);
             --linkIndex; // the loop's ++ lands on the first spliced link
@@ -2805,8 +2807,7 @@ QString runResolveSegment(SegmentContext &seg,
             if (!planReason.isEmpty()) {
                 return planReason;
             }
-            if (!plan.continuation.isEmpty() &&
-                (!allowPause || guardCheckSvar || guardGate || !seg.repeatPass.isEmpty())) {
+            if (plan.continuation && (!allowPause || guardCheckSvar || guardGate || !seg.repeatPass.isEmpty())) {
                 gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, api,
                                        plan.continuationRefusal, QStringLiteral("resolve"));
                 return plan.continuationRefusal;
@@ -2904,11 +2905,11 @@ QString runResolveSegment(SegmentContext &seg,
             if (plan.endsChain) {
                 break;
             }
-            if (!plan.continuation.isEmpty()) {
+            if (plan.continuation) {
                 // CY3: the handler's second half becomes the next link; the loop pauses before it. `link` is not read
                 // again, so the list may move.
                 const int at = linkIndex + 1;
-                const rules::ScriptAbility next = rules::ScriptAbility::parse(plan.continuation);
+                const rules::ScriptAbility next = *plan.continuation;
                 QHash<int, QList<Target>> shifted;
                 for (auto it = seg.linkTargets.cbegin(); it != seg.linkTargets.cend(); ++it) {
                     shifted.insert(it.key() >= at ? it.key() + 1 : it.key(), it.value());

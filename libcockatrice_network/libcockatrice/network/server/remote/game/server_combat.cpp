@@ -53,6 +53,7 @@
 #include <libcockatrice/rules/block_count_grant.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/scoped_value.h>
 #include <libcockatrice/rules/script_support.h>
@@ -3338,9 +3339,7 @@ void makeOwedTokens(Server_Game *game,
     }
     effectsupport::TokenPlan plan;
     QString reason = effectsupport::planTokens(
-        library,
-        rules::ScriptAbility::parse(
-            QStringLiteral("DB$ Token | TokenScript$ %1 | TokenAmount$ %2").arg(script).arg(amount)),
+        library, rules::LinkBuilder::db("Token").param("TokenScript", script).param("TokenAmount", amount).build(),
         plan);
     if (reason.isEmpty()) {
         reason = effectsupport::applyTokenReplacements(library, players, owner, plan);

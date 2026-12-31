@@ -48,6 +48,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/repeat_each.h>
 
 namespace voteexpand
@@ -191,7 +192,7 @@ inline void spliceVoteReveal(const QStringList &cast,
     for (const QString &entry : cast) {
         encoded.append(QString::fromLatin1(entry.toUtf8().toBase64()));
     }
-    spliceLink(rules::ScriptAbility::parse(QStringLiteral("DB$ VoteDone | VoteReveal$ %1").arg(encoded.join(','))));
+    spliceLink(rules::LinkBuilder::db("VoteDone").param("VoteReveal", encoded.join(',')).build());
 }
 
 /// VOTE-DONE: the marker link a finished vote plans after its branches: it notes who voted for what (@p voters and
@@ -207,7 +208,7 @@ inline void spliceVoteDone(const QList<int> &voters,
     for (int i = 0; i < voters.size(); ++i) {
         parts.append(QStringLiteral("%1=%2").arg(voters.at(i)).arg(keys.at(i)));
     }
-    spliceLink(rules::ScriptAbility::parse(QStringLiteral("DB$ VoteDone | VoteResults$ %1").arg(parts.join(','))));
+    spliceLink(rules::LinkBuilder::db("VoteDone").param("VoteResults", parts.join(',')).build());
 }
 
 /// How many votes @p voter casts in their turn to vote: one, plus every mandatory extra vote, plus each optional extra
@@ -257,8 +258,7 @@ bool voteCastCount(Server_Player *caster, Server_Player *voter, Ask &&ask, int &
 inline rules::RepeatEachPlan eachVotePlan(const QString &key, const QMap<QString, QString> &svars)
 {
     return rules::RepeatEachPlan::parse(
-        rules::ScriptAbility::parse(
-            QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ %1").arg(key)),
+        rules::LinkBuilder::db("RepeatEach").param("RepeatPlayers", "Player").param("RepeatSubAbility", key).build(),
         svars);
 }
 

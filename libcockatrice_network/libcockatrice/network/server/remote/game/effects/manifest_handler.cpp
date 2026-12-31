@@ -40,6 +40,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
@@ -963,8 +964,8 @@ public:
                     .arg(nameOf(replacer));
             }
         }
-        const rules::ScriptAbility token = rules::ScriptAbility::parse(
-            QStringLiteral("DB$ Token | TokenScript$ %1 | TokenAmount$ 1").arg(kIncubatorScript));
+        const rules::ScriptAbility token =
+            rules::LinkBuilder::db("Token").param("TokenScript", kIncubatorScript).param("TokenAmount", "1").build();
         const rules::TokenAppearance look = rules::tokenAppearance(ctx.library->findToken(kIncubatorScript)->faces[0]);
         effectsupport::TokenPlan tokenPlan;
         tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;

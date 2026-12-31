@@ -38,6 +38,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/refusal_reason.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
@@ -816,13 +817,14 @@ public:
                                 .arg(nameOf(card));
                         }
                         out.continuation =
-                            QStringLiteral("DB$ SetState | Mode$ TurnFaceUp | Optional$ True | "
-                                           "ValidNewFace$ %1 | %2$ %3 | %4$ %5")
-                                .arg(spec.validNewFace.isEmpty() ? QStringLiteral("Card") : spec.validNewFace,
-                                     kTurnUpStage)
-                                .arg(card->getId())
-                                .arg(kTurnUpCtrl)
-                                .arg(controller->getPlayerId());
+                            rules::LinkBuilder::db("SetState")
+                                .param("Mode", "TurnFaceUp")
+                                .param("Optional", "True")
+                                .param("ValidNewFace",
+                                       spec.validNewFace.isEmpty() ? QStringLiteral("Card") : spec.validNewFace)
+                                .param(kTurnUpStage, card->getId())
+                                .param(kTurnUpCtrl, controller->getPlayerId())
+                                .build();
                         out.continuationRefusal = QStringLiteral("this chain can't stop to ask whether to turn %1 face "
                                                                  "up after showing it; do it by hand")
                                                       .arg(nameOf(card));
