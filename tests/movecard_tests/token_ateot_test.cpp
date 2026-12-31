@@ -9,6 +9,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "movecard_test_fixture.h"
@@ -17,6 +18,8 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
+#include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -30,11 +33,8 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
-#include <QFile>
-#include <QProcessEnvironment>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -44,7 +44,6 @@ namespace
 using movecard_test::LowestRng;
 
 using movecard_test::QuietUserInterface;
-
 
 using movecard_test::ScriptedServer;
 const char *kScripts[][2] = {
@@ -95,9 +94,14 @@ protected:
     void SetUp() override
     {
         rng = &testRng;
-        server.library.addTokenScript("r_3_1_elemental_haste", "Name:Elemental Token\nManaCost:no cost\nTypes:Creature Elemental\nPT:3/1\nColors:red\nK:Haste\n");
-        server.library.addTokenScript("w_4_4_angel_flying", "Name:Angel Token\nManaCost:no cost\nTypes:Creature Angel\nPT:4/4\nColors:white\nK:Flying\n");
-        server.library.addTokenScript("gu_0_0_fractal", "Name:Fractal Token\nManaCost:no cost\nTypes:Creature Fractal\nPT:0/0\n");
+        server.library.addTokenScript(
+            "r_3_1_elemental_haste",
+            "Name:Elemental Token\nManaCost:no cost\nTypes:Creature Elemental\nPT:3/1\nColors:red\nK:Haste\n");
+        server.library.addTokenScript(
+            "w_4_4_angel_flying",
+            "Name:Angel Token\nManaCost:no cost\nTypes:Creature Angel\nPT:4/4\nColors:white\nK:Flying\n");
+        server.library.addTokenScript("gu_0_0_fractal",
+                                      "Name:Fractal Token\nManaCost:no cost\nTypes:Creature Fractal\nPT:0/0\n");
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }

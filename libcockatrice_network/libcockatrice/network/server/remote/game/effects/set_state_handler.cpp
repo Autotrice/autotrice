@@ -1528,26 +1528,35 @@ void exilelinks::followMelded(Server_Game *game, GameEventStorage &ges)
     if (!game || !game->getAutomateCardEffects() || !game->getGameStarted()) {
         return;
     }
-    ResolveRecord record;
-    record.noSpell = true;
-    record.spellName = QStringLiteral("A melded permanent left the battlefield");
-    record.beforeCapture = undoentries::recordBeforeForCapture(game);
-    int casterId = -1;
+    // The links whose melded permanent is gone end first, so the record's before-state never holds them: undoing the
+    // follow leaves the half in exile unlinked, not under a restored link that would move it again at once.
+    QList<EffectStatic> ended;
     const QList<EffectStatic> entries = game->getEffectStatics(); // a copy: the loop drops entries
     for (const EffectStatic &entry : entries) {
         if (!entry.melded || entry.remembered.isEmpty()) {
             continue;
         }
+        const Server_Card *host = serverrules::findEffectSource(game, entry);
+        if (host && host->getZone() && host->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+            host->getZoneChanges() == entry.sourceZoneChanges) {
+            continue; // still the melded permanent
+        }
+        game->removeEffectStaticById(entry.id);
+        ended.append(entry);
+    }
+    if (ended.isEmpty()) {
+        return;
+    }
+    ResolveRecord record;
+    record.noSpell = true;
+    record.spellName = QStringLiteral("A melded permanent left the battlefield");
+    record.beforeCapture = undoentries::recordBeforeForCapture(game);
+    int casterId = -1;
+    for (const EffectStatic &entry : std::as_const(ended)) {
         // Where the melded permanent's card is now. The host is compared, and only read once found in a zone.
         Server_Card *host = serverrules::findEffectSource(game, entry);
         Server_CardZone *hostZone = host ? host->getZone() : nullptr;
         const bool onTable = hostZone && hostZone->getName() == QLatin1String(ZoneNames::TABLE);
-        if (onTable && host->getZoneChanges() == entry.sourceZoneChanges) {
-            continue; // still the melded permanent
-        }
-        // The link ends here for good, like returnOrphaned's: undoing the follow leaves the half in exile unlinked
-        // rather than restoring a link that would move it again at once while the melded card is still gone.
-        game->removeEffectStaticById(entry.id);
         if (casterId < 0) {
             casterId = entry.controllerId;
         }

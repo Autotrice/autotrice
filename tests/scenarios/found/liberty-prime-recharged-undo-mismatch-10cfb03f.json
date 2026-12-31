@@ -1,14 +1,18 @@
 {
     "cards": [
+        "Divination",
         "Island",
         "Swamp",
         "Forest",
-        "Liberty Prime, Recharged",
+        "Grizzly Bears",
         "Plains",
-        "Mountain"
+        "Lightning Bolt",
+        "Liberty Prime, Recharged",
+        "Mountain",
+        "Ornithopter"
     ],
     "name": "liberty-prime-recharged-undo-mismatch-10cfb03f",
-    "origin": "found by sim_runner --probe-card \"Liberty Prime, Recharged\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Liberty Prime, Recharged did not restore the state:\n  + (extra) A.counter#9 = 0\n  + (extra) player 0 counter_list count: 0\n  + (ex)",
+    "origin": "found by sim_runner --probe-card \"Liberty Prime, Recharged\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Liberty Prime, Recharged did not restore the state:\n  + (extra) A.counter#9 = 0\n  + (extra) player 0 counter_list count: 0\n  + (ex); re-recorded unshrunk for #4657, cut after the last undo the runner can replay",
     "setup": {
         "A": {
             "battlefield": [
@@ -31,54 +35,80 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Forest"
+                "Forest",
+                "Grizzly Bears",
+                "Ornithopter",
+                {
+                    "name": "Liberty Prime, Recharged",
+                    "ready": true
+                }
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
                 "Liberty Prime, Recharged"
             ],
             "library_top": [
-                "Forest",
-                "Island",
-                "Island",
-                "Forest",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
                 "Swamp",
-                "Island",
-                "Plains",
-                "Plains",
+                "Forest",
                 "Mountain",
                 "Plains",
                 "Mountain",
+                "Swamp",
                 "Forest"
             ]
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
+                "Grizzly Bears",
+                "Grizzly Bears"
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
-                "Island",
                 "Plains",
-                "Mountain",
+                "Island",
                 "Forest",
-                "Forest",
+                "Swamp",
+                "Island",
                 "Island",
                 "Swamp",
+                "Forest",
+                "Plains",
                 "Mountain",
-                "Swamp",
-                "Plains",
-                "Plains",
-                "Mountain"
+                "Mountain",
+                "Swamp"
             ]
         },
         "active": "A",
         "phase": "main1"
     },
-    "shrunk_from": {
-        "cards": 7,
-        "setup": 56,
-        "steps": 33
-    },
+    "skipped_commands": [
+        "oo.gle/debugproto    [Command_SetCardAttr.ext: goo.gle/debugproto    [Command_SetCardAttr.ext] { zone: \"table\" card_id: 19 attribute: AttrSummoning",
+        "oo.gle/debugproto    [Command_DeclareAttacker.ext: goo.gle/debugproto    [Command_DeclareAttacker.ext] { card_id: 19 defender_player_id: 1 defender_car",
+        "oo.gle/debugproto    [Command_ConfirmCombat.ext: goo.gle/debugproto    [Command_ConfirmCombat.ext] { step: ATTACKERS unconfirm: false }",
+        "oo.gle/debugproto    [Command_ConfirmCombat.ext: goo.gle/debugproto    [Command_ConfirmCombat.ext] { step: BLOCKERS unconfirm: false }",
+        "oo.gle/debugproto    [Command_DealCombatDamage.ext: goo.gle/debugproto    [Command_DealCombatDamage.ext] { }",
+        "oo.gle/debugproto    [Command_DealCombatDamage.ext: goo.gle/debugproto    [Command_DealCombatDamage.ext] { }"
+    ],
     "steps": [
         {
             "card": "Liberty Prime, Recharged",
@@ -215,27 +245,6 @@
                 "matches_snapshot": "before-6"
             },
             "what": "resolve"
-        },
-        {
-            "card": "Liberty Prime, Recharged",
-            "do": "resolve"
-        },
-        {
-            "card": "Plains#4",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Island#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Liberty Prime, Recharged",
-            "do": "activate",
-            "index": 0,
-            "pay_cost": true
         }
-    ],
-    "xfail": "10cfb03f undo_mismatch (Bespoke Battlewagon): undo probe: undo-resolve of Bespoke Battlewagon did not restore the state: + (extra) A.counter = + (extra) player counter_list count: + (extra) ..."
+    ]
 }

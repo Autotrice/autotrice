@@ -25,6 +25,7 @@
 #include "server_lost_abilities.h"
 #include "server_mana.h"
 #include "server_mutators.h"
+#include "server_play_permissions.h"
 #include "server_player.h"
 #include "server_prompt.h"
 #include "server_response_containers.h"

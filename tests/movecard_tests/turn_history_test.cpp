@@ -12,6 +12,7 @@
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
+#include "game/server_trigger_offers.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -99,7 +100,6 @@ public:
 
 /// A server with a card script library, as Servatrice has when game/forge_cardsfolder is set.
 using movecard_test::ScriptedServer;
-
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
@@ -208,7 +208,8 @@ protected:
             if (card->getName() == name) {
                 const QList<Server_Card *> before = zone(player, toZone)->getCards();
                 CardToMove cm;
-                cm.set_card_id(QString(fromZone) == ZoneNames::DECK ? index : card->getId()); // a library is addressed by position
+                cm.set_card_id(
+                    QString(fromZone) == ZoneNames::DECK ? index : card->getId()); // a library is addressed by position
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, zone(player, fromZone), {&cm}, zone(player, toZone), 0, 0),
                           Response::RespOk);
@@ -345,8 +346,9 @@ TEST_F(TurnHistoryTest, MorbidAndEnteredCountMovesByTypeZoneAndController)
     CardToMove cm;
     cm.set_card_id(bear->getId());
     GameEventStorage ges;
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&cm}, zone(players[0], ZoneNames::GRAVE), 0, 0),
-              Response::RespOk);
+    ASSERT_EQ(
+        players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&cm}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+        Response::RespOk);
     EXPECT_EQ(eval(players[0], "Count$Morbid.1.0"), 1);
     EXPECT_EQ(eval(players[1], "Count$Morbid.1.0"), 1); // any creature, whoever's
     EXPECT_EQ(eval(players[0], "Count$ThisTurnEntered_Graveyard_from_Battlefield_Creature"), 1);
@@ -357,9 +359,7 @@ TEST_F(TurnHistoryTest, MorbidAndEnteredCountMovesByTypeZoneAndController)
 TEST_F(TurnHistoryTest, SpellsCastAreCountedByFilter)
 {
     startGame();
-    const auto cast = [&](Server_Player *p, const QString &name) {
-        move(p, name, ZoneNames::HAND, ZoneNames::STACK);
-    };
+    const auto cast = [&](Server_Player *p, const QString &name) { move(p, name, ZoneNames::HAND, ZoneNames::STACK); };
     move(players[0], "Test Gain", ZoneNames::DECK, ZoneNames::HAND);
     move(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
     cast(players[0], "Test Gain");

@@ -17,6 +17,7 @@
 #include "server_lost_abilities.h"
 #include "server_player.h"
 #include "server_text_box_swap.h"
+#include "server_trigger_offers.h"
 
 #include <QHash>
 #include <QRegularExpression>

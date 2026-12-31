@@ -1,14 +1,18 @@
 {
     "cards": [
-        "Forest",
+        "Lightning Bolt",
         "Island",
+        "Mountain",
+        "Divination",
         "Swamp",
         "Black Sun's Zenith",
+        "Grizzly Bears",
+        "Ornithopter",
         "Plains",
-        "Mountain"
+        "Forest"
     ],
     "name": "black-sun-s-zenith-undo-mismatch-db1c9f8a",
-    "origin": "found by sim_runner --probe-card \"Black Sun's Zenith\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Black Sun's Zenith did not restore the state:\n  + (extra) A.deck#0 goo.gle/debugonly   id: 0 name: \"Black Sun\\'s Zenith\" tapped: f)",
+    "origin": "found by sim_runner --probe-card \"Black Sun's Zenith\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Black Sun's Zenith did not restore the state:\n  + (extra) A.deck#0 goo.gle/debugonly   id: 0 name: \"Black Sun\\'s Zenith\" tapped: f); re-recorded unshrunk for #4657",
     "setup": {
         "A": {
             "battlefield": [
@@ -31,53 +35,67 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Forest"
+                "Forest",
+                "Grizzly Bears",
+                "Ornithopter"
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
                 "Black Sun's Zenith"
             ],
             "library_top": [
-                "Forest",
-                "Island",
-                "Island",
-                "Forest",
-                "Swamp",
-                "Forest",
-                "Island",
+                "Black Sun's Zenith",
                 "Plains",
                 "Plains",
-                "Island",
                 "Mountain",
-                "Plains"
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest"
             ]
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
+                "Grizzly Bears",
+                "Grizzly Bears"
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
-                "Island",
                 "Plains",
-                "Mountain",
+                "Island",
                 "Forest",
-                "Forest",
+                "Swamp",
+                "Island",
                 "Island",
                 "Swamp",
+                "Forest",
+                "Plains",
                 "Mountain",
-                "Swamp",
-                "Plains",
-                "Plains",
-                "Mountain"
+                "Mountain",
+                "Swamp"
             ]
         },
         "active": "A",
         "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 7,
-        "setup": 55,
-        "steps": 21
     },
     "steps": [
         {
@@ -185,12 +203,30 @@
             "name": "before-5"
         },
         {
+            "card": "Black Sun's Zenith",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
             "do": "undo",
             "expect": {
                 "matches_snapshot": "before-5"
             },
             "what": "resolve"
+        },
+        {
+            "card": "Black Sun's Zenith",
+            "do": "resolve"
+        },
+        {
+            "do": "set_phase",
+            "phase": "end"
+        },
+        {
+            "do": "next_turn"
         }
-    ],
-    "xfail": "db1c9f8a undo_mismatch (Black Sun's Zenith): undo probe: undo-resolve of Black Sun's Zenith did not restore the state: + (extra) A.deck id: name: \"Black Sun\\'s Zenith\" tapped: false provider_id: ..."
+    ]
 }

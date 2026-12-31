@@ -1,15 +1,18 @@
 {
     "cards": [
         "Fodder Launch",
+        "Island",
+        "Grizzly Bears",
         "Plains",
         "Swamp",
+        "Divination",
+        "Ornithopter",
         "Mountain",
-        "Forest",
-        "Island",
-        "Grizzly Bears"
+        "Lightning Bolt",
+        "Forest"
     ],
     "name": "fodder-launch-undo-mismatch-c289b5c9",
-    "origin": "found by sim_runner --probe-card \"Fodder Launch\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Fodder Launch did not restore the state:\n  + (extra) A.counter#0 = 35\n  - (lost) A.counter#0 = 40\n  + (extra) A.grave#0 goo.gle/de)",
+    "origin": "found by sim_runner --probe-card \"Fodder Launch\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Fodder Launch did not restore the state:\n  + (extra) A.counter#0 = 35\n  - (lost) A.counter#0 = 40\n  + (extra) A.grave#0 goo.gle/de); re-recorded unshrunk for #4657",
     "setup": {
         "A": {
             "battlefield": [
@@ -33,53 +36,70 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Grizzly Bears"
+                "Grizzly Bears",
+                "Ornithopter",
+                {
+                    "name": "Fodder Launch",
+                    "ready": true
+                }
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
                 "Fodder Launch"
             ],
             "library_top": [
-                "Forest",
-                "Island",
-                "Island",
-                "Forest",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
                 "Swamp",
                 "Forest",
-                "Island",
-                "Plains",
-                "Plains",
-                "Island",
-                "Mountain",
-                "Plains"
+                "Island"
             ]
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
+                "Grizzly Bears",
+                "Grizzly Bears"
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
-                "Island",
                 "Plains",
-                "Mountain",
+                "Island",
                 "Forest",
-                "Forest",
+                "Swamp",
+                "Island",
                 "Island",
                 "Swamp",
+                "Forest",
+                "Plains",
                 "Mountain",
-                "Swamp",
-                "Plains",
-                "Plains",
-                "Mountain"
+                "Mountain",
+                "Swamp"
             ]
         },
         "active": "A",
         "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 7,
-        "setup": 56,
-        "steps": 22
     },
     "steps": [
         {
@@ -192,6 +212,12 @@
             }
         },
         {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ]
+        },
+        {
             "do": "snapshot",
             "name": "before-5"
         },
@@ -201,11 +227,25 @@
         },
         {
             "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "do": "undo",
             "expect": {
                 "matches_snapshot": "before-5"
             },
             "what": "resolve"
+        },
+        {
+            "card": "Fodder Launch",
+            "do": "resolve"
+        },
+        {
+            "do": "set_phase",
+            "phase": "end"
+        },
+        {
+            "do": "next_turn"
         }
-    ],
-    "xfail": "c289b5c9 undo_mismatch (Fodder Launch): undo probe: undo-resolve of Fodder Launch did not restore the state: + (extra) A.counter = - (lost) A.counter = + (extra) A.grave id: name: \"Fodder ..."
+    ]
 }

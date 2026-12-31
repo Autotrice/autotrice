@@ -1,0 +1,25 @@
+{
+    "name": "issue-4657-cold-storage-redo-after-undo",
+    "origin": "#4657: after undoing a resolve that returned exiled cards, the redo was refused (the \"exiled with\" record was pruned because the card put back kept a later zone change count)",
+    "cards": ["Cold Storage", "Grizzly Bears", "Plains"],
+    "setup": {
+        "A": {"battlefield": ["Cold Storage", "Grizzly Bears", "Plains", "Plains", "Plains"], "hand": [], "library_top": ["Plains", "Plains"]},
+        "B": {"battlefield": [], "hand": [], "library_top": ["Plains"]},
+        "active": "A",
+        "phase": "main1"
+    },
+    "steps": [
+        {"do": "tap_for_mana", "card": "Plains", "index": 0},
+        {"do": "tap_for_mana", "card": "Plains#2", "index": 0},
+        {"do": "tap_for_mana", "card": "Plains#3", "index": 0},
+        {"do": "activate", "card": "Cold Storage", "index": 0, "pay_cost": true, "targets": [{"card": "Grizzly Bears", "player": "A", "zone": "battlefield"}]},
+        {"do": "resolve", "card": "Cold Storage"},
+        {"do": "answer_prompt", "options": [0]},
+        {"do": "activate", "card": "Cold Storage", "index": 1, "pay_cost": true},
+        {"do": "snapshot", "name": "activated"},
+        {"do": "resolve", "card": "Cold Storage"},
+        {"do": "snapshot", "name": "resolved"},
+        {"do": "undo", "what": "resolve", "expect": {"matches_snapshot": "activated"}},
+        {"do": "resolve", "card": "Cold Storage", "expect": {"matches_snapshot": "resolved"}}
+    ]
+}

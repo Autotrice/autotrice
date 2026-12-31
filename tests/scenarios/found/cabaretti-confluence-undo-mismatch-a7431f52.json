@@ -1,15 +1,18 @@
 {
     "cards": [
-        "Plains",
-        "Forest",
         "Mountain",
+        "Grizzly Bears",
+        "Forest",
         "Ornithopter",
+        "Divination",
         "Swamp",
         "Cabaretti Confluence",
-        "Island"
+        "Island",
+        "Plains",
+        "Lightning Bolt"
     ],
     "name": "cabaretti-confluence-undo-mismatch-a7431f52",
-    "origin": "found by sim_runner --probe-card \"Cabaretti Confluence\" --policy alt --seed 1: undo_mismatch (5 undo probe: redo-resolve of Cabaretti Confluence did not restore the state:\n  - (lost) A.table#47 goo.gle/debugstr    id: 47 name: \"Ornithopter\" x: 58 y: 0 ta)",
+    "origin": "found by sim_runner --probe-card \"Cabaretti Confluence\" --policy alt --seed 1: undo_mismatch (5 undo probe: redo-resolve of Cabaretti Confluence did not restore the state:\n  - (lost) A.table#47 goo.gle/debugstr    id: 47 name: \"Ornithopter\" x: 58 y: 0 ta); re-recorded unshrunk for #4657, cut after the last undo the runner can replay",
     "setup": {
         "A": {
             "battlefield": [
@@ -33,9 +36,17 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Ornithopter"
+                "Grizzly Bears",
+                "Ornithopter",
+                {
+                    "name": "Cabaretti Confluence",
+                    "ready": true
+                }
             ],
             "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
                 "Cabaretti Confluence"
@@ -57,11 +68,20 @@
         },
         "B": {
             "battlefield": [
-                "Ornithopter"
+                "Ornithopter",
+                "Grizzly Bears",
+                "Grizzly Bears"
             ],
             "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
                 "Plains",
@@ -81,13 +101,8 @@
         "active": "A",
         "phase": "main1"
     },
-    "shrunk_from": {
-        "cards": 10,
-        "setup": 61,
-        "steps": 33
-    },
     "skipped_commands": [
-        "oo.gle/debugstr    [Command_CreateArrow.ext: goo.gle/debugstr    [Command_CreateArrow.ext] { start_player_id: 0 start_zone: \"stack\" start_card_id"
+        "oo.gle/debugproto   [Command_CreateArrow.ext: goo.gle/debugproto   [Command_CreateArrow.ext] { start_player_id: 0 start_zone: \"stack\" start_card_i"
     ],
     "steps": [
         {
@@ -244,26 +259,6 @@
                 "matches_snapshot": "before-6"
             },
             "what": "mana"
-        },
-        {
-            "card": "Plains#4",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Cabaretti Confluence",
-            "do": "pay_cost",
-            "from": "stack",
-            "payment": {
-                "g": 1,
-                "r": 1,
-                "w": 4
-            }
-        },
-        {
-            "card": "Cabaretti Confluence",
-            "do": "resolve"
         }
-    ],
-    "xfail": "a7431f52 undo_mismatch (Cabaretti Confluence): undo probe: redo-resolve of Cabaretti Confluence did not restore the state: - (lost) A.table id: name: \"Ornithopter\" x: y: tapped: false pt: \"/\" ..."
+    ]
 }

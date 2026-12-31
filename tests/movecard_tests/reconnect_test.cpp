@@ -7,6 +7,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "movecard_test_fixture.h"
@@ -26,14 +27,14 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_reverse_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_printing.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_freeform_battlefield.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_printing.pb.h>
-#include <libcockatrice/protocol/pb/event_player_properties_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_player_properties_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_printing.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/server_message.pb.h>
@@ -43,7 +44,6 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -102,13 +102,12 @@ protected:
     void SetUp() override
     {
         rng = &testRng;
-        server.library.addScript("bargain",
-                                 "Name:Test Bargain\nManaCost:1 B\nTypes:Sorcery\n"
-                                 "A:SP$ GainLife | LifeAmount$ 3\n");
-        server.library.addScript("rally",
-                                 "Name:Test Rally\nManaCost:1 W\nTypes:Sorcery\n"
-                                 "A:SP$ Effect | StaticAbilities$ Pump\n"
-                                 "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n");
+        server.library.addScript("bargain", "Name:Test Bargain\nManaCost:1 B\nTypes:Sorcery\n"
+                                            "A:SP$ GainLife | LifeAmount$ 3\n");
+        server.library.addScript(
+            "rally", "Name:Test Rally\nManaCost:1 W\nTypes:Sorcery\n"
+                     "A:SP$ Effect | StaticAbilities$ Pump\n"
+                     "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n");
         server.library.addScript("mist", "Name:Test Mist\nManaCost:G\nTypes:Instant\nA:SP$ Fog\n");
         server.library.addScript("goad",
                                  "Name:Test Goad\nManaCost:1 R\nTypes:Instant\nA:SP$ Goad | ValidTgts$ Creature\n");

@@ -1,14 +1,18 @@
 {
     "cards": [
+        "Grizzly Bears",
+        "Synod Sanctum",
+        "Ornithopter",
+        "Forest",
+        "Plains",
         "Swamp",
         "Mountain",
-        "Plains",
-        "Forest",
-        "Synod Sanctum",
+        "Lightning Bolt",
+        "Divination",
         "Island"
     ],
     "name": "synod-sanctum-undo-mismatch-7e6b29df",
-    "origin": "found by sim_runner --probe-card \"Synod Sanctum\" --policy alt --seed 1: undo_mismatch (5 undo probe: redo-resolve of Synod Sanctum did not restore the state:\n  + (extra) A.rfg#26 goo.gle/debugstr  id: 26 name: \"Plains\" x: 0 y: 0 tapped: false prov)",
+    "origin": "found by sim_runner --probe-card \"Synod Sanctum\" --policy alt --seed 1: undo_mismatch (5 undo probe: redo-resolve of Synod Sanctum did not restore the state:\n  + (extra) A.rfg#26 goo.gle/debugstr  id: 26 name: \"Plains\" x: 0 y: 0 tapped: false prov); re-recorded unshrunk for #4657",
     "setup": {
         "A": {
             "battlefield": [
@@ -31,53 +35,71 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Forest"
+                "Forest",
+                "Grizzly Bears",
+                "Ornithopter",
+                {
+                    "name": "Synod Sanctum",
+                    "ready": true
+                }
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
                 "Synod Sanctum"
             ],
             "library_top": [
-                "Forest",
-                "Island",
                 "Plains",
-                "Island",
-                "Forest",
-                "Island",
+                "Plains",
+                "Mountain",
+                "Mountain",
                 "Plains",
                 "Swamp",
+                "Forest",
                 "Mountain",
                 "Plains",
                 "Mountain",
+                "Swamp",
                 "Forest"
             ]
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
+                "Grizzly Bears",
+                "Grizzly Bears"
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
-                "Island",
                 "Plains",
-                "Mountain",
+                "Island",
                 "Forest",
-                "Forest",
+                "Swamp",
+                "Island",
                 "Island",
                 "Swamp",
+                "Forest",
+                "Plains",
                 "Mountain",
-                "Swamp",
-                "Plains",
-                "Plains",
-                "Mountain"
+                "Mountain",
+                "Swamp"
             ]
         },
         "active": "A",
         "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 7,
-        "setup": 56,
-        "steps": 32
     },
     "steps": [
         {
@@ -120,11 +142,19 @@
             "name": "before-2"
         },
         {
+            "card": "Synod Sanctum",
+            "do": "resolve"
+        },
+        {
             "do": "undo",
             "expect": {
                 "matches_snapshot": "before-2"
             },
             "what": "resolve"
+        },
+        {
+            "card": "Synod Sanctum",
+            "do": "resolve"
         },
         {
             "card": "Plains#2",
@@ -137,15 +167,95 @@
             "index": 0
         },
         {
+            "attr": "tapped",
+            "card": "Synod Sanctum",
+            "do": "set_attr",
+            "value": "1"
+        },
+        {
+            "card": "Synod Sanctum",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        },
+        {
+            "do": "snapshot",
+            "name": "before-3"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Synod Sanctum"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                8
+            ]
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-3"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Synod Sanctum"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                8
+            ]
+        },
+        {
+            "attr": "tapped",
+            "card": "Synod Sanctum",
+            "do": "set_attr",
+            "value": "0"
+        },
+        {
+            "card": "Plains#4",
+            "do": "tap_for_mana",
+            "index": 0
+        },
+        {
             "card": "Island",
             "do": "tap_for_mana",
             "index": 0
         },
         {
-            "card": "Island#2",
-            "do": "tap_for_mana",
-            "index": 0
+            "card": "Synod Sanctum",
+            "do": "activate",
+            "index": 1,
+            "pay_cost": true
+        },
+        {
+            "do": "snapshot",
+            "name": "before-4"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Synod Sanctum"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-4"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Synod Sanctum"
+        },
+        {
+            "do": "set_phase",
+            "phase": "end"
+        },
+        {
+            "do": "next_turn"
         }
-    ],
-    "xfail": "7e6b29df undo_mismatch (Synod Sanctum): undo probe: redo-resolve of Synod Sanctum did not restore the state: + (extra) A.rfg id: name: \"Plains\" x: y: tapped: false provider_id: \"\" + (extra) ..."
+    ]
 }

@@ -23,6 +23,7 @@
 #include "server_game.h"
 #include "server_journal.h"
 #include "server_keyword_statics.h"
+#include "server_play_permissions.h"
 #include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_capabilities.h"
