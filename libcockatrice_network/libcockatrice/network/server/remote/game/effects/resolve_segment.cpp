@@ -2920,11 +2920,11 @@ QString runResolveSegment(SegmentContext &seg,
                 leaving,
                 [&]() { return halted; },
                 [&](Server_Player *ctl, Server_Card *c, bool allowRegenerate) {
-                    const DestructionSave s = destructionSave(game, library, ctl, c, allowRegenerate);
+                    const DestructionSave s = destroyOutcome(game, library, ctl, c, allowRegenerate);
                     return resolvearms::DestroySave{static_cast<resolvearms::DestroySave::Kind>(s.kind), s.umbra,
                                                     s.sacrifice, s.reason};
                 },
-                [&](const Server_Card *c) { return isIndestructible(library, c); },
+                [&](const Server_Card *c) { return destroyKeywordsOf(library, c) == DestroyKeywords::Indestructible; },
                 [&](Server_Card *c, Server_Player *ctl) { return shieldStep(c, ctl); },
                 [&](Server_Card *c, Server_Player *ctl, Step &step) { return leaveAsking(c, ctl, step); }};
             const QString armReason =

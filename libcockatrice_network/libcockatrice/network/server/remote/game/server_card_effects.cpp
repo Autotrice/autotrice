@@ -3427,16 +3427,23 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
             continue;
         }
         if (what == EndStepDuty::What::Destroy) {
-            // Rule 702.12: an indestructible permanent is not destroyed.
-            const rules::CardFacts facts = serverrules::factsOf(*library, token, true, false);
-            if (facts.keywordsKnown && facts.keywords.contains(QStringLiteral("Indestructible"))) {
+            // The Destroy arm's own answer: an indestructible permanent is not destroyed (CR 702.12b); one a
+            // replacement would save (regeneration, Umbra armor, a shield counter) or whose keywords are not known
+            // is left to the players: this move bypasses the Destroy handler, so never destroy it silently (the duty
+            // is spent).
+            const resolveinternal::DestructionSave outcome =
+                resolveinternal::destroyOutcome(game, *library, controller, token, true);
+            if (outcome.kind == resolveinternal::DestructionSave::Survives) {
                 continue;
             }
-            // Its own "if it would be destroyed, regenerate it" replacement applies here too: this move bypasses
-            // the Destroy handler, so never destroy it silently (the duty is spent, the regeneration is manual).
-            const rules::CardFace *face = token->getFaceDown() ? nullptr : serverrules::faceOf(*library, token);
-            if (face && rules::ReplacementSpec::hasSelfRegeneration(*face)) {
-                skipped(duty, token, QStringLiteral("it would regenerate"));
+            if (outcome.kind != resolveinternal::DestructionSave::None) {
+                skipped(duty, token,
+                        outcome.kind == resolveinternal::DestructionSave::Regenerate
+                            ? QStringLiteral("it would regenerate")
+                        : outcome.kind == resolveinternal::DestructionSave::Unknown ||
+                                outcome.kind == resolveinternal::DestructionSave::Ambiguous
+                            ? outcome.reason
+                            : QStringLiteral("it would be saved from destruction"));
                 continue;
             }
         }
