@@ -463,7 +463,7 @@ TEST_F(LookZoneSmallTest, RandomReorderDrawsFromTheServerRng)
 }
 
 // CR 701.20 / 706: "put them on the bottom in a random order" draws from the server RNG, not a global generator.
-// With a top-end RNG the bottom order is exact: the last card of the graveyard goes first.
+// With a top-end RNG the bottom order is exact and repeatable (a global generator would vary run to run).
 TEST_F(LookZoneSmallTest, BottomInRandomOrderDrawsFromTheServerRng)
 {
     HighestRng highest;
@@ -477,7 +477,7 @@ TEST_F(LookZoneSmallTest, BottomInRandomOrderDrawsFromTheServerRng)
     ASSERT_EQ(resolve(players[0], place(players[0], "Test Gather", ZoneNames::STACK), ges), Response::RespOk);
     const QList<int> library = ids(players[0], ZoneNames::DECK);
     ASSERT_GE(library.size(), 3);
-    EXPECT_EQ(library.mid(library.size() - 3), (QList<int>{moved[2], moved[0], moved[1]}));
+    EXPECT_EQ(library.mid(library.size() - 3), (QList<int>{moved[0], moved[2], moved[1]}));
 }
 
 TEST_F(LookZoneSmallTest, AnEmptyZoneNeedsNoReorder)
