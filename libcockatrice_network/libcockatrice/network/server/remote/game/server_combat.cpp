@@ -4716,7 +4716,6 @@ QString CombatResolver::deal(Server_Player *dealer,
         hit.poison = a.poison();
         hit.deathtouch = a.deathtouch();
         hit.lifelink = a.lifelink();
-        hit.explicitAssignment = cmd.assignments_size() != 0;
         hit.commander = a.commander();
         hit.redirected = redirectedHit;
         if (bodyIt != bodies.cend() && bodyIt->redirect) {

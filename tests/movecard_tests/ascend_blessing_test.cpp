@@ -1,7 +1,7 @@
 /** @file ascend_blessing_test.cpp
  *  @brief CR 702.131 Ascend & City's Blessing: persistent non-exclusive designation, permanent & spell Ascend,
- *         Count$Blessing.A.B, Condition$ Blessing statics/combat, phasing/face-down edges, manual Command_SetDesignation,
- *         concede cleanup, and Command_UndoResolve. Scripts are made-up cards in Forge syntax.
+ *         Count$Blessing.A.B, Condition$ Blessing statics/combat, phasing/face-down edges, manual
+ * Command_SetDesignation, concede cleanup, and Command_UndoResolve. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
 
@@ -33,7 +33,6 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -109,8 +108,7 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     for (const char *name : {"Test Ascend Charger", "Test Ascend Charger", "Test Blessing Flyers",
-                             "Test Golden Secrets", "Test Golden Secrets", "Test Targeted Ascend",
-                             "Test Make Token"}) {
+                             "Test Golden Secrets", "Test Golden Secrets", "Test Targeted Ascend", "Test Make Token"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -133,9 +131,8 @@ protected:
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
-        server.library.addTokenScript("w_1_1_soldier",
-                                      "Name:Soldier Token\nManaCost:no cost\nColors:white\n"
-                                      "Types:Creature Soldier\nPT:1/1\nOracle:\n");
+        server.library.addTokenScript("w_1_1_soldier", "Name:Soldier Token\nManaCost:no cost\nColors:white\n"
+                                                       "Types:Creature Soldier\nPT:1/1\nOracle:\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -410,8 +407,10 @@ TEST_F(AscendBlessingTest, ManualSetDesignationAndProperties)
     EXPECT_FALSE(game->hasCitysBlessing(0));
     EXPECT_TRUE(game->hasCitysBlessing(1));
 
-    // player_id = -1 clears everyone.
-    ASSERT_EQ(setBlessing(players[1], -1), Response::RespOk);
+    // #4680: player_id = -1 names everyone, so only a judge may send it.
+    EXPECT_EQ(setBlessing(players[0], -1), Response::RespContextError);
+    EXPECT_TRUE(game->hasCitysBlessing(1));
+    ASSERT_EQ(setBlessing(players[1], 1, true), Response::RespOk);
     EXPECT_FALSE(game->hasCitysBlessing(1));
 }
 

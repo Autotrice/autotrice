@@ -779,7 +779,7 @@ TEST_F(CommanderRulesTest, DesignationsAreExclusiveAndPassOnWhenHolderConcedes)
 {
     startGame(true, 3);
     Server_Player *active = activePlayer();
-    ASSERT_EQ(setDesignation(playerB, Command_SetDesignation::INITIATIVE, playerB->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(setDesignation(active, Command_SetDesignation::INITIATIVE, playerB->getPlayerId()), Response::RespOk);
     ASSERT_EQ(setDesignation(playerB, Command_SetDesignation::INITIATIVE, playerC->getPlayerId()), Response::RespOk);
     EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::INITIATIVE), playerC->getPlayerId());
 
@@ -795,7 +795,8 @@ TEST_F(CommanderRulesTest, DesignationsAreExclusiveAndPassOnWhenHolderConcedes)
 
     // A non-active holder conceding hands it to the active player.
     Server_Player *holder = playerC == activePlayer() ? playerB : playerC;
-    ASSERT_EQ(setDesignation(holder, Command_SetDesignation::INITIATIVE, holder->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(setDesignation(activePlayer(), Command_SetDesignation::INITIATIVE, holder->getPlayerId()),
+              Response::RespOk);
     ASSERT_EQ(holder->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
     EXPECT_FALSE(game->getGameStarted()); // only one player left
 }

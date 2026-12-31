@@ -580,10 +580,11 @@ TEST_F(InfectkwTest, RedirectedInfectCombatDamageChecksCounterLinesWhereItLands)
     EXPECT_EQ(bear->getCounter(bear->counterIdForType("M1M1")), 0);
 }
 
-/// #3019: hand-sent assignments redirected to a player keep the poison flag the player chose.
-TEST_F(InfectkwTest, RedirectedHandSentInfectDamageKeepsChosenPoison)
+/// #3019, #4679: hand-sent infect damage redirected to a player is poison (CR 702.90b), whatever flag is sent.
+TEST_F(InfectkwTest, RedirectedHandSentInfectDamageGivesPoisonWhateverIsSent)
 {
-    struct Case {
+    struct Case
+    {
         bool blocked;
         bool poison;
     };
@@ -605,11 +606,19 @@ TEST_F(InfectkwTest, RedirectedHandSentInfectDamageKeepsChosenPoison)
         a->set_target_card_id(bear ? bear->getId() : -1);
         a->set_amount(2);
         a->set_poison(c.poison);
+        if (bear) { // CR 510.1: the blocker assigns its damage too
+            auto *back = cmd.add_assignments();
+            back->set_source_player_id(1);
+            back->set_source_card_id(bear->getId());
+            back->set_target_player_id(0);
+            back->set_target_card_id(rat->getId());
+            back->set_amount(2);
+        }
         GameEventStorage ges;
         ResponseContainer rc(0);
         ASSERT_EQ(players[0]->cmdDealCombatDamage(cmd, rc, ges), Response::RespOk);
-        EXPECT_EQ(poisonOf(players[0]), c.poison ? 2 : 0);
-        EXPECT_EQ(players[0]->getLifeTotal(), c.poison ? 40 : 38);
+        EXPECT_EQ(poisonOf(players[0]), 2);
+        EXPECT_EQ(players[0]->getLifeTotal(), 40);
         delete game;
         game = nullptr;
         for (int i = 0; i < 3; ++i) {
