@@ -50,6 +50,7 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "gain_control_duration.h"
+#include "notice_only_effect.h"
 #include "server_response_containers.h"
 
 #include <QSet>
@@ -87,31 +88,6 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("GainControl");
-
-/// Tells the players why an exchange that was legal when planned did nothing (CR 701.12b: the targets no longer
-/// share a card type or fail the related-property test). It changes nothing and writes no undo entry.
-class ExchangeMismatchNoticeEffect : public PlannedEffect
-{
-public:
-    ExchangeMismatchNoticeEffect(Server_Game *_game, int _playerId, QString _cardName, QString _reason)
-        : game(_game), playerId(_playerId), cardName(std::move(_cardName)), reason(std::move(_reason))
-    {
-    }
-
-    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
-    {
-        gaplog::noteResolveGap(game, QStringLiteral("partial:step-skipped"), cardName, {},
-                               QStringLiteral("ExchangeControl"), reason, QStringLiteral("resolve"));
-        effecthandlers::notice(ges, playerId, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, cardName,
-                               QStringLiteral("nothing was exchanged: %1").arg(reason));
-    }
-
-private:
-    Server_Game *game;
-    int playerId;
-    QString cardName;
-    QString reason;
-};
 
 /// The player who takes the card, or null with @p why set when the script's NewController$ can't be read.
 Server_Player *newControllerOf(const QString &who, const EffectPlanContext &ctx, QString &why)
@@ -567,8 +543,9 @@ public:
                 ctx.remembered->produced = true;
             }
             if (ctx.game && ctx.caster && ctx.spell) {
-                out.effects.append(std::make_shared<ExchangeMismatchNoticeEffect>(ctx.game, ctx.caster->getPlayerId(),
-                                                                                  nameOf(ctx.spell), why));
+                out.effects.append(std::make_shared<effecthandlers::NoticeOnlyEffect>(
+                    ctx.game, ctx.caster->getPlayerId(), nameOf(ctx.spell), QStringLiteral("ExchangeControl"), why,
+                    QStringLiteral("nothing was exchanged: %1").arg(why)));
             }
             return {};
         };

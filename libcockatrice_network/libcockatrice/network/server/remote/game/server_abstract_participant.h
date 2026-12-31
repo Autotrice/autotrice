@@ -108,6 +108,9 @@ public:
     /// #4662: the most game commands one container (or one judge command) may carry. A client sends one command per
     /// selected card at most; more is refused before any of them runs.
     static constexpr int MaxGameCommandsPerContainer = 1000;
+    /// #4681: whether @p command changes who sits in the game. Such a command comes from the sender's own seat only:
+    /// never through a test player's seat, nor inside a judge command.
+    static bool changesSeating(const GameCommand &command);
 
     Server_AbstractParticipant(Server_Game *_game,
                                int _playerId,

@@ -56,6 +56,7 @@
 #include <libcockatrice/protocol/pb/event_user_left.pb.h>
 #include <libcockatrice/protocol/pb/isl_message.pb.h>
 #include <libcockatrice/protocol/pb/session_event.pb.h>
+#include <libcockatrice/utility/string_limits.h>
 #include <qlogging.h>
 #include <qnamespace.h>
 #include <string>
@@ -511,13 +512,14 @@ void Server::externalRoomSay(int roomId, const QString &userName, const QString 
         qDebug() << "externalRoomSay: unknown channel" << channelId << "for room id=" << roomId << "dropping";
         return;
     }
-    room->say(userName, message, channelId, false);
+    const QString capped = textFromStdString(message.toStdString()); // #4682: another server's cap is not ours to trust
+    room->say(userName, capped, channelId, false);
 
     if (channelId.isEmpty()) {
-        getDatabaseInterface()->logMessage(0, userName, "ISL", message, Server_DatabaseInterface::MessageTargetIslRoom,
+        getDatabaseInterface()->logMessage(0, userName, "ISL", capped, Server_DatabaseInterface::MessageTargetIslRoom,
                                            room->getId(), room->getName());
     } else {
-        getDatabaseInterface()->logMessage(0, userName, "ISL", message,
+        getDatabaseInterface()->logMessage(0, userName, "ISL", capped,
                                            Server_DatabaseInterface::MessageTargetRoomChannel, room->getId(),
                                            room->getName(), channelId);
     }

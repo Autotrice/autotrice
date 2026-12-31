@@ -521,6 +521,16 @@ TEST_F(DraftEventTest, TheClockAndACustomCubeAreAnnounced)
     EXPECT_LE(players[0]->states.last().seconds_left(), 60);
 }
 
+// #4682: a cube card carries no oversized text.
+TEST_F(DraftEventTest, AnOversizedCubeCardIsRefused)
+{
+    const int gameId = seatedGame(2);
+    PrereleasePoolCard huge = poolCard("Cube A");
+    huge.set_name(std::string(10000, 'x'));
+    EXPECT_EQ(start(*players[0], gameId, "", 1, 60, {huge}, 1), Response::RespContextError);
+    EXPECT_TRUE(players[0]->started.isEmpty());
+}
+
 TEST_F(DraftEventTest, APlayerWhoLeavesIsAutoPicked)
 {
     const int gameId = seatedGame(2);

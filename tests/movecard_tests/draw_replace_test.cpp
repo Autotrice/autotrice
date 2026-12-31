@@ -334,6 +334,7 @@ protected:
     {
         Command_ResolveCard cmd;
         cmd.set_card_id(card ? card->getId() : 12345);
+        asJudgeIfBuried(player, cmd.card_id(), ges);
         const auto code = player->cmdResolveCard(cmd, rc, ges);
         ges.sendToGame(game);
         return code;

@@ -446,7 +446,8 @@ bool selectorEveryAlternativeScopedToYou(const QString &selector)
     }
     for (const QString &alternative : alternatives) {
         bool scoped = false;
-        for (const QString &token : alternative.split(QRegularExpression(QStringLiteral("[.+]")), Qt::SkipEmptyParts)) {
+        static const QRegularExpression selectorSep(QStringLiteral("[.+]"));
+        for (const QString &token : alternative.split(selectorSep, Qt::SkipEmptyParts)) {
             const QString t = token.trimmed();
             if (t == QLatin1String("YouOwn") || t == QLatin1String("YouCtrl")) {
                 scoped = true;

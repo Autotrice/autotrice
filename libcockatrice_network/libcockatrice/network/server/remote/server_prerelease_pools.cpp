@@ -89,6 +89,9 @@ Server_PrereleasePools::Status Server_PrereleasePools::checkCards(const QList<Pr
         if (card.name().empty()) {
             return refuse("a card has no name");
         }
+        if (hasOversizedField(card)) {
+            return refuse("a card's text is too long");
+        }
         if (card.count() < 1) {
             return refuse("a card has a count below 1");
         }

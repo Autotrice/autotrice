@@ -566,6 +566,23 @@ TEST_F(PrereleaseEventTest, TheHostChoosesRoundsAndPodSize)
     }
 }
 
+// #4682: only somebody seated in the event's lobby files a pool for it.
+TEST_F(PrereleaseEventTest, AUserWithoutASeatCannotSubmitAPool)
+{
+    const int lobby = createLobby(false);
+    CommandContainer cont;
+    Command_PrereleasePoolSubmit cmd;
+    cmd.set_event_id(lobby);
+    cmd.add_card()->set_name("Grunt");
+    cont.add_session_command()->MutableExtension(Command_PrereleasePoolSubmit::ext)->CopyFrom(cmd);
+    send(*players[1], cont);
+    QList<PrereleasePoolCard> pool;
+    EXPECT_EQ(server.getPrereleasePools().fetch(lobby, "p2", "p2", pool), Server_PrereleasePools::Status::NoPool);
+    ASSERT_EQ(join(*players[1], lobby), Response::RespOk);
+    ASSERT_EQ(send(*players[1], cont), Response::RespOk);
+    EXPECT_EQ(server.getPrereleasePools().fetch(lobby, "p2", "p2", pool), Server_PrereleasePools::Status::Ok);
+}
+
 TEST_F(PrereleaseEventTest, ThePairingsCarryTheRoundClock)
 {
     const int lobby = createLobby(false, 0, 0, 30); // 30-minute rounds
