@@ -509,22 +509,21 @@ TEST_F(LethalTest, LethalVerdictDecidesTheOgreCaseAndCountsPlannedToughness)
     EXPECT_EQ(effective, 3);
 }
 
-TEST_F(LethalTest, LethalLeftNeedsAFullSingleSourceAndLeavesUnknownSourcesToPlayers)
+TEST_F(LethalTest, LethalLeftIsThePlainAmountAndTheSingleSourceRuleIsSeparate)
 {
     startGame();
     Server_Card *ogre = put(players[1], "Test Ogre", ZoneNames::TABLE);
     ASSERT_NE(ogre, nullptr);
     const rules::CardScriptLibrary &lib = server.library;
-    // Earlier damage doesn't count toward a single source: a new source needs the whole toughness.
+    EXPECT_TRUE(creaturedamage::needsSingleSourceLethal(lib, ogre));
+    // CR 120.6: toughness minus the damage already marked; Ogre Enforcer doesn't change that amount.
     auto left = creaturedamage::lethalLeft(lib, ogre, false, 2);
     EXPECT_EQ(left.status, creaturedamage::LethalLeftStatus::Known);
-    EXPECT_EQ(left.left, 4);
-    // Damage that already reached the toughness has no recorded source: the SBA doesn't judge it.
+    EXPECT_EQ(left.left, 2);
     left = creaturedamage::lethalLeft(lib, ogre, false, 4);
-    EXPECT_EQ(left.status, creaturedamage::LethalLeftStatus::Unknown);
-    // Deathtouch (CR 702.2c) is lethal from any amount.
-    left = creaturedamage::lethalLeft(lib, ogre, true, 2);
     EXPECT_EQ(left.status, creaturedamage::LethalLeftStatus::Known);
+    EXPECT_EQ(left.left, 0);
+    left = creaturedamage::lethalLeft(lib, ogre, true, 2);
     EXPECT_EQ(left.left, 1);
 }
 

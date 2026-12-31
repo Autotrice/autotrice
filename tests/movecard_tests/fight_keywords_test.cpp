@@ -91,6 +91,9 @@ const char *kScripts[][2] = {
     {"duel",
      "Name:Test Duel\nManaCost:1 G\nTypes:Instant\nA:SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"ogre", "Name:Test Ogre\nManaCost:3 R R\nTypes:Creature Ogre\nPT:2/4\n"
+             "K:CARDNAME can't be destroyed by lethal damage unless lethal damage dealt by a single source is marked "
+             "on it.\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"leech", "Name:Test Leech\nManaCost:1 B\nTypes:Creature Leech\nPT:2/2\nK:Lifelink\n"},
     {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
@@ -191,7 +194,7 @@ std::string makeDeck()
           "Test Barrage",    "Test Trample",  "Test Stomp",     "Test Rampage",   "Test Magnet",    "Test Brancher",
           "Test Torture",    "Test Boarding", "Test Headcount", "Test Lifecount", "Test Killcount", "Test Ward",
           "Test Battleward", "Test Fury",     "Test Hydra",     "Test Spark Any", "Test Basilisk",  "Test Sourced Spark",
-          "Test Walker",     "Test Siege"}) {
+          "Test Walker",     "Test Siege",     "Test Ogre"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -512,6 +515,20 @@ TEST_F(FightKeywordsTest, FightExcessIsStoredAndUndoTakesTheLifeBack)
     GameEventStorage undo;
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_EQ(life(players[0]), before);
+}
+
+TEST_F(FightKeywordsTest, FightExcessAgainstAnOgreEnforcerUsesThePlainLethalAmount)
+{
+    // Ogre Enforcer changes whether lethal damage destroys it, not how much damage is lethal: excess damage is
+    // what is past the toughness left (CR 120.4a, 120.6), and the fight isn't refused.
+    startGame();
+    Server_Card *golem = put(players[1], "Test Golem");
+    Server_Card *ogre = put(players[2], "Test Ogre");
+    ogre->setDamage(4);
+    const int before = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Clash", {golem, ogre}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), before + 4); // 4 damage on a creature with 0 toughness left: all of it is excess
 }
 
 TEST_F(FightKeywordsTest, ExcessDamageFromADeathtouchSourceIsEverythingPastOnePoint)

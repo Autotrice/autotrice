@@ -827,6 +827,10 @@ LethalLeft lethalLeft(const rules::CardScriptLibrary &library,
                       bool alreadyLethal = false,
                       const rules::CardFacts *facts = nullptr);
 
+/// Ogre Enforcer: the creature is destroyed by lethal damage only when one source marked it. This decides whether
+/// lethal damage destroys (lethalVerdict, the state-based pass), never how much damage is lethal (lethalLeft).
+bool needsSingleSourceLethal(const rules::CardScriptLibrary &library, const Server_Card *card);
+
 /// What the lethal-damage decision says about one creature.
 enum class LethalVerdict
 {
