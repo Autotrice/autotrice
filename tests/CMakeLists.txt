@@ -256,10 +256,16 @@ function(cockatrice_add_test)
     set(_discovery_timeout 60)
   endif()
 
+  # A sim game is several times slower when instrumented, and outlasts the usual limit.
+  set(_timeout 60)
+  if(COCKATRICE_SANITIZERS AND ARG_NAME STREQUAL "sim_runner")
+    set(_timeout 900)
+  endif()
+
   gtest_discover_tests(
     ${ARG_NAME} DISCOVERY_MODE POST_BUILD DISCOVERY_TIMEOUT ${_discovery_timeout}
     PROPERTIES LABELS "${ARG_LABELS}"
-    TIMEOUT 60 ${_run_alone}
+    TIMEOUT ${_timeout} ${_run_alone}
   )
 endfunction()
 

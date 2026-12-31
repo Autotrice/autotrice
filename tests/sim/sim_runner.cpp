@@ -12,7 +12,6 @@
  *  @ingroup Tests
  */
 
-#include "../support/sanitizer_skip.h"
 #include "game/game_config.h"
 #include "game/rewind_vote.h"
 #include "game/server_card.h"
@@ -5372,7 +5371,6 @@ class PodTest : public ::testing::TestWithParam<quint64>
 
 TEST_P(PodTest, TierASyntheticPod)
 {
-    SKIP_UNDER_ADDRESS_SANITIZER("a game outlasts the test timeout");
     const Options opt = podOptions(tierADecks(), g_sourceDir + "/fixtures/cardsfolder", GetParam());
     const Result r = runPod(opt, "A");
     EXPECT_TRUE(r.error.isEmpty()) << r.error.toStdString() << "\nbundle: " << r.bundleDir.toStdString();

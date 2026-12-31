@@ -236,6 +236,7 @@ def run_shard(args):
     batches[0] = [*batches[0], *(p for p in members if p not in tested)]
 
     ran, failed, skipped, codes, gate = collections.Counter(), [], 0, [], []
+    unfinished = []  # batches in which some target, test program or not, did not build
     # Of the tests in our programs: every name, the names to run (not benchmarks), and the programs that had any.
     owned_all, owned, seen = collections.Counter(), collections.Counter(), set()
     for number, batch in enumerate(batches, 1):
@@ -244,10 +245,11 @@ def run_shard(args):
         built = subprocess.run(["ninja", "-C", args.build_dir, "-k", "0", *batch]).returncode == 0
         print("::endgroup::", flush=True)
         if not built:
+            unfinished.append(number)
             print(f"::error::Batch {number} did not build completely; testing what did.", flush=True)
         if args.batch_size:
             disk_usage(args.build_dir, f"batch {number}/{len(batches)}, built")
-            forget_build_dependencies(args.build_dir)  # without batches, every program is there to be found
+            forget_build_dependencies(args.build_dir)  # only the batches delete programs
         # CTest numbers its tests in the order it lists them. They shift when a program gets built, so are read now.
         found = [(n, t) for n, t in enumerate(list_tests(args.build_dir), 1) if program_of(t, plan) in names]
         owned_all.update(t["name"] for _, t in found)
@@ -303,6 +305,7 @@ def run_shard(args):
         "all_programs": sorted(programs),
         "programs": sorted(programs & mine),
         "build_failed": build_failed,
+        "unfinished": unfinished,
         "loose": loose,
         "gate": gate,
         "expected": expected,
@@ -318,6 +321,8 @@ def run_shard(args):
     print(f"Shard {args.index + 1}/{args.count}: {len(report['programs'])} programs, {sum(ran.values())} tests")
     if build_failed:
         fail(f"these programs of this shard did not build: {build_failed}")
+    if unfinished:
+        fail(f"not every target of this shard built, in these batches: {unfinished}")
     if ran != expected:
         fail(f"the tests that ran differ from the tests that exist: {dict((expected - ran) + (ran - expected))}")
     sys.exit(code)
@@ -421,9 +426,11 @@ def verify(args):
     for r in reports:
         if r.get("build_failed"):
             failures.append(f"shard {r['index'] + 1}: these programs did not build: {r['build_failed']}")
+        elif r.get("unfinished"):
+            failures.append(f"shard {r['index'] + 1}: not every target built (batches {r['unfinished']})")
         if r["ctest_exit"] or r["failed"]:
             failures.append(f"shard {r['index'] + 1}: {len(r['failed'])} failed tests, ctest exit {r['ctest_exit']}")
-    if any(g["ctest_exit"] or g["failed"] or (g["skipped"] and not args.gate_may_skip) for g in gates):
+    if any(g["ctest_exit"] or g["failed"] or g["skipped"] for g in gates):
         failures.append("the sim gate did not pass")
 
     total = sum(sum(r["ran"].values()) for r in [*reports, *gates])
@@ -472,8 +479,6 @@ def main():
         command.set_defaults(function=function)
         if name in ("test", "gate", "verify"):
             command.add_argument("--reports", default="reports")
-        if name == "verify":
-            command.add_argument("--gate-may-skip", action="store_true", help="the sim gate skips in this build")
         if name != "verify":
             command.add_argument("--build-dir", default="build")
             command.add_argument("--index", type=int, required=True, help="which part, from 0")

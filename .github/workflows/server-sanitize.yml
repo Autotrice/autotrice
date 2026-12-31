@@ -62,7 +62,7 @@ jobs:
     name: Sanitized shard ${{ matrix.shard }}
     runs-on: ubuntu-latest
     # A PR that changes a widely used header misses the cache and compiles nearly everything.
-    timeout-minutes: 120
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -172,8 +172,7 @@ jobs:
         shell: bash
         env:
           NEEDS: ${{ toJSON(needs) }}
-        # The sim gate's games skip themselves under AddressSanitizer: they outlast the test timeout.
-        run: python3 .ci/server_test_shards.py verify --gate-may-skip
+        run: python3 .ci/server_test_shards.py verify
 
   cache:
     name: Sanitizer compiler cache
