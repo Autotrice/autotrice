@@ -201,10 +201,10 @@ bool madeOwnRecord(Server_Game *game, const State &state)
     return game->getResolvesRecorded() != state.chainResolves || state.joinedRecord;
 }
 
-/// The work so far is owed to a resolve record: one the command made or joined, an open prompt that makes a record, or the paused resolve the command
-/// runs (its caster's command, or the answer): that record's delta covers it from the command's start, so no
-/// Snapshot entry takes it as well. Another player's command during the pause is not owed to it; processGameCommand
-/// moves the pause's baseline past that command's own entries.
+/// The work so far is owed to a resolve record: one the command made or joined, an open prompt that makes a record, or
+/// the paused resolve the command runs (its caster's command, or the answer): that record's delta covers it from the
+/// command's start, so no Snapshot entry takes it as well. Another player's command during the pause is not owed to it;
+/// processGameCommand moves the pause's baseline past that command's own entries.
 bool recordOwesWork(Server_Game *game, const State &state)
 {
     if (madeOwnRecord(game, state)) {
