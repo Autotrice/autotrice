@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "trigger_spec.h"
 
+#include "rules_primitives.h"
 #include "trigger_mode.h"
 
 #include <QHash>
@@ -103,12 +104,12 @@ void parseCentralLimits(const ScriptAbility &trigger, TriggerSpec &spec)
 /// `TriggerZones$` (the zones a watcher may sit in) and `NoResolvingCheck$`, read for every mode.
 void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
 {
-    static const QHash<QString, QString> zones = {{"Battlefield", "table"}, {"Graveyard", "grave"}, {"Hand", "hand"},
-                                                  {"Library", "deck"},      {"Exile", "rfg"},       {"Stack", "stack"},
-                                                  {"Command", "command"}};
     for (const QString &raw :
          trigger.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString zone = zones.value(raw.trimmed(), QStringLiteral("?"));
+        QString zone = forgeZoneToServerZone(raw.trimmed());
+        if (zone.isEmpty()) {
+            zone = QStringLiteral("?");
+        }
         if (!spec.watchZones.contains(zone)) {
             spec.watchZones.append(zone);
         }

@@ -3,6 +3,7 @@ set(HEADERS
     game/effect_handler.h
     game/defined_resolver.h
     game/effect_support.h
+    game/effect_support_internal.h
     game/server_abstract_participant.h
     game/server_abstract_player.h
     game/server_arrow.h
@@ -84,6 +85,16 @@ add_library(
   game/effect_handler.cpp
   game/defined_resolver.cpp
   game/effect_support.cpp
+  game/effect_support_board_eval.cpp
+  game/effect_support_card_snapshot.cpp
+  game/effect_support_counter_mill.cpp
+  game/effect_support_damage.cpp
+  game/effect_support_draw.cpp
+  game/effect_support_move_verdict.cpp
+  game/effect_support_offer_lifecycle.cpp
+  game/effect_support_replacement_gates.cpp
+  game/effect_support_token_planner.cpp
+  game/effect_support_untap_face_up.cpp
   game/game_state_snapshot.cpp
   game/undo_entries.cpp
   game/rewind_vote.cpp

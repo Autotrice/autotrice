@@ -500,6 +500,11 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
         return Response::RespLoginNeeded;
     }
 
+    // #4662: whitelisted commands are not flood-counted, so the container's size bounds how long it holds the game.
+    if (cont.game_command_size() > Server_AbstractParticipant::MaxGameCommandsPerContainer) {
+        return Response::RespInvalidCommand;
+    }
+
     int roomId;
     int playerId;
     if (!getGameInfo(cont.game_id(), roomId, playerId)) {
@@ -598,6 +603,10 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
     GameEventStorage ges;
     Response::ResponseCode finalResponseCode = Response::RespOk;
     for (int i = cont.game_command_size() - 1; i >= 0; --i) {
+        // #4662: a seat that left (or was removed) with an earlier command runs none of the rest: its zones are gone.
+        if (!participant->isSeatedInGame()) {
+            break;
+        }
         const GameCommand &sc = cont.game_command(i);
         if (logsDebugMessages()) {
             logDebugMessage(QString("game %1 player %2: ").arg(cont.game_id()).arg(playerId) + getSafeDebugString(sc));
