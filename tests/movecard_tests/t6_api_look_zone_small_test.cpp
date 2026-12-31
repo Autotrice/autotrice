@@ -104,6 +104,9 @@ const char *kScripts[][2] = {
     {"tidy", "Name:Test Tidy\nManaCost:B\nTypes:Sorcery\n"
              "A:SP$ ReorderZone | Zone$ Graveyard | Defined$ You | Random$ True\n"},
     {"sort", "Name:Test Sort\nManaCost:B\nTypes:Sorcery\nA:SP$ ReorderZone | Zone$ Graveyard | Defined$ You\n"},
+    {"gather", "Name:Test Gather\nManaCost:B\nTypes:Sorcery\n"
+               "A:SP$ ChangeZoneAll | ChangeType$ Card.Bear | Origin$ Graveyard | Destination$ Library | "
+               "LibraryPosition$ -1 | RandomOrder$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -122,6 +125,7 @@ std::string makeDeck()
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Forest", "main");
     }
+    deck.addCard("Test Gather", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -456,6 +460,24 @@ TEST_F(LookZoneSmallTest, RandomReorderDrawsFromTheServerRng)
     }
     const QList<int> expected{before[5], before[0], before[1], before[2], before[3], before[4]};
     EXPECT_EQ(after, expected);
+}
+
+// CR 701.20 / 706: "put them on the bottom in a random order" draws from the server RNG, not a global generator.
+// With a top-end RNG the bottom order is exact: the last card of the graveyard goes first.
+TEST_F(LookZoneSmallTest, BottomInRandomOrderDrawsFromTheServerRng)
+{
+    HighestRng highest;
+    rng = &highest;
+    startGame();
+    QList<int> moved;
+    for (int i = 0; i < 3; ++i) {
+        moved.append(place(players[0], "Test Bear", ZoneNames::GRAVE)->getId());
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], place(players[0], "Test Gather", ZoneNames::STACK), ges), Response::RespOk);
+    const QList<int> library = ids(players[0], ZoneNames::DECK);
+    ASSERT_GE(library.size(), 3);
+    EXPECT_EQ(library.mid(library.size() - 3), (QList<int>{moved[2], moved[0], moved[1]}));
 }
 
 TEST_F(LookZoneSmallTest, AnEmptyZoneNeedsNoReorder)
