@@ -493,4 +493,74 @@ TEST_F(CloneTargetTest, OtherCloneTargetValuesStayManual)
     }
 }
 
+TEST_F(CloneTargetTest, UndoOfACopyOfACopyRestoresTheEarlierCopyAndItsModsExactly)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Giant");
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find("Clone");
+    GameEventStorage ges;
+    EffectPlan first;
+    ASSERT_EQ(planLine(*this,
+                       "AB$ Clone | Cost$ 2 | CloneTarget$ Targeted | Choices$ Creature.Other | "
+                       "ValidTgts$ Creature.YouCtrl | AddTypes$ Artifact",
+                       nullptr, bear, {}, first, nullptr)
+                  .toStdString(),
+              std::string());
+    QList<ResolveUndoStep> firstSteps;
+    first.effects.first()->execute(ges, firstSteps);
+    const QString copiedFirst = bear->getCopyOf();
+    ASSERT_FALSE(copiedFirst.isEmpty());
+    const CardRulesState::CopyMods modsFirst = bear->getCopyMods();
+    ASSERT_EQ(modsFirst.addTypes, QStringList{"Artifact"});
+    // A copy may become a copy again (CR 707.2): the later one applies over it.
+    put(players[1], "Test Bear");
+    EffectPlan second;
+    ASSERT_EQ(planLine(*this,
+                       "AB$ Clone | Cost$ 2 | CloneTarget$ Targeted | Choices$ Creature.Other | "
+                       "ValidTgts$ Creature.YouCtrl",
+                       nullptr, bear, {}, second, nullptr)
+                  .toStdString(),
+              std::string());
+    QList<ResolveUndoStep> secondSteps;
+    second.effects.first()->execute(ges, secondSteps);
+    EXPECT_TRUE(bear->getCopyMods().addTypes.isEmpty());
+    handler->undo(game, secondSteps.first(), ges);
+    EXPECT_EQ(bear->getCopyOf(), copiedFirst);
+    EXPECT_EQ(bear->getCopyMods().addTypes, modsFirst.addTypes);
+    EXPECT_FALSE(bear->isTempCopy());
+    handler->undo(game, firstSteps.first(), ges);
+    EXPECT_TRUE(bear->getCopyOf().isEmpty());
+    EXPECT_TRUE(bear->getCopyMods().isEmpty());
+}
+
+TEST_F(CloneTargetTest, ACopyOverARunningTemporaryCopyIsRefusedAndTheTemporaryCopyStillEnds)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Giant");
+    EffectPlan temp;
+    ASSERT_EQ(planLine(*this,
+                       "AB$ Clone | Cost$ 2 | CloneTarget$ Targeted | Choices$ Creature.Other | "
+                       "ValidTgts$ Creature.YouCtrl | Duration$ UntilEndOfTurn",
+                       nullptr, bear, {}, temp, nullptr)
+                  .toStdString(),
+              std::string());
+    GameEventStorage ges;
+    QList<ResolveUndoStep> steps;
+    temp.effects.first()->execute(ges, steps);
+    ASSERT_TRUE(bear->isTempCopy());
+    const QString copied = bear->getCopyOf();
+    for (const char *line : {"AB$ Clone | Cost$ 2 | CloneTarget$ Targeted | Choices$ Creature.Other | "
+                             "ValidTgts$ Creature.YouCtrl",
+                             "AB$ Clone | Cost$ 2 | CloneTarget$ Targeted | Choices$ Creature.Other | "
+                             "ValidTgts$ Creature.YouCtrl | Duration$ UntilYourNextTurn"}) {
+        EffectPlan later;
+        EXPECT_FALSE(planLine(*this, line, nullptr, bear, {}, later, nullptr).isEmpty()) << line;
+        EXPECT_TRUE(later.effects.isEmpty()) << line;
+    }
+    EXPECT_EQ(bear->getCopyOf(), copied);
+    EXPECT_TRUE(bear->isTempCopy());
+}
+
 } // namespace

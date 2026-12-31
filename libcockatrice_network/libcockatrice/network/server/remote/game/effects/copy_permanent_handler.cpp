@@ -1234,6 +1234,12 @@ QString becomeCopyBlock(const Server_Card *card)
     if (card->getFaceDown()) {
         return QStringLiteral("%1 can't become a copy by the server; copy by hand").arg(nameOf(card));
     }
+    // A copy that ends later (until end of turn, while a source stays) is a timestamp layer of its own: a later copy
+    // over it would have to survive the earlier one's expiry (CR 613.2a), and the one saved "before" state can't hold
+    // both, so that case stays by hand.
+    if (card->isTempCopy()) {
+        return QStringLiteral("%1 is already a temporary copy; copy by hand").arg(nameOf(card));
+    }
     return {};
 }
 
