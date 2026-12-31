@@ -2,6 +2,8 @@
 // `ExileCtrlOrGrave` materials and the least number to exile. Script lines are copied from Forge card
 // scripts as written; the cards are not copied.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script.h>
@@ -12,10 +14,7 @@ using namespace rules;
 
 namespace
 {
-CardFace faceOf(const QString &text)
-{
-    return CardScript::parse(text).faces.value(0);
-}
+using rules_test::parseFace;
 
 const char *kAltar = "Name:Test Altar\nManaCost:2 B\nTypes:Artifact\n"
                      "K:Craft:2 B B XMin1 ExileCtrlOrGrave<X/Creature.Other>\nSVar:X:Count$xPaid\n";
@@ -95,7 +94,7 @@ TEST(CraftSpecTest, KeepsUnsupportedShapesOut)
 
 TEST(CraftKeywordTest, IsASyntheticSorceryAbility)
 {
-    const CardFace altar = faceOf(QString::fromLatin1(kAltar));
+    const CardFace altar = parseFace(QString::fromLatin1(kAltar));
     ASSERT_EQ(AttachSpec::activatedAbilityCount(altar), 1);
     ScriptAbility ability;
     ASSERT_TRUE(AttachSpec::activatedAbility(altar, 0, ability));
@@ -109,7 +108,7 @@ TEST(CraftKeywordTest, IsASyntheticSorceryAbility)
 
 TEST(CraftKeywordTest, TheAbilityListNumbersEveryCraftKeyword)
 {
-    const CardFace flail = faceOf(QString::fromLatin1(kFlail));
+    const CardFace flail = parseFace(QString::fromLatin1(kFlail));
     ASSERT_EQ(AttachSpec::activatedAbilityCount(flail), 1);
     ScriptAbility ability;
     ASSERT_TRUE(AttachSpec::activatedAbility(flail, 0, ability));
@@ -118,14 +117,14 @@ TEST(CraftKeywordTest, TheAbilityListNumbersEveryCraftKeyword)
 
 TEST(CraftKeywordTest, KeywordSupportReportsTheMaterials)
 {
-    const FaceSupport altar = checkSupport(faceOf(QString::fromLatin1(kAltar)));
+    const FaceSupport altar = checkSupport(parseFace(QString::fromLatin1(kAltar)));
     ASSERT_EQ(altar.keywordLines.size(), 1);
     EXPECT_EQ(altar.keywordLines[0].family, QStringLiteral("Craft"));
     EXPECT_TRUE(altar.keywordLines[0].recognised);
     EXPECT_TRUE(altar.keywordLines[0].reasons.isEmpty()) << altar.keywordLines[0].reasons.join(", ").toStdString();
 
     const FaceSupport unsupported = checkSupport(
-        faceOf(QStringLiteral("Name:Test\nTypes:Artifact\nK:Craft:2 B ExileCtrlOrGrave<1/Creature.nonPurple>")));
+        parseFace(QStringLiteral("Name:Test\nTypes:Artifact\nK:Craft:2 B ExileCtrlOrGrave<1/Creature.nonPurple>")));
     ASSERT_EQ(unsupported.keywordLines.size(), 1);
     EXPECT_FALSE(unsupported.keywordLines[0].reasons.isEmpty());
 }
@@ -133,7 +132,7 @@ TEST(CraftKeywordTest, KeywordSupportReportsTheMaterials)
 TEST(CraftKeywordTest, UnsupportedMaterialStaysManual)
 {
     const CardFace odd =
-        faceOf(QStringLiteral("Name:Test\nTypes:Artifact\nK:Craft:2 B ExileCtrlOrGrave<1/Creature.nonPurple>"));
+        parseFace(QStringLiteral("Name:Test\nTypes:Artifact\nK:Craft:2 B ExileCtrlOrGrave<1/Creature.nonPurple>"));
     ScriptAbility ability;
     ASSERT_TRUE(AttachSpec::activatedAbility(odd, 0, ability));
     EXPECT_FALSE(checkAbilityLink(ability).isEmpty());

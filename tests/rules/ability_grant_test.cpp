@@ -1,5 +1,7 @@
 // Made-up Forge-syntax cards (no card names are special-cased); the shapes are the ones Forge's S: lines use.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/card_script.h>
@@ -13,16 +15,13 @@ using namespace rules;
 
 namespace
 {
-CardFace face(const char *text)
-{
-    return CardScript::parse(QString::fromUtf8(text)).faces.value(0);
-}
+using rules_test::parseFace;
 
 const char *kLordHead = "Name:Test Lord\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n";
 
 CardFace lord(const char *body)
 {
-    return face((QByteArray(kLordHead) + body).constData());
+    return parseFace((QByteArray(kLordHead) + body).constData());
 }
 
 AbilityGrant grantOf(const CardFace &f)
@@ -484,10 +483,10 @@ TEST(AbilityGrant, AGrantedReflectedManaLineThatTargetsIsRefused)
 // An Effect's `Abilities$` carries a targeting Mana line as an activated ability of the effect object.
 TEST(AbilityGrant, AnEffectCarriesAManaLineThatTargets)
 {
-    const CardFace f = face("Name:Test Idol\nManaCost:2\nTypes:Artifact\n"
-                            "A:AB$ Effect | Cost$ T | Duration$ Permanent | Abilities$ A\n"
-                            "SVar:A:AB$ Mana | Cost$ 1 | ActivationZone$ Command | Produced$ C | SubAbility$ B\n"
-                            "SVar:B:DB$ GainLife | ValidTgts$ Player | LifeAmount$ 1\n");
+    const CardFace f = parseFace("Name:Test Idol\nManaCost:2\nTypes:Artifact\n"
+                                 "A:AB$ Effect | Cost$ T | Duration$ Permanent | Abilities$ A\n"
+                                 "SVar:A:AB$ Mana | Cost$ 1 | ActivationZone$ Command | Produced$ C | SubAbility$ B\n"
+                                 "SVar:B:DB$ GainLife | ValidTgts$ Player | LifeAmount$ 1\n");
     const FaceSupport support = checkSupport(f);
     for (const AbilitySupport &ability : support.abilities) {
         EXPECT_TRUE(ability.reasons.isEmpty()) << ability.reasons.join(",").toStdString();

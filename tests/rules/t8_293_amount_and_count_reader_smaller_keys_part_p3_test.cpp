@@ -1,6 +1,8 @@
 // ChangeNum$ 1 beside Defined$ / on ChangeZoneAll, and DigMultiple ChooseAmount$ 1: literal one-card amounts that
 // restate what the move already does. Larger or computed amounts stay refused.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
@@ -9,15 +11,7 @@ using namespace rules;
 
 namespace
 {
-QStringList reasonsOf(const char *script)
-{
-    const FaceSupport s = checkSupport(CardScript::parse(QString::fromLatin1(script)).faces[0]);
-    QStringList out;
-    for (const auto &a : s.abilities) {
-        out << a.reasons;
-    }
-    return out;
-}
+using rules_test::whole_script::reasonsOf;
 
 bool has(const QStringList &r, const char *tag)
 {

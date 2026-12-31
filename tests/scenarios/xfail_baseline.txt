@@ -1,0 +1,7 @@
+# Allowed number of "xfail" scenarios in tests/scenarios/found, per category. xfail_ratchet_test fails when a
+# category goes above its number. Lower the number in the PR that fixes a repro. invariant and undo-mismatch may
+# never go up (the test caps them too).
+support-mismatch 83
+undo-mismatch 0
+invariant 15
+other 8

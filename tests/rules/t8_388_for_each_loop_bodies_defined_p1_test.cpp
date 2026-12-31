@@ -6,6 +6,8 @@
 // alone), so a `Defined$` word the effect readers already know (Imprinted) names exactly that card. Without
 // UseImprinted nothing is imprinted and the same word would name the source's own cards: it stays manual.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
@@ -22,13 +24,7 @@ FaceSupport check(const QString &ability, const QString &svars = QString())
     return checkSupport(CardScript::parse(text).faces[0]);
 }
 
-QString reasonsOf(const FaceSupport &support)
-{
-    if (support.abilities.isEmpty()) {
-        return QStringLiteral("<no ability>");
-    }
-    return support.abilities[0].reasons.join(QLatin1Char(','));
-}
+using rules_test::first_ability::reasonsOf;
 
 const QString kRepeatCardsImprint =
     QStringLiteral("RepeatEach | RepeatCards$ Creature.YouCtrl | UseImprinted$ True | RepeatSubAbility$ DBA");

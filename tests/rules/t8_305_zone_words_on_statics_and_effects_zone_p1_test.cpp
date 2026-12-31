@@ -1,6 +1,8 @@
 // t8-305 (part 1): zone words on ChangeZone effects. A link names the zones its card may come from or go to;
 // these pin which origin/destination lists the shared reader accepts, and which shapes stay manual.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
@@ -10,10 +12,7 @@ using namespace rules;
 namespace
 {
 
-QStringList reasonsOf(const char *line, const QMap<QString, QString> *svars = nullptr)
-{
-    return checkAbilityLink(ScriptAbility::parse(QString::fromLatin1(line)), false, svars);
-}
+using rules_test::ability_link::reasonsOf;
 
 /// Every reason a whole face raises: its static/replacement vetoes and each ability's own.
 QStringList faceReasons(const QString &script)

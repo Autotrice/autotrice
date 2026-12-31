@@ -1,6 +1,8 @@
 // T6u Bookkeeping notes and StoreSVar: the memory links a static chain runs and the StoreSVar expression shapes.
 // Scripts are made-up cards.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
@@ -9,10 +11,7 @@ using namespace rules;
 
 namespace
 {
-QStringList reasonsOf(const char *line, const QMap<QString, QString> *svars = nullptr)
-{
-    return checkAbilityLink(ScriptAbility::parse(QString::fromLatin1(line)), false, svars);
-}
+using rules_test::ability_link::reasonsOf;
 
 bool supported(const char *line, const QMap<QString, QString> *svars = nullptr)
 {

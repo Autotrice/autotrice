@@ -2,7 +2,7 @@
 #define GAME_STATE_DUMP_H
 
 /// Test helper: a text dump of everything a client could see of a game plus the arrows, in a stable order, so two
-/// game states can be compared line by line. Lifted from tests/sim/sim_runner.cpp (dumpState), minus the omniscient
+/// game states can be compared line by line. Lifted from tests/sim/sim_probes.cpp (dumpState), minus the omniscient
 /// Event_GameStateChanged snapshot that needs the simulator's access class.
 
 #include "game/server_arrow.h"

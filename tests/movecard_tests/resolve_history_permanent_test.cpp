@@ -48,20 +48,12 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class ResolveHistoryPermanentTest : public ::testing::Test
+class ResolveHistoryPermanentTest
+    : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    LowestRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
-
     void SetUp() override
     {
-        rng = &testRng;
         server.library.addScript("vanilla", "Name:Test Vanilla\nManaCost:1\nTypes:Creature Test\nPT:2/2\n");
         server.library.addScript(
             "etb", "Name:Test Etb\nManaCost:1\nTypes:Creature Test\nPT:1/1\n"
@@ -69,11 +61,7 @@ protected:
                    "Execute$ TrigDraw | TriggerDescription$ When CARDNAME enters, draw a card.\n"
                    "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1\n");
         server.library.addScript("rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n");
-        for (int i = 0; i < 2; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
+        MoveCardTestBase::SetUp();
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
                           .description = QString(),
@@ -109,15 +97,6 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
     }
 
     Server_Card *toStack(const QString &name)
