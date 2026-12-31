@@ -1324,11 +1324,10 @@ void sacrificeAllAsEntering(Server_Game *game,
                             ResolveRecord &record,
                             GameEventStorage &ges)
 {
-    Server_Game::ReplacementScope replacementScope(game); // CR 614.1: an enter replacement is not a triggered ability
     const rules::ValidSelector selector = rules::ValidSelector::parse(spec.sacrificeAll);
     QList<Server_Card *> others;
     // The helper already drops the entering card and its batch (CR 614.13a), phased-out permanents (CR 702.26b) and any
-    // CantSacrifice static, one by a triggered ability included (it reads the resolving ability). Every other
+    // CantSacrifice static, except one that only stops triggered abilities (the callers' ReplacementScope). Every other
     // permanent that matches is sacrificed (CR 701.21a), so a permanent whose match can't be told leaves the whole
     // sacrifice to the players, as SacrificeAll does: sacrificing the rest and silently keeping it would be wrong.
     for (Server_Card *other : sacrificeCandidates(game, library, spec.sacrificeAll, controller, card)) {
