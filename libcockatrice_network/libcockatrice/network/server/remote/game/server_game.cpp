@@ -2424,7 +2424,7 @@ void Server_Game::noteDoorUnlocked(QObject *cardObject)
     noteCardEvent(rules::TriggerSpec::Event::DoorUnlocked, card);
 }
 
-void Server_Game::noteTransformed(QObject *cardObject, const QString &oldFace, bool manual)
+void Server_Game::noteTransformed(QObject *cardObject, const QString &oldFace, TransformBy cause)
 {
     auto *card = qobject_cast<Server_Card *>(cardObject);
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
@@ -2450,12 +2450,15 @@ void Server_Game::noteTransformed(QObject *cardObject, const QString &oldFace, b
     }
     // Changing a modal double-faced card's face by hand (a card placed wrongly) is not a transform, even though a
     // modal permanent with a creature back face can transform through an effect.
-    if (manual && layout.alternateMode == QLatin1String("Modal")) {
+    if (cause == TransformBy::Hand && layout.alternateMode == QLatin1String("Modal")) {
         return;
     }
     const auto faceOf = [&](const QString &face) { return face.isEmpty() ? layout.faceNames.value(0) : face; };
     if (faceOf(oldFace) == faceOf(card->getActiveFace())) {
         return;
+    }
+    if (cause != TransformBy::Effect && rules->enterPrompts.holdTransform(this, card)) {
+        return; // the queue notes the event once what happens as it transforms is settled
     }
     noteCardEvent(rules::TriggerSpec::Event::Transformed, card);
 }
@@ -3294,7 +3297,7 @@ void Server_Game::showDayNightBoundFaces(GameEventStorage &ges, bool noteEvents)
                                                AttrActiveFace, wanted) == Response::RespOk) {
                 changed = true;
                 if (noteEvents) {
-                    noteTransformed(card, before);
+                    noteTransformed(card, before, TransformBy::Rules);
                 }
             }
         }
@@ -6323,6 +6326,12 @@ void Server_Game::setActivePlayer(int _activePlayer)
     if (!skipUntap) {
         phaseInActivePlayer();
         holdUntapRestricted();
+    }
+    {
+        // #4783: a permanent day or night has just turned asks now, before the upkeep looks at what it became.
+        GameEventStorage transformGes;
+        rules->enterPrompts.advance(this, transformGes);
+        transformGes.sendToGame(this);
     }
     setActivePhase(skipUntap ? UPKEEP_PHASE : 0, /*turnChange=*/true);
     if (!skipUntap) {

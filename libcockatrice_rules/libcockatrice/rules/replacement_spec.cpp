@@ -6133,8 +6133,9 @@ const QSet<QString> &bodyAllowFor(const QString &event)
                                            "Token",         "GainLife",  "DealDamage", "Discard"};
     // t8-832: what a held GameLoss body runs in place of the loss.
     static const QSet<QString> gameLossApis = {"Draw", "SetLife", "ChangeZoneAll"};
-    // t8-1052: what a permanent's own `Event$ Transform` line runs as it turns to that face.
-    static const QSet<QString> transformApis = {"Effect", "ChoosePlayer"};
+    // t8-1052: what a permanent's own `Event$ Transform` line runs as it turns to that face. Another API is
+    // enabled by adding it here (and its limits to linkOk below): every way of transforming then runs it (#4783).
+    static const QSet<QString> transformApis = {"Effect", "ChoosePlayer", "Attach"};
     static const QHash<QString, QSet<QString>> table = {
         {QStringLiteral("Draw"), drawApis},
         {QStringLiteral("DrawCards"), drawApis},
@@ -6222,6 +6223,13 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
         if (link.api == QLatin1String("ChangeZone") &&
             link.param(QStringLiteral("Origin")).contains(QLatin1String("Sideboard"))) {
             // Ring of Ma'ruf: the card comes from outside the game, a hidden pile the body cannot pick from.
+            return false;
+        }
+        if (link.api == QLatin1String("Attach") &&
+            (link.param(QStringLiteral("Object"), QStringLiteral("Self")).trimmed() != QLatin1String("Self") ||
+             !link.has(QStringLiteral("PlayerChoices")))) {
+            // #4783: "as this transforms, attach it to a player" (a Curse). A host among permanents is picked by a
+            // reader that judges the face the permanent still shows, so it stays manual.
             return false;
         }
         if (link.api == QLatin1String("Dig")) {

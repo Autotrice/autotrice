@@ -186,6 +186,7 @@ add_library(
   game/effects/change_x_handler.cpp
   game/effects/gain_control_handler.cpp
   game/effects/set_state_handler.cpp
+  game/effects/transform_lines.cpp
   game/effects/target_only_handler.cpp
   game/effects/phases_handler.cpp
   game/effects/extra_turn_handler.cpp

@@ -1504,6 +1504,9 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     ctx.caster = request.controller;
     ctx.spell = request.source;
     ctx.sourcePermanent = request.source;
+    if (request.spec.events & rules::ReplacementSpec::TransformEvent) {
+        ctx.turningTo = &request.face;
+    }
     ctx.svars = &boundSvars;
     ctx.remembered = remembered.get();
     Server_Player *const controller = request.controller;
