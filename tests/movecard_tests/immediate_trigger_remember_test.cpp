@@ -257,8 +257,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Recycler", "Test Returner", "Test Powerer", "Test Cheap Bolt", "Test Target Returner", "Test Lki Biter",
-          "Test Player Returner", "Test Card Player Reader", "Test Chosen Player", "Test Chosen Carder", "Test Sac Imm", "Test Discard Imm",
-          "Test Selector Discard", "Test Amount Mover", "Test Half Mover", "Test Amount Gapper",
+          "Test Player Returner", "Test Card Player Reader", "Test Chosen Player", "Test Chosen Carder", "Test Sac Imm",
+          "Test Discard Imm", "Test Selector Discard", "Test Amount Mover", "Test Half Mover", "Test Amount Gapper",
           "Test Unrelated Remembered", "Test Carried Remembered", "Test Delay Remembered"}) {
         deck.addCard(name, "main");
     }
@@ -1083,6 +1083,7 @@ TEST_F(ImmediateTriggerRememberTest, TargetedPlayerRefusesWhenTheParentTargetsOn
     drawArrow(p0, spell, p0, ZoneNames::TABLE, bear);
     GameEventStorage ges;
     ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespContextError);
-    EXPECT_TRUE(refusalReason(ges).contains(QStringLiteral("earlier target is a card"))) << refusalReason(ges).toStdString();
+    EXPECT_TRUE(refusalReason(ges).contains(QStringLiteral("earlier target is a card")))
+        << refusalReason(ges).toStdString();
     EXPECT_EQ(reflexiveOnStack(p0), nullptr);
 }
