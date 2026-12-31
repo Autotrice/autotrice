@@ -30,7 +30,9 @@
 #include "effects/seek_make_card.h"
 #include "etb_counter.h"
 #include "hand_size_static.h"
+#include "keyword_diagnosis.h"
 #include "keyword_grant.h"
+#include "keyword_registry.h"
 #include "link_condition.h"
 #include "link_facts.h"
 #include "mana_ability.h"
@@ -9612,6 +9614,1852 @@ static bool castForCostKeyword(const CardFace &face, const QString &family, QStr
     return true;
 }
 
+static bool diagnoseEnchant(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    AttachSpec::Enchant &enchant = k.enchant;
+    if (AttachSpec::parseEnchant(line, enchant)) {
+        entry.recognised = true;
+        if (!enchant.isSupported()) {
+            entry.reasons.append(QStringLiteral("keyword:Enchant.selector"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseEquipShape(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    AttachSpec::Equip &equip = k.equip;
+    if (AttachSpec::parseEquip(line, equip)) {
+        entry.recognised = true;
+        // KW-COST-FORMS: any cost the cost reader knows (mana, PayLife, Sac, Discard, ...) is a shape; the
+        // equip itself is paid by hand for the non-mana parts. `X` is read when the line says what it is.
+        const bool xAlternative = equip.extras.contains(QLatin1String("XAlternative$")) &&
+                                  equip.extras.contains(QLatin1String("Number$ConvertedManaCost"));
+        if (!keywordCostReadable(equip.cost, face.svars, xAlternative)) {
+            entry.reasons.append(QStringLiteral("keyword:Equip.cost"));
+        }
+        if (!equip.selector.isSupported()) {
+            entry.reasons.append(QStringLiteral("keyword:Equip.selector"));
+        }
+        if (equip.hasReduceCost &&
+            (!keywordExtraAmountReadable(equip.extras, QStringLiteral("ReduceCost"), face.svars) ||
+             !keywordExtraAmountReadable(equip.extras, QStringLiteral("RaiseCost"), face.svars))) {
+            entry.reasons.append(QStringLiteral("keyword:Equip.reducecost"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseEquip(KeywordLine &k)
+{
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Equip")) {
+        entry.recognised = true;
+        entry.reasons.append(QStringLiteral("keyword:Equip.shape"));
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseMorph(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Morph") || entry.family == QLatin1String("Megamorph") ||
+        entry.family == QLatin1String("Disguise")) {
+        // KW-MORPH: the turn-face-up cost. A non-mana cost (Reveal, Discard, Sac, ...) is paid by hand; only its
+        // shape is read here. `CardManaCost` is the card's own mana cost, which the face knows.
+        entry.recognised = true;
+        QString costText = line.section(QLatin1Char(':'), 1, 1).trimmed();
+        costText.replace(QLatin1String("CardManaCost"),
+                         face.manaCost.trimmed().isEmpty() ? QStringLiteral("0") : face.manaCost.trimmed());
+        if (!keywordCostReadable(Cost::parse(costText), face.svars)) {
+            entry.reasons.append(QStringLiteral("keyword:%1.cost").arg(entry.family));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseAltCast(KeywordLine &k)
+{
+    KeywordSupport &entry = k.entry;
+    const auto prefixed = [&k](const QStringList &reasons) { k.prefixed(reasons); };
+    const AltCastSpec &alt = k.alt;
+    if (alt.kind != AltCastSpec::None) {
+        entry.recognised = true;
+        prefixed(alt.reasons);
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseETBReplacement(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    const auto prefixed = [&k](const QStringList &reasons) { k.prefixed(reasons); };
+    if (line.startsWith(QLatin1String("ETBReplacement:Copy:")) && !EtbChooseSpec::parseLine(line, face).exileChoice) {
+        // "Enters as a copy": judged by the same whole-face parse the server runs (server_enter_copy.cpp), so a
+        // face with two copy lines reports etbcopy:several on each, as the server would refuse it.
+        entry.recognised = true;
+        prefixed(EtbCopySpec::parse(face).unsupported);
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseEtbOtherCounter(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    const auto prefixed = [&k](const QStringList &reasons) { k.prefixed(reasons); };
+    if (const EtbOtherCounter other = EtbOtherCounter::parse(line, face.svars); other.present) {
+        entry.recognised = true; // applied by server_etb_counters.cpp as another creature enters
+        prefixed(other.unsupported);
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseEtbPrepared(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    const auto prefixed = [&k](const QStringList &reasons) { k.prefixed(reasons); };
+    if (const EtbPrepared prepared = EtbPrepared::parse(line, face.svars); prepared.present) {
+        entry.recognised = true; // PREPARED-2: applied by server_etb_counters.cpp as the permanent enters
+        prefixed(prepared.unsupported);
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseEtbChoose(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    const auto prefixed = [&k](const QStringList &reasons) { k.prefixed(reasons); };
+    if (const EtbChooseSpec choose = EtbChooseSpec::parseLine(line, face); choose.present) {
+        entry.recognised = true;
+        prefixed(choose.unsupported);
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseEvoke(KeywordLine &k)
+{
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Evoke")) {
+        // KW-EVOKE: CardScript::parse expands the keyword into an AlternativeCost static and a sacrifice trigger,
+        // which the `S:` and `T:` checks judge; a cost the static can't read is reported there.
+        entry.recognised = true;
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseOverload(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    KeywordSupport &entry = k.entry;
+    const auto prefixed = [&k](const QStringList &reasons) { k.prefixed(reasons); };
+    QString &reason = k.reason;
+    if (entry.family == QLatin1String("Overload")) {
+        // KW-OVERLOAD: CardScript::parse expands the keyword into an AlternativeCost static (judged by the `S:`
+        // checks) and stores the "each" form of the spell, judged here like any chain. No stored form: the spell
+        // line has no "each" version the server knows, so overloading stays manual.
+        entry.recognised = true;
+        if (!face.svars.contains(kOverloadSpellSVar)) {
+            QString reason;
+            for (const ScriptAbility &a : face.abilities) {
+                if (a.kind == QLatin1String("SP")) {
+                    overloadedSpell(a, face.svars, reason);
+                    break;
+                }
+            }
+            entry.reasons.append(QStringLiteral("keyword:Overload.") +
+                                 (reason.isEmpty() ? QStringLiteral("spell") : reason));
+        } else {
+            prefixed(checkAbilityChain(face, ScriptAbility::parse(face.svars.value(kOverloadSpellSVar))));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseAwaken(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Awaken")) {
+        // KW-AWAKEN: CardScript::parse expands `Awaken:<N>:<cost>` into an AlternativeCost static and two
+        // `Condition$ Kicked` links (judged by the `S:` and `A:` checks); a line it could not expand has no such
+        // links.
+        entry.recognised = true;
+        if (!face.svars.contains(keywordSVar(u"AwakenCounters"))) {
+            entry.reasons.append(QStringLiteral("keyword:Awaken.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseExploit(KeywordLine &k)
+{
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Exploit")) {
+        // KW-EXPLOIT: CardScript::parse expands the keyword into an enters trigger, judged by the `T:` checks.
+        entry.recognised = true;
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseFabricate(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Fabricate")) {
+        // KW-FABRICATE: CardScript::parse expands `Fabricate:<N>` (integer N >= 1) into an enters trigger with a
+        // GenericChoice between N +1/+1 counters and N Servo tokens, judged by the `T:` checks. Another shape
+        // (X, a missing amount) is not expanded and stays manual.
+        entry.recognised = true;
+        const QStringList parts = line.split(QLatin1Char(':'));
+        bool isInt = false;
+        const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&isInt) : 0;
+        if (!isInt || amount < 1) {
+            entry.reasons.append(QStringLiteral("keyword:Fabricate.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseChampion(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Champion")) {
+        // KW-CHAMPION: CardScript::parse expands `Champion:<types>` into an enters trigger (exile another creature
+        // of the type or sacrifice this) and a leaves trigger returning it, judged by the `T:` checks. A type that
+        // is not a plain word is not expanded and stays manual.
+        entry.recognised = true;
+        if (!face.svars.contains(keywordSVar(u"ChampionExile"))) {
+            entry.reasons.append(QStringLiteral("keyword:Champion.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseCumulativeUpkeep(KeywordLine &k)
+{
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Cumulative upkeep")) {
+        // KW-CUMULATIVE-UPKEEP: CardScript::parse expands the keyword into an Upkeep trigger, which the `T:` checks
+        // judge like any other (a non-mana cost shows there as `unless:cost:<cost>`).
+        entry.recognised = true;
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseEcho(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Echo")) {
+        // KW-ECHO: CardScript::parse expands `Echo:<cost>` into an upkeep trigger gated on
+        // cameUnderControlSinceLastUpkeep, judged by the `T:` checks. A line it could not expand has no such
+        // trigger, and a cost UnlessSpec can't read (Echo:X without a readable X) is not charged: both stay manual.
+        entry.recognised = true;
+        const ScriptAbility pay = ScriptAbility::parse(face.svars.value(keywordSVar(u"EchoPay")));
+        if (!pay.isValid() || !UnlessSpec::parse(pay, &face.svars).isSupported()) {
+            entry.reasons.append(QStringLiteral("keyword:Echo.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseVanishing(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Vanishing") || entry.family == QLatin1String("Fading")) {
+        // KW-VANISHING / KW-FADING: CardScript::parse expands the keyword into an etbCounter (judged as its own
+        // `K:` line), an Upkeep trigger and the sacrifice, which the `T:` checks judge. A line it could not expand
+        // has no such trigger.
+        entry.recognised = true;
+        const bool expanded = entry.family == QLatin1String("Vanishing")
+                                  ? face.svars.contains(keywordSVar(u"VanishingRemove"))
+                                  : face.svars.contains(keywordSVar(u"FadingRemove"));
+        if (!expanded) {
+            entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseAffinity(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    const auto prefixed = [&k](const QStringList &reasons) { k.prefixed(reasons); };
+    if (entry.family == QLatin1String("Affinity")) {
+        entry.recognised = true;
+        prefixed(CostModifier::fromAffinityKeyword(line).reasons);
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseUndaunted(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Undaunted")) {
+        // KW-UNDAUNTED: CostPayer reduces the spell's cost by {1} per opponent (CR 702.125); only the bare keyword.
+        entry.recognised = true;
+        if (line.trimmed() != QLatin1String("Undaunted")) {
+            entry.reasons.append(QStringLiteral("keyword:Undaunted.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseConvoke(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Convoke")) {
+        // KW-CONVOKE: CostPayer lets the caster tap creatures to pay (CR 702.51); only the bare keyword is a shape.
+        entry.recognised = true;
+        if (line.trimmed() != QLatin1String("Convoke")) {
+            entry.reasons.append(QStringLiteral("keyword:Convoke.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseSuspend(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Suspend")) {
+        // KW-SUSPEND: CardScript::parse expands `Suspend:<N>:<cost>` (integer N >= 1, plain cost) into a hand
+        // ability, an upkeep trigger in exile and its SVars, judged by the `A:`/`T:` checks. `Suspend:X` needs
+        // `SVar:X:Count$xPaid` and an X in the cost; odd costs stay manual.
+        entry.recognised = true;
+        const QStringList parts = line.split(QLatin1Char(':'));
+        bool isInt = false;
+        const int time = parts.size() == 3 ? parts[1].trimmed().toInt(&isInt) : 0;
+        const QString cost = parts.size() == 3 ? parts[2].trimmed() : QString();
+        // SUSPEND-X: `Suspend:X:<cost with X>` with `SVar:X:Count$xPaid` is expanded like the integer form.
+        const bool xTime = parts.size() == 3 && parts[1].trimmed() == QLatin1String("X") &&
+                           cost.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("X")) &&
+                           face.svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$xPaid");
+        if (((!isInt || time < 1) && !xTime) || cost.isEmpty() || cost.contains(QLatin1Char('|')) ||
+            cost.contains(QLatin1Char('$'))) {
+            entry.reasons.append(QStringLiteral("keyword:Suspend.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseReconfigure(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Reconfigure")) {
+        // KW-RECONFIGURE: AttachSpec::synthesizeReconfigure expands `Reconfigure:<cost>` into a gated Attach, a
+        // gated Unattach and a "not a creature while attached" static, judged by the `A:`/`S:` checks. A cost
+        // the expansion won't take (empty, `|`, `$`, more fields) or can't pay stays manual.
+        entry.recognised = true;
+        QString cost;
+        if (!AttachSpec::parseReconfigure(line, cost) || !Cost::parse(cost).isSupported()) {
+            entry.reasons.append(QStringLiteral("keyword:Reconfigure.cost"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseNinjutsu(KeywordLine &k)
+{
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Ninjutsu")) {
+        // KW-NINJUTSU: CardScript::parse expands `Ninjutsu:<cost>` into an activated ChangeZone from the hand,
+        // which the `A:` checks judge; `Ninjutsu:<cost>:Commander` adds the same ability from the command zone.
+        entry.recognised = true;
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseReplicate(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Replicate")) {
+        // REPLICATE: CardScript::parse writes the copy trigger; the optional cost is paid with the cast
+        // (CostPayer). A cost the payment can't plan (not a plain mana cost) stays manual.
+        entry.recognised = true;
+        const AltCastSpec replicate = AltCastSpec::parse(line.trimmed());
+        if (!replicate.isSupported() || !replicate.cost.parts.isEmpty()) {
+            entry.reasons.append(QStringLiteral("keyword:Replicate.cost"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseRepeatedCost(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("RepeatedCost")) {
+        // PSEUDO-KICKER: written by CardScript::parse; the cost is paid with the cast (CostPayer).
+        entry.recognised = true;
+        if (!AltCastSpec::parse(line.trimmed()).isSupported()) {
+            entry.reasons.append(QStringLiteral("keyword:RepeatedCost.cost"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseAnnouncedCost(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("AnnouncedCost")) {
+        // ANNOUNCED-COST: written by CardScript::parse; asked as the spell is cast and paid with it (CostPayer).
+        entry.recognised = true;
+        if (!AltCastSpec::parse(line.trimmed()).isSupported()) {
+            entry.reasons.append(QStringLiteral("keyword:AnnouncedCost.cost"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseStorm(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (line.trimmed() == QLatin1String("Storm") || line.trimmed() == QLatin1String("Gravestorm")) {
+        // KW-STORM / KW-GRAVESTORM: CardScript::parse writes it as a SpellCast self trigger that copies the spell;
+        // the trigger and its SVars are checked as ordinary lines, so the keyword itself is recognised.
+        entry.recognised = true;
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseDemonstrate(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (line.trimmed() == QLatin1String("Demonstrate")) {
+        // KW-DEMONSTRATE (CR 702.144a): CardScript::parse writes it as a SpellCast self trigger whose chain makes
+        // the optional copy and the chosen opponent's copy; the trigger and its SVars are checked as ordinary
+        // lines.
+        entry.recognised = true;
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseDevoid(KeywordLine &k)
+{
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Devoid")) {
+        entry.recognised = true; // KW-DEVOID: colourless in all zones, applied where colours are read (factsOf)
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseMobilize(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Mobilize")) {
+        // KW-MOBILIZE: CardScript::parse expands `Mobilize:<N>` into an Attacks trigger running `DB$ Token`, which
+        // the `T:` and effect checks judge. `Mobilize:X` is read when the face defines X; the tokens are made by
+        // hand (only a plain N is expanded).
+        entry.recognised = true;
+        const QStringList parts = line.trimmed().split(QLatin1Char(':'));
+        bool ok = false;
+        const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+        if ((!ok || amount < 1) && !keywordXAmountReadable(line, face.svars)) {
+            entry.reasons.append(QStringLiteral("keyword:Mobilize.amount"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseStickerSheet(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("StickerSheet")) {
+        // STICKERSHEET: the sheet is read into stickers by parseStickerSheet; a sheet naming a sticker that is
+        // missing or of an unknown kind stays manual. Putting a sticker on a permanent is the PutSticker API
+        // (effects/put_sticker.cpp).
+        entry.recognised = true;
+        if (parseStickerSheet(line, face.svars).isEmpty()) {
+            entry.reasons.append(QStringLiteral("keyword:StickerSheet.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseRollAdjust(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (isRollAdjustKeyword(line)) {
+        // ROLL-ADJUST: CardScript::parse expands the keyword into a `Mode$ RollDiceIncrement` static, which the
+        // `S:` check judges (a missing or malformed SVar shows up there).
+        entry.recognised = true;
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseFirebending(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Firebending")) {
+        // KW-FIREBENDING: CardScript::parse expands `Firebending:<N>` into an Attacks trigger running
+        // `DB$ Mana` with `CombatMana$ True`, which the `T:` and effect checks judge. An amount the expansion can't
+        // read stays manual by name, here and on that trigger.
+        entry.recognised = true;
+        if (firebendingAmount(line, face.svars).isEmpty()) {
+            entry.reasons.append(QStringLiteral("keyword:Firebending.amount"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnosePartnerWith(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (line.trimmed().startsWith(QLatin1String("Partner with:"))) {
+        // KW-PARTNER-WITH: CardScript::parse expands the keyword into an enters trigger running a targeted
+        // `DB$ ChangeZone` library search, which the `T:` and effect checks judge. Commander pairing itself is
+        // advisory (commander_pairing.cpp).
+        // A name CardScript::parse skips (empty, or with `| $ + . \`) gets no trigger and stays manual.
+        entry.recognised = true;
+        const QString partnerName = line.trimmed().mid(13).split(QLatin1Char(':')).value(0).trimmed();
+        if (partnerName.isEmpty() || partnerName.contains(QLatin1Char('|')) || partnerName.contains(QLatin1Char('$')) ||
+            partnerName.contains(QLatin1Char('+')) || partnerName.contains(QLatin1Char('.')) ||
+            partnerName.contains(QLatin1Char('\\'))) {
+            entry.reasons.append(QStringLiteral("keyword:Partner with.name"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseCombatSentence(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (line.trimmed() == QLatin1String("Decayed") ||
+        line.trimmed() == QLatin1String("CARDNAME can't attack or block.") ||
+        line.trimmed() == QLatin1String("CARDNAME must be blocked if able.") ||
+        line.trimmed() == QLatin1String("All creatures able to block CARDNAME do so.") ||
+        line.trimmed() == QLatin1String("CARDNAME must be blocked by two or more creatures if able.") ||
+        line.trimmed() == QLatin1String("CARDNAME must be blocked by exactly one creature if able.") ||
+        line.trimmed() == QLatin1String("CARDNAME can only attack alone.") ||
+        CombatRestriction::isCompanionOrFilteredKeyword(line)) {
+        // KW-COMBAT-SENTENCE / KW-DECAYED: CardScript::parse expands the line into a `Mode$ Continuous |
+        // AddHiddenKeyword$` static (and, for Decayed, an Attacks trigger with a delayed sacrifice), which the
+        // `S:` and `T:` checks judge.
+        entry.recognised = true;
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseDamageAssignmentSentence(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (line.trimmed() == QLatin1String("You may assign CARDNAME's combat damage divided as you choose among defending "
+                                        "player and/or any number of creatures they control.") ||
+        line.trimmed() == QLatin1String("If CARDNAME is unblocked, you may have it assign its combat damage "
+                                        "to a creature defending player controls.")) {
+        // KW-COMBAT-DIVISION: the combat damage step asks the attacker's controller how it divides (the keyword
+        // text is read from the card's keywords there).
+        entry.recognised = true;
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseProwess(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (line.trimmed() == QLatin1String("Prowess")) {
+        // KW-PROWESS: CardScript::parse expands the keyword into a synthetic SpellCast trigger, which the
+        // `T:` checks judge like any other trigger.
+        entry.recognised = true;
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseExalted(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Exalted")) {
+        // KW-EXALTED: CardScript::parse expands the plain keyword into an Attacks trigger (Alone$ True) running
+        // a Pump, which the `T:` and effect checks judge. Any parameter is another shape.
+        entry.recognised = true;
+        if (line.trimmed() != QLatin1String("Exalted")) {
+            entry.reasons.append(QStringLiteral("keyword:Exalted.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseEnlist(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Enlist")) {
+        // KW-ENLIST: CardScript::parse expands the plain keyword into an `OptionalAttackCost | Cost$ Enlist`
+        // static, which the `S:` check judges; the server's offer resolves it as `DB$ AttackEnlist`. A parameter is
+        // another shape and stays manual.
+        entry.recognised = true;
+        if (line.trimmed() != QLatin1String("Enlist")) {
+            entry.reasons.append(QStringLiteral("keyword:Enlist.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseBushido(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Bushido")) {
+        // KW-BUSHIDO: CardScript::parse expands Bushido:<N> (a plain positive integer) into Blocks and
+        // AttackerBlocked triggers sharing one Pump SVar, which the `T:` and effect checks judge. X or any
+        // other shape is not expanded and stays manual by name.
+        entry.recognised = true;
+        const QStringList parts = line.trimmed().split(QLatin1Char(':'));
+        bool ok = false;
+        const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+        if (!ok || amount < 1) {
+            entry.reasons.append(QStringLiteral("keyword:Bushido.amount"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseRampage(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Rampage")) {
+        // KW-RAMPAGE: CardScript::parse expands Rampage:<N> (a plain positive integer) into an AttackerBlocked
+        // trigger whose Pump counts the blockers beyond the first. X or another shape stays manual by name.
+        entry.recognised = true;
+        const QStringList parts = line.trimmed().split(QLatin1Char(':'));
+        bool ok = false;
+        const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+        if (!ok || amount < 1) {
+            entry.reasons.append(QStringLiteral("keyword:Rampage.amount"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseFlanking(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Flanking")) {
+        // KW-FLANKING: CardScript::parse expands the plain keyword into an AttackerBlockedByCreature trigger
+        // running a Pump on the blocker, which the `T:` and effect checks judge. Any parameter is another shape.
+        entry.recognised = true;
+        if (line.trimmed() != QLatin1String("Flanking")) {
+            entry.reasons.append(QStringLiteral("keyword:Flanking.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseProvoke(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Provoke")) {
+        // KW-PROVOKE: CardScript::parse expands the plain keyword into an Attacks trigger (OptionalDecider$) whose
+        // chain untaps the defender's creature and marks it must-block, which the `T:` and effect checks judge.
+        // Any parameter is another shape and stays manual.
+        entry.recognised = true;
+        if (line.trimmed() != QLatin1String("Provoke")) {
+            entry.reasons.append(QStringLiteral("keyword:Provoke.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseStartYourEngines(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (line.trimmed() == QLatin1String("Start your engines")) {
+        // SPEED: the server gives the controller speed 1 when the permanent enters and they have none
+        // (Server_AbstractPlayer::moveCard); the speed rises in Server_Player::noteLifeLost.
+        entry.recognised = true;
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseCrew(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Crew")) {
+        // KW-CREW: `K:Crew:N` is the activated ability `AB$ Crew`. `Crew:X` is read when the face defines X;
+        // crewing for a variable power stays manual (the server needs an integer at activation).
+        entry.recognised = true;
+        int crewPower = 0;
+        int crewLimit = 0;
+        if (!AttachSpec::parseCrew(line, crewPower, crewLimit) && !keywordXAmountReadable(line, face.svars)) {
+            entry.reasons.append(QStringLiteral("keyword:Crew.power"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseSaddle(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Saddle")) {
+        // KW-SADDLE: `K:Saddle:N` is the activated ability `AB$ Saddle`. `Saddle:X` is read when the face
+        // defines X; saddling for a variable power stays manual.
+        entry.recognised = true;
+        int saddlePower = 0;
+        if (!AttachSpec::parseSaddle(line, saddlePower) && !keywordXAmountReadable(line, face.svars)) {
+            entry.reasons.append(QStringLiteral("keyword:Saddle.power"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseOutlast(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Outlast")) {
+        // KW-OUTLAST: `Outlast:<cost>` is the sorcery-speed activated ability; the cost shape is read here, the
+        // activation itself is the printed ability's own.
+        entry.recognised = true;
+        const QString costText = line.section(QLatin1Char(':'), 1, 1).trimmed();
+        if (!keywordCostReadable(Cost::parse(costText), face.svars)) {
+            entry.reasons.append(QStringLiteral("keyword:Outlast.cost"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseWard(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Ward")) {
+        // KW-WARD: `Ward:<cost>`. A non-mana cost (PayLife, Discard, Sac, Waterbend, ...) is paid by hand; only its
+        // shape is read. `Ward:<SVar>` is the variable amount the face defines.
+        entry.recognised = true;
+        const QString costText = line.section(QLatin1Char(':'), 1, 1).trimmed();
+        if (!isVariableWard(line, face.svars, nullptr) && !keywordCostReadable(Cost::parse(costText), face.svars)) {
+            entry.reasons.append(QStringLiteral("keyword:Ward.cost"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseStation(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Station")) {
+        // KW-STATION: the activated ability `AB$ Station`. Its `Station$ N` statics are judged as `S:` lines.
+        entry.recognised = true;
+        if (!AttachSpec::isStation(line)) {
+            entry.reasons.append(QStringLiteral("keyword:Station.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseCraft(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    const auto prefixed = [&k](const QStringList &reasons) { k.prefixed(reasons); };
+    if (entry.family == QLatin1String("Craft")) {
+        // KW-CRAFT: `K:Craft` is the activated ability `AB$ Craft`; CraftSpec reads its cost and materials.
+        entry.recognised = true;
+        const CraftSpec craft = CraftSpec::parse(line);
+        prefixed(craft.reasons);
+        if (!craft.present) {
+            entry.reasons.append(QStringLiteral("keyword:Craft.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseSoulbond(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (line.trimmed() == QLatin1String("Soulbond")) {
+        // E5 KW-SOULBOND: CardScript::parse expands the bare keyword into its two pairing triggers
+        // (`DB$ Soulbond`), which the `T:` and effect checks judge. Any parameter is another shape.
+        entry.recognised = true;
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseRipple(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Ripple")) {
+        // KW-RIPPLE: CardScript::parse expands `Ripple:<N>` (integer N >= 1) into a SpellCast trigger on the spell
+        // itself running `DB$ Ripple`, which the `T:` and effect checks judge. Any other shape stays manual.
+        entry.recognised = true;
+        bool ok = false;
+        const int amount = line.trimmed().mid(7).trimmed().toInt(&ok);
+        if (!line.trimmed().startsWith(QLatin1String("Ripple:")) || !ok || amount < 1) {
+            entry.reasons.append(QStringLiteral("keyword:Ripple.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseCascade(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (line.trimmed() == QLatin1String("Cascade")) {
+        // KW-CASCADE: CardScript::parse expands the keyword into a synthetic SpellCast trigger (Card.Self) running
+        // `DB$ Cascade`, which the `T:` and effect checks judge like any other trigger.
+        entry.recognised = true;
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseRebound(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Rebound")) {
+        // KW-REBOUND: CardScript::parse expands the bare keyword into an exile upkeep trigger; the server exiles
+        // the resolving spell with a REBOUND counter. Any parameter is another shape and stays manual.
+        entry.recognised = true;
+        if (line.trimmed() != QLatin1String("Rebound")) {
+            entry.reasons.append(QStringLiteral("keyword:Rebound.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseParadigm(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Paradigm")) {
+        // KW-PARADIGM: CardScript::parse expands the bare keyword into the ParadigmTrigger / ParadigmCast SVars;
+        // the server exiles the resolving spell and arms a per-player, per-name effect that runs them each first
+        // main phase. Any parameter is another shape.
+        entry.recognised = true;
+        if (line.trimmed() != QLatin1String("Paradigm")) {
+            entry.reasons.append(QStringLiteral("keyword:Paradigm.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseEpic(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Epic")) {
+        // KW-EPIC: CardScript::parse expands the bare keyword on an instant or sorcery with one spell line into the
+        // permanent cast lock and the upkeep copy. Any other shape stays manual.
+        entry.recognised = true;
+        const bool spell =
+            face.types.contains(QLatin1String("Instant")) || face.types.contains(QLatin1String("Sorcery"));
+        if (line.trimmed() != QLatin1String("Epic") || !spell || !face.svars.contains(keywordSVar(u"EpicEffect"))) {
+            entry.reasons.append(QStringLiteral("keyword:Epic.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseCipher(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Cipher")) {
+        // KW-CIPHER: CardScript::parse expands the bare keyword on an instant or sorcery into the post-resolution
+        // encode trigger and the combat-damage trigger the exiled card runs. Any other shape stays manual.
+        entry.recognised = true;
+        const bool spell =
+            face.types.contains(QLatin1String("Instant")) || face.types.contains(QLatin1String("Sorcery"));
+        if (line.trimmed() != QLatin1String("Cipher") || !spell) {
+            entry.reasons.append(QStringLiteral("keyword:Cipher.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseDevour(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    const auto prefixed = [&k](const QStringList &reasons) { k.prefixed(reasons); };
+    if (entry.family == QLatin1String("Devour")) {
+        entry.recognised = true;
+        const EtbDevour devour = EtbDevour::parse(line);
+        prefixed(devour.unsupported);
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseAmplify(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Amplify")) {
+        // KW-AMPLIFY: CardScript::parse expands `Amplify:N` into the Reveal enter prompt line; a second Amplify or
+        // a count it can't read is not expanded and stays manual.
+        entry.recognised = true;
+        bool countOk = false;
+        const int n = line.section(QLatin1Char(':'), 1).trimmed().toInt(&countOk);
+        if (!countOk || n <= 0 || n > 99) {
+            entry.reasons.append(QStringLiteral("keyword:Amplify.count"));
+        } else if (!face.svars.contains(keywordSVar(u"AmplifyReveal"))) {
+            entry.reasons.append(QStringLiteral("keyword:Amplify.several"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseBackup(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    const auto prefixed = [&k](const QStringList &reasons) { k.prefixed(reasons); };
+    if (entry.family == QLatin1String("Backup")) {
+        // BACKUP: applied as the creature enters (server_enter_copy.cpp asks for the target,
+        // server_etb_counters.cpp puts the counters, the Animate handler grants the SVar's abilities). The keyword
+        // line has no target of its own: the SVar must be an Animate the server runs on the chosen creature.
+        entry.recognised = true;
+        const EtbBackup backup = EtbBackup::parse(line);
+        prefixed(backup.unsupported);
+        if (backup.unsupported.isEmpty() && !backup.isValid()) {
+            entry.reasons.append(QStringLiteral("keyword:Backup.shape"));
+        } else if (backup.isValid()) {
+            prefixed(backupGrantProblems(backup.svar, face.svars));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseProtection(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (const ProtectionSpec protection = ProtectionSpec::parse(line); protection.present) {
+        // KW-PROTECTION: `Protection from <colour|everything|each color>` and `Protection:<ValidCard>[:<text>]`.
+        entry.family = QStringLiteral("Protection");
+        entry.recognised = true;
+        if (!protection.everything && !protection.eachColor && !protection.selector.isSupported()) {
+            entry.reasons.append(QStringLiteral("keyword:Protection.selector"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseEtbCounter(KeywordLine &k)
+{
+    KeywordSupport &entry = k.entry;
+    const auto prefixed = [&k](const QStringList &reasons) { k.prefixed(reasons); };
+    const EtbCounter &etb = k.etb;
+    if (entry.family == QLatin1String("etbCounter")) {
+        entry.recognised = true;
+        prefixed(etb.unsupported);
+        if (etb.unsupported.isEmpty() && !etb.isValid()) {
+            entry.reasons.append(QStringLiteral("keyword:etbCounter.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseLevelUp(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Level up") || entry.family == QLatin1String("Transmute") ||
+        entry.family == QLatin1String("Transfigure") || entry.family == QLatin1String("Reinforce")) {
+        // KW-HAND-SELF-COST: CardScript::parse expands the keyword into an activated ability (judged by the `A:`
+        // checks) whose cost discards or sacrifices this card. A line it could not expand (a cost with a
+        // parameter, a bad amount, a second Transmute reading the first one's SVar) stays manual.
+        entry.recognised = true;
+        const QStringList parts = line.split(QLatin1Char(':'));
+        const bool reinforce = entry.family == QLatin1String("Reinforce");
+        bool shape = parts.size() == (reinforce ? 3 : 2) && !parts.last().trimmed().isEmpty() &&
+                     !parts.last().contains(QLatin1Char('$')) && !parts.last().contains(QLatin1Char('|'));
+        if (shape && reinforce) {
+            bool isInt = false;
+            const int number = parts[1].trimmed().toInt(&isInt);
+            shape = parts[1].trimmed() == QLatin1String("X") ? !face.svars.value(keywordSVar(u"ReinforceX")).isEmpty()
+                                                             : (isInt && number >= 1);
+        }
+        if (shape && (entry.family == QLatin1String("Transmute") || entry.family == QLatin1String("Transfigure") ||
+                      (reinforce && parts[1].trimmed() == QLatin1String("X")))) {
+            // CardScript::parse expands only the first such line (the others would read its SVar), so a second
+            // line of the family has no ability of its own.
+            int sameKind = 0;
+            for (const QString &other : face.keywords) {
+                const QStringList otherParts = other.split(QLatin1Char(':'));
+                if (otherParts[0].trimmed() == entry.family &&
+                    (!reinforce || (otherParts.size() > 1 && otherParts[1].trimmed() == QLatin1String("X")))) {
+                    ++sameKind;
+                }
+            }
+            shape = sameKind == 1;
+        }
+        if (shape && entry.family == QLatin1String("Transmute")) {
+            shape = face.svars.value(keywordSVar(u"TransmuteX")) == QLatin1String("Discarded$CardManaCost");
+        }
+        if (shape && entry.family == QLatin1String("Transfigure")) {
+            shape = face.svars.value(keywordSVar(u"TransfigureX")) == QLatin1String("Sacrificed$CardManaCost");
+        }
+        if (!shape) {
+            entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseScavenge(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Scavenge")) {
+        // KW-GRAVE-SELF-EXILE: CardScript::parse expands Scavenge into an activated ability (judged by the `A:`
+        // checks) whose cost exiles this card from the graveyard. A second Scavenge line stays manual. Embalm and
+        // Eternalize (CR 702.128a, 702.129a) are expanded by graveyardTokenCopyAbility.
+        entry.recognised = true;
+        const QStringList parts = line.split(QLatin1Char(':'));
+        bool shape = parts.size() == 2 && !parts.last().trimmed().isEmpty() &&
+                     !parts.last().contains(QLatin1Char('$')) && !parts.last().contains(QLatin1Char('|')) &&
+                     !parts.last().contains(QLatin1Char('<'));
+        if (shape && entry.family == QLatin1String("Scavenge")) {
+            int sameKind = 0;
+            for (const QString &other : face.keywords) {
+                sameKind += other.split(QLatin1Char(':'))[0].trimmed() == entry.family ? 1 : 0;
+            }
+            shape = sameKind == 1 && face.svars.value(keywordSVar(u"ScavengeX")) == QLatin1String("Exiled$CardPower");
+        }
+        if (!shape) {
+            entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseEmbalm(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Embalm") || entry.family == QLatin1String("Eternalize")) {
+        // CardScript::parse writes the first Embalm line as an activated ability (judged by the `A:` checks). A
+        // cost it can't write, or a second line, stays manual.
+        entry.recognised = true;
+        int sameKind = 0;
+        for (const QString &other : face.keywords) {
+            sameKind += other.section(QLatin1Char(':'), 0, 0).trimmed() == entry.family ? 1 : 0;
+        }
+        if (sameKind != 1 ||
+            graveyardTokenCopyAbility(entry.family, line.section(QLatin1Char(':'), 1).trimmed()).isEmpty()) {
+            entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseSpecialize(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Specialize")) {
+        // KW-SPECIALIZE: CardScript::parse writes `Specialize:<cost>` as a SetState ability (judged by the `A:`
+        // checks) when the card has a specialized face for each colour. Anything else stays manual.
+        entry.recognised = true;
+        bool expanded = false;
+        for (const ScriptAbility &ability : face.abilities) {
+            expanded = expanded || (ability.api == QLatin1String("SetState") &&
+                                    ability.param(QStringLiteral("Mode")) == QLatin1String("Specialize"));
+        }
+        if (!expanded) {
+            entry.reasons.append(QStringLiteral("keyword:Specialize.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseClass(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    KeywordSupport &entry = k.entry;
+    const auto prefixed = [&k](const QStringList &reasons) { k.prefixed(reasons); };
+    if (entry.family == QLatin1String("Class")) {
+        // KW-CLASS: class_spec.h writes the levels as a gated level-up ability, triggers and statics.
+        entry.recognised = true;
+        prefixed(ClassSpec::problems(face));
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseLandwalk(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Landwalk") || !landwalkSelectorText(line).isEmpty()) {
+        // LANDWALK-FORMS: `Landwalk:<ValidLand>` is judged against the defender's lands where blocks are declared
+        // (server_combat_restrictions.cpp); a selector the matcher can't read stays manual.
+        entry.recognised = true;
+        const QString selector = landwalkSelectorText(line);
+        if (selector.isEmpty() || !ValidSelector::parse(selector).isSupported()) {
+            entry.reasons.append(QStringLiteral("keyword:Landwalk.selector"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseAnnihilator(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Annihilator") || entry.family == QLatin1String("Afflict") ||
+        entry.family == QLatin1String("Battle cry") || entry.family == QLatin1String("Dethrone") ||
+        entry.family == QLatin1String("Melee") || entry.family == QLatin1String("Mentor") ||
+        entry.family == QLatin1String("Training")) {
+        // KW-ATTACK-TRIGGERS: CardScript::parse expands the keyword into an Attacks / AttackerBlocked trigger and
+        // its SVars, judged by the `T:` and effect checks. Only the exact keyword or a plain positive integer
+        // amount is expanded; anything else stays a bare keyword (manual).
+        entry.recognised = true;
+        const QStringList parts = line.split(QLatin1Char(':'));
+        bool isInt = false;
+        const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&isInt) : 0;
+        const bool numbered = entry.family == QLatin1String("Annihilator") || entry.family == QLatin1String("Afflict");
+        if (numbered ? (!isInt || amount < 1) : line.trimmed() != entry.family) {
+            entry.reasons.append(QStringLiteral("keyword:%1.%2")
+                                     .arg(entry.family, numbered ? QStringLiteral("amount") : QStringLiteral("shape")));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseDoubleTeam(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Double team")) {
+        // KW-DOUBLE-TEAM: CardScript::parse expands the plain keyword into an Attacks trigger conjuring a
+        // duplicate, which the `T:` and effect checks judge. Any parameter is another shape (manual).
+        entry.recognised = true;
+        if (line.trimmed() != QLatin1String("Double team")) {
+            entry.reasons.append(QStringLiteral("keyword:Double team.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseMyriad(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Myriad")) {
+        // KW-MYRIAD: CardScript::parse expands the plain keyword into an Attacks trigger running RepeatEach
+        // over the opponents other than the defending player and a CopyPermanent, which the `T:` and effect
+        // checks judge. Any parameter is another shape and stays a bare keyword.
+        entry.recognised = true;
+        if (line.trimmed() != QLatin1String("Myriad")) {
+            entry.reasons.append(QStringLiteral("keyword:Myriad.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnosePersist(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Persist") || entry.family == QLatin1String("Undying")) {
+        // KW-PERSIST / KW-UNDYING: CardScript::parse expands the plain keyword into a dies trigger returning the
+        // card with the opposite counter, which the `T:` and effect checks judge. A parameter is another shape.
+        entry.recognised = true;
+        if (line.trimmed() != entry.family) {
+            entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseAfterlife(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Afterlife") || entry.family == QLatin1String("Soulshift")) {
+        // KW-AFTERLIFE / KW-SOULSHIFT: CardScript::parse expands `K:<family>:<N>` (a plain positive integer) into
+        // a dies trigger that makes N Spirit tokens / returns a Spirit card, which the `T:` and effect checks
+        // judge. X or any other shape is not expanded and stays manual by name.
+        entry.recognised = true;
+        const QStringList parts = line.trimmed().split(QLatin1Char(':'));
+        bool ok = false;
+        const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+        if (!ok || amount < 1) {
+            entry.reasons.append(QStringLiteral("keyword:%1.amount").arg(entry.family));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseRecover(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Recover")) {
+        // KW-RECOVER: CardScript::parse expands `K:Recover:<cost>` into a graveyard dies trigger whose unless
+        // link returns the card or (WhenNotPaid) exiles it, only when UnlessSpec reads the cost. Any other cost
+        // (Garza's Assassin: half your life) stays manual by name.
+        entry.recognised = true;
+        QString cost = line.trimmed().mid(8); // "Recover:"
+        if (const int colon = cost.indexOf(QLatin1Char(':')); colon >= 0) {
+            cost = cost.left(colon); // the trailing text is Forge's description
+        }
+        cost = cost.trimmed();
+        const ScriptAbility link = ScriptAbility::parse(
+            QStringLiteral("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Hand | "
+                           "UnlessCost$ %1 | UnlessPayer$ You | UnlessSwitched$ True | UnlessResolveSubs$ "
+                           "WhenNotPaid")
+                .arg(cost));
+        if (cost.isEmpty() || !UnlessSpec::parse(link, &face.svars).isSupported()) {
+            entry.reasons.append(QStringLiteral("keyword:Recover.cost"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseUmbraArmor(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (line.trimmed() == QLatin1String("Umbra armor")) {
+        // KW-UMBRA (CR 702.88a): the server replaces the destruction of the enchanted permanent by destroying
+        // the Aura (server_card_effects.cpp), so the line is understood and runs. Any other shape is manual.
+        entry.recognised = true;
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseRiot(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Riot")) {
+        // KW-RIOT: CardScript::parse expands a plain `Riot` into an enters replacement asking a counter-or-haste
+        // choice, judged here as the face's enter prompt. A shape it did not expand has no such SVar and stays
+        // manual.
+        entry.recognised = true;
+        bool expanded = false;
+        for (const ScriptAbility &r : face.replacements) {
+            const ReplacementSpec spec = ReplacementSpec::parse(face, r);
+            expanded =
+                expanded || (spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
+                             spec.enterPrompt.svar == keywordSVar(u"RiotChoice") && spec.enterPrompt.reasons.isEmpty());
+        }
+        int riotLines = 0;
+        for (const QString &k : face.keywords) {
+            riotLines += k.trimmed() == QLatin1String("Riot") ? 1 : 0;
+        }
+        if (line.trimmed() != QLatin1String("Riot") || riotLines != 1 || !expanded) {
+            entry.reasons.append(QStringLiteral("keyword:Riot.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseTribute(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Tribute")) {
+        // KW-TRIBUTE: CardScript::parse expands a single `Tribute:N` (with a TrigNotTribute SVar) into an enters
+        // replacement asking an opponent a counters-or-nothing choice and the "tribute wasn't paid" enters
+        // trigger. A shape it did not expand has no such SVar and stays manual.
+        entry.recognised = true;
+        bool expanded = false;
+        for (const ScriptAbility &r : face.replacements) {
+            const ReplacementSpec spec = ReplacementSpec::parse(face, r);
+            expanded = expanded || (spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
+                                    spec.enterPrompt.svar == keywordSVar(u"TributeChoice") &&
+                                    spec.enterPrompt.opponentChooses && spec.enterPrompt.reasons.isEmpty());
+        }
+        int tributeLines = 0;
+        for (const QString &k : face.keywords) {
+            tributeLines += k.trimmed().startsWith(QLatin1String("Tribute:")) ? 1 : 0;
+        }
+        if (tributeLines != 1 || !expanded) {
+            entry.reasons.append(QStringLiteral("keyword:Tribute.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseUnleash(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Unleash")) {
+        // KW-UNLEASH: CardScript::parse expands a plain `Unleash` into an enters replacement asking a
+        // counter-or-nothing choice and a CantBlock static gated on the +1/+1 counter. A shape it did not expand
+        // has no such SVar and stays manual.
+        entry.recognised = true;
+        bool expanded = false;
+        for (const ScriptAbility &r : face.replacements) {
+            const ReplacementSpec spec = ReplacementSpec::parse(face, r);
+            expanded = expanded ||
+                       (spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
+                        spec.enterPrompt.svar == keywordSVar(u"UnleashChoice") && spec.enterPrompt.reasons.isEmpty());
+        }
+        int unleashLines = 0;
+        for (const QString &k : face.keywords) {
+            unleashLines += k.trimmed() == QLatin1String("Unleash") ? 1 : 0;
+        }
+        if (line.trimmed() != QLatin1String("Unleash") || unleashLines != 1 || !expanded) {
+            entry.reasons.append(QStringLiteral("keyword:Unleash.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseHideaway(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Hideaway")) {
+        // KW-HIDEAWAY: CardScript::parse expands Hideaway:<N> (a plain positive integer) into a ChangesZone
+        // trigger running a Dig, which the `T:` and effect checks judge. X or another shape is not expanded and
+        // stays manual by name.
+        entry.recognised = true;
+        const QStringList parts = line.trimmed().split(QLatin1Char(':'));
+        bool ok = false;
+        const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
+        if (!ok || amount < 1) {
+            entry.reasons.append(QStringLiteral("keyword:Hideaway.amount"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseHaunt(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Haunt")) {
+        // KW-HAUNT: CardScript::parse expands `K:Haunt:<SVar>` on a creature into the entry / haunt-host
+        // triggers running <SVar> and the exile link, judged by the `T:` and effect checks. A spell's Haunt stays
+        // manual (it needs a "put into a graveyard after resolving" trigger), and a missing SVar is not expanded.
+        entry.recognised = true;
+        const QString svar = line.trimmed().section(QLatin1Char(':'), 1, 1).trimmed();
+        const bool creature =
+            face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Creature"));
+        if (face.types.contains(QLatin1String("Instant")) || face.types.contains(QLatin1String("Sorcery"))) {
+            entry.reasons.append(QStringLiteral("keyword:Haunt.spell"));
+        } else if (!creature) {
+            entry.reasons.append(QStringLiteral("keyword:Haunt.shape"));
+        } else if (svar.isEmpty() || !face.svars.contains(svar)) {
+            entry.reasons.append(QStringLiteral("keyword:Haunt.svar"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseIngest(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Ingest") || entry.family == QLatin1String("Increment") ||
+        entry.family == QLatin1String("Extort")) {
+        // KW-INGEST / KW-INCREMENT / KW-EXTORT: CardScript::parse expands Ingest and Increment into their
+        // triggers and SVars, judged by the `T:` and effect checks. Extort is expanded the same way (its gain
+        // reads AFLifeLost, which the LoseLife link records).
+        entry.recognised = true;
+        if (line.trimmed() != entry.family) {
+            entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseEvolve(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Evolve") || entry.family == QLatin1String("Job select") ||
+        entry.family == QLatin1String("For Mirrodin")) {
+        // KW-EVOLVE / KW-JOB-SELECT / KW-FOR-MIRRODIN: CardScript::parse expands the keyword into its enters
+        // trigger and SVars, which the `T:` and effect checks judge (Evolve's gate is `Condition$ Evolve`).
+        // Only the bare keyword is a shape.
+        entry.recognised = true;
+        if (line.trimmed() != entry.family) {
+            entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseBloodthirst(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Bloodthirst") || entry.family == QLatin1String("Sunburst") ||
+        entry.family == QLatin1String("Ravenous")) {
+        // KW-BLOODTHIRST / KW-SUNBURST / KW-RAVENOUS: CardScript::parse expands the keyword into an `etbCounter`
+        // line (and for Ravenous a draw trigger) with its own SVar, judged by the checks of those lines. A shape it
+        // did not expand has no such SVar and stays manual.
+        entry.recognised = true;
+        const QString marker = entry.family == QLatin1String("Bloodthirst") ? keywordSVar(u"BloodthirstDmg")
+                               : entry.family == QLatin1String("Sunburst")  ? keywordSVar(u"SunburstCount")
+                                                                            : keywordSVar(u"RavenousDraw");
+        // Expanded only when parse wrote the marker SVar itself (not a clashing one of the face's own), the
+        // `etbCounter` line naming it is there, and this line is the first of its family with a valid shape (a
+        // second line of the keyword is not expanded).
+        const QString expectedSvar =
+            entry.family == QLatin1String("Bloodthirst") ? QStringLiteral("PlayerCountPropertyYou$DamageToOppsThisTurn")
+            : entry.family == QLatin1String("Sunburst")  ? QStringLiteral("Count$Converge")
+                                                         : QStringLiteral("DB$ Draw | Defined$ You | NumCards$ 1");
+        const QString etbPrefix = QStringLiteral("etbCounter:");
+        const bool etbWritten = std::any_of(face.keywords.cbegin(), face.keywords.cend(), [&](const QString &k) {
+            const QStringList f = k.split(QLatin1Char(':'));
+            if (!k.startsWith(etbPrefix)) {
+                return false;
+            }
+            // Ravenous's counter count is the face's X, so its line is told by its description.
+            return entry.family == QLatin1String("Ravenous") ? f.value(3).startsWith(QLatin1String("Ravenous"))
+                                                             : k.contains(marker);
+        });
+        auto validShape = [&entry](const QString &k) {
+            const QStringList parts = k.trimmed().split(QLatin1Char(':'));
+            if (parts.value(0).trimmed() != entry.family) {
+                return false;
+            }
+            if (entry.family != QLatin1String("Bloodthirst")) {
+                return parts.size() == 1;
+            }
+            const QString amount = parts.value(1).trimmed();
+            bool isInt = false;
+            const int n = amount.toInt(&isInt);
+            return parts.size() == 2 && (amount == QLatin1String("X") || (isInt && n >= 1));
+        };
+        bool firstValid = false;
+        for (const QString &k : std::as_const(face.keywords)) {
+            if (validShape(k)) {
+                firstValid = k == line;
+                break;
+            }
+        }
+        if (face.svars.value(marker) != expectedSvar || !etbWritten || !validShape(line) || !firstValid) {
+            entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseModular(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Modular") || entry.family == QLatin1String("Graft")) {
+        // KW-MODULAR / KW-GRAFT: CardScript::parse expands the keyword into an `etbCounter` line, a trigger and
+        // its SVars (judged by the `T:` and effect checks). A shape it did not expand has no marker SVar and
+        // stays manual.
+        entry.recognised = true;
+        const bool modularFamily = entry.family == QLatin1String("Modular");
+        const QString marker = modularFamily ? keywordSVar(u"ModularPut") : keywordSVar(u"GraftMove");
+        const QStringList mine = line.trimmed().split(QLatin1Char(':'));
+        const QString amount = mine.value(1).trimmed();
+        bool isInt = false;
+        const int n = amount.toInt(&isInt);
+        const bool shape =
+            mine.size() == 2 && ((isInt && n >= 1) || (modularFamily && amount == QLatin1String("Sunburst")));
+        const QString etbPrefix = QStringLiteral("etbCounter:P1P1:");
+        const bool etbWritten = std::any_of(face.keywords.cbegin(), face.keywords.cend(), [&](const QString &k) {
+            return k.startsWith(etbPrefix) && k.split(QLatin1Char(':')).value(3).startsWith(entry.family);
+        });
+        bool firstValid = false;
+        for (const QString &k : std::as_const(face.keywords)) {
+            const QStringList parts = k.trimmed().split(QLatin1Char(':'));
+            const QString a = parts.value(1).trimmed();
+            bool ok = false;
+            const int v = a.toInt(&ok);
+            if (parts.value(0).trimmed() == entry.family && parts.size() == 2 &&
+                ((ok && v >= 1) || (modularFamily && a == QLatin1String("Sunburst")))) {
+                firstValid = k == line;
+                break;
+            }
+        }
+        if (!shape || !firstValid || !etbWritten || !face.svars.contains(marker)) {
+            entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseCastForCost(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    KeywordSupport &entry = k.entry;
+    const auto prefixed = [&k](const QStringList &reasons) { k.prefixed(reasons); };
+    if (QStringList castReasons; castForCostKeyword(face, entry.family, castReasons)) {
+        entry.recognised = true;
+        prefixed(castReasons);
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseEncore(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Encore")) {
+        // KW-ENCORE: CardScript::parse expands `Encore:<cost>` into a graveyard ability, judged by the `A:` checks.
+        // Only the first line with a plain mana cost is expanded.
+        entry.recognised = true;
+        const QString cost = line.section(QLatin1Char(':'), 1).trimmed();
+        if (cost.isEmpty() || cost.contains(QLatin1Char(':')) || cost.contains(QLatin1Char('<')) ||
+            !face.svars.contains(keywordSVar(u"DBEncoreCopy"))) {
+            entry.reasons.append(QStringLiteral("keyword:Encore.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseAlternateAdditionalCost(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    KeywordSupport &entry = k.entry;
+    const auto prefixed = [&k](const QStringList &reasons) { k.prefixed(reasons); };
+    if (entry.family == QLatin1String("AlternateAdditionalCost")) {
+        // 17b: asked as the spell is cast and charged with it (ExtraCostChoice); an option it can't read stays
+        // manual.
+        entry.recognised = true;
+        prefixed(ExtraCostChoice::forFace(face).reasons);
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseMayFlashSac(KeywordLine &k)
+{
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("MayFlashSac")) {
+        // KW-MAYFLASHSAC: the server allows the early cast and sacrifices the permanent at the end step.
+        entry.recognised = true;
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseMayFlashCost(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    const auto prefixed = [&k](const QStringList &reasons) { k.prefixed(reasons); };
+    if (entry.family == QLatin1String("MayFlashCost")) {
+        // FLASH-FOR-A-PRICE: the server allows the early cast and charges the generic amount; any other cost
+        // (tapping creatures, beholding) is not read and grants nothing.
+        entry.recognised = true;
+        prefixed(CostModifier::fromMayFlashKeyword(line, true).reasons);
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseCompleated(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (line.trimmed() == QLatin1String("Compleated") || line.trimmed() == QLatin1String("Storied")) {
+        // Compleated: server_etb_counters.cpp lowers the loyalty for life paid. Storied: Server_Game keeps the
+        // enduring story of each player.
+        entry.recognised = true;
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseCombatText(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    QString &reason = k.reason;
+    if (combatTextKeyword(face, line, reason)) {
+        // KW-COMBAT-TEXT: the numbered combat families, `MustBeBlockedBy` and the sentence keywords. The line is
+        // understood; what the keyword stands for (a trigger, a restriction, a shield) stays with the players.
+        entry.recognised = true;
+        if (!reason.isEmpty()) {
+            entry.reasons.append(reason);
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseAscend(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (line.trimmed() == QLatin1String("Ascend")) {
+        // CR 702.131: handled by server recomputeStatics (permanents) and CardEffectResolver (spells).
+        entry.recognised = true;
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseCompanion(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Companion")) {
+        // COMPANION (CR 702.139): the "pay {3}: put your companion from the sideboard into your hand, sorcery
+        // speed, once per game" special action is Server_Player::onCardBeingMoved (a sideboard card with the
+        // keyword moved to its owner's hand; Command_UndoMana reverses it). The deck-building condition is
+        // not enforced. The condition field is required.
+        entry.recognised = true;
+        const QStringList parts = line.split(QLatin1Char(':'));
+        if (parts.size() < 2 || parts[1].trimmed().isEmpty()) {
+            entry.reasons.append(QStringLiteral("keyword:Companion.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseBargain(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Bargain")) {
+        // KW-BARGAIN (CR 702.166): the optional "sacrifice an artifact, enchantment or token" cost is asked as the
+        // spell is cast (ExtraCostChoice) and the answer is kept for Count$Bargained / Card.Self+bargained. Only
+        // the bare keyword is a shape.
+        entry.recognised = true;
+        if (line.trimmed() != QLatin1String("Bargain")) {
+            entry.reasons.append(QStringLiteral("keyword:Bargain.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseCasualty(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Casualty")) {
+        // CASUALTY (CR 702.153): the optional sacrifice is asked as the spell is cast (ExtraCostChoice); the
+        // copy trigger is written by CardScript::parse.
+        entry.recognised = true;
+        if (!ExtraCostChoice::forFace(face).isSupported()) {
+            entry.reasons.append(QStringLiteral("keyword:Casualty.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseTeamwork(KeywordLine &k)
+{
+    const CardFace &face = k.face;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Teamwork")) {
+        // CR 702.194 Teamwork N: the optional tap-creatures additional cost is asked as the spell is cast
+        // (ExtraCostChoice); the spell reads whether it was paid through Card.Self+Teamwork / Count$Teamwork.
+        entry.recognised = true;
+        if (!ExtraCostChoice::forFace(face).isSupported()) {
+            entry.reasons.append(QStringLiteral("keyword:Teamwork.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseDredge(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Dredge")) {
+        // KW-DREDGE: `K:Dredge:N` (integer N >= 1). The server (planDrawReplacement) leaves any draw manual
+        // while a usable Dredge card sits in the graveyard, so the player dredges by hand and no draw is made
+        // for them behind their back; any other shape is unknown.
+        entry.recognised = true;
+        const QStringList parts = line.split(QLatin1Char(':'));
+        bool isInt = false;
+        const int n = parts.size() == 2 ? parts[1].trimmed().toInt(&isInt) : 0;
+        if (!isInt || n < 1) {
+            entry.reasons.append(QStringLiteral("keyword:Dredge.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseAssist(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Assist")) {
+        // CR 702.132: another player pays up to the generic part of the cost. CostPayer asks the caster for the
+        // player and that player for the amount (KW-ASSIST), then pays their share from their own pool.
+        entry.recognised = true;
+        if (line.trimmed() != QLatin1String("Assist")) {
+            entry.reasons.append(QStringLiteral("keyword:Assist.shape"));
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool diagnoseSpree(KeywordLine &k)
+{
+    const QString &line = k.line;
+    KeywordSupport &entry = k.entry;
+    if (entry.family == QLatin1String("Spree") || entry.family == QLatin1String("Tiered")) {
+        // W22-15: `K:Spree` / `K:Tiered` marks a modal spell whose Charm modes carry `ModeCost$` additional costs.
+        entry.recognised = true;
+        if (line.trimmed() != entry.family) {
+            entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+        }
+        return true;
+    }
+    return false;
+}
+
 // Reports each `K:` line with the spec parser that covers it. Informational only (KCOV): nothing here
 // vetoes a face or changes `supported`.
 static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
@@ -9622,934 +11470,143 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         entry.source = QStringLiteral("K:%1").arg(i);
         const qsizetype colon = line.indexOf(QLatin1Char(':'));
         entry.family = (colon > 0 ? line.left(colon) : line).trimmed();
-        auto prefixed = [&](const QStringList &reasons) {
-            for (const QString &r : reasons) {
-                entry.reasons.append(
-                    r.startsWith(QLatin1String("keyword:")) ? r : QStringLiteral("keyword:%1.%2").arg(entry.family, r));
-            }
-        };
-        AttachSpec::Enchant enchant;
-        AttachSpec::Equip equip;
-        QString reason; // a shape the line's own family parser could not read
-        const AltCastSpec alt = AltCastSpec::parse(line);
-        const EtbCounter etb = EtbCounter::parse(line, face.svars);
-        if (AttachSpec::parseEnchant(line, enchant)) {
-            entry.recognised = true;
-            if (!enchant.isSupported()) {
-                entry.reasons.append(QStringLiteral("keyword:Enchant.selector"));
-            }
-        } else if (AttachSpec::parseEquip(line, equip)) {
-            entry.recognised = true;
-            // KW-COST-FORMS: any cost the cost reader knows (mana, PayLife, Sac, Discard, ...) is a shape; the
-            // equip itself is paid by hand for the non-mana parts. `X` is read when the line says what it is.
-            const bool xAlternative = equip.extras.contains(QLatin1String("XAlternative$")) &&
-                                      equip.extras.contains(QLatin1String("Number$ConvertedManaCost"));
-            if (!keywordCostReadable(equip.cost, face.svars, xAlternative)) {
-                entry.reasons.append(QStringLiteral("keyword:Equip.cost"));
-            }
-            if (!equip.selector.isSupported()) {
-                entry.reasons.append(QStringLiteral("keyword:Equip.selector"));
-            }
-            if (equip.hasReduceCost &&
-                (!keywordExtraAmountReadable(equip.extras, QStringLiteral("ReduceCost"), face.svars) ||
-                 !keywordExtraAmountReadable(equip.extras, QStringLiteral("RaiseCost"), face.svars))) {
-                entry.reasons.append(QStringLiteral("keyword:Equip.reducecost"));
-            }
-        } else if (entry.family == QLatin1String("Equip")) {
-            entry.recognised = true;
-            entry.reasons.append(QStringLiteral("keyword:Equip.shape"));
-        } else if (entry.family == QLatin1String("Morph") || entry.family == QLatin1String("Megamorph") ||
-                   entry.family == QLatin1String("Disguise")) {
-            // KW-MORPH: the turn-face-up cost. A non-mana cost (Reveal, Discard, Sac, ...) is paid by hand; only its
-            // shape is read here. `CardManaCost` is the card's own mana cost, which the face knows.
-            entry.recognised = true;
-            QString costText = line.section(QLatin1Char(':'), 1, 1).trimmed();
-            costText.replace(QLatin1String("CardManaCost"),
-                             face.manaCost.trimmed().isEmpty() ? QStringLiteral("0") : face.manaCost.trimmed());
-            if (!keywordCostReadable(Cost::parse(costText), face.svars)) {
-                entry.reasons.append(QStringLiteral("keyword:%1.cost").arg(entry.family));
-            }
-        } else if (alt.kind != AltCastSpec::None) {
-            entry.recognised = true;
-            prefixed(alt.reasons);
-        } else if (line.startsWith(QLatin1String("ETBReplacement:Copy:")) &&
-                   !EtbChooseSpec::parseLine(line, face).exileChoice) {
-            // "Enters as a copy": judged by the same whole-face parse the server runs (server_enter_copy.cpp), so a
-            // face with two copy lines reports etbcopy:several on each, as the server would refuse it.
-            entry.recognised = true;
-            prefixed(EtbCopySpec::parse(face).unsupported);
-        } else if (const EtbOtherCounter other = EtbOtherCounter::parse(line, face.svars); other.present) {
-            entry.recognised = true; // applied by server_etb_counters.cpp as another creature enters
-            prefixed(other.unsupported);
-        } else if (const EtbPrepared prepared = EtbPrepared::parse(line, face.svars); prepared.present) {
-            entry.recognised = true; // PREPARED-2: applied by server_etb_counters.cpp as the permanent enters
-            prefixed(prepared.unsupported);
-        } else if (const EtbChooseSpec choose = EtbChooseSpec::parseLine(line, face); choose.present) {
-            entry.recognised = true;
-            prefixed(choose.unsupported);
-        } else if (entry.family == QLatin1String("Evoke")) {
-            // KW-EVOKE: CardScript::parse expands the keyword into an AlternativeCost static and a sacrifice trigger,
-            // which the `S:` and `T:` checks judge; a cost the static can't read is reported there.
-            entry.recognised = true;
-        } else if (entry.family == QLatin1String("Overload")) {
-            // KW-OVERLOAD: CardScript::parse expands the keyword into an AlternativeCost static (judged by the `S:`
-            // checks) and stores the "each" form of the spell, judged here like any chain. No stored form: the spell
-            // line has no "each" version the server knows, so overloading stays manual.
-            entry.recognised = true;
-            if (!face.svars.contains(kOverloadSpellSVar)) {
-                QString reason;
-                for (const ScriptAbility &a : face.abilities) {
-                    if (a.kind == QLatin1String("SP")) {
-                        overloadedSpell(a, face.svars, reason);
-                        break;
-                    }
-                }
-                entry.reasons.append(QStringLiteral("keyword:Overload.") +
-                                     (reason.isEmpty() ? QStringLiteral("spell") : reason));
-            } else {
-                prefixed(checkAbilityChain(face, ScriptAbility::parse(face.svars.value(kOverloadSpellSVar))));
-            }
-        } else if (entry.family == QLatin1String("Awaken")) {
-            // KW-AWAKEN: CardScript::parse expands `Awaken:<N>:<cost>` into an AlternativeCost static and two
-            // `Condition$ Kicked` links (judged by the `S:` and `A:` checks); a line it could not expand has no such
-            // links.
-            entry.recognised = true;
-            if (!face.svars.contains(keywordSVar(u"AwakenCounters"))) {
-                entry.reasons.append(QStringLiteral("keyword:Awaken.shape"));
-            }
-        } else if (entry.family == QLatin1String("Exploit")) {
-            // KW-EXPLOIT: CardScript::parse expands the keyword into an enters trigger, judged by the `T:` checks.
-            entry.recognised = true;
-        } else if (entry.family == QLatin1String("Fabricate")) {
-            // KW-FABRICATE: CardScript::parse expands `Fabricate:<N>` (integer N >= 1) into an enters trigger with a
-            // GenericChoice between N +1/+1 counters and N Servo tokens, judged by the `T:` checks. Another shape
-            // (X, a missing amount) is not expanded and stays manual.
-            entry.recognised = true;
-            const QStringList parts = line.split(QLatin1Char(':'));
-            bool isInt = false;
-            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&isInt) : 0;
-            if (!isInt || amount < 1) {
-                entry.reasons.append(QStringLiteral("keyword:Fabricate.shape"));
-            }
-        } else if (entry.family == QLatin1String("Champion")) {
-            // KW-CHAMPION: CardScript::parse expands `Champion:<types>` into an enters trigger (exile another creature
-            // of the type or sacrifice this) and a leaves trigger returning it, judged by the `T:` checks. A type that
-            // is not a plain word is not expanded and stays manual.
-            entry.recognised = true;
-            if (!face.svars.contains(keywordSVar(u"ChampionExile"))) {
-                entry.reasons.append(QStringLiteral("keyword:Champion.shape"));
-            }
-        } else if (entry.family == QLatin1String("Cumulative upkeep")) {
-            // KW-CUMULATIVE-UPKEEP: CardScript::parse expands the keyword into an Upkeep trigger, which the `T:` checks
-            // judge like any other (a non-mana cost shows there as `unless:cost:<cost>`).
-            entry.recognised = true;
-        } else if (entry.family == QLatin1String("Echo")) {
-            // KW-ECHO: CardScript::parse expands `Echo:<cost>` into an upkeep trigger gated on
-            // cameUnderControlSinceLastUpkeep, judged by the `T:` checks. A line it could not expand has no such
-            // trigger, and a cost UnlessSpec can't read (Echo:X without a readable X) is not charged: both stay manual.
-            entry.recognised = true;
-            const ScriptAbility pay = ScriptAbility::parse(face.svars.value(keywordSVar(u"EchoPay")));
-            if (!pay.isValid() || !UnlessSpec::parse(pay, &face.svars).isSupported()) {
-                entry.reasons.append(QStringLiteral("keyword:Echo.shape"));
-            }
-        } else if (entry.family == QLatin1String("Vanishing") || entry.family == QLatin1String("Fading")) {
-            // KW-VANISHING / KW-FADING: CardScript::parse expands the keyword into an etbCounter (judged as its own
-            // `K:` line), an Upkeep trigger and the sacrifice, which the `T:` checks judge. A line it could not expand
-            // has no such trigger.
-            entry.recognised = true;
-            const bool expanded = entry.family == QLatin1String("Vanishing")
-                                      ? face.svars.contains(keywordSVar(u"VanishingRemove"))
-                                      : face.svars.contains(keywordSVar(u"FadingRemove"));
-            if (!expanded) {
-                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
-            }
-        } else if (entry.family == QLatin1String("Affinity")) {
-            entry.recognised = true;
-            prefixed(CostModifier::fromAffinityKeyword(line).reasons);
-        } else if (entry.family == QLatin1String("Undaunted")) {
-            // KW-UNDAUNTED: CostPayer reduces the spell's cost by {1} per opponent (CR 702.125); only the bare keyword.
-            entry.recognised = true;
-            if (line.trimmed() != QLatin1String("Undaunted")) {
-                entry.reasons.append(QStringLiteral("keyword:Undaunted.shape"));
-            }
-        } else if (entry.family == QLatin1String("Convoke")) {
-            // KW-CONVOKE: CostPayer lets the caster tap creatures to pay (CR 702.51); only the bare keyword is a shape.
-            entry.recognised = true;
-            if (line.trimmed() != QLatin1String("Convoke")) {
-                entry.reasons.append(QStringLiteral("keyword:Convoke.shape"));
-            }
-        } else if (entry.family == QLatin1String("Suspend")) {
-            // KW-SUSPEND: CardScript::parse expands `Suspend:<N>:<cost>` (integer N >= 1, plain cost) into a hand
-            // ability, an upkeep trigger in exile and its SVars, judged by the `A:`/`T:` checks. `Suspend:X` needs
-            // `SVar:X:Count$xPaid` and an X in the cost; odd costs stay manual.
-            entry.recognised = true;
-            const QStringList parts = line.split(QLatin1Char(':'));
-            bool isInt = false;
-            const int time = parts.size() == 3 ? parts[1].trimmed().toInt(&isInt) : 0;
-            const QString cost = parts.size() == 3 ? parts[2].trimmed() : QString();
-            // SUSPEND-X: `Suspend:X:<cost with X>` with `SVar:X:Count$xPaid` is expanded like the integer form.
-            const bool xTime = parts.size() == 3 && parts[1].trimmed() == QLatin1String("X") &&
-                               cost.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("X")) &&
-                               face.svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$xPaid");
-            if (((!isInt || time < 1) && !xTime) || cost.isEmpty() || cost.contains(QLatin1Char('|')) ||
-                cost.contains(QLatin1Char('$'))) {
-                entry.reasons.append(QStringLiteral("keyword:Suspend.shape"));
-            }
-        } else if (entry.family == QLatin1String("Reconfigure")) {
-            // KW-RECONFIGURE: AttachSpec::synthesizeReconfigure expands `Reconfigure:<cost>` into a gated Attach, a
-            // gated Unattach and a "not a creature while attached" static, judged by the `A:`/`S:` checks. A cost
-            // the expansion won't take (empty, `|`, `$`, more fields) or can't pay stays manual.
-            entry.recognised = true;
-            QString cost;
-            if (!AttachSpec::parseReconfigure(line, cost) || !Cost::parse(cost).isSupported()) {
-                entry.reasons.append(QStringLiteral("keyword:Reconfigure.cost"));
-            }
-        } else if (entry.family == QLatin1String("Ninjutsu")) {
-            // KW-NINJUTSU: CardScript::parse expands `Ninjutsu:<cost>` into an activated ChangeZone from the hand,
-            // which the `A:` checks judge; `Ninjutsu:<cost>:Commander` adds the same ability from the command zone.
-            entry.recognised = true;
-        } else if (entry.family == QLatin1String("Replicate")) {
-            // REPLICATE: CardScript::parse writes the copy trigger; the optional cost is paid with the cast
-            // (CostPayer). A cost the payment can't plan (not a plain mana cost) stays manual.
-            entry.recognised = true;
-            const AltCastSpec replicate = AltCastSpec::parse(line.trimmed());
-            if (!replicate.isSupported() || !replicate.cost.parts.isEmpty()) {
-                entry.reasons.append(QStringLiteral("keyword:Replicate.cost"));
-            }
-        } else if (entry.family == QLatin1String("RepeatedCost")) {
-            // PSEUDO-KICKER: written by CardScript::parse; the cost is paid with the cast (CostPayer).
-            entry.recognised = true;
-            if (!AltCastSpec::parse(line.trimmed()).isSupported()) {
-                entry.reasons.append(QStringLiteral("keyword:RepeatedCost.cost"));
-            }
-        } else if (entry.family == QLatin1String("AnnouncedCost")) {
-            // ANNOUNCED-COST: written by CardScript::parse; asked as the spell is cast and paid with it (CostPayer).
-            entry.recognised = true;
-            if (!AltCastSpec::parse(line.trimmed()).isSupported()) {
-                entry.reasons.append(QStringLiteral("keyword:AnnouncedCost.cost"));
-            }
-        } else if (line.trimmed() == QLatin1String("Storm") || line.trimmed() == QLatin1String("Gravestorm")) {
-            // KW-STORM / KW-GRAVESTORM: CardScript::parse writes it as a SpellCast self trigger that copies the spell;
-            // the trigger and its SVars are checked as ordinary lines, so the keyword itself is recognised.
-            entry.recognised = true;
-        } else if (line.trimmed() == QLatin1String("Demonstrate")) {
-            // KW-DEMONSTRATE (CR 702.144a): CardScript::parse writes it as a SpellCast self trigger whose chain makes
-            // the optional copy and the chosen opponent's copy; the trigger and its SVars are checked as ordinary
-            // lines.
-            entry.recognised = true;
-        } else if (entry.family == QLatin1String("Devoid")) {
-            entry.recognised = true; // KW-DEVOID: colourless in all zones, applied where colours are read (factsOf)
-        } else if (entry.family == QLatin1String("Mobilize")) {
-            // KW-MOBILIZE: CardScript::parse expands `Mobilize:<N>` into an Attacks trigger running `DB$ Token`, which
-            // the `T:` and effect checks judge. `Mobilize:X` is read when the face defines X; the tokens are made by
-            // hand (only a plain N is expanded).
-            entry.recognised = true;
-            const QStringList parts = line.trimmed().split(QLatin1Char(':'));
-            bool ok = false;
-            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
-            if ((!ok || amount < 1) && !keywordXAmountReadable(line, face.svars)) {
-                entry.reasons.append(QStringLiteral("keyword:Mobilize.amount"));
-            }
-        } else if (entry.family == QLatin1String("StickerSheet")) {
-            // STICKERSHEET: the sheet is read into stickers by parseStickerSheet; a sheet naming a sticker that is
-            // missing or of an unknown kind stays manual. Putting a sticker on a permanent is the PutSticker API
-            // (effects/put_sticker.cpp).
-            entry.recognised = true;
-            if (parseStickerSheet(line, face.svars).isEmpty()) {
-                entry.reasons.append(QStringLiteral("keyword:StickerSheet.shape"));
-            }
-        } else if (isRollAdjustKeyword(line)) {
-            // ROLL-ADJUST: CardScript::parse expands the keyword into a `Mode$ RollDiceIncrement` static, which the
-            // `S:` check judges (a missing or malformed SVar shows up there).
-            entry.recognised = true;
-        } else if (entry.family == QLatin1String("Firebending")) {
-            // KW-FIREBENDING: CardScript::parse expands `Firebending:<N>` into an Attacks trigger running
-            // `DB$ Mana` with `CombatMana$ True`, which the `T:` and effect checks judge. An amount the expansion can't
-            // read stays manual by name, here and on that trigger.
-            entry.recognised = true;
-            if (firebendingAmount(line, face.svars).isEmpty()) {
-                entry.reasons.append(QStringLiteral("keyword:Firebending.amount"));
-            }
-        } else if (line.trimmed().startsWith(QLatin1String("Partner with:"))) {
-            // KW-PARTNER-WITH: CardScript::parse expands the keyword into an enters trigger running a targeted
-            // `DB$ ChangeZone` library search, which the `T:` and effect checks judge. Commander pairing itself is
-            // advisory (commander_pairing.cpp).
-            // A name CardScript::parse skips (empty, or with `| $ + . \`) gets no trigger and stays manual.
-            entry.recognised = true;
-            const QString partnerName = line.trimmed().mid(13).split(QLatin1Char(':')).value(0).trimmed();
-            if (partnerName.isEmpty() || partnerName.contains(QLatin1Char('|')) ||
-                partnerName.contains(QLatin1Char('$')) || partnerName.contains(QLatin1Char('+')) ||
-                partnerName.contains(QLatin1Char('.')) || partnerName.contains(QLatin1Char('\\'))) {
-                entry.reasons.append(QStringLiteral("keyword:Partner with.name"));
-            }
-        } else if (line.trimmed() == QLatin1String("Decayed") ||
-                   line.trimmed() == QLatin1String("CARDNAME can't attack or block.") ||
-                   line.trimmed() == QLatin1String("CARDNAME must be blocked if able.") ||
-                   line.trimmed() == QLatin1String("All creatures able to block CARDNAME do so.") ||
-                   line.trimmed() == QLatin1String("CARDNAME must be blocked by two or more creatures if able.") ||
-                   line.trimmed() == QLatin1String("CARDNAME must be blocked by exactly one creature if able.") ||
-                   line.trimmed() == QLatin1String("CARDNAME can only attack alone.") ||
-                   CombatRestriction::isCompanionOrFilteredKeyword(line)) {
-            // KW-COMBAT-SENTENCE / KW-DECAYED: CardScript::parse expands the line into a `Mode$ Continuous |
-            // AddHiddenKeyword$` static (and, for Decayed, an Attacks trigger with a delayed sacrifice), which the
-            // `S:` and `T:` checks judge.
-            entry.recognised = true;
-        } else if (line.trimmed() ==
-                       QLatin1String("You may assign CARDNAME's combat damage divided as you choose among defending "
-                                     "player and/or any number of creatures they control.") ||
-                   line.trimmed() == QLatin1String("If CARDNAME is unblocked, you may have it assign its combat damage "
-                                                   "to a creature defending player controls.")) {
-            // KW-COMBAT-DIVISION: the combat damage step asks the attacker's controller how it divides (the keyword
-            // text is read from the card's keywords there).
-            entry.recognised = true;
-        } else if (line.trimmed() == QLatin1String("Prowess")) {
-            // KW-PROWESS: CardScript::parse expands the keyword into a synthetic SpellCast trigger, which the
-            // `T:` checks judge like any other trigger.
-            entry.recognised = true;
-        } else if (entry.family == QLatin1String("Exalted")) {
-            // KW-EXALTED: CardScript::parse expands the plain keyword into an Attacks trigger (Alone$ True) running
-            // a Pump, which the `T:` and effect checks judge. Any parameter is another shape.
-            entry.recognised = true;
-            if (line.trimmed() != QLatin1String("Exalted")) {
-                entry.reasons.append(QStringLiteral("keyword:Exalted.shape"));
-            }
-        } else if (entry.family == QLatin1String("Enlist")) {
-            // KW-ENLIST: CardScript::parse expands the plain keyword into an `OptionalAttackCost | Cost$ Enlist`
-            // static, which the `S:` check judges; the server's offer resolves it as `DB$ AttackEnlist`. A parameter is
-            // another shape and stays manual.
-            entry.recognised = true;
-            if (line.trimmed() != QLatin1String("Enlist")) {
-                entry.reasons.append(QStringLiteral("keyword:Enlist.shape"));
-            }
-        } else if (entry.family == QLatin1String("Bushido")) {
-            // KW-BUSHIDO: CardScript::parse expands Bushido:<N> (a plain positive integer) into Blocks and
-            // AttackerBlocked triggers sharing one Pump SVar, which the `T:` and effect checks judge. X or any
-            // other shape is not expanded and stays manual by name.
-            entry.recognised = true;
-            const QStringList parts = line.trimmed().split(QLatin1Char(':'));
-            bool ok = false;
-            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
-            if (!ok || amount < 1) {
-                entry.reasons.append(QStringLiteral("keyword:Bushido.amount"));
-            }
-        } else if (entry.family == QLatin1String("Rampage")) {
-            // KW-RAMPAGE: CardScript::parse expands Rampage:<N> (a plain positive integer) into an AttackerBlocked
-            // trigger whose Pump counts the blockers beyond the first. X or another shape stays manual by name.
-            entry.recognised = true;
-            const QStringList parts = line.trimmed().split(QLatin1Char(':'));
-            bool ok = false;
-            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
-            if (!ok || amount < 1) {
-                entry.reasons.append(QStringLiteral("keyword:Rampage.amount"));
-            }
-        } else if (entry.family == QLatin1String("Flanking")) {
-            // KW-FLANKING: CardScript::parse expands the plain keyword into an AttackerBlockedByCreature trigger
-            // running a Pump on the blocker, which the `T:` and effect checks judge. Any parameter is another shape.
-            entry.recognised = true;
-            if (line.trimmed() != QLatin1String("Flanking")) {
-                entry.reasons.append(QStringLiteral("keyword:Flanking.shape"));
-            }
-        } else if (entry.family == QLatin1String("Provoke")) {
-            // KW-PROVOKE: CardScript::parse expands the plain keyword into an Attacks trigger (OptionalDecider$) whose
-            // chain untaps the defender's creature and marks it must-block, which the `T:` and effect checks judge.
-            // Any parameter is another shape and stays manual.
-            entry.recognised = true;
-            if (line.trimmed() != QLatin1String("Provoke")) {
-                entry.reasons.append(QStringLiteral("keyword:Provoke.shape"));
-            }
-        } else if (line.trimmed() == QLatin1String("Start your engines")) {
-            // SPEED: the server gives the controller speed 1 when the permanent enters and they have none
-            // (Server_AbstractPlayer::moveCard); the speed rises in Server_Player::noteLifeLost.
-            entry.recognised = true;
-        } else if (entry.family == QLatin1String("Crew")) {
-            // KW-CREW: `K:Crew:N` is the activated ability `AB$ Crew`. `Crew:X` is read when the face defines X;
-            // crewing for a variable power stays manual (the server needs an integer at activation).
-            entry.recognised = true;
-            int crewPower = 0;
-            int crewLimit = 0;
-            if (!AttachSpec::parseCrew(line, crewPower, crewLimit) && !keywordXAmountReadable(line, face.svars)) {
-                entry.reasons.append(QStringLiteral("keyword:Crew.power"));
-            }
-        } else if (entry.family == QLatin1String("Saddle")) {
-            // KW-SADDLE: `K:Saddle:N` is the activated ability `AB$ Saddle`. `Saddle:X` is read when the face
-            // defines X; saddling for a variable power stays manual.
-            entry.recognised = true;
-            int saddlePower = 0;
-            if (!AttachSpec::parseSaddle(line, saddlePower) && !keywordXAmountReadable(line, face.svars)) {
-                entry.reasons.append(QStringLiteral("keyword:Saddle.power"));
-            }
-        } else if (entry.family == QLatin1String("Outlast")) {
-            // KW-OUTLAST: `Outlast:<cost>` is the sorcery-speed activated ability; the cost shape is read here, the
-            // activation itself is the printed ability's own.
-            entry.recognised = true;
-            const QString costText = line.section(QLatin1Char(':'), 1, 1).trimmed();
-            if (!keywordCostReadable(Cost::parse(costText), face.svars)) {
-                entry.reasons.append(QStringLiteral("keyword:Outlast.cost"));
-            }
-        } else if (entry.family == QLatin1String("Ward")) {
-            // KW-WARD: `Ward:<cost>`. A non-mana cost (PayLife, Discard, Sac, Waterbend, ...) is paid by hand; only its
-            // shape is read. `Ward:<SVar>` is the variable amount the face defines.
-            entry.recognised = true;
-            const QString costText = line.section(QLatin1Char(':'), 1, 1).trimmed();
-            if (!isVariableWard(line, face.svars, nullptr) && !keywordCostReadable(Cost::parse(costText), face.svars)) {
-                entry.reasons.append(QStringLiteral("keyword:Ward.cost"));
-            }
-        } else if (entry.family == QLatin1String("Station")) {
-            // KW-STATION: the activated ability `AB$ Station`. Its `Station$ N` statics are judged as `S:` lines.
-            entry.recognised = true;
-            if (!AttachSpec::isStation(line)) {
-                entry.reasons.append(QStringLiteral("keyword:Station.shape"));
-            }
-        } else if (entry.family == QLatin1String("Craft")) {
-            // KW-CRAFT: `K:Craft` is the activated ability `AB$ Craft`; CraftSpec reads its cost and materials.
-            entry.recognised = true;
-            const CraftSpec craft = CraftSpec::parse(line);
-            prefixed(craft.reasons);
-            if (!craft.present) {
-                entry.reasons.append(QStringLiteral("keyword:Craft.shape"));
-            }
-        } else if (line.trimmed() == QLatin1String("Soulbond")) {
-            // E5 KW-SOULBOND: CardScript::parse expands the bare keyword into its two pairing triggers
-            // (`DB$ Soulbond`), which the `T:` and effect checks judge. Any parameter is another shape.
-            entry.recognised = true;
-        } else if (entry.family == QLatin1String("Ripple")) {
-            // KW-RIPPLE: CardScript::parse expands `Ripple:<N>` (integer N >= 1) into a SpellCast trigger on the spell
-            // itself running `DB$ Ripple`, which the `T:` and effect checks judge. Any other shape stays manual.
-            entry.recognised = true;
-            bool ok = false;
-            const int amount = line.trimmed().mid(7).trimmed().toInt(&ok);
-            if (!line.trimmed().startsWith(QLatin1String("Ripple:")) || !ok || amount < 1) {
-                entry.reasons.append(QStringLiteral("keyword:Ripple.shape"));
-            }
-        } else if (line.trimmed() == QLatin1String("Cascade")) {
-            // KW-CASCADE: CardScript::parse expands the keyword into a synthetic SpellCast trigger (Card.Self) running
-            // `DB$ Cascade`, which the `T:` and effect checks judge like any other trigger.
-            entry.recognised = true;
-        } else if (entry.family == QLatin1String("Rebound")) {
-            // KW-REBOUND: CardScript::parse expands the bare keyword into an exile upkeep trigger; the server exiles
-            // the resolving spell with a REBOUND counter. Any parameter is another shape and stays manual.
-            entry.recognised = true;
-            if (line.trimmed() != QLatin1String("Rebound")) {
-                entry.reasons.append(QStringLiteral("keyword:Rebound.shape"));
-            }
-        } else if (entry.family == QLatin1String("Paradigm")) {
-            // KW-PARADIGM: CardScript::parse expands the bare keyword into the ParadigmTrigger / ParadigmCast SVars;
-            // the server exiles the resolving spell and arms a per-player, per-name effect that runs them each first
-            // main phase. Any parameter is another shape.
-            entry.recognised = true;
-            if (line.trimmed() != QLatin1String("Paradigm")) {
-                entry.reasons.append(QStringLiteral("keyword:Paradigm.shape"));
-            }
-        } else if (entry.family == QLatin1String("Epic")) {
-            // KW-EPIC: CardScript::parse expands the bare keyword on an instant or sorcery with one spell line into the
-            // permanent cast lock and the upkeep copy. Any other shape stays manual.
-            entry.recognised = true;
-            const bool spell =
-                face.types.contains(QLatin1String("Instant")) || face.types.contains(QLatin1String("Sorcery"));
-            if (line.trimmed() != QLatin1String("Epic") || !spell || !face.svars.contains(keywordSVar(u"EpicEffect"))) {
-                entry.reasons.append(QStringLiteral("keyword:Epic.shape"));
-            }
-        } else if (entry.family == QLatin1String("Cipher")) {
-            // KW-CIPHER: CardScript::parse expands the bare keyword on an instant or sorcery into the post-resolution
-            // encode trigger and the combat-damage trigger the exiled card runs. Any other shape stays manual.
-            entry.recognised = true;
-            const bool spell =
-                face.types.contains(QLatin1String("Instant")) || face.types.contains(QLatin1String("Sorcery"));
-            if (line.trimmed() != QLatin1String("Cipher") || !spell) {
-                entry.reasons.append(QStringLiteral("keyword:Cipher.shape"));
-            }
-        } else if (entry.family == QLatin1String("Devour")) {
-            entry.recognised = true;
-            const EtbDevour devour = EtbDevour::parse(line);
-            prefixed(devour.unsupported);
-        } else if (entry.family == QLatin1String("Amplify")) {
-            // KW-AMPLIFY: CardScript::parse expands `Amplify:N` into the Reveal enter prompt line; a second Amplify or
-            // a count it can't read is not expanded and stays manual.
-            entry.recognised = true;
-            bool countOk = false;
-            const int n = line.section(QLatin1Char(':'), 1).trimmed().toInt(&countOk);
-            if (!countOk || n <= 0 || n > 99) {
-                entry.reasons.append(QStringLiteral("keyword:Amplify.count"));
-            } else if (!face.svars.contains(keywordSVar(u"AmplifyReveal"))) {
-                entry.reasons.append(QStringLiteral("keyword:Amplify.several"));
-            }
-        } else if (entry.family == QLatin1String("Backup")) {
-            // BACKUP: applied as the creature enters (server_enter_copy.cpp asks for the target,
-            // server_etb_counters.cpp puts the counters, the Animate handler grants the SVar's abilities). The keyword
-            // line has no target of its own: the SVar must be an Animate the server runs on the chosen creature.
-            entry.recognised = true;
-            const EtbBackup backup = EtbBackup::parse(line);
-            prefixed(backup.unsupported);
-            if (backup.unsupported.isEmpty() && !backup.isValid()) {
-                entry.reasons.append(QStringLiteral("keyword:Backup.shape"));
-            } else if (backup.isValid()) {
-                prefixed(backupGrantProblems(backup.svar, face.svars));
-            }
-        } else if (const ProtectionSpec protection = ProtectionSpec::parse(line); protection.present) {
-            // KW-PROTECTION: `Protection from <colour|everything|each color>` and `Protection:<ValidCard>[:<text>]`.
-            entry.family = QStringLiteral("Protection");
-            entry.recognised = true;
-            if (!protection.everything && !protection.eachColor && !protection.selector.isSupported()) {
-                entry.reasons.append(QStringLiteral("keyword:Protection.selector"));
-            }
-        } else if (entry.family == QLatin1String("etbCounter")) {
-            entry.recognised = true;
-            prefixed(etb.unsupported);
-            if (etb.unsupported.isEmpty() && !etb.isValid()) {
-                entry.reasons.append(QStringLiteral("keyword:etbCounter.shape"));
-            }
-        } else if (entry.family == QLatin1String("Level up") || entry.family == QLatin1String("Transmute") ||
-                   entry.family == QLatin1String("Transfigure") || entry.family == QLatin1String("Reinforce")) {
-            // KW-HAND-SELF-COST: CardScript::parse expands the keyword into an activated ability (judged by the `A:`
-            // checks) whose cost discards or sacrifices this card. A line it could not expand (a cost with a
-            // parameter, a bad amount, a second Transmute reading the first one's SVar) stays manual.
-            entry.recognised = true;
-            const QStringList parts = line.split(QLatin1Char(':'));
-            const bool reinforce = entry.family == QLatin1String("Reinforce");
-            bool shape = parts.size() == (reinforce ? 3 : 2) && !parts.last().trimmed().isEmpty() &&
-                         !parts.last().contains(QLatin1Char('$')) && !parts.last().contains(QLatin1Char('|'));
-            if (shape && reinforce) {
-                bool isInt = false;
-                const int number = parts[1].trimmed().toInt(&isInt);
-                shape = parts[1].trimmed() == QLatin1String("X")
-                            ? !face.svars.value(keywordSVar(u"ReinforceX")).isEmpty()
-                            : (isInt && number >= 1);
-            }
-            if (shape && (entry.family == QLatin1String("Transmute") || entry.family == QLatin1String("Transfigure") ||
-                          (reinforce && parts[1].trimmed() == QLatin1String("X")))) {
-                // CardScript::parse expands only the first such line (the others would read its SVar), so a second
-                // line of the family has no ability of its own.
-                int sameKind = 0;
-                for (const QString &other : face.keywords) {
-                    const QStringList otherParts = other.split(QLatin1Char(':'));
-                    if (otherParts[0].trimmed() == entry.family &&
-                        (!reinforce || (otherParts.size() > 1 && otherParts[1].trimmed() == QLatin1String("X")))) {
-                        ++sameKind;
-                    }
-                }
-                shape = sameKind == 1;
-            }
-            if (shape && entry.family == QLatin1String("Transmute")) {
-                shape = face.svars.value(keywordSVar(u"TransmuteX")) == QLatin1String("Discarded$CardManaCost");
-            }
-            if (shape && entry.family == QLatin1String("Transfigure")) {
-                shape = face.svars.value(keywordSVar(u"TransfigureX")) == QLatin1String("Sacrificed$CardManaCost");
-            }
-            if (!shape) {
-                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
-            }
-        } else if (entry.family == QLatin1String("Scavenge")) {
-            // KW-GRAVE-SELF-EXILE: CardScript::parse expands Scavenge into an activated ability (judged by the `A:`
-            // checks) whose cost exiles this card from the graveyard. A second Scavenge line stays manual. Embalm and
-            // Eternalize (CR 702.128a, 702.129a) are expanded by graveyardTokenCopyAbility.
-            entry.recognised = true;
-            const QStringList parts = line.split(QLatin1Char(':'));
-            bool shape = parts.size() == 2 && !parts.last().trimmed().isEmpty() &&
-                         !parts.last().contains(QLatin1Char('$')) && !parts.last().contains(QLatin1Char('|')) &&
-                         !parts.last().contains(QLatin1Char('<'));
-            if (shape && entry.family == QLatin1String("Scavenge")) {
-                int sameKind = 0;
-                for (const QString &other : face.keywords) {
-                    sameKind += other.split(QLatin1Char(':'))[0].trimmed() == entry.family ? 1 : 0;
-                }
-                shape =
-                    sameKind == 1 && face.svars.value(keywordSVar(u"ScavengeX")) == QLatin1String("Exiled$CardPower");
-            }
-            if (!shape) {
-                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
-            }
-        } else if (entry.family == QLatin1String("Embalm") || entry.family == QLatin1String("Eternalize")) {
-            // CardScript::parse writes the first Embalm line as an activated ability (judged by the `A:` checks). A
-            // cost it can't write, or a second line, stays manual.
-            entry.recognised = true;
-            int sameKind = 0;
-            for (const QString &other : face.keywords) {
-                sameKind += other.section(QLatin1Char(':'), 0, 0).trimmed() == entry.family ? 1 : 0;
-            }
-            if (sameKind != 1 ||
-                graveyardTokenCopyAbility(entry.family, line.section(QLatin1Char(':'), 1).trimmed()).isEmpty()) {
-                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
-            }
-        } else if (entry.family == QLatin1String("Specialize")) {
-            // KW-SPECIALIZE: CardScript::parse writes `Specialize:<cost>` as a SetState ability (judged by the `A:`
-            // checks) when the card has a specialized face for each colour. Anything else stays manual.
-            entry.recognised = true;
-            bool expanded = false;
-            for (const ScriptAbility &ability : face.abilities) {
-                expanded = expanded || (ability.api == QLatin1String("SetState") &&
-                                        ability.param(QStringLiteral("Mode")) == QLatin1String("Specialize"));
-            }
-            if (!expanded) {
-                entry.reasons.append(QStringLiteral("keyword:Specialize.shape"));
-            }
-        } else if (entry.family == QLatin1String("Class")) {
-            // KW-CLASS: class_spec.h writes the levels as a gated level-up ability, triggers and statics.
-            entry.recognised = true;
-            prefixed(ClassSpec::problems(face));
-        } else if (entry.family == QLatin1String("Landwalk") || !landwalkSelectorText(line).isEmpty()) {
-            // LANDWALK-FORMS: `Landwalk:<ValidLand>` is judged against the defender's lands where blocks are declared
-            // (server_combat_restrictions.cpp); a selector the matcher can't read stays manual.
-            entry.recognised = true;
-            const QString selector = landwalkSelectorText(line);
-            if (selector.isEmpty() || !ValidSelector::parse(selector).isSupported()) {
-                entry.reasons.append(QStringLiteral("keyword:Landwalk.selector"));
-            }
-        } else if (entry.family == QLatin1String("Annihilator") || entry.family == QLatin1String("Afflict") ||
-                   entry.family == QLatin1String("Battle cry") || entry.family == QLatin1String("Dethrone") ||
-                   entry.family == QLatin1String("Melee") || entry.family == QLatin1String("Mentor") ||
-                   entry.family == QLatin1String("Training")) {
-            // KW-ATTACK-TRIGGERS: CardScript::parse expands the keyword into an Attacks / AttackerBlocked trigger and
-            // its SVars, judged by the `T:` and effect checks. Only the exact keyword or a plain positive integer
-            // amount is expanded; anything else stays a bare keyword (manual).
-            entry.recognised = true;
-            const QStringList parts = line.split(QLatin1Char(':'));
-            bool isInt = false;
-            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&isInt) : 0;
-            const bool numbered =
-                entry.family == QLatin1String("Annihilator") || entry.family == QLatin1String("Afflict");
-            if (numbered ? (!isInt || amount < 1) : line.trimmed() != entry.family) {
-                entry.reasons.append(
-                    QStringLiteral("keyword:%1.%2")
-                        .arg(entry.family, numbered ? QStringLiteral("amount") : QStringLiteral("shape")));
-            }
-        } else if (entry.family == QLatin1String("Double team")) {
-            // KW-DOUBLE-TEAM: CardScript::parse expands the plain keyword into an Attacks trigger conjuring a
-            // duplicate, which the `T:` and effect checks judge. Any parameter is another shape (manual).
-            entry.recognised = true;
-            if (line.trimmed() != QLatin1String("Double team")) {
-                entry.reasons.append(QStringLiteral("keyword:Double team.shape"));
-            }
-        } else if (entry.family == QLatin1String("Myriad")) {
-            // KW-MYRIAD: CardScript::parse expands the plain keyword into an Attacks trigger running RepeatEach
-            // over the opponents other than the defending player and a CopyPermanent, which the `T:` and effect
-            // checks judge. Any parameter is another shape and stays a bare keyword.
-            entry.recognised = true;
-            if (line.trimmed() != QLatin1String("Myriad")) {
-                entry.reasons.append(QStringLiteral("keyword:Myriad.shape"));
-            }
-        } else if (entry.family == QLatin1String("Persist") || entry.family == QLatin1String("Undying")) {
-            // KW-PERSIST / KW-UNDYING: CardScript::parse expands the plain keyword into a dies trigger returning the
-            // card with the opposite counter, which the `T:` and effect checks judge. A parameter is another shape.
-            entry.recognised = true;
-            if (line.trimmed() != entry.family) {
-                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
-            }
-        } else if (entry.family == QLatin1String("Afterlife") || entry.family == QLatin1String("Soulshift")) {
-            // KW-AFTERLIFE / KW-SOULSHIFT: CardScript::parse expands `K:<family>:<N>` (a plain positive integer) into
-            // a dies trigger that makes N Spirit tokens / returns a Spirit card, which the `T:` and effect checks
-            // judge. X or any other shape is not expanded and stays manual by name.
-            entry.recognised = true;
-            const QStringList parts = line.trimmed().split(QLatin1Char(':'));
-            bool ok = false;
-            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
-            if (!ok || amount < 1) {
-                entry.reasons.append(QStringLiteral("keyword:%1.amount").arg(entry.family));
-            }
-        } else if (entry.family == QLatin1String("Recover")) {
-            // KW-RECOVER: CardScript::parse expands `K:Recover:<cost>` into a graveyard dies trigger whose unless
-            // link returns the card or (WhenNotPaid) exiles it, only when UnlessSpec reads the cost. Any other cost
-            // (Garza's Assassin: half your life) stays manual by name.
-            entry.recognised = true;
-            QString cost = line.trimmed().mid(8); // "Recover:"
-            if (const int colon = cost.indexOf(QLatin1Char(':')); colon >= 0) {
-                cost = cost.left(colon); // the trailing text is Forge's description
-            }
-            cost = cost.trimmed();
-            const ScriptAbility link = ScriptAbility::parse(
-                QStringLiteral("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Hand | "
-                               "UnlessCost$ %1 | UnlessPayer$ You | UnlessSwitched$ True | UnlessResolveSubs$ "
-                               "WhenNotPaid")
-                    .arg(cost));
-            if (cost.isEmpty() || !UnlessSpec::parse(link, &face.svars).isSupported()) {
-                entry.reasons.append(QStringLiteral("keyword:Recover.cost"));
-            }
-        } else if (line.trimmed() == QLatin1String("Umbra armor")) {
-            // KW-UMBRA (CR 702.88a): the server replaces the destruction of the enchanted permanent by destroying
-            // the Aura (server_card_effects.cpp), so the line is understood and runs. Any other shape is manual.
-            entry.recognised = true;
-        } else if (entry.family == QLatin1String("Riot")) {
-            // KW-RIOT: CardScript::parse expands a plain `Riot` into an enters replacement asking a counter-or-haste
-            // choice, judged here as the face's enter prompt. A shape it did not expand has no such SVar and stays
-            // manual.
-            entry.recognised = true;
-            bool expanded = false;
-            for (const ScriptAbility &r : face.replacements) {
-                const ReplacementSpec spec = ReplacementSpec::parse(face, r);
-                expanded = expanded ||
-                           (spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
-                            spec.enterPrompt.svar == keywordSVar(u"RiotChoice") && spec.enterPrompt.reasons.isEmpty());
-            }
-            int riotLines = 0;
-            for (const QString &k : face.keywords) {
-                riotLines += k.trimmed() == QLatin1String("Riot") ? 1 : 0;
-            }
-            if (line.trimmed() != QLatin1String("Riot") || riotLines != 1 || !expanded) {
-                entry.reasons.append(QStringLiteral("keyword:Riot.shape"));
-            }
-        } else if (entry.family == QLatin1String("Tribute")) {
-            // KW-TRIBUTE: CardScript::parse expands a single `Tribute:N` (with a TrigNotTribute SVar) into an enters
-            // replacement asking an opponent a counters-or-nothing choice and the "tribute wasn't paid" enters
-            // trigger. A shape it did not expand has no such SVar and stays manual.
-            entry.recognised = true;
-            bool expanded = false;
-            for (const ScriptAbility &r : face.replacements) {
-                const ReplacementSpec spec = ReplacementSpec::parse(face, r);
-                expanded = expanded || (spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
-                                        spec.enterPrompt.svar == keywordSVar(u"TributeChoice") &&
-                                        spec.enterPrompt.opponentChooses && spec.enterPrompt.reasons.isEmpty());
-            }
-            int tributeLines = 0;
-            for (const QString &k : face.keywords) {
-                tributeLines += k.trimmed().startsWith(QLatin1String("Tribute:")) ? 1 : 0;
-            }
-            if (tributeLines != 1 || !expanded) {
-                entry.reasons.append(QStringLiteral("keyword:Tribute.shape"));
-            }
-        } else if (entry.family == QLatin1String("Unleash")) {
-            // KW-UNLEASH: CardScript::parse expands a plain `Unleash` into an enters replacement asking a
-            // counter-or-nothing choice and a CantBlock static gated on the +1/+1 counter. A shape it did not expand
-            // has no such SVar and stays manual.
-            entry.recognised = true;
-            bool expanded = false;
-            for (const ScriptAbility &r : face.replacements) {
-                const ReplacementSpec spec = ReplacementSpec::parse(face, r);
-                expanded = expanded || (spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
-                                        spec.enterPrompt.svar == keywordSVar(u"UnleashChoice") &&
-                                        spec.enterPrompt.reasons.isEmpty());
-            }
-            int unleashLines = 0;
-            for (const QString &k : face.keywords) {
-                unleashLines += k.trimmed() == QLatin1String("Unleash") ? 1 : 0;
-            }
-            if (line.trimmed() != QLatin1String("Unleash") || unleashLines != 1 || !expanded) {
-                entry.reasons.append(QStringLiteral("keyword:Unleash.shape"));
-            }
-        } else if (entry.family == QLatin1String("Hideaway")) {
-            // KW-HIDEAWAY: CardScript::parse expands Hideaway:<N> (a plain positive integer) into a ChangesZone
-            // trigger running a Dig, which the `T:` and effect checks judge. X or another shape is not expanded and
-            // stays manual by name.
-            entry.recognised = true;
-            const QStringList parts = line.trimmed().split(QLatin1Char(':'));
-            bool ok = false;
-            const int amount = parts.size() == 2 ? parts[1].trimmed().toInt(&ok) : 0;
-            if (!ok || amount < 1) {
-                entry.reasons.append(QStringLiteral("keyword:Hideaway.amount"));
-            }
-        } else if (entry.family == QLatin1String("Haunt")) {
-            // KW-HAUNT: CardScript::parse expands `K:Haunt:<SVar>` on a creature into the entry / haunt-host
-            // triggers running <SVar> and the exile link, judged by the `T:` and effect checks. A spell's Haunt stays
-            // manual (it needs a "put into a graveyard after resolving" trigger), and a missing SVar is not expanded.
-            entry.recognised = true;
-            const QString svar = line.trimmed().section(QLatin1Char(':'), 1, 1).trimmed();
-            const bool creature =
-                face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Creature"));
-            if (face.types.contains(QLatin1String("Instant")) || face.types.contains(QLatin1String("Sorcery"))) {
-                entry.reasons.append(QStringLiteral("keyword:Haunt.spell"));
-            } else if (!creature) {
-                entry.reasons.append(QStringLiteral("keyword:Haunt.shape"));
-            } else if (svar.isEmpty() || !face.svars.contains(svar)) {
-                entry.reasons.append(QStringLiteral("keyword:Haunt.svar"));
-            }
-        } else if (entry.family == QLatin1String("Ingest") || entry.family == QLatin1String("Increment") ||
-                   entry.family == QLatin1String("Extort")) {
-            // KW-INGEST / KW-INCREMENT / KW-EXTORT: CardScript::parse expands Ingest and Increment into their
-            // triggers and SVars, judged by the `T:` and effect checks. Extort is expanded the same way (its gain
-            // reads AFLifeLost, which the LoseLife link records).
-            entry.recognised = true;
-            if (line.trimmed() != entry.family) {
-                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
-            }
-        } else if (entry.family == QLatin1String("Evolve") || entry.family == QLatin1String("Job select") ||
-                   entry.family == QLatin1String("For Mirrodin")) {
-            // KW-EVOLVE / KW-JOB-SELECT / KW-FOR-MIRRODIN: CardScript::parse expands the keyword into its enters
-            // trigger and SVars, which the `T:` and effect checks judge (Evolve's gate is `Condition$ Evolve`).
-            // Only the bare keyword is a shape.
-            entry.recognised = true;
-            if (line.trimmed() != entry.family) {
-                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
-            }
-        } else if (entry.family == QLatin1String("Bloodthirst") || entry.family == QLatin1String("Sunburst") ||
-                   entry.family == QLatin1String("Ravenous")) {
-            // KW-BLOODTHIRST / KW-SUNBURST / KW-RAVENOUS: CardScript::parse expands the keyword into an `etbCounter`
-            // line (and for Ravenous a draw trigger) with its own SVar, judged by the checks of those lines. A shape it
-            // did not expand has no such SVar and stays manual.
-            entry.recognised = true;
-            const QString marker = entry.family == QLatin1String("Bloodthirst") ? keywordSVar(u"BloodthirstDmg")
-                                   : entry.family == QLatin1String("Sunburst")  ? keywordSVar(u"SunburstCount")
-                                                                                : keywordSVar(u"RavenousDraw");
-            // Expanded only when parse wrote the marker SVar itself (not a clashing one of the face's own), the
-            // `etbCounter` line naming it is there, and this line is the first of its family with a valid shape (a
-            // second line of the keyword is not expanded).
-            const QString expectedSvar = entry.family == QLatin1String("Bloodthirst")
-                                             ? QStringLiteral("PlayerCountPropertyYou$DamageToOppsThisTurn")
-                                         : entry.family == QLatin1String("Sunburst")
-                                             ? QStringLiteral("Count$Converge")
-                                             : QStringLiteral("DB$ Draw | Defined$ You | NumCards$ 1");
-            const QString etbPrefix = QStringLiteral("etbCounter:");
-            const bool etbWritten = std::any_of(face.keywords.cbegin(), face.keywords.cend(), [&](const QString &k) {
-                const QStringList f = k.split(QLatin1Char(':'));
-                if (!k.startsWith(etbPrefix)) {
-                    return false;
-                }
-                // Ravenous's counter count is the face's X, so its line is told by its description.
-                return entry.family == QLatin1String("Ravenous") ? f.value(3).startsWith(QLatin1String("Ravenous"))
-                                                                 : k.contains(marker);
-            });
-            auto validShape = [&entry](const QString &k) {
-                const QStringList parts = k.trimmed().split(QLatin1Char(':'));
-                if (parts.value(0).trimmed() != entry.family) {
-                    return false;
-                }
-                if (entry.family != QLatin1String("Bloodthirst")) {
-                    return parts.size() == 1;
-                }
-                const QString amount = parts.value(1).trimmed();
-                bool isInt = false;
-                const int n = amount.toInt(&isInt);
-                return parts.size() == 2 && (amount == QLatin1String("X") || (isInt && n >= 1));
-            };
-            bool firstValid = false;
-            for (const QString &k : std::as_const(face.keywords)) {
-                if (validShape(k)) {
-                    firstValid = k == line;
-                    break;
-                }
-            }
-            if (face.svars.value(marker) != expectedSvar || !etbWritten || !validShape(line) || !firstValid) {
-                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
-            }
-        } else if (entry.family == QLatin1String("Modular") || entry.family == QLatin1String("Graft")) {
-            // KW-MODULAR / KW-GRAFT: CardScript::parse expands the keyword into an `etbCounter` line, a trigger and
-            // its SVars (judged by the `T:` and effect checks). A shape it did not expand has no marker SVar and
-            // stays manual.
-            entry.recognised = true;
-            const bool modularFamily = entry.family == QLatin1String("Modular");
-            const QString marker = modularFamily ? keywordSVar(u"ModularPut") : keywordSVar(u"GraftMove");
-            const QStringList mine = line.trimmed().split(QLatin1Char(':'));
-            const QString amount = mine.value(1).trimmed();
-            bool isInt = false;
-            const int n = amount.toInt(&isInt);
-            const bool shape =
-                mine.size() == 2 && ((isInt && n >= 1) || (modularFamily && amount == QLatin1String("Sunburst")));
-            const QString etbPrefix = QStringLiteral("etbCounter:P1P1:");
-            const bool etbWritten = std::any_of(face.keywords.cbegin(), face.keywords.cend(), [&](const QString &k) {
-                return k.startsWith(etbPrefix) && k.split(QLatin1Char(':')).value(3).startsWith(entry.family);
-            });
-            bool firstValid = false;
-            for (const QString &k : std::as_const(face.keywords)) {
-                const QStringList parts = k.trimmed().split(QLatin1Char(':'));
-                const QString a = parts.value(1).trimmed();
-                bool ok = false;
-                const int v = a.toInt(&ok);
-                if (parts.value(0).trimmed() == entry.family && parts.size() == 2 &&
-                    ((ok && v >= 1) || (modularFamily && a == QLatin1String("Sunburst")))) {
-                    firstValid = k == line;
-                    break;
-                }
-            }
-            if (!shape || !firstValid || !etbWritten || !face.svars.contains(marker)) {
-                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
-            }
-        } else if (QStringList castReasons; castForCostKeyword(face, entry.family, castReasons)) {
-            entry.recognised = true;
-            prefixed(castReasons);
-        } else if (entry.family == QLatin1String("Encore")) {
-            // KW-ENCORE: CardScript::parse expands `Encore:<cost>` into a graveyard ability, judged by the `A:` checks.
-            // Only the first line with a plain mana cost is expanded.
-            entry.recognised = true;
-            const QString cost = line.section(QLatin1Char(':'), 1).trimmed();
-            if (cost.isEmpty() || cost.contains(QLatin1Char(':')) || cost.contains(QLatin1Char('<')) ||
-                !face.svars.contains(keywordSVar(u"DBEncoreCopy"))) {
-                entry.reasons.append(QStringLiteral("keyword:Encore.shape"));
-            }
-        } else if (entry.family == QLatin1String("AlternateAdditionalCost")) {
-            // 17b: asked as the spell is cast and charged with it (ExtraCostChoice); an option it can't read stays
-            // manual.
-            entry.recognised = true;
-            prefixed(ExtraCostChoice::forFace(face).reasons);
-        } else if (entry.family == QLatin1String("MayFlashSac")) {
-            // KW-MAYFLASHSAC: the server allows the early cast and sacrifices the permanent at the end step.
-            entry.recognised = true;
-        } else if (entry.family == QLatin1String("MayFlashCost")) {
-            // FLASH-FOR-A-PRICE: the server allows the early cast and charges the generic amount; any other cost
-            // (tapping creatures, beholding) is not read and grants nothing.
-            entry.recognised = true;
-            prefixed(CostModifier::fromMayFlashKeyword(line, true).reasons);
-        } else if (line.trimmed() == QLatin1String("Compleated") || line.trimmed() == QLatin1String("Storied")) {
-            // Compleated: server_etb_counters.cpp lowers the loyalty for life paid. Storied: Server_Game keeps the
-            // enduring story of each player.
-            entry.recognised = true;
-        } else if (combatTextKeyword(face, line, reason)) {
-            // KW-COMBAT-TEXT: the numbered combat families, `MustBeBlockedBy` and the sentence keywords. The line is
-            // understood; what the keyword stands for (a trigger, a restriction, a shield) stays with the players.
-            entry.recognised = true;
-            if (!reason.isEmpty()) {
-                entry.reasons.append(reason);
-            }
-        } else if (line.trimmed() == QLatin1String("Ascend")) {
-            // CR 702.131: handled by server recomputeStatics (permanents) and CardEffectResolver (spells).
-            entry.recognised = true;
-        } else if (entry.family == QLatin1String("Companion")) {
-            // COMPANION (CR 702.139): the "pay {3}: put your companion from the sideboard into your hand, sorcery
-            // speed, once per game" special action is Server_Player::onCardBeingMoved (a sideboard card with the
-            // keyword moved to its owner's hand; Command_UndoMana reverses it). The deck-building condition is
-            // not enforced. The condition field is required.
-            entry.recognised = true;
-            const QStringList parts = line.split(QLatin1Char(':'));
-            if (parts.size() < 2 || parts[1].trimmed().isEmpty()) {
-                entry.reasons.append(QStringLiteral("keyword:Companion.shape"));
-            }
-        } else if (entry.family == QLatin1String("Bargain")) {
-            // KW-BARGAIN (CR 702.166): the optional "sacrifice an artifact, enchantment or token" cost is asked as the
-            // spell is cast (ExtraCostChoice) and the answer is kept for Count$Bargained / Card.Self+bargained. Only
-            // the bare keyword is a shape.
-            entry.recognised = true;
-            if (line.trimmed() != QLatin1String("Bargain")) {
-                entry.reasons.append(QStringLiteral("keyword:Bargain.shape"));
-            }
-        } else if (entry.family == QLatin1String("Casualty")) {
-            // CASUALTY (CR 702.153): the optional sacrifice is asked as the spell is cast (ExtraCostChoice); the
-            // copy trigger is written by CardScript::parse.
-            entry.recognised = true;
-            if (!ExtraCostChoice::forFace(face).isSupported()) {
-                entry.reasons.append(QStringLiteral("keyword:Casualty.shape"));
-            }
-        } else if (entry.family == QLatin1String("Teamwork")) {
-            // CR 702.194 Teamwork N: the optional tap-creatures additional cost is asked as the spell is cast
-            // (ExtraCostChoice); the spell reads whether it was paid through Card.Self+Teamwork / Count$Teamwork.
-            entry.recognised = true;
-            if (!ExtraCostChoice::forFace(face).isSupported()) {
-                entry.reasons.append(QStringLiteral("keyword:Teamwork.shape"));
-            }
-        } else if (entry.family == QLatin1String("Dredge")) {
-            // KW-DREDGE: `K:Dredge:N` (integer N >= 1). The server (planDrawReplacement) leaves any draw manual
-            // while a usable Dredge card sits in the graveyard, so the player dredges by hand and no draw is made
-            // for them behind their back; any other shape is unknown.
-            entry.recognised = true;
-            const QStringList parts = line.split(QLatin1Char(':'));
-            bool isInt = false;
-            const int n = parts.size() == 2 ? parts[1].trimmed().toInt(&isInt) : 0;
-            if (!isInt || n < 1) {
-                entry.reasons.append(QStringLiteral("keyword:Dredge.shape"));
-            }
-        } else if (entry.family == QLatin1String("Assist")) {
-            // CR 702.132: another player pays up to the generic part of the cost. CostPayer asks the caster for the
-            // player and that player for the amount (KW-ASSIST), then pays their share from their own pool.
-            entry.recognised = true;
-            if (line.trimmed() != QLatin1String("Assist")) {
-                entry.reasons.append(QStringLiteral("keyword:Assist.shape"));
-            }
-        } else if (entry.family == QLatin1String("Spree") || entry.family == QLatin1String("Tiered")) {
-            // W22-15: `K:Spree` / `K:Tiered` marks a modal spell whose Charm modes carry `ModeCost$` additional costs.
-            entry.recognised = true;
-            if (line.trimmed() != entry.family) {
-                entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
+        KeywordLine keyword(face, line, entry);
+        // The first check that claims the line decides it (KeywordRegistry::checks keeps the order).
+        for (const KeywordCheck &check : KeywordRegistry::instance().checks()) {
+            if (check.diagnose(keyword)) {
+                break;
             }
         }
         entry.parsed = entry.recognised && entry.reasons.isEmpty();
         out.append(entry);
     }
 }
+
+namespace detail
+{
+
+QList<KeywordCheck> keywordChecks()
+{
+    return {
+        {"Enchant", {QStringLiteral("Enchant")}, &diagnoseEnchant},
+        {"EquipShape", {QStringLiteral("Equip")}, &diagnoseEquipShape},
+        {"Equip", {QStringLiteral("Equip")}, &diagnoseEquip},
+        {"Morph", {QStringLiteral("Morph"), QStringLiteral("Megamorph"), QStringLiteral("Disguise")}, &diagnoseMorph},
+        {"AltCast", {}, &diagnoseAltCast},
+        {"ETBReplacement", {QStringLiteral("ETBReplacement")}, &diagnoseETBReplacement},
+        {"EtbOtherCounter", {}, &diagnoseEtbOtherCounter},
+        {"EtbPrepared", {}, &diagnoseEtbPrepared},
+        {"EtbChoose", {}, &diagnoseEtbChoose},
+        {"Evoke", {QStringLiteral("Evoke")}, &diagnoseEvoke},
+        {"Overload", {QStringLiteral("Overload")}, &diagnoseOverload},
+        {"Awaken", {QStringLiteral("Awaken")}, &diagnoseAwaken},
+        {"Exploit", {QStringLiteral("Exploit")}, &diagnoseExploit},
+        {"Fabricate", {QStringLiteral("Fabricate")}, &diagnoseFabricate},
+        {"Champion", {QStringLiteral("Champion")}, &diagnoseChampion},
+        {"CumulativeUpkeep", {QStringLiteral("Cumulative upkeep")}, &diagnoseCumulativeUpkeep},
+        {"Echo", {QStringLiteral("Echo")}, &diagnoseEcho},
+        {"Vanishing", {QStringLiteral("Vanishing"), QStringLiteral("Fading")}, &diagnoseVanishing},
+        {"Affinity", {QStringLiteral("Affinity")}, &diagnoseAffinity},
+        {"Undaunted", {QStringLiteral("Undaunted")}, &diagnoseUndaunted},
+        {"Convoke", {QStringLiteral("Convoke")}, &diagnoseConvoke},
+        {"Suspend", {QStringLiteral("Suspend")}, &diagnoseSuspend},
+        {"Reconfigure", {QStringLiteral("Reconfigure")}, &diagnoseReconfigure},
+        {"Ninjutsu", {QStringLiteral("Ninjutsu")}, &diagnoseNinjutsu},
+        {"Replicate", {QStringLiteral("Replicate")}, &diagnoseReplicate},
+        {"RepeatedCost", {QStringLiteral("RepeatedCost")}, &diagnoseRepeatedCost},
+        {"AnnouncedCost", {QStringLiteral("AnnouncedCost")}, &diagnoseAnnouncedCost},
+        {"Storm", {QStringLiteral("Storm"), QStringLiteral("Gravestorm")}, &diagnoseStorm},
+        {"Demonstrate", {QStringLiteral("Demonstrate")}, &diagnoseDemonstrate},
+        {"Devoid", {QStringLiteral("Devoid")}, &diagnoseDevoid},
+        {"Mobilize", {QStringLiteral("Mobilize")}, &diagnoseMobilize},
+        {"StickerSheet", {QStringLiteral("StickerSheet")}, &diagnoseStickerSheet},
+        {"RollAdjust", {}, &diagnoseRollAdjust},
+        {"Firebending", {QStringLiteral("Firebending")}, &diagnoseFirebending},
+        {"PartnerWith", {QStringLiteral("Partner with")}, &diagnosePartnerWith},
+        {"CombatSentence", {QStringLiteral("Decayed")}, &diagnoseCombatSentence},
+        {"DamageAssignmentSentence", {}, &diagnoseDamageAssignmentSentence},
+        {"Prowess", {QStringLiteral("Prowess")}, &diagnoseProwess},
+        {"Exalted", {QStringLiteral("Exalted")}, &diagnoseExalted},
+        {"Enlist", {QStringLiteral("Enlist")}, &diagnoseEnlist},
+        {"Bushido", {QStringLiteral("Bushido")}, &diagnoseBushido},
+        {"Rampage", {QStringLiteral("Rampage")}, &diagnoseRampage},
+        {"Flanking", {QStringLiteral("Flanking")}, &diagnoseFlanking},
+        {"Provoke", {QStringLiteral("Provoke")}, &diagnoseProvoke},
+        {"StartYourEngines", {QStringLiteral("Start your engines")}, &diagnoseStartYourEngines},
+        {"Crew", {QStringLiteral("Crew")}, &diagnoseCrew},
+        {"Saddle", {QStringLiteral("Saddle")}, &diagnoseSaddle},
+        {"Outlast", {QStringLiteral("Outlast")}, &diagnoseOutlast},
+        {"Ward", {QStringLiteral("Ward")}, &diagnoseWard},
+        {"Station", {QStringLiteral("Station")}, &diagnoseStation},
+        {"Craft", {QStringLiteral("Craft")}, &diagnoseCraft},
+        {"Soulbond", {QStringLiteral("Soulbond")}, &diagnoseSoulbond},
+        {"Ripple", {QStringLiteral("Ripple")}, &diagnoseRipple},
+        {"Cascade", {QStringLiteral("Cascade")}, &diagnoseCascade},
+        {"Rebound", {QStringLiteral("Rebound")}, &diagnoseRebound},
+        {"Paradigm", {QStringLiteral("Paradigm")}, &diagnoseParadigm},
+        {"Epic", {QStringLiteral("Epic")}, &diagnoseEpic},
+        {"Cipher", {QStringLiteral("Cipher")}, &diagnoseCipher},
+        {"Devour", {QStringLiteral("Devour")}, &diagnoseDevour},
+        {"Amplify", {QStringLiteral("Amplify")}, &diagnoseAmplify},
+        {"Backup", {QStringLiteral("Backup")}, &diagnoseBackup},
+        {"Protection", {QStringLiteral("Protection")}, &diagnoseProtection},
+        {"EtbCounter", {QStringLiteral("etbCounter")}, &diagnoseEtbCounter},
+        {"LevelUp",
+         {QStringLiteral("Level up"), QStringLiteral("Transmute"), QStringLiteral("Transfigure"),
+          QStringLiteral("Reinforce")},
+         &diagnoseLevelUp},
+        {"Scavenge", {QStringLiteral("Scavenge")}, &diagnoseScavenge},
+        {"Embalm", {QStringLiteral("Embalm"), QStringLiteral("Eternalize")}, &diagnoseEmbalm},
+        {"Specialize", {QStringLiteral("Specialize")}, &diagnoseSpecialize},
+        {"Class", {QStringLiteral("Class")}, &diagnoseClass},
+        {"Landwalk", {QStringLiteral("Landwalk")}, &diagnoseLandwalk},
+        {"Annihilator",
+         {QStringLiteral("Annihilator"), QStringLiteral("Afflict"), QStringLiteral("Battle cry"),
+          QStringLiteral("Dethrone"), QStringLiteral("Melee"), QStringLiteral("Mentor"), QStringLiteral("Training")},
+         &diagnoseAnnihilator},
+        {"DoubleTeam", {QStringLiteral("Double team")}, &diagnoseDoubleTeam},
+        {"Myriad", {QStringLiteral("Myriad")}, &diagnoseMyriad},
+        {"Persist", {QStringLiteral("Persist"), QStringLiteral("Undying")}, &diagnosePersist},
+        {"Afterlife", {QStringLiteral("Afterlife"), QStringLiteral("Soulshift")}, &diagnoseAfterlife},
+        {"Recover", {QStringLiteral("Recover")}, &diagnoseRecover},
+        {"UmbraArmor", {QStringLiteral("Umbra armor")}, &diagnoseUmbraArmor},
+        {"Riot", {QStringLiteral("Riot")}, &diagnoseRiot},
+        {"Tribute", {QStringLiteral("Tribute")}, &diagnoseTribute},
+        {"Unleash", {QStringLiteral("Unleash")}, &diagnoseUnleash},
+        {"Hideaway", {QStringLiteral("Hideaway")}, &diagnoseHideaway},
+        {"Haunt", {QStringLiteral("Haunt")}, &diagnoseHaunt},
+        {"Ingest", {QStringLiteral("Ingest"), QStringLiteral("Increment"), QStringLiteral("Extort")}, &diagnoseIngest},
+        {"Evolve",
+         {QStringLiteral("Evolve"), QStringLiteral("Job select"), QStringLiteral("For Mirrodin")},
+         &diagnoseEvolve},
+        {"Bloodthirst",
+         {QStringLiteral("Bloodthirst"), QStringLiteral("Sunburst"), QStringLiteral("Ravenous")},
+         &diagnoseBloodthirst},
+        {"Modular", {QStringLiteral("Modular"), QStringLiteral("Graft")}, &diagnoseModular},
+        {"CastForCost",
+         {QStringLiteral("Bestow"), QStringLiteral("Blitz"), QStringLiteral("Dash"), QStringLiteral("Emerge"),
+          QStringLiteral("Freerunning"), QStringLiteral("Impending"), QStringLiteral("Mutate"),
+          QStringLiteral("Prototype"), QStringLiteral("Spectacle"), QStringLiteral("Warp"),
+          QStringLiteral("Web-slinging")},
+         &diagnoseCastForCost},
+        {"Encore", {QStringLiteral("Encore")}, &diagnoseEncore},
+        {"AlternateAdditionalCost", {QStringLiteral("AlternateAdditionalCost")}, &diagnoseAlternateAdditionalCost},
+        {"MayFlashSac", {QStringLiteral("MayFlashSac")}, &diagnoseMayFlashSac},
+        {"MayFlashCost", {QStringLiteral("MayFlashCost")}, &diagnoseMayFlashCost},
+        {"Compleated", {QStringLiteral("Compleated"), QStringLiteral("Storied")}, &diagnoseCompleated},
+        {"CombatText", {}, &diagnoseCombatText},
+        {"Ascend", {QStringLiteral("Ascend")}, &diagnoseAscend},
+        {"Companion", {QStringLiteral("Companion")}, &diagnoseCompanion},
+        {"Bargain", {QStringLiteral("Bargain")}, &diagnoseBargain},
+        {"Casualty", {QStringLiteral("Casualty")}, &diagnoseCasualty},
+        {"Teamwork", {QStringLiteral("Teamwork")}, &diagnoseTeamwork},
+        {"Dredge", {QStringLiteral("Dredge")}, &diagnoseDredge},
+        {"Assist", {QStringLiteral("Assist")}, &diagnoseAssist},
+        {"Spree", {QStringLiteral("Spree"), QStringLiteral("Tiered")}, &diagnoseSpree},
+    };
+}
+
+} // namespace detail
 
 /// Static lines that are provably disjoint from enters-the-battlefield replacements/counters/choices
 /// (e.g. granting an activated/triggered ability like Station$ 12 | AddAbility$, or spell/combat/hand/land statics).
