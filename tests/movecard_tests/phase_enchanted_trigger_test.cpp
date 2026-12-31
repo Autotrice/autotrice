@@ -260,6 +260,7 @@ protected:
         command.MutableExtension(Command_SetActivePhase::ext)->set_phase(newPhase);
         ResponseContainer rc(0);
         GameEventStorage ges;
+        passAsJudge(command, ges);
         EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
     }
 
@@ -269,6 +270,7 @@ protected:
         command.MutableExtension(Command_NextTurn::ext);
         ResponseContainer rc(0);
         GameEventStorage ges;
+        passAsJudge(command, ges);
         EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
     }
 

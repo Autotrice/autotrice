@@ -46,6 +46,7 @@ struct SpellFacts
     bool hostKnown = false;
     int hostId = -1;
     int hostZoneChanges = 0;
+    bool operator==(const SpellFacts &) const = default;
 };
 
 /// A SpellCast `ValidCard$`: comma-separated alternatives, each a ValidSelector plus colour props

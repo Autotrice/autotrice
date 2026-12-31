@@ -860,7 +860,7 @@ TEST_F(PayCostTest, PreviewFromHandAndCommandAppliesModifiersAndTaxWithoutMutati
         auto *re = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
         ASSERT_NE(re, nullptr);
         EXPECT_EQ(re->commander_tax(), 2);
-        EXPECT_EQ(re->cost(), "1 W U 2");
+        EXPECT_EQ(re->cost(), "3 W U");
     }
 }
 
@@ -1000,6 +1000,7 @@ TEST_F(PayCostTest, ReturnOfTheSourceGoesToHandAndUndoPutsItBack)
 {
     startGame();
     Server_Card *beast = put(players[0], "Test Returner");
+    beast->setSummoningSick(false);
     const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
     GameEventStorage ges;
     ASSERT_EQ(tapMana(players[0], beast, ges), Response::RespOk);

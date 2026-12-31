@@ -80,15 +80,7 @@ bool conditionHolds(Server_Game *game,
                     Server_Player *controller,
                     const Server_Card *source)
 {
-    if (!condition.conditional) {
-        return true;
-    }
-    if (!condition.isSupported() || !condition.unmeasurable(face.svars).isEmpty()) {
-        return false;
-    }
-    rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
-    board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
-    return condition.evaluate(condition.measure(board, face.svars)) == rules::Match::Yes;
+    return staticConditionMatch(game, library, players, condition, face, controller, source) == rules::Match::Yes;
 }
 
 /// Whether @p target is @p controller's (for the `YouCtrl` / `OppCtrl` selectors).

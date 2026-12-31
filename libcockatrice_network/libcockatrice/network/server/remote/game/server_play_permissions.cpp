@@ -685,7 +685,7 @@ void addKeywordCasts(Server_Game *game,
             } else if (has(printed(Alt::Harmonize)) || has(granted(Alt::Harmonize))) {
                 add(ZoneNames::GRAVE, card, PlayReason::Harmonize);
             } else if (has(printed(Alt::Mayhem)) && game->getTurnHistory() &&
-                       game->getTurnHistory()->wasDiscarded(quintptr(card))) {
+                       game->getTurnHistory()->wasDiscarded(card->getSerial())) {
                 add(ZoneNames::GRAVE, card, PlayReason::Mayhem);
             }
         }
@@ -848,9 +848,8 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
             }
             if (zone->getName() == member.zone && member.zoneChanges >= 0 &&
                 card->getZoneChanges() != member.zoneChanges) {
-                const bool milledAgain =
-                    history && !history->movesTruncated &&
-                    history->entered.value(reinterpret_cast<quintptr>(card)) == QLatin1String(ZoneNames::DECK);
+                const bool milledAgain = history && !history->movesTruncated &&
+                                         history->entered.value(card->getSerial()) == QLatin1String(ZoneNames::DECK);
                 if (!milledAgain) {
                     member.spent = true;
                 }
@@ -1312,10 +1311,9 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
             return false;
         }
         const QList<Server_Player *> players = livePlayers(game);
-        rules::BoardView board =
-            buildBoard(players, *library, controller, card, anyTypeChangingStatic(players, *library));
-        board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
-        return spec.condition.evaluate(spec.condition.measure(board, face.svars)) == rules::Match::Yes;
+        const std::shared_ptr<const rules::BoardView> board = buildBoardSharedForGame(
+            game, players, *library, controller, card, anyTypeChangingStatic(players, *library));
+        return spec.condition.evaluate(spec.condition.measure(*board, face.svars)) == rules::Match::Yes;
     };
     // @p commandZone: the card is read from the command zone, so only an `EffectZone$ Command` line applies (and a
     // battlefield card never carries one for this static).

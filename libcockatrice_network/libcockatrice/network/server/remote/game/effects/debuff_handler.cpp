@@ -56,14 +56,7 @@ public:
         } else if (untilNextTurn) {
             buff.duration = serverrules::Duration::untilTurnOf(casterId); // lapses when the caster's next turn begins
         }
-        game->addEotBuffs({buff});
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = buff.targetPlayerId;
-        undoStep.cardId = buff.targetCardId;
-        undoStep.addedBuffs = {buff};
-        undoSteps.append(undoStep);
+        effecthandlers::addBuffsWithUndo(game, {buff}, kFamily, undoSteps);
     }
 
 private:
@@ -89,14 +82,7 @@ public:
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
-        game->addEotBuffs(buffs);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kPowerFamily;
-        step.playerId = buffs.value(0).targetPlayerId;
-        step.cardId = buffs.value(0).targetCardId;
-        step.addedBuffs = buffs;
-        undoSteps.append(step);
+        effecthandlers::addBuffsWithUndo(game, buffs, kPowerFamily, undoSteps);
     }
 
 private:
@@ -139,7 +125,7 @@ public:
         if (!af.powerKnown || !bf.powerKnown) {
             return refuseExchangePower(ctx, link, !af.powerKnown ? a : b);
         }
-        const QString sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        const QString sourceName = ctx.sourceLabel();
         EndOfTurnBuff toA;
         toA.targetPlayerId = ac->getPlayerId();
         toA.targetCardId = a->getId();
@@ -252,7 +238,7 @@ public:
         const QString duration = link.param(QStringLiteral("Duration")).trimmed();
         const bool untilNextTurn = duration == QLatin1String("UntilYourNextTurn");
         const bool permanent = duration == QLatin1String("Permanent");
-        const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        const QString source = ctx.sourceLabel();
         for (const EffectTarget &each : subjects) {
             out.effects.append(std::make_shared<GrantEffect>(ctx.game, each.card, each.controller,
                                                              ctx.caster->getPlayerId(), source, keywords, untilNextTurn,

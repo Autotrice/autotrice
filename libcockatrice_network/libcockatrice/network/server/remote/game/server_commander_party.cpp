@@ -399,6 +399,7 @@ void Server_CommanderParty::refreshEffects(GameEventStorage & /*ges*/)
         entry.sourcePlayerId = it.key();
         entry.sourceCardId = token->getId();
         entry.sourceCard = token;
+        entry.sourceSerial = token->getSerial();
         for (const QString &name : {kPartyStatic, kPartyTrigger, kPartyReplacement}) {
             if (!face->svars.contains(name)) {
                 continue;

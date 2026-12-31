@@ -47,7 +47,7 @@ private:
     /// Tells the game about a card entering or leaving this zone when it is a stack (see Server_Game::stackOrder).
     void notifyStack(const Server_Card *card, bool added);
     QString name;
-    bool has_coords; // having coords means this zone has x and y coordinates
+    bool has_coords;             // having coords means this zone has x and y coordinates
     bool exactPlacement = false; // getFreeGridColumn takes a free (x, y) as given (undo putting a card back)
     ServerInfo_Zone::ZoneType type;
     int cardsBeingLookedAt;
@@ -132,7 +132,12 @@ public:
         ExactPlacementScope(const ExactPlacementScope &) = delete;
         ExactPlacementScope &operator=(const ExactPlacementScope &) = delete;
     };
+    [[nodiscard]] const QMap<int, QMap<int, Server_Card *>> &getCoordinateMap() const
+    {
+        return coordinateMap;
+    }
     [[nodiscard]] int getFreeGridColumn(int x, int y, const QString &cardName, bool dontStackSameName) const;
+    [[nodiscard]] int getEmptyGridColumn(int y) const;
     [[nodiscard]] bool isColumnEmpty(int x, int y) const;
     [[nodiscard]] bool isColumnStacked(int x, int y) const;
     void fixFreeSpaces(GameEventStorage &ges);

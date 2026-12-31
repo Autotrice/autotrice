@@ -1,7 +1,7 @@
 /** @file copy_token_test.cpp
- *  @brief CopyPermanent | ValidTgts$ <token>: a targeted token made by a token script, or a token copy, is copied the
- * way populate copies one (same script, tokens, doubler, undo); copy exceptions on the link, a copy token's own
- *         exceptions and a face-down token stay refused; a nontoken target still works; real sample card scripts.
+ *  @brief CopyPermanent | ValidTgts$ <token>: a targeted token made by a token script, a token copy, or a copy with its
+ *         own exceptions is copied with its copiable values and the link's exceptions (CR 707.2/707.9); a face-down
+ *         token stays refused; a nontoken target still works; real sample card scripts.
  *  @ingroup Tests
  */
 
@@ -414,9 +414,9 @@ TEST_F(CopyTokenTest, SupportCheckTracksTheHandler)
                                                      "ConditionSVarCompare$ GE6"),
                                 false, &svars)
             .isEmpty());
-    // Exceptions on a link that can only target a token are reported; a link that may target a card keeps them.
-    EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Permanent.token+YouCtrl | AddTypes$ Artifact").isEmpty());
-    EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature.token | SetPower$ 4 | SetToughness$ 4").isEmpty());
+    // Exceptions are applied to a copied token too, like any other copied permanent (CR 707.9).
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | ValidTgts$ Permanent.token+YouCtrl | AddTypes$ Artifact").isEmpty());
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | ValidTgts$ Creature.token | SetPower$ 4 | SetToughness$ 4").isEmpty());
     EXPECT_TRUE(reasons("SP$ CopyPermanent | ValidTgts$ Creature.YouCtrl | AddTypes$ Artifact").isEmpty());
 }
 
@@ -485,35 +485,45 @@ TEST_F(CopyTokenTest, ATokenDoublerDoublesTheCopies)
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Saproling Token"), 1);
 }
 
-TEST_F(CopyTokenTest, LinkExceptionsOnAScriptTokenAreRefused)
+TEST_F(CopyTokenTest, LinkExceptionsOnAScriptTokenAreApplied)
 {
     startGame();
     Server_Card *sap = token(players[0], "Test Saproling Token", "g_1_1_test_saproling");
     CAST(spell, "Test Dup Exception", sap, ges);
-    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Saproling Token"), 2);
+    const Server_Card *made = players[0]->getZones().value(ZoneNames::TABLE)->getCards().last();
+    EXPECT_EQ(made->getCopyOf(), QString("Test Saproling Token"));
+    EXPECT_EQ(made->getCopyMods().addTypes, QStringList{"Artifact"});
+    EXPECT_TRUE(serverrules::factsOf(server.library, made, true).types.contains("Artifact"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Saproling Token"), 1);
 }
 
-TEST_F(CopyTokenTest, FaceDownTokenAndCopyWithItsOwnExceptionsAreRefused)
+TEST_F(CopyTokenTest, FaceDownTokenStaysRefused)
 {
     startGame();
     Server_Card *down = token(players[0], "Test Saproling Token", "g_1_1_test_saproling");
     down->setFaceDown(true);
-    {
-        CAST(spell, "Test Dup", down, ges);
-        EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
-    }
+    CAST(spell, "Test Dup", down, ges);
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+}
+
+TEST_F(CopyTokenTest, ACopyWithItsOwnExceptionsIsCopiedWithThem)
+{
+    startGame();
     Server_Card *modded = token(players[0], "Test Bear", QString(), "2/2");
     modded->setCopyOf("Test Bear");
     CardRulesState::CopyMods mods;
     mods.nonLegendary = true;
     modded->setCopyMods(mods);
-    {
-        CAST(spell, "Test Dup", modded, ges);
-        EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
-    }
-    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 2);
+    CAST(spell, "Test Dup", modded, ges);
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 2);
+    const Server_Card *made = players[0]->getZones().value(ZoneNames::TABLE)->getCards().last();
+    EXPECT_EQ(made->getCopyOf(), QString("Test Bear"));
+    EXPECT_TRUE(made->getCopyMods().nonLegendary);
 }
 
 TEST_F(CopyTokenTest, ANontokenTargetStillWorks)

@@ -23,13 +23,14 @@
 namespace gamestate
 {
 struct GameStateDelta;
-}
+struct GameStateSnapshot;
+} // namespace gamestate
 
 namespace rules
 {
 class CountExpr;
 struct CardFacts;
-}
+} // namespace rules
 
 class CombatState;
 struct CombatAdvance;
@@ -60,8 +61,11 @@ struct ResolveSnapshotCard
     QString destinationZone;
     int destinationX = 0; ///< library position (0 = top, -1 = bottom) when destinationZone is deck
     bool wasToken = false;
-    /// A token's object, gone once it left: only compared, to find what still names it when undo makes it again.
-    const Server_Card *tokenObject = nullptr;
+    /// A token's object, null once it is deleted (so another card made at its address is not taken for it, #4660):
+    /// only compared, to find what still names it when undo makes it again.
+    QPointer<QObject> tokenObject;
+    /// The token object's stable serial, so a new object made by undo can take over its identity.
+    quintptr tokenSerial = 0;
     /// An offered trigger token (see Server_Card::isOfferedTrigger): its index in the source face's triggers, the
     /// source's id and the player whose battlefield it was on, so undo can restore the marker.
     int offeredTrigger = -1;
@@ -129,6 +133,8 @@ struct EndOfTurnBuff
     /// battlefield the same object is on now, or ends it when the object is gone or changed zones (CR 400.7).
     QPointer<QObject> targetCard;
     int targetZoneChanges = -1;
+    /// Stable serial of the target permanent (0: not recorded): follows a token made again by undo.
+    quintptr targetSerial = 0;
     /// The buff describes the face-down permanent only (`FaceDownSetType$`): it ends when it is turned face up.
     bool whileFaceDown = false;
     /// KEPT-IN-EXILE (t8-507): a buff on a card kept outside the battlefield (exile) holds the card's zone-change
@@ -184,6 +190,7 @@ struct EndOfTurnBuff
     /// S5-1: the same four for the attacker. The card id is kOffBattlefield once it is a new object.
     QPointer<QObject> mustBlockAttackerCard;
     int mustBlockAttackerZoneChanges = -1;
+    quintptr mustBlockAttackerSerial = 0;
     int recordedAttackerPlayerId = -1;
     int recordedAttackerCardId = -1;
     /// COMBAT-REQS: a Pump's `CanBlockAny$ True`: the permanent may block any number of creatures this turn
@@ -340,6 +347,9 @@ struct EndOfTurnBuff
                (o.recordedAttackerCardId >= 0 && o.recordedAttackerPlayerId == mustBlockAttackerPlayerId &&
                 o.recordedAttackerCardId == mustBlockAttackerCardId);
     }
+    /// "The same buff" for undo, which removes a buff by value: looser than field equality on purpose (no timestamp,
+    /// the subject by sameSubjectAs), so it is not defaulted. Undo snapshots compare every field with
+    /// rsame(EndOfTurnBuff) in game_state_rules.h instead.
     bool operator==(const EndOfTurnBuff &o) const
     {
         return sameSubjectAs(o) && addPower == o.addPower && addToughness == o.addToughness &&
@@ -405,7 +415,8 @@ struct ResolveArrowSnapshot
     color arrowColor;
     int phaseCreated = 0;
     int phaseDeleted = 0;
-    int drawnLegality = 0; ///< Server_Arrow::DrawnLegality, as an int (FIZZLE-SINGLE-TARGET)
+    int drawnLegality = 0;       ///< Server_Arrow::DrawnLegality, as an int (FIZZLE-SINGLE-TARGET)
+    quint64 drawnLegalLinks = 0; ///< Server_Arrow::getDrawnLegalLinks() (which targeted links accepted it when drawn)
 };
 
 /// One reversible step performed during CardEffectResolver::resolve().
@@ -531,8 +542,12 @@ struct ResolveRecord
         /// A command that pushed no record of its own: undo applies `delta` (the reverse of what it changed).
         Snapshot,
     } kind = Spell;
-    /// Snapshot: what the command changed, as the values to put back (game_state_snapshot.h).
+    /// Every record keeps the command's reverse delta (game_state_snapshot.h): Snapshot entries from their start, and
+    /// records with hand-written steps so undo can put back what no step noted after the steps ran.
     std::shared_ptr<const gamestate::GameStateDelta> delta;
+    /// The game as it was before the command that made this record, carried while a prompt waits on its answer so the
+    /// record's delta spans all of its segments. Cleared once the record's delta is attached.
+    std::shared_ptr<const gamestate::GameStateSnapshot> beforeCapture;
     int combatStepBefore = 0;                     ///< CombatDamage: CombatState damage step before the deal
     int combatStepAfter = 0;                      ///< CombatDamage: and after it
     QSet<QPair<int, int>> dealtFirstStrikeBefore; ///< CombatDamage: CombatState::getDealtFirstStrike() before the deal
@@ -680,6 +695,8 @@ public:
     /// resolve(). Changes nothing.
     void validTargets(const Server_Card *spell, Response_ValidTargets &out) const;
 
+    /// Checks every precondition of undo() without changing anything; empty when undo would go ahead.
+    static QString checkUndo(Server_Game *game, const ResolveRecord &record);
     /// Undoes @p record as a single unit. Checks all preconditions before mutating anything;
     /// returns an empty string on success, or the reason nothing happened.
     static QString undo(Server_Game *game, const ResolveRecord &record, GameEventStorage &ges);
@@ -713,7 +730,8 @@ void rejudgeArrows(Server_Game *game, Server_Player *caster, Server_Card *spell)
 Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
                                                 Server_AbstractPlayer *startPlayer,
                                                 Server_Card *startCard,
-                                                Server_ArrowTarget *target);
+                                                Server_ArrowTarget *target,
+                                                quint64 *legalLinksOut = nullptr);
 
 /// The arrows starting at @p card, as undo snapshots (a move of the card deletes them). Appends to @p out; an arrow
 /// whose target can't be told is left out.
@@ -789,8 +807,8 @@ enum class LethalLeftStatus
 struct LethalLeft
 {
     LethalLeftStatus status = LethalLeftStatus::NotTracked;
-    int left = 0;      ///< damage still needed to be lethal (0 when lethal already)
-    QString reason;    ///< when Unknown: the refusal to show ("...; resolve it by hand")
+    int left = 0;   ///< damage still needed to be lethal (0 when lethal already)
+    QString reason; ///< when Unknown: the refusal to show ("...; resolve it by hand")
 };
 
 /// The damage still needed to be lethal to @p card after @p damageAlready (default: the damage marked on it), with

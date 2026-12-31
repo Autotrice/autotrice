@@ -101,6 +101,23 @@ TEST(AnimateSpec, AnimateAll)
     EXPECT_FALSE(parse("SP$ AnimateAll | ValidCards$ Land | Defined$ Self | Power$ 2 | Toughness$ 2").isSupported());
 }
 
+TEST(AnimateSpec, AnimateAllOfATargetedPlayersPermanents)
+{
+    const AnimateSpec s =
+        parse("AB$ AnimateAll | ValidTgts$ Player | ValidCards$ Land | Power$ 3 | Toughness$ 3 | Types$ Creature");
+    EXPECT_TRUE(s.isSupported()) << s.unsupported.join(",").toStdString();
+    EXPECT_TRUE(s.all);
+    EXPECT_TRUE(s.hasTargets);
+    EXPECT_NE(s.targets.players, TargetSpec::None);
+    EXPECT_FALSE(s.targets.hasCards);
+    EXPECT_FALSE(
+        parse("AB$ AnimateAll | ValidTgts$ Creature | ValidCards$ Land | Power$ 3 | Toughness$ 3").isSupported());
+    EXPECT_FALSE(parse("AB$ AnimateAll | ValidTgts$ Any | ValidCards$ Land | Power$ 3 | Toughness$ 3").isSupported());
+    EXPECT_FALSE(parse("AB$ AnimateAll | ValidTgts$ Player | TargetMax$ X | ValidCards$ Land | Power$ 3 | "
+                       "Toughness$ 3")
+                     .isSupported());
+}
+
 TEST(AnimateSpec, GrantedAbilitiesAreUnsupported)
 {
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Abilities$ ABDraw | Types$ Creature")

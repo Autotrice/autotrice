@@ -173,13 +173,7 @@ public:
             }
         }
         followControlChanges();
-        game->addEotBuffs(buffs);
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = buffs.first().targetPlayerId;
-        undoStep.cardId = buffs.first().targetCardId;
-        undoStep.addedBuffs = buffs;
+        ResolveUndoStep &undoStep = effecthandlers::addBuffsWithUndo(game, buffs, kFamily, undoSteps);
         if (atEot != rules::TokenEffect::EndStep::None) {
             // ANIMATE-ATEOT: one duty per animated permanent. A permanent that already has one (a second animation, a
             // pump) keeps it, and undo leaves it alone: only the duties added here are recorded.
@@ -198,7 +192,7 @@ public:
                 EndStepDuty duty;
                 duty.playerId = buff.targetPlayerId;
                 duty.cardId = buff.targetCardId;
-                duty.card = subject;
+                duty.setCard(subject);
                 duty.action = static_cast<int>(atEot);
                 duty.source = buff.sourceName;
                 game->addEndStepDuty(duty);
@@ -209,7 +203,6 @@ public:
                 undoStep.data.insert(QStringLiteral("endStepDuties"), added);
             }
         }
-        undoSteps.append(undoStep);
     }
 
 private:
@@ -591,7 +584,7 @@ public:
             ctx.remembered->producedExplicitly = true;
         }
         EndOfTurnBuff buff;
-        buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        buff.sourceName = ctx.sourceLabel();
         buff.addKeywords = spec.keywords;
         buff.controllerTurnKeywords = spec.controllerTurnKeywords;
         buff.enchantKeywords = spec.enchantKeywords;
@@ -697,7 +690,7 @@ public:
                 return QStringLiteral("this animation lasts only while its source does; apply it by hand");
             }
             buff.duration = serverrules::Duration::permanent();
-            buff.duration.sourceKey = reinterpret_cast<quintptr>(ctx.sourcePermanent);
+            buff.duration.sourceKey = ctx.sourcePermanent->getSerial();
             buff.duration.sourceZoneChanges = ctx.sourcePermanent->getZoneChanges();
             buff.duration.sourceTapped = spec.duration == rules::AnimateSpec::UntilUntaps;
             if (spec.duration == rules::AnimateSpec::AsLongAsControl) {

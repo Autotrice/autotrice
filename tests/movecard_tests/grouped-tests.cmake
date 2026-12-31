@@ -200,6 +200,7 @@ set(MOVECARD_GROUPED_TESTS
     evoke_test
     filter_mana_test
     noted_play_test
+    note_sacrifice_test
     overload_test
     exploit_test
     explore_test
@@ -370,6 +371,7 @@ set(MOVECARD_GROUPED_TESTS
     staples1_test
     state_trigger_test
     station_test
+    static_condition_match_test
     static_gate_server_test
     static_trigger_noop_test
     storm_test
@@ -502,6 +504,7 @@ set(MOVECARD_GROUPED_TESTS
     dice_modifiers_test
     dig_attacking_test
     dig_optional_dest_test
+    dig_until_destination_zone_test
     dig_until_params_test
     diguntil_amount_player_test
     discover_remember_test
@@ -509,6 +512,7 @@ set(MOVECARD_GROUPED_TESTS
     draw_replace_test
     dredgekw_test
     each_damage_players_test
+    loyalty_counter_test
     effect_remember_valid_test
     endturn_test
     enter_premove_resolve_test

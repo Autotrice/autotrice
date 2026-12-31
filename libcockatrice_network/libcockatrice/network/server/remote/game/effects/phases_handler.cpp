@@ -301,15 +301,11 @@ public:
             EndStepDuty duty;
             duty.playerId = each.controller->getPlayerId();
             duty.cardId = each.card->getId();
-            duty.card = each.card;
+            duty.setCard(each.card);
             duty.action = action;
             duty.source = source;
             game->addEndStepDuty(duty);
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::Handler;
-            step.handler = kFamily;
-            step.playerId = duty.playerId;
-            step.cardId = duty.cardId;
+            ResolveUndoStep step = effecthandlers::handlerStep(kFamily, duty.playerId, duty.cardId);
             step.data.insert(QStringLiteral("endStepDuty"), true);
             step.data.insert(QStringLiteral("source"), source);
             undoSteps.append(step);
@@ -428,10 +424,7 @@ public:
     {
         const bool reversed = game->reverseTurnOrder();
         sendOrder(ges, reversed);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = playerId;
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, playerId, -1);
         step.data.insert(QStringLiteral("reverseTurn"), reversed);
         undoSteps.append(step);
     }
@@ -660,8 +653,10 @@ public:
             }
         }
         QList<EffectTarget> kept;
-        for (const EffectTarget &each : subjects) {
-            if (!each.card || !serverrules::exists(each.card) || (ctx.isLeaving && ctx.isLeaving(each.card))) {
+        QList<EffectTarget> live;
+        effectsupport::liveSubjects(ctx, subjects, effectsupport::LeavingPolicy::Skip, QString(), live);
+        for (const EffectTarget &each : live) {
+            if (!each.card || !serverrules::exists(each.card)) {
                 continue; // phased out already, or leaving: there is nothing to phase out
             }
             kept.append(each);

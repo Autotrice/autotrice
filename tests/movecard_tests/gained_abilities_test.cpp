@@ -401,6 +401,7 @@ TEST_F(GainedAbilitiesTest, OozeTapsForAGraveyardElfsManaAndUndoes)
     Server_Card *ooze = put(players[0], "Necrotic Ooze");
     toGrave(players[0], put(players[0], "Llanowar Elves"));
     ooze->setTapped(false);
+    ooze->setSummoningSick(false);
     const std::string key = keyOf(ooze, "Llanowar Elves#0");
     const int before = counterOf(players[0], QStringLiteral("g"));
     ASSERT_EQ(tap(players[0], ooze, key), Response::RespOk);

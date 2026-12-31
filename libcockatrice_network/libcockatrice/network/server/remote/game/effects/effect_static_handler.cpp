@@ -135,31 +135,6 @@ QString resolveOwners(const QString &word,
     return reason;
 }
 
-EffectStatic entryOf(const ResolveUndoStep &step)
-{
-    EffectStatic entry;
-    entry.controllerId = step.playerId;
-    entry.sourcePlayerId = step.data.value(QStringLiteral("sourcePlayerId")).toInt();
-    entry.sourceCardId = step.cardId;
-    entry.statics = step.data.value(QStringLiteral("svar")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
-    entry.replacements =
-        step.data.value(QStringLiteral("replacements")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
-    entry.id = step.data.value(QStringLiteral("effectId")).toInt();
-    entry.faceScript = step.data.value(QStringLiteral("faceScript")).toString();
-    entry.faceName = step.data.value(QStringLiteral("faceName")).toString();
-    entry.triggers = step.data.value(QStringLiteral("triggers")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
-    entry.abilities =
-        step.data.value(QStringLiteral("abilities")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
-    if (step.data.contains(QStringLiteral("duration"))) {
-        entry.duration = serverrules::durationFrom(step.data.value(QStringLiteral("duration")));
-    } else if (step.data.value(QStringLiteral("permanent")).toBool()) { // a step written before durations were recorded
-        entry.duration = serverrules::Duration::permanent();
-    } else if (step.data.value(QStringLiteral("untilNextTurn")).toBool()) {
-        entry.duration = serverrules::Duration::untilTurnOf(entry.controllerId);
-    }
-    return entry; // the remembered set is not part of an entry's identity: the id is
-}
-
 /// What a MayPlay static of an Effect grants: the permission's own spec, and how long it lasts.
 struct MayPlayGrant
 {
@@ -340,11 +315,7 @@ public:
                          !entry.abilities.isEmpty())) {
             entry.id = game->addEffectStatic(entry);
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = entry.controllerId;
-        undoStep.cardId = entry.sourceCardId;
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, entry.controllerId, entry.sourceCardId);
         undoStep.data.insert(QStringLiteral("sourcePlayerId"), entry.sourcePlayerId);
         undoStep.data.insert(QStringLiteral("svar"), entry.statics.join(QLatin1Char(',')));
         undoStep.data.insert(QStringLiteral("replacements"), entry.replacements.join(QLatin1Char(',')));
@@ -366,7 +337,7 @@ public:
             duty.playerId = endStepPlayerId;
             duty.creatorId = endStepCreatorId; // CR 603.7c, 701.21a, 800.4a
             duty.cardId = endStepSubject->getId();
-            duty.card = endStepSubject;
+            duty.setCard(endStepSubject);
             duty.action = endStepAction;
             duty.source = endStepSubject->getName();
             game->addEndStepDuty(duty);
@@ -396,7 +367,7 @@ private:
         QList<const Server_Card *> held;
         for (const QList<RememberedObject> *list : {&entry.remembered, &entry.imprinted}) {
             for (const RememberedObject &object : *list) {
-                if (const Server_Card *found = serverrules::findCardByObject(game, object.card);
+                if (const Server_Card *found = serverrules::rememberedCard(game, object);
                     found && !held.contains(found)) {
                     held.append(found);
                 }
@@ -426,8 +397,9 @@ private:
                 facts.youOwn = owner == entry.controllerId;
                 facts.offBattlefield = true; // Permanent must match permanent types, not instants/sorceries
                 const auto in = [card](const QList<RememberedObject> &list) {
-                    return std::any_of(list.cbegin(), list.cend(),
-                                       [card](const RememberedObject &o) { return o.card == card; });
+                    return std::any_of(list.cbegin(), list.cend(), [card](const RememberedObject &o) {
+                        return serverrules::isRememberedCard(o, card);
+                    });
                 };
                 if (entry.remembers) {
                     facts.rememberedKnown = true;
@@ -549,15 +521,8 @@ public:
         shield.preventSourcePlayerId = source->getZone() ? source->getZone()->getPlayer()->getPlayerId() : -1;
         shield.preventSourceCardId = source->getId();
         shield.preventSourceZoneChanges = source->getZoneChanges();
-        game->addEotBuffs({shield});
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = QStringLiteral("PreventDamage");
-        undoStep.playerId = shield.targetPlayerId;
-        undoStep.cardId = shield.targetCardId;
-        undoStep.addedBuffs = {shield};
-        undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("grant"));
-        undoSteps.append(undoStep);
+        effecthandlers::addBuffsWithUndo(game, {shield}, QStringLiteral("PreventDamage"), undoSteps)
+            .data.insert(QStringLiteral("mode"), QStringLiteral("grant"));
     }
 
 private:
@@ -748,10 +713,12 @@ public:
         }
         // The card whose script the computes will read the static from: the spell itself, or for an offered
         // trigger the permanent it came from.
-        const Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
+        const Server_Card *source = effectsupport::scriptSourceOf(ctx);
+        // CR 113.7a: the ability resolves without its source; the event's card is another card, not where it came from.
+        const bool sourceGone = effectsupport::offeredSourceState(ctx) == effectsupport::ObjectState::Gone;
         // A spell's own cast trigger (`SpellCast | ValidCard$ Card.Self`) is offered with no source permanent: the
         // spell on the stack that set it off is the card whose script holds the lines.
-        if (!source && ctx.spell && ctx.spell->isOfferedTrigger() &&
+        if (!source && !sourceGone && ctx.spell && ctx.spell->isOfferedTrigger() &&
             !rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
             const Server_Card *cast = ctx.spell->getOfferedEventSpell() ? ctx.spell->getOfferedEventSpell()
                                                                         : ctx.spell->getOfferedEventCard();
@@ -779,9 +746,23 @@ public:
                 }
             }
         }
-        // CR 113.7a: the source's own dies or leaves trigger still makes its Effect. Only one that carries triggers
-        // alone (a boon): nothing in it reads the departed card again, so it is held like a detached source's.
+        // CR 113.7a: the source's own dies or leaves trigger still makes its Effect, and so does any ability whose
+        // source has ceased to exist or is a new object. Only one that carries triggers alone (a boon): nothing in it
+        // reads the departed card again, so it is held like a detached source's.
         EffectStatic departed;
+        const bool triggersOnly = !spec.triggers.isEmpty() && spec.statics.isEmpty() && spec.replacements.isEmpty() &&
+                                  spec.effectAbilities.isEmpty() && !spec.tiedToSource() && spec.atEot == 0;
+        // The card a departed source has become goes its own way: exiled, back in play or shuffled away, or gone with
+        // its owner. An effect that can do without it doesn't hold it. Another one keeps a snapshot below, which ends
+        // with its owner's game, so a source of another player stays by hand.
+        const bool sourceLeft = ctx.spell && ctx.spell->isOfferedTrigger() &&
+                                !rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger()) &&
+                                (sourceGone || ctx.spell->getOfferedEvent().cardIsSource);
+        if (sourceLeft && source &&
+            (spec.imprintOnHost || triggersOnly || !source->getZone() ||
+             source->getZone()->getPlayer() != ctx.caster)) {
+            source = nullptr;
+        }
         // `ImprintOnHost$` (a play-until-you-exile-another permission): the host's own ability still makes its Effect
         // when the host is a token copy that ceased to exist before the ability resolved. The ability on the stack
         // names the host, so its printed face is read by name.
@@ -796,12 +777,13 @@ public:
             source = nullptr;
         }
         if (!source && !detachedParent && ctx.caster && ctx.spell && ctx.spell->isOfferedTrigger() &&
-            ctx.spell->getOfferedEvent().cardIsSource && !spec.triggers.isEmpty() && spec.statics.isEmpty() &&
-            spec.replacements.isEmpty() && spec.effectAbilities.isEmpty() && !spec.tiedToSource() && spec.atEot == 0) {
+            (sourceGone || ctx.spell->getOfferedEvent().cardIsSource) && triggersOnly) {
             departed.detachedSource = true;
-            departed.sourceName = ctx.spell->getName();
+            departed.sourceName = !ctx.spell->getCopyOf().isEmpty() ? ctx.spell->getCopyOf() : ctx.spell->getName();
             departed.sourceProviderId = ctx.spell->getProviderId();
             departed.sourceActiveFace = ctx.spell->getActiveFace();
+            departed.sourceCopyOf = ctx.spell->getCopyOf();
+            departed.sourceTokenScript = ctx.spell->getTokenScript();
             departed.sourcePlayerId = ctx.caster->getPlayerId();
             detachedParent = &departed;
         }
@@ -953,6 +935,7 @@ public:
         const bool tiedEntry = spec.tiedToSource() && spec.mayPlay.isEmpty() && fromAbility;
         if (source && ((spec.untilHostLeaves && fromAbility) || tiedEntry)) {
             entry.sourceCard = source;
+            entry.sourceSerial = source->getSerial();
             entry.hostZoneChanges = source->getZoneChanges();
         }
         if (source) {
@@ -965,10 +948,15 @@ public:
         if (source && source->getDestroyOnZoneChange() && entry.hostZoneChanges < 0) {
             spellCopy = serverrules::snapshotSpellCopy(source);
         }
+        // A departed source is read from a snapshot from the start: whatever the card becomes next is another object.
+        const bool keepsNoCard = sourceLeft && source && !spec.watchesEffectSource;
+        if (keepsNoCard) {
+            spellCopy = serverrules::snapshotSpellCopy(source);
+        }
         if (spellCopy) {
             entry.spellCopy = spellCopy;
-            entry.sourceCard = source;
-            entry.sourceObject = const_cast<Server_Card *>(source);
+            entry.sourceCard = keepsNoCard ? spellCopy.get() : source;
+            entry.sourceObject = keepsNoCard ? spellCopy.get() : const_cast<Server_Card *>(source);
             entry.sourceRecorded = true;
         }
         QList<MayPlayGrant> mayPlay; // IMPULSE: these are permissions, not statics the computes read
@@ -1272,8 +1260,8 @@ public:
                 const rules::ValidSelector selector =
                     rules::ValidSelector::parse(spec.rememberValid, false, false, true);
                 for (Server_Player *p : ctx.players) {
-                    for (Server_Card *permanent : serverrules::permanentsOf(p)) {
-                        if (permanent->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(permanent))) {
+                    for (Server_Card *permanent : effectsupport::livePermanentsOf(ctx, p)) {
+                        if (permanent->getFaceDown()) {
                             continue;
                         }
                         rules::CardFacts facts = serverrules::factsOf(
@@ -1306,9 +1294,8 @@ public:
                     // applies, by the zones the effect watches (ForgetOnMoved$): a card that never reached exile is
                     // not remembered.
                     const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
-                    auto *moved = static_cast<Server_Card *>(event.newCard.data());
-                    const int sinceDeath = moved ? moved->getZoneChanges() - event.newCardZoneChanges : -1;
-                    if (!moved || !moved->getZone() || sinceDeath < 0 || sinceDeath > 1) {
+                    Server_Card *moved = event.newCardPtr(); // still the object it became; a later move is new
+                    if (!moved || !moved->getZone()) {
                         return {};
                     }
                     cards.append(moved);
@@ -1482,7 +1469,8 @@ public:
                                     step.data.value(QStringLiteral("endStepDutySource")).toString());
         }
         if (!step.data.value(QStringLiteral("deduped")).toBool()) {
-            game->removeEffectStatic(entryOf(step)); // a deduplicated resolve added nothing to take back
+            // A deduplicated resolve added nothing to take back.
+            game->removeEffectStaticById(step.data.value(QStringLiteral("effectId")).toInt());
         }
         if (step.data.contains(QStringLiteral("emblemCard"))) {
             auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(step.playerId, nullptr));
@@ -1663,10 +1651,7 @@ public:
                 keys.append(key);
             }
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFlashbackFamily;
-        step.playerId = caster->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFlashbackFamily, caster->getPlayerId(), -1);
         step.data.insert(QStringLiteral("grants"), keys.join(QLatin1Char(';')));
         step.data.insert(QStringLiteral("castKeywords"), keywordIds.join(QLatin1Char(',')));
         undoSteps.append(step);

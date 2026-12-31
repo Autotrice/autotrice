@@ -152,6 +152,9 @@ struct EffectStatic
     const Server_Card *sourceCard = nullptr;
     QPointer<QObject> sourceObject = {}; ///< the same card, null once it is deleted (see RememberedObject::object)
     bool sourceRecorded = false;         ///< whether sourceObject was set
+    /// Never-reused serial of @ref sourceCard (0: unknown). Matches retired/deleted token sources without
+    /// dereferencing sourceCard or colliding on reused card ids (CR 400.7).
+    quintptr sourceSerial = 0;
     /// `UntilHostLeavesPlayOrEOT`: sourceCard's zone-change count when the effect was made (-1: not tied to its host).
     /// The effect then ends as soon as that object is no longer on a battlefield, and at end of turn anyway.
     int hostZoneChanges = -1;
@@ -321,6 +324,8 @@ const Server_Card *liveDelayedSource(Server_Game *game, const EffectStatic &entr
 /// The card @p object names wherever it is now, or nullptr: deleted, or held by no live player. It may have changed
 /// zones since; rememberedObjectPresent tells.
 Server_Card *rememberedCard(Server_Game *game, const RememberedObject &object);
+/// sameObject() following a token that undo made again (same stable serial).
+Server_Card *sameObject(Server_Game *game, const RememberedObject &object);
 
 /// Whether the card @p object names is still in its watched zone of a live player, under anyone's control and without
 /// having left it meanwhile (CR 400.7).
@@ -371,6 +376,16 @@ struct EffectTriggerSource
 
 /// The card with identity @p card (an object, not an id) in any zone of a live player, or nullptr.
 Server_Card *findCardByObject(Server_Game *game, const Server_Card *card);
+/// The live card in any player's zone whose stable serial is @p serial, or null.
+Server_Card *findCardBySerial(Server_Game *game, quintptr serial);
+
+/// #4660: the live card @p entry names as its source: by sourceSerial once known, else (not yet recorded) by the
+/// sourceCard address while it is still in a zone. Null once the source is gone, even if a new card took its address.
+Server_Card *findEffectSource(Server_Game *game, const EffectStatic &entry);
+/// Whether @p card is @p entry's source: by serial when known, else by the sourceCard address.
+bool isEffectSource(const EffectStatic &entry, const Server_Card *card);
+/// Whether @p card is the card @p object remembers: by serial when recorded, else by the address.
+bool isRememberedCard(const RememberedObject &object, const Server_Card *card);
 
 /// The effects with triggers whose controller and source card are still there and whose script still has every
 /// trigger SVar. Offered by offerTriggers() while they last.

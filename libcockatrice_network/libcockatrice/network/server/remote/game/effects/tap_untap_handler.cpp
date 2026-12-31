@@ -198,11 +198,7 @@ public:
         if (!tap && library && untapEffectBlocked(controller->getGame(), *library, card, controller)) {
             return; // tapped earlier in this resolve: "can't become untapped" still holds
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = controller->getPlayerId();
-        undoStep.cardId = card->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
         undoStep.tappedBefore = card->getTapped();
         controller->setCardAttrHelper(ges, undoStep.playerId, ZoneNames::TABLE, undoStep.cardId, AttrTapped,
                                       tap ? QStringLiteral("1") : QStringLiteral("0"));
@@ -236,11 +232,7 @@ public:
         if (card->isSaddled(epoch)) {
             return; // already saddled this turn: nothing to change or undo
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = controller->getPlayerId();
-        undoStep.cardId = card->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
         undoStep.data.insert(QStringLiteral("saddledBefore"), card->getSaddledEpoch());
         undoStep.data.insert(QStringLiteral("saddledNow"), epoch);
         card->setSaddledEpoch(epoch);
@@ -322,11 +314,7 @@ public:
         const int crewCount = card->getPendingCrewCount();
         card->setPendingCrewCount(0);
         if (!alreadyCrewed) {
-            ResolveUndoStep undoStep;
-            undoStep.kind = ResolveUndoStep::Handler;
-            undoStep.handler = kFamily;
-            undoStep.playerId = controller->getPlayerId();
-            undoStep.cardId = card->getId();
+            ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
             undoStep.data.insert(QStringLiteral("crewedBefore"), card->getCrewedEpoch());
             undoStep.data.insert(QStringLiteral("crewedNow"), epoch);
             card->setCrewedEpoch(epoch);

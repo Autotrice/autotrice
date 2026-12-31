@@ -33,14 +33,7 @@ public:
         buff.targetCardId = -1;
         buff.combatFog = true;
         buff.sourceName = sourceName;
-        game->addEotBuffs({buff});
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = casterId;
-        undoStep.cardId = -1;
-        undoStep.addedBuffs = {buff};
-        undoSteps.append(undoStep);
+        effecthandlers::addBuffsWithUndo(game, {buff}, kFamily, undoSteps);
     }
 
 private:
@@ -67,7 +60,7 @@ public:
         if (!ctx.caster || !ctx.game) {
             return QStringLiteral("nobody is casting this; prevent the combat damage by hand");
         }
-        const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        const QString source = ctx.sourceLabel();
         out.effects.append(std::make_shared<FogEffect>(ctx.game, ctx.caster->getPlayerId(), source));
         return {};
     }

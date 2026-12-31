@@ -21,6 +21,7 @@
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -30,24 +31,6 @@ namespace definedresolver
 
 namespace
 {
-/// The server's zone name for a zone word of a `Valid<Zone>` form (`ValidLibrary` reads the deck).
-QString zoneKeyOf(const QString &zoneWord)
-{
-    if (zoneWord == QLatin1String("Exile")) {
-        return QString::fromLatin1(ZoneNames::EXILE);
-    }
-    if (zoneWord == QLatin1String("Hand")) {
-        return QString::fromLatin1(ZoneNames::HAND);
-    }
-    if (zoneWord == QLatin1String("Library")) {
-        return QString::fromLatin1(ZoneNames::DECK);
-    }
-    if (zoneWord == QLatin1String("Graveyard")) {
-        return QString::fromLatin1(ZoneNames::GRAVE);
-    }
-    return {};
-}
-
 /// DELAYED-REFS: whether @p card was remembered on the battlefield by the delayed trigger now resolving and has left it
 /// since, even if it came back (rules 400.7 and 603.7c). A change of controller is no zone change.
 bool leftSinceRemembered(const EffectPlanContext &ctx, const Server_Card *card)
@@ -61,9 +44,28 @@ bool leftSinceRemembered(const EffectPlanContext &ctx, const Server_Card *card)
             continue;
         }
         return std::any_of(entry.remembered.cbegin(), entry.remembered.cend(), [card](const RememberedObject &object) {
-            return object.card == card && object.zone == QLatin1String(ZoneNames::TABLE) && object.zoneChanges >= 0 &&
+            const bool same = object.serial != 0 ? object.serial == card->getSerial() : object.card == card;
+            return same && object.zone == QLatin1String(ZoneNames::TABLE) && object.zoneChanges >= 0 &&
                    object.zoneChanges != card->getZoneChanges();
         });
+    }
+    return false;
+}
+
+/// CR 400.7: whether the delayed trigger now resolving has a recorded source that has changed zones since.
+bool delayedSourceChanged(const EffectPlanContext &ctx)
+{
+    if (!ctx.game || !ctx.spell || !ctx.spell->isOfferedTrigger() ||
+        !rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
+        return false;
+    }
+    const int effectId = rules::effectIdOfOffer(ctx.spell->getOfferedTrigger());
+    for (const EffectStatic &entry : ctx.game->getEffectStatics()) {
+        if (!entry.delayed || entry.id != effectId) {
+            continue;
+        }
+        const Server_Card *source = serverrules::effectSourceCard(ctx.game, entry);
+        return source && entry.sourceZoneChanges >= 0 && source->getZoneChanges() != entry.sourceZoneChanges;
     }
     return false;
 }
@@ -279,16 +281,21 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             if (sourceGone && !anywhere && zoneName != ZoneNames::GRAVE && zoneName != ZoneNames::EXILE) {
                 return {};
             }
+            if (!ctx.sourcePermanent && !spec.effectSource && delayedSourceChanged(ctx)) {
+                return {};
+            }
             Server_Card *self = ctx.sourcePermanent;
             if (!self && ctx.spell && ctx.spell->isOfferedTrigger()) {
-                Server_Card *offered = ctx.spell->getOfferedTriggerSource();
-                Server_CardZone *offeredZone = offered ? offered->getZone() : nullptr;
+                // The offer records the source; it is the same object, or the object it became on leaving the
+                // battlefield (one zone change on). A source that moved further is a new object (CR 400.7).
+                Server_Card *recorded = effectsupport::triggerSourceFor(ctx.spell);
+                Server_CardZone *offeredZone = recorded ? recorded->getZone() : nullptr;
                 // EffectSource also names a source that has left the battlefield, and a leaves trigger returning
                 // itself from the graveyard or exile still names its own card (the offer records it).
-                if (spec.effectSource ||
-                    (sourceGone && offeredZone &&
-                     (offeredZone->getName() == ZoneNames::GRAVE || offeredZone->getName() == ZoneNames::EXILE))) {
-                    self = offered;
+                if (recorded && (spec.effectSource || (sourceGone && offeredZone &&
+                                                       (offeredZone->getName() == ZoneNames::GRAVE ||
+                                                        offeredZone->getName() == ZoneNames::EXILE)))) {
+                    self = recorded;
                 }
             }
             if (!self && anywhere && ctx.spell && !ctx.spell->isOfferedTrigger()) {
@@ -341,13 +348,9 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             // the chain chose (Forge getAllTargetChoices: "Destroy target artifact, target creature, target
             // enchantment, and target land"), so a later link still reads them when the nearest one took none;
             // `ctx.targets` is the fallback for contexts built without the chain.
-            QList<EffectTarget> named =
-                spec.parent ? ctx.parentTargets : (ctx.chainTargets.isEmpty() ? ctx.targets : ctx.chainTargets);
+            QList<EffectTarget> named = spec.parent ? ctx.parentTargets : effectsupport::chainLinkTargets(ctx);
             if (named.isEmpty() && spec.parent && (ctx.parentTargetCard || ctx.parentTargetController)) {
                 named.append({nullptr, ctx.parentTargetCard, ctx.parentTargetController});
-            }
-            if (named.isEmpty() && !spec.parent) {
-                named = effectsupport::linkTargets(ctx);
             }
             if (named.isEmpty()) {
                 return QStringLiteral(
@@ -768,7 +771,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral("no card was discarded to pay for this; resolve it by hand");
             }
             for (const RememberedObject &object : objects) {
-                Server_Card *card = sameObject(object);
+                Server_Card *card = serverrules::sameObject(ctx.game, object);
                 if (!card) {
                     return QStringLiteral("the discarded card has moved since it was paid; resolve it by hand");
                 }
@@ -788,7 +791,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             }
             if (!objects.isEmpty()) {
                 for (const RememberedObject &object : objects) {
-                    Server_Card *card = sameObject(object);
+                    Server_Card *card = serverrules::sameObject(ctx.game, object);
                     if (!card) {
                         return QStringLiteral("the sacrificed card has moved since it was paid; resolve it by hand");
                     }
@@ -816,7 +819,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral("no permanent was tapped to pay for this; resolve it by hand");
             }
             for (const RememberedObject &object : ctx.spell->getPaidTappedObjects()) {
-                Server_Card *card = sameObject(object);
+                Server_Card *card = serverrules::sameObject(ctx.game, object);
                 if (!card) {
                     return QStringLiteral("the permanent tapped to pay has moved since; resolve it by hand");
                 }
@@ -833,7 +836,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral("no permanent was tapped to pay for the triggering ability; resolve it by hand");
             }
             for (const RememberedObject &object : ctx.triggeredSpell->getPaidTappedObjects()) {
-                if (Server_Card *card = sameObject(object)) {
+                if (Server_Card *card = serverrules::sameObject(ctx.game, object)) {
                     if (const QString reason = add(card); !reason.isEmpty()) {
                         return reason;
                     }
@@ -849,7 +852,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 return QStringLiteral("what convoked this is not known; resolve it by hand");
             }
             for (const RememberedObject &object : spellCard->getConvokedObjects()) {
-                if (Server_Card *card = sameObject(object)) {
+                if (Server_Card *card = serverrules::sameObject(ctx.game, object)) {
                     // Only creatures convoke: one that has stopped being a creature since is left alone.
                     if (ctx.library) {
                         const rules::CardFacts facts =
@@ -907,7 +910,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             // object is read (CR 400.7). `ExiledWith` keeps reading the source's exile record below.
             if (spec.form == QLatin1String("Exiled") && ctx.spell && !ctx.spell->getPaidExiledObjects().isEmpty()) {
                 for (const RememberedObject &object : ctx.spell->getPaidExiledObjects()) {
-                    Server_Card *card = sameObject(object);
+                    Server_Card *card = serverrules::sameObject(ctx.game, object);
                     if (!card) {
                         return QStringLiteral("the exiled card has moved since it was paid; resolve it by hand");
                     }
@@ -917,50 +920,45 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 }
                 return {};
             }
-            // EXILED-WITH: read from the ability's source object, which may have left the battlefield since.
+            // EXILED-WITH: read from the source object recorded on the offer token (CR 400.7). Its identity is the
+            // card (by its never-reused serial when recorded, so a retired/deleted token still matches without
+            // dereferencing a dangling pointer) plus the zone-change count it had when the trigger/ability was offered;
+            // never the event's card or a name match.
             const bool offered = ctx.spell && (ctx.spell->isOfferedTrigger() || ctx.spell->isOfferedAbility());
-            const Server_Card *host = offered ? ctx.spell->getOfferedTriggerSource() : nullptr;
+            const Server_Card *host = offered ? ctx.spell->getOfferedTriggerSource() : ctx.spell;
+            const quintptr hostSerial =
+                offered ? (ctx.spell->getOfferedSourceSerial() != 0 ? ctx.spell->getOfferedSourceSerial()
+                                                                    : (host ? host->getSerial() : 0))
+                        : (host ? host->getSerial() : 0);
+            const int hostChanges =
+                offered ? ctx.spell->getOfferedSourceZoneChanges() : (host ? host->getZoneChanges() : -1);
             const QList<EffectStatic> entries = ctx.game->getEffectStatics();
             // A delayed trigger names the object that made it, which may be a spell (including a destroyed token
             // copy on the stack); match its exiled-with records by sourceCardId without dereferencing entry.sourceCard.
             int delayedId = -1;
+            int delayedChanges = -1;
             if (offered && ctx.spell->isOfferedTrigger() &&
                 rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
                 const int effectId = rules::effectIdOfOffer(ctx.spell->getOfferedTrigger());
                 for (const EffectStatic &entry : entries) {
                     if (entry.delayed && entry.id == effectId) {
-                        host = nullptr;
                         delayedId = entry.sourceCardId;
+                        delayedChanges = entry.sourceZoneChanges;
                         break;
                     }
                 }
             }
-            if (delayedId < 0 && !host && offered && ctx.spell->isOfferedTrigger()) {
-                // A "when this leaves the battlefield" offer names no source permanent: the source is the event's card
-                // in its new zone.
-                const Server_Card *left = ctx.spell->getOfferedEvent().newCardPtr();
-                host = left && left->getName() == ctx.spell->getName() ? left : nullptr;
-            }
-            const bool onTable = delayedId < 0 && host && host->getZone() &&
-                                 host->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
-            // A host on the battlefield reads only what it exiled as this object; one that left, what its last object
-            // to exile anything did (rule 400.7).
-            // A record is this object's when it carries the host's zone-change count (a blinked host keeps its
-            // pointer but is a new object; a change of controller is not one); an unstamped one compares the host's id.
-            int hostId = delayedId >= 0 ? delayedId : onTable ? host->getId() : -1;
-            int hostChanges = onTable ? host->getZoneChanges() : -1;
-            for (int i = entries.size() - 1; delayedId < 0 && host && i >= 0 && hostId < 0; --i) {
-                if (entries[i].exiledWith && entries[i].sourceCard == host) {
-                    hostId = entries[i].sourceCardId;
-                    hostChanges = entries[i].sourceZoneChanges;
-                }
-            }
             bool recorded = false;
             for (const EffectStatic &entry : entries) {
-                const bool hostMatches = delayedId >= 0 ? true : (host && entry.sourceCard == host);
-                const bool sameObject = hostChanges >= 0 && entry.sourceZoneChanges >= 0
-                                            ? entry.sourceZoneChanges == hostChanges
-                                            : entry.sourceCardId == hostId;
+                const bool hostMatches = delayedId >= 0 ? entry.sourceCardId == delayedId
+                                         : (hostSerial != 0 && entry.sourceSerial != 0)
+                                             ? entry.sourceSerial == hostSerial
+                                             : serverrules::isEffectSource(entry, host);
+                const bool sameObject = delayedId >= 0 ? (delayedChanges < 0 || entry.sourceZoneChanges < 0 ||
+                                                          entry.sourceZoneChanges == delayedChanges)
+                                                       : (hostChanges >= 0 && entry.sourceZoneChanges >= 0
+                                                              ? entry.sourceZoneChanges == hostChanges
+                                                              : (host && entry.sourceCardId == host->getId()));
                 if (!hostMatches || !entry.exiledWith || !sameObject) {
                     continue;
                 }
@@ -971,7 +969,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 if (!serverrules::rememberedObjectPresent(ctx.game, entry.remembered.first())) {
                     continue;
                 }
-                if (const QString reason = add(serverrules::findCardByObject(ctx.game, entry.remembered.first().card));
+                if (const QString reason = add(serverrules::rememberedCard(ctx.game, entry.remembered.first()));
                     !reason.isEmpty()) {
                     return reason;
                 }
@@ -991,7 +989,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             // their zone outright, and `ValidAll` names every zone of the game.
             const bool everyZone = kind == Kind::AllCards;
             const QString scanZone = kind == Kind::ValidGraveyard ? QString::fromLatin1(ZoneNames::GRAVE)
-                                     : kind == Kind::ValidZone    ? zoneKeyOf(spec.zone)
+                                     : kind == Kind::ValidZone    ? rules::ZoneMoveSpec::serverZoneName(spec.zone)
                                                                   : QString::fromLatin1(ZoneNames::TABLE);
             // A caller that reads anywhere (a combined `Defined$` that moves the card from wherever it is) does not
             // know the zone: each form scans the zone it names itself (the battlefield for a plain `Valid`).
@@ -1862,7 +1860,7 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 return QStringLiteral("Defined$ %1 needs this turn's history; resolve it by hand").arg(spec.form);
             }
             const QSet<int> attacked = history->attackedPlayersBySource.value(
-                {quintptr(ctx.sourcePermanent), ctx.sourcePermanent->getZoneChanges()});
+                {ctx.sourcePermanent->getSerial(), ctx.sourcePermanent->getZoneChanges()});
             for (const int id : attacked) {
                 byId(id);
             }

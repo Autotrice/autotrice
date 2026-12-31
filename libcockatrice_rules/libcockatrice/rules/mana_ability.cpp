@@ -299,9 +299,9 @@ struct CostShape
     bool tapUntaps = false; ///< `untapYType<N/Valid>`: the picks must be tapped and become untapped (tapValid holds it)
     QString tapDescription;
     QString tapRaw;
-    /// MANA-COST-PICK: a `Discard<N/Valid>`, `ExileFromGrave<N/Valid>` or `ExileFromHand<N/Valid>` part: cards the
-    /// player picks from their hand or graveyard. `CollectEvidence<N>` is read as an `ExileFromGrave` pick whose
-    /// `N` is the least summed mana value of the picks (pickTotalManaValue), not their count.
+    /// MANA-COST-PICK: a `Discard<1/Valid>`, `ExileFromGrave<1/Valid>` or `ExileFromHand<1/Valid>` part: one card the
+    /// player picks from their hand or graveyard. A part needing more than one pick, including `CollectEvidence<N>`
+    /// (any number of cards whose mana values total N), stays manual: the tap command carries one picked card.
     QString pickKind;
     QString pickValid;
     int pickAmount = 0;
@@ -457,15 +457,6 @@ CostShape costShape(const ScriptAbility &ability)
             shape.tapAmount = shape.tapAmountIsX ? 1 : part.amount;
             shape.tapDescription = part.description;
             shape.tapRaw = part.raw;
-        } else if (part.kind == QLatin1String("CollectEvidence") && shape.pickKind.isEmpty() && !part.amountIsX &&
-                   part.amount >= 1 && part.selector.isEmpty()) {
-            // MANA-COST-PICK: collect evidence N: exile any number of graveyard cards whose mana values total N.
-            shape.pickKind = QStringLiteral("ExileFromGrave");
-            shape.pickValid = QStringLiteral("Card");
-            shape.pickAmount = part.amount;
-            shape.pickTotalManaValue = true;
-            shape.pickDescription = part.description;
-            shape.pickRaw = part.raw;
         } else if (part.kind == QLatin1String("Discard") && part.selector == QLatin1String("Hand") &&
                    part.amountText.trimmed() == QLatin1String("0") && shape.pickKind.isEmpty()) {
             // `Discard<0/Hand>`: discard your whole hand (Lion's Eye Diamond); nothing is picked.
@@ -476,7 +467,7 @@ CostShape costShape(const ScriptAbility &ability)
             shape.pickRaw = part.raw;
         } else if ((part.kind == QLatin1String("Discard") || part.kind == QLatin1String("ExileFromGrave") ||
                     part.kind == QLatin1String("ExileFromHand")) &&
-                   shape.pickKind.isEmpty() && !part.amountIsX && part.amount >= 1 && !part.selector.isEmpty() &&
+                   shape.pickKind.isEmpty() && !part.amountIsX && part.amount == 1 && !part.selector.isEmpty() &&
                    ValidSelector::parse(costSelector(part.selector)).isSupported()) {
             shape.pickKind = part.kind;
             shape.pickValid = costSelector(part.selector);
@@ -484,6 +475,8 @@ CostShape costShape(const ScriptAbility &ability)
             shape.pickDescription = part.description;
             shape.pickRaw = part.raw;
         } else {
+            // Includes `CollectEvidence<N>` and a card pick for more than one card (`ExileFromGrave<2/Card>`): the tap
+            // command carries one picked card, so one pick cannot be the whole cost (#2666).
             shape.blocker = part.raw;
             return shape;
         }
@@ -827,7 +820,7 @@ bool parseExclusiveHalves(const ScriptAbility &ability, const QMap<QString, QStr
         return false;
     }
     const StaticCondition gate = halfGate(sub);
-    if (!gate.isSupported() || !gate.unmeasurable(svars).isEmpty()) {
+    if (!gate.measurable(svars)) {
         return false;
     }
     ScriptAbility first = ability;

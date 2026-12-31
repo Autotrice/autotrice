@@ -11,6 +11,7 @@
 #include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -24,6 +25,7 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -176,6 +178,8 @@ const char *kScripts[][2] = {
                 "SVar:ExileSelf:DB$ ChangeZone | Origin$ Command | Destination$ Exile | Defined$ Self\n"},
     {"negate", "Name:Test Negate\nManaCost:U U\nTypes:Instant\n"
                "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card\n"},
+    {"edict", "Name:Test Edict\nManaCost:1 B\nTypes:Instant\n"
+              "A:SP$ Sacrifice | Defined$ You | SacValid$ Creature | Amount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -186,7 +190,8 @@ std::string makeDeck()
     }
     for (const char *name : {"Test Mystery", "Test Colossus", "Test Doomed", "Test Snatcher", "Test Wipe",
                              "Test Cantrip", "Test Void", "Test Gatekeeper", "Test Will", "Test Decoy", "Test Jailer",
-                             "Test Bringer", "Test Absorb", "Test Dreamer", "Test Negate"}) {
+                             "Test Bringer", "Test Absorb", "Test Absorb", "Test Dreamer", "Test Negate",
+                             "Test Edict"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -791,6 +796,193 @@ TEST_F(MovedRunchainTest, ARodAndAGlobalExileLineAreTwoResultsNotOne)
         EXPECT_EQ(count(players[1], ZoneNames::STACK, "Test Cantrip"), 1) << "the undecided move is left to the player";
         EXPECT_EQ(links, 0);
     }
+}
+
+// #4353: Rod of Absorption (opponent's) and Rest in Peace both send the resolving spell to exile, but only the Rod's
+// controller gets the extra exiled-with link: CR 616.1 says the spell's controller chooses, so the server must ask.
+TEST_F(MovedRunchainTest, ARodAndRestInPeaceExileTheResolvedInstant)
+{
+    startGame();
+    put(players[2], "Test Void", ZoneNames::TABLE);
+    Server_Card *cantrip = put(players[1], "Test Cantrip", ZoneNames::STACK);
+    Server_Card *rod = put(players[0], "Test Absorb", ZoneNames::STACK);
+    ASSERT_NE(cantrip, nullptr);
+    ASSERT_NE(rod, nullptr);
+    ASSERT_EQ(arrow(players[0], rod, cantrip), Response::RespOk);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], rod, first), Response::RespOk) << noticeText(first).toStdString();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], cantrip, ges), Response::RespOk) << noticeText(ges).toStdString();
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr) << "the Rod's controller gets the extra result, so the caster chooses";
+    EXPECT_EQ(pending->responderId, players[1]->getPlayerId());
+    int plainExile = -1;
+    for (int i = 0; i < pending->spec.options.size(); ++i) {
+        if (!pending->spec.options.at(i).label.contains(QLatin1String("Test Absorb"))) {
+            plainExile = i;
+            break;
+        }
+    }
+    ASSERT_GE(plainExile, 0) << "Rest in Peace's plain exile is an option";
+    Command_PromptResponse answer;
+    answer.set_prompt_id(pending->promptId);
+    answer.add_option(unsigned(plainExile));
+    ResponseContainer rc(0);
+    GameEventStorage done;
+    ASSERT_EQ(players[1]->cmdPromptResponse(answer, rc, done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Cantrip"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Cantrip"), 0);
+    int links = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        links += entry.exiledWith && !entry.remembered.isEmpty() && entry.sourceCardId == rod->getId() ? 1 : 0;
+    }
+    EXPECT_EQ(links, 0) << "choosing Rest in Peace does not exile the spell with the Rod";
+}
+
+// #4353: when the extra consequence belongs to the chooser (their own Rod), the same-zone result is used without
+// asking, keeping the Rod's exiled-with link.
+TEST_F(MovedRunchainTest, ARodOwnedByChooserIsChosenWithoutAsking)
+{
+    startGame();
+    put(players[2], "Test Void", ZoneNames::TABLE);
+    Server_Card *cantrip = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    Server_Card *rod = put(players[0], "Test Absorb", ZoneNames::STACK);
+    ASSERT_NE(cantrip, nullptr);
+    ASSERT_NE(rod, nullptr);
+    ASSERT_EQ(arrow(players[0], rod, cantrip), Response::RespOk);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], rod, first), Response::RespOk) << noticeText(first).toStdString();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], cantrip, ges), Response::RespOk) << noticeText(ges).toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "the Rod's extra belongs to the caster: no question is needed";
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Cantrip"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Cantrip"), 0);
+    int links = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        links += entry.exiledWith && !entry.remembered.isEmpty() && entry.sourceCardId == rod->getId() ? 1 : 0;
+    }
+    EXPECT_EQ(links, 1) << "the Rod's exiled-with link is kept";
+}
+
+// #4353: two Rods controlled by the spell's controller are two distinct consequences (each wants its own ExiledWith
+// link), so the server must still ask the controller which Rod gets the spell (CR 616.1).
+TEST_F(MovedRunchainTest, TwoRodsOwnedByChooserStillAskWhichGetsTheLink)
+{
+    startGame();
+    Server_Card *cantrip = put(players[0], "Test Cantrip", ZoneNames::STACK);
+    Server_Card *rodA = put(players[0], "Test Absorb", ZoneNames::STACK);
+    ASSERT_NE(cantrip, nullptr);
+    ASSERT_NE(rodA, nullptr);
+    ASSERT_EQ(arrow(players[0], rodA, cantrip), Response::RespOk);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], rodA, first), Response::RespOk) << noticeText(first).toStdString();
+    Server_Card *rodB = put(players[0], "Test Absorb", ZoneNames::STACK);
+    ASSERT_NE(rodB, nullptr);
+    ASSERT_EQ(arrow(players[0], rodB, cantrip), Response::RespOk);
+    GameEventStorage second;
+    ASSERT_EQ(resolve(players[0], rodB, second), Response::RespOk) << noticeText(second).toStdString();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], cantrip, ges), Response::RespOk) << noticeText(ges).toStdString();
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr) << "two chooser-owned Rods must still ask which gets the ExiledWith link";
+    EXPECT_EQ(pending->responderId, players[0]->getPlayerId());
+    ASSERT_EQ(pending->spec.options.size(), 2);
+    Command_PromptResponse answer;
+    answer.set_prompt_id(pending->promptId);
+    answer.add_option(1);
+    ResponseContainer rc(0);
+    GameEventStorage done;
+    ASSERT_EQ(players[0]->cmdPromptResponse(answer, rc, done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE, "Test Cantrip"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Cantrip"), 0);
+    int linksA = 0;
+    int linksB = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.exiledWith && !entry.remembered.isEmpty()) {
+            if (entry.sourceCardId == rodA->getId()) {
+                ++linksA;
+            } else if (entry.sourceCardId == rodB->getId()) {
+                ++linksB;
+            }
+        }
+    }
+    EXPECT_EQ(linksA, 0) << "picking option 1 does not link the spell to the first Rod";
+    EXPECT_EQ(linksB, 1) << "picking option 1 links the spell to the second Rod";
+}
+
+// #4353: the spell's controller answers the replacement question; the answer is consumed before the unused-answer
+// check and the spell resolves.
+TEST_F(MovedRunchainTest, ARodQuestionAnsweredByControllerResolves)
+{
+    startGame();
+    Server_Card *cantrip = put(players[2], "Test Cantrip", ZoneNames::STACK);
+    Server_Card *rodA = put(players[0], "Test Absorb", ZoneNames::STACK);
+    ASSERT_NE(cantrip, nullptr);
+    ASSERT_NE(rodA, nullptr);
+    ASSERT_EQ(arrow(players[0], rodA, cantrip), Response::RespOk);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[0], rodA, first), Response::RespOk) << noticeText(first).toStdString();
+    Server_Card *rodB = put(players[1], "Test Absorb", ZoneNames::STACK);
+    ASSERT_NE(rodB, nullptr);
+    ASSERT_EQ(arrow(players[1], rodB, cantrip), Response::RespOk);
+    GameEventStorage second;
+    ASSERT_EQ(resolve(players[1], rodB, second), Response::RespOk) << noticeText(second).toStdString();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[2], cantrip, ges), Response::RespOk) << noticeText(ges).toStdString();
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr) << "two players' Rods give two results";
+    EXPECT_EQ(pending->responderId, players[2]->getPlayerId());
+    ASSERT_EQ(pending->spec.options.size(), 2);
+    Command_PromptResponse answer;
+    answer.set_prompt_id(pending->promptId);
+    answer.add_option(0);
+    ResponseContainer rc(0);
+    GameEventStorage done;
+    ASSERT_EQ(players[2]->cmdPromptResponse(answer, rc, done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[2], ZoneNames::EXILE, "Test Cantrip"), 1) << "the answer resolves the spell";
+    EXPECT_EQ(count(players[2], ZoneNames::GRAVE, "Test Cantrip"), 0);
+}
+
+// #4353: after a pause, the paused finish cannot ask; when the extra belongs to the caster (their own Rod), the
+// shared step still sends the spell to exile, never the graveyard, when both replacements say exile.
+TEST_F(MovedRunchainTest, ARodAndRestInPeaceExileAfterAPause)
+{
+    startGame();
+    put(players[2], "Test Void", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(put(players[1], "Test Bear", ZoneNames::TABLE), nullptr); // two choices: the sacrifice pick pauses
+    Server_Card *edict = put(players[1], "Test Edict", ZoneNames::STACK);
+    Server_Card *rod = put(players[1], "Test Absorb", ZoneNames::STACK);
+    ASSERT_NE(edict, nullptr);
+    ASSERT_NE(rod, nullptr);
+    ASSERT_EQ(arrow(players[1], rod, edict), Response::RespOk);
+    GameEventStorage first;
+    ASSERT_EQ(resolve(players[1], rod, first), Response::RespOk) << noticeText(first).toStdString();
+    GameEventStorage paused;
+    ASSERT_EQ(resolve(players[1], edict, paused), Response::RespOk) << noticeText(paused).toStdString();
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr) << "the sacrifice choice pauses the spell";
+    Command_PromptResponse answer;
+    answer.set_prompt_id(pending->promptId);
+    bool found = false;
+    for (int i = 0; i < pending->spec.options.size(); ++i) {
+        if (pending->spec.options.at(i).cardId == bear->getId()) {
+            answer.add_option(unsigned(i));
+            found = true;
+            break;
+        }
+    }
+    ASSERT_TRUE(found) << "the Bear is offered to sacrifice";
+    ResponseContainer rc(0);
+    GameEventStorage done;
+    ASSERT_EQ(players[1]->cmdPromptResponse(answer, rc, done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Edict"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Edict"), 0);
 }
 
 // CR 400.7, 607.2a: the link is to the host as the Effect found it, even if the host has changed zones since.

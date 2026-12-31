@@ -26,6 +26,12 @@
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 
+namespace effecthandlers
+{
+/// The stack annotation of an offered trigger; a face-down source reads as "a face-down card" (CR 708.2).
+QString triggerAnnotation(const EffectPlanContext &ctx, const QString &desc);
+} // namespace effecthandlers
+
 namespace
 {
 
@@ -185,11 +191,7 @@ public:
         notice.set_card_name(name.toStdString());
         ges.enqueueGameEvent(notice, caster->getPlayerId());
 
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = caster->getPlayerId();
-        undoStep.cardId = offer->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, caster->getPlayerId(), offer->getId());
         undoSteps.append(undoStep);
     }
 
@@ -289,7 +291,7 @@ public:
                     known = ctx.spell && !ctx.spell->getPaidSacrificedObjects().isEmpty();
                     if (known) {
                         for (const RememberedObject &object : ctx.spell->getPaidSacrificedObjects()) {
-                            namedCards.append(sameObject(object));
+                            namedCards.append(serverrules::sameObject(ctx.game, object));
                         }
                     }
                 }
@@ -717,7 +719,7 @@ public:
                     }
                     for (const RememberedObject &object : objects) {
                         // Same object only (CR 400.7): a card that moved again since the cost is not it.
-                        Server_Card *card = sameObject(object);
+                        Server_Card *card = serverrules::sameObject(ctx.game, object);
                         if (!card) {
                             return refuse(QStringLiteral("the %1 card has moved since it was paid; resolve it by "
                                                          "hand")
@@ -826,11 +828,8 @@ public:
 
         const rules::ScriptAbility execLink = rules::ScriptAbility::parse(ctx.svars->value(execute));
         const QString desc = execLink.param(QStringLiteral("SpellDescription")).trimmed();
-        const QString sourceName = ctx.spell->getName();
-        const QString annotation =
-            (desc.isEmpty() ? QStringLiteral("Trigger: %1. Resolve it, or move it away to decline.").arg(sourceName)
-                            : QStringLiteral("Trigger: %1 — %2").arg(sourceName, desc))
-                .left(kMaxAnnotationLength);
+        const QString sourceName = ctx.spell->getName(); // the stack object's own name, not a label
+        const QString annotation = effecthandlers::triggerAnnotation(ctx, desc);
 
         std::optional<rules::CardFacts> sourceFacts;
         if (ctx.sourcePermanent && ctx.library && ctx.sourcePermanent->getZone() &&
@@ -900,6 +899,13 @@ public:
 
 namespace effecthandlers
 {
+QString triggerAnnotation(const EffectPlanContext &ctx, const QString &desc)
+{
+    const QString sourceName = ctx.sourceLabelOr(QStringLiteral("a face-down card"));
+    return (desc.isEmpty() ? QStringLiteral("Trigger: %1. Resolve it, or move it away to decline.").arg(sourceName)
+                           : QStringLiteral("Trigger: %1 — %2").arg(sourceName, desc))
+        .left(kMaxAnnotationLength);
+}
 
 std::shared_ptr<const EffectHandler> makeImmediateTriggerHandler()
 {

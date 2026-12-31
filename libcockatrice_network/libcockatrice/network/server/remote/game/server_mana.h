@@ -5,8 +5,10 @@
 
 #include <QList>
 #include <QMap>
+#include <QSet>
 #include <QString>
 #include <QStringList>
+#include <libcockatrice/rules/autotap.h>
 #include <libcockatrice/rules/cost_payment.h>
 #include <libcockatrice/rules/restricted_mana.h>
 #include <libcockatrice/rules/turn_history.h>
@@ -53,10 +55,11 @@ struct ManaReplacement
     bool needsColor = false; ///< a "colour of your choice" line applies and no colour was given: ask for one
 };
 /// Applies every ProduceMana replacement that covers @p mana, made by one ability of @p source for @p activator.
-/// @p amount: how much the ability makes, nullopt when unknown. A replacement that needs a choice among several
-/// results is refused rather than guessed. The bonus of a triggered mana ability is not made by the tapped permanent
-/// (CR 605.1b), so it takes its own call: MadeBy::Trigger, with the trigger's source (null when it is gone) and
-/// controller. Only a line about the abilities a player controls (`ValidSA$`, False Dawn) covers it.
+/// @p amount: how much the ability makes, nullopt when unknown. Of the orders the player may choose (CR 616.1), the
+/// one that makes the most is used; when the type depends on the order, it is refused rather than guessed. The bonus
+/// of a triggered mana ability is not made by the tapped permanent (CR 605.1b), so it takes its own call:
+/// MadeBy::Trigger, with the trigger's source (null when it is gone) and controller. Only a line about the abilities a
+/// player controls (`ValidSA$`, False Dawn) covers it.
 ManaReplacement replaceProduced(Server_Game *game,
                                 const rules::CardScriptLibrary &library,
                                 const Server_Card *source,
@@ -93,6 +96,7 @@ struct ManaRecord
         rules::ManaPool persistentSpent; ///< PersistentMana$ True mana spent, restored by undo in the same turn
         rules::ManaPool combatSpent;     ///< CombatMana$ True part of persistentSpent, restored by undo too
         int persistentEpoch = -1;        ///< the turn epoch the mana was spent in
+        bool operator==(const Payer &) const = default;
     };
     QList<Payer> payers;
     /// F4-S3: restricted mana this action made float (a tap, or the taps of a payment), and the restricted mana it
@@ -131,6 +135,7 @@ struct ManaRecord
         int playerId = -1;
         int cardId = -1;
         QString name;
+        bool operator==(const UntappedPick &) const = default;
     };
     QList<UntappedPick> untappedPicks;
     /// TapForMana: the life the cost itself paid (a `PayLife<N>` cost, or life a payment spent). `lifePaid` is measured
@@ -150,6 +155,7 @@ struct ManaRecord
         bool discarded = false;  ///< COST-PAID-LKI: discarded to the graveyard (undone from there), not exiled
         bool redirected = false; ///< a discard that an exile-instead effect sent to exile (undone from there)
         bool fromGrave = false;  ///< Escape: exiled from the graveyard (undone back to it), not from the hand
+        bool operator==(const AltExiled &) const = default;
     };
     QList<AltExiled> altExiled;
     /// TapForMana: the card pick was `CollectEvidence<N>`: the picks were exiled as collecting evidence, which the
@@ -160,6 +166,7 @@ struct ManaRecord
     {
         int playerId = -1;
         int amount = 0; ///< what they really gained (a replacement may change it)
+        bool operator==(const AltLifeGain &) const = default;
     };
     QList<AltLifeGain> altLifeGains;
     /// PayCost (UNATTACH-COST): a card taken off its host to pay a granted ability's `Unattach<OriginalHost/...>`
@@ -171,6 +178,7 @@ struct ManaRecord
         int hostPlayerId = -1;
         int hostCardId = -1;
         quint64 timestamp = 0;
+        bool operator==(const UnattachedForCost &) const = default;
     };
     QList<UnattachedForCost> unattachedForCost;
     bool optionalCostRecorded = false; ///< PayCost: the payment made the bargain or casualty sacrifice or the teamwork
@@ -204,9 +212,10 @@ struct ManaRecord
     /// PayCost (KW-MORPH): the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
     /// pay_cost); undoing it turns the permanent face down again, while it is still face up there.
     bool turnedUpRecorded = false;
-    /// PayCost (ROOM-UNLOCK): the payment unlocked a door of Room `cardId`; undoing it puts the door list
-    /// `doorsBefore` and the active face `doorFaceBefore` back, while the door is still unlocked.
+    /// PayCost (ROOM-UNLOCK): the payment unlocked `unlockedDoor` of Room `cardId`; undoing it locks only that door
+    /// again (keeping doors unlocked later) and restores the resulting face, while the door is still open.
     bool unlockedRecorded = false;
+    QString unlockedDoor;
     QStringList doorsBefore;
     QString doorFaceBefore;
     /// PayCost (`IgnoreEffectCost$`): the payment let the payer ignore the statics of permanent `cardId` of player
@@ -247,6 +256,7 @@ struct ManaRecord
         int cardId = -1;
         int epoch = -1;
         QList<int> mountIds;
+        bool operator==(const SaddlerBefore &) const = default;
     };
     QList<SaddlerBefore> saddlersBefore;
     bool crewRecorded = false; ///< PayCost (KW-CREW-COST): the payment tapped a Crew ability's crew; undoing it untaps
@@ -303,6 +313,7 @@ struct ManaRecord
         int sourcePlayerId = -1; ///< who controls that enchantment (not always the player who tapped)
         int sourceId = -1;
         std::shared_ptr<ResolveRecord> record;
+        bool operator==(const BonusRider &) const = default;
     };
     QList<BonusRider> bonusRiders;
     /// The face holding `riderSvar` for a granted ability (empty: the permanent's own), and whether the rider asks
@@ -470,6 +481,11 @@ public:
     /// without a purpose no restricted source is listed.
     QList<ManaSource> sources(const rules::SpendPurpose *purpose = nullptr) const;
 
+    /// AUTO-TAP: permanent candidates and their cost-free/life-costed mana options for the auto-tap solver.
+    QList<rules::AutoTapPermanent> autoTapSources(const rules::SpendPurpose *purpose,
+                                                  const QSet<int> &excludedIds = {},
+                                                  bool *hasManualOnly = nullptr) const;
+
     /// MANA-SAC: the permanent a `Sac<1/Valid>` cost sacrifices, or a `tapXType<1/Valid>` cost taps
     /// (Command_TapForMana::sacrifice_card_id); -1: not chosen, so check() answers NeedsChoice with the candidates.
     void setSacrificeChoice(int cardId)
@@ -552,8 +568,9 @@ struct CostPayRequest
     rules::ManaPool payment;
     bool hasLife = false; ///< `life` overrides the cost's own PayLife amount
     int life = 0;
-    QList<Tap> taps;   ///< permanents to tap for mana before paying
-    bool hasX = false; ///< the payer chose X: each X in the cost is paid as @c x generic mana
+    QList<Tap> taps;             ///< permanents to tap for mana before paying
+    QSet<int> excludedSourceIds; ///< AUTO-TAP: permanent card IDs excluded from auto-tap suggestions
+    bool hasX = false;           ///< the payer chose X: each X in the cost is paid as @c x generic mana
     int x = 0;
     bool hasKicks = false; ///< the payer chose how many times to kick (ALT-S3)
     int kicks = 0;
@@ -671,8 +688,11 @@ struct CostPayResult
         QList<AltPickOption> options;
     } altPick;
     QList<ManaSource> sources; ///< untapped sources left to tap
-    QString cardName;          ///< empty for a face-down spell
-    QString castOption;        ///< CAST-OPTION: the option key priced (empty when none applied)
+    bool hasAutoTap = false;
+    rules::AutoTapPlan autoTap;
+    bool autoTapHasManualOnly = false;
+    QString cardName;   ///< empty for a face-down spell
+    QString castOption; ///< CAST-OPTION: the option key priced (empty when none applied)
     ManaRecord record;
 };
 
@@ -714,5 +734,15 @@ private:
     Server_Player *player;
     const rules::CardScriptLibrary *library;
 };
+
+/// Canonical tap-for-mana color signature for intelligent land grid grouping: evaluates the card's own printed/copied
+/// mana abilities (plus self-matching AddType$ statics such as Urborg/Yavimaya shapes) so removable board statics like
+/// Blood Moon do not scramble land organization. Returns WUBRG-ordered colored letters (projecting WUBRG/"Any" lands
+/// onto the controller's non-empty commander color identity), "C" for colorless-only lands, or empty when the land
+/// produces no mana, has an unchosen dynamic color, or its tap mana is unreadable.
+QString landTapManaSignature(Server_Game *game,
+                             Server_Player *player,
+                             const rules::CardScriptLibrary &library,
+                             const Server_Card *card);
 
 #endif

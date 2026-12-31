@@ -3,6 +3,7 @@ set(HEADERS
     game/effect_handler.h
     game/defined_resolver.h
     game/effect_support.h
+    game/effect_support_internal.h
     game/server_abstract_participant.h
     game/server_abstract_player.h
     game/server_arrow.h
@@ -84,6 +85,16 @@ add_library(
   game/effect_handler.cpp
   game/defined_resolver.cpp
   game/effect_support.cpp
+  game/effect_support_board_eval.cpp
+  game/effect_support_card_snapshot.cpp
+  game/effect_support_counter_mill.cpp
+  game/effect_support_damage.cpp
+  game/effect_support_draw.cpp
+  game/effect_support_move_verdict.cpp
+  game/effect_support_offer_lifecycle.cpp
+  game/effect_support_replacement_gates.cpp
+  game/effect_support_token_planner.cpp
+  game/effect_support_untap_face_up.cpp
   game/game_state_snapshot.cpp
   game/undo_entries.cpp
   game/rewind_vote.cpp
@@ -155,6 +166,7 @@ add_library(
   game/effects/add_phase_handler.cpp
   game/effects/put_sticker_handler.cpp
   game/effects/repeat_expand.cpp
+  game/effects/late_repeat.cpp
   game/effects/regenerate_handler.cpp
   game/effects/replacement_body.cpp
   game/effects/mana_handler.cpp
@@ -191,6 +203,14 @@ add_library(
   game/server_arrowtarget.cpp
   game/server_card.cpp
   game/server_card_effects.cpp
+  game/effects/link_expand.cpp
+  game/effects/resolve_segment.cpp
+  game/effects/resolve_segment_support.cpp
+  game/effects/resolve_targets.cpp
+  game/effects/resolve_undo.cpp
+  game/effects/creature_damage.cpp
+  game/effects/unless_payment.cpp
+  game/effects/token_arm.cpp
   game/server_effect_statics.cpp
   game/server_commander_party.cpp
   game/server_combat.cpp
@@ -201,6 +221,7 @@ add_library(
   game/server_cant_actions.cpp
   game/server_cant_target.cpp
   game/server_cardzone.cpp
+  game/server_grid_grouping.cpp
   game/server_counter.cpp
   game/server_game.cpp
   game/server_mana.cpp

@@ -41,6 +41,8 @@
 #include "../player_spec.h"
 #include "../pt_static.h"
 #include "../replacement_spec.h"
+#include "../rules_primitives.h"
+#include "../scoped_value.h"
 #include "../script_support.h"
 #include "../target_spec.h"
 #include "../token_effect.h"
@@ -258,7 +260,7 @@ bool gateReadsTableOnly(const ScriptAbility &ability,
                         const QMap<QString, QString> &svars,
                         bool allowEffectSource = false)
 {
-    if (!condition.isSupported() || condition.presentSelfOnly || !condition.unmeasurable(svars).isEmpty()) {
+    if (condition.presentSelfOnly || !condition.measurable(svars)) {
         return false;
     }
     static const QRegularExpression needsMore(
@@ -2264,7 +2266,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     linkPermissionLines.append(rawLine);
                 }
             }
-            ++depth;
+            const ScopedIncrement<int> nested(depth);
             for (const QString &raw : names) {
                 const QString triggerName = raw.trimmed();
                 if (triggerName.isEmpty() || triggerName.contains(QLatin1Char(' ')) ||
@@ -2496,7 +2498,6 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                                                                chainReadsRemembered || chainReadsPlayers));
                 spec.triggers.append(triggerName);
             }
-            --depth;
         }
     }
     // A boon is one trigger that fires once: with none (or several) the removal after it has no one moment.
@@ -3069,9 +3070,6 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         // Server_Game::unspentManaFor from an Effect's statics too. Only the known shape is carried: a player word the
         // pool reader takes and a single colour (or none).
         if (ability.api == QLatin1String("UnspentMana")) {
-            static const QSet<QString> colors = {QStringLiteral("White"), QStringLiteral("Blue"),
-                                                 QStringLiteral("Black"), QStringLiteral("Red"),
-                                                 QStringLiteral("Green"), QStringLiteral("Colorless")};
             QStringList unread;
             for (const auto &[key, value] : ability.params) {
                 if (key == QLatin1String("ValidPlayer")) {
@@ -3079,7 +3077,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         unread.append(QStringLiteral("ValidPlayer$ ") + value);
                     }
                 } else if (key == QLatin1String("ManaType")) {
-                    if (!colors.contains(value)) {
+                    if (!isWubrgOrColorlessName(value)) {
                         unread.append(QStringLiteral("ManaType$ ") + value);
                     }
                 } else if (key != QLatin1String("Mode") && key != QLatin1String("Secondary") &&

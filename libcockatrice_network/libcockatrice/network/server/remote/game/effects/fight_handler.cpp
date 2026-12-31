@@ -125,14 +125,7 @@ public:
         // ReplaceDyingDefined$: marked as the fight runs (inside any guard or Branch arm that skips the link), before
         // the lethal-damage pass reads it.
         if (game && !exileBuffs.isEmpty()) {
-            game->addEotBuffs(exileBuffs);
-            ResolveUndoStep buffStep;
-            buffStep.kind = ResolveUndoStep::Handler;
-            buffStep.handler = kFamily;
-            buffStep.playerId = exileBuffs.first().targetPlayerId;
-            buffStep.cardId = exileBuffs.first().targetCardId;
-            buffStep.addedBuffs = exileBuffs;
-            undoSteps.append(buffStep);
+            effecthandlers::addBuffsWithUndo(game, exileBuffs, kFamily, undoSteps);
         }
         noteFight(first.card, first.controller);
         noteFight(second.card, second.controller);
@@ -825,7 +818,7 @@ public:
                 buff.targetPlayerId = each.controller->getPlayerId();
                 buff.targetCardId = each.card->getId();
                 buff.exileIfDies = true;
-                buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+                buff.sourceName = ctx.sourceLabel();
                 exileBuffs.append(buff);
                 if (ctx.markDyingExile) {
                     ctx.markDyingExile(each.card);

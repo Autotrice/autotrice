@@ -4,6 +4,7 @@
 
 #include "line_filters.h"
 #include "player_spec.h"
+#include "rules_primitives.h"
 
 #include <QSet>
 
@@ -40,24 +41,6 @@ int removeGeneric(ManaCost &mana, int n)
     return removed;
 }
 
-void addGeneric(ManaCost &mana, int n)
-{
-    if (n <= 0) {
-        return;
-    }
-    for (ManaShard &shard : mana.shards) {
-        if (shard.kind == ManaShard::Generic) {
-            shard.generic += n;
-            shard.text = QString::number(shard.generic);
-            return;
-        }
-    }
-    ManaShard shard;
-    if (ManaShard::parse(QString::number(n), shard)) {
-        mana.shards.prepend(shard);
-    }
-}
-
 /// Removes one coloured shard of exactly colour @p color. False when there is none.
 bool removeColored(ManaCost &mana, const QString &color)
 {
@@ -74,7 +57,7 @@ void addShards(ManaCost &mana, const ManaCost &add)
 {
     for (const ManaShard &shard : add.shards) {
         if (shard.kind == ManaShard::Generic) {
-            addGeneric(mana, shard.generic);
+            mana.addGeneric(shard.generic);
         } else {
             mana.shards.append(shard);
         }
@@ -517,9 +500,7 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
             mod.hasValidTarget && ability.param(key("UnlessValidTarget")).trimmed() == QLatin1String("True");
     }
     if (ability.has(key("ForEachShard"))) {
-        static const QMap<QString, QString> letters = {
-            {"White", "W"}, {"Blue", "U"}, {"Black", "B"}, {"Red", "R"}, {"Green", "G"}};
-        mod.forEachShard = letters.value(ability.param(key("ForEachShard")).trimmed());
+        mod.forEachShard = wubrgLetterText(ability.param(key("ForEachShard")).trimmed());
     }
     // `Relative$ True` makes the amount be read against the spell being priced instead of the static's host. For a
     // static that only prices its own spell (`ValidCard$ Card.Self`) the two are the same card, so it is a no-op there.
@@ -760,7 +741,7 @@ Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
         }
         changed = true;
         if (mod.colors.isEmpty() && !mod.scaleAddMana) {
-            addGeneric(result.mana, mod.amount);
+            result.mana.addGeneric(mod.amount);
         }
         for (int times = 0; times < mod.amount && !mod.colors.isEmpty(); ++times) {
             addShards(result.mana, mod.colors);
@@ -797,7 +778,7 @@ Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
         }
     }
     if (result.mana.manaValue() < floor) {
-        addGeneric(result.mana, floor - result.mana.manaValue());
+        result.mana.addGeneric(floor - result.mana.manaValue());
     }
     // The total cost is known now: what pays part of it (Delve, Improvise) also pays part of the minimum.
     for (const CostModifier &mod : modifiers) {

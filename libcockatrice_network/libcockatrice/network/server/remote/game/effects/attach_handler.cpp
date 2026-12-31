@@ -226,7 +226,7 @@ public:
         undoStep.data.insert(QStringLiteral("globalIndex"), globalIndex);
         undoSteps.append(undoStep);
 
-        aura->setEnchantedGraveHost(host->getId(), hostOwner->getPlayerId());
+        aura->setEnchantedGraveHost(host->getId(), hostOwner->getPlayerId(), host->getZoneChanges(), host->getSerial());
 
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
@@ -347,6 +347,9 @@ public:
             // GRAVE-HOST: an Aura attached to a graveyard card moves to a real host; undo puts the graveyard host back.
             undoStep.data.insert(QStringLiteral("graveCard"), source->getEnchantedGraveCardId());
             undoStep.data.insert(QStringLiteral("graveOwner"), source->getEnchantedGraveOwnerId());
+            undoStep.data.insert(QStringLiteral("graveZoneChanges"), source->getEnchantedGraveZoneChanges());
+            undoStep.data.insert(QStringLiteral("graveObject"),
+                                 QVariant::fromValue<qulonglong>(source->getEnchantedGraveHostObject()));
         }
         if (before && before->getZone() && before->getZone()->getPlayer()) {
             undoStep.data.insert(QStringLiteral("beforePlayer"), before->getZone()->getPlayer()->getPlayerId());
@@ -1336,9 +1339,12 @@ public:
                         continue;
                     }
                 }
-                const rules::CardFacts candidateFacts = serverrules::factsOf(
+                rules::CardFacts candidateFacts = serverrules::factsOf(
                     *ctx.library, card, p == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+                candidateFacts.rememberedKnown =
+                    ctx.remembered && ctx.remembered->produced && ctx.remembered->pendingTokenGroups.isEmpty();
+                candidateFacts.isRemembered = candidateFacts.rememberedKnown && ctx.remembered->cards.contains(card);
                 rules::Match m = rules::Match::No;
                 if (sameTypeAsHost.isEmpty()) {
                     m = selector.matches(candidateFacts);
@@ -1398,6 +1404,24 @@ public:
         }
         if (prompt.options.isEmpty()) {
             return {}; // nothing legal to choose: the step does nothing
+        }
+        // A deferred RepeatEach pass skips expandLink, so its `Optional$ True` was not asked yet; ask now that a legal
+        // choice exists (no pointless question when nothing can be attached).
+        if (link.has(QStringLiteral("OptionalChoiceUnasked"))) {
+            PromptSpec may;
+            may.kind = PromptSpec::Confirm;
+            may.responderId = chooser ? chooser->getPlayerId() : ctx.caster->getPlayerId();
+            const QString desc = link.param(QStringLiteral("SpellDescription")).trimmed();
+            may.text = QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? QStringLiteral("attach") : desc);
+            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                           {QStringLiteral("no"), QStringLiteral("No")}};
+            QStringList mayKeys;
+            if (!ctx.ask || !ctx.ask(may, mayKeys)) {
+                return {}; // asked: the resolver reports the question
+            }
+            if (mayKeys.value(0) != QLatin1String("yes")) {
+                return {}; // declined: nothing attached, nothing remembered
+            }
         }
         QString chosenKey;
         if (prompt.options.size() == 1) {
@@ -1897,7 +1921,9 @@ public:
                 Server_CardZone *auraTable = owner->getZones().value(ZoneNames::TABLE);
                 if (Server_Card *aura = auraTable ? auraTable->getCard(step.cardId) : nullptr) {
                     aura->setEnchantedGraveHost(step.data.value(QStringLiteral("graveCard")).toInt(),
-                                                step.data.value(QStringLiteral("graveOwner")).toInt());
+                                                step.data.value(QStringLiteral("graveOwner")).toInt(),
+                                                step.data.value(QStringLiteral("graveZoneChanges"), -1).toInt(),
+                                                quintptr(step.data.value(QStringLiteral("graveObject")).toULongLong()));
                 }
             }
             if (step.data.contains(QStringLiteral("timestampBefore"))) {
@@ -1914,7 +1940,7 @@ public:
         Server_CardZone *stack = p->getZones().value(ZoneNames::STACK);
         Server_Card *aura = table->getCard(step.cardId);
         if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("grave")) {
-            aura->setEnchantedGraveHost(-1, -1);
+            aura->setEnchantedGraveHost(-1, -1, -1, 0);
         } else if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("player")) {
             if (aura->getEnchantedPlayerId() >= 0) {
                 aura->setEnchantedPlayerId(-1);
@@ -2027,9 +2053,8 @@ public:
         for (const Batch &batch : batches) {
             for (int i = 0; i < batch.amount; ++i) {
                 const rules::TokenAppearance &look = batch.look;
-                const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
                 Server_Card *token =
-                    owner->createTokenCard(table, {look.name, QString(), batch.script, look.types}, x, look.row,
+                    owner->createTokenCard(table, {look.name, QString(), batch.script, look.types}, -1, look.row,
                                            look.annotation, true, ges, false, look.color, pt.isEmpty() ? look.pt : pt);
                 if (!token) {
                     break;
@@ -2188,8 +2213,8 @@ public:
                 playerBatches.append({script, rules::tokenAppearance(face), count});
                 for (int n = 0; n < count; ++n) {
                     if (ctx.plannedTokenFacts) {
-                        rules::CardFacts facts =
-                            effectsupport::plannedTokenFacts(*ctx.library, script, owner == ctx.caster, false, tokenPlan.pt);
+                        rules::CardFacts facts = effectsupport::plannedTokenFacts(
+                            *ctx.library, script, owner == ctx.caster, false, tokenPlan.pt);
                         facts.controllerId = owner->getPlayerId();
                         ctx.plannedTokenFacts->append(facts);
                     }
@@ -2259,8 +2284,8 @@ public:
             batches.append({script, rules::tokenAppearance(face), count});
             for (int n = 0; n < count; ++n) {
                 if (ctx.plannedTokenFacts) {
-                    rules::CardFacts facts =
-                        effectsupport::plannedTokenFacts(*ctx.library, script, owner == ctx.caster, false, tokenPlan.pt);
+                    rules::CardFacts facts = effectsupport::plannedTokenFacts(*ctx.library, script, owner == ctx.caster,
+                                                                              false, tokenPlan.pt);
                     facts.controllerId = owner->getPlayerId();
                     ctx.plannedTokenFacts->append(facts);
                 }

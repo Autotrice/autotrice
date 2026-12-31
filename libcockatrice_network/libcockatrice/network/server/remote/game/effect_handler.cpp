@@ -1,6 +1,8 @@
 #include "effect_handler.h"
 
+#include "effects/bid_life_expand.h"
 #include "effects/choice_handlers.h"
+#include "effects/minigame_expand.h"
 #include "server_card.h"
 #include "server_game.h"
 #include "server_player.h"
@@ -27,7 +29,13 @@ std::shared_ptr<const EffectHandler> makePutStickerHandler();
 
 QString EffectPlanContext::sourceLabel() const
 {
-    return spell && !spell->getFaceDown() ? spell->getName() : QString();
+    return effecthandlers::sourceLabelOf(spell);
+}
+
+QString EffectPlanContext::sourceLabelOr(const QString &fallback) const
+{
+    const QString label = sourceLabel();
+    return label.isEmpty() ? fallback : label;
 }
 
 QStringList EffectHandler::targetZones() const
@@ -150,10 +158,14 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeRemoveFromCombatHandler());
     add(effecthandlers::makeAddPhaseHandler());   // API-ADD-PHASE
     add(effecthandlers::makePutStickerHandler()); // STICKERSHEET
+    add(std::make_shared<bidlifeexpand::BidLifeHandler>());
+    add(std::make_shared<minigames::ClashHandler>());
+    add(std::make_shared<minigames::TwoPilesHandler>());
 }
 
-EffectHandlerRegistry &EffectHandlerRegistry::instance()
+const EffectHandlerRegistry &EffectHandlerRegistry::instance()
 {
+    // Not const itself: the tests' access changes it.
     static EffectHandlerRegistry registry;
     return registry;
 }
@@ -191,6 +203,11 @@ const EffectHandler *EffectHandlerRegistry::findFamily(const QString &family) co
     return byFamily.value(family).get();
 }
 
+QStringList EffectHandlerRegistry::apis() const
+{
+    return byApi.keys();
+}
+
 namespace effecthandlers
 {
 
@@ -198,6 +215,11 @@ Server_Player *findLivePlayer(Server_Game *game, int playerId)
 {
     auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(playerId, nullptr));
     return (player && !player->getConceded()) ? player : nullptr;
+}
+
+QString sourceLabelOf(const Server_Card *source)
+{
+    return source && !source->getFaceDown() ? source->getName() : QString();
 }
 
 QString nameOf(const Server_Card *card)

@@ -6,12 +6,15 @@
 #include "card_script.h"
 
 #include <QHash>
+#include <QList>
 #include <QMap>
+#include <QReadWriteLock>
 #include <QSet>
 #include <QString>
 #include <QStringList>
 #include <atomic>
 #include <functional>
+#include <memory>
 
 namespace rules
 {
@@ -68,6 +71,10 @@ struct EffectCheck
  * Effect checks by API name. checkAbilityLink() asks here first and falls back to the built-in table
  * in script_support.cpp. The built-in families are registered when the registry is first used (see
  * effect_registry.cpp); tests may add and remove their own.
+ *
+ * Safe from several game threads: every call takes the registry's lock, and the pointer find() returns stays valid
+ * for the life of the process, even after the API is removed or registered again (the old check is kept, not freed;
+ * only tests replace checks, so the kept ones stay few).
  */
 class EffectRegistry
 {
@@ -90,7 +97,10 @@ private:
     EffectRegistry(const EffectRegistry &) =
         delete; // a singleton (instance()); the atomic counter forbids copies anyway
     EffectRegistry &operator=(const EffectRegistry &) = delete;
-    QHash<QString, EffectCheck> checks;
+    mutable QReadWriteLock lock;
+    QHash<QString, std::shared_ptr<const EffectCheck>> checks;
+    /// Checks removed or replaced, kept so a pointer find() handed out earlier never dangles.
+    QList<std::shared_ptr<const EffectCheck>> retired;
     std::atomic<quint64> generationCount{0};
 };
 

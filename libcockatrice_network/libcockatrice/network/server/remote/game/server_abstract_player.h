@@ -9,6 +9,7 @@
 #include <QMap>
 #include <QSharedPointer>
 #include <QString>
+#include <functional>
 #include <libcockatrice/utility/card_ref.h>
 #include <qtmetamacros.h>
 
@@ -27,6 +28,8 @@ struct AbilityTokenMark
     /// A copy of an ability on the stack: the original's offeredSourceZoneChanges (LKI, CR 400.7 / 707.10), kept
     /// instead of the source's count now. -2 = read the source's current count.
     int sourceZoneChanges = -2;
+    /// A copy or undo of an ability on the stack: the source's never-reused serial (0 = read from @ref source).
+    quintptr sourceSerial = 0;
 };
 /// What createTokenCard makes a token from: the card ref plus, for a token made from a token script, the script (file
 /// name) and the face's type line. Both are set before the create event goes out; a face-down token gets neither.
@@ -142,7 +145,7 @@ protected:
     int nextCardId;
     AbilityTokenMark nextTokenMark;
     int nextTokenId = -1;
-    QList<int> releasedOfferIds; ///< ids of offered tokens an undo removed, waiting for the redo
+    QList<int> releasedTokenIds; ///< ids of tokens an undo removed, waiting for the redo; read by every token creation
 
     void revealTopCardIfNeeded(Server_CardZone *zone, GameEventStorage &ges);
 
@@ -210,15 +213,26 @@ public:
         nextTokenId = id;
     }
 
-    /// An undo took the offered trigger token @p id off the stack: the next offered trigger or ability this player
-    /// is given (the redo of the same action) gets the id back, in the order the ids were released.
-    void releaseOfferId(int id)
+    /// An undo took the token @p id off the table or stack: the next token this player creates gets the id back when
+    /// it is free. Shared by offered triggers/abilities and every other token.
+    void releaseTokenId(int id)
     {
-        if (!releasedOfferIds.contains(id)) {
-            releasedOfferIds.append(id);
+        releaseTokenIdsInCreationOrder({id});
+    }
+
+    /// An undo hands @p ids back in creation/offered order. Undo runs steps last first, so they go in front of ids
+    /// released earlier, keeping the order the redone resolve creates its tokens (and offers) in.
+    void releaseTokenIdsInCreationOrder(const QList<int> &ids)
+    {
+        int at = 0;
+        for (int id : ids) {
+            if (id < 0 || releasedTokenIds.contains(id)) {
+                continue;
+            }
+            releasedTokenIds.insert(at++, id);
         }
-        while (releasedOfferIds.size() > 32) {
-            releasedOfferIds.removeFirst();
+        while (releasedTokenIds.size() > 256) {
+            releasedTokenIds.removeLast();
         }
     }
 
@@ -237,7 +251,8 @@ public:
                                  const QString &color = QString(),
                                  const QString &pt = QString(),
                                  const AbilityTokenMark &mark = AbilityTokenMark(),
-                                 bool manualToken = false);
+                                 bool manualToken = false,
+                                 const std::function<void(Server_Card *)> &beforeInsert = {});
 
     void addZone(Server_CardZone *zone);
     void addArrow(Server_Arrow *arrow);
@@ -337,7 +352,8 @@ public:
                                  bool &revealTopTarget,
                                  bool isReversed,
                                  bool undoingDraw,
-                                 bool keepsCounters = false);
+                                 bool keepsCounters = false,
+                                 bool autoPlaceX = false);
 
     virtual void onCardBeingMoved(GameEventStorage &ges,
                                   const MoveCardStruct &cardStruct,

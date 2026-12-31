@@ -20,6 +20,7 @@ class Server_Card;
 class Server_ArrowTarget;
 class Server_CardZone;
 struct DepartedEventCard;
+struct EffectStatic;
 class Server_Game;
 class Server_Player;
 struct CombatBlockSnapshot;
@@ -54,6 +55,9 @@ QStringList effectiveEnchantKeywords(const Server_Game *game,
 
 /// Players still in the game: everyone who has not conceded.
 QList<Server_Player *> livePlayers(Server_Game *game);
+
+/// Players still in the game other than @p player (CR 800.4a: a player who has left is no longer an opponent).
+QList<Server_Player *> liveOpponents(Server_Game *game, const Server_Player *player);
 
 /// PHASING: false for a phased-out permanent, which the rules treat as though it does not exist. True for every other
 /// card, in any zone. Automation code tests this on a card it reaches by an arrow, a stored id or a pointer, and
@@ -99,6 +103,24 @@ QList<Server_Card *> permanentsOf(const Server_Player *player);
 
 /// PHASING: every card physically on @p player's battlefield, phased out or not. For protocol and manual-play code.
 QList<Server_Card *> tableCardsOf(const Server_Player *player);
+
+/// A permanent and the live player whose battlefield it is on (its controller).
+struct Permanent
+{
+    Server_Player *controller = nullptr;
+    Server_Card *card = nullptr;
+};
+
+/// Which permanents permanentsInPlay lists.
+enum class Scan
+{
+    Existing, ///< PHASING: phased-out permanents left out (CR 702.26b: they are treated as though they don't exist)
+    Physical, ///< every card physically on a battlefield, phased out or not (a source that is still the same object)
+};
+
+/// Every permanent on every live player's (not conceded) battlefield, in player order then zone order. The one place
+/// that says "every permanent on the battlefield"; a conceded player's cards are gone with them.
+QList<Permanent> permanentsInPlay(Server_Game *game, Scan scan = Scan::Existing);
 
 /// ZONE-SET: the `AffectedZone$` word of a protocol zone name (table -> Battlefield, grave -> Graveyard, ...), or empty
 /// for a zone no Continuous line names (sideboard).
@@ -164,7 +186,19 @@ bool hasType(const rules::CardFace *face, const QString &type);
 /// A creature for damage purposes: face-down, scripted with the Creature type, or a token with P/T.
 bool isCreature(const rules::CardScriptLibrary &library, const Server_Card *card);
 
-/// The one counter a planeswalker or battle carries, or false when it has none or several kinds.
+/// The loyalty and defense counters on @p card, by counter name (counters of any other name don't count): what a
+/// planeswalker or a battle is tracked by (CR 704.5i, 704.5v).
+int loyaltyCountersOn(const Server_Card *card);
+
+/// The kind of counter damage to @p target takes off (CR 120.3c, 120.3h): "loyalty" for a planeswalker, "defense" for
+/// a battle, empty for a creature (it is marked with damage instead). @p known is false when the types can't be read or
+/// a card is both a creature and a planeswalker/battle, or both planeswalker and battle (damaged and loses counters at
+/// once: left to hand).
+QString damageCounterKind(const rules::CardScriptLibrary &library, const Server_Card *target, bool &known);
+
+/// The counter damage removes from @p card (CR 120.3c, 120.3h): the one named by damageCounterKind, found by name
+/// whatever other counters it carries. False for anything else (a creature, a face-down permanent) or when it has no
+/// such counter, except that a lone unnamed counter (set by plain id) counts as it.
 bool loyaltyCounterOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &counterId);
 
 /// Whether @p face is a permanent card (anything but an instant or sorcery).
@@ -211,8 +245,8 @@ const rules::CardFace *swappedTextBoxFaceOf(Server_Game *game, const Server_Card
 /// EXCHANGE-TEXT-BOX LKI: the printed face whose text box @p card read when it left the battlefield at zone-change
 /// count @p zoneChangesThen, or nullptr. The swap must have been in force then: its source still on the battlefield
 /// (or the card itself) and, for a swap with no source, the partner still there.
-/// @p cardKey is the card's address (ZoneBatchCard::cardKey), never dereferenced; @p sameEvent is the batch of the
-/// command's other leavers as (address, zone-change count) pairs; one of them counts as still there.
+/// @p cardKey is the card's serial (ZoneBatchCard::cardKey); @p sameEvent is the batch of the command's other leavers
+/// as (serial, zone-change count) pairs; one of them counts as still there. Nothing the swap recorded is dereferenced.
 const rules::CardFace *departedSwappedTextBoxFaceOf(Server_Game *game,
                                                     quintptr cardKey,
                                                     int zoneChangesThen,
@@ -380,8 +414,23 @@ private:
     const TriggeredObjectsScope *previous;
 };
 
-/// Records in the turn history that @p controller sacrificed @p card; call before it moves.
+/// The last-known facts of a sacrificed @p card, read before it moves. A face-down permanent's are its public body,
+/// a nameless 2/2 Creature with mana value 0 (CR 708.2a), the same mask Server_Game::noteSacrificed(QObject*) uses.
+rules::CardFacts sacrificedFactsOf(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// Records in the turn history that @p controller sacrificed @p card; call before it moves. Finds the owner itself.
 void noteSacrificeHistory(Server_Game *game, Server_Player *controller, const Server_Card *card);
+
+/// The same with the owner known, and with @p captured (from sacrificedFactsOf) when the site read the facts earlier.
+void noteSacrificeHistory(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          Server_Player *controller,
+                          Server_Player *owner,
+                          const Server_Card *card,
+                          const rules::CardFacts *captured = nullptr);
+
+/// The trigger event half of noteSacrifice (Mode$ Sacrificed), for a site that runs something between the two.
+void noteSacrificeEvent(Server_Game *game, Server_Player *controller, Server_Card *card);
 
 /// Notes that @p controller sacrificed @p card, both ways: the trigger event (Mode$ Sacrificed) and the turn history.
 /// Call before the card moves, while it is what it was.
@@ -456,10 +505,19 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
                           int youId,
                           const Server_Card *source = nullptr);
 
+/// EXILED-WITH: the id and zone-change count of the last object @p host was that exiled a card, from the records in
+/// @p entries. Records are not in that order: an ability of an older object can resolve after one of a newer object
+/// (CR 400.7). Leaves both alone when there is no record.
+void lastExilingObject(const QList<EffectStatic> &entries, const Server_Card *host, int &hostId, int &hostChanges);
+
 /// EXILED-WITH: the cards recorded as exiled with @p host, from the effect statics that recorded each one. Empty
 /// when nothing was recorded (a host whose ability never exiled a card, or a record that left the game): the caller
 /// must know whether its own exile path records before reading a No out of it.
 QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *host);
+
+/// GRAVE-HOST: the card in the graveyard @p aura enchants when it is still the same object that was recorded (its
+/// zone-change count matches the recorded one), or null when it left that graveyard (CR 400.7).
+Server_Card *graveyardHostCard(const Server_Game *game, const Server_Card *aura);
 
 /// Re-reads the `YouCtrl` / `AttachedTo You` answers of @p facts' nested attachment facts (the host and the cards
 /// attached to it, and the source's facts) for the player @p youId, after factsOf built them for the card's own
@@ -532,6 +590,16 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
                                                          bool typesMutable,
                                                          bool includeKeywords = true);
 
+/// buildBoardShared() for a board read on behalf of @p game: the shared board when @p controller sits in @p game
+/// (buildBoard already reads yourTurn from the controller's own game), else a copy whose yourTurn is read from
+/// @p game's active player.
+std::shared_ptr<const rules::BoardView> buildBoardSharedForGame(Server_Game *game,
+                                                                const QList<Server_Player *> &players,
+                                                                const rules::CardScriptLibrary &library,
+                                                                Server_Player *controller,
+                                                                const Server_Card *source,
+                                                                bool typesMutable);
+
 /// The game's turn history as selectors see it: the game's own history, or while a trigger resolves a shallow copy
 /// carrying that trigger's objects (`TriggeredCard` and kin) for the stored move snapshots. Null when the game keeps
 /// no history.
@@ -587,6 +655,17 @@ int factsWalkFlags();
 
 /// How many times this thread worked out a card's facts from scratch (not served from a BoardEvalScope). For tests.
 quint64 factsBuiltCount();
+
+/// The one evaluator of a static's condition (`IsPresent$`, `CheckSVar$`, `Condition$`...) as it stands now for
+/// @p controller: Yes when it holds or there is none, No when it certainly does not, Unknown when the server can't
+/// measure it (an unsupported form, or an SVar it can't read). Each caller decides what Unknown means for it.
+rules::Match staticConditionMatch(Server_Game *game,
+                                  const rules::CardScriptLibrary &library,
+                                  const QList<Server_Player *> &players,
+                                  const rules::StaticCondition &condition,
+                                  const rules::CardFace &face,
+                                  Server_Player *controller,
+                                  const Server_Card *source);
 
 /// Whether some static or effect in force has the parameter @p key, or may grant a static that has it
 /// (rules::staticMayCarry). Reads the script text only, so it is cheap outside a BoardEvalScope too.

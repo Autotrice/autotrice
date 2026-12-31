@@ -23,6 +23,7 @@
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
+#include "../undo_entries.h"
 #include "replacement_body.h"
 
 #include <QRegularExpression>
@@ -170,11 +171,7 @@ public:
         }
         const QString next = specializedFace.isEmpty() ? faceNames.at(1 - current) : specializedFace;
         const QString faceBefore = card->getActiveFace();
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = controller->getPlayerId();
-        undoStep.cardId = card->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
         undoStep.data.insert(QStringLiteral("before"), card->getActiveFace());
         undoStep.data.insert(QStringLiteral("after"), next);
         if (controller->setCardAttrHelper(ges, undoStep.playerId, ZoneNames::TABLE, undoStep.cardId, AttrActiveFace,
@@ -214,11 +211,7 @@ public:
         if (!table || table->getCard(card->getId()) != card || card->getFaceDown()) {
             return;
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = controller->getPlayerId();
-        undoStep.cardId = card->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
         undoStep.data.insert(kTurnedDown, true);
         if (card->getPtOverride()) {
             undoStep.data.insert(kPtOverride, card->getPT());
@@ -265,14 +258,7 @@ private:
         buff.duration = serverrules::Duration::permanent();
         buff.sourceName = sourceName;
         const QList<EndOfTurnBuff> buffs{buff};
-        controller->getGame()->addEotBuffs(buffs);
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = QStringLiteral("Animate");
-        undoStep.playerId = buff.targetPlayerId;
-        undoStep.cardId = buff.targetCardId;
-        undoStep.addedBuffs = buffs;
-        undoSteps.append(undoStep);
+        effecthandlers::addBuffsWithUndo(controller->getGame(), buffs, QStringLiteral("Animate"), undoSteps);
     }
 
     Server_AbstractPlayer *controller;
@@ -296,11 +282,7 @@ public:
         if (!table || table->getCard(card->getId()) != card || !card->getFaceDown()) {
             return;
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = controller->getPlayerId();
-        undoStep.cardId = card->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
         undoStep.data.insert(kTurnedUp, true);
         if (card->getPtOverride()) {
             undoStep.data.insert(kPtOverride, card->getPT());
@@ -368,11 +350,8 @@ public:
         if (!zone || zone->getName() != ZoneNames::EXILE || !card->getFaceDown()) {
             return;
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = zone->getPlayer()->getPlayerId();
-        undoStep.cardId = card->getId();
+        ResolveUndoStep undoStep =
+            effecthandlers::handlerStep(kFamily, zone->getPlayer()->getPlayerId(), card->getId());
         undoStep.data.insert(kExileTurnedUp, true);
         // Read by the undo check: a later link that moves the card on puts it back before this step is checked.
         undoStep.data.insert(QStringLiteral("zone"), QString::fromLatin1(ZoneNames::EXILE));
@@ -456,11 +435,7 @@ public:
         if (source->getZone() != table) {
             return;
         }
-        ResolveUndoStep back;
-        back.kind = ResolveUndoStep::Handler;
-        back.handler = kFamily;
-        back.playerId = playerId;
-        back.cardId = source->getId();
+        ResolveUndoStep back = effecthandlers::handlerStep(kFamily, playerId, source->getId());
         back.data.insert(kMeldReturned, true);
         back.data.insert(QStringLiteral("fromId"), fromId);
         back.data.insert(QStringLiteral("origin"), QString::fromLatin1(ZoneNames::EXILE));
@@ -479,15 +454,13 @@ public:
         entry.sourcePlayerId = playerId;
         entry.sourceCardId = source->getId();
         entry.sourceCard = source;
+        entry.sourceSerial = source->getSerial();
         entry.exiledWith = true;
         entry.melded = true;
         entry.sourceZoneChanges = source->getZoneChanges();
         entry.duration = serverrules::Duration::permanent();
         entry.remembered.append({other, other->getId(), ZoneNames::EXILE});
-        ResolveUndoStep record;
-        record.kind = ResolveUndoStep::Handler;
-        record.handler = kFamily;
-        record.playerId = playerId;
+        ResolveUndoStep record = effecthandlers::handlerStep(kFamily, playerId, -1);
         record.data.insert(kExileLinkId, game->addEffectStatic(entry));
         undoSteps.append(record);
         serverrules::invalidateActiveEvalCache(game);
@@ -524,11 +497,7 @@ public:
         // door just unlocked, or the one still unlocked after a lock.
         const QString faceBefore = card->getActiveFace();
         const QString faceAfter = faceAfterChange(faceBefore);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = controller->getPlayerId();
-        step.cardId = card->getId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
         step.data.insert(kUnlockDoors, true);
         step.data.insert(QStringLiteral("before"), before);
         step.data.insert(QStringLiteral("after"), after);
@@ -598,8 +567,8 @@ QString planChoicesTurnUp(const rules::ScriptAbility &link,
     prompt.text = title.isEmpty() ? QStringLiteral("Choose a permanent to turn face up") : title;
     QMap<QString, EffectTarget> byKey;
     for (Server_Player *p : ctx.players) {
-        for (Server_Card *card : serverrules::permanentsOf(p)) {
-            if (card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
+        for (Server_Card *card : effectsupport::livePermanentsOf(ctx, p)) {
+            if (card->isOfferedTrigger()) {
                 continue;
             }
             rules::CardFacts facts = serverrules::factsOf(
@@ -823,12 +792,8 @@ public:
                     if (!ctx.caster || !ctx.ask) {
                         return QStringLiteral("can't ask whether to turn %1 face up; do it by hand").arg(nameOf(card));
                     }
-                    PromptSpec may;
-                    may.kind = PromptSpec::Confirm;
-                    may.responderId = ctx.caster->getPlayerId();
-                    may.text = QStringLiteral("Turn %1 face up?").arg(nameOf(card));
-                    may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                                   {QStringLiteral("no"), QStringLiteral("No")}};
+                    PromptSpec may =
+                        confirmPrompt(ctx.caster->getPlayerId(), QStringLiteral("Turn %1 face up?").arg(nameOf(card)));
                     QStringList keys;
                     if (!ctx.ask(may, keys)) {
                         return {}; // asked: the resolver plans again with the answer
@@ -1202,8 +1167,8 @@ private:
         prompt.text = title.isEmpty() ? QStringLiteral("Choose a Room whose doors to change") : title;
         QMap<QString, EffectTarget> byKey;
         for (Server_Player *p : ctx.players) {
-            for (Server_Card *card : serverrules::permanentsOf(p)) {
-                if (card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
+            for (Server_Card *card : effectsupport::livePermanentsOf(ctx, p)) {
+                if (card->isOfferedTrigger()) {
                     continue;
                 }
                 rules::CardFacts facts = serverrules::factsOf(
@@ -1295,14 +1260,12 @@ private:
         }
         QString mode = link.param(QStringLiteral("Mode")).trimmed();
         if (mode == QLatin1String("LockOrUnlock")) {
-            PromptSpec spec;
-            spec.kind = PromptSpec::PickMode;
-            spec.responderId = ctx.caster->getPlayerId();
+            PromptSpec spec = twoOptionPrompt(PromptSpec::PickMode, ctx.caster->getPlayerId(),
+                                              QStringLiteral("Lock or unlock a door of %1?").arg(nameOf(card)),
+                                              QStringLiteral("unlock"), QStringLiteral("lock"),
+                                              QStringLiteral("Unlock a door"), QStringLiteral("Lock a door"));
             spec.min = 1;
             spec.max = 1;
-            spec.text = QStringLiteral("Lock or unlock a door of %1?").arg(nameOf(card));
-            spec.options = {{QStringLiteral("unlock"), QStringLiteral("Unlock a door")},
-                            {QStringLiteral("lock"), QStringLiteral("Lock a door")}};
             QStringList keys;
             if (!ctx.ask(spec, keys)) {
                 return {};
@@ -1483,9 +1446,7 @@ public:
         move.set_card_id(from->getType() == ServerInfo_Zone::HiddenZone ? int(from->getCards().indexOf(card))
                                                                         : card->getId());
         mutators::moveCard(p, ges, from, {&move}, exile, 0, 0, false);
-        if (card->getZone() == exile) {
-            card->setId(step.data.value(QStringLiteral("fromId")).toInt());
-        }
+        effectsupport::restoreMovedCardId(game, card, exile, step.data.value(QStringLiteral("fromId")).toInt());
     }
 
 private:
@@ -1583,6 +1544,7 @@ void exilelinks::followMelded(Server_Game *game, GameEventStorage &ges)
     ResolveRecord record;
     record.noSpell = true;
     record.spellName = QStringLiteral("A melded permanent left the battlefield");
+    record.beforeCapture = undoentries::recordBeforeForCapture(game);
     int casterId = -1;
     const QList<EffectStatic> entries = game->getEffectStatics(); // a copy: the loop drops entries
     for (const EffectStatic &entry : entries) {
@@ -1590,16 +1552,10 @@ void exilelinks::followMelded(Server_Game *game, GameEventStorage &ges)
             continue;
         }
         // Where the melded permanent's card is now. The host is compared, and only read once found in a zone.
-        Server_CardZone *hostZone = nullptr;
-        for (Server_AbstractPlayer *each : game->getPlayers()) {
-            for (Server_CardZone *zone : each->getZones()) {
-                if (zone && zone->getCards().contains(const_cast<Server_Card *>(entry.sourceCard))) {
-                    hostZone = zone;
-                }
-            }
-        }
+        Server_Card *host = serverrules::findEffectSource(game, entry);
+        Server_CardZone *hostZone = host ? host->getZone() : nullptr;
         const bool onTable = hostZone && hostZone->getName() == QLatin1String(ZoneNames::TABLE);
-        if (onTable && entry.sourceCard->getZoneChanges() == entry.sourceZoneChanges) {
+        if (onTable && host->getZoneChanges() == entry.sourceZoneChanges) {
             continue; // still the melded permanent
         }
         // The link ends here for good, like returnOrphaned's: undoing the follow leaves the half in exile unlinked
@@ -1634,17 +1590,13 @@ void exilelinks::followMelded(Server_Game *game, GameEventStorage &ges)
         }
         const bool hidden = to->getType() == ServerInfo_Zone::HiddenZone;
         // In a library the other half goes just under the melded card, so the pair stays together.
-        const int x = hidden ? int(hostZone->getCards().indexOf(const_cast<Server_Card *>(entry.sourceCard))) + 1 : 0;
+        const int x = hidden ? int(hostZone->getCards().indexOf(host)) + 1 : 0;
         const int fromId = card->getId();
         effectsupport::moveCards(ges, owner, from, {card}, to, hidden ? qMin(x, int(to->getCards().size())) : 0);
         if (card->getZone() != to) {
             continue;
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = owner->getPlayerId();
-        step.cardId = card->getId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, owner->getPlayerId(), card->getId());
         step.data.insert(kMeldFollowed, true);
         step.data.insert(QStringLiteral("fromId"), fromId);
         step.data.insert(QStringLiteral("origin"), QString::fromLatin1(ZoneNames::EXILE));
@@ -1658,5 +1610,7 @@ void exilelinks::followMelded(Server_Game *game, GameEventStorage &ges)
         game->pushResolveRecord(record);
         serverrules::invalidateActiveEvalCache(game);
         game->recomputeStatics(ges);
+    } else {
+        undoentries::discardRecordBefore(game, record.beforeCapture);
     }
 }

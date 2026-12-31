@@ -86,8 +86,7 @@ public:
             const bool onTable = zoneName == QLatin1String(ZoneNames::TABLE);
             // A library position is an index: the top is 0, else a random one (the cards are shuffled in).
             const int size = int(zone->getCards().size());
-            const int x = onTable ? qMax(0, zone->getFreeGridColumn(-1, gridRow, name, false))
-                                  : (library ? (onTop ? 0 : int(rng->rand(0, size))) : size);
+            const int x = onTable ? -1 : (library ? (onTop ? 0 : int(rng->rand(0, size))) : size);
             Server_Card *card = player->createTokenCard(zone, {name, QString()}, x, onTable ? gridRow : 0, QString(),
                                                         false, ges, hidden);
             if (!card) {
@@ -257,13 +256,13 @@ public:
             link.param(QStringLiteral("Conjure")).trimmed() != QLatin1String("True")) {
             return manual;
         }
-        int amount = 1;
-        if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) || amount < 1 ||
-            amount > 20) {
+        const auto read = effectsupport::readCount(link, QStringLiteral("Amount"), ctx, QStringLiteral("1"));
+        if (!read || *read > 20) {
             return manual;
         }
-        if (noNameLeft) {
-            return {}; // every name is already chosen: there is nothing to conjure (#2806)
+        const int amount = *read;
+        if (noNameLeft || amount == 0) {
+            return {}; // every name is already chosen (#2806), or no copies: there is nothing to conjure
         }
         if (chosenNames.size() > 1 && !rememberedNames) {
             return manual; // one effect per name is not planned yet

@@ -161,11 +161,7 @@ QString planLifeArm(PlanArmContext &arm,
                                                           : nullptr;
         QList<Server_Player *> everyone;
         if (lossLibrary && game->getAutomateCardEffects()) {
-            for (Server_AbstractPlayer *other : game->getPlayers()) {
-                if (auto *real = qobject_cast<Server_Player *>(other)) {
-                    everyone.append(real);
-                }
-            }
+            everyone = serverrules::livePlayers(game);
         }
         int taken = 0;
         for (const Server_Player *p : affected) {
@@ -432,14 +428,7 @@ public:
         buff.setPower = power ? life : 0;
         buff.setToughness = power ? 0 : life;
         buff.duration = serverrules::Duration::permanent();
-        game->addEotBuffs({buff});
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = buff.targetPlayerId;
-        step.cardId = buff.targetCardId;
-        step.addedBuffs = {buff};
-        undoSteps.append(step);
+        effecthandlers::addBuffsWithUndo(game, {buff}, kFamily, undoSteps);
     }
 
 private:
@@ -727,10 +716,9 @@ private:
             return refuse(why);
         }
         if (stat == player->getLifeTotal()) {
-            out.counts = false; // the exchange would change nothing
-            return {};
+            return {}; // #4493: an exchange of equal numbers is done and changes nothing
         }
-        const QString sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        const QString sourceName = ctx.sourceLabel();
         out.effects.append(std::make_shared<ExchangeLifeVariantEffect>(ctx.game, player, source, ctx.library, power,
                                                                        stat, sourceName, ctx.caster));
         return {};

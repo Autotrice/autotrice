@@ -545,6 +545,7 @@ TEST_F(TapCostTest, SacrificingTheSourceAsALaterPickUndoesCleanly)
 {
     startGame();
     Server_Card *goatland = put(players[0], QStringLiteral("Test Goatland"));
+    goatland->setSummoningSick(false);
     Server_Card *goat = put(players[0], QStringLiteral("Test Goat"));
 
     GameEventStorage ges;

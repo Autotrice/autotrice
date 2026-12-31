@@ -84,10 +84,7 @@ public:
             return;
         }
         const int playerId = caster->getPlayerId();
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = playerId;
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, playerId, -1);
 
         Server_Card *bearer = effectsupport::cardInZone(table, bearerId);
         const QString bearerName = bearer ? nameOf(bearer) : QStringLiteral("none");
@@ -167,8 +164,8 @@ public:
             return QStringLiteral("this game has no command zone; the Ring tempts by hand");
         }
         QList<Server_Card *> creatures;
-        for (Server_Card *card : serverrules::permanentsOf(ctx.caster)) {
-            if (!card || card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
+        for (Server_Card *card : effectsupport::livePermanentsOf(ctx, ctx.caster)) {
+            if (!card || card->isOfferedTrigger()) {
                 continue;
             }
             if (card->getFaceDown()) {

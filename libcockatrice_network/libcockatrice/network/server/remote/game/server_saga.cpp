@@ -202,11 +202,11 @@ void offerRaised(Server_Game *game,
             // object itself may linger until the command is over.
             gaplog::noteResolveGap(game, QStringLiteral("trigger:chapter-source-gone"), saga.name, {}, {}, {},
                                    QStringLiteral("trigger"));
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-            notice.set_card_name(saga.name.toStdString());
-            notice.set_reason("it left before its chapter could be put on the stack; do the chapter by hand");
-            ges.enqueueGameEvent(notice, saga.controllerId);
+            ges.enqueueGameEvent(
+                gaplog::resolveRefusedNotice(-1, saga.name, {},
+                                             QStringLiteral("it left before its chapter could be put on the stack; do "
+                                                            "the chapter by hand")),
+                saga.controllerId);
             continue;
         }
         rules::SagaSpec spec;

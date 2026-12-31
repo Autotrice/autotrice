@@ -6,6 +6,8 @@
 #include "card_script.h"
 #include "count_expr.h"
 #include "effect_registry.h"
+#include "rules_primitives.h"
+#include "script_support.h"
 
 #include <QMap>
 #include <QRegularExpression>
@@ -933,7 +935,6 @@ inline QStringList basicLandsMoved(const ScriptAbility &link)
 inline bool selectorSkipsBasicLands(const QString &selector, const QStringList &moved)
 {
     static const QSet<QString> basic = {"Plains", "Island", "Swamp", "Mountain", "Forest"};
-    static const QSet<QString> colors = {"White", "Blue", "Black", "Red", "Green"};
     if (selector.trimmed().isEmpty() || moved.isEmpty()) {
         return false;
     }
@@ -948,7 +949,7 @@ inline bool selectorSkipsBasicLands(const QString &selector, const QStringList &
         }
         bool colored = false;
         for (const QString &prop : text.mid(dot + 1).split(QLatin1Char('+'))) {
-            colored = colored || colors.contains(prop);
+            colored = colored || isWubrgName(prop);
         }
         if (!colored) {
             return false;
@@ -962,6 +963,66 @@ inline bool selectorSkipsBasicLands(const QString &selector, const QStringList &
 inline bool countsRememberedInZone(const ScriptAbility &link, const QMap<QString, QString> &svars)
 {
     return anyAmount(link, svars, [](const CountExpr &expr) { return expr.countsRememberedInZone(); });
+}
+
+/// #4241 (CR 608.2c): whether @p link acts on permanents an earlier Token link of its chain makes, which exist only
+/// once that link's steps run, so the link is planned in the resumed segment on the real board. It reads them by
+/// `Remembered` (@p memoryPending: tokens remembered or imprinted by the earlier link; @p imprintedPending adds
+/// `Imprinted`, a gate's SVar included) or picks among them from a `Choices$` list that can match a token
+/// (@p tokensPending: an earlier Token link of the chain was planned). The shapes planned while the tokens are pending
+/// (a counter of one kind on them, the token-tail attach, the sweeps and pumps that spare them) stay with those paths.
+inline bool readsPendingTokens(const ScriptAbility &link,
+                               const QMap<QString, QString> &svars,
+                               bool memoryPending,
+                               bool imprintedPending,
+                               bool tokensPending)
+{
+    const auto reads = [&]() {
+        bool found = false;
+        for (const auto &[key, value] : link.params) {
+            if (isIgnoredParam(key)) {
+                continue;
+            }
+            if (memoryPending) {
+                found = found || value.contains(QLatin1String("Remembered")) ||
+                        (imprintedPending && value.contains(QLatin1String("Imprinted")));
+            }
+            if (tokensPending && key == QLatin1String("Choices") && value.contains(QLatin1String("token"))) {
+                found = true;
+            }
+        }
+        if (!found && memoryPending) {
+            // A gate's SVar reads the same list under another name (`ConditionCheckSVar$ X`, `X:Remembered$Amount`).
+            for (const auto &[key, value] : link.params) {
+                if (isIgnoredParam(key) || !key.startsWith(QLatin1String("Condition"))) {
+                    continue;
+                }
+                const QString svar = value.trimmed();
+                if (!svar.isEmpty() && svars.value(svar).contains(QLatin1String("Remembered"))) {
+                    return true;
+                }
+            }
+        }
+        return found;
+    };
+    if (!reads()) {
+        return false;
+    }
+    const bool chooses = link.has(QStringLiteral("Choices"));
+    static const QSet<QString> alreadyPlanned = {"Attach", "DestroyAll", "Pump", "PumpAll", "PutCounterAll"};
+    if (alreadyPlanned.contains(link.api)) {
+        // The token-tail attach has no pick of its own; one that chooses what to attach is read on the real board.
+        return link.api == QLatin1String("Attach") && chooses;
+    }
+    if (link.api == QLatin1String("PutCounter") &&
+        link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+        !link.has(QStringLiteral("ValidTgts"))) {
+        // A counter of one kind (or a kind picked per token) is put on the tokens as they are made; a kind chosen from
+        // a list is asked on the real board.
+        return link.param(QStringLiteral("CounterType")).contains(QLatin1Char(',')) &&
+               link.param(QStringLiteral("CounterTypePerDefined")).trimmed() != QLatin1String("True");
+    }
+    return true;
 }
 
 } // namespace rules::linkfacts

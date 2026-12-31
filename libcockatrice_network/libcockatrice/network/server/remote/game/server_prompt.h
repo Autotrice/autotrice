@@ -11,6 +11,10 @@ namespace resolvepause
 {
 struct PausedResolve;
 }
+namespace gamestate
+{
+struct GameStateSnapshot;
+}
 
 /// One choice in a prompt. @c key identifies it independent of its position, so an answer
 /// recorded earlier is checked against what the live board offers when the resolve is planned
@@ -27,6 +31,8 @@ struct PromptOption
     int minAmount = 0; ///< PickAmounts: lower bound for this option's amount (1 for a chosen target of a division)
     int weight = 0;    ///< PickMode with a budget: what one pick of this option counts (Charm Pawprint$)
     QString group = QString();
+    /// Every field: undo snapshots compare prompts with it.
+    bool operator==(const PromptOption &) const = default;
 };
 
 /// A question the resolver needs answered before it can continue (docs/forge-rules.md, "Prompt protocol").
@@ -51,7 +57,7 @@ struct PromptSpec
     /// responder) see the full prompt and the searcher's view; the searcher still cannot answer. -1 on an ordinary
     /// question.
     int searchSearcherId = -1;
-    bool valid = false;   ///< set by PromptCursor when the resolver stopped to ask this
+    bool valid = false; ///< set by PromptCursor when the resolver stopped to ask this
     QString text;
     int min = 1;
     int max = 1;
@@ -94,6 +100,8 @@ struct PromptSpec
     /// exists, or returns true with empty keys without opening a new prompt if unanswered.
     bool noPromptIfUnanswered = false;
     QList<PromptOption> options;
+    /// Every field: undo snapshots compare prompts with it.
+    bool operator==(const PromptSpec &) const = default;
 };
 
 /// B1: a two-option prompt of @p kind (PickMode, UnlessPay, ...) answered by @p responderId. Labels default to the
@@ -286,6 +294,9 @@ struct PendingResolve
     /// F1-6: set when the resolve ran its first part and waits for its last pick: the board has changed, so closing the
     /// question unanswered must go through resolvepause::finishPausedResolve (revealsDraw is set to get it there).
     std::shared_ptr<resolvepause::PausedResolve> paused;
+    /// The game as it was before the resolve command that opened this question: the record pushed on the answer keeps
+    /// it as the state its delta starts from.
+    std::shared_ptr<const gamestate::GameStateSnapshot> beforeCapture;
     /// ETB-COPY: the question is a card's enters-as-a-copy choice. casterId is the card's controller and cardId the
     /// card, which is on the battlefield, not the stack; the answer applies the copy (server_enter_copy.h).
     bool enterCopy = false;
@@ -360,6 +371,9 @@ struct PendingResolve
         /// is paid (`K:AnnouncedCost`). One question each, asked before the modes.
         CastNumber = 3,
     } castChoice = NoCastChoice;
+    /// Every field, for undo snapshots. The shared pointers (paused, beforeCapture, altCostRequest) compare by address:
+    /// each is built once and then only replaced, never edited in place.
+    bool operator==(const PendingResolve &) const = default;
 };
 
 #endif

@@ -75,3 +75,31 @@ assignments [{source, target?, amount, poison?, trample_over?}]}` checks the pla
 
 `expect.mana_pool` `{"A": {"r": 2, "g": 0}}` checks a seat's floating mana by colour (w u b r g c) from the pool counters; colours not listed are not
 checked, so list `"r": 0` to assert the mana is gone.
+
+Verbs and keys added for the still-manual probe (2026-12-28):
+- `from` on `activate` and `set_counter`: the zone the card is in (`hand graveyard exile library command stack battlefield`, default battlefield); it is also the command's zone. The server decides whether it acts there (hand: cycle/channel-style, grave: unearth); a refusal is the server's answer, not a runner limit.
+- `move` takes `intent`: `cast | plot | foretell | companion | none` (Command_MoveCard.intent; foretell needs `face_down: true`).
+- `pay_cost` takes `alt_cost`, `force`, `cast_option` ("normal", "alt:0", "granted-alt:0", "kw:Flashback:0", "perm:...", "cleave"), `zone` + `active_face` (price a card still in another zone, with `preview`), `life`, `restriction_refusals`. Convoke/tap-creature payment: a `sources` entry with `index: -2` (the server's kConvokeAbilityIndex) names the creature in `card` (a worker's workaround, not proven here).
+- `pay_cost` is strict when `sources[]` is given (or `strict: true`) and the step is not a preview: if the server answers `paid: false` (INSUFFICIENT, NEEDS_CHOICE, UNSUPPORTED) the step fails with the status, reasons and issues. `strict: false` turns it off. `expect.paid: true|false` asserts the answer instead.
+- `declare_attacker` and `declare_blocker` take `force` ("Declare anyway"). `expect.combat_issues: ["substr", ...]` checks the advisory issues of the newest Event_CombatChanged (each substring must appear in some issue; `[]` means no issue at all).
+- Pregame: scenario key `pregame: true` skips the automatic Command_KeepHand. Verbs `mulligan {number?}` and `keep_hand`.
+- Not possible without server changes: fuse (no protocol field for casting both halves), omen/other alt faces beyond `active_face`.
+
+Round 2 (2026-12-28):
+- Library cards are sent by position (`move`, `activate`, `set_counter`, `query_targets`), as the server addresses hidden zones.
+- Setup entry keys: `counters {"time": 3}` (any zone), `prepared: true`, `token: "c_a_treasure_sac"` (battlefield; also list it in `tokens`), `owner` now works in hand and stack too. Seat keys: `counters {"energy": 3}`, `mana_pool {"g": 2}`, `restricted_mana [{color, count, restriction, source?}]`.
+- Verbs: `shuffle {start?, end?}`, `query_targets {card, from?}` (default hand), `unless {pay: true|false}` (by the payer), `activate {cast_prepared: true}`.
+- Expects: `targets {status?, cards ["B:Name"], players ["A"]}` (status OK, NO_SCRIPT, NO_TARGETS, UNSUPPORTED), `gaps [{code?, card?, api?, site?, detail?}]` (substrings; `[]` = none), `counters {"A": {"energy": 3}}`, `restricted_mana {"A": [..]}` (exact), and in `cards[]` `face_down`, `keywords`, `lacks_keywords`, `types`, `colors` (exact), `pt` (any zone), `counters` by name.
+- `set_counter` outside the battlefield is refused by the server (the zone has no coordinates); use setup `counters`.
+
+## Round 3
+
+- `activate` `unearth: true` (with `from: "graveyard"`).
+- `answer_prompt` answers the sending seat's own pending prompt even after other commands (else the last prompt).
+  Expect `prompt_shown {"B": {kind?, min?, max?, text?, options?}}`: B's copy of another seat's prompt.
+- `move` `from_player` / `to_player`: whose zones the card leaves and enters. The server's permissions still apply:
+  another seat's hand or graveyard is not writable.
+- `tap_for_mana` `ability_key` (granted mana abilities); keys expand `{id:Name}` and `{pid:A}`.
+- `assert_reconnect_parity` evaluates its `expect`.
+- `random: [n, ...]` in `setup` or on a step: the next RNG draws take these values (clamped to the range asked).
+- Expect `view {"A": {"B.exile": ["Swamp"]}}`: card names seat A is sent for a zone (`""` = hidden).

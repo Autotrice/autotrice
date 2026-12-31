@@ -18,6 +18,7 @@
 #include "../../server_room.h"
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"
@@ -284,8 +285,10 @@ private:
             return reason;
         }
         auto effect = std::make_shared<CombatEditEffect>(ctx.game, CombatEditEffect::Kind::MarkBlocked);
-        for (const EffectTarget &each : subjects) {
-            if (!each.card || !each.controller || (ctx.isLeaving && ctx.isLeaving(each.card))) {
+        QList<EffectTarget> live;
+        effectsupport::liveSubjects(ctx, subjects, effectsupport::LeavingPolicy::Skip, QString(), live);
+        for (const EffectTarget &each : live) {
+            if (!each.card || !each.controller) {
                 continue;
             }
             if (ctx.game->getCombat().findAttack(each.controller->getPlayerId(), each.card->getId())) {

@@ -29,6 +29,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
@@ -189,6 +190,9 @@ const char *kScripts[][2] = {
                "Origin$ Battlefield,Stack | Destination$ Hand\n"},
     {"spread", "Name:Test Spread\nManaCost:U\nTypes:Sorcery\nA:SP$ Proliferate\n"},
     {"sword", "Name:Test Sword\nManaCost:1\nTypes:Artifact Equipment\n"},
+    {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact Equipment\n"
+             "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Hit\n"
+             "SVar:Hit:AB$ GainLife | Cost$ Unattach<OriginalHost/Test Rock> | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -199,6 +203,7 @@ std::string makeDeck()
             deck.addCard(name, "main");
         }
     }
+    deck.addCard("Test Rock", "main");
     deck.addCard("Test Slay", "main");
     deck.addCard("Test Slay", "main");
     deck.addCard("Test Altar", "main");
@@ -915,6 +920,158 @@ TEST_F(UndoSnapshotEntriesTest, UndoOfATapUntapsTheTokenAnEarlierUndoMadeAgain)
     ASSERT_EQ(undo(p), Response::RespOk) << "the tap";
     ASSERT_EQ(table->getCards(), QList<Server_Card *>{token});
     EXPECT_FALSE(token->getTapped());
+}
+
+/// #4365: for every pair of entries, undo the older before the newer. Each undo either works or refuses with a
+/// reason, and when the older is refused it can still be undone after the newer one is.
+TEST_F(UndoSnapshotEntriesTest, UndoingAPairOutOfOrderEitherWorksOrRefusesWithAReasonAndLeavesTheOlderUndoable)
+{
+    Server_Player *p = active();
+    Server_Card *firstLand = put(p, "Test Meadow", ZoneNames::HAND);
+    Server_Card *secondLand = put(p, "Test Meadow", ZoneNames::HAND);
+    Server_Card *spell = put(p, "Test Gain1", ZoneNames::HAND);
+    game->clearResolveHistory();
+    const gamestate::GameStateSnapshot base = gamestate::GameStateSnapshot::capture(game);
+    game->snapshotRegistry().hold(&base, base.referencedCards());
+
+    const auto replay = [&](int action) -> bool {
+        GameCommand command;
+        if (action == 0 || action == 2) {
+            Server_Card *land = action == 0 ? firstLand : secondLand;
+            command = moveCommand(p, ZoneNames::HAND, ZoneNames::TABLE, land);
+        } else if (action == 1) {
+            command = tokenCommand("Goblin");
+        } else {
+            command = moveCommand(p, ZoneNames::HAND, ZoneNames::STACK, spell);
+        }
+        return run(p, command) == Response::RespOk;
+    };
+    const auto attemptUndo = [&](int id) -> QPair<Response::ResponseCode, QString> {
+        Command_UndoResolve cmd;
+        cmd.set_to_record_id(id);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = p->cmdUndoResolve(cmd, rc, ges);
+        QString reason;
+        for (const GameEventStorageItem *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
+                    Event_GameLogNotice::UNDO_RESOLVE_FAILED) {
+                reason = QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+            }
+        }
+        return {code, reason};
+    };
+    constexpr int kActions = 4;
+    for (int older = 0; older < kActions; ++older) {
+        for (int newer = older + 1; newer < kActions; ++newer) {
+            game->clearResolveHistory();
+            ASSERT_TRUE(base.restore(game));
+            QList<int> ids;
+            for (int action = 0; action <= newer; ++action) {
+                ASSERT_TRUE(replay(action)) << action;
+                ids.append(game->lastUndoEntry().id);
+            }
+            const QPair<Response::ResponseCode, QString> outOfOrder = attemptUndo(ids[older]);
+            if (outOfOrder.first == Response::RespOk) {
+                continue;
+            }
+            EXPECT_FALSE(outOfOrder.second.isEmpty()) << "a refusal names a reason";
+            const QPair<Response::ResponseCode, QString> newerUndo = attemptUndo(ids[newer]);
+            if (newerUndo.first != Response::RespOk) {
+                EXPECT_FALSE(newerUndo.second.isEmpty());
+            }
+            const QPair<Response::ResponseCode, QString> olderAgain = attemptUndo(ids[older]);
+            EXPECT_EQ(olderAgain.first, Response::RespOk)
+                << "older entry " << older << " blocked by " << newer << ": "
+                << (olderAgain.second.isEmpty() ? outOfOrder.second : olderAgain.second).toStdString();
+        }
+    }
+    game->clearResolveHistory();
+    game->snapshotRegistry().release(&base);
+}
+
+/// #3828: sacrifice a creature for mana, play a land, undo the mana (the creature is back), undo the land. The land's
+/// entry restores only its own card and keeps the creature that came back later.
+TEST_F(UndoSnapshotEntriesTest, UndoOfALandKeepsACreatureReturnedByUndoMana)
+{
+    Server_Player *p = active();
+    Server_Card *altar = put(p, "Test Altar", ZoneNames::TABLE);
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::TABLE);
+    Server_Card *land = put(p, "Test Meadow", ZoneNames::HAND);
+    ASSERT_EQ(run(p, sacrificeForManaCommand(altar, bear)), Response::RespOk);
+    ASSERT_EQ(p->getZones().value(ZoneNames::TABLE)->getCards(), QList<Server_Card *>{altar});
+    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::TABLE, land)), Response::RespOk);
+    ASSERT_EQ(p->getZones().value(ZoneNames::TABLE)->getCards().size(), 2);
+
+    ASSERT_EQ(run(p, undoManaCommand()), Response::RespOk);
+    ASSERT_TRUE(p->getZones().value(ZoneNames::TABLE)->getCards().contains(bear));
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_EQ(land->getZone()->getName(), QString(ZoneNames::HAND));
+    EXPECT_TRUE(p->getZones().value(ZoneNames::TABLE)->getCards().contains(bear));
+    EXPECT_TRUE(p->getZones().value(ZoneNames::TABLE)->getCards().contains(altar));
+    EXPECT_EQ(placesOf(bear), 1);
+    const gamestate::GameStateSnapshot now = gamestate::GameStateSnapshot::capture(game);
+    const gamestate::CardZoneState &tableState = now.zones.value({p->getPlayerId(), QString(ZoneNames::TABLE)});
+    EXPECT_EQ(tableState.coordinateMap.value(bear->getY()).value(bear->getX()), bear);
+}
+
+/// #3695 case 7: undoing a cast keeps a later paid ability on the stack and in the stack order.
+TEST_F(UndoSnapshotEntriesTest, UndoOfACastKeepsALaterPaidAbilityInTheStackOrder)
+{
+    Server_Player *p = active();
+    Server_Player *other = players[1 - game->getActivePlayer()];
+    Server_Card *spell = put(p, "Test Gain1", ZoneNames::HAND);
+    Server_Card *horn = put(other, "Test Horn", ZoneNames::TABLE);
+    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::STACK, spell)), Response::RespOk);
+    ASSERT_EQ(run(other, activateCommand(horn)), Response::RespOk);
+    ASSERT_EQ(stackSize(other), 1);
+    Server_Card *ability = other->getZones().value(ZoneNames::STACK)->getCards().first();
+
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_EQ(stackSize(p), 0);
+    EXPECT_EQ(stackSize(other), 1);
+    EXPECT_EQ(game->getStackOrder().size(), 1);
+    EXPECT_EQ(game->getStackOrder().first().playerId, other->getPlayerId());
+    EXPECT_EQ(game->getStackOrder().first().cardId, ability->getId());
+}
+
+/// #3695 case 8: a card unattached to pay a cost, when neither it nor its host is in the older entry: the kept card
+/// gets its grid place back.
+TEST_F(UndoSnapshotEntriesTest, UndoOfAnOlderEntryKeepsAnUnattachedCardOnTheGrid)
+{
+    Server_Player *p = active();
+    Server_Card *land = put(p, "Test Meadow", ZoneNames::HAND);
+    ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::TABLE, land)), Response::RespOk);
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::TABLE);
+    Server_Card *rock = put(p, "Test Rock", ZoneNames::TABLE);
+    Command_AttachCard attach;
+    attach.set_start_zone(ZoneNames::TABLE);
+    attach.set_card_id(rock->getId());
+    attach.set_target_player_id(p->getPlayerId());
+    attach.set_target_zone(ZoneNames::TABLE);
+    attach.set_target_card_id(bear->getId());
+    ResponseContainer arc(0);
+    GameEventStorage ages;
+    ASSERT_EQ(p->cmdAttachCard(attach, arc, ages), Response::RespOk);
+    game->recomputeStatics(ages);
+    Command_ActivateAbility activate;
+    activate.set_card_id(bear->getId());
+    activate.set_ability_key(QStringLiteral("G:%1:%2:Hit").arg(p->getPlayerId()).arg(rock->getId()).toStdString());
+    activate.set_pay_cost(true);
+    ASSERT_EQ(p->cmdActivateAbility(activate, arc, ages), Response::RespOk);
+    ASSERT_EQ(rock->getParentCard(), nullptr);
+
+    ASSERT_EQ(undo(p), Response::RespOk);
+    EXPECT_EQ(land->getZone()->getName(), QString(ZoneNames::HAND));
+    const QList<Server_Card *> table = p->getZones().value(ZoneNames::TABLE)->getCards();
+    EXPECT_TRUE(table.contains(bear));
+    EXPECT_TRUE(table.contains(rock));
+    const gamestate::GameStateSnapshot now = gamestate::GameStateSnapshot::capture(game);
+    const gamestate::CardZoneState &tableState = now.zones.value({p->getPlayerId(), QString(ZoneNames::TABLE)});
+    EXPECT_EQ(tableState.coordinateMap.value(bear->getY()).value(bear->getX()), bear);
+    EXPECT_EQ(tableState.coordinateMap.value(rock->getY()).value(rock->getX()), rock);
 }
 
 /// #3683: the sacrifice for mana makes no entry, so the land's entry is still the newest one.

@@ -163,11 +163,8 @@ public:
                                                                  subject.card, -1, nullptr, QString(), QString(),
                                                                  number); // TriggerCount$Amount: the N
                 }
-                ResolveUndoStep undoStep;
-                undoStep.kind = ResolveUndoStep::Handler;
-                undoStep.handler = kFamily;
-                undoStep.playerId = subject.controller->getPlayerId();
-                undoStep.cardId = subject.card->getId();
+                ResolveUndoStep undoStep =
+                    effecthandlers::handlerStep(kFamily, subject.controller->getPlayerId(), subject.card->getId());
                 undoSteps.append(undoStep);
             }
         }
@@ -451,11 +448,11 @@ public:
 
     QString planPlayers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
-        int count = 0;
-        if (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &count, QStringLiteral("1")) ||
-            count <= 0) {
+        const auto read = effectsupport::readCount(link, QStringLiteral("CounterNum"), ctx, QStringLiteral("1"));
+        if (!read) {
             return QStringLiteral("this effect has no counter amount the server can read");
         }
+        const int count = *read;
         QList<Server_Player *> who;
         if (link.has(QStringLiteral("ValidTgts"))) {
             const rules::TargetSpec spec = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
@@ -506,6 +503,13 @@ public:
                 ctx.remembered->amount = 0;
             }
         };
+        if (count == 0) {
+            rememberTotal({});
+            if (link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True") && ctx.remembered) {
+                ctx.remembered->playersProduced = true; // no counter landed on anyone
+            }
+            return {};
+        }
         if (link.param(QStringLiteral("Subtract")).trimmed() == QLatin1String("True")) {
             // G9b: paying `PayEnergy<N>`: the counters come off (never below zero), no replacement line applies.
             for (const Server_Player *p : who) {
@@ -950,11 +954,8 @@ public:
         };
         const bool upToLink = link.has(QStringLiteral("UpTo")) && !bolster;
         if (count <= 0) {
-            if (bolster || upToLink) {
-                markProduced();
-                return {}; // bolster 0 or "up to 0" (an X that is 0): nothing to put on
-            }
-            return QStringLiteral("this effect has no counter amount the server can read");
+            markProduced();
+            return {}; // a known 0 (an X that is 0): nothing to put on
         }
 
         // The subject: a picked permanent, the arrows' permanents, or Defined$ (Self when absent).
@@ -1156,13 +1157,15 @@ public:
             if (existing && named.size() == 1 && named.first().player && !named.first().card) {
                 return planExistingOnPlayer(link, ctx, named.first().player, count, rememberAmount, !eachExisting, out);
             }
-            for (const EffectTarget &each : named) {
+            QList<EffectTarget> live;
+            if (const QString reason = effectsupport::liveSubjects(ctx, named, effectsupport::LeavingPolicy::Refuse,
+                                                                   QStringLiteral("put the counters on"), live);
+                !reason.isEmpty()) {
+                return reason;
+            }
+            for (const EffectTarget &each : live) {
                 if (!each.card || !each.controller) {
                     return QStringLiteral("this spell targets a player, not a card");
-                }
-                if (ctx.isLeaving && ctx.isLeaving(each.card)) {
-                    return QStringLiteral("%1 is leaving the battlefield; put the counters on by hand")
-                        .arg(nameOf(each.card));
                 }
                 subjects.append({each.card, each.controller});
             }
@@ -1785,18 +1788,20 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
             return why;
         }
         if (link.has(QStringLiteral("CounterType2"))) {
-            int count2 = 0;
-            if (!effectsupport::amountOf(link, QStringLiteral("CounterNum2"), handlerContext, &count2,
-                                         QStringLiteral("1")) ||
-                count2 <= 0) {
+            const auto count2 =
+                effectsupport::readCount(link, QStringLiteral("CounterNum2"), handlerContext, QStringLiteral("1"));
+            if (!count2) {
                 return QStringLiteral("this effect has no counter amount the server can read");
             }
             // The second set: ValidCards2 defaults to the first selector.
             const QString valid2 = link.has(QStringLiteral("ValidCards2")) ? link.param(QStringLiteral("ValidCards2"))
                                                                            : link.param(QStringLiteral("ValidCards"));
-            if (const QString why = putAllOfKind(valid2, link.param(QStringLiteral("CounterType2")).trimmed(), count2);
-                !why.isEmpty()) {
-                return why;
+            if (*count2 > 0) {
+                if (const QString why =
+                        putAllOfKind(valid2, link.param(QStringLiteral("CounterType2")).trimmed(), *count2);
+                    !why.isEmpty()) {
+                    return why;
+                }
             }
         }
     } else if (targeted && !auxiliaryPlayerTarget) {
@@ -1859,12 +1864,12 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                 }
             }
         } else if (divided) {
-            int total = 0;
-            if (!effectsupport::amountOf(link, QStringLiteral("DividedAsYouChoose"), handlerContext, &total) ||
-                total <= 0) {
+            const auto read = effectsupport::readCount(link, QStringLiteral("DividedAsYouChoose"), handlerContext);
+            if (!read) {
                 return QStringLiteral("this spell has no divided amount the server can read");
             }
-            if (allTargets.size() > total) {
+            const int total = *read;
+            if (total > 0 && allTargets.size() > total) {
                 return QStringLiteral(
                            "%1 targets share only %2 counters, but each needs at least 1; resolve it by hand")
                     .arg(allTargets.size())
@@ -1875,7 +1880,9 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                     return QStringLiteral("this spell targets a card, not a player");
                 }
             }
-            if (!divideAmong(allTargets, total, QStringLiteral("%1 counters").arg(type), split)) {
+            if (total == 0) {
+                split.fill(0, allTargets.size()); // nothing to divide: no target gets a counter
+            } else if (!divideAmong(allTargets, total, QStringLiteral("%1 counters").arg(type), split)) {
                 return prompts.refusal; // empty when cursor->needed holds the question to ask
             }
         }
@@ -1885,7 +1892,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                 return QStringLiteral("this spell targets a card, not a player");
             }
             if (divided && i < split.size() && split[i] <= 0) {
-                continue; // DividedUpTo$ with a total of 0: nothing to put
+                continue; // a total of 0: nothing to put
             }
             reason = addCounters(each.card, each.controller, divided && i < split.size() ? split[i] : 0);
             if (!reason.isEmpty()) {

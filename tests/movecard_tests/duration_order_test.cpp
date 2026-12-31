@@ -239,7 +239,7 @@ protected:
         if (permanent) {
             buff.duration = serverrules::Duration::permanent();
         }
-        buff.duration.sourceKey = reinterpret_cast<quintptr>(source);
+        buff.duration.sourceKey = source->getSerial();
         buff.duration.sourceZoneChanges = source->getZoneChanges();
         buff.duration.sourceController = controller;
         buff.duration.sourceTapped = untapped;
@@ -309,7 +309,7 @@ TEST_F(DurationOrderTest, TurnEndThenNextTurnStart)
     EndStepDuty duty;
     duty.playerId = 0;
     duty.cardId = id;
-    duty.card = bear;
+    duty.setCard(bear);
     duty.madeInEndStep = true;
     game->addEndStepDuty(duty);
     uis[0]->notices.clear();

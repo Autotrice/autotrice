@@ -491,6 +491,30 @@ TEST_F(BalanceHandlerTest, EverythingIsTakenWithoutAskingWhenTheOtherPlayerHasNo
     EXPECT_EQ(countIn(players[0], ZoneNames::HAND), 2);
 }
 
+TEST_F(BalanceHandlerTest, AnUnearthedPermanentIsExiledWhenBalanceSacrificesIt)
+{
+    startGame();
+    emptyHand(players[0]);
+    emptyHand(players[1]);
+    Server_Card *unearthed = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(unearthed, nullptr);
+    unearthed->setUnearthed(true);
+    Server_Card *ogre = put(players[0], "Test Ogre", ZoneNames::TABLE);
+    ASSERT_NE(ogre, nullptr);
+    Server_Card *spell = put(players[0], "Test Balance", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << diagnostics(ges).toStdString();
+    EXPECT_EQ(countIn(players[0], ZoneNames::TABLE), 0);
+    EXPECT_EQ(countIn(players[0], ZoneNames::EXILE), 1);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::EXILE, unearthed));
+    EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, ogre));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countIn(players[0], ZoneNames::TABLE), 2);
+    EXPECT_EQ(countIn(players[0], ZoneNames::EXILE), 0);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, unearthed));
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, ogre));
+}
+
 TEST_F(BalanceHandlerTest, ACantSacrificeStaticStillCountsAndRefusesWhenTheExcessCannotBePaid)
 {
     startGame();

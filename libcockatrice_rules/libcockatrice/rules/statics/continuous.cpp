@@ -13,6 +13,7 @@
 #include "../mana_ability.h"
 #include "../play_permission_static.h"
 #include "../pt_static.h"
+#include "../rules_primitives.h"
 #include "../script_support.h"
 #include "../static_condition.h"
 #include "../untap_other_static.h"
@@ -78,15 +79,13 @@ AddColorSpec parseAddColor(const ScriptAbility &ability, const QMap<QString, QSt
         return result;
     }
     result.present = true;
-    static const QSet<QString> known = {QStringLiteral("White"), QStringLiteral("Blue"), QStringLiteral("Black"),
-                                        QStringLiteral("Red"), QStringLiteral("Green")};
     const QString text = ability.param(QStringLiteral("AddColor")).trimmed();
     if (text != QLatin1String("All") && text != QLatin1String("ChosenColor")) {
         bool any = false;
         for (const QString &part : text.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
             const QString name = part.trimmed();
             any = true;
-            if (!known.contains(name)) {
+            if (!isWubrgName(name)) {
                 result.unsupported.append(QStringLiteral("color:") + name);
             }
         }
@@ -328,8 +327,7 @@ void checkContinuous(const CardFace &face,
     // condition is measurable and one of those readers is on the line, the gate is not the line's blocker: the
     // reader's other reasons are. Without such a reader the gate stays named, because nothing would enforce it.
     const StaticCondition condition = StaticCondition::parse(ability);
-    const bool conditionOk =
-        !condition.conditional || (condition.isSupported() && condition.unmeasurable(face.svars).isEmpty());
+    const bool conditionOk = !condition.conditional || condition.measurable(face.svars);
     // The granted-abilities walk reads a gate on any Add* line, whatever zone hosts it (the granted mana / activated
     // / static / replacement readers call walk.gate); AbilityGrant itself only takes battlefield-hosted ones.
     const bool grantedAbilities =

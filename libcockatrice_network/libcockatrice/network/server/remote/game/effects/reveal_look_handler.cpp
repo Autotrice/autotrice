@@ -137,10 +137,7 @@ public:
             ResponseContainer shuffleRc(0);
             owner->cmdShuffle(command, shuffleRc, ges);
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = owner->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, owner->getPlayerId(), -1);
         step.data.insert(QStringLiteral("looked"), toVariants(looked));
         step.data.insert(QStringLiteral("ordered"), toVariants(ordered));
         step.data.insert(QStringLiteral("shuffled"), shuffle);
@@ -326,10 +323,7 @@ public:
             return;
         }
         applyOrder(owner, ges, zone, final);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = owner->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, owner->getPlayerId(), -1);
         step.data.insert(QStringLiteral("zoneOrder"), true);
         step.data.insert(QStringLiteral("zoneName"), zoneName);
         step.data.insert(QStringLiteral("before"), toVariants(before));
@@ -454,11 +448,12 @@ private:
             }
             responder = ctx.targetPlayer;
         }
-        int count = 0;
-        if (!effectsupport::amountOf(link, QStringLiteral("NumCards"), ctx, &count) || count < 1) {
+        const auto read = effectsupport::readCount(link, QStringLiteral("NumCards"), ctx);
+        if (!read) {
             return QStringLiteral(
                 "RearrangeTopOfLibrary needs a number of cards the server can read; resolve it by hand");
         }
+        const int count = *read;
         if (count > kMaxRearrange) {
             return QStringLiteral("RearrangeTopOfLibrary %1 is more than the server looks at (%2); resolve it by hand")
                 .arg(count)
@@ -525,12 +520,10 @@ private:
             }
             bool shuffle = false;
             if (mayShuffle) {
-                PromptSpec confirm;
-                confirm.kind = PromptSpec::Confirm;
-                confirm.responderId = responder->getPlayerId();
-                confirm.text = QStringLiteral("Shuffle %1 library?").arg(whose);
-                confirm.options = {{QStringLiteral("yes"), QStringLiteral("Shuffle")},
-                                   {QStringLiteral("no"), QStringLiteral("Keep this order")}};
+                PromptSpec confirm =
+                    twoOptionPrompt(PromptSpec::Confirm, responder->getPlayerId(),
+                                    QStringLiteral("Shuffle %1 library?").arg(whose), QStringLiteral("yes"),
+                                    QStringLiteral("no"), QStringLiteral("Shuffle"), QStringLiteral("Keep this order"));
                 QStringList answer;
                 if (!ctx.ask(confirm, answer)) {
                     return {};

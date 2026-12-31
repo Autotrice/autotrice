@@ -173,16 +173,8 @@ Server_Card *stepCard(Server_Game *game, const ResolveUndoStep &step)
 {
     const QVariant object = step.data.value(QStringLiteral("object"));
     if (object.isValid()) {
-        const quintptr address = static_cast<quintptr>(object.toULongLong());
-        for (Server_AbstractParticipant *participant : game->getPlayers()) {
-            Server_CardZone *table = tableOf(qobject_cast<Server_Player *>(participant));
-            for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
-                if (reinterpret_cast<quintptr>(c) == address) {
-                    return c;
-                }
-            }
-        }
-        return nullptr;
+        const quintptr serial = static_cast<quintptr>(object.toULongLong());
+        return serverrules::findCardBySerial(game, serial);
     }
     return tableOf(findLivePlayer(game, step.playerId))
                ? tableOf(findLivePlayer(game, step.playerId))->getCard(step.cardId)
@@ -203,7 +195,7 @@ bool hasTimedOrWhileSourceResolution(const Server_Game *game,
         return false;
     }
     for (const ControlEffect &e : game->getControlEffects()) {
-        if (e.kind == ControlEffect::Kind::Resolution && e.subject == card &&
+        if (e.kind == ControlEffect::Kind::Resolution && controlSubjectIs(e, card) &&
             e.subjectZoneChanges == card->getZoneChanges() &&
             (e.whileSource || e.duration.kind != serverrules::Duration::Kind::Permanent)) {
             if (turnBound) {
@@ -248,6 +240,7 @@ public:
         ControlEffect ce;
         ce.subject = card;
         ce.subjectZoneChanges = card->getZoneChanges();
+        ce.subjectSerial = card->getSerial();
         ce.timestamp = game->nextTimestamp();
         ce.controllerId = takerId;
         ce.kind = ControlEffect::Kind::Resolution;
@@ -260,7 +253,7 @@ public:
                               : serverrules::Duration();
         } else if (whileSource) {
             ce.duration = serverrules::Duration::permanent();
-            ce.duration.sourceKey = reinterpret_cast<quintptr>(whileSource->source);
+            ce.duration.sourceKey = whileSource->source->getSerial();
             ce.duration.sourceZoneChanges = whileSource->source->getZoneChanges();
             ce.duration.sourceController = whileSource->endOnControlChange ? whileSource->controllerId : -1;
             ce.duration.sourceTapped = whileSource->endOnUntap;
@@ -277,15 +270,11 @@ public:
             return;
         }
 
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = takerId;
-        step.cardId = card->getId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, takerId, card->getId());
         step.data.insert(QStringLiteral("effectId"), effectId);
         step.data.insert(QStringLiteral("from"), holderId);
         step.data.insert(QStringLiteral("fromCardId"), oldCardId);
-        step.data.insert(QStringLiteral("object"), static_cast<qulonglong>(reinterpret_cast<quintptr>(card)));
+        step.data.insert(QStringLiteral("object"), static_cast<qulonglong>(card->getSerial()));
         step.data.insert(QStringLiteral("zoneChanges"), card->getZoneChanges()); // undo finds this object, not a slot
         step.data.insert(QStringLiteral("moved"), moves);
         step.data.insert(QStringLiteral("reattached"), reattached);
@@ -327,9 +316,9 @@ public:
     {
         reattached = true;
     }
-    void addReattachedChild(quintptr childAddress)
+    void addReattachedChild(quintptr childSerial)
     {
-        reattachedChildren.append(static_cast<qulonglong>(childAddress));
+        reattachedChildren.append(static_cast<qulonglong>(childSerial));
     }
     /// GAINCONTROL-NEXTTURN: due back at the end of @p playerId's next turn rather than this turn.
     void setEndsAtTurnOf(int playerId)
@@ -433,6 +422,7 @@ public:
             ControlEffect ce;
             ce.subject = exchangeWith;
             ce.subjectZoneChanges = exchangeWith->getZoneChanges();
+            ce.subjectSerial = exchangeWith->getSerial();
             ce.timestamp = game->nextTimestamp();
             ce.controllerId = from->getPlayerId();
             ce.kind = ControlEffect::Kind::Resolution;
@@ -465,11 +455,7 @@ public:
         const QVariantList pointers = arrowIdsFrom(to, spell);
         handOverArrows(targets, spell, from, to, ges);
         handOverArrows(pointers, spell, to, from, ges);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = to->getPlayerId();
-        step.cardId = spell->getId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, to->getPlayerId(), spell->getId());
         step.data.insert(QStringLiteral("controlSpell"), true);
         step.data.insert(QStringLiteral("from"), from->getPlayerId());
         step.data.insert(QStringLiteral("fromCardId"), oldId);
@@ -622,7 +608,7 @@ public:
                 effect->setReattached();
             }
             for (Server_Card *child : cards[i]->getAttachedCards()) {
-                effect->addReattachedChild(reinterpret_cast<quintptr>(child));
+                effect->addReattachedChild(child->getSerial());
             }
             out.effects.append(effect);
         }
@@ -756,9 +742,8 @@ public:
         QList<std::shared_ptr<PlannedEffect>> own; // the taker's own matches: untap / keywords only
         for (int i = 0; i < seats.size() && (massTake || seats.size() > 1); ++i) {
             Server_Player *holder = seats[i];
-            Server_CardZone *table = tableOf(holder);
-            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-                if (card->isOfferedTrigger() || !serverrules::exists(card) || (ctx.isLeaving && ctx.isLeaving(card))) {
+            for (Server_Card *card : effectsupport::livePermanentsOf(ctx, holder)) {
+                if (card->isOfferedTrigger()) {
                     continue;
                 }
                 const Server_Card *source = ctx.sourcePermanent;
@@ -850,7 +835,7 @@ public:
                 changes[i]->setReattached();
             }
             for (Server_Card *child : changed[i]->getAttachedCards()) {
-                changes[i]->addReattachedChild(reinterpret_cast<quintptr>(child));
+                changes[i]->addReattachedChild(child->getSerial());
             }
             out.effects.append(changes[i]);
             if (spec.rememberControlled && ctx.remembered && !ctx.remembered->cards.contains(changed[i])) {
@@ -1114,7 +1099,7 @@ public:
                     effect->setReattached();
                 }
                 for (Server_Card *child : card->getAttachedCards()) {
-                    effect->addReattachedChild(reinterpret_cast<quintptr>(child));
+                    effect->addReattachedChild(child->getSerial());
                 }
             }
             out.effects.append(effect);
@@ -1158,8 +1143,8 @@ public:
             }
             const QVariantList knownChildren = step.data.value(QStringLiteral("reattachedChildren")).toList();
             for (const Server_Card *child : card->getAttachedCards()) {
-                const qulonglong childAddr = static_cast<qulonglong>(reinterpret_cast<quintptr>(child));
-                if (!knownChildren.contains(childAddr)) {
+                const qulonglong childSerial = static_cast<qulonglong>(child->getSerial());
+                if (!knownChildren.contains(childSerial)) {
                     return QStringLiteral("another permanent has been attached to %1 since the resolve")
                         .arg(nameOf(card));
                 }

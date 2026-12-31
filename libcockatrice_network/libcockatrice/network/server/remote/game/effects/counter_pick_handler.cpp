@@ -448,6 +448,15 @@ public:
                 ctx.remembered->amount = 0;
             }
         };
+        const QString num = link.param(QStringLiteral("CounterNum")).trimmed();
+        const std::optional<int> fixedCount =
+            num == QLatin1String("Any")
+                ? std::nullopt
+                : effectsupport::readCount(link, QStringLiteral("CounterNum"), ctx, QStringLiteral("1"));
+        if (fixedCount == 0) {
+            markProduced(); // nobody is asked which permanents give no counters
+            return {};
+        }
         PromptSpec pick;
         pick.kind = PromptSpec::PickCards;
         pick.responderId = ctx.caster->getPlayerId();
@@ -544,15 +553,13 @@ public:
             markProduced();
             return {};
         }
-        const QString num = link.param(QStringLiteral("CounterNum")).trimmed();
+        if (!fixedCount && num != QLatin1String("Any")) {
+            return QStringLiteral("this effect has no counter amount the server can read");
+        }
         if (anyKind && num != QLatin1String("Any")) {
             // Any kind, a fixed or computed number: pick the kind on each picked permanent (nothing to ask when it
             // holds only one) and take up to that number of it.
-            int count = 0;
-            if (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &count, QStringLiteral("1")) ||
-                count <= 0) {
-                return QStringLiteral("this effect has no counter amount the server can read");
-            }
+            const int count = *fixedCount;
             int total = 0;
             for (const Permanent &subject : picked) {
                 const QMap<QString, int> has = namedCounters(subject.card);
@@ -686,13 +693,8 @@ public:
                 amounts.append(answer.toInt());
             }
         } else {
-            int count = 0;
-            if (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &count, QStringLiteral("1")) ||
-                count <= 0) {
-                return QStringLiteral("this effect has no counter amount the server can read");
-            }
             for (int i = 0; i < picked.size(); ++i) {
-                amounts.append(count);
+                amounts.append(*fixedCount);
             }
         }
         int total = 0;
@@ -791,10 +793,23 @@ public:
             return QStringLiteral("this \"up to\" removal takes a fixed number from one permanent; do it by hand");
         }
         int count = 0;
-        if (!anyNum && !allNum &&
-            (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &count, QStringLiteral("1")) ||
-             count <= 0)) {
-            return QStringLiteral("this effect has no counter amount the server can read");
+        if (!anyNum && !allNum) {
+            const auto read = effectsupport::readCount(link, QStringLiteral("CounterNum"), ctx, QStringLiteral("1"));
+            if (!read) {
+                return QStringLiteral("this effect has no counter amount the server can read");
+            }
+            if (*read == 0) {
+                const bool rememberCards =
+                    link.param(QStringLiteral("RememberRemovedCards")).trimmed() == QLatin1String("True");
+                if (ctx.remembered && (rememberPut || rememberCards)) {
+                    ctx.remembered->produced = true;
+                    if (rememberPut) {
+                        ctx.remembered->amount = 0;
+                    }
+                }
+                return {};
+            }
+            count = *read;
         }
         // The effect's own permanent, and the target.
         Permanent self;
@@ -861,9 +876,10 @@ public:
                 return why;
             }
             QList<EffectTarget> receivers;
-            for (const EffectTarget &t : subjects) {
-                if (t.card && t.controller && t.card != self.card && t.card->counterIdForType(kind) >= 0 &&
-                    !(ctx.isLeaving && ctx.isLeaving(t.card))) {
+            QList<EffectTarget> live;
+            effectsupport::liveSubjects(ctx, subjects, effectsupport::LeavingPolicy::Skip, QString(), live);
+            for (const EffectTarget &t : live) {
+                if (t.card && t.controller && t.card != self.card && t.card->counterIdForType(kind) >= 0) {
                     receivers.append(t);
                 }
             }
@@ -964,8 +980,10 @@ public:
             // Every giver's counters are put on at once, so "plus one" effects and counter triggers see one total.
             QList<QPair<EffectTarget, int>> givers;
             int total = 0;
-            for (const EffectTarget &t : subjects) {
-                if (!t.card || !t.controller || t.card == self.card || (ctx.isLeaving && ctx.isLeaving(t.card))) {
+            QList<EffectTarget> live;
+            effectsupport::liveSubjects(ctx, subjects, effectsupport::LeavingPolicy::Skip, QString(), live);
+            for (const EffectTarget &t : live) {
+                if (!t.card || !t.controller || t.card == self.card) {
                     continue;
                 }
                 const int have = t.card->getCounter(t.card->counterIdForType(kind));

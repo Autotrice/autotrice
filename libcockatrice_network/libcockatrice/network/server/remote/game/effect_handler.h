@@ -395,6 +395,8 @@ struct EffectPlanContext
     /// The name a buff, effect or notice shows as its source: the resolving spell's name, or empty when there is
     /// no spell or it is face down (its real name must not reach other players).
     QString sourceLabel() const;
+    /// sourceLabel(), or @p fallback when that is empty (for text that must read as a sentence).
+    QString sourceLabelOr(const QString &fallback) const;
 };
 
 /// One board change a handler planned. Runs after every link of the chain has been planned.
@@ -518,23 +520,28 @@ public:
 };
 
 /**
- * Effect handlers by API and by family. Built-in families register in the constructor (effect_handler.cpp),
- * one line each; tests may add and remove their own.
+ * Effect handlers by API and by family. Every family registers in the constructor (effect_handler.cpp), one line
+ * each, and nothing changes the registry afterwards: games on several threads read it without a lock. A handler is
+ * shared by all those games too, so it keeps nothing of its own. Only tests add and remove handlers, through
+ * EffectHandlerTestAccess.
  */
 class EffectHandlerRegistry
 {
 public:
-    static EffectHandlerRegistry &instance();
+    static const EffectHandlerRegistry &instance();
 
+    [[nodiscard]] const EffectHandler *find(const QString &api) const;
+    [[nodiscard]] const EffectHandler *findFamily(const QString &family) const;
+    /// Every API a handler is registered for (what a guard test must cover).
+    [[nodiscard]] QStringList apis() const;
+
+private:
+    friend struct EffectHandlerTestAccess; // tests/movecard_tests/effect_handler_test_access.h
+    EffectHandlerRegistry();
     /// Registers @p handler for each of its APIs and its family, replacing earlier registrations.
     void add(const std::shared_ptr<const EffectHandler> &handler);
     /// Drops the handler of @p family and its APIs.
     void remove(const QString &family);
-    [[nodiscard]] const EffectHandler *find(const QString &api) const;
-    [[nodiscard]] const EffectHandler *findFamily(const QString &family) const;
-
-private:
-    EffectHandlerRegistry();
     QHash<QString, std::shared_ptr<const EffectHandler>> byApi;
     QHash<QString, std::shared_ptr<const EffectHandler>> byFamily;
 };
@@ -546,6 +553,9 @@ namespace effecthandlers
 Server_Player *findLivePlayer(Server_Game *game, int playerId);
 /// A card's name for a notice everyone sees; a face-down card's name is hidden.
 QString nameOf(const Server_Card *card);
+/// The name a buff or effect shows for @p source as its source: the card's name, empty when there is none or it is
+/// face down (CR 708.2). EffectPlanContext::sourceLabel() is this applied to the resolving spell.
+QString sourceLabelOf(const Server_Card *source);
 /// Leaves a notice's card_id unwritten (the protobuf default), as opposed to writing -1.
 constexpr int kNoticeCardIdUnset = std::numeric_limits<int>::min();
 /// Builds an Event_GameLogNotice: type, card name and reason are always written; card_id only when @p cardId is not

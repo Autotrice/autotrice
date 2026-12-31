@@ -306,7 +306,7 @@ protected:
     std::optional<int> count(const Server_Player *player, const QString &text, const Server_Card *source = nullptr)
     {
         return countFor(player, text,
-                        source ? std::make_optional(qMakePair(quintptr(source), source->getZoneChanges()))
+                        source ? std::make_optional(qMakePair(source->getSerial(), source->getZoneChanges()))
                                : std::nullopt);
     }
 
@@ -544,8 +544,8 @@ TEST_F(AttackersThisTurnTest, OnlyTheUnblockedAttackerDealtCombatDamageToAPlayer
         locked.MutableExtension(Command_ConfirmCombat::ext)->set_step(Command_ConfirmCombat::BLOCKERS);
         ASSERT_EQ(send(players[seat], locked), Response::RespOk);
     }
-    const QPair<quintptr, int> bearKey(quintptr(bear), bear->getZoneChanges());
-    const QPair<quintptr, int> squirrelKey(quintptr(squirrel), squirrel->getZoneChanges());
+    const QPair<quintptr, int> bearKey(bear->getSerial(), bear->getZoneChanges());
+    const QPair<quintptr, int> squirrelKey(squirrel->getSerial(), squirrel->getZoneChanges());
     EXPECT_EQ(countFor(players[0], damaged, bearKey), 0);
     EXPECT_EQ(countFor(players[0], damaged, squirrelKey), 0) << "no damage yet";
     GameCommand deal;
@@ -587,7 +587,7 @@ TEST_F(AttackersThisTurnTest, NextTurnStartsAtNone)
     EXPECT_EQ(attacked(), 0);
     EXPECT_TRUE(game->getTurnHistory()
                     ->attackersLastTurnByController.value(players[0]->getPlayerId())
-                    .contains({quintptr(bear), bear->getZoneChanges()}))
+                    .contains({bear->getSerial(), bear->getZoneChanges()}))
         << "attackedLastTurn";
 }
 

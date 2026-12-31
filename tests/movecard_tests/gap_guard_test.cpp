@@ -137,7 +137,7 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
              "server_mana.cpp|notice.set_reason(QStringLiteral(\"no mana; another card still makes this free "
              "spell cost {%1}: pay it by hand\")"),
          QStringLiteral("a rules outcome: a free spell still owes a cost another card adds; the cost isn't a gap")},
-        {QStringLiteral("server_card_effects.cpp|dropNotice.set_reason(QStringLiteral(\"%1: %2\")"),
+        {QStringLiteral("resolve_segment.cpp|dropNotice.set_reason(QStringLiteral(\"%1: %2\")"),
          QStringLiteral("fizzle / illegal-target / lapsed-condition notice is a rules outcome")},
         // A static offer's chain resolved with a warning (the resolve wrapper already records refused:static when
         // the chain refuses): a completed resolve with a partial warning is the same rules outcome as above.
@@ -166,6 +166,8 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
          QStringLiteral("Crew cost still unanswered (#427); the player answers or cancels, not a gap")},
         {QStringLiteral("server_player.cpp|event.set_reason(\"answer the splice offer first\");"),
          QStringLiteral("splice offer still unanswered (#2949); the caster answers or turns it down, not a gap")},
+        {QStringLiteral("server_game.cpp|notice.set_reason(whatWaits.toStdString());"),
+         QStringLiteral("a pass refused while a trigger waits (#3313); the player clears the trigger, not a gap")},
         {QStringLiteral("server_game.cpp|offerNotice.set_reason(why.toStdString());"),
          QStringLiteral("splice offer cancelled, timed out or its spell gone (#2949); nothing is spliced, not a gap")},
         {QStringLiteral("attach_handler.cpp|notice.set_reason(QStringLiteral(\"fizzled, its target is illegal: "
@@ -230,6 +232,8 @@ TEST(GapGuardTest, RefusalHelpersLiveOnlyWhereTheWrappersRecord)
     const QMap<QString, QString> allowed = {
         {QStringLiteral("server_card_effects.cpp"),
          QStringLiteral("CardEffectResolver::resolve wrapper records refused:resolve")},
+        {QStringLiteral("link_expand.cpp"), QStringLiteral("runs inside resolve (the wrapper records)")},
+        {QStringLiteral("resolve_segment.cpp"), QStringLiteral("runs inside resolve (the wrapper records)")},
         {QStringLiteral("server_abilities.cpp"), QStringLiteral("activateAbility wrapper records refused:activate")},
         {QStringLiteral("server_player.cpp"), QStringLiteral("unearth refusal records refused:unearth")},
         {QStringLiteral("server_morph.cpp"),
@@ -246,8 +250,10 @@ TEST(GapGuardTest, RefusalHelpersLiveOnlyWhereTheWrappersRecord)
                         "RedirectDamageEffect, which record it")},
         {QStringLiteral("server_rules_capabilities.cpp"),
          QStringLiteral("checkAbility reason codes, recorded by callers via recordGaps")},
-        {QStringLiteral("effect_support.cpp"),
+        {QStringLiteral("effect_support_damage.cpp"),
          QStringLiteral("damageRedirect records refused:damage-redirect before it sets the refusal")},
+        {QStringLiteral("effect_support_move_verdict.cpp"),
+         QStringLiteral("automatedMove hands CantExile / CantSacrifice and blocker refusals back to its caller")},
         {QStringLiteral("replacement_body.cpp"),
          QStringLiteral("planReplacementBody records refused:resolve before it sets the refusal")},
         {QStringLiteral("draw_handler.cpp"),
@@ -397,10 +403,10 @@ TEST(GapGuardTest, EndOfTurnBuffGrantedLinesAreReadOnlyThroughTheSharedAccessor)
                                << bad.join(QLatin1Char('\n')).toStdString();
     // The readers the guard covers must actually go through the accessor.
     const QStringList readers = {
-        QStringLiteral("effect_support.cpp"),       QStringLiteral("effects/replacement_body.cpp"),
-        QStringLiteral("server_mana.cpp"),          QStringLiteral("server_granted_abilities.cpp"),
-        QStringLiteral("server_pt_statics.cpp"),    QStringLiteral("server_play_permissions.cpp"),
-        QStringLiteral("server_rules_support.cpp"), QStringLiteral("server_trigger_offers.cpp"),
+        QStringLiteral("effect_support_damage.cpp"), QStringLiteral("effects/replacement_body.cpp"),
+        QStringLiteral("server_mana.cpp"),           QStringLiteral("server_granted_abilities.cpp"),
+        QStringLiteral("server_pt_statics.cpp"),     QStringLiteral("server_play_permissions.cpp"),
+        QStringLiteral("server_rules_support.cpp"),  QStringLiteral("server_trigger_offers.cpp"),
     };
     for (const QString &reader : readers) {
         const QString text = guard::linesOf(gameDir.filePath(reader)).join(QLatin1Char('\n'));

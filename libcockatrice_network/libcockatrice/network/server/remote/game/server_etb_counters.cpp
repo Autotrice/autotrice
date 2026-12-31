@@ -106,15 +106,12 @@ void applyEtbRollPt(Server_Game *game,
                 gaplog::noteResolveGap(game, QStringLiteral("refused:etb-roll"), card->getName(), {}, {},
                                        QStringLiteral("%1 changes how dice are rolled").arg(other->getName()),
                                        QStringLiteral("enter"));
-                Event_GameLogNotice notice;
-                notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-                notice.set_card_id(card->getId());
-                notice.set_card_name(effecthandlers::nameOf(card).toStdString());
-                notice.set_zone_name(ZoneNames::TABLE);
-                notice.set_reason(QStringLiteral("%1 changes how dice are rolled: roll two dice by hand for the base "
-                                                 "power and toughness of %2")
-                                      .arg(effecthandlers::nameOf(other), effecthandlers::nameOf(card))
-                                      .toStdString());
+                const Event_GameLogNotice notice = gaplog::resolveRefusedNotice(
+                    card->getId(), effecthandlers::nameOf(card), ZoneNames::TABLE,
+                    QStringLiteral("%1 changes how dice are rolled: roll two dice by hand for the base "
+                                   "power and toughness of %2")
+                        .arg(effecthandlers::nameOf(other), effecthandlers::nameOf(card)),
+                    true);
                 ges.enqueueGameEvent(notice, controller->getPlayerId());
                 return;
             }
@@ -233,7 +230,7 @@ void applyEtbCounters(Server_Game *game,
             EndStepDuty duty;
             duty.playerId = controller->getPlayerId();
             duty.cardId = card->getId();
-            duty.card = card;
+            duty.setCard(card);
             duty.action = static_cast<int>(rules::TokenEffect::EndStep::SacrificeCleanup);
             duty.source = card->getName();
             game->addEndStepDuty(duty);
@@ -253,13 +250,11 @@ void applyEtbCounters(Server_Game *game,
             gaplog::noteResolveGap(game, QStringLiteral("refused:compleated"), card->getName(), {}, {},
                                    QStringLiteral("Compleated: payment not recorded (manual cast)"),
                                    QStringLiteral("enter"));
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-            notice.set_card_id(card->getId());
-            notice.set_card_name(effecthandlers::nameOf(card).toStdString());
-            notice.set_zone_name(ZoneNames::TABLE);
-            notice.set_reason(
-                "Compleated by hand: lower its loyalty by 2 for each Phyrexian mana symbol paid with life");
+            const Event_GameLogNotice notice = gaplog::resolveRefusedNotice(
+                card->getId(), effecthandlers::nameOf(card), ZoneNames::TABLE,
+                QStringLiteral(
+                    "Compleated by hand: lower its loyalty by 2 for each Phyrexian mana symbol paid with life"),
+                true);
             ges.enqueueGameEvent(notice, controller->getPlayerId());
         } else if (cast && card->getSpentFrom().phyrexianLife > 0 && loyalty > 0) {
             const int lowered = qMax(0, loyalty - 2 * card->getSpentFrom().phyrexianLife);
@@ -534,9 +529,8 @@ QList<Server_Card *> createTokens(GameEventStorage &ges,
     step.kind = ResolveUndoStep::CreateTokens;
     step.playerId = owner->getPlayerId();
     for (int i = 0; i < count; ++i) {
-        const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
         Server_Card *token =
-            owner->createTokenCard(table, {look.name, QString(), script, look.types}, x, look.row, look.annotation,
+            owner->createTokenCard(table, {look.name, QString(), script, look.types}, -1, look.row, look.annotation,
                                    true, ges, false, look.color, pt.isEmpty() ? look.pt : pt);
         if (!token) {
             break;

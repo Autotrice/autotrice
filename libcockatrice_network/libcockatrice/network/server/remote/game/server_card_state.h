@@ -29,6 +29,7 @@ using ArrowTargetPtr = QPointer<Server_ArrowTarget>;
     X(QString, foil)                                                                                                   \
     X(CardCounterMap, counters)                                                                                        \
     X(CardCounterTypeMap, counterTypes)                                                                                \
+    X(QStringList, stickers)                                                                                           \
     X(bool, tapped)                                                                                                    \
     X(bool, attacking)                                                                                                 \
     X(bool, facedown)                                                                                                  \
@@ -50,6 +51,8 @@ using ArrowTargetPtr = QPointer<Server_ArrowTarget>;
     X(int, enchantedPlayerId)                                                                                          \
     X(int, enchantedGraveCardId)                                                                                       \
     X(int, enchantedGraveOwnerId)                                                                                      \
+    X(int, enchantedGraveZoneChanges)                                                                                  \
+    X(quintptr, enchantedGraveHostObject)                                                                              \
     X(Server_Card *, stashedCard)                                                                                      \
     X(CardPtrList, mergedCards)                                                                                        \
     X(int, mergedTop)                                                                                                  \
@@ -64,6 +67,9 @@ using ArrowTargetPtr = QPointer<Server_ArrowTarget>;
     X(int, offeredOriginId)                                                                                            \
     X(int, offeredChosenPlayerId)                                                                                      \
     X(int, offeredAbility)                                                                                             \
+    X(int, riderActivationIndex)                                                                                       \
+    X(QStringList, offeredActivationKinds)                                                                             \
+    X(bool, offeredCantCopy)                                                                                           \
     X(ArrowTargetPtr, originalHost)                                                                                    \
     X(CardRulesState, rules)
 // clang-format on

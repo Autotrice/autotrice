@@ -7,6 +7,7 @@
 // creature (serverrules::livePartnerOf). Pairing changes what `Paired`/`PairedWith` statics see, so the cached board
 // reads are dropped. Undo clears both records.
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_eval_cache.h"
@@ -66,11 +67,8 @@ public:
         a->setPairedWith(b);
         b->setPairedWith(a);
         serverrules::invalidateActiveEvalCache(game);
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = a->getZone()->getPlayer()->getPlayerId();
-        undoStep.cardId = a->getId();
+        ResolveUndoStep undoStep =
+            effecthandlers::handlerStep(kFamily, a->getZone()->getPlayer()->getPlayerId(), a->getId());
         undoStep.drawnCardIds = {b->getZone()->getPlayer()->getPlayerId(), b->getId()};
         undoSteps.append(undoStep);
     }
@@ -129,8 +127,8 @@ public:
             }
         } else {
             QList<Server_Card *> candidates;
-            for (Server_Card *card : serverrules::permanentsOf(ctx.caster)) {
-                if (card == source || (ctx.isLeaving && ctx.isLeaving(card))) {
+            for (Server_Card *card : effectsupport::livePermanentsOf(ctx, ctx.caster)) {
+                if (card == source) {
                     continue;
                 }
                 const int state = pairable(*ctx.library, card);

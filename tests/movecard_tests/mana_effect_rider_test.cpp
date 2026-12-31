@@ -333,6 +333,7 @@ protected:
         Server_Card *magus = put(players[0], "Test Magus");
         EXPECT_NE(magus, nullptr);
         if (magus) {
+            magus->setSummoningSick(false);
             EXPECT_EQ(tapForMana(players[0], magus), Response::RespOk);
         }
         return magus;

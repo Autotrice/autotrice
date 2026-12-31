@@ -76,10 +76,7 @@ QVariantList libraryOrderOf(const Server_CardZone *deck)
 /// The undo step of a shuffle of @p player's library: it keeps the order the shuffle is about to replace.
 ResolveUndoStep shuffleUndoStep(Server_Player *player, const Server_CardZone *deck)
 {
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = kShuffleFamily;
-    step.playerId = player->getPlayerId();
+    ResolveUndoStep step = effecthandlers::handlerStep(kShuffleFamily, player->getPlayerId(), -1);
     step.data.insert(kOrderKey, libraryOrderOf(deck));
     return step;
 }
@@ -208,11 +205,8 @@ public:
                 castMove.set_card_id(castPos);
                 if (mutators::moveCard(player, ges, deck, {&castMove}, stack, int(stack->getCards().size()), 0) ==
                     Response::RespOk) {
-                    ResolveUndoStep castStep;
-                    castStep.kind = ResolveUndoStep::Handler;
-                    castStep.handler = kFamily;
-                    castStep.playerId = player->getPlayerId();
-                    castStep.cardId = spell->getId();
+                    ResolveUndoStep castStep =
+                        effecthandlers::handlerStep(kFamily, player->getPlayerId(), spell->getId());
                     castStep.data.insert(QStringLiteral("search"), true);
                     castStep.data.insert(QStringLiteral("origin"), QString(ZoneNames::DECK));
                     castStep.data.insert(QStringLiteral("zone"), QString(ZoneNames::STACK));
@@ -261,11 +255,7 @@ public:
                     continue;
                 }
                 // A face-down or cross-player move gives the card a new id, read here after the move.
-                ResolveUndoStep moveStep;
-                moveStep.kind = ResolveUndoStep::Handler;
-                moveStep.handler = kFamily;
-                moveStep.playerId = player->getPlayerId();
-                moveStep.cardId = card->getId();
+                ResolveUndoStep moveStep = effecthandlers::handlerStep(kFamily, player->getPlayerId(), card->getId());
                 moveStep.data.insert(QStringLiteral("search"), true);
                 moveStep.data.insert(QStringLiteral("origin"), origin);
                 moveStep.data.insert(QStringLiteral("zone"), destination);
@@ -471,10 +461,7 @@ public:
             }
             remembered->produced = true;
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = player->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, player->getPlayerId(), -1);
         step.data.insert(QStringLiteral("libMove"), true);
         step.data.insert(QStringLiteral("zone"), destination);
         step.data.insert(QStringLiteral("pos"), pos);
@@ -690,15 +677,13 @@ QString planSearchBy(const rules::ScriptAbility &link,
         }
         bool useAlternative = spec.destAltSVarCompare.test(value, spec.destAltSVarCompare.value);
         if (useAlternative && !spec.destAltSVarMandatory) {
-            PromptSpec prompt;
-            prompt.kind = PromptSpec::PickMode;
-            prompt.responderId = searcher ? searcher->getPlayerId() : 0;
+            PromptSpec prompt = twoOptionPrompt(PromptSpec::PickMode, searcher ? searcher->getPlayerId() : 0,
+                                                QStringLiteral("Put the found card(s) into the alternative zone?"),
+                                                QStringLiteral("yes"), QStringLiteral("no"), QStringLiteral("Yes"),
+                                                QStringLiteral("No"));
             markSearchPrompt(prompt);
             prompt.min = 1;
             prompt.max = 1;
-            prompt.text = QStringLiteral("Put the found card(s) into the alternative zone?");
-            prompt.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                              {QStringLiteral("no"), QStringLiteral("No")}};
             QStringList keys;
             if (!ctx.ask(prompt, keys)) {
                 return {}; // the question is pending
@@ -1307,8 +1292,10 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 continue;
             }
             const QString to = forgeZone(destination);
-            const effectsupport::MoveVerdict plain = effectsupport::moveVerdict(
-                *ctx.library, ctx.players, chosen, searcher, searcher, QStringLiteral("Library"), to);
+            const effectsupport::MoveVerdict plain =
+                effectsupport::automatedMove(*ctx.library, ctx.players, chosen, searcher, searcher,
+                                             QStringLiteral("Library"), to)
+                    .verdict;
             if (plain.blocker || plain.redirector) {
                 plainLine = true;
                 break; // an ordinary Moved line decides here: the blocking check below judges it as before
@@ -1325,21 +1312,23 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 return effecthandlers::planMoveBodyFollowUp(ctx.game, *ctx.library, ctx.players, {}, body,
                                                             lineController, searcher, followUp);
             };
-            effectsupport::MoveVerdict found = effectsupport::moveVerdict(
-                *ctx.library, ctx.players, chosen, searcher, searcher, QStringLiteral("Library"), to,
-                effectsupport::DiscardCause::Unknown, false, planFollowUp, -1, true);
-            if (found.blocker && !found.choices.isEmpty()) {
-                // CR 616.1 with CR 722.2: two such lines whose controllers differ (two Agents); the player making the
-                // searcher's choices picks which applies. The card is in the library, so only they (and the searcher on
-                // a controlled search) see the question.
-                const int answererId = (chooser ? chooser : searcher)->getPlayerId();
-                if (!effectsupport::askMoveChoice(found, chosen, answererId, true, ctx.ask,
-                                                  searchController ? searcher->getPlayerId() : -1)) {
-                    return {}; // the question is pending
-                }
-                effectsupport::planMoveFollowUp(found, planFollowUp);
+            effectsupport::AutomatedMoveOptions moveOptions;
+            moveOptions.planFollowUp = planFollowUp;
+            moveOptions.foundSearching = true;
+            // CR 616.1 with CR 722.2: two such lines whose controllers differ (two Agents); the player making the
+            // searcher's choices picks which applies. The card is in the library, so only they (and the searcher on
+            // a controlled search) see the question.
+            moveOptions.ask = ctx.ask;
+            moveOptions.chooserId = (chooser ? chooser : searcher)->getPlayerId();
+            moveOptions.hidden = true;
+            moveOptions.searchSearcherId = searchController ? searcher->getPlayerId() : -1;
+            const effectsupport::AutomatedMoveResult foundMove = effectsupport::automatedMove(
+                *ctx.library, ctx.players, chosen, searcher, searcher, QStringLiteral("Library"), to, moveOptions);
+            if (foundMove.pending) {
+                return {}; // the question is pending
             }
-            if (found.blocker) {
+            const effectsupport::MoveVerdict &found = foundMove.verdict;
+            if (!foundMove.refusal.isEmpty() || found.blocker) {
                 return QStringLiteral("%1 changes where found cards go; resolve it by hand").arg(nameOf(found.blocker));
             }
             if (found.redirector) {
@@ -1597,14 +1586,12 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
         }
         bool useAlternative = spec.destAltSVarCompare.test(value, spec.destAltSVarCompare.value);
         if (useAlternative && !spec.destAltSVarMandatory) {
-            PromptSpec prompt;
-            prompt.kind = PromptSpec::PickMode;
-            prompt.responderId = ctx.caster ? ctx.caster->getPlayerId() : 0;
+            PromptSpec prompt =
+                twoOptionPrompt(PromptSpec::PickMode, ctx.caster ? ctx.caster->getPlayerId() : 0,
+                                QStringLiteral("Put the cards into the alternative zone?"), QStringLiteral("yes"),
+                                QStringLiteral("no"), QStringLiteral("Yes"), QStringLiteral("No"));
             prompt.min = 1;
             prompt.max = 1;
-            prompt.text = QStringLiteral("Put the cards into the alternative zone?");
-            prompt.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                              {QStringLiteral("no"), QStringLiteral("No")}};
             QStringList keys;
             if (!ctx.ask(prompt, keys)) {
                 return {}; // the question is pending
@@ -1661,21 +1648,21 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
     // FORGET-PLAYED: a conditional "you may" move is asked here, once there is a card to move. "No" moves and forgets
     // nothing.
     if (rules::movesRememberedFromLibraryIf(link) && paramTrue(link, QStringLiteral("Optional")) && !moving.isEmpty()) {
-        PromptSpec spec;
-        spec.kind = PromptSpec::Confirm;
         QStringList names;
+        bool hidesAmounts = false;
         for (const Server_Card *card : moving) {
             names.append(card->getName());
             // #3761: a library card that isn't shown to everyone is named only to the player who is asked.
-            spec.hidesAmounts = spec.hidesAmounts || !effectsupport::isPublicCard(card);
+            hidesAmounts = hidesAmounts || !effectsupport::isPublicCard(card);
         }
-        spec.text = QStringLiteral("Move %1 from your library to %2?")
-                        .arg(names.join(QStringLiteral(", ")), destination == QLatin1String(ZoneNames::TABLE)
-                                                                   ? QStringLiteral("the battlefield")
-                                                               : destination == QLatin1String(ZoneNames::DECK)
-                                                                   ? QStringLiteral("the bottom of your library")
-                                                                   : forgeZone(destination).toLower());
-        spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
+        const QString question =
+            QStringLiteral("Move %1 from your library to %2?")
+                .arg(names.join(QStringLiteral(", ")),
+                     destination == QLatin1String(ZoneNames::TABLE)  ? QStringLiteral("the battlefield")
+                     : destination == QLatin1String(ZoneNames::DECK) ? QStringLiteral("the bottom of your library")
+                                                                     : forgeZone(destination).toLower());
+        PromptSpec spec = confirmPrompt(-1, question);
+        spec.hidesAmounts = hidesAmounts;
         QStringList keys;
         if (!ctx.ask || !ctx.ask(spec, keys) || keys.value(0) != QLatin1String("yes")) {
             return {};

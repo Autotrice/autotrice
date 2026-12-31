@@ -438,6 +438,9 @@ Response::ResponseCode Server_AbstractParticipant::cmdKeepHandSize(const Command
     if (isSpectator() || !game->getGameStarted()) {
         return Response::RespFunctionNotAllowed;
     }
+    if (game->handSizeHeldPlayer() == playerId && game->refusePass(this, ges)) {
+        return Response::RespContextError; // keeping the hand passes the turn
+    }
     return game->keepHandSize(playerId, ges) ? Response::RespOk : Response::RespContextError;
 }
 
@@ -566,6 +569,10 @@ Server_AbstractParticipant::cmdJudge(const Command_Judge &cmd, ResponseContainer
         return Response::RespFunctionNotAllowed;
     }
 
+    if (cmd.game_command_size() > MaxGameCommandsPerContainer) {
+        return Response::RespInvalidCommand; // #4662
+    }
+
     auto *player = this->game->getPlayer(cmd.target_id());
 
     ges.setForcedByJudge(playerId);
@@ -574,10 +581,19 @@ Server_AbstractParticipant::cmdJudge(const Command_Judge &cmd, ResponseContainer
     }
 
     for (int i = 0; i < cmd.game_command_size(); ++i) {
+        // #4662: a player the judge removed has no zones left for the commands after it.
+        if (!player->isSeatedInGame() || !isSeatedInGame()) {
+            break;
+        }
         player->processGameCommand(cmd.game_command(i), rc, ges);
     }
 
     return Response::RespOk;
+}
+
+bool Server_AbstractParticipant::isSeatedInGame() const
+{
+    return game && !game->isGameClosed() && game->getParticipants().value(playerId) == this;
 }
 
 Response::ResponseCode Server_AbstractParticipant::cmdAddTestPlayer(const Command_AddTestPlayer &cmd,
@@ -1228,6 +1244,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     const ServerJournal::Pending journaled = ServerJournal::begin(g, getPlayerId(), command);
     // UNDO-S3: a command that pushes no record of its own is undone from the difference it made. An undo, a mana tap
     // and the mana undo have their own stacks.
+    const bool promptWasOpen = undoentries::promptMakesRecord(g);
     std::optional<undoentries::Scope> undoScope;
     // #2445: chat changes nothing on the board; an entry for its post-command recompute would make Undo take back the
     // chat instead of the last action.
@@ -1237,6 +1254,9 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         undoentries::CardIdentity card;
         const QString label = undoentries::labelForCommand(g, getPlayerId(), command, &labelHidden, &card);
         undoScope.emplace(g, getPlayerId(), label, undoentries::ScopeKind::Command, labelHidden, card);
+        if (type == GameCommand::PROMPT_RESPONSE) {
+            undoentries::notePromptAnswerCommand(g);
+        }
     }
     const MovedPermanentSpell movedSpell = movedPermanentSpell(g, getPlayerId(), command);
     auto *drawingPlayer = qobject_cast<Server_Player *>(g->getPlayers().value(getPlayerId()));
@@ -1421,7 +1441,13 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         // action
         // A refused command is kept when it changed something anyway (finish pushes nothing for an empty delta): a
         // half-done command's changes must stay undoable.
-        undoScope->finish(!justPaused && !undoentries::promptMakesRecord(g) &&
+        // #3313: a refused pass changed nothing, while the comparison takes a waiting trigger for a change (#4364).
+        const bool refusedPass =
+            response != Response::RespOk && (type == GameCommand::NEXT_TURN || type == GameCommand::SET_ACTIVE_PHASE ||
+                                             type == GameCommand::KEEP_HAND_SIZE);
+        undoScope->finish(!refusedPass && !justPaused &&
+                          (!undoentries::promptMakesRecord(g) ||
+                           (promptWasOpen && !undoentries::promptPaused(g) && type != GameCommand::PROMPT_RESPONSE)) &&
                           (getManaActionsRecorded() == manaBefore || undoentries::keepsEntry(g)));
         // finish() may have pushed this command's entry after the flush above: publish it now, not with the next
         // command.

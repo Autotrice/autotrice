@@ -64,8 +64,14 @@ struct CopySpec
                        ///< ChangesZoneAll batch card), ... as written
     QString validTgts; ///< `ValidTgts$` as written, empty when the ability does not target
     ValidSelector tgts;
-    int targetMin = -1; ///< `TargetMin$`, -1 when absent
-    int targetMax = -1; ///< `TargetMax$`, -1 when absent
+    int targetMin = -1; ///< `TargetMin$`, -1 when absent or an expression (see targetMinIsExpr)
+    int targetMax = -1; ///< `TargetMax$`, -1 when absent or an expression (see targetMaxIsExpr)
+    /// A `TargetMin$` / `TargetMax$` written as an amount expression (`X`, `Count$...`): the resolver evaluates it when
+    /// the spell resolves and checks the arrows against it, so the handler only needs the link's actual targets.
+    bool targetMinIsExpr = false;
+    bool targetMaxIsExpr = false;
+    CountExpr targetMinExpr;
+    CountExpr targetMaxExpr;
 
     /// How many copies. Fixed integer unless `numCopiesExpr` is set. CopySpellAbility spells it `Amount$`.
     int numCopies = 1;

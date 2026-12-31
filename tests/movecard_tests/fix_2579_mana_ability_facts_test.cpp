@@ -553,6 +553,8 @@ TEST_F(ManaAbilityFactsTest, AGateOnAnotherAbilityDecidesTheTap)
     Server_Card *asker = put(players[0], "Test Asker");
     Server_Card *able = put(players[0], "Test Able Asker");
     ASSERT_TRUE(asker && able);
+    asker->setSummoningSick(false);
+    able->setSummoningSick(false);
     EXPECT_EQ(tapForMana(players[0], asker), Response::RespContextError); // a firm No, not "tap it by hand"
     EXPECT_FALSE(asker->getTapped());
     EXPECT_EQ(greenPool(players[0]), 0);

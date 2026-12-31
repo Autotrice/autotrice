@@ -170,11 +170,7 @@ public:
         // PLAY-REMEMBER: only a copy that reached the stack was cast, so only that one is remembered.
         madeCopy = copy;
 
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = caster->getPlayerId();
-        undoStep.cardId = copy->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, caster->getPlayerId(), copy->getId());
         undoStep.data.insert(QStringLiteral("copy"), true);
         undoStep.data.insert(QStringLiteral("name"), name);
         undoSteps.append(undoStep);
@@ -257,8 +253,7 @@ public:
                     exiledRecord.insert(QStringLiteral("controllerId"), entry.controllerId);
                     exiledRecord.insert(QStringLiteral("sourcePlayerId"), entry.sourcePlayerId);
                     exiledRecord.insert(QStringLiteral("sourceCardId"), entry.sourceCardId);
-                    exiledRecord.insert(QStringLiteral("sourceCard"),
-                                        qulonglong(reinterpret_cast<quintptr>(entry.sourceCard)));
+                    exiledRecord.insert(QStringLiteral("sourceCard"), qulonglong(entry.sourceSerial));
                     exiledRecord.insert(QStringLiteral("duration"), serverrules::toVariant(entry.duration));
                     exiledRecord.insert(QStringLiteral("sourceZoneChanges"), entry.sourceZoneChanges);
                     break;
@@ -333,11 +328,7 @@ public:
             card->setExileInsteadOfGrave(true);
         }
 
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = caster->getPlayerId();
-        undoStep.cardId = card->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, caster->getPlayerId(), card->getId());
         undoStep.countered.rules = rulesBefore; // the only part of `countered` this step fills
         undoStep.data.insert(QStringLiteral("copy"), false);
         undoStep.data.insert(QStringLiteral("origin"), origin);
@@ -1018,20 +1009,19 @@ public:
              (!controllerParam.isEmpty() && controllerParam != QLatin1String("You")) ||
              (computedAmount && !pickedWithMinZero)) &&
             !anyNumber && !chosen.isEmpty()) {
-            PromptSpec spec;
-            spec.kind = PromptSpec::Confirm;
-            spec.responderId = otherController ? player->getPlayerId() : -1;
             QStringList names;
+            bool hidesAmounts = false;
             for (const Candidate &cand : chosen) {
                 names.append(cand.card->getName());
                 // #3761: a card only this player has seen (the top of their library) is named to nobody else.
-                spec.hidesAmounts = spec.hidesAmounts || !effectsupport::isPublicCard(cand.card);
+                hidesAmounts = hidesAmounts || !effectsupport::isPublicCard(cand.card);
             }
-            spec.text = QStringLiteral("Cast %1%2?")
-                            .arg(names.join(QStringLiteral(", ")),
-                                 payCost ? QString() : QStringLiteral(" without paying its mana cost"));
-            spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                            {QStringLiteral("no"), QStringLiteral("No")}};
+            PromptSpec spec =
+                confirmPrompt(otherController ? player->getPlayerId() : -1,
+                              QStringLiteral("Cast %1%2?")
+                                  .arg(names.join(QStringLiteral(", ")),
+                                       payCost ? QString() : QStringLiteral(" without paying its mana cost")));
+            spec.hidesAmounts = hidesAmounts;
             QStringList keys;
             if (!ctx.ask || !ctx.ask(spec, keys)) {
                 return {}; // resolver checks halted / prompt cursor
@@ -1292,6 +1282,10 @@ public:
         const Server_AbstractPlayer::CrossOwnerMoves cross(p);
         moveCards(ges, p, stack, {card}, origZone, slot);
         if (origZone->getCards().contains(card)) {
+            if (step.data.contains(QStringLiteral("fromId"))) {
+                effectsupport::restoreMovedCardId(game, card, origZone,
+                                                  step.data.value(QStringLiteral("fromId")).toInt());
+            }
             card->restoreRules(step.countered.rules);
         }
         const QVariantMap record = step.data.value(QStringLiteral("exiledRecord")).toMap();
@@ -1306,8 +1300,8 @@ public:
             entry.controllerId = record.value(QStringLiteral("controllerId")).toInt();
             entry.sourcePlayerId = record.value(QStringLiteral("sourcePlayerId")).toInt();
             entry.sourceCardId = record.value(QStringLiteral("sourceCardId")).toInt();
-            entry.sourceCard = reinterpret_cast<const Server_Card *>(
-                quintptr(record.value(QStringLiteral("sourceCard")).toULongLong()));
+            entry.sourceCard =
+                serverrules::findCardBySerial(game, quintptr(record.value(QStringLiteral("sourceCard")).toULongLong()));
             entry.exiledWith = true;
             entry.sourceZoneChanges = record.value(QStringLiteral("sourceZoneChanges"), -1).toInt();
             // A record written before durations were recorded has only the flag.

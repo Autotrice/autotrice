@@ -534,8 +534,8 @@ TEST_F(UndoPaidSpellTest, ALifeChangeIsNotUndonePastAnotherPlayersAction)
     EXPECT_EQ(counterOf(other, "life")->getCount(), theirs - 2);
 }
 
-/// The undo of an action that emptied the pool puts the old mana history back, and the whole pool that fits it.
-TEST_F(UndoPaidSpellTest, TheUndoOfAnEmptiedPoolLeavesNoManaWithoutItsHistory)
+/// The undo of an action that emptied the pool puts its own mana history back, keeping mana made since.
+TEST_F(UndoPaidSpellTest, TheUndoOfAnEmptiedPoolKeepsNewerManaInItsHistory)
 {
     startGame();
     Server_Player *p = active();
@@ -551,7 +551,10 @@ TEST_F(UndoPaidSpellTest, TheUndoOfAnEmptiedPoolLeavesNoManaWithoutItsHistory)
     ASSERT_EQ(counterOf(p, "u")->getCount(), 1);
     ASSERT_EQ(undo(p), Response::RespOk);
     EXPECT_EQ(green(p), 1);
+    EXPECT_EQ(counterOf(p, "u")->getCount(), 1) << "the newer tap is kept";
+    ASSERT_EQ(undoMana(p), Response::RespOk);
     EXPECT_EQ(counterOf(p, "u")->getCount(), 0);
+    EXPECT_EQ(green(p), 1);
     ASSERT_EQ(undoMana(p), Response::RespOk);
     EXPECT_EQ(green(p), 0);
     EXPECT_FALSE(grove->getTapped());
@@ -828,9 +831,15 @@ TEST_F(UndoPaidSpellTest, ARefusedUndoPutsThePaymentBack)
     Server_Player *p = active();
     Server_Card *grove = put(p, "Test Grove");
     Server_Card *sprout = put(p, "Test Sprout", ZoneNames::HAND);
+    Server_Card *bystander = put(p, "Test Growth", ZoneNames::HAND);
     ASSERT_EQ(cast(p, sprout), Response::RespOk);
     ASSERT_EQ(pay(p, sprout, {grove}), Response::RespOk);
-    put(p, "Test Growth", ZoneNames::HAND); // outside any command, so the entry doesn't know of it
+    // A card the cast left in hand leaves it outside any command: the entry names it and cannot put it back.
+    CardToMove away;
+    away.set_card_id(bystander->getId());
+    GameEventStorage awayGes;
+    ASSERT_EQ(p->moveCard(awayGes, zone(p, ZoneNames::HAND), {&away}, zone(p, ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
     const QStringList now = dump();
 
     EXPECT_NE(undo(p), Response::RespOk);
@@ -987,10 +996,15 @@ TEST_F(UndoPaidSpellTest, ARewindThatIsRefusedHalfwayChangesNothing)
     Server_Card *other = put(p, "Test Grove");
     Server_Card *first = put(p, "Test Sprout", ZoneNames::HAND);
     Server_Card *second = put(p, "Test Sprout", ZoneNames::HAND);
+    Server_Card *bystander = put(p, "Test Growth", ZoneNames::HAND);
     ASSERT_EQ(cast(p, first), Response::RespOk);
     const int target = game->lastUndoEntry().id;
     ASSERT_EQ(pay(p, first, {grove}), Response::RespOk);
-    put(p, "Test Growth", ZoneNames::HAND); // outside any command, so the entry of the first cast doesn't know of it
+    CardToMove away;
+    away.set_card_id(bystander->getId());
+    GameEventStorage awayGes;
+    ASSERT_EQ(p->moveCard(awayGes, zone(p, ZoneNames::HAND), {&away}, zone(p, ZoneNames::GRAVE), 0, 0),
+              Response::RespOk); // outside any command: the entry of the first cast names it in hand
     ASSERT_EQ(cast(p, second), Response::RespOk);
     ASSERT_EQ(pay(p, second, {other}), Response::RespOk);
     ASSERT_EQ(resolve(p, second), Response::RespOk);
@@ -1085,6 +1099,7 @@ TEST_F(UndoPaidSpellTest, ARefusedRewindKeepsWhatOlderEntriesSayOfASacrificedTok
     Server_Card *grove = put(p, "Test Grove");
     Server_Card *sprout = put(p, "Test Sprout", ZoneNames::HAND);
     Server_Card *second = put(p, "Test Sprout", ZoneNames::HAND);
+    Server_Card *blocker = put(p, "Test Growth", ZoneNames::HAND);
     GameCommand command;
     auto *made = command.MutableExtension(Command_CreateToken::ext);
     made->set_zone(ZoneNames::TABLE);
@@ -1135,6 +1150,13 @@ TEST_F(UndoPaidSpellTest, ARefusedRewindKeepsWhatOlderEntriesSayOfASacrificedTok
     ASSERT_EQ(pay(p, sprout, {grove}), Response::RespOk);
     ASSERT_EQ(tap(p, gem), Response::RespOk);
     ASSERT_EQ(gemOnTable(), nullptr);
+    {
+        CardToMove away;
+        away.set_card_id(blocker->getId());
+        GameEventStorage awayGes;
+        ASSERT_EQ(p->moveCard(awayGes, zone(p, ZoneNames::HAND), {&away}, zone(p, ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk); // outside any command: the first cast's entry names it in hand
+    }
     Server_Card *drawn = put(p, "Test Growth", ZoneNames::HAND); // outside any command: the entry doesn't know of it
     ASSERT_EQ(cast(p, second), Response::RespOk);
     undoentries::clearKeyframes(game);
@@ -1151,6 +1173,13 @@ TEST_F(UndoPaidSpellTest, ARefusedRewindKeepsWhatOlderEntriesSayOfASacrificedTok
     ASSERT_EQ(p->moveCard(ges, zone(p, ZoneNames::HAND), {&move}, zone(p, ZoneNames::DECK), 0, 0), Response::RespOk);
     ASSERT_EQ(undoMana(p), Response::RespOk);
     ASSERT_NE(gemOnTable(), nullptr);
+    {
+        CardToMove back;
+        back.set_card_id(blocker->getId());
+        GameEventStorage backGes;
+        ASSERT_EQ(p->moveCard(backGes, zone(p, ZoneNames::GRAVE), {&back}, zone(p, ZoneNames::HAND), 0, 0),
+                  Response::RespOk);
+    }
     ASSERT_EQ(undo(p), Response::RespOk) << "the first cast";
     EXPECT_FALSE(grove->getTapped());
     ASSERT_EQ(undo(p), Response::RespOk) << "the spell that killed the Leader";
@@ -1160,7 +1189,122 @@ TEST_F(UndoPaidSpellTest, ARefusedRewindKeepsWhatOlderEntriesSayOfASacrificedTok
     EXPECT_EQ(serverrules::rememberedCard(game, imprinted.first()), gemOnTable());
 }
 
-/// Undo mana is refused only over a milled card that has moved since, which its check doesn't see.
+/// #3695 comment: a rewind past a resolved paid ability takes its payment back too, so the older mana can be undone.
+TEST_F(UndoPaidSpellTest, RewindPastAResolvedPaidAbilityLeavesOlderManaUndoable)
+{
+    startGame();
+    Server_Player *p = active();
+    Server_Card *grove = put(p, "Test Grove");
+    Server_Card *engine = put(p, "Test Engine");
+    Server_Card *sprout = put(p, "Test Sprout", ZoneNames::HAND);
+    ASSERT_EQ(tap(p, grove), Response::RespOk);
+    ASSERT_EQ(green(p), 1);
+    ASSERT_EQ(cast(p, sprout), Response::RespOk);
+    const int target = game->lastUndoEntry().id;
+    ASSERT_EQ(activate(p, engine), Response::RespOk);
+    ASSERT_EQ(green(p), 0);
+    Server_Card *ability = nullptr;
+    for (Server_Card *card : zone(p, ZoneNames::STACK)->getCards()) {
+        if (card != sprout) {
+            ability = card;
+        }
+    }
+    ASSERT_NE(ability, nullptr);
+    const int life = counterOf(p, "life")->getCount();
+    ASSERT_EQ(resolve(p, ability), Response::RespOk);
+    ASSERT_EQ(counterOf(p, "life")->getCount(), life + 1);
+
+    ASSERT_EQ(undo(p, target), Response::RespOk) << "the rewind";
+    EXPECT_TRUE(isIn(p, ZoneNames::HAND, sprout));
+    EXPECT_EQ(green(p), 1);
+    EXPECT_EQ(counterOf(p, "life")->getCount(), life);
+    EXPECT_EQ(undoMana(p), Response::RespOk) << "the older tap";
+    EXPECT_FALSE(grove->getTapped());
+    EXPECT_EQ(green(p), 0);
+}
+
+/// Undoing a resolved paid ability keeps its payment usable (or takes it back), never stuck behind a missing token.
+TEST_F(UndoPaidSpellTest, UndoOfAResolvedPaidAbilityLeavesItsPaymentUndoable)
+{
+    startGame();
+    Server_Player *p = active();
+    Server_Card *grove = put(p, "Test Grove");
+    Server_Card *engine = put(p, "Test Engine");
+    ASSERT_EQ(tap(p, grove), Response::RespOk);
+    ASSERT_EQ(activate(p, engine), Response::RespOk);
+    ASSERT_EQ(green(p), 0);
+    Server_Card *ability = nullptr;
+    for (Server_Card *card : zone(p, ZoneNames::STACK)->getCards()) {
+        ability = card;
+    }
+    ASSERT_NE(ability, nullptr);
+    const int life = counterOf(p, "life")->getCount();
+    ASSERT_EQ(resolve(p, ability), Response::RespOk);
+    ASSERT_EQ(counterOf(p, "life")->getCount(), life + 1);
+
+    ASSERT_EQ(undo(p), Response::RespOk) << "the resolved ability";
+    EXPECT_EQ(counterOf(p, "life")->getCount(), life);
+    ASSERT_EQ(undoMana(p), Response::RespOk) << "the ability's payment";
+    EXPECT_EQ(green(p), 1);
+    EXPECT_TRUE(grove->getTapped());
+    ASSERT_EQ(undoMana(p), Response::RespOk) << "the older tap is not blocked";
+    EXPECT_FALSE(grove->getTapped());
+    EXPECT_EQ(green(p), 0);
+}
+
+/// #3695 case 6 rider: the "can Undo mana?" check runs the rider's undo in check-only mode too.
+TEST_F(UndoPaidSpellTest, CanUndoManaRunsTheRidersCheckOnly)
+{
+    startGame();
+    Server_Player *p = active();
+    Server_Card *miller = put(p, "Test Miller");
+    ASSERT_EQ(tap(p, miller), Response::RespOk);
+    ASSERT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 1);
+    Server_Card *milled = zone(p, ZoneNames::GRAVE)->getCards().first();
+    CardToMove move;
+    move.set_card_id(milled->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(p->moveCard(ges, zone(p, ZoneNames::GRAVE), {&move}, zone(p, ZoneNames::EXILE), 0, 0), Response::RespOk);
+    EXPECT_FALSE(p->canUndoManaSince(0)) << "the rider's check refuses, so Undo mana would too";
+    ASSERT_EQ(p->moveCard(ges, zone(p, ZoneNames::EXILE), {&move}, zone(p, ZoneNames::GRAVE), 0, 0), Response::RespOk);
+    EXPECT_TRUE(p->canUndoManaSince(0));
+}
+
+/// Undoing a single unpaid cast keeps a newer stuck paid ability on the same stack without emitting UNDO_MANA_FAILED
+/// naming that newer ability.
+TEST_F(UndoPaidSpellTest, UndoOfACastDoesNotEmitManaFailedNoticeForKeptNewerPaidAbility)
+{
+    startGame();
+    Server_Player *p = active();
+    Server_Card *grove = put(p, "Test Grove");
+    Server_Card *other = put(p, "Test Grove");
+    Server_Card *engine = put(p, "Test Engine");
+    Server_Card *sprout = put(p, "Test Sprout", ZoneNames::HAND);
+    ASSERT_EQ(tap(p, grove), Response::RespOk);
+    ASSERT_EQ(cast(p, sprout), Response::RespOk);
+    ASSERT_EQ(activate(p, engine), Response::RespOk);
+    Server_Card *ability = nullptr;
+    for (Server_Card *card : zone(p, ZoneNames::STACK)->getCards()) {
+        if (card != sprout) {
+            ability = card;
+        }
+    }
+    ASSERT_NE(ability, nullptr);
+    // Make Undo mana stuck so undoEntryWithPayments would otherwise report UNDO_MANA_FAILED for a kept paid ability.
+    ASSERT_EQ(tap(p, other), Response::RespOk);
+    bury(p, other);
+    ASSERT_NE(undoMana(p), Response::RespOk);
+
+    Response::ResponseCode response = Response::RespContextError;
+    const auto notices = undoNotices(p, response);
+    EXPECT_EQ(response, Response::RespOk);
+    EXPECT_TRUE(isIn(p, ZoneNames::HAND, sprout));
+    EXPECT_TRUE(zone(p, ZoneNames::STACK)->getCards().contains(ability));
+    EXPECT_EQ(countOf(notices, Event_GameLogNotice::UNDO_MANA_FAILED), 0);
+}
+
+/// #3695 case 6 rider: Undo mana is stuck over a milled card that has moved since; its check sees that from the
+/// start, so the cast's undo goes on without the payment.
 class RefusedUndoManaTest : public UndoPaidSpellTest
 {
 protected:
@@ -1217,18 +1361,18 @@ protected:
     }
 };
 
-TEST_F(RefusedUndoManaTest, TheUndoOfTheCastGoesOnAfterTheRefusal)
+TEST_F(RefusedUndoManaTest, TheUndoOfTheCastGoesOnWithUndoManaStuck)
 {
     ASSERT_NO_FATAL_FAILURE(payAndBlock());
-    expectUndoRefused();
+    ASSERT_FALSE(p->canUndoManaSince(0)) << "the rider's check already knows Undo mana refuses";
     const QStringList now = dump();
     ASSERT_NE(undoMana(p), Response::RespOk);
     expectSame(now);
     expectUndoGoesOn();
 }
 
-/// The refusal holds for the whole rewind, though its first step already changes the game.
-TEST_F(RefusedUndoManaTest, ARewindOverTheCastGoesOnAfterTheRefusal)
+/// The cast's undo goes on without the payment while Undo mana stays stuck.
+TEST_F(RefusedUndoManaTest, ARewindOverTheCastGoesOnWithUndoManaStuck)
 {
     ASSERT_NO_FATAL_FAILURE(payAndBlock());
     ASSERT_EQ(cast(p, second), Response::RespOk);
@@ -1240,13 +1384,12 @@ TEST_F(RefusedUndoManaTest, ARewindOverTheCastGoesOnAfterTheRefusal)
     EXPECT_TRUE(grove->getTapped());
 }
 
-TEST_F(RefusedUndoManaTest, AnotherPlayersActionEndsTheRefusal)
+TEST_F(RefusedUndoManaTest, AnotherPlayersActionDoesNotUnstickUndoMana)
 {
     ASSERT_NO_FATAL_FAILURE(payAndBlock());
     Server_Card *othersGrove = put(other, "Test Grove");
     ASSERT_NE(undoMana(p), Response::RespOk);
     ASSERT_EQ(tap(other, othersGrove), Response::RespOk);
-    expectUndoRefused();
     ASSERT_NE(undoMana(p), Response::RespOk);
     expectUndoGoesOn();
 }
@@ -1263,19 +1406,20 @@ TEST_F(RefusedUndoManaTest, AChangeOutsideACommandEndsTheRefusal)
     EXPECT_FALSE(grove->getTapped());
 }
 
-TEST_F(RefusedUndoManaTest, AnUndoEndsTheRefusal)
+TEST_F(RefusedUndoManaTest, AnUndoLeavesUndoManaStuck)
 {
     ASSERT_NO_FATAL_FAILURE(payAndBlock());
     ASSERT_EQ(cast(p, second), Response::RespOk);
     ASSERT_NE(undoMana(p), Response::RespOk);
     ASSERT_EQ(undo(p), Response::RespOk) << "the unpaid second cast";
     ASSERT_TRUE(isIn(p, ZoneNames::HAND, second));
-    expectUndoRefused();
+    const QStringList now = dump();
     ASSERT_NE(undoMana(p), Response::RespOk);
+    expectSame(now);
     expectUndoGoesOn();
 }
 
-TEST_F(RefusedUndoManaTest, ARewindEndsTheRefusal)
+TEST_F(RefusedUndoManaTest, ARewindLeavesUndoManaStuck)
 {
     ASSERT_NO_FATAL_FAILURE(payAndBlock());
     ASSERT_EQ(cast(p, second), Response::RespOk);
@@ -1284,7 +1428,6 @@ TEST_F(RefusedUndoManaTest, ARewindEndsTheRefusal)
     ASSERT_NE(undoMana(p), Response::RespOk);
     ASSERT_EQ(undo(p, target), Response::RespOk);
     ASSERT_TRUE(isIn(p, ZoneNames::HAND, second));
-    expectUndoRefused();
     ASSERT_NE(undoMana(p), Response::RespOk);
     expectUndoGoesOn();
 }

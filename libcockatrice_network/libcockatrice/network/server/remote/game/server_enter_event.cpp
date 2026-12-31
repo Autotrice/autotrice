@@ -12,6 +12,7 @@
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
+#include "server_cost_parts.h"
 #include "server_effect_statics.h"
 #include "server_enter_copy.h"
 #include "server_etb_counters.h"
@@ -80,13 +81,10 @@ void emitPreMoveRefusal(Server_Game *game,
 {
     gaplog::noteResolveGap(game, QStringLiteral("pick:enter-choice-manual"), card->getName(), {}, {},
                            QStringLiteral("%1: %2").arg(notice.what, notice.reason), notice.gapBucket);
-    Event_GameLogNotice eventNotice;
-    eventNotice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-    eventNotice.set_card_id(card->getId());
-    eventNotice.set_card_name(effecthandlers::nameOf(card).toStdString());
-    eventNotice.set_zone_name(ZoneNames::TABLE);
-    eventNotice.set_reason(QStringLiteral("%1 by hand: %2").arg(notice.what, notice.reason).toStdString());
-    game->enqueueRefusal(eventNotice, controller->getPlayerId(), card, ges);
+    game->enqueueRefusal(gaplog::resolveRefusedNotice(card->getId(), effecthandlers::nameOf(card), ZoneNames::TABLE,
+                                                      QStringLiteral("%1 by hand: %2").arg(notice.what, notice.reason),
+                                                      true),
+                         controller->getPlayerId(), card, ges);
 }
 
 struct ExistingLossResult
@@ -415,8 +413,9 @@ ExistingTypesResult existingTypesOf(const QList<Server_Player *> &players,
             continue;
         }
         if (grant.condition.conditional) {
-            const rules::BoardView board = serverrules::buildBoard(
+            const std::shared_ptr<const rules::BoardView> boardShared = serverrules::buildBoardShared(
                 players, library, ts.player, ts.card, anyExistingUncertainTypeChanger(players, library, excluded));
+            const rules::BoardView &board = *boardShared;
             const rules::Match g = grant.condition.evaluate(grant.condition.measure(board, ts.face->svars));
             if (g == rules::Match::Unknown) {
                 res.typesUncertain = true;
@@ -588,8 +587,9 @@ ExistingLossResult existingCardLoss(Server_Game *game,
             if (!boardTypesMutable) {
                 boardTypesMutable = anyExistingUncertainTypeChanger(players, library, excluded);
             }
-            const rules::BoardView board =
-                serverrules::buildBoard(players, library, r.player, r.source, *boardTypesMutable);
+            const std::shared_ptr<const rules::BoardView> boardShared =
+                serverrules::buildBoardShared(players, library, r.player, r.source, *boardTypesMutable);
+            const rules::BoardView &board = *boardShared;
             gate = r.spec.condition.evaluate(r.spec.condition.measure(board, r.face->svars));
             if (gate == rules::Match::No) {
                 return rules::Match::No;
@@ -673,7 +673,7 @@ forgeOriginOf(const Server_Card *card, const rules::CardFacts &facts, const rule
         zone = facts.enteredFromZone;
     }
     if (zone.isEmpty() && history && card) {
-        zone = history->entered.value(reinterpret_cast<quintptr>(card));
+        zone = history->entered.value(card->getSerial());
     }
     if (zone == QLatin1String(ZoneNames::STACK)) {
         return QStringLiteral("Stack");
@@ -995,7 +995,7 @@ bool entersUntappedByLine(
 
 void refreshTokenMove(rules::TurnHistory &history, const rules::CardScriptLibrary &library, const Server_Card *token)
 {
-    const QPair<quintptr, int> identity{reinterpret_cast<quintptr>(token), token->getZoneChanges()};
+    const QPair<quintptr, int> identity{token->getSerial(), token->getZoneChanges()};
     for (int i = history.moves.size() - 1; i >= 0; --i) {
         if (history.moves[i].token == identity) {
             rules::CardFacts facts = serverrules::factsOf(library, token, true);
@@ -1262,10 +1262,7 @@ void applyEnterTap(Server_Player *controller,
     if (card->getTapped()) {
         return;
     }
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = QStringLiteral("Tap");
-    step.playerId = controller->getPlayerId();
+    ResolveUndoStep step = effecthandlers::handlerStep(QStringLiteral("Tap"), controller->getPlayerId(), -1);
     if (mutators::setCardTapped(controller, ges, card, true, true, undoSteps ? &step : nullptr) && undoSteps) {
         undoSteps->append(step);
     }
@@ -3074,23 +3071,12 @@ QList<Server_Card *> preMoveDevourCandidates(const rules::CardScriptLibrary &lib
                                              Server_Player *controller,
                                              const QSet<const Server_Card *> &excludedFromBoard)
 {
-    QList<Server_Card *> candidates;
-    const rules::ValidSelector selector = rules::ValidSelector::parse(devour.selector);
-    const Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
-    for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-        if (excludedFromBoard.contains(card) || card->isOfferedTrigger() || !serverrules::exists(card)) {
-            continue;
-        }
-        if (!serverrules::canSacrifice(card, false, controller)) {
-            continue;
-        }
-        const rules::CardFacts facts = serverrules::factsOf(library, card, true, false);
-        const rules::Match m = selector.matches(facts);
-        if (m == rules::Match::Yes || (m == rules::Match::Unknown && facts.typesKnown)) {
-            candidates.append(card);
-        }
-    }
-    return candidates;
+    costparts::SacrificeFilter filter;
+    filter.forCost = false;
+    filter.unknownCountsWhenTypesKnown = true;
+    filter.skip = &excludedFromBoard;
+    filter.skipOfferedTriggers = true;
+    return costparts::sacrificeCandidates(library, rules::ValidSelector::parse(devour.selector), controller, filter);
 }
 
 bool evaluatePreMoveTapAndUntap(Server_Game *game,
@@ -3600,9 +3586,8 @@ static EffectEnterCopyOutcome effectEnterCopyForSource(Server_Game *game,
                     continue;
                 }
                 const RememberedObject &object = entry.remembered.first();
-                const Server_Card *left = object.recorded && object.object.isNull()
-                                              ? nullptr
-                                              : serverrules::findCardByObject(game, object.card);
+                const Server_Card *left =
+                    object.recorded && object.object.isNull() ? nullptr : serverrules::rememberedCard(game, object);
                 // sameObject() can't be used: it needs the card to still be in the recorded zone, and this one
                 // has left it. Exactly one zone change since it was chosen means it is that same object,
                 // and the move out of the battlefield is the one the history noted.
@@ -3611,8 +3596,7 @@ static EffectEnterCopyOutcome effectEnterCopyForSource(Server_Game *game,
                     break;
                 }
                 for (auto move = history->moves.crbegin(); move != history->moves.crend(); ++move) {
-                    if (move->card != reinterpret_cast<quintptr>(left) ||
-                        move->from != QLatin1String(ZoneNames::TABLE)) {
+                    if (move->card != left->getSerial() || move->from != QLatin1String(ZoneNames::TABLE)) {
                         continue;
                     }
                     if (move->facts.nameKnown && !move->facts.name.isEmpty() &&
@@ -4484,16 +4468,17 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 }
                 bool applied = false;
                 for (const QString &counterType : read.counterTypes) {
-                    QString key =
-                        QStringLiteral("rememberedCounters:%1:%2:%3")
-                            .arg(reinterpret_cast<quintptr>(heldByPermanent ? static_cast<const void *>(source.card)
-                                                                            : static_cast<const void *>(source.face)))
-                            .arg(rIdx)
-                            .arg(counterType);
+                    // #4643: a permanent holder by serial; an effect's lines by their face in the script library (a
+                    // face is never deleted mid-game, unlike a token).
+                    const QString holder =
+                        heldByPermanent
+                            ? QStringLiteral("c%1").arg(source.card ? source.card->getSerial() : quintptr(0))
+                            : QString::asprintf("f%p", static_cast<const void *>(source.face));
+                    QString key = QStringLiteral("rememberedCounters:%1:%2:%3").arg(holder).arg(rIdx).arg(counterType);
                     if (grantedOrigin.contains(sourceIdx)) {
                         const auto &origin = grantedOrigin.value(sourceIdx);
                         key += QStringLiteral(":granted:%1:%2")
-                                   .arg(reinterpret_cast<quintptr>(origin.first))
+                                   .arg(origin.first ? origin.first->getSerial() : quintptr(0))
                                    .arg(origin.second);
                     }
                     if (plan.usedLines.contains(key)) {
@@ -4702,7 +4687,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 }
                 const QString key = QStringLiteral("grantedSelfCounters:%1:%2:%3")
                                         .arg(prof)
-                                        .arg(reinterpret_cast<quintptr>(granted.grantor))
+                                        .arg(granted.grantor ? granted.grantor->getSerial() : quintptr(0))
                                         .arg(granted.svar);
                 if (plan.usedLines.contains(key)) {
                     continue;
@@ -4928,18 +4913,11 @@ bool EnterBatch::refuseUnhonourableTokenEntry(Server_Game *game,
                            QStringLiteral("enters under an opponent's control: a token can't be put under the "
                                           "chosen opponent's control"),
                            QStringLiteral("enter"));
-    Event_GameLogNotice eventNotice;
-    eventNotice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-    if (source) {
-        eventNotice.set_card_id(source->getId());
-    }
-    eventNotice.set_card_name(name.toStdString());
-    eventNotice.set_zone_name(ZoneNames::TABLE);
-    eventNotice.set_reason(
-        QStringLiteral("create it by hand with the token's types filled in: this token can't enter under the chosen "
-                       "opponent's control")
-            .toStdString());
-    game->enqueueRefusal(eventNotice, creator->getPlayerId(), source, ges);
+    game->enqueueRefusal(
+        gaplog::resolveRefusedNotice(source ? source->getId() : -1, name, ZoneNames::TABLE,
+                                     QStringLiteral("create it by hand with the token's types filled in: this token "
+                                                    "can't enter under the chosen opponent's control")),
+        creator->getPlayerId(), source, ges);
     return true;
 }
 
@@ -5112,10 +5090,8 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         return false;
                     }
                     QList<int> options;
-                    for (Server_Player *p : serverrules::livePlayers(game)) {
-                        if (p != controller) {
-                            options.append(p->getPlayerId());
-                        }
+                    for (Server_Player *p : serverrules::liveOpponents(game, controller)) {
+                        options.append(p->getPlayerId());
                     }
                     if (options.isEmpty()) {
                         gaplog::noteResolveGap(game, QStringLiteral("refused:enter-under-chosen-control"), cardLabel,
@@ -5364,12 +5340,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
                         bool paidKeysRead = false;
                         if (spec.opponentChooses()) {
                             // KW-TRIBUTE: the one opponent answers; with several, the controller picks which.
-                            QList<Server_Player *> opponents;
-                            for (Server_Player *p : serverrules::livePlayers(game)) {
-                                if (p != controller) {
-                                    opponents.append(p);
-                                }
-                            }
+                            const QList<Server_Player *> opponents = serverrules::liveOpponents(game, controller);
                             if (opponents.isEmpty()) {
                                 plan.usedLines.insert(chooseKey);
                                 plan.manualFallback = true;

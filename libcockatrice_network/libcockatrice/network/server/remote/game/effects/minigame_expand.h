@@ -14,9 +14,6 @@
 // (a PICK_CARDS prompt: the cards picked make pile 1, the rest pile 2) and the Chooser$ player picks a pile. The chain
 // becomes marker links around the two sub-abilities, so each of them sees its own pile as the remembered cards:
 //   TwoPiles(Split) TwoPiles(Chosen) <ChosenPile> TwoPiles(Unchosen) <UnchosenPile> TwoPiles(Restore)
-//
-// The handlers are registered here, the first time one of these links is expanded, so that this slice does not need
-// the registration files other open PRs edit (effect_handler.cpp, effect_registry.*, CMake lists).
 
 #include "../effect_handler.h"
 #include "../effect_support.h"
@@ -507,6 +504,7 @@ public:
         if (step == QLatin1String("Split")) {
             return planSplit(link, ctx, out);
         }
+        QHash<const RememberedCards *, PileState> &states = planStates();
         const auto it = states.constFind(ctx.remembered);
         if (it == states.constEnd()) {
             return QStringLiteral("these piles were not separated; resolve it by hand");
@@ -516,8 +514,7 @@ public:
         } else if (step == QLatin1String("Unchosen")) {
             ctx.remembered->cards = it->unchosen;
         } else {
-            const bool rememberChosen =
-                link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True");
+            const bool rememberChosen = link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True");
             // KeepRemembered$ True: what was remembered before the piles stays (a second TwoPiles reads it again).
             const bool keep = link.param(QStringLiteral("KeepRemembered")).trimmed() == QLatin1String("True");
             if (it->gathered || keep) {
@@ -761,28 +758,18 @@ private:
                                      pickedPile2 ? pile1Label : pile2Label),
                 effecthandlers::nameOf(ctx.spell)));
         }
-        states.insert(ctx.remembered, state);
+        planStates().insert(ctx.remembered, state);
         return {};
     }
 
-    mutable QHash<const RememberedCards *, PileState> states;
+    /// The piles of the plans running on this thread. A plan never leaves its thread, and every game shares this
+    /// handler.
+    static QHash<const RememberedCards *, PileState> &planStates()
+    {
+        static thread_local QHash<const RememberedCards *, PileState> states;
+        return states;
+    }
 };
-
-inline void ensureHandlers()
-{
-    static bool done = false;
-    if (done) {
-        return;
-    }
-    done = true;
-    EffectHandlerRegistry &registry = EffectHandlerRegistry::instance();
-    if (!registry.find(QStringLiteral("Clash"))) {
-        registry.add(std::make_shared<ClashHandler>());
-    }
-    if (!registry.find(QStringLiteral("TwoPiles"))) {
-        registry.add(std::make_shared<TwoPilesHandler>());
-    }
-}
 
 // ------------------------------------------------------------------------------------------------- expansion
 
@@ -806,7 +793,6 @@ bool expand(const rules::ScriptAbility &link,
     if (!clash && link.api != QLatin1String("TwoPiles")) {
         return false;
     }
-    ensureHandlers();
     auto subLink = [&](const QString &key, rules::ScriptAbility &sub) {
         const QString name = link.param(key).trimmed();
         if (name.isEmpty()) {
@@ -970,18 +956,16 @@ bool expand(const rules::ScriptAbility &link,
         if (!tops.at(i)) {
             continue;
         }
-        PromptSpec spec;
-        spec.kind = PromptSpec::PickMode;
-        spec.responderId = clashers.at(i)->getPlayerId();
-        spec.text = QStringLiteral("Clash: %1 revealed %2 (mana value %3) and %4 revealed %5 (mana value %6). Put %7 "
-                                   "on the top or the bottom of your library?")
-                        .arg(playerName(caster), tops.at(0) ? tops.at(0)->getName() : QStringLiteral("nothing"))
-                        .arg(values.at(0))
-                        .arg(playerName(opponent), tops.at(1) ? tops.at(1)->getName() : QStringLiteral("nothing"))
-                        .arg(values.at(1))
-                        .arg(tops.at(i)->getName());
-        spec.options = {{QStringLiteral("top"), QStringLiteral("Top")},
-                        {QStringLiteral("bottom"), QStringLiteral("Bottom")}};
+        PromptSpec spec = twoOptionPrompt(
+            PromptSpec::PickMode, clashers.at(i)->getPlayerId(),
+            QStringLiteral("Clash: %1 revealed %2 (mana value %3) and %4 revealed %5 (mana value %6). Put %7 "
+                           "on the top or the bottom of your library?")
+                .arg(playerName(caster), tops.at(0) ? tops.at(0)->getName() : QStringLiteral("nothing"))
+                .arg(values.at(0))
+                .arg(playerName(opponent), tops.at(1) ? tops.at(1)->getName() : QStringLiteral("nothing"))
+                .arg(values.at(1))
+                .arg(tops.at(i)->getName()),
+            QStringLiteral("top"), QStringLiteral("bottom"), QStringLiteral("Top"), QStringLiteral("Bottom"));
         spec.min = 1;
         spec.max = 1;
         if (!ask(spec, keys)) {
@@ -998,13 +982,11 @@ bool expand(const rules::ScriptAbility &link,
                            moves.isEmpty() ? QStringLiteral("%1:-1:top").arg(caster->getPlayerId()) : moves.join(',')});
     // CLASHED-TRIGGER: who clashed and whether each of them won, for Mode$ Clashed (fired as ClashEffect executes).
     // A tie leaves both players not winning.
-    clashed.params.append(
-        {QStringLiteral("ClashResults"),
-         QStringLiteral("%1:%2,%3:%4")
-             .arg(caster->getPlayerId())
-             .arg(won ? 1 : 0)
-             .arg(opponent->getPlayerId())
-             .arg(values.at(1) > values.at(0) ? 1 : 0)});
+    clashed.params.append({QStringLiteral("ClashResults"), QStringLiteral("%1:%2,%3:%4")
+                                                               .arg(caster->getPlayerId())
+                                                               .arg(won ? 1 : 0)
+                                                               .arg(opponent->getPlayerId())
+                                                               .arg(values.at(1) > values.at(0) ? 1 : 0)});
     clashed.params.append(
         {QStringLiteral("ClashLog"),
          QStringLiteral("Clash: %1 revealed %2 (%3), %4 revealed %5 (%6); %7")

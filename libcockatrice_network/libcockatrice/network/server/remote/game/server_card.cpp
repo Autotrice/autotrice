@@ -38,6 +38,7 @@
 #include <QSharedPointer>
 #include <QVariant>
 #include <QtGlobal>
+#include <atomic>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
@@ -47,11 +48,20 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <string>
 
+namespace
+{
+quintptr nextCardSerial()
+{
+    static std::atomic<quintptr> next{1};
+    return next.fetch_add(1, std::memory_order_relaxed);
+}
+} // namespace
+
 Server_Card::Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone)
-    : zone(_zone), id(_id), coord_x(_coord_x), coord_y(_coord_y), cardRef(cardRef), tapped(false), attacking(false),
-      facedown(false), ptOverride(false), destroyOnZoneChange(false), doesntUntap(false), commander(false),
-      parentCard(nullptr), enchantedPlayerId(-1), enchantedGraveCardId(-1), enchantedGraveOwnerId(-1),
-      stashedCard(nullptr)
+    : zone(_zone), id(_id), serial(nextCardSerial()), coord_x(_coord_x), coord_y(_coord_y), cardRef(cardRef),
+      tapped(false), attacking(false), facedown(false), ptOverride(false), destroyOnZoneChange(false),
+      doesntUntap(false), commander(false), parentCard(nullptr), enchantedPlayerId(-1), enchantedGraveCardId(-1),
+      enchantedGraveOwnerId(-1), enchantedGraveZoneChanges(-1), enchantedGraveHostObject(0), stashedCard(nullptr)
 {
 }
 
@@ -142,6 +152,7 @@ void Server_Card::setOfferedAbility(int index, Server_Card *source, bool keepZon
     offeredTriggerSource = source;
     if (!keepZoneChanges) {
         rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
+        rules.offeredSourceSerial = source ? source->getSerial() : 0;
         rules.offeredSourceOnBattlefield =
             source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
         rules.offeredChosenNumber = source ? source->getChosenNumber() : std::nullopt;
@@ -155,6 +166,7 @@ void Server_Card::setOfferedTrigger(int index, Server_Card *source, bool keepZon
     offeredTriggerSource = source;
     if (!keepZoneChanges) {
         rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
+        rules.offeredSourceSerial = source ? source->getSerial() : 0;
         rules.offeredSourceOnBattlefield =
             source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
         rules.offeredChosenNumber = source ? source->getChosenNumber() : std::nullopt;
@@ -244,10 +256,70 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     harnessed = false; // nor harnessed
     cloaked = false;   // KW-CLOAK: a new object is not cloaked; a turn-face-up keeps it so undo restores the ward
     unlockedDoors.clear();
+    pendingEnterDraw.reset();
     offeredSourceFacts.reset();
     offeredSourceOnBattlefield = false;
+    offeredSourceSerial = 0;
     timestamp = 0;
     defaultControllerId = -1;
+}
+
+void CardRulesState::clearCastPayment()
+{
+    xPaid = -1;
+    costCountersRemoved = -1;
+    costRollResult = -1;
+    costRollName.clear();
+    manaSpent.clear();
+    convoked = -1;
+    convokedObjects.clear();
+    spentFrom = {};
+    altCostPaid = -1;
+    cleaveCast = false;
+    altCostKind.clear();
+    timesKicked = -1;
+    timesReplicated = -1;
+    timesCostRepeated = -1;
+    optionalCostPaid = -1;
+    bargained = -1;
+    teamwork = -1;
+    giftPromisedTo = -2;
+    buybackPaid = false;
+    evoked = false;
+    surged = false;
+    blitzed = false;
+    mayFlashSacrificed = false;
+    dashed = false;
+    impended = false;
+    bestowed = false;
+    warped = false;
+    webSlinged = false;
+    prototyped = false;
+    overloaded = false;
+    mutateCast = false;
+    paidSacrificed.reset();
+    paidDiscarded.reset();
+    paidExiled.reset();
+    paidRevealed.reset();
+    paidReturned.reset();
+    paidTapped.reset();
+    paidTappedObjects.clear();
+    paidSacrificedObjects.clear();
+    paidDiscardedObjects.clear();
+    paidExiledObjects.clear();
+    spendMatchesPrintedCost = false; // #4649: a new object's spend says nothing about the printed cost
+}
+
+void CardRulesState::clearCastChoices()
+{
+    castModes.clear();
+    castModesChosen = false;
+    extraCostChoice = -1;
+    announcedNumber = -1;
+    announcedCounts.clear();
+    splicedCardIds.clear();
+    splicedCardNames.clear();
+    spliceChosen = false;
 }
 
 void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &toZone)
@@ -268,6 +340,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         surveilledEpoch = -1;
         exhausted.clear();              // EXHAUST: the new object has activated nothing
         mayLookFaceDownPlayers.clear(); // DIG-WITHMAYLOOK: a look permission lasts only where it was granted
+        pendingEnterDraw.reset();       // #4649: a draw planned for one entry is not the new object's (rule 400.7)
     }
     // KW-MADNESS: waiting in exile ends with any move; a madness cast lasts while the card stays on the stack.
     if (!toStack || (fromZone != toZone && madness == 1)) {
@@ -303,68 +376,14 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     // A card put on a stack from elsewhere is a new cast: X and the kicker are paid again. (The cast info itself is
     // set by Server_Player once the commander tax is known; any other destination clears it.)
     if (toStack && fromZone != ZoneNames::STACK) {
-        xPaid = -1;
-        costCountersRemoved = -1;
-        costRollResult = -1;
-        costRollName.clear();
+        clearCastPayment();
+        clearCastChoices();
         castInOwnMainPhase = -1;
         castOption.clear();
         castOptionExilesOnLeave = false;
         castOptionLeaveReason.clear();
-        manaSpent.clear();
-        convoked = -1;
-        convokedObjects.clear();
-        spentFrom = {};
-        altCostPaid = -1;
-        cleaveCast = false;
-        altCostKind.clear();
-        timesKicked = -1;
-        timesReplicated = -1;
-        timesCostRepeated = -1;
-        optionalCostPaid = -1;
-        bargained = -1;
-        teamwork = -1;
-        giftPromisedTo = -2;
-        buybackPaid = false;
-        evoked = false;
-        surged = false;
-        blitzed = false;
-        mayFlashSacrificed = false;
-        dashed = false;
-        impended = false;
-        bestowed = false;
-        warped = false;
-        webSlinged = false;
-        prototyped = false;
-        overloaded = false;
-        mutateCast = false;
-        paidSacrificed.reset();
-        paidDiscarded.reset();
-        paidExiled.reset();
-        paidRevealed.reset();
-        paidReturned.reset();
-        paidTapped.reset();
-        paidTappedObjects.clear();
-        paidSacrificedObjects.clear();
-        paidDiscardedObjects.clear();
-        paidExiledObjects.clear();
-        castModes.clear();
-        castModesChosen = false;
-        extraCostChoice = -1;
-        announcedNumber = -1;
-        announcedCounts.clear();
-        splicedCardIds.clear();
-        splicedCardNames.clear();
-        spliceChosen = false;
     } else if (!toStack) {
-        castModes.clear();
-        castModesChosen = false;
-        extraCostChoice = -1;
-        announcedNumber = -1;
-        announcedCounts.clear();
-        splicedCardIds.clear();
-        splicedCardNames.clear();
-        spliceChosen = false;
+        clearCastChoices();
         castFromZone.clear();
         castTaxOwed = 0;
         castInOwnMainPhase = -1;
@@ -372,48 +391,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         castOptionExilesOnLeave = false;
         castOptionLeaveReason.clear();
     }
+    // The X it was cast with and what was paid are only read while it is on the stack or the battlefield.
     if (!toTable && !toStack) {
-        costCountersRemoved = -1;
-        costRollResult = -1;
-        costRollName.clear();
-        xPaid = -1; // the X it was cast with is only read while it is on the stack or the battlefield
-        manaSpent.clear();
-        convoked = -1;
-        convokedObjects.clear();
-        spentFrom = {};
-        altCostPaid = -1;
-        cleaveCast = false;
-        altCostKind.clear();
-        timesKicked = -1;
-        timesReplicated = -1;
-        timesCostRepeated = -1;
-        optionalCostPaid = -1;
-        bargained = -1;
-        teamwork = -1;
-        giftPromisedTo = -2;
-        buybackPaid = false;
-        evoked = false;
-        surged = false;
-        blitzed = false;
-        mayFlashSacrificed = false;
-        dashed = false;
-        impended = false;
-        bestowed = false;
-        warped = false;
-        webSlinged = false;
-        prototyped = false;
-        overloaded = false;
-        mutateCast = false;
-        paidSacrificed.reset();
-        paidDiscarded.reset();
-        paidExiled.reset();
-        paidRevealed.reset();
-        paidReturned.reset();
-        paidTapped.reset();
-        paidTappedObjects.clear();
-        paidSacrificedObjects.clear();
-        paidDiscardedObjects.clear();
-        paidExiledObjects.clear();
+        clearCastPayment();
     }
     if (!toTable) {
         unearthed = false;
@@ -454,6 +434,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         combatBlockSnapshot.reset();        // COMBAT-SAC-SOURCE: the snapshot belongs to the stack entry
         offeredSourceFacts.reset();         // LKI belongs to the stack entry
         offeredSourceOnBattlefield = false; // and so does whether the source was a permanent when it was made
+        offeredSourceSerial = 0;
     }
 }
 
@@ -613,6 +594,8 @@ void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZo
         enchantedPlayerId = -1;
         enchantedGraveCardId = -1;
         enchantedGraveOwnerId = -1;
+        enchantedGraveZoneChanges = -1;
+        enchantedGraveHostObject = 0;
         hostLeftBattlefield = false;
     }
     // A face is only shown on the stack and the battlefield, and survives a move between them.
@@ -660,6 +643,9 @@ QList<RememberedObject> records(const QList<Server_Card *> &cards)
 Server_Card *sameObject(const RememberedObject &object)
 {
     auto *card = object.recorded ? qobject_cast<Server_Card *>(object.object.data()) : nullptr;
+    if (card && object.serial != 0 && card->getSerial() != object.serial) {
+        return nullptr;
+    }
     const Server_CardZone *zone = card ? card->getZone() : nullptr;
     if (!zone || zone->getName() != object.zone ||
         (object.zoneChanges >= 0 && card->getZoneChanges() != object.zoneChanges)) {
@@ -677,6 +663,7 @@ RememberedObject recordObject(Server_Card *card)
     out.zoneChanges = card->getZoneChanges();
     out.object = card;
     out.recorded = true;
+    out.serial = card->getSerial();
     return out;
 }
 

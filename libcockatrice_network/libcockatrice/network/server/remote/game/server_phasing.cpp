@@ -115,7 +115,7 @@ void notePhaseOutAll(const QList<Server_Card *> &changed)
         ZoneBatchCard entry;
         entry.card = card;
         entry.leftBattlefield = true; // phased out: a watcher of its own, as it is no longer seen by the board scan
-        entry.cardKey = quintptr(card);
+        entry.cardKey = card->getSerial();
         serverrules::applyPublicIdentity(entry, card);
         entry.controllerId = player->getPlayerId();
         entry.ownerId = player->getPlayerId();
@@ -158,6 +158,17 @@ void in(GameEventStorage &ges, Server_Card *card, QList<Server_Card *> &changed)
     }
 }
 
+/// CR 702.145c/f: a daybound or nightbound permanent that phases in shows the face for the current day or night (the
+/// day/night scan skips it while it is phased out, CR 702.26b).
+void showDayNightFacesAfterPhaseIn(GameEventStorage &ges, const QList<Server_Card *> &changed)
+{
+    const Server_CardZone *zone = changed.isEmpty() ? nullptr : changed.first()->getZone();
+    Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
+    if (game) {
+        game->showDayNightBoundFaces(ges);
+    }
+}
+
 } // namespace
 
 namespace phasing
@@ -178,6 +189,7 @@ QList<Server_Card *> phaseIn(GameEventStorage &ges, Server_Card *card)
     QList<Server_Card *> changed;
     if (card && card->getPhasedOut()) {
         in(ges, card, changed);
+        showDayNightFacesAfterPhaseIn(ges, changed);
     }
     return changed;
 }
@@ -223,7 +235,9 @@ int phaseInForPlayer(Server_Game *game, Server_Player *player, GameEventStorage 
         notice.set_card_name(effecthandlers::nameOf(changed.first()).toStdString());
         notice.set_value(static_cast<int>(changed.size()) - 1);
         ges.enqueueGameEvent(notice, player->getPlayerId());
-        Q_UNUSED(game);
+        if (game) {
+            game->showDayNightBoundFaces(ges); // CR 702.145c/f: what phased in shows today's face
+        }
     }
     return static_cast<int>(changed.size());
 }

@@ -59,6 +59,7 @@ struct DepartedEventCard
     QPair<quintptr, int> key{0, -1}; ///< its identity then (card, zone changes); only compared, never followed
     rules::CardFacts facts;          ///< last-known facts
     int controllerId = -1;
+    bool operator==(const DepartedEventCard &) const = default;
 };
 
 /// FIZZLE-SINGLE-TARGET: one target a stack object had that left (or phased out, or whose controller left) while it
@@ -343,6 +344,11 @@ struct CardRulesState
         /// "except it has this ability" (Clone GainThisAbility$, activated form): the host's ability line as written,
         /// added to the copy's face (printedFaceOf). Empty = none.
         QString grantedAbility;
+        /// The copied base face is a token script (`copyTokenScript` key) rather than a card script (CR 707.2: a
+        /// token's copiable values come from its token script). `copyFace` is the face name shown within that token
+        /// script (empty = front face). Neither is a copy exception, so isEmpty() ignores them.
+        QString copyTokenScript;
+        QString copyFace;
         [[nodiscard]] bool isEmpty() const
         {
             return grantedAbility.isEmpty() && addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower &&
@@ -422,7 +428,8 @@ struct CardRulesState
     /// R: no; U: yes (the Choose undo step restores it with the parity).
     quint64 chosenParitySequence = 0;
     /// t8-765: a random number drawn while planning an entry that may be re-planned after another prompt. Kept so the
-    /// re-plan reuses the draw; cleared when the choice is committed. Z: any reset; R: no; U: not needed (not state).
+    /// re-plan reuses the draw; cleared when the choice is committed. Z: any zone change and any reset; R: no; U: not
+    /// needed (not state).
     std::optional<int> pendingEnterDraw;
     /// E3: the mode a GenericChoice with `SetChosenMode$ True` recorded, as it entered or by a resolving ability
     /// (statics and triggers read `ChosenMode<Name>`).
@@ -618,7 +625,8 @@ struct CardRulesState
     /// The creatures tapped to convoke it, as the objects they are (`Defined$ Convoked`). Empty with `convoked`.
     QList<RememberedObject> convokedObjects;
     /// Server-only: the mana spent is the printed cost exactly (no conversion, cost modifier, tax, convoke or
-    /// alternative cost), so Count$xColorPaid may split X by colour. Undoing the PayCost clears it.
+    /// alternative cost), so Count$xColorPaid may split X by colour. Undoing the PayCost clears it. Z: as manaSpent
+    /// (clearCastPayment).
     bool spendMatchesPrintedCost = false;
     /// CS8, server-only: where the mana CostPayer spent came from (Treasure, creature, ...) as a range per fact. Z, R,
     /// U: as manaSpent.
@@ -884,6 +892,9 @@ struct CardRulesState
     /// LKI (CR 113.7a): on an ability or trigger token, whether its source was a permanent on the battlefield when the
     /// token was put on the stack. A non-battlefield source that later changes zone reads where it is, not as left.
     bool offeredSourceOnBattlefield = false;
+    /// Never-reused serial of the source card recorded on this ability/trigger token (0: unknown). Survives a retired
+    /// token being deleted (deleteLater) or undone so `ExiledWith` still identifies the exact source object (CR 400.7).
+    quintptr offeredSourceSerial = 0;
     /// LKI (CR 608.2h / 400.7): on an ability or trigger token, the number its source had chosen when the token was put
     /// on the stack (t8-742); unset when the source had none. Z: cleared with the token; R: no (server-only); U: yes.
     std::optional<int> offeredChosenNumber;
@@ -902,6 +913,11 @@ struct CardRulesState
     void resetPermanent(bool keepAnnotations);
     /// The zone-dependent clearing for a move from @p fromZone to @p toZone (names from ZoneNames).
     void resetOnZoneChange(const QString &fromZone, const QString &toZone);
+    /// What paying for a cast recorded (X, mana spent, convoke, alternative and additional costs, the objects paid
+    /// with, spendMatchesPrintedCost): cleared for a new cast and when the card leaves the stack and battlefield.
+    void clearCastPayment();
+    /// The modes, announced numbers and splices chosen for a cast: cleared for a new cast and off the stack.
+    void clearCastChoices();
     /// A permanent entering the battlefield under the rules engine: no loyalty ability used, no activations counted.
     void resetOnEnterBattlefield();
     /// Zeroes the activation counts for every turn.
@@ -935,6 +951,11 @@ struct OfferedMember
     int chosenPlayerId = -1;
     /// Last known information: the number the source had chosen when the member was put on the stack (`powerEQChosen`).
     std::optional<int> chosenNumber;
+    /// LKI (CR 113.7a): the source's zone-change count when the member was offered, and whether it was then a
+    /// battlefield permanent (a leaver's source was on the battlefield when it triggered).
+    int sourceZoneChanges = -1;
+    bool sourceOnBattlefield = false;
+    quintptr sourceSerial = 0;
 };
 
 class Server_Card : public Server_ArrowTarget
@@ -950,6 +971,9 @@ private:
     /// Fell off a permanent that left the battlefield (#1179); see getHostLeftBattlefield.
     bool hostLeftBattlefield = false;
     int id;
+    /// Never-reused identity of this object: survives an undo that makes a token again, so old records still
+    /// name the same game object even if its address or id is reused.
+    quintptr serial;
     /// #4501: the id this object had while controlled by a player, by that player's id, kept across a battlefield or
     /// stack control change so a return to that player can give the old id back. Cleared on any zone change.
     QMap<int, int> previousCardIds;
@@ -999,6 +1023,13 @@ private:
     /// different zone name; R: not sent (no client attach shape for a graveyard host); U: the Attach handler's undo.
     int enchantedGraveCardId = -1;
     int enchantedGraveOwnerId = -1;
+    /// GRAVE-HOST: the graveyard card's zone-change count when recorded, so a card that left that graveyard and
+    /// came back (CR 400.7) is not taken for the same object (-1: not recorded).
+    int enchantedGraveZoneChanges = -1;
+    /// GRAVE-HOST: the host card's serial (getSerial()) when recorded (0: unknown). The card keeps its serial when it
+    /// changes zones under another player's control and only its id changes, so an undo can follow it (#4643: a
+    /// serial, never an address, so a deleted host's address reused by a new card is not taken for it).
+    quintptr enchantedGraveHostObject = 0;
     Server_Card *stashedCard;
     // Merged permanents (mutate, CR 702.140 / 730): the cards merged into this one, oldest first, owned by it and in
     // no zone (like stashedCard). mergedTop says which component is on top: 0 = this card, n = mergedCards[n - 1].
@@ -1103,6 +1134,18 @@ public:
     int getId() const
     {
         return id;
+    }
+    /// Never-reused identity of this card (or ability token), used by turn history, undo entries and put-back effects.
+    quintptr getSerial() const
+    {
+        return serial;
+    }
+    /// Undo making a token again: the new object takes over the identity of the one it replaces.
+    void adoptSerial(quintptr oldSerial)
+    {
+        if (oldSerial != 0) {
+            serial = oldSerial;
+        }
     }
     CardRef getCardRef() const
     {
@@ -1232,6 +1275,11 @@ public:
     {
         return rules.zoneChanges;
     }
+    /// Restores the zone-change count when an undo moves a card back to the zone it left, matching the snapshot path.
+    void setZoneChanges(int n)
+    {
+        rules.zoneChanges = n;
+    }
     /// The source's zoneChanges when this ability/trigger token was put on the stack; -1 when unknown.
     int getOfferedSourceZoneChanges() const
     {
@@ -1253,6 +1301,18 @@ public:
     bool isOfferedSourceOnBattlefield() const
     {
         return rules.offeredSourceOnBattlefield;
+    }
+    void setOfferedSourceOnBattlefield(bool value)
+    {
+        rules.offeredSourceOnBattlefield = value;
+    }
+    quintptr getOfferedSourceSerial() const
+    {
+        return rules.offeredSourceSerial;
+    }
+    void setOfferedSourceSerial(quintptr value)
+    {
+        rules.offeredSourceSerial = value;
     }
     const std::optional<rules::CardFacts> &getOfferedSourceFacts() const
     {
@@ -2230,11 +2290,24 @@ public:
     {
         return enchantedGraveOwnerId;
     }
-    /// GRAVE-HOST: sets (or with -1, -1 clears) the graveyard card this Aura enchants.
-    void setEnchantedGraveHost(int cardId, int ownerId)
+    /// GRAVE-HOST: the recorded host's zone-change count, or -1 when not recorded.
+    int getEnchantedGraveZoneChanges() const
+    {
+        return enchantedGraveZoneChanges;
+    }
+    /// GRAVE-HOST: the recorded host's serial (getSerial()), or 0 when not recorded.
+    quintptr getEnchantedGraveHostObject() const
+    {
+        return enchantedGraveHostObject;
+    }
+    /// GRAVE-HOST: sets (or with -1, -1 clears) the graveyard card this Aura enchants, with its zone-change count
+    /// and serial.
+    void setEnchantedGraveHost(int cardId, int ownerId, int zoneChanges = -1, quintptr hostObject = 0)
     {
         enchantedGraveCardId = cardId;
         enchantedGraveOwnerId = ownerId;
+        enchantedGraveZoneChanges = cardId >= 0 ? zoneChanges : -1;
+        enchantedGraveHostObject = cardId >= 0 ? hostObject : 0;
     }
 
     void setId(int _id)
@@ -2822,8 +2895,15 @@ public:
     /// The member the token stands for now (offeredEvent and its source).
     OfferedMember currentOfferedMember() const
     {
-        return {offeredEvent,    offeredTriggerSource,  rules.xPaid,
-                offeredOriginId, offeredChosenPlayerId, rules.offeredChosenNumber};
+        return {offeredEvent,
+                offeredTriggerSource,
+                rules.xPaid,
+                offeredOriginId,
+                offeredChosenPlayerId,
+                rules.offeredChosenNumber,
+                rules.offeredSourceZoneChanges,
+                rules.offeredSourceOnBattlefield,
+                rules.offeredSourceSerial};
     }
     /// Resolved the current member: the next one becomes current. False (nothing changes) when there is none.
     bool advanceOfferedMember()
@@ -2834,7 +2914,9 @@ public:
         const OfferedMember next = offeredQueue.takeFirst();
         offeredEvent = next.event;
         offeredTriggerSource = next.source;
-        rules.offeredSourceZoneChanges = -1;
+        rules.offeredSourceZoneChanges = next.sourceZoneChanges;
+        rules.offeredSourceOnBattlefield = next.sourceOnBattlefield;
+        rules.offeredSourceSerial = next.sourceSerial;
         rules.offeredChosenNumber = next.chosenNumber;
         rules.xPaid = next.xPaid;
         offeredOriginId = next.originId;
@@ -2847,7 +2929,9 @@ public:
         offeredQueue.prepend(currentOfferedMember());
         offeredEvent = member.event;
         offeredTriggerSource = member.source;
-        rules.offeredSourceZoneChanges = -1;
+        rules.offeredSourceZoneChanges = member.sourceZoneChanges;
+        rules.offeredSourceOnBattlefield = member.sourceOnBattlefield;
+        rules.offeredSourceSerial = member.sourceSerial;
         rules.offeredChosenNumber = member.chosenNumber;
         rules.xPaid = member.xPaid;
         offeredOriginId = member.originId;
@@ -3160,6 +3244,13 @@ public:
     /// isOfferedSourcePublic() is false.
     void getInfo(ServerInfo_Card *info, bool revealFaceDown = false, bool knowsAbilitySource = false);
 };
+
+/// The serial of @p object when it is a Server_Card, else 0 (null, a deleted QPointer or someone else).
+inline quintptr objectSerial(const QObject *object)
+{
+    const auto *card = qobject_cast<const Server_Card *>(object);
+    return card ? card->getSerial() : 0;
+}
 
 inline Server_Card *TriggerEventRecord::cardPtr() const
 {

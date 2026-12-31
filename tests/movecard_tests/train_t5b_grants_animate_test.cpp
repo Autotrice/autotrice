@@ -336,6 +336,7 @@ TEST_F(T5GrantsAnimateTest, AnimatedManaAbilityTapsForManaByKeyAndIsNotAnActivat
     startGame();
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_NE(bear, nullptr);
+    bear->setSummoningSick(false);
     EXPECT_TRUE(grantedManaOf(game, server.library, bear).lines.isEmpty());
     castAndResolve(players[0], "Test Boon", bear);
     const GrantedManaSet mana = grantedManaOf(game, server.library, bear);

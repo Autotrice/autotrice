@@ -65,15 +65,7 @@ public:
                 shield.preventFollowUpCounterType = followUp.counterType;
             }
         }
-        game->addEotBuffs({shield});
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = shield.targetPlayerId;
-        undoStep.cardId = shield.targetCardId;
-        undoStep.addedBuffs = {shield};
-        undoStep.data.insert(kMode, kGrant);
-        undoSteps.append(undoStep);
+        effecthandlers::addBuffsWithUndo(game, {shield}, kFamily, undoSteps).data.insert(kMode, kGrant);
     }
 
 private:
@@ -135,11 +127,14 @@ public:
                 return refuse(QStringLiteral("a target of this effect is gone; prevent the damage by hand"));
             }
         }
-        int total = 0;
-        if (hit.isEmpty() || !effectsupport::amountOf(link, QStringLiteral("DividedAsYouChoose"), ctx, &total) ||
-            total < 1) {
+        const auto read = effectsupport::readCount(link, QStringLiteral("DividedAsYouChoose"), ctx);
+        if (hit.isEmpty() || !read) {
             return refuse(
                 QStringLiteral("the divided amount to prevent can't be worked out; prevent the damage by hand"));
+        }
+        const int total = *read;
+        if (total == 0) {
+            return {}; // nothing to divide: no target gets a shield
         }
         if (hit.size() > total) {
             return refuse(QStringLiteral("%1 targets share only %2 damage to prevent, but each needs at least 1; "
@@ -185,7 +180,7 @@ public:
                     QStringLiteral("the division of the prevented damage is not readable; prevent it by hand"));
             }
         }
-        const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        const QString source = ctx.sourceLabel();
         for (int i = 0; i < hit.size(); ++i) {
             if (split[i] < 1) {
                 return refuse(QStringLiteral("each target needs at least 1 damage prevented; prevent it by hand"));
@@ -361,7 +356,7 @@ public:
             }
         }
         const bool combatOnly = link.param(QStringLiteral("CombatDamage")).trimmed() == QLatin1String("True");
-        const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        const QString source = ctx.sourceLabel();
         for (const EffectTarget &each : shields) {
             out.effects.append(std::make_shared<GrantPreventionEffect>(ctx.game, each.card, each.controller,
                                                                        qMin(amount, EndOfTurnBuff::kPreventAll), source,

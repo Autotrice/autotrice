@@ -1002,7 +1002,8 @@ TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
 {
     // S1-I source guard, #4372: one function answers which counter lines touch a placement. Every call that works out
     // how many counters land has a gate in its own function, or is listed here with the place that asks for it. Nothing
-    // but effect_support.cpp asks the general gate about counters or reads a counter line itself.
+    // but the counter and gate parts of effect_support (effect_support_counter_mill.cpp,
+    // effect_support_replacement_gates.cpp) ask the general gate about counters or read a counter line themselves.
     // mana_handler.cpp must consult producingReplacer.
     struct Exception
     {
@@ -1010,8 +1011,9 @@ TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
         const char *reason;
     };
     const QMap<QString, Exception> exceptions = {
-        {"effect_support.cpp|replacedCounterCount", {1, "one form of it calls the other"}},
-        {"effect_support.cpp|turnFaceUpCounters", {1, "applyTurnFaceUpCounters puts them with addCounters"}},
+        {"effect_support_counter_mill.cpp|replacedCounterCount", {1, "one form of it calls the other"}},
+        {"effect_support_untap_face_up.cpp|turnFaceUpCounters",
+         {1, "applyTurnFaceUpCounters puts them with addCounters"}},
         {"amass_handler.cpp|execute", {2, "plan() asks for the new and for the picked Army"}},
         {"connive_handler.cpp|planDrawStage", {1, "plan() asks before the first stage"}},
         {"connive_handler.cpp|planDiscardStage", {1, "plan() asks before the first stage"}},
@@ -1024,8 +1026,8 @@ TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
         {"proliferate_handler.cpp|addedCounters", {1, "plan() asks for every counter"}},
         {"proliferate_handler.cpp|execute", {1, "plan() asks for every player counter"}},
         {"zone_handler.cpp|effecthandlers::enterCounterCount", {1, "enterCountersRefusal() asks at plan time"}},
-        {"server_card_effects.cpp|expandLink", {1, "only foresees energy for a payment and puts none"}},
-        {"server_card_effects.cpp|runResolveSegment", {1, "the token link asks at plan time"}},
+        {"link_expand.cpp|expandLink", {1, "only foresees energy for a payment and puts none"}},
+        {"resolve_segment.cpp|runResolveSegment", {1, "the token link asks at plan time"}},
     };
     const QString game =
         QDir(repoRoot()).filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"));
@@ -1041,7 +1043,9 @@ TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
         ++scanned;
         const auto uses = [&text](const char *what) { return text.contains(QLatin1String(what)); };
         ungated.insert(ungatedCounterCalls(name, text.split(QLatin1Char('\n'))));
-        if (name != QLatin1String("effect_support.cpp") && (uses("AddCounterEvent") || uses("CounterAmountLine"))) {
+        const bool counterLineReader = name == QLatin1String("effect_support_counter_mill.cpp") ||
+                                       name == QLatin1String("effect_support_replacement_gates.cpp");
+        if (!counterLineReader && (uses("AddCounterEvent") || uses("CounterAmountLine"))) {
             missing << name + QStringLiteral(": reads counter lines itself instead of counterBlocker");
         }
         if (name == QLatin1String("mana_handler.cpp") && !uses("producingReplacer")) {
@@ -1082,9 +1086,10 @@ TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
     const char *cost = "a loyalty cost, or a cost that takes every counter off";
     const QMap<QString, Reason> reasons = {
         {"effect_support.cpp|addCounters", {2, "the shared path itself"}},
-        {"effect_support.cpp|putMinusOneCounters", {1, "callers pass what replacedCounterCount made of it"}},
-        {"effect_support.cpp|restoreCardState", {2, undo}},
-        {"effect_support.cpp|undoTurnFaceUpCounters", {1, undo}},
+        {"effect_support_counter_mill.cpp|putMinusOneCounters",
+         {1, "callers pass what replacedCounterCount made of it"}},
+        {"effect_support_card_snapshot.cpp|restoreCardState", {2, undo}},
+        {"effect_support_untap_face_up.cpp|undoTurnFaceUpCounters", {1, undo}},
         {"amass_handler.cpp|execute", {2, counted}},
         {"connive_handler.cpp|execute", {1, "the stages before it work out what lands"}},
         {"copy_permanent_handler.cpp|execute", {1, counted}},
@@ -1116,10 +1121,10 @@ TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
         {"server_abstract_player.cpp|Server_AbstractPlayer::cmdIncCardCounter", {1, byHand}},
         {"server_abstract_player.cpp|Server_AbstractPlayer::processMoveCard",
          {2, "keeps the counters a card moves with"}},
-        {"server_card_effects.cpp|moveSpellOffStack", {1, offBoard}},
-        {"server_card_effects.cpp|runResolveSegment",
+        {"resolve_segment_support.cpp|moveSpellOffStack", {1, offBoard}},
+        {"resolve_segment.cpp|runResolveSegment",
          {4, "three are counted when planned, one is for a card in another zone"}},
-        {"server_card_effects.cpp|CardEffectResolver::undo", {2, undo}},
+        {"resolve_undo.cpp|CardEffectResolver::undo", {2, undo}},
         {"server_combat.cpp|CombatResolver::deal", {2, counted}},
         {"server_combat.cpp|CombatResolver::undo", {1, undo}},
         {"server_etb_counters.cpp|applyEtbCounters", {1, "Phyrexian mana lowers the loyalty"}},

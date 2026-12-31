@@ -251,6 +251,5 @@
             "do": "resolve_offer",
             "source": "Burn Away"
         }
-    ],
-    "xfail": "b6dec4c9 undo_mismatch (Burn Away): undo probe: redo-resolve of Burn Away did not restore the state: + (extra) A.stack id: name: \"Burn Away\" x: y: tapped: false annotation: \"Trigger: ..."
+    ]
 }
