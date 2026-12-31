@@ -130,7 +130,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Beast", "Test Soldier", "Test Engineer", "Test Engineer", "Test Brudiclad",
-                                    "Test Brudiclad", "Test Brudiclad", "Test Mint", "Test Mint", "Test Blade"}) {
+                             "Test Brudiclad", "Test Brudiclad", "Test Mint", "Test Mint", "Test Blade"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -367,7 +367,8 @@ static bool answerOpen(Server_Game *game, Server_Player *player, int index)
         GameEventStorage ges;                                                                                          \
         ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);                                                  \
         ASSERT_NE(game->getPendingResolve(), nullptr);                                                                 \
-        ASSERT_TRUE(answerOpen(game, players[0], (index) < 0 ? game->getPendingResolve()->spec.options.size() - 1 : (index)));                                                        \
+        ASSERT_TRUE(                                                                                                   \
+            answerOpen(game, players[0], (index) < 0 ? game->getPendingResolve()->spec.options.size() - 1 : (index))); \
         ASSERT_EQ(game->getPendingResolve(), nullptr);                                                                 \
     } while (0)
 
