@@ -864,9 +864,9 @@ QString castTimingRefusal(Server_Game *game,
             break;
         }
         const QList<Server_Player *> players = serverrules::livePlayers(game);
-        const rules::BoardView board = serverrules::buildBoard(players, library, caster, spell,
-                                                               serverrules::anyTypeChangingStatic(players, library));
-        const rules::Match verdict = gate.evaluate(gate.measure(board, face->svars));
+        const std::shared_ptr<const rules::BoardView> board = serverrules::buildBoardShared(
+            players, library, caster, spell, serverrules::anyTypeChangingStatic(players, library));
+        const rules::Match verdict = gate.evaluate(gate.measure(*board, face->svars));
         if (verdict == rules::Match::No) {
             return QStringLiteral("%1 can't be cast now (its condition is not met)").arg(spell->getName());
         }

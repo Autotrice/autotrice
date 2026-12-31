@@ -55,10 +55,11 @@ struct ManaReplacement
     bool needsColor = false; ///< a "colour of your choice" line applies and no colour was given: ask for one
 };
 /// Applies every ProduceMana replacement that covers @p mana, made by one ability of @p source for @p activator.
-/// @p amount: how much the ability makes, nullopt when unknown. A replacement that needs a choice among several
-/// results is refused rather than guessed. The bonus of a triggered mana ability is not made by the tapped permanent
-/// (CR 605.1b), so it takes its own call: MadeBy::Trigger, with the trigger's source (null when it is gone) and
-/// controller. Only a line about the abilities a player controls (`ValidSA$`, False Dawn) covers it.
+/// @p amount: how much the ability makes, nullopt when unknown. Of the orders the player may choose (CR 616.1), the
+/// one that makes the most is used; when the type depends on the order, it is refused rather than guessed. The bonus
+/// of a triggered mana ability is not made by the tapped permanent (CR 605.1b), so it takes its own call:
+/// MadeBy::Trigger, with the trigger's source (null when it is gone) and controller. Only a line about the abilities a
+/// player controls (`ValidSA$`, False Dawn) covers it.
 ManaReplacement replaceProduced(Server_Game *game,
                                 const rules::CardScriptLibrary &library,
                                 const Server_Card *source,

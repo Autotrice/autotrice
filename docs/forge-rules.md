@@ -109,7 +109,8 @@ A server in a container needs a mount for each of the three folders (see the REA
   - Resolve side: `game/effects/<family>_handler.cpp` implements `EffectHandler` (`family()`, `apis()`, `plan()`
     returning `PlannedEffect`s that `execute()` after the whole chain is planned, and `checkUndo()`/`undo()` for the
     `ResolveUndoStep::Handler` steps it recorded, with `handler` set to its family and extra state in `data`).
-    Declare `make<Family>Handler()` in `effect_handler.h` and add it in the `EffectHandlerRegistry` constructor. Add
+    Declare `make<Family>Handler()` in `effect_handler.h` and add it in the `EffectHandlerRegistry` constructor: games on
+    several threads read the registry and share its handlers, so nothing is added later and a handler keeps no state. Add
     the handler `.cpp` to the network library's CMakeLists (the rules library globs its sources).
   - `TargetOnly` (`effects/target_only.cpp`, `effects/target_only_handler.cpp`) is the targets-only family: the link
     plans nothing and counts as no supported effect, but its `ValidTgts$` arrows are read and rechecked like any
