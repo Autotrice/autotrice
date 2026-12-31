@@ -35,7 +35,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -162,8 +162,6 @@ protected:
     }
 };
 
-} // namespace
-
 /// The rolls announced in @p ges, as `sides:value`.
 QStringList rollsIn(const GameEventStorage &ges)
 {
@@ -177,6 +175,8 @@ QStringList rollsIn(const GameEventStorage &ges)
     }
     return rolls;
 }
+
+} // namespace
 
 TEST_F(DiceFlipCountXTest, HeadsBranchRunsOnceWithHeadsCount)
 {

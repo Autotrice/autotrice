@@ -53,7 +53,7 @@
 namespace
 {
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 using movecard_test::LowestRng;
 
 using movecard_test::QuietUserInterface;

@@ -45,7 +45,7 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -595,8 +595,6 @@ TEST_F(UndoRewindVoteTest, AStateBasedActionAfterAnotherPlayersCommandStillAsksT
     EXPECT_TRUE(rewindvote::isPending(game));
 }
 
-} // namespace
-
 class UndoRewindVoteJudgeTest : public UndoRewindVoteTest
 {
 public:
@@ -605,6 +603,8 @@ public:
         thirdIsJudge = true;
     }
 };
+
+} // namespace
 
 TEST_F(UndoRewindVoteJudgeTest, AJudgeRewindOverAnotherPlayersActionRunsAtOnceWithoutAsking)
 {

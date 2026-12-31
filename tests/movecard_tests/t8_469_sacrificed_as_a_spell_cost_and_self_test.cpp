@@ -38,7 +38,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 // CostPayer::pay has a frame of over 1 MB in an unoptimized MSVC build, more than the default 1 MB stack:
 // reserve room for it so this test runs in Debug as well as Release.

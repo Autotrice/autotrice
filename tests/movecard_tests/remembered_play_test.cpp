@@ -911,6 +911,9 @@ TEST_F(RememberedPlayTest, EmptyRememberedListIsANoOpAndTheChainGoesOn)
     EXPECT_FALSE(inZone(me, ZoneNames::STACK, "Forest"));
 }
 
+namespace
+{
+
 /// NOT-CHOSEN (#2620): these cards are made up, so they run without a Forge cardsfolder.
 class NotChosenPlayTest : public RememberedPlayTest
 {
@@ -985,6 +988,8 @@ protected:
         EXPECT_TRUE(inZone(players[1], ZoneNames::DECK, "Test Five Drop"));
     }
 };
+
+} // namespace
 
 TEST_F(NotChosenPlayTest, ASpellDoesNotOfferTheChosenCardAndUndoes)
 {

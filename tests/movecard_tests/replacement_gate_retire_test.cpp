@@ -51,7 +51,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -1030,7 +1030,7 @@ TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
         {"resolve_segment.cpp|runResolveSegment",
          {4, "three are counted when planned, one is for a card in another zone"}},
         {"resolve_undo.cpp|CardEffectResolver::undo", {2, undo}},
-        {"server_combat.cpp|CombatResolver::deal", {2, counted}},
+        {"server_combat.cpp|CombatResolver::deal", {1, counted}},
         {"server_combat.cpp|CombatResolver::undo", {1, undo}},
         {"server_game.cpp|Server_Game::answerOpeningHand", {1, "before the first turn no counter line is in play"}},
         {"server_mana.cpp|CostPayer::pay", {2, cost}},
@@ -1117,8 +1117,8 @@ TEST_F(ReplacementGateRetireTest, CombatAndRedirectDamageOnlyMutateFromTheDamage
 
     EXPECT_TRUE(linesWith(combat, QStringLiteral("setCardDamage")).isEmpty());
     EXPECT_TRUE(linesWith(combat, QStringLiteral("noteTriggerEvent")).isEmpty());
-    EXPECT_EQ(linesWith(combat, QStringLiteral("mutators::changeLife")),
-              (QStringList{QStringLiteral("mutators::changeLife(p, ges, body.amount, &record.steps);")}));
+    // The GainLife body runs through the shared GainLifeBodyEffect in replacement_body.cpp (checked below).
+    EXPECT_TRUE(linesWith(combat, QStringLiteral("mutators::changeLife")).isEmpty());
     EXPECT_TRUE(linesWith(redirect, QStringLiteral("noteTriggerEvent")).isEmpty());
     EXPECT_EQ(linesWith(redirect, QStringLiteral("mutators::setCardDamage")),
               (QStringList{QStringLiteral("if (mutators::setCardDamage(controller, ges, card->getId(), 0, &step) =="

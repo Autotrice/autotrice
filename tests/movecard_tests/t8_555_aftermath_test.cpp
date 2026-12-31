@@ -43,7 +43,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -63,19 +63,15 @@ const char *kScripts[][2] = {
      "Name:Ribbons\nManaCost:X B B\nTypes:Sorcery\nK:Aftermath\n"
      "A:SP$ LoseLife | Defined$ Player.Opponent | LifeAmount$ X | SpellDescription$ Each opponent loses X life.\n"
      "SVar:X:Count$xPaid\n"},
-    {"echo",
-     "Name:Yard Echo\nManaCost:R\nTypes:Sorcery\n"
-     "A:SP$ Pump | ValidTgts$ Instant.YouCtrl,Sorcery.YouCtrl | TgtZone$ Graveyard | TgtPrompt$ Select | "
-     "KW$ Flashback | PumpZone$ Graveyard\n"},
-    {"pass",
-     "Name:Yard Pass\nManaCost:2\nTypes:Enchantment\n"
-     "S:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Graveyard | MayPlay$ True\n"},
-    {"jodah",
-     "Name:Test Jodah\nManaCost:1 U R W\nTypes:Legendary Creature Human Wizard\nPT:4/3\n"
-     "S:Mode$ AlternativeCost | ValidSA$ Spell | ValidPlayer$ You | Cost$ W U B R G | Description$ x\n"},
-    {"lead",
-     "Name:Test Destined\nManaCost:1 B\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\nAlternateMode:Split\n\n"
-     "ALTERNATE\n\nName:Test Lead\nManaCost:1 B\nTypes:Sorcery\nK:Aftermath\nA:SP$ Draw | NumCards$ 1\n"},
+    {"echo", "Name:Yard Echo\nManaCost:R\nTypes:Sorcery\n"
+             "A:SP$ Pump | ValidTgts$ Instant.YouCtrl,Sorcery.YouCtrl | TgtZone$ Graveyard | TgtPrompt$ Select | "
+             "KW$ Flashback | PumpZone$ Graveyard\n"},
+    {"pass", "Name:Yard Pass\nManaCost:2\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Graveyard | MayPlay$ True\n"},
+    {"jodah", "Name:Test Jodah\nManaCost:1 U R W\nTypes:Legendary Creature Human Wizard\nPT:4/3\n"
+              "S:Mode$ AlternativeCost | ValidSA$ Spell | ValidPlayer$ You | Cost$ W U B R G | Description$ x\n"},
+    {"lead", "Name:Test Destined\nManaCost:1 B\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\nAlternateMode:Split\n\n"
+             "ALTERNATE\n\nName:Test Lead\nManaCost:1 B\nTypes:Sorcery\nK:Aftermath\nA:SP$ Draw | NumCards$ 1\n"},
 };
 
 std::string makeDeck()

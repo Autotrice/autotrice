@@ -30,7 +30,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -41,30 +41,25 @@ using movecard_test::QuietUserInterface;
 
 using movecard_test::ScriptedServer;
 
-const char *kChainedTwoLink =
-    "Name:Two Link Test\nManaCost:1 R\nTypes:Instant\n"
-    "A:SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBBurn\n"
-    "SVar:DBBurn:DB$ DealDamage | ValidTgts$ Player | NumDmg$ 2\n";
+const char *kChainedTwoLink = "Name:Two Link Test\nManaCost:1 R\nTypes:Instant\n"
+                              "A:SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBBurn\n"
+                              "SVar:DBBurn:DB$ DealDamage | ValidTgts$ Player | NumDmg$ 2\n";
 const char *kUniqueThreeLink =
     "Name:Unique Link Test\nManaCost:2 G\nTypes:Sorcery\n"
     "A:SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBSecond\n"
     "SVar:DBSecond:DB$ Destroy | ValidTgts$ Creature | TargetUnique$ True | SubAbility$ DBThird\n"
     "SVar:DBThird:DB$ LoseLife | ValidTgts$ Opponent | LifeAmount$ 1\n";
-const char *kModalSpell =
-    "Name:Modal Slots Test\nManaCost:2 W\nTypes:Instant\n"
-    "A:SP$ Charm | MinCharmNum$ 1 | CharmNum$ 2 | Choices$ DBPlayer,DBCreature\n"
-    "SVar:DBPlayer:DB$ TargetOnly | ValidTgts$ Player | SubAbility$ DBGain\n"
-    "SVar:DBGain:DB$ GainLife | LifeAmount$ 2\n"
-    "SVar:DBCreature:DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 3\n";
-const char *kUnsupportedTail =
-    "Name:Unsupported Tail Test\nManaCost:1 B\nTypes:Sorcery\n"
-    "A:SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBBad\n"
-    "SVar:DBBad:DB$ Destroy | ValidTgts$ Creature.powerEQ999nonsense\n";
-const char *kSingleWithWard =
-    "Name:Single Ward Query\nManaCost:B\nTypes:Instant\n"
-    "A:SP$ Destroy | ValidTgts$ Creature\n";
-const char *kWardBear =
-    "Name:Ward Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Ward:2\n";
+const char *kModalSpell = "Name:Modal Slots Test\nManaCost:2 W\nTypes:Instant\n"
+                          "A:SP$ Charm | MinCharmNum$ 1 | CharmNum$ 2 | Choices$ DBPlayer,DBCreature\n"
+                          "SVar:DBPlayer:DB$ TargetOnly | ValidTgts$ Player | SubAbility$ DBGain\n"
+                          "SVar:DBGain:DB$ GainLife | LifeAmount$ 2\n"
+                          "SVar:DBCreature:DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 3\n";
+const char *kUnsupportedTail = "Name:Unsupported Tail Test\nManaCost:1 B\nTypes:Sorcery\n"
+                               "A:SP$ Destroy | ValidTgts$ Creature | SubAbility$ DBBad\n"
+                               "SVar:DBBad:DB$ Destroy | ValidTgts$ Creature.powerEQ999nonsense\n";
+const char *kSingleWithWard = "Name:Single Ward Query\nManaCost:B\nTypes:Instant\n"
+                              "A:SP$ Destroy | ValidTgts$ Creature\n";
+const char *kWardBear = "Name:Ward Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Ward:2\n";
 
 std::string makeDeck()
 {

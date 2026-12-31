@@ -47,7 +47,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -1271,8 +1271,6 @@ TEST_F(OptionalDrawTest, ChoiceBodyDeclinedDrawsNormally)
     EXPECT_EQ(libraryIds(), before.mid(1));
 }
 
-} // namespace
-
 // C1-9: a replaced draw whose body is a draw by another player (the thief's controller, or both players).
 class OtherPlayerDrawTest : public ReplacementBodyTest
 {
@@ -1304,6 +1302,8 @@ protected:
         return zone(players[i], ZoneNames::DECK)->getCards().size();
     }
 };
+
+} // namespace
 
 TEST_F(OtherPlayerDrawTest, TheThiefsControllerDrawsAndTheOpponentDoesNot)
 {
@@ -1447,6 +1447,9 @@ TEST_F(OtherPlayerDrawTest, ResolvingASpellMakesTheThiefsControllerDrawAndUndoPu
     EXPECT_EQ(libraryOf(1), lib1);
 }
 
+namespace
+{
+
 // C1-10: learn's rummage and a Draw taken by the life/end handler plan a replaced draw as separate effects.
 class DrawCallerTest : public OptionalDrawTest
 {
@@ -1508,6 +1511,8 @@ protected:
         return answer(pick, 0, done);
     }
 };
+
+} // namespace
 
 TEST_F(DrawCallerTest, LearnRummageRunsTheBodyInsteadOfTheDrawAndUndoPutsItBack)
 {

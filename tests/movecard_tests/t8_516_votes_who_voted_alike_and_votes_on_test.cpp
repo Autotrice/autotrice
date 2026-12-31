@@ -37,7 +37,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -82,7 +82,8 @@ TEST(T8_516VoteRules, OtherZonesAndAPlayerVoteStayManual)
     EXPECT_FALSE(voteReasons(QStringLiteral("Vote | Defined$ Player | VoteCard$ Creature | Zone$ Hand")).isEmpty());
     // Zone$ is the card vote's pool: a vote over Choices$ SVars does not read it.
     EXPECT_FALSE(voteReasons(QStringLiteral("Vote | Defined$ Player | Choices$ DBA | Zone$ Graveyard\n"
-                                           "SVar:DBA:DB$ Draw")).isEmpty());
+                                            "SVar:DBA:DB$ Draw"))
+                     .isEmpty());
 }
 
 // ---- server side: who "you" is, and where the pool is read ------------------------------------

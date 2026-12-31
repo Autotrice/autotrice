@@ -65,7 +65,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -2143,6 +2143,9 @@ TEST_F(UnlessPaysTest, AbandonAttachmentsWithAnEmptyHandAsksNothing)
     EXPECT_TRUE(zone(players[0], ZoneNames::HAND)->getCards().isEmpty()) << "can't discard: declined, no draw";
 }
 
+namespace
+{
+
 class CryptLurkerTest : public UnlessPaysTest
 {
 protected:
@@ -2174,6 +2177,8 @@ protected:
                countIn(players[0], ZoneNames::TABLE, "Crypt Lurker");
     }
 };
+
+} // namespace
 
 TEST_F(CryptLurkerTest, PayingSacrificesACreatureThenDraws)
 {
@@ -2647,6 +2652,9 @@ TEST_F(UnlessPaysTest, AddCounterOnAnotherPermanentCountsItAndUndoRemovesIt)
 
 // ---- #2092: trigger costs that sacrifice or return the trigger's own source -----------------------------------
 
+namespace
+{
+
 class TriggerSourceUnlessTest : public UnlessPaysTest
 {
 protected:
@@ -2721,6 +2729,8 @@ protected:
         return result;
     }
 };
+
+} // namespace
 
 TEST_F(TriggerSourceUnlessTest, SacrificingTheTriggerSourcePaysAndSkipsTheEffect)
 {

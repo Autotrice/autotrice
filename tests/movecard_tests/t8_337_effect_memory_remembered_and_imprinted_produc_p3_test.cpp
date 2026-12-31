@@ -34,7 +34,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -67,10 +67,9 @@ const char *kScripts[][2] = {
                    "ConditionPresent$ Opponent | ConditionCompare$ GE1\n"},
 };
 
-const char *kMemToken =
-    "Name:Memory Token\nManaCost:no cost\nTypes:Creature Memory\nPT:0/0\n"
-    "S:Mode$ Continuous | SetPower$ MemPT | SetToughness$ MemPT | CharacteristicDefining$ True\n"
-    "SVar:MemPT:Remembered$CardCounters.P1P1\n";
+const char *kMemToken = "Name:Memory Token\nManaCost:no cost\nTypes:Creature Memory\nPT:0/0\n"
+                        "S:Mode$ Continuous | SetPower$ MemPT | SetToughness$ MemPT | CharacteristicDefining$ True\n"
+                        "SVar:MemPT:Remembered$CardCounters.P1P1\n";
 
 std::string makeDeck()
 {
@@ -120,8 +119,7 @@ protected:
                 CardToMove move;
                 move.set_card_id(from == ZoneNames::DECK ? index : cards[index]->getId());
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
                 for (Server_Card *card : zone(player, to)->getCards()) {
                     if (!before.contains(card)) {
                         return card;
@@ -283,8 +281,8 @@ TEST_F(T8337EffectMemoryP3Test, UndoRemovesTheTokenAndTheSourceCounters)
 
 TEST_F(T8337EffectMemoryP3Test, PutCounterRememberPutOnAPlayerIsRead)
 {
-    const QStringList reasons = chainReasons(QStringLiteral(
-        "SP$ PutCounter | Defined$ You | CounterType$ ENERGY | CounterNum$ 2 | RememberPut$ True"));
+    const QStringList reasons = chainReasons(
+        QStringLiteral("SP$ PutCounter | Defined$ You | CounterType$ ENERGY | CounterNum$ 2 | RememberPut$ True"));
     EXPECT_FALSE(reasons.contains(QStringLiteral("param:PutCounter.RememberPut-with-form")))
         << reasons.join(',').toStdString();
 }
@@ -330,4 +328,3 @@ TEST_F(T8337EffectMemoryP3Test, UndoRemovesThePlayerCounterAndTheLife)
 }
 
 } // namespace
-

@@ -40,7 +40,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr;
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -175,8 +175,7 @@ protected:
                 CardToMove move;
                 move.set_card_id(index); // hidden zones address a card by position
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
                 for (Server_Card *card : zone(player, to)->getCards()) {
                     if (!before.contains(card)) {
                         return card;
@@ -274,8 +273,7 @@ TEST_F(OneDrawPathTest, MonarchEndStepDrawOffersDrawnTriggers)
     ASSERT_EQ(phaseCmd(players[0], 10), Response::RespOk); // End step
     EXPECT_EQ(size(players[0], ZoneNames::HAND), hand + 1);
     EXPECT_EQ(size(players[0], ZoneNames::DECK), library - 1);
-    EXPECT_EQ(offerCount(players[0], "Test Draw Watcher"), 1)
-        << "the monarch's end-step draw raises its Drawn trigger";
+    EXPECT_EQ(offerCount(players[0], "Test Draw Watcher"), 1) << "the monarch's end-step draw raises its Drawn trigger";
 }
 
 TEST_F(OneDrawPathTest, NoServerFileCallsDrawCardsOutsideTheHelperAndMulligan)
