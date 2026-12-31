@@ -130,7 +130,7 @@ public:
             }
             subjects.append({nullptr, card, qobject_cast<Server_Player *>(card->getZone()->getPlayer())});
         }
-        const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        const QString source = ctx.sourceLabel();
         // The follow-up is read from the source's face: the permanent an ability is on, or the spell's card (it may
         // have left the stack by the time the shield is used, so only its id is kept).
         const QString followUpFace = ctx.spell ? ctx.spell->getActiveFace() : QString();

@@ -43,6 +43,7 @@
 #include "repeat_each.h"
 #include "replacement_spec.h"
 #include "roll_adjust_static.h"
+#include "rules_primitives.h"
 #include "static_condition.h"
 #include "statics/static_checks.h"
 #include "target_spec.h"
@@ -7210,16 +7211,13 @@ void checkStatic(const CardFace &face,
         // "You don't lose unspent [colour] mana as steps and phases end": the server never empties mana pools on its
         // own (counters persist until spent or changed by hand), so retention already holds. Only the known shape is
         // vouched for: ValidPlayer$ You (or absent: every player) and an optional single-colour ManaType$.
-        static const QStringList kColors = {QStringLiteral("White"), QStringLiteral("Blue"),
-                                            QStringLiteral("Black"), QStringLiteral("Red"),
-                                            QStringLiteral("Green"), QStringLiteral("Colorless")};
         for (const auto &[key, value] : ability.params) {
             if (key == QLatin1String("ValidPlayer")) {
                 if (value != QLatin1String("You") && value != QLatin1String("Player")) {
                     reasons.append(QStringLiteral("static:UnspentMana:ValidPlayer$ ") + value);
                 }
             } else if (key == QLatin1String("ManaType")) {
-                if (!kColors.contains(value)) {
+                if (!isWubrgOrColorlessName(value)) {
                     reasons.append(QStringLiteral("static:UnspentMana:ManaType$ ") + value);
                 }
             } else if (key != QLatin1String("Mode") && key != QLatin1String("Secondary") &&
