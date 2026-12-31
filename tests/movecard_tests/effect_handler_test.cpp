@@ -15,6 +15,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "effect_handler_test_access.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -35,6 +36,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <type_traits>
 
 
 namespace
@@ -305,15 +307,15 @@ protected:
         };
         check.changesBoard = changesBoard;
         rules::EffectRegistry::instance().add(QStringLiteral("TestFizz"), check);
-        EffectHandlerRegistry::instance().add(std::make_shared<FizzHandler>());
+        EffectHandlerTestAccess::add(std::make_shared<FizzHandler>());
     }
 
     static void unregister()
     {
         rules::EffectRegistry::instance().remove(QStringLiteral("TestFizz"));
-        EffectHandlerRegistry::instance().remove(QStringLiteral("TestFizzFamily"));
+        EffectHandlerTestAccess::remove(QStringLiteral("TestFizzFamily"));
         rules::EffectRegistry::instance().remove(QStringLiteral("TestProbe"));
-        EffectHandlerRegistry::instance().remove(QStringLiteral("TestProbeFamily"));
+        EffectHandlerTestAccess::remove(QStringLiteral("TestProbeFamily"));
     }
 
     static void registerProbe()
@@ -321,7 +323,7 @@ protected:
         rules::EffectCheck check;
         check.check = [](const rules::ScriptAbility &, bool) { return QStringList{}; };
         rules::EffectRegistry::instance().add(QStringLiteral("TestProbe"), check);
-        EffectHandlerRegistry::instance().add(std::make_shared<ProbeHandler>());
+        EffectHandlerTestAccess::add(std::make_shared<ProbeHandler>());
     }
 
     /// Moves the first card called @p name from @p player's library to their @p zone.
@@ -444,6 +446,18 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 };
+
+// #4677: these three used to be added by the first game that resolved one, while other games read the registry. They
+// are there before any game now. instance() is const, so the server can't add one later.
+TEST(EffectHandlerRegistryTest, EveryHandlerIsRegisteredBeforeAGameStarts)
+{
+    static_assert(std::is_const_v<std::remove_reference_t<decltype(EffectHandlerRegistry::instance())>>);
+    for (const char *api : {"BidLife", "Clash", "TwoPiles"}) {
+        const EffectHandler *handler = EffectHandlerRegistry::instance().find(QString::fromLatin1(api));
+        ASSERT_NE(handler, nullptr) << api;
+        EXPECT_EQ(EffectHandlerRegistry::instance().findFamily(handler->family()), handler) << api;
+    }
+}
 
 TEST_F(EffectHandlerTest, UnregisteredApiIsUnsupported)
 {
