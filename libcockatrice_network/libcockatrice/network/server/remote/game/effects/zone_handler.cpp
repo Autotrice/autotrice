@@ -7043,17 +7043,14 @@ static void offerReturnTrigger(Server_Game *game,
 {
     Server_Player *player = nullptr;
     Server_Player *controller = nullptr;
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        auto *seat = qobject_cast<Server_Player *>(each);
-        if (!seat) {
-            continue;
-        }
-        if (seat->getPlayerId() == entry.returnPlayerId && !seat->getConceded()) {
+    for (Server_Player *seat : serverrules::livePlayers(game)) {
+        if (seat->getPlayerId() == entry.returnPlayerId) {
             player = seat;
         }
-        const Server_CardZone *table = seat->getZones().value(ZoneNames::TABLE);
-        if (table && table->getCards().contains(card)) {
-            controller = seat;
+    }
+    for (const auto &[holder, permanent] : serverrules::permanentsInPlay(game, serverrules::Scan::Physical)) {
+        if (permanent == card) {
+            controller = holder;
         }
     }
     Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK) : nullptr;
@@ -7118,7 +7115,7 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
         }
         Server_Card *card = nullptr;
         Server_Player *owner = nullptr;
-        for (Server_AbstractPlayer *each : game->getPlayers()) {
+        for (Server_Player *each : serverrules::livePlayers(game)) {
             const Server_CardZone *exile = each->getZones().value(ZoneNames::EXILE);
             if (!exile) {
                 continue;
@@ -7127,7 +7124,7 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
                 if (candidate == entry.remembered.first().card &&
                     candidate->getId() == entry.remembered.first().cardId) {
                     card = candidate;
-                    owner = qobject_cast<Server_Player *>(each);
+                    owner = each;
                 }
             }
         }
