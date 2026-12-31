@@ -50,9 +50,10 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"ajani", "Name:Test Ajani\nManaCost:GWP\nTypes:Legendary Planeswalker Ajani\nLoyalty:4\nK:Compleated\n"},
     {"nahiri", "Name:Test Nahiri\nManaCost:GWP GWP\nTypes:Legendary Planeswalker Nahiri\nLoyalty:5\nK:Compleated\n"},
-    {"season", "Name:Test Season\nManaCost:4 G\nTypes:Enchantment\n"
-               "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield | "
-               "ReplaceWith$ Double\nSVar:Double:DB$ ReplaceCounter | Amount$ Y\nSVar:Y:ReplaceCount$CounterNum/Twice\n"},
+    {"season",
+     "Name:Test Season\nManaCost:4 G\nTypes:Enchantment\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield | "
+     "ReplaceWith$ Double\nSVar:Double:DB$ ReplaceCounter | Amount$ Y\nSVar:Y:ReplaceCount$CounterNum/Twice\n"},
     {"plain", "Name:Test Plain Walker\nManaCost:GWP\nTypes:Legendary Planeswalker Jace\nLoyalty:4\n"},
 };
 

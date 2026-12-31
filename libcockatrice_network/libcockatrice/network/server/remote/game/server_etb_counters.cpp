@@ -291,7 +291,8 @@ void applyEtbCounters(Server_Game *game,
                                                            serverrules::livePlayers(game));
     ctx.excludeFromBoard = enteringSet; // it counts what was on the battlefield before they entered
     // Compleated: it entered with 2 fewer loyalty counters for each Phyrexian symbol paid with life (lowered before the
-    // counter replacements, in server_enter_event). A copy or token was not cast, so it keeps all of it; a manual cast says nothing about how it was paid.
+    // counter replacements, in server_enter_event). A copy or token was not cast, so it keeps all of it; a manual cast
+    // says nothing about how it was paid.
     if (face.keywords.contains(QStringLiteral("Compleated"))) {
         const bool cast = !card->getEnteredCastFrom().isEmpty();
         if (cast && card->getManaSpent().isEmpty()) {
@@ -311,9 +312,8 @@ void applyEtbCounters(Server_Game *game,
             notice.set_card_id(card->getId());
             notice.set_card_name(effecthandlers::nameOf(card).toStdString());
             notice.set_zone_name(ZoneNames::TABLE);
-            notice.set_reason(QStringLiteral("Compleated: enters with %1 fewer loyalty counters")
-                                  .arg(reduction)
-                                  .toStdString());
+            notice.set_reason(
+                QStringLiteral("Compleated: enters with %1 fewer loyalty counters").arg(reduction).toStdString());
             ges.enqueueGameEvent(notice, controller->getPlayerId());
         }
     }
