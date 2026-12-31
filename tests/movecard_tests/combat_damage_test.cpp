@@ -768,10 +768,20 @@ TEST_F(CombatDamageTest, CreaturesWithLethalDamageDieInsideTheUnitAndComeBackOnU
     const int spiderId = spider->getId();
     GameEventStorage again;
     ResponseContainer rc2(0);
-    ASSERT_EQ(dealRaw(players[0], again, rc2, false, {toSpiderOnly}), Response::RespOk);
+    // CR 510.1d: the two blockers' damage is part of the same deal and can't be left out.
+    CombatAssignment fromBear = toSpiderOnly;
+    fromBear.set_source_player_id(1);
+    fromBear.set_source_card_id(bearId);
+    fromBear.set_target_player_id(0);
+    fromBear.set_target_card_id(ogreId);
+    fromBear.set_amount(2);
+    CombatAssignment fromSpider = fromBear;
+    fromSpider.set_source_card_id(spiderId);
+    fromSpider.set_amount(1);
+    ASSERT_EQ(dealRaw(players[0], again, rc2, false, {toSpiderOnly, fromBear, fromSpider}), Response::RespOk);
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(spiderId), nullptr);
     EXPECT_NE(zone(players[1], ZoneNames::TABLE)->getCard(bearId), nullptr);
-    EXPECT_NE(zone(players[0], ZoneNames::TABLE)->getCard(ogreId), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(ogreId), nullptr);
 }
 
 // CR 510.1c: the attacking player divides a multi-blocker attacker's damage; the server asks instead of assuming.
@@ -1264,11 +1274,11 @@ TEST_F(CombatDamageTest, ExplicitAssignmentsMayDamageAnAttackedPlaneswalkerOnly)
     GameEventStorage refused;
     EXPECT_EQ(dealProcessed(players[0], refused, rc, {onOther}), Response::RespContextError);
     EXPECT_EQ(countersOf(other, "defense"), 5);
-    CombatAssignment onWalker = assignment(0, bear->getId(), 1, 3);
+    CombatAssignment onWalker = assignment(0, bear->getId(), 1, 2);
     onWalker.set_target_card_id(walker->getId());
     GameEventStorage ok;
     ASSERT_EQ(dealProcessed(players[0], ok, rc, {onWalker}), Response::RespOk);
-    EXPECT_EQ(countersOf(walker, "loyalty"), 1);
+    EXPECT_EQ(countersOf(walker, "loyalty"), 2);
 }
 
 TEST_F(CombatDamageTest, UnsureAttackersRefuseTheWholeDeal)
@@ -1287,7 +1297,7 @@ TEST_F(CombatDamageTest, UnsureAttackersRefuseTheWholeDeal)
     EXPECT_EQ(game->getCombat().getDamageStep(), 0);
     EXPECT_FALSE(game->hasResolveHistory());
 
-    // Explicit numbers get past it, and are applied as given.
+    // Explicit numbers get past it: the unreadable power can't be checked, so its number is applied as given.
     GameEventStorage ok;
     ASSERT_EQ(
         dealRaw(players[0], ok, rc, false, {assignment(0, bear->getId(), 1, 2), assignment(0, star->getId(), 1, 7)}),
@@ -1345,11 +1355,145 @@ TEST_F(CombatDamageTest, ExplicitAssignmentsAreCheckedAgainstTheCombat)
     EXPECT_EQ(dealRaw(players[0], ges, rc, false, {assignment(0, bear->getId(), 9, 3)}), Response::RespContextError);
     EXPECT_EQ(dealRaw(players[0], ges, rc, false, {assignment(0, bear->getId(), 1, -1)}), Response::RespContextError);
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    // Not the player it attacks, and not its power (CR 510.1).
+    EXPECT_EQ(dealRaw(players[0], ges, rc, false, {assignment(0, bear->getId(), 2, 2)}), Response::RespContextError);
+    EXPECT_EQ(dealRaw(players[0], ges, rc, false, {assignment(0, bear->getId(), 1, 4)}), Response::RespContextError);
+    EXPECT_EQ(dealRaw(players[0], ges, rc, false, {assignment(0, bear->getId(), 1, 1)}), Response::RespContextError);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(players[2]->getLifeTotal(), 40);
     GameEventStorage ok;
-    EXPECT_EQ(dealRaw(players[0], ok, rc, false, {assignment(0, bear->getId(), 2, 4, false, true)}),
-              Response::RespOk); // lifelink granted by hand
-    EXPECT_EQ(players[2]->getLifeTotal(), 36);
-    EXPECT_EQ(players[0]->getLifeTotal(), 44);
+    EXPECT_EQ(dealRaw(players[0], ok, rc, false, {assignment(0, bear->getId(), 1, 2)}), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38);
+}
+
+static CombatAssignment onCreature(int sourcePlayer, int sourceCard, int targetPlayer, int targetCard, int amount)
+{
+    CombatAssignment a = assignment(sourcePlayer, sourceCard, targetPlayer, amount);
+    a.set_target_card_id(targetCard);
+    return a;
+}
+
+TEST_F(CombatDamageTest, ExplicitAssignmentsMustAddUpToEachSourcesPower)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *ogre = put(players[0], "Test Ogre");
+    attackAndAdvance({bear, ogre});
+    GameEventStorage c;
+    ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    const CombatAssignment bearHit = assignment(0, bear->getId(), 1, 2);
+    const CombatAssignment ogreHit = assignment(0, ogre->getId(), 1, 3);
+    // The ogre left out, the bear twice over, and a sum that would overflow an int.
+    for (const QList<CombatAssignment> &bad :
+         {QList<CombatAssignment>{bearHit}, QList<CombatAssignment>{bearHit, bearHit, ogreHit},
+          QList<CombatAssignment>{assignment(0, bear->getId(), 1, 2147483647),
+                                  assignment(0, bear->getId(), 1, 2147483647), ogreHit}}) {
+        EXPECT_EQ(dealRaw(players[0], ges, rc, false, bad), Response::RespContextError);
+    }
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(dealRaw(players[0], ges, rc, false, {bearHit, ogreHit}), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 35);
+}
+
+TEST_F(CombatDamageTest, ExplicitAssignmentsFollowTheBlocks)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *ogre = put(players[0], "Test Ogre");
+    Server_Card *spider = put(players[1], "Test Spider");
+    attackAndAdvance({bear, ogre});
+    GameEventStorage c;
+    ASSERT_EQ(block(players[1], spider, 0, bear->getId(), c), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    const CombatAssignment bearHit = onCreature(0, bear->getId(), 1, spider->getId(), 2);
+    const CombatAssignment ogreHit = assignment(0, ogre->getId(), 1, 3);
+    const CombatAssignment spiderHit = onCreature(1, spider->getId(), 0, bear->getId(), 1);
+    // A blocker hitting a creature it doesn't block, a blocker hitting a player, a blocked non-trampler reaching
+    // the player, and an unblocked attacker hitting a blocker.
+    for (const QList<CombatAssignment> &bad :
+         {QList<CombatAssignment>{bearHit, ogreHit, onCreature(1, spider->getId(), 0, ogre->getId(), 1)},
+          QList<CombatAssignment>{bearHit, ogreHit, assignment(1, spider->getId(), 0, 1)},
+          QList<CombatAssignment>{assignment(0, bear->getId(), 1, 2), ogreHit, spiderHit},
+          QList<CombatAssignment>{bearHit, onCreature(0, ogre->getId(), 1, spider->getId(), 3), spiderHit}}) {
+        EXPECT_EQ(dealRaw(players[0], ges, rc, false, bad), Response::RespContextError);
+    }
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(dealRaw(players[0], ges, rc, false, {bearHit, ogreHit, spiderHit}), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 37);
+}
+
+TEST_F(CombatDamageTest, ExplicitTrampleOwesBlockersLethalDamageFirst)
+{
+    startGame();
+    Server_Card *trampler = put(players[0], "Test Trampler");
+    Server_Card *spider = put(players[1], "Test Spider");
+    attackAndAdvance({trampler});
+    GameEventStorage c;
+    ASSERT_EQ(block(players[1], spider, 0, trampler->getId(), c), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    const CombatAssignment spiderHit = onCreature(1, spider->getId(), 0, trampler->getId(), 1);
+    EXPECT_EQ(dealRaw(players[0], ges, rc, false,
+                      {onCreature(0, trampler->getId(), 1, spider->getId(), 2), assignment(0, trampler->getId(), 1, 2),
+                       spiderHit}),
+              Response::RespContextError);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    EXPECT_EQ(dealRaw(players[0], ges, rc, false,
+                      {onCreature(0, trampler->getId(), 1, spider->getId(), 3), assignment(0, trampler->getId(), 1, 1),
+                       spiderHit}),
+              Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 39);
+}
+
+TEST_F(CombatDamageTest, ExplicitAssignmentsGetTheirKeywordEffectsFromTheCards)
+{
+    commanderRules = true; // the poison counter only exists in commander games
+    startGame();
+    Server_Card *ogre = put(players[0], "Test Ogre");
+    Server_Card *vampire = put(players[0], "Test Vampire");
+    Server_Card *rat = put(players[0], "Test Plague Rat");
+    attackAndAdvance({ogre, vampire, rat});
+    GameEventStorage c;
+    ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    // Every flag the client sends is wrong: poison and lifelink on the ogre, neither on the vampire and the rat.
+    ASSERT_EQ(dealRaw(players[0], ges, rc, false,
+                      {assignment(0, ogre->getId(), 1, 3, true, true), assignment(0, vampire->getId(), 1, 2),
+                       assignment(0, rat->getId(), 1, 2)}),
+              Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 42);
+    EXPECT_EQ(players[1]->getLifeTotal(), 35);
+    EXPECT_EQ(players[1]->getCounters().value(players[1]->getPoisonCounterId())->getCount(), 2);
+}
+
+TEST_F(CombatDamageTest, ExplicitDeathtouchComesFromTheCard)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *wall = put(players[1], "Test Wall");
+    attackAndAdvance({bear});
+    GameEventStorage c;
+    ASSERT_EQ(block(players[1], wall, 0, bear->getId(), c), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
+    CombatAssignment hit = onCreature(0, bear->getId(), 1, wall->getId(), 2);
+    hit.set_deathtouch(true);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    Command_DealCombatDamage cmd;
+    cmd.set_preview(true);
+    cmd.add_assignments()->CopyFrom(hit);
+    ASSERT_EQ(players[0]->cmdDealCombatDamage(cmd, rc, ges), Response::RespOk);
+    const auto *plan = static_cast<const Response_CombatDamagePlan *>(rc.getResponseExtension());
+    ASSERT_GE(plan->assignment_size(), 1);
+    EXPECT_FALSE(plan->assignment(0).deathtouch());
+    EXPECT_FALSE(plan->assignment(0).lethal());
 }
 
 TEST_F(CombatDamageTest, CommanderDamageGoesThroughTheCounterOnceAndUndoesCleanly)

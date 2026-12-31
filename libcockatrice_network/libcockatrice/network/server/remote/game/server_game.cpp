@@ -10827,6 +10827,16 @@ void Server_Game::setMatchResultStrategy(Server_MatchResultStrategy *strategy)
     matchResultStrategy.reset(strategy);
 }
 
+Response::ResponseCode Server_Game::drawVoteRefusal(int playerId) const
+{
+    // Between the games of a match the players may still agree to a draw; before the first game they may not.
+    if (!firstGameStarted) {
+        return Response::RespGameNotStarted;
+    }
+    const Server_AbstractPlayer *player = getPlayer(playerId);
+    return player && !player->getConceded() ? Response::RespOk : Response::RespContextError;
+}
+
 Response::ResponseCode Server_Game::offerDraw(int playerId, GameEventStorage &ges)
 {
     QMutexLocker locker(&gameMutex);
@@ -10834,6 +10844,9 @@ Response::ResponseCode Server_Game::offerDraw(int playerId, GameEventStorage &ge
     auto *pod = dynamic_cast<Server_CommanderPodMatchResult *>(matchResultStrategy.data());
     if ((!match && !pod) || (match && match->isDecided()) || (pod && pod->isDecided())) {
         return Response::RespFunctionNotAllowed;
+    }
+    if (const Response::ResponseCode refusal = drawVoteRefusal(playerId); refusal != Response::RespOk) {
+        return refusal;
     }
     if (drawOfferedBy == playerId) {
         return Response::RespOk;
@@ -10854,8 +10867,14 @@ Response::ResponseCode Server_Game::acceptDraw(int playerId, GameEventStorage &g
     if ((!match && !pod) || (match && match->isDecided()) || (pod && pod->isDecided())) {
         return Response::RespFunctionNotAllowed;
     }
+    if (const Response::ResponseCode refusal = drawVoteRefusal(playerId); refusal != Response::RespOk) {
+        return refusal;
+    }
     if (drawOfferedBy < 0 || drawOfferedBy == playerId) {
         return Response::RespContextError; // nothing to accept, or your own offer
+    }
+    if (drawVoteRefusal(drawOfferedBy) != Response::RespOk) {
+        return Response::RespContextError; // the player who offered is out of the game since
     }
     if (pod) {
         // A pod draw needs every remaining player: each accepts once, and the last acceptance ends it.

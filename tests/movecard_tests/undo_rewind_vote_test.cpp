@@ -31,10 +31,10 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_rewind_vote.pb.h>
-#include <libcockatrice/protocol/pb/event_rewind_vote.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_leave.pb.h>
+#include <libcockatrice/protocol/pb/event_rewind_vote.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -420,6 +420,23 @@ TEST_F(UndoRewindVoteTest, OnlyAskedPlayersMayAnswerAndTheRequesterMayWithdraw)
     EXPECT_FALSE(rewindvote::isPending(game));
     EXPECT_EQ(vote(s.b, Command_RewindVote::APPROVE), Response::RespContextError);
     expectSame(now);
+}
+
+// #4683: an answer to an earlier request does not count for this one, and a player who conceded has no say.
+TEST_F(UndoRewindVoteTest, AStaleOrConcededAnswerIsRefused)
+{
+    const auto s = setup();
+    ASSERT_EQ(undo(s.a, s.landEntry), Response::RespOk);
+    const int requestId = game->undoState().rewind->id;
+    GameCommand stale;
+    auto *answer = stale.MutableExtension(Command_RewindVote::ext);
+    answer->set_vote(Command_RewindVote::APPROVE);
+    answer->set_request_id(requestId + 1);
+    EXPECT_EQ(run(s.b, stale), Response::RespContextError);
+    ASSERT_TRUE(rewindvote::isPending(game));
+    s.b->setConceded(true);
+    EXPECT_EQ(vote(s.b, Command_RewindVote::APPROVE), Response::RespContextError);
+    EXPECT_TRUE(rewindvote::isPending(game));
 }
 
 TEST_F(UndoRewindVoteTest, AStateChangingCommandCancelsTheRequest)

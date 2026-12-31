@@ -205,7 +205,7 @@ Response_Draft::Status Server_DraftEvent::start(const QString &requester,
     pickSeconds = qBound(0, rawPickSeconds, 3600);
     cube.clear();
     for (const PrereleasePoolCard &card : rawCube) {
-        if (card.name().empty() || cube.size() >= 2000) {
+        if (card.name().empty() || Server_PrereleasePools::hasOversizedField(card) || cube.size() >= 2000) {
             return Response_Draft::BAD_PACKS;
         }
         cube.append(card);

@@ -3,7 +3,6 @@
  *  @ingroup Tests
  */
 
-#include "movecard_tests/keep_hands_test_helper.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_abstract_player.h"
 #include "game/server_deck_validation_strategy.h"
@@ -13,6 +12,7 @@
 #include "libcockatrice/protocol/pb/response.pb.h"
 #include "libcockatrice/protocol/pb/server_message.pb.h"
 #include "libcockatrice/server/dev/servatrice_in_memory_database_interface.h"
+#include "movecard_tests/keep_hands_test_helper.h"
 #include "server.h"
 #include "server_prerelease_event.h"
 #include "server_protocolhandler.h"
@@ -346,6 +346,14 @@ TEST_F(PrereleaseResultsTest, AnAgreedDrawEndsTheMatchAsADrawWhateverTheScore)
     EXPECT_TRUE(host->scores.last().agreed_draw());
 }
 
+// #4683: there is no draw to agree before the first game starts.
+TEST_F(PrereleaseResultsTest, NoDrawIsOfferedBeforeTheFirstGame)
+{
+    GameCommand offer;
+    offer.MutableExtension(Command_OfferDraw::ext);
+    EXPECT_EQ(command(playerA, offer), Response::RespGameNotStarted);
+}
+
 TEST_F(PrereleaseResultsTest, TheNextGameActionWithdrawsADrawOffer)
 {
     startGame();
@@ -609,6 +617,20 @@ TEST_F(CommanderPodResultsTest, APodDrawNeedsEveryRemainingPlayer)
     for (const QString &name : pod) {
         EXPECT_EQ(pointsOf(name), swiss::kDrawPoints);
     }
+}
+
+// #4683: only a player still in the game offers or accepts a draw, and an offer dies with its player.
+TEST_F(CommanderPodResultsTest, ADrawVoteNeedsPlayersStillInTheGame)
+{
+    startGame();
+    GameCommand offer;
+    offer.MutableExtension(Command_OfferDraw::ext);
+    GameCommand accept;
+    accept.MutableExtension(Command_AcceptDraw::ext);
+    concede(pod.at(0));
+    EXPECT_EQ(command(pod.at(0), offer), Response::RespContextError);
+    ASSERT_EQ(command(pod.at(1), offer), Response::RespOk);
+    EXPECT_EQ(command(pod.at(0), accept), Response::RespContextError);
 }
 
 TEST_F(CommanderPodResultsTest, APodGameWithNobodyStandingIsADraw)

@@ -956,7 +956,7 @@ void Server_Card::nameCanonicalCounter(int id)
 
 bool Server_Card::setCounterWithType(int id, const QString &type, int value, Event_SetCardCounter *event)
 {
-    if (!type.isEmpty() && value > 0) {
+    if (!type.isEmpty() && value > 0 && (counters.contains(id) || counters.size() < MaxCounterKinds)) {
         counterTypes.insert(id, normalizeCounterType(type));
     }
     return setCounter(id, value, event);
@@ -977,7 +977,7 @@ bool Server_Card::setCounter(int _id, int value, Event_SetCardCounter *event)
     value = qBound(0, value, MAX_COUNTER_VALUE);
 
     const int oldValue = counters.value(_id, 0);
-    if (value == oldValue) {
+    if (value == oldValue || (value && !counters.contains(_id) && counters.size() >= MaxCounterKinds)) {
         return false;
     }
 
@@ -1004,7 +1004,7 @@ bool Server_Card::incrementCounter(int counterId, int delta, Event_SetCardCounte
     // Clamp to [0, MAX_COUNTER_VALUE] for card counters
     const int newValue = addClamped(oldValue, delta, 0, MAX_COUNTER_VALUE);
 
-    if (newValue == oldValue) {
+    if (newValue == oldValue || (newValue && !counters.contains(counterId) && counters.size() >= MaxCounterKinds)) {
         return false;
     }
 

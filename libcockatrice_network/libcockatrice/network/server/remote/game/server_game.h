@@ -236,6 +236,8 @@ class Server_Game : public QObject
     friend struct gamestate::RulesAccess; // game_state_rules.cpp: whole game and rules state capture and restore
     friend struct SimGameAccess;          // tests/sim/sim_runner reads the reconnect snapshot
 public:
+    /// #4682: the most players a game may be created for (the client's spin box stops there too).
+    static constexpr int kMaxPlayers = 100;
     /// S2a2: the game's day/night state (CR 730). Only a `DayTime$ Neither` enter line changes it so far; it is kept
     /// for the game and taken back with the resolve that set it.
     enum class DayTime
@@ -1975,6 +1977,13 @@ public:
     void setMatchResultStrategy(Server_MatchResultStrategy *strategy);
     /** @brief The prerelease match's draw offer (cockatrice-commander#721). Refused outside a prerelease match. */
     Response::ResponseCode offerDraw(int playerId, GameEventStorage &ges);
+
+private:
+    /// Why @p playerId cannot take part in a draw: no game has started yet, or they are out of it. RespOk when they
+    /// can.
+    Response::ResponseCode drawVoteRefusal(int playerId) const;
+
+public:
     /** @brief Accepts the opponent's pending draw offer: the match ends as a draw and the game closes. */
     Response::ResponseCode acceptDraw(int playerId, GameEventStorage &ges);
     /** @brief Any other game action withdraws a pending draw offer. */

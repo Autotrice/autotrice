@@ -197,6 +197,8 @@ public:
 
     int getLastCommandTime() const override;
     bool addSaidMessageSize(int size) override;
+    /// Adds @p weight commands to the flood-counting window; false when that is more than the server allows.
+    bool countCommands(int weight);
     virtual void processCommandContainer(const CommandContainer &cont);
 
     void sendProtocolItem(const Response &item) override;

@@ -534,8 +534,8 @@ public:
     }
 
     /// Fills @p plan from the combat as it stands. With @p explicitAssignments non-empty those numbers are
-    /// used as they are (sources and targets are checked against the combat); otherwise the server works
-    /// them out and any attacker it is unsure of becomes a REFUSED issue. Changes nothing.
+    /// used once they pass CR 510.1 (power, pairing, trample), with keyword effects read by the server;
+    /// otherwise the server works them out and any attacker it is unsure of becomes a REFUSED issue. Changes nothing.
     void plan(const Command_DealCombatDamage &cmd, Response_CombatDamagePlan &plan) const;
 
     /// Deals the combat damage as one undo unit and pushes it on the resolve history. Returns the reason

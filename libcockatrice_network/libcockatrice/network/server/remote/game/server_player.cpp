@@ -2353,6 +2353,9 @@ Server_Player::cmdMulligan(const Command_Mulligan &cmd, ResponseContainer & /*rc
     if (!game->canMulligan(playerId)) {
         return Response::RespFunctionNotAllowed; // this player already kept
     }
+    if (cmd.number() > static_cast<quint32>(std::numeric_limits<int>::max())) {
+        return Response::RespContextError; // it would turn negative
+    }
 
     game->suspendOpeningHandQuestionForMulligan(playerId, ges);
 
@@ -2671,7 +2674,11 @@ Server_Player::cmdDrawCards(const Command_DrawCards &cmd, ResponseContainer & /*
         return Response::RespContextError;
     }
 
-    drawCardsWithUndo(ges, cmd.number(), nullptr, &ges);
+    if (cmd.number() > static_cast<quint32>(std::numeric_limits<int>::max())) {
+        return Response::RespContextError; // it would turn negative
+    }
+
+    drawCardsWithUndo(ges, static_cast<int>(cmd.number()), nullptr, &ges);
     return Response::RespOk;
 }
 
@@ -2758,6 +2765,10 @@ Server_Player::cmdCreateCounter(const Command_CreateCounter &cmd, ResponseContai
         return Response::RespContextError;
     }
 
+    if (counters.size() >= MaxCounters) {
+        return Response::RespContextError; // #4682
+    }
+
     auto *c = new Server_Counter(newCounterId(), nameFromStdString(cmd.counter_name()), cmd.counter_color(),
                                  cmd.radius(), cmd.value());
     addCounter(c);
@@ -2825,6 +2836,9 @@ Server_Player::cmdDelCounter(const Command_DelCounter &cmd, ResponseContainer & 
     Server_Counter *counter = counters.value(counterId, nullptr);
     if (!counter) {
         return Response::RespNameNotFound;
+    }
+    if (counterId == LIFE_COUNTER_ID) {
+        return Response::RespContextError; // CR 704.5a: without it the player never loses for life
     }
     counters.remove(counterId);
     delete counter;
@@ -2995,6 +3009,17 @@ Server_Player::cmdSetDesignation(const Command_SetDesignation &cmd, ResponseCont
         Server_AbstractPlayer *targetPlayer = game->getPlayers().value(target, nullptr);
         if (!targetPlayer || targetPlayer->getConceded()) {
             return Response::RespNameNotFound;
+        }
+    }
+    // CR 724, CR 725: outside a judge, only the active player or the holder moves the monarch or the initiative.
+    // CR 702.131: the city's blessing is a player's own.
+    if (!isJudge() && ges.getForcedByJudge() == -1) {
+        const bool allowed =
+            cmd.designation() == Command_SetDesignation::CITYS_BLESSING
+                ? target == playerId
+                : game->getActivePlayer() == playerId || game->getDesignationHolder(cmd.designation()) == playerId;
+        if (!allowed) {
+            return Response::RespContextError;
         }
     }
     if (cmd.designation() == Command_SetDesignation::CITYS_BLESSING) {
@@ -3310,6 +3335,21 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
             ges.enqueueGameEvent(event, playerId);
             return Response::RespContextError;
         }
+    }
+    // CR 405.5, CR 608.1: the top object resolves first. A judge may resolve out of order; a resolve that is already
+    // asking about this card carries on.
+    const QList<StackRef> &order = game->getStackOrder(); // bottom to top; a grouped offer is one entry
+    const int position = order.indexOf(StackRef{playerId, card->getId()});
+    const PendingResolve *asking = game->getPendingResolve();
+    if (!isJudge() && ges.getForcedByJudge() == -1 && position >= 0 && position != order.size() - 1 &&
+        !(asking && asking->cardId == card->getId())) {
+        const Event_GameLogNotice event =
+            gaplog::resolveRefusedNotice(-1, serverrules::publicIdentityOf(card).name, {},
+                                         QStringLiteral("what is above it on the stack resolves first"), true);
+        ges.enqueueGameEvent(event, playerId);
+        return Response::RespContextError;
+    }
+    if (asking) {
         game->closePrompt(Event_PromptClosed::SUPERSEDED, QStringLiteral("replaced by a new resolve"), ges);
     }
     const QString faceName = nameFromStdString(cmd.face_name());
@@ -4345,6 +4385,9 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
             return Response::RespContextError;
         }
     } else {
+        if (cmd.option_size() > pending.spec.max) {
+            return Response::RespContextError; // before the keys are collected: a repeatable spec has no other bound
+        }
         for (const quint32 index : cmd.option()) {
             if (index >= quint32(pending.spec.options.size()) ||
                 (!pending.spec.repeatable && keys.contains(pending.spec.options[index].key))) {
@@ -4352,7 +4395,7 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
             }
             keys.append(pending.spec.options[index].key);
         }
-        if (keys.size() < pending.spec.min || keys.size() > pending.spec.max || !pending.spec.withinBudget(keys)) {
+        if (keys.size() < pending.spec.min || !pending.spec.withinBudget(keys)) {
             return Response::RespContextError;
         }
     }
@@ -6629,6 +6672,9 @@ Response::ResponseCode Server_Player::cmdChangeZoneProperties(const Command_Chan
                                                               GameEventStorage &ges)
 {
     auto ret = Server_AbstractPlayer::cmdChangeZoneProperties(cmd, rc, ges);
+    if (ret != Response::RespOk) {
+        return ret; // a refused change reveals nothing either
+    }
 
     Server_CardZone *zone = zones.value(nameFromStdString(cmd.zone_name()));
     if (!zone) {

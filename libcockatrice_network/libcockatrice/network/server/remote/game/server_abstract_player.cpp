@@ -2102,6 +2102,11 @@ Server_AbstractPlayer::cmdReadyStart(const Command_ReadyStart &cmd, ResponseCont
         return Response::RespContextError;
     }
 
+    // Only the host forces the start; anyone else is refused before anything changes.
+    if (cmd.force_start() && game->getHostId() != playerId) {
+        return Response::RespFunctionNotAllowed;
+    }
+
     setReadyStart(cmd.ready());
 
     Event_PlayerPropertiesChanged event;
@@ -2110,9 +2115,6 @@ Server_AbstractPlayer::cmdReadyStart(const Command_ReadyStart &cmd, ResponseCont
     ges.setGameEventContext(Context_ReadyStart());
 
     if (cmd.force_start()) {
-        if (game->getHostId() != playerId) {
-            return Response::RespFunctionNotAllowed;
-        }
         game->startGameIfReady(true);
     } else if (cmd.ready()) {
         game->startGameIfReady(false);
@@ -3343,6 +3345,12 @@ Server_AbstractPlayer::cmdCreateArrow(const Command_CreateArrow &cmd, ResponseCo
         return Response::RespContextError;
     }
 
+    // Phases 0..10, and 11 for "until after the last one" (the client's end of the current phase group).
+    constexpr int lastDeletionPhase = Server_Game::END_PHASE + 1;
+    if (cmd.has_delete_in_phase() && (cmd.delete_in_phase() < 0 || cmd.delete_in_phase() > lastDeletionPhase)) {
+        return Response::RespContextError;
+    }
+
     Server_AbstractPlayer *startPlayer = game->getPlayer(cmd.start_player_id());
     Server_AbstractPlayer *targetPlayer = game->getPlayer(cmd.target_player_id());
     if (!startPlayer || !targetPlayer) {
@@ -3702,6 +3710,9 @@ Server_AbstractPlayer::cmdDumpZone(const Command_DumpZone &cmd, ResponseContaine
     }
 
     int numberCards = cmd.number_cards();
+    if (numberCards < -1) {
+        return Response::RespContextError; // -1 is the whole zone; the number is logged to everyone as it is
+    }
     const QList<Server_Card *> &cards = zone->getCards();
     const auto cardRange = dumpZoneCardRange(cards.size(), numberCards, cmd.is_reversed());
 
@@ -3840,6 +3851,10 @@ Server_AbstractPlayer::cmdRevealCards(const Command_RevealCards &cmd, ResponseCo
         return result;
     }
 
+    if (cmd.top_cards() < -1) {
+        return Response::RespContextError;
+    }
+
     QList<Server_Card *> cardsToReveal;
     if (cmd.top_cards() != -1) {
         for (int i = 0; i < cmd.top_cards(); i++) {
@@ -3952,9 +3967,9 @@ Response::ResponseCode Server_AbstractPlayer::revealCards(Server_CardZone *zone,
         ges.enqueueGameEvent(eventOthers, playerId, GameEventStorageItem::SendToOthers);
     } else {
         if (grantWriteAccess) {
-            const QList<int> &participantIds = game->getParticipants().keys();
-            for (int anyParticipantId : participantIds) {
-                zone->addWritePermission(anyParticipantId);
+            const QList<int> playerIds = game->getPlayers().keys();
+            for (int anyPlayerId : playerIds) {
+                zone->addWritePermission(anyPlayerId);
             }
         }
 
@@ -3968,6 +3983,12 @@ Response::ResponseCode Server_AbstractPlayer::cmdChangeZoneProperties(const Comm
                                                                       ResponseContainer & /* rc */,
                                                                       GameEventStorage &ges)
 {
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded) {
+        return Response::RespContextError;
+    }
     Server_CardZone *zone = zones.value(nameFromStdString(cmd.zone_name()));
     if (!zone) {
         return Response::RespNameNotFound;
