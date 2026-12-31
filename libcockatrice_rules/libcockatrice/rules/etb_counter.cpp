@@ -69,9 +69,10 @@ EtbCounter EtbCounter::parse(const QString &keyword, const QMap<QString, QString
     // Only a sentence (it has whitespace) or the literal `no Condition` counts as reminder text; a lone bare word with
     // no `$` is an unknown condition token and is refused below rather than silently ignored.
     if (!condition.contains(QLatin1Char('$'))) {
+        static const QRegularExpression whitespace(QStringLiteral("\\s"));
         const bool reminder = condition.isEmpty() ||
                               condition.compare(QLatin1String("no Condition"), Qt::CaseInsensitive) == 0 ||
-                              condition.contains(QRegularExpression(QStringLiteral("\\s")));
+                              condition.contains(whitespace);
         if (reminder) {
             condition.clear();
         } else {
