@@ -35,6 +35,7 @@
 #include <libcockatrice/rules/restricted_mana.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/card_ref.h>
+#include <memory>
 #include <optional>
 #include <qtmetamacros.h>
 
@@ -961,6 +962,48 @@ struct OfferedMember
     quintptr sourceSerial = 0;
 };
 
+/// What an ability token on a stack stands for. Server-only and not in ServerInfo_Card. Allocated for offer tokens
+/// only (Server_Card::offerMut()); every other card reads an empty one.
+struct CardOfferState
+{
+    // Automated card effects, server-only (not in ServerInfo_Card): a token on a stack that stands for one of
+    // its source card's triggers. offeredTrigger indexes the source face's triggers, or is -1 for any other card.
+    int offeredTrigger = -1;
+    QString offeredTriggerSvar; ///< ImmediateTrigger: Execute$ SVar name on the face (when offeredTrigger ==
+                                ///< kImmediateTriggerOffer)
+    QPointer<Server_ArrowTarget> offeredTriggerSource; // a Server_Card; QPointer needs the complete base type
+    // TRIG-CTX: what the trigger event was about (player, spell mana value, owner, amount, card, spell), in one
+    // record. Filled where the offer is created (server_trigger_offers.cpp); read through getOfferedEvent() or the
+    // per-field accessors below.
+    TriggerEventRecord offeredEvent;
+    /// SPAWNER-REF: the event record of the trigger that spawned this link (a reflexive trigger's parent or a delayed
+    /// trigger's creator), for `Defined$ Spawner>...`. Kept beside @ref offeredEvent: the link's own event stays what
+    /// the bare `Triggered*` names read. Empty for every offer that was not spawned by one.
+    TriggerEventRecord spawnerEvent;
+    bool spawnerEventSet = false;
+    /// G1a: the members of a grouped trigger offer after the current one (offeredEvent and offeredTriggerSource), in
+    /// the order they resolve. Empty for every other token. Z: the token (gone with it, so declining declines the
+    /// group); R: no (the count is offer_count in the card info); U: yes (the resolve record names the member it took).
+    QList<OfferedMember> offeredQueue;
+    /// The origin of the current member (see OfferedMember::originId); -1 while it is this token's own.
+    int offeredOriginId = -1;
+    /// CR 113.7a / 608.2h: the player the source permanent had chosen when this ability was put on the stack, read
+    /// as `ChosenPlayer` at resolution even if the source has left, been blinked or ceased to exist. -1: none.
+    int offeredChosenPlayerId = -1;
+    // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
+    // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
+    int offeredAbility = -1;
+    int riderActivationIndex = -1;
+    /// What the activation was (`Event::activationKinds`), kept so a second note of it (once the tapped cards are
+    /// chosen) tells watchers the same.
+    QStringList offeredActivationKinds;
+    bool offeredCantCopy = false; ///< see getOfferedCantCopy
+    /// R6a: the card that granted this ability token (a Continuous `AddAbility$`), read by `Defined$ OriginalHost`
+    /// and an `OriginalHost` cost part. Null for a printed ability. Z: none (an ability token only exists on a
+    /// stack); R: no; U: yes (kept with the token, like offeredTriggerSource).
+    QPointer<Server_ArrowTarget> originalHost;
+};
+
 class Server_Card : public Server_ArrowTarget
 {
     Q_OBJECT
@@ -1062,42 +1105,26 @@ public:
     DepartedMerge departedMerge;
 
 private:
-    // Automated card effects, server-only (not in ServerInfo_Card): a token on a stack that stands for one of
-    // its source card's triggers. offeredTrigger indexes the source face's triggers, or is -1 for any other card.
-    int offeredTrigger = -1;
-    QString offeredTriggerSvar; ///< ImmediateTrigger: Execute$ SVar name on the face (when offeredTrigger ==
-                                ///< kImmediateTriggerOffer)
-    QPointer<Server_ArrowTarget> offeredTriggerSource; // a Server_Card; QPointer needs the complete base type
-    // TRIG-CTX: what the trigger event was about (player, spell mana value, owner, amount, card, spell), in one
-    // record. Filled where the offer is created (server_trigger_offers.cpp); read through getOfferedEvent() or the
-    // per-field accessors below.
-    TriggerEventRecord offeredEvent;
-    /// SPAWNER-REF: the event record of the trigger that spawned this link (a reflexive trigger's parent or a delayed
-    /// trigger's creator), for `Defined$ Spawner>...`. Kept beside @ref offeredEvent: the link's own event stays what
-    /// the bare `Triggered*` names read. Empty for every offer that was not spawned by one.
-    TriggerEventRecord spawnerEvent;
-    bool spawnerEventSet = false;
-    /// G1a: the members of a grouped trigger offer after the current one (offeredEvent and offeredTriggerSource), in
-    /// the order they resolve. Empty for every other token. Z: the token (gone with it, so declining declines the
-    /// group); R: no (the count is offer_count in the card info); U: yes (the resolve record names the member it took).
-    QList<OfferedMember> offeredQueue;
-    /// The origin of the current member (see OfferedMember::originId); -1 while it is this token's own.
-    int offeredOriginId = -1;
-    /// CR 113.7a / 608.2h: the player the source permanent had chosen when this ability was put on the stack, read
-    /// as `ChosenPlayer` at resolution even if the source has left, been blinked or ceased to exist. -1: none.
-    int offeredChosenPlayerId = -1;
-    // An ability token (Command_ActivateAbility): the index of the `A:` line on the source face, or -1. It
-    // shares offeredTriggerSource with a trigger offer, and a token is one or the other.
-    int offeredAbility = -1;
-    int riderActivationIndex = -1;
-    /// What the activation was (`Event::activationKinds`), kept so a second note of it (once the tapped cards are
-    /// chosen) tells watchers the same.
-    QStringList offeredActivationKinds;
-    bool offeredCantCopy = false; ///< see getOfferedCantCopy
-    /// R6a: the card that granted this ability token (a Continuous `AddAbility$`), read by `Defined$ OriginalHost`
-    /// and an `OriginalHost` cost part. Null for a printed ability. Z: none (an ability token only exists on a
-    /// stack); R: no; U: yes (kept with the token, like offeredTriggerSource).
-    QPointer<Server_ArrowTarget> originalHost;
+    std::unique_ptr<CardOfferState> offer_; ///< null for a card that never was an offer token
+
+    /// The offer state, allocated on first write.
+    CardOfferState &offerMut()
+    {
+        if (!offer_) {
+            offer_ = std::make_unique<CardOfferState>();
+        }
+        return *offer_;
+    }
+
+public:
+    /// The offer state; a card that never was an offer token reads an empty one.
+    [[nodiscard]] const CardOfferState &offer() const
+    {
+        static const CardOfferState empty;
+        return offer_ ? *offer_ : empty;
+    }
+
+private:
     /// The per-card rules state (see CardRulesState): everything the rules engine tracks on a card beyond its
     /// board attributes.
     CardRulesState rules;
@@ -1799,46 +1826,11 @@ public:
     }
     /// Takes back the latest loyalty activation; @p prevEpoch is what getLoyaltyPaidEpoch() held before the first
     /// activation of the turn.
-    void undoLoyaltyAct(int prevEpoch)
-    {
-        if (rules.loyaltyPaidCount > 1) {
-            --rules.loyaltyPaidCount;
-        } else {
-            rules.loyaltyPaidEpoch = prevEpoch;
-            rules.loyaltyPaidCount = 0;
-        }
-    }
+    void undoLoyaltyAct(int prevEpoch);
     /// Activations of ability @p abilityIndex during turn @p epoch (0 in any other turn), or ever when @p epoch is
     /// kGameEpoch (GameActivationLimit$).
-    int getActivationCount(int abilityIndex, int epoch) const
-    {
-        if (epoch == CardRulesState::kGameEpoch) {
-            return rules.gameActivationCounts.value(abilityIndex, 0);
-        }
-        return rules.activationEpoch == epoch ? rules.activationCounts.value(abilityIndex, 0) : 0;
-    }
-    void addActivation(int abilityIndex, int epoch, int delta = 1)
-    {
-        if (epoch == CardRulesState::kGameEpoch) {
-            const int now = qMax(0, rules.gameActivationCounts.value(abilityIndex, 0) + delta);
-            if (now == 0) {
-                rules.gameActivationCounts.remove(abilityIndex);
-            } else {
-                rules.gameActivationCounts.insert(abilityIndex, now);
-            }
-            return;
-        }
-        if (rules.activationEpoch != epoch) {
-            rules.activationEpoch = epoch;
-            rules.activationCounts.clear();
-        }
-        const int now = qMax(0, rules.activationCounts.value(abilityIndex, 0) + delta);
-        if (now == 0) {
-            rules.activationCounts.remove(abilityIndex);
-        } else {
-            rules.activationCounts.insert(abilityIndex, now);
-        }
-    }
+    int getActivationCount(int abilityIndex, int epoch) const;
+    void addActivation(int abilityIndex, int epoch, int delta = 1);
     bool isExhausted(const QString &key) const
     {
         return rules.exhausted.contains(key);
@@ -2149,13 +2141,7 @@ public:
                    ? rules.randomChoiceOffers.at(offerNumber)
                    : QStringList();
     }
-    void setRandomChoiceOffer(int offerNumber, const QStringList &keys)
-    {
-        while (rules.randomChoiceOffers.size() <= offerNumber) {
-            rules.randomChoiceOffers.append(QStringList());
-        }
-        rules.randomChoiceOffers[offerNumber] = keys;
-    }
+    void setRandomChoiceOffer(int offerNumber, const QStringList &keys);
     int getVanishedTargets() const
     {
         return rules.vanishedTargets;
@@ -2206,14 +2192,7 @@ public:
     }
     /// The optional additional cost can't be paid any more: its question is open again, and so are the modes, whose
     /// number may depend on it.
-    void reopenExtraCostChoice()
-    {
-        rules.extraCostChoice = -1;
-        rules.bargained = -1;
-        rules.teamwork = -1;
-        rules.castModes.clear();
-        rules.castModesChosen = false;
-    }
+    void reopenExtraCostChoice();
     void setKickerPaid(int kicks, bool buyback)
     {
         rules.timesKicked = kicks;
@@ -2305,13 +2284,7 @@ public:
     }
     /// GRAVE-HOST: sets (or with -1, -1 clears) the graveyard card this Aura enchants, with its zone-change count
     /// and serial.
-    void setEnchantedGraveHost(int cardId, int ownerId, int zoneChanges = -1, quintptr hostObject = 0)
-    {
-        enchantedGraveCardId = cardId;
-        enchantedGraveOwnerId = ownerId;
-        enchantedGraveZoneChanges = cardId >= 0 ? zoneChanges : -1;
-        enchantedGraveHostObject = cardId >= 0 ? hostObject : 0;
-    }
+    void setEnchantedGraveHost(int cardId, int ownerId, int zoneChanges = -1, quintptr hostObject = 0);
 
     void setId(int _id)
     {
@@ -2645,15 +2618,7 @@ public:
     /// ATTACHED-BY-LKI: the permanent this card was attached to when it left the battlefield at zone-change count
     /// @p zoneChangesThen (the count its leaving event recorded); null when it was attached to nothing or either
     /// object has moved since (rule 400.7).
-    Server_Card *departedAttachedToAt(int zoneChangesThen) const
-    {
-        auto *host = static_cast<Server_Card *>(rules.departedAttachedTo.data());
-        if (!host || zoneChangesThen < 0 || rules.departedAttachedToZoneChanges != zoneChangesThen ||
-            host->getZoneChanges() != rules.departedAttachedToHostZoneChanges) {
-            return nullptr;
-        }
-        return host;
-    }
+    Server_Card *departedAttachedToAt(int zoneChangesThen) const;
     /// Records @p host as the permanent this card is attached to as it leaves the battlefield: the zone-change
     /// count is the one before the move, like departedMemoryAt.
     void setDepartedAttachedTo(Server_Card *host);
@@ -2673,22 +2638,8 @@ public:
     void setTempCopy(const QString &beforeCopyOf,
                      const CardRulesState::CopyMods &beforeMods,
                      const QString &beforeNote,
-                     const serverrules::Duration &duration)
-    {
-        rules.tempCopy = true;
-        rules.tempCopyDuration = duration;
-        rules.tempBeforeCopyOf = beforeCopyOf;
-        rules.tempBeforeMods = beforeMods;
-        rules.tempBeforeNote = beforeNote;
-    }
-    void clearTempCopy()
-    {
-        rules.tempCopy = false;
-        rules.tempCopyDuration = {};
-        rules.tempBeforeCopyOf.clear();
-        rules.tempBeforeMods = {};
-        rules.tempBeforeNote.clear();
-    }
+                     const serverrules::Duration &duration);
+    void clearTempCopy();
     bool isTempCopyTiedToSource() const
     {
         return rules.tempCopy && rules.tempCopyDuration.tiedToSource();
@@ -2783,70 +2734,70 @@ public:
     /// activated ability (isOfferedAbility).
     bool isOfferedTrigger() const
     {
-        return offeredTrigger >= 0 || offeredAbility >= 0;
+        return offer().offeredTrigger >= 0 || offer().offeredAbility >= 0;
     }
     bool isOfferedAbility() const
     {
-        return offeredAbility >= 0;
+        return offer().offeredAbility >= 0;
     }
     /// The `A:` index of the mana ability whose rider this synthetic trigger token runs (-1: none), so a rider's
     /// `ConditionActivationLimit$` reads that ability's activations although the token is not an offered ability.
     int getRiderActivationIndex() const
     {
-        return riderActivationIndex;
+        return offer().riderActivationIndex;
     }
     void setRiderActivationIndex(int index)
     {
-        riderActivationIndex = index;
+        offerMut().riderActivationIndex = index;
     }
     int getOfferedAbility() const
     {
-        return offeredAbility;
+        return offer().offeredAbility;
     }
     const QStringList &getOfferedActivationKinds() const
     {
-        return offeredActivationKinds;
+        return offer().offeredActivationKinds;
     }
     void setOfferedActivationKinds(const QStringList &kinds)
     {
-        offeredActivationKinds = kinds;
+        offerMut().offeredActivationKinds = kinds;
     }
     /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count
     /// (LKI, CR 400.7) stays, instead of the source's count now.
     void setOfferedAbility(int index, Server_Card *source, bool keepZoneChanges = false);
     int getOfferedTrigger() const
     {
-        return offeredTrigger;
+        return offer().offeredTrigger;
     }
     const QString &getOfferedTriggerSvar() const
     {
-        return offeredTriggerSvar;
+        return offer().offeredTriggerSvar;
     }
     void setOfferedTriggerSvar(const QString &svar)
     {
-        offeredTriggerSvar = svar;
+        offerMut().offeredTriggerSvar = svar;
     }
     int getOfferedChosenPlayerId() const
     {
-        return offeredChosenPlayerId;
+        return offer().offeredChosenPlayerId;
     }
     void setOfferedChosenPlayerId(int id)
     {
-        offeredChosenPlayerId = id;
+        offerMut().offeredChosenPlayerId = id;
     }
     /// CR 113.7a: `CantCopy$ True` on the line this ability token stands for, latched when the token is made (see
     /// serverrules::latchOfferedCantCopy) so it holds after the source leaves, is deleted or loses its copy state.
     bool getOfferedCantCopy() const
     {
-        return offeredCantCopy;
+        return offer().offeredCantCopy;
     }
     void setOfferedCantCopy(bool value)
     {
-        offeredCantCopy = value;
+        offerMut().offeredCantCopy = value;
     }
     Server_Card *getOfferedTriggerSource() const
     {
-        return static_cast<Server_Card *>(offeredTriggerSource.data());
+        return static_cast<Server_Card *>(offer().offeredTriggerSource.data());
     }
     /// Whether anyone may be told which card this ability came from. False once the source has become a new object that
     /// is face down or in a hidden zone: its id would say which card that is.
@@ -2854,216 +2805,140 @@ public:
     /// R6a: the grantor of this ability token, or nullptr (a printed ability, or one activated from an Effect).
     Server_Card *getOriginalHost() const
     {
-        return static_cast<Server_Card *>(originalHost.data());
+        return static_cast<Server_Card *>(offer().originalHost.data());
     }
     void setOriginalHost(Server_Card *host)
     {
-        originalHost = host;
+        offerMut().originalHost = host;
     }
     const TriggerEventRecord &getOfferedEvent() const
     {
-        return offeredEvent;
+        return offer().offeredEvent;
     }
     void setOfferedEvent(const TriggerEventRecord &event)
     {
-        offeredEvent = event;
+        offerMut().offeredEvent = event;
     }
     /// SPAWNER-REF: the spawning trigger's record, if this offer was made by one (a reflex or delayed trigger).
     const TriggerEventRecord &getSpawnerEvent() const
     {
-        return spawnerEvent;
+        return offer().spawnerEvent;
     }
     bool hasSpawnerEvent() const
     {
-        return spawnerEventSet;
+        return offer().spawnerEventSet;
     }
     void setSpawnerEvent(const TriggerEventRecord &event)
     {
-        spawnerEvent = event;
-        spawnerEventSet = true;
+        offerMut().spawnerEvent = event;
+        offerMut().spawnerEventSet = true;
     }
     /// G1a: how many members a trigger offer stands for (1 for an ungrouped offer).
     int getOfferCount() const
     {
-        return 1 + int(offeredQueue.size());
+        return 1 + int(offer().offeredQueue.size());
     }
     const QList<OfferedMember> &getOfferedQueue() const
     {
-        return offeredQueue;
+        return offer().offeredQueue;
     }
     void appendOfferedMember(const OfferedMember &member)
     {
-        offeredQueue.append(member);
+        offerMut().offeredQueue.append(member);
     }
     /// The member the token stands for now (offeredEvent and its source).
-    OfferedMember currentOfferedMember() const
-    {
-        return {offeredEvent,
-                offeredTriggerSource,
-                rules.xPaid,
-                offeredOriginId,
-                offeredChosenPlayerId,
-                rules.offeredChosenNumber,
-                rules.offeredSourceZoneChanges,
-                rules.offeredSourceOnBattlefield,
-                rules.offeredSourceSerial};
-    }
+    OfferedMember currentOfferedMember() const;
     /// Resolved the current member: the next one becomes current. False (nothing changes) when there is none.
-    bool advanceOfferedMember()
-    {
-        if (offeredQueue.isEmpty()) {
-            return false;
-        }
-        const OfferedMember next = offeredQueue.takeFirst();
-        offeredEvent = next.event;
-        offeredTriggerSource = next.source;
-        rules.offeredSourceZoneChanges = next.sourceZoneChanges;
-        rules.offeredSourceOnBattlefield = next.sourceOnBattlefield;
-        rules.offeredSourceSerial = next.sourceSerial;
-        rules.offeredChosenNumber = next.chosenNumber;
-        rules.xPaid = next.xPaid;
-        offeredOriginId = next.originId;
-        offeredChosenPlayerId = next.chosenPlayerId;
-        return true;
-    }
+    bool advanceOfferedMember();
     /// Undo of advanceOfferedMember: the current member goes back to the front of the queue and @p member is current.
-    void restoreOfferedMember(const OfferedMember &member)
-    {
-        offeredQueue.prepend(currentOfferedMember());
-        offeredEvent = member.event;
-        offeredTriggerSource = member.source;
-        rules.offeredSourceZoneChanges = member.sourceZoneChanges;
-        rules.offeredSourceOnBattlefield = member.sourceOnBattlefield;
-        rules.offeredSourceSerial = member.sourceSerial;
-        rules.offeredChosenNumber = member.chosenNumber;
-        rules.xPaid = member.xPaid;
-        offeredOriginId = member.originId;
-        offeredChosenPlayerId = member.chosenPlayerId;
-    }
+    void restoreOfferedMember(const OfferedMember &member);
     /// Merge: takes every member of @p other (its current one first, then its queue) after this token's own; each one
     /// remembers the id of the token it came from. @p other is left as it was (the caller removes it).
-    void absorbOfferedMembers(const Server_Card &other)
-    {
-        OfferedMember current = other.currentOfferedMember();
-        if (current.originId < 0) {
-            current.originId = other.id;
-        }
-        offeredQueue.append(current);
-        for (OfferedMember member : other.offeredQueue) {
-            if (member.originId < 0) {
-                member.originId = other.id;
-            }
-            offeredQueue.append(member);
-        }
-    }
+    void absorbOfferedMembers(const Server_Card &other);
     /// True when some member came from another token (a merge).
-    bool hasMergedOfferMembers() const
-    {
-        if (offeredOriginId >= 0) {
-            return true;
-        }
-        for (const OfferedMember &member : offeredQueue) {
-            if (member.originId >= 0) {
-                return true;
-            }
-        }
-        return false;
-    }
+    bool hasMergedOfferMembers() const;
     /// Undo of a merge or of what made the offers: removes every member that came from the token @p originId (a
     /// member with no origin came from this token's own id). Appends them to @p removed. Returns false when that
     /// leaves the token with no member (the caller removes it); otherwise another member is current.
-    bool dropOfferedMembersOf(int originId, QList<OfferedMember> &removed)
-    {
-        const auto originOf = [this](int origin) { return origin < 0 ? id : origin; };
-        QList<OfferedMember> kept;
-        for (const OfferedMember &member : offeredQueue) {
-            (originOf(member.originId) == originId ? removed : kept).append(member);
-        }
-        offeredQueue = kept;
-        if (originOf(offeredOriginId) == originId) {
-            removed.prepend(currentOfferedMember());
-            return advanceOfferedMember();
-        }
-        return true;
-    }
+    bool dropOfferedMembersOf(int originId, QList<OfferedMember> &removed);
     // Per-field views of offeredEvent, kept so existing readers need no change.
     int getOfferedEventPlayer() const
     {
-        return offeredEvent.player;
+        return offer().offeredEvent.player;
     }
     void setOfferedEventPlayer(int playerId)
     {
-        offeredEvent.player = playerId;
+        offerMut().offeredEvent.player = playerId;
     }
     int getOfferedEventCmc() const
     {
-        return offeredEvent.cmc;
+        return offer().offeredEvent.cmc;
     }
     void setOfferedEventCmc(int cmc)
     {
-        offeredEvent.cmc = cmc;
+        offerMut().offeredEvent.cmc = cmc;
     }
     int getOfferedEventOwner() const
     {
-        return offeredEvent.owner;
+        return offer().offeredEvent.owner;
     }
     void setOfferedEventOwner(int playerId)
     {
-        offeredEvent.owner = playerId;
+        offerMut().offeredEvent.owner = playerId;
     }
     int getOfferedEventAmount() const
     {
-        return offeredEvent.amount;
+        return offer().offeredEvent.amount;
     }
     void setOfferedEventAmount(int amount)
     {
-        offeredEvent.amount = amount;
+        offerMut().offeredEvent.amount = amount;
     }
     int getOfferedEventScryBottom() const
     {
-        return offeredEvent.scryBottom;
+        return offer().offeredEvent.scryBottom;
     }
     void setOfferedEventScryBottom(int bottom)
     {
-        offeredEvent.scryBottom = bottom;
+        offerMut().offeredEvent.scryBottom = bottom;
     }
     /// ImmediateTrigger RememberSVarAmount$: the carried remembered number (-1 when none).
     int getOfferedEventRememberedAmount() const
     {
-        return offeredEvent.rememberedAmount;
+        return offer().offeredEvent.rememberedAmount;
     }
     void setOfferedEventRememberedAmount(int amount)
     {
-        offeredEvent.rememberedAmount = amount;
+        offerMut().offeredEvent.rememberedAmount = amount;
     }
     int getOfferedEventOpponentsAttacked() const
     {
-        return offeredEvent.opponentsAttacked;
+        return offer().offeredEvent.opponentsAttacked;
     }
     Server_Card *getOfferedEventCard() const
     {
-        return offeredEvent.cardPtr();
+        return offer().offeredEvent.cardPtr();
     }
     void setOfferedEventCard(Server_Card *card)
     {
-        offeredEvent.card = card;
+        offerMut().offeredEvent.card = card;
     }
     Server_Card *getOfferedEventSpell() const
     {
-        return offeredEvent.spellPtr();
+        return offer().offeredEvent.spellPtr();
     }
     void setOfferedEventSpell(Server_Card *card)
     {
-        offeredEvent.spell = card;
+        offerMut().offeredEvent.spell = card;
     }
     /// STACK-OBJECTS: the source spell ability of the event (Defined$ TriggeredSourceSA).
     Server_Card *getOfferedEventSourceSa() const
     {
-        return offeredEvent.sourceSaPtr();
+        return offer().offeredEvent.sourceSaPtr();
     }
     void setOfferedEventSourceSa(Server_Card *card)
     {
-        offeredEvent.sourceSa = card;
+        offerMut().offeredEvent.sourceSa = card;
     }
     /// @p keepZoneChanges: an undo re-attaching the source after restoreRules(): the snapshotted zone-change count
     /// (LKI, CR 400.7) stays, instead of the source's count now.
@@ -3107,18 +2982,7 @@ public:
     bool noteEffectsReported(const QString &eotBuffs,
                              const QStringList &grantedKeywords,
                              const QStringList &goadedBy,
-                             bool mustAttack)
-    {
-        if (rules.eotBuffsReported == eotBuffs && rules.grantedKeywordsReported == grantedKeywords &&
-            rules.attackGoadedByReported == goadedBy && rules.attackMustAttackReported == mustAttack) {
-            return false;
-        }
-        rules.eotBuffsReported = eotBuffs;
-        rules.grantedKeywordsReported = grantedKeywords;
-        rules.attackGoadedByReported = goadedBy;
-        rules.attackMustAttackReported = mustAttack;
-        return true;
-    }
+                             bool mustAttack);
     quint64 getControlStamp() const
     {
         return rules.controlStamp;
@@ -3167,21 +3031,7 @@ public:
      * holds a stash), its own stashed card (if any) is kept in its place and @p card is handed back
      * instead of being deleted here, so a held snapshot that names it keeps it alive (#2149).
      */
-    [[nodiscard]] Server_Card *setStashedCard(Server_Card *card)
-    {
-        // setStashedCard should only be called on creation of a new card, so
-        // there should never be an already existing stashed card.
-        Q_ASSERT(!stashedCard);
-
-        // Stashed cards can't themselves have stashed cards, and tokens can't
-        // be stashed.
-        if (card->stashedCard || card->getDestroyOnZoneChange()) {
-            stashedCard = card->takeStashedCard();
-            return card;
-        }
-        stashedCard = card;
-        return nullptr;
-    }
+    [[nodiscard]] Server_Card *setStashedCard(Server_Card *card);
     Server_Card *takeStashedCard()
     {
         Server_Card *oldStashedCard = stashedCard;

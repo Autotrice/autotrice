@@ -25,6 +25,7 @@ inline bool same(const rules::RestrictedMana &a, const rules::RestrictedMana &b)
 inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b);
 inline bool same(const CardRulesState &a, const CardRulesState &b);
 inline bool same(const OfferedMember &a, const OfferedMember &b);
+inline bool same(const CardOfferState &a, const CardOfferState &b);
 inline bool same(const CardRulesState::CopyMods &a, const CardRulesState::CopyMods &b);
 inline bool same(const CardRulesState::DepartedMemory &a, const CardRulesState::DepartedMemory &b);
 inline bool same(const CardRulesState::DepartedStats &a, const CardRulesState::DepartedStats &b);
@@ -230,6 +231,19 @@ inline bool same(const OfferedMember &a, const OfferedMember &b)
            same(a.originId, b.originId) && same(a.chosenPlayerId, b.chosenPlayerId) &&
            same(a.chosenNumber, b.chosenNumber) && same(a.sourceZoneChanges, b.sourceZoneChanges) &&
            same(a.sourceOnBattlefield, b.sourceOnBattlefield) && same(a.sourceSerial, b.sourceSerial);
+}
+
+/// CardOfferState: every field.
+inline bool same(const CardOfferState &a, const CardOfferState &b)
+{
+    return same(a.offeredTrigger, b.offeredTrigger) && same(a.offeredTriggerSvar, b.offeredTriggerSvar) &&
+           same(a.offeredTriggerSource, b.offeredTriggerSource) && same(a.offeredEvent, b.offeredEvent) &&
+           same(a.spawnerEvent, b.spawnerEvent) && same(a.spawnerEventSet, b.spawnerEventSet) &&
+           same(a.offeredQueue, b.offeredQueue) && same(a.offeredOriginId, b.offeredOriginId) &&
+           same(a.offeredChosenPlayerId, b.offeredChosenPlayerId) && same(a.offeredAbility, b.offeredAbility) &&
+           same(a.riderActivationIndex, b.riderActivationIndex) &&
+           same(a.offeredActivationKinds, b.offeredActivationKinds) && same(a.offeredCantCopy, b.offeredCantCopy) &&
+           same(a.originalHost, b.originalHost);
 }
 
 inline bool same(const CardRulesState::CopyMods &a, const CardRulesState::CopyMods &b)
