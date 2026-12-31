@@ -70,7 +70,7 @@ TEST(AutomatedMoveGuard, NoAutomatedMoveCallsMoveVerdictWithoutTheSharedStep)
             }
             const QFileInfo info(path);
             const QString fileName = info.fileName();
-            if (fileName == QLatin1String("effect_support.cpp")) {
+            if (fileName == QLatin1String("effect_support_move_verdict.cpp")) {
                 // The shared step itself: moveVerdict's definition and its single internal call from automatedMove.
                 if (code.startsWith(QStringLiteral("MoveVerdict moveVerdict(")) ||
                     code.startsWith(QStringLiteral(
@@ -112,7 +112,8 @@ TEST(AutomatedMoveGuard, EffectHandlersDoNotCheckCanExileOrCanSacrificeDirectly)
                          QStringLiteral("/libcockatrice_network/libcockatrice/network/server/remote/game");
     const QList<QPair<QString, QString>> allowedFiles{
         {QStringLiteral("server_cant_actions.cpp"), QStringLiteral("defines the CantExile/CantSacrifice checks")},
-        {QStringLiteral("effect_support.cpp"), QStringLiteral("the shared automated-move prohibition helper")},
+        {QStringLiteral("effect_support_move_verdict.cpp"),
+         QStringLiteral("the shared automated-move prohibition helper")},
         {QStringLiteral("server_unless_cost.h"), QStringLiteral("cost payment: ForCost$ True checks stay at the cost")},
         {QStringLiteral("server_cost_parts.h"), QStringLiteral("cost payment: ForCost$ True checks stay at the cost")},
         {QStringLiteral("server_mana.cpp"), QStringLiteral("cost payment: ForCost$ True checks stay at the cost")},
