@@ -35,6 +35,7 @@
 #include "exiled_with.h"
 #include "resolve_arms.h"
 #include "token_replace.h"
+#include "notice_only_effect.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -1932,33 +1933,10 @@ QString planFramedBecomer(const rules::CopySpec &spec, const EffectPlanContext &
     return makeCloneEffect(becomer, *origin, spec, ctx.caster, out);
 }
 
-/// Tells the players the copy half of a Clone link was left to them while the rest of the chain ran (CR 608.2c: the
-/// links after it still happen). It changes nothing and writes no undo entry.
-class CopyByHandNoticeEffect : public PlannedEffect
-{
-public:
-    CopyByHandNoticeEffect(Server_Game *_game, int _playerId, QString _cardName, QString _reason)
-        : game(_game), playerId(_playerId), cardName(std::move(_cardName)), reason(std::move(_reason))
-    {
-    }
-
-    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
-    {
-        gaplog::noteResolveGap(game, QStringLiteral("partial:step-skipped"), cardName, {}, QStringLiteral("Clone"),
-                               reason, QStringLiteral("resolve"));
-        effecthandlers::notice(ges, playerId, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, cardName, reason);
-    }
-
-private:
-    Server_Game *game;
-    int playerId;
-    QString cardName;
-    QString reason;
-};
-
 /// `Choices$` (Clone) with nothing the server can copy for @p becomer. "You may have it become a copy": with no legal
 /// choice the copy doesn't happen and the rest of the chain goes on. @p blocked: a permanent matches (or may), but the
-/// server can't copy it; then the player is asked, and only a yes is refused. Without `Optional$` it is refused.
+/// server can't copy it; then the player is asked, and only a yes is refused. Without `Optional$` it is refused too.
+/// The caller turns a refusal for a blocked exile pick into a notice when a link follows, so that link still runs.
 QString
 planNothingToCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, const Server_Card *becomer, bool blocked)
 {
@@ -2970,11 +2948,11 @@ public:
             }
             if (candidates.isEmpty()) {
                 const QString reason = planNothingToCopy(spec, ctx, source, blocked);
-                if (fromExile && blocked && !reason.isEmpty() && ctx.game && ctx.caster) {
+                if (fromExile && blocked && ctx.linkFollows && !reason.isEmpty() && ctx.game && ctx.caster) {
                     // Cards are exiled with it but the server can't copy any: the copy is left to the players, and the
                     // links after it (Olag's counters) still happen (CR 608.2c).
-                    out.effects.append(std::make_shared<CopyByHandNoticeEffect>(ctx.game, ctx.caster->getPlayerId(),
-                                                                                nameOf(source), reason));
+                    out.effects.append(std::make_shared<effecthandlers::NoticeOnlyEffect>(
+                        ctx.game, ctx.caster->getPlayerId(), nameOf(source), QStringLiteral("Clone"), reason, reason));
                     return {};
                 }
                 return reason;
