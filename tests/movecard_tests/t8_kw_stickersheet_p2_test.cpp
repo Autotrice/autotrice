@@ -115,37 +115,16 @@ using movecard_test::QuietUserInterface;
 
 using movecard_test::ScriptedServer;
 
-class StickerPutTest : public ::testing::Test
+class StickerPutTest : public movecard_test::MoveCardTestBase<2, FixedRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    FixedRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
     int ticketId = -1;
 
     void SetUp() override
     {
-        rng = &testRng;
         server.library.addScript("sheet", SHEET);
         server.library.addScript("bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
-        for (int i = 0; i < 2; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        MoveCardTestBase::SetUp();
     }
 
     void startGame(int tickets)

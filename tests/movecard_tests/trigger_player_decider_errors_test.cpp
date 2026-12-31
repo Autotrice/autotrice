@@ -95,16 +95,10 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class TriggerPlayerDeciderErrorsTest : public ::testing::Test
+class TriggerPlayerDeciderErrorsTest
+    : public movecard_test::MoveCardTestBase<3, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    LowestRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[3];
-    QuietUserInterface *uis[3] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[3] = {};
     ResponseContainer rc{0};
     bool haveLeyLine = false;
     bool haveScourge = false;
@@ -112,7 +106,6 @@ protected:
 
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
@@ -130,20 +123,7 @@ protected:
                 havePrimoc = true;
             }
         }
-        for (int i = 0; i < 3; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        MoveCardTestBase::SetUp();
     }
 
     void startGame()

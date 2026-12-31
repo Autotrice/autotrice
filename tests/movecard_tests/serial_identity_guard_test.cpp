@@ -455,29 +455,17 @@ std::string tinyDeck()
 }
 
 /// A started two-player game with a token on player 0's battlefield; the token's record is made, then it is deleted.
-class DeletedTokenSourceTest : public ::testing::Test
+class DeletedTokenSourceTest
+    : public movecard_test::MoveCardTestBase<2, LowestRng, RecordingUserInterface, ScriptedServer>
 {
 protected:
-    LowestRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    RecordingUserInterface *uis[2] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
-
     void SetUp() override
     {
         static int argc = 1; // deleteLater is only carried out while there is an application
         static char name[] = "serial_identity_guard_test";
         static char *argv[] = {name, nullptr};
         static QCoreApplication app(argc, argv);
-        rng = &testRng;
-        for (int i = 0; i < 2; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new RecordingUserInterface(&server, users[i]);
-        }
+        MoveCardTestBase::SetUp();
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
                           .description = QString(),
@@ -513,15 +501,6 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
     }
 
     Server_Card *makeToken()

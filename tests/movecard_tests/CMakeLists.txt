@@ -29,10 +29,13 @@ include(${CMAKE_CURRENT_LIST_DIR}/grouped-tests.cmake)
 add_library(movecard_test_fixture STATIC ${CMAKE_CURRENT_SOURCE_DIR}/movecard_test_fixture.cpp)
 target_link_libraries(
   movecard_test_fixture PUBLIC libcockatrice_network_server_remote libcockatrice_rng libcockatrice_server_dev
-                               ${TEST_QT_MODULES}
+                               ${TEST_QT_MODULES} ${GTEST_BOTH_LIBRARIES}
 )
 target_compile_options(movecard_test_fixture PRIVATE ${COCKATRICE_TEST_OPTIMIZATION})
 set_target_properties(movecard_test_fixture PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+if(NOT GTEST_FOUND)
+  add_dependencies(movecard_test_fixture gtest)
+endif()
 
 # These tests read the sources; give them the tree root so they work from any working directory (a relative __FILE__
 # would resolve against ctest's cwd, build/tests/movecard_tests).
