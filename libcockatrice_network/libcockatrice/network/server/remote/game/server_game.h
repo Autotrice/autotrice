@@ -21,6 +21,7 @@
 #define SERVERGAME_H
 
 #include "../server_response_containers.h"
+#include "copy_origin_ptr.h"
 #include "effect_duration.h"
 #include "libcockatrice/protocol/pb/game_event_context.pb.h"
 #include "libcockatrice/rules/trigger_spec.h"
