@@ -42,6 +42,8 @@
 #include "../server_arrow.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_combat.h"
+#include "../server_effect_statics.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_mutators.h"
@@ -789,10 +791,9 @@ public:
                 if (match != rules::Match::Yes) {
                     continue;
                 }
-                Server_Player *taker = massTake ? massTaker
-                                       : spec.randomPlayer
-                                           ? randomSeats.at(randompick::index(int(randomSeats.size())))
-                                           : seats[(i + towardTaker) % seats.size()];
+                Server_Player *taker = massTake            ? massTaker
+                                       : spec.randomPlayer ? randomSeats.at(randompick::index(int(randomSeats.size())))
+                                                           : seats[(i + towardTaker) % seats.size()];
                 if (massTake) {
                     if (taker == holder) {
                         // Already the taker's: no change of control, but "untap them" and "they gain haste until end

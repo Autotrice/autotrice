@@ -183,9 +183,9 @@ bool changeController(Server_Game *game,
 #include <string>
 
 Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
-    : QObject(), rules(std::make_unique<RulesState>()), room(_room), nextPlayerId(0), hostId(0),
-      creatorInfo(new ServerInfo_User(config.creatorInfo)), gameStarted(false), gameClosed(false),
-      gameId(config.gameId), description(config.description.simplified()), password(config.password),
+    : QObject(), rules(std::make_unique<RulesState>()), held(std::make_unique<HeldMembers>()), journal(held->journal),
+      room(_room), nextPlayerId(0), hostId(0), creatorInfo(new ServerInfo_User(config.creatorInfo)), gameStarted(false),
+      gameClosed(false), gameId(config.gameId), description(config.description.simplified()), password(config.password),
       maxPlayers(config.maxPlayers), gameTypes(config.gameTypes), activePlayer(-1), activePhase(-1),
       onlyBuddies(config.onlyBuddies), onlyRegistered(config.onlyRegistered),
       spectatorsAllowed(config.spectatorsAllowed), spectatorsNeedPassword(config.spectatorsNeedPassword),
@@ -194,9 +194,10 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
       shufflePlayers(config.shufflePlayers), commanderRules(config.commanderRules),
       automateCardEffects(config.automateCardEffects), prereleaseEvent(config.prereleaseEvent),
       draftEvent(config.draftEvent), sealedCommander(config.sealedCommander), prereleaseCode(config.prereleaseCode),
-      commanderPartyRuleset(config.commanderPartyRuleset), inactivityCounter(0), startTimeOfThisGame(0),
-      secondsElapsed(0), firstGameStarted(false), turnOrderReversed(false), startTime(QDateTime::currentDateTime()),
-      pingClock(nullptr), deckValidationStrategy(new Server_DefaultDeckValidationStrategy),
+      commanderPartyRuleset(config.commanderPartyRuleset), commanderParty(held->commanderParty),
+      pendingTriggerEvents(held->pendingTriggerEvents), inactivityCounter(0), startTimeOfThisGame(0), secondsElapsed(0),
+      firstGameStarted(false), turnOrderReversed(false), startTime(QDateTime::currentDateTime()), pingClock(nullptr),
+      deckValidationStrategy(new Server_DefaultDeckValidationStrategy),
       lifecycleStrategy(new Server_DefaultLifecycleStrategy), matchResultStrategy(new Server_NullMatchResultStrategy),
       gameMutex()
 {
@@ -3554,6 +3555,30 @@ void Server_Game::offerTriggers(GameEventStorage &ges, QList<QPair<int, int>> *c
         }
     }
     rules->departedTriggerBuffs.clear();
+}
+
+bool Server_Game::hasPendingTriggerEvents() const
+{
+    return !pendingTriggerEvents.isEmpty();
+}
+
+bool controlSubjectIs(const ControlEffect &entry, const Server_Card *card)
+{
+    return card && (entry.subjectSerial != 0 ? entry.subjectSerial == card->getSerial() : entry.subject == card);
+}
+
+void Server_Game::markLandPlayBatch(QObject *card, const QString &originZone)
+{
+    for (TriggerEvent &event : pendingTriggerEvents) {
+        if (event.kind != rules::TriggerSpec::Event::ChangesZoneAll || event.originZone != originZone) {
+            continue;
+        }
+        for (ZoneBatchCard &entry : event.batch) {
+            if (entry.card == card) {
+                entry.facts.landPlayCause = true;
+            }
+        }
+    }
 }
 
 void Server_Game::noteZoneBatch(const TriggerEvent &batch)

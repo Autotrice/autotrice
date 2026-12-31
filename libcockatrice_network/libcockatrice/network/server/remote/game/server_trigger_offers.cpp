@@ -16,6 +16,7 @@
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
 #include "server_lost_abilities.h"
+#include "server_play_permissions.h"
 #include "server_player.h"
 #include "server_prompt.h"
 #include "server_rules_support.h"

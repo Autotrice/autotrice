@@ -11,6 +11,7 @@
 #include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_cast_options.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_effect_statics.h"
 #include "game/server_game.h"
@@ -290,7 +291,7 @@ struct Pay
     int kicks = -1; ///< times kicked; negative sends none
     bool alt = false;
     bool altFalse = false; ///< send alt_cost = false explicitly
-    QString castOption; ///< CAST-OPTION key; empty sends none
+    QString castOption;    ///< CAST-OPTION key; empty sends none
     bool buyback = false;
     int x = -1; ///< announced X; negative sends none
     bool hasPayment = false;
@@ -1337,8 +1338,7 @@ TEST_F(AltCostTest, AutomationOffRefuses)
     CAST(spell, "Test Life", p);
     GameEventStorage ges;
     EXPECT_EQ(pay(p, spell, ges, Pay{.alt = true}).code, Response::RespFunctionNotAllowed);
-    EXPECT_EQ(pay(p, spell, ges, Pay{.castOption = QStringLiteral("normal")}).code,
-              Response::RespFunctionNotAllowed);
+    EXPECT_EQ(pay(p, spell, ges, Pay{.castOption = QStringLiteral("normal")}).code, Response::RespFunctionNotAllowed);
 }
 
 QList<Event_GameLogNotice> altNotices(const GameEventStorage &ges)
@@ -2353,8 +2353,7 @@ TEST_F(AltCostTest, PriceOnlyFreeLineIsNotStoredForAHandPaidFlashback)
     ASSERT_TRUE(paid.response.paid()) << paid.response.DebugString();
     GameEventStorage resolveGes;
     ASSERT_EQ(resolve(p, spell, resolveGes), Response::RespOk);
-    EXPECT_NE(zone(p, ZoneNames::EXILE)->getCard(card->getId()), nullptr)
-        << "a hand-paid Flashback spell still exiles";
+    EXPECT_NE(zone(p, ZoneNames::EXILE)->getCard(card->getId()), nullptr) << "a hand-paid Flashback spell still exiles";
     EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCard(card->getId()), nullptr);
 }
 
