@@ -23,6 +23,7 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -76,6 +77,20 @@ const char *kScripts[][2] = {
                  "A:SP$ Token | TokenScript$ w_1_1_actsac | TokenAmount$ 1\n"},
     {"spellsweep", "Name:Test Spell Sweep\nManaCost:2\nTypes:Sorcery\n"
                    "A:SP$ SacrificeAll | ValidCards$ Creature.YouCtrl\n"},
+    {"brood", "Name:Test Brood\nManaCost:2\nTypes:Artifact\n"
+              "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigToken\n"
+              "SVar:TrigToken:DB$ Token | TokenScript$ rg_1_1_devour | TokenAmount$ 1\n"},
+    {"broodsweep", "Name:Test Brood Sweep\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigToken\n"
+                   "SVar:TrigToken:DB$ Token | TokenScript$ rg_1_1_devour | TokenAmount$ 1 | SubAbility$ DBAll\n"
+                   "SVar:DBAll:DB$ SacrificeAll | ValidCards$ Creature.YouCtrl\n"},
+    {"reanimator", "Name:Test Reanimator\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigBack\n"
+                   "SVar:TrigBack:DB$ ChangeZone | Defined$ ValidGraveyard Creature.YouOwn | Origin$ Graveyard | "
+                   "Destination$ Battlefield\n"},
+    {"devourer", "Name:Test Devourer\nManaCost:3 R\nTypes:Creature Dragon\nPT:1/1\nK:Devour:2\n"},
+    {"broodspell", "Name:Test Brood Spell\nManaCost:1\nTypes:Sorcery\n"
+                   "A:SP$ Token | TokenScript$ rg_1_1_devour | TokenAmount$ 1\n"},
     {"saclock", "Name:Test Sac Lock\nManaCost:2\nTypes:Enchantment\n"
                 "S:Mode$ CantSacrifice | ValidCard$ Creature.YouCtrl+token | Description$ x\n"},
     {"exilelock", "Name:Test Exile Lock\nManaCost:2\nTypes:Enchantment\n"
@@ -102,9 +117,11 @@ std::string makeDeck()
         deck.addCard("Test Bear", "main");
     }
     for (const char *name :
-         {"Test Master", "Test Maker", "Test Sacrificer", "Test Sweeper", "Test Exiler", "Test Spell Sweep",
-          "Test Selfmaker", "Test Actmaker", "Test Selfexiler", "Test Sac Lock", "Test Exile Lock", "Test Eot Exile",
-          "Test Eot Sac", "Test Eot Combat", "Test Sorcery Exile", "Test Void"}) {
+         {"Test Master",      "Test Maker",     "Test Sacrificer",  "Test Sweeper",     "Test Exiler",
+          "Test Spell Sweep", "Test Selfmaker", "Test Actmaker",    "Test Selfexiler",  "Test Sac Lock",
+          "Test Exile Lock",  "Test Eot Exile", "Test Eot Sac",     "Test Eot Combat",  "Test Sorcery Exile",
+          "Test Void",        "Test Brood",     "Test Brood Sweep", "Test Brood Spell", "Test Reanimator",
+          "Test Devourer"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -129,6 +146,10 @@ protected:
         }
         server.library.addTokenScript(
             "w_1_1_test", "Name:Test Soldier Token\nColors:white\nTypes:Creature Soldier\nPT:1/1\nOracle:\n");
+        server.library.addTokenScript("rg_1_1_devour", "Name:Test Devour Token\nColors:red,green\n"
+                                                       "Types:Creature Dragon\nPT:1/1\nK:Devour:2\nOracle:\n");
+        server.library.addScript("devour_token", "Name:Test Devour Token\nColors:red,green\n"
+                                                 "Types:Creature Dragon\nPT:1/1\nK:Devour:2\n");
         server.library.addTokenScript(
             "w_1_1_selfsac",
             "Name:Test Selfsac Token\nColors:white\nTypes:Creature Soldier\nPT:1/1\n"
@@ -283,6 +304,34 @@ protected:
         return stack.isEmpty() ? Response::RespInvalidCommand : resolve(players[0], stack.last(), ges);
     }
 
+    Response::ResponseCode answer(const QList<int> &options, GameEventStorage &ges)
+    {
+        const PendingResolve *prompt = game->getPendingResolve();
+        EXPECT_NE(prompt, nullptr);
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(prompt ? prompt->promptId : 0);
+        for (int option : options) {
+            cmd.add_option(option);
+        }
+        ResponseContainer rc(0);
+        return players[0]->cmdPromptResponse(cmd, rc, ges);
+    }
+
+    static Server_Card *named(Server_Player *player, const QString &name)
+    {
+        for (Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
+            if (card->getName() == name) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    static int p1p1(Server_Card *card)
+    {
+        return card->getCounter(card->counterIdForType(QStringLiteral("+1/+1")));
+    }
+
     static QString noticeText(const GameEventStorage &ges)
     {
         for (const auto *item : ges.getGameEventList()) {
@@ -294,6 +343,90 @@ protected:
         return {};
     }
 };
+
+// CR 614.1: a token's own devour is a replacement effect, not the trigger that makes the token (The Master, Multiplied
+// with Dragon Broodmother): the creature tokens can be devoured, and one undo takes all of it back.
+TEST_F(T81055CantSacrificeExileValidCauseTest, ATokenATriggerMakesDevoursCoveredTokens)
+{
+    startGame();
+    put(players[0], "Test Master");
+    Server_Card *token = makeToken(players[0]);
+    ASSERT_NE(token, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(runUpkeepTrigger("Test Brood", ges), Response::RespOk) << noticeText(ges).toStdString();
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr) << "the token is offered to devour";
+    ASSERT_EQ(prompt->spec.options.size(), 1);
+    EXPECT_EQ(prompt->spec.options[0].cardId, token->getId());
+    GameEventStorage answered;
+    ASSERT_EQ(answer({0}, answered), Response::RespOk) << noticeText(answered).toStdString();
+    EXPECT_EQ(named(players[0], "Test Soldier Token"), nullptr) << "devoured";
+    Server_Card *dragon = named(players[0], "Test Devour Token");
+    ASSERT_NE(dragon, nullptr);
+    EXPECT_EQ(p1p1(dragon), 2);
+    EXPECT_FALSE(game->isResolvingTriggered());
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk) << noticeText(undone).toStdString();
+    EXPECT_NE(named(players[0], "Test Soldier Token"), nullptr);
+    EXPECT_EQ(named(players[0], "Test Devour Token"), nullptr);
+}
+
+// The same for a card the trigger puts onto the battlefield instead of a token it makes.
+TEST_F(T81055CantSacrificeExileValidCauseTest, ACardATriggerPutsOntoTheBattlefieldDevoursCoveredTokens)
+{
+    startGame();
+    put(players[0], "Test Master");
+    ASSERT_NE(makeToken(players[0]), nullptr);
+    ASSERT_NE(put(players[0], "Test Devourer", ZoneNames::GRAVE), nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(runUpkeepTrigger("Test Reanimator", ges), Response::RespOk) << noticeText(ges).toStdString();
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr) << "the token is offered to devour";
+    ASSERT_EQ(prompt->spec.options.size(), 1);
+    GameEventStorage answered;
+    ASSERT_EQ(answer({0}, answered), Response::RespOk) << noticeText(answered).toStdString();
+    EXPECT_EQ(named(players[0], "Test Soldier Token"), nullptr) << "devoured";
+    Server_Card *devourer = named(players[0], "Test Devourer");
+    ASSERT_NE(devourer, nullptr);
+    EXPECT_EQ(p1p1(devourer), 2);
+}
+
+// Only the enter replacement is free of the trigger: what the trigger itself sacrifices afterwards is still stopped.
+TEST_F(T81055CantSacrificeExileValidCauseTest, TheTriggersOwnSacrificeAfterTheDevourIsStillStopped)
+{
+    startGame();
+    put(players[0], "Test Master");
+    ASSERT_NE(makeToken(players[0]), nullptr);
+    Server_Card *bear = put(players[0], "Test Bear");
+    GameEventStorage ges;
+    ASSERT_EQ(runUpkeepTrigger("Test Brood Sweep", ges), Response::RespOk) << noticeText(ges).toStdString();
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    EXPECT_EQ(prompt->spec.options.size(), 2) << "the token and the bear";
+    GameEventStorage answered;
+    ASSERT_EQ(answer({}, answered), Response::RespOk) << noticeText(answered).toStdString();
+    EXPECT_NE(named(players[0], "Test Soldier Token"), nullptr) << "a triggered ability can't take it";
+    EXPECT_NE(named(players[0], "Test Devour Token"), nullptr) << "nor the token it made";
+    EXPECT_FALSE(onTable(players[0], bear)) << "the nontoken creature is sacrificed";
+}
+
+// A spell that makes the token was never a triggered cause.
+TEST_F(T81055CantSacrificeExileValidCauseTest, ATokenASpellMakesDevoursCoveredTokens)
+{
+    startGame();
+    put(players[0], "Test Master");
+    ASSERT_NE(makeToken(players[0]), nullptr);
+    Server_Card *spell = put(players[0], "Test Brood Spell", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage answered;
+    ASSERT_EQ(answer({0}, answered), Response::RespOk) << noticeText(answered).toStdString();
+    EXPECT_EQ(named(players[0], "Test Soldier Token"), nullptr) << "devoured";
+    ASSERT_NE(named(players[0], "Test Devour Token"), nullptr);
+    EXPECT_EQ(p1p1(named(players[0], "Test Devour Token")), 2);
+}
 
 TEST_F(T81055CantSacrificeExileValidCauseTest, TriggeredSacrificeOfOnlyTokensDoesNothing)
 {

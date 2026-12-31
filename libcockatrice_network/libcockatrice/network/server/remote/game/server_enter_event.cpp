@@ -3702,6 +3702,7 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
                                                                        EnterPlan &plan,
                                                                        GameEventStorage &ges)
 {
+    Server_Game::ReplacementScope replacementScope(game); // CR 614.1: what an enter replacement does, no trigger causes
     if (!plan.etbResetDone) {
         card->resetOnEnterBattlefield();
         plan.etbResetDone = true;
@@ -4977,6 +4978,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
                              const QSet<int> *alreadyUsedEffectCopies,
                              QSet<int> *usedEffectCopiesOut)
 {
+    Server_Game::ReplacementScope replacementScope(game); // CR 614.1: what an enter replacement does, no trigger causes
     outPlans.clear();
     outPlans.resize(items.size());
     QSet<int> usedEffectCopies;
@@ -5848,6 +5850,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
                                QList<ResolveUndoStep> &undoSteps,
                                ResolveRecord *recordOut)
 {
+    Server_Game::ReplacementScope replacementScope(game); // CR 614.1: what an enter replacement does, no trigger causes
     if (!game) {
         return;
     }
