@@ -639,10 +639,9 @@ bool effectPreventsDamage(Server_Game *game,
                 // side, after the cheap filters. An undecidable gate does not prevent (the damage is dealt).
                 if (spec.prevention.condition.conditional) {
                     const QList<Server_Player *> live = serverrules::livePlayers(game);
-                    rules::BoardView board = serverrules::buildBoard(live, library, holderPlayer, holder,
-                                                                     serverrules::anyTypeChangingStatic(live, library));
-                    board.yourTurn = game->getActivePlayer() == holderPlayer->getPlayerId();
-                    if (spec.prevention.condition.evaluate(spec.prevention.condition.measure(board, face->svars)) !=
+                    const std::shared_ptr<const rules::BoardView> board = serverrules::buildBoardSharedForGame(
+                        game, live, library, holderPlayer, holder, serverrules::anyTypeChangingStatic(live, library));
+                    if (spec.prevention.condition.evaluate(spec.prevention.condition.measure(*board, face->svars)) !=
                         rules::Match::Yes) {
                         continue;
                     }
