@@ -5517,6 +5517,9 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
         if (!opt.sacrificeCost.isEmpty()) {
             pb->set_sacrifice_cost(opt.sacrificeCost.toStdString());
         }
+        if (!opt.manaCost.isEmpty()) {
+            pb->set_mana_cost(opt.manaCost.toStdString());
+        }
         if (opt.sacrificesSelf) {
             pb->set_sacrifices_self(true);
         }

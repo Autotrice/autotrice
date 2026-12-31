@@ -299,7 +299,9 @@ working. Mana restrictions and source colours the stock counters cannot hold are
 `rules::ManaAbility` reads `AB$ Mana` lines with a simple `Cost$` and the intrinsic basic land abilities.
 
 Mana abilities go through `Command_TapForMana` (tap and pool counters in one batch; a needed choice replies
-`Response_TapForMana` and changes nothing) and `Command_UndoMana`. Costs are paid at cast, not at resolve:
+`Response_TapForMana` and changes nothing) and `Command_UndoMana`. A tap that names no ability lists every plain one it
+can use, granted ones by key; two that add the same mana are one option only when nothing else about them differs
+(`ManaChoiceOption::sameForPlayer`). Costs are paid at cast, not at resolve:
 `Command_PayCost` works on a card on the sender's stack and calls the pure `rules::planPayment(cost, pool,
 commanderTax, modifiers, ...)`, then `CostPayer` deducts and records the payment. Auto-pay happens only when the
 payment is forced; otherwise the server returns `Response_PayCost` with the breakdown and needs-choice flag and
