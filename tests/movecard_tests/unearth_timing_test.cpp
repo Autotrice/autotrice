@@ -363,12 +363,12 @@ TEST_F(UnearthTimingTest, UndoOfTheActivationPutsItBackAndRemovesItsBuffAndDuty)
     startGame();
     Server_Card *card = unearthPhoenix();
     ASSERT_EQ(duties(), 1);
-    EXPECT_TRUE(game->eotKeywordsOf(0, card->getId()).contains("Haste"));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, card->getId()).contains("Haste"));
     ASSERT_EQ(undoMana(players[0]), Response::RespOk);
     EXPECT_EQ(card->getZone(), zoneOf(0, ZoneNames::GRAVE)) << "the unearth move is undone";
     EXPECT_FALSE(card->isUnearthed());
     EXPECT_EQ(duties(), 0) << "its exile duty goes with the activation";
-    EXPECT_FALSE(game->eotKeywordsOf(0, card->getId()).contains("Haste"));
+    EXPECT_FALSE(game->buffs().eotKeywordsOf(0, card->getId()).contains("Haste"));
     game->setActivePhase(10);
     EXPECT_EQ(card->getZone(), zoneOf(0, ZoneNames::GRAVE)) << "nothing is left to exile it";
     EXPECT_EQ(exiledNotices(), 0);

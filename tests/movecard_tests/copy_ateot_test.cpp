@@ -528,7 +528,7 @@ TEST_F(CopyTest, ChoreographedSparksCopiedCreatureSpellGetsHasteAndEndStepSacrif
     ASSERT_NE(copy, nullptr) << "the creature spell was copied and remembered";
     EXPECT_EQ(copy->getCopyOf(), QStringLiteral("Test Bear"));
     bool buffed = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         buffed = buffed || ((buff.targetCard.data() == copy || buff.targetCardId == copy->getId()) &&
                             buff.addKeywords.contains("Haste") && buff.addTriggers.contains("EOTSac"));
     }

@@ -204,7 +204,7 @@ TEST_F(NameInEffectTest, AnimateNameIsWhatNameChecksSeeAndUndoRestoresIt)
     EXPECT_EQ(bear->getName(), QString("Grizzly Test"));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(factsOf(bear).name, QString("Grizzly Test"));
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(NameInEffectTest, AnimateNameEndsWithTheTurn)
@@ -217,7 +217,7 @@ TEST_F(NameInEffectTest, AnimateNameEndsWithTheTurn)
     ASSERT_EQ(factsOf(bear).name, QString("Renamed Bear"));
     game->setActivePlayer(1); // the next turn: until-end-of-turn buffs lapse
     EXPECT_EQ(factsOf(bear).name, QString("Grizzly Test"));
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(NameInEffectTest, AnimateNameMakesTwoLegendsClash)

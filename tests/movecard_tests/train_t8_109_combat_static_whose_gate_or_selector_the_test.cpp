@@ -184,7 +184,7 @@ protected:
         buff.targetPlayerId = owner;
         buff.targetCardId = card->getId();
         buff.goadedBy = goader;
-        game->addEotBuffs({buff});
+        game->buffs().addEotBuffs({buff});
     }
 };
 

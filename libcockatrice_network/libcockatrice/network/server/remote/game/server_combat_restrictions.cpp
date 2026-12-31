@@ -490,7 +490,7 @@ QList<QPair<int, int>> goadedCreatures(Context &ctx, int activePlayer)
             result.append({cardId, goaderId});
         }
     };
-    for (const EndOfTurnBuff &buff : ctx.game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : ctx.game->buffs().getEotBuffs()) {
         if (buff.goadedBy >= 0 && buff.targetPlayerId == activePlayer) {
             add(buff.targetCardId, buff.goadedBy);
         }
@@ -979,7 +979,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
 /// Whether @p card, controlled by @p playerId, is detained (CR 701.35): it can't attack or block.
 static bool isDetained(Server_Game *game, int playerId, const Server_Card *card)
 {
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.detainedBy >= 0 && buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
             return true;
         }
@@ -1273,7 +1273,7 @@ static bool mayHaveAttackRequirements(Server_Game *game,
                                       const rules::CardScriptLibrary &library,
                                       const QList<Server_Player *> &livePlayers)
 {
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.goadedBy >= 0 || buff.mustAttackPlayerId >= 0) {
             return true;
         }
@@ -1378,7 +1378,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
             }
             requiredAttackers.insert({activePlayer, goadedId});
         }
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.targetPlayerId == activePlayer && (buff.goadedBy >= 0 || buff.mustAttackPlayerId >= 0)) {
                 requiredAttackers.insert({buff.targetPlayerId, buff.targetCardId});
             }
@@ -2390,7 +2390,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
 
     // Encore (CR 702.141): a token made for one opponent attacks that player this turn if able. Advisory like goad: the
     // creature's attack is reported when it goes at anyone else, or when it stays home and could attack the player.
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.mustAttackPlayerId < 0 || buff.targetPlayerId != activePlayer) {
             continue;
         }
@@ -2439,7 +2439,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
 
     // API-SMALL-4: Detain (CR 701.35). A detained permanent can't attack or block until the detainer's next turn.
     // Advisory like the statics above; the detain is an EndOfTurnBuff::detainedBy that lapses when that turn begins.
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.detainedBy < 0) {
             continue;
         }
@@ -2480,7 +2480,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                 eotBlocking.insert(b);
             }
         }
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.mustBlockAttackerCardId < 0) {
                 continue;
             }
@@ -2725,7 +2725,7 @@ QHash<const Server_Card *, AttackRequirementMarker> attackRequirementMarkers(Ser
         marker.mustAttack = true;
     };
     // Goad buffs and MustAttackPlayer$ buffs, read directly without walking every static per player.
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.goadedBy >= 0) {
             addGoad(tableCard(game, buff.targetPlayerId, buff.targetCardId), buff.goadedBy);
         }
@@ -2864,7 +2864,7 @@ bool canBeMadeToBlock(Server_Game *game,
     }
     const Server_CardZone *zone = blocker->getZone();
     const int playerId = zone && zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.detainedBy >= 0 && buff.targetPlayerId == playerId && buff.targetCardId == blocker->getId()) {
             return false;
         }

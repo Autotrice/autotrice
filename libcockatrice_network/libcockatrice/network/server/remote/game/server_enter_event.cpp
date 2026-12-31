@@ -158,7 +158,7 @@ bool anyKeywordModifiersLookahead(Server_Game *game,
         }
     }
     if (game) {
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (!buff.addKeywords.isEmpty() || !buff.removeKeywords.isEmpty()) {
                 return true;
             }
@@ -1253,7 +1253,7 @@ void applyEnterAnimate(Server_Game *game,
     if (undoSteps) {
         effecthandlers::addEotBuffsWithUndo(game, {buff}, *undoSteps);
     } else {
-        game->addEotBuffs({buff});
+        game->buffs().addEotBuffs({buff});
     }
     serverrules::invalidateActiveEvalCache(game);
 }
@@ -2246,13 +2246,13 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
         const Server_CardZone *zone = selfCard->getZone();
         if (zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
             const int pid = zone->getPlayer()->getPlayerId();
-            if (game->eotApplyTypes(pid, selfCard->getId(), result.facts.types)) {
+            if (game->buffs().eotApplyTypes(pid, selfCard->getId(), result.facts.types)) {
                 result.facts.typesKnown = true;
             }
             const bool creatureNow = result.facts.types.contains(QLatin1String("Creature")) ||
                                      result.facts.types.contains(QLatin1String("Kindred")) ||
                                      result.facts.types.contains(QLatin1String("Tribal"));
-            if (creatureNow && game->eotAllCreatureTypesOf(pid, selfCard->getId())) {
+            if (creatureNow && game->buffs().eotAllCreatureTypesOf(pid, selfCard->getId())) {
                 result.facts.changeling = true;
             }
         }
@@ -2450,7 +2450,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
     }
     if (!preMoveItem && selfCard && selfCard->getZone() && selfCard->getZone()->getPlayer()) {
         const int pid = selfCard->getZone()->getPlayer()->getPlayerId();
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.changesColors && buff.targetPlayerId == pid && buff.targetCardId == selfCard->getId()) {
                 colorEffects.append({buff.timestamp, buff.overwriteColors, buff.colors});
             }

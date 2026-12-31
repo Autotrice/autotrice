@@ -194,7 +194,7 @@ protected:
     int mustBlockBuffs() const
     {
         int count = 0;
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             count += buff.mustBlockAttackerCardId >= 0 ? 1 : 0;
         }
         return count;
@@ -202,7 +202,7 @@ protected:
 
     EndOfTurnBuff mustBlockBuff() const
     {
-        for (const EndOfTurnBuff &each : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &each : game->buffs().getEotBuffs()) {
             if (each.mustBlockAttackerCardId >= 0) {
                 return each;
             }

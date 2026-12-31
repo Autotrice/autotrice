@@ -296,17 +296,17 @@ TEST_F(T8689Test, ShieldStopsOneCombatDamageAndIsNotUsedByOtherDamage)
     cmd.set_card_id(ward->getId());
     GameEventStorage ges;
     ASSERT_EQ(players[1]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_TRUE(game->getEotBuffs().first().preventCombatOnly);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_TRUE(game->buffs().getEotBuffs().first().preventCombatOnly);
     // Outside the combat damage step the shield prevents nothing.
-    EXPECT_EQ(game->preventShieldOf(1, -1), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 0);
     {
         // Real noncombat damage to the shielded player does not use the combat-only shield up.
         ResolveRecord record;
         GameEventStorage dmgGes;
         EXPECT_EQ(effectsupport::usePreventShields(game, players[1], nullptr, 1, record, dmgGes, 0), 0);
-        ASSERT_EQ(game->getEotBuffs().size(), 1);
-        EXPECT_EQ(game->getEotBuffs().first().preventAmount, 1);
+        ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+        EXPECT_EQ(game->buffs().getEotBuffs().first().preventAmount, 1);
     }
     toDamage();
     const int before = players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
@@ -319,8 +319,8 @@ TEST_F(T8689Test, ShieldStopsOneCombatDamageAndIsNotUsedByOtherDamage)
     // Undoing the deal puts the whole shield and the life back.
     ASSERT_EQ(undo(), Response::RespOk);
     EXPECT_EQ(players[1]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), oppBefore);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().preventAmount, 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().preventAmount, 1);
 }
 
 } // namespace

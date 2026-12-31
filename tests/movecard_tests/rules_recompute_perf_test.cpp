@@ -1430,7 +1430,7 @@ TEST_F(RulesRecomputePerfTest, CardEffectsEventOnALargeBoard)
         buff.sourceName = QStringLiteral("Test Overrun");
         buffs.append(buff);
     }
-    game->addEotBuffs(buffs);
+    game->buffs().addEotBuffs(buffs);
     GameEventStorage pumped;
     const double pumpedMs = recompute(pumped);
     EXPECT_EQ(changedCards(pumped), table.size());
@@ -2383,7 +2383,7 @@ TEST_F(RulesRecomputePerfTest, CrescendoPumpAllRecastAndCapMessages)
         }
     }
     EXPECT_EQ(tokenCount, 3);
-    EXPECT_EQ(game->getEotBuffs().size(), 3);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 3);
 
     // 2. Return from graveyard -> hand -> stack and PayCost again: must NOT warn "already paid for".
     {
@@ -2918,7 +2918,7 @@ TEST_F(RulesRecomputePerfTest, CombatDamageShieldsKeywordsAndTriggersCacheParity
             }
             state.append(QStringLiteral("%1 life=%2").arg(player->getPlayerName()).arg(player->getLifeTotal()));
         }
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             state.append(QStringLiteral("%1 prevents %2").arg(buff.sourceName).arg(buff.preventAmount));
         }
         return state;
@@ -2958,7 +2958,7 @@ TEST_F(RulesRecomputePerfTest, CombatDamageShieldsKeywordsAndTriggersCacheParity
         onPlayer.preventAmount = 3;
         onPlayer.sourceName = QStringLiteral("Player Ward");
         fightPairs(attackers, blockers);       // the last two attackers are not blocked
-        game->addEotBuffs({onBear, onPlayer}); // after the turn has begun, which ends such shields
+        game->buffs().addEotBuffs({onBear, onPlayer}); // after the turn has begun, which ends such shields
         QList<QStringList> seen;
         for (int step = 0; step < 2; ++step) {
             if (previewFirst) {

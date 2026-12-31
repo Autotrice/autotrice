@@ -693,7 +693,7 @@ TEST_F(CombatDamageTest, APreventionShieldFollowUpGainsLifeAndUndoes)
     ASSERT_EQ(arrow(players[0], glow, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], glow, ges), Response::RespOk);
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 3);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 3);
 
     Server_Card *bolt = put(players[0], "Test Bolt", ZoneNames::STACK);
     ASSERT_TRUE(bolt);
@@ -701,11 +701,11 @@ TEST_F(CombatDamageTest, APreventionShieldFollowUpGainsLifeAndUndoes)
     GameEventStorage dealt;
     ASSERT_EQ(resolve(players[0], bolt, dealt), Response::RespOk);
     EXPECT_EQ(bear->getDamage(), 0);
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 0);
     EXPECT_EQ(players[0]->getLifeTotal(), 43); // the caster gains the 3 the shield prevented
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 3);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 3);
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
@@ -733,6 +733,6 @@ TEST_F(CombatDamageTest, APreventionShieldFollowUpPutsCountersAndUndoes)
     QString why;
     ASSERT_EQ(undoResolve(players[0], &why), Response::RespOk) << why.toStdString();
     EXPECT_EQ(bear->getCounter(counter), 0);
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 3);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 3);
 }
 } // namespace

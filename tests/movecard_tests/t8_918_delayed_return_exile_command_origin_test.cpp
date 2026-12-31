@@ -299,7 +299,7 @@ TEST_F(DelayedReturnTest, TheReturnedCardGainsHasteWhenTheScriptSaysSo)
     ASSERT_EQ(count(0, ZoneNames::TABLE), 1);
     Server_Card *back = players[0]->getZones().value(ZoneNames::TABLE)->getCards().first();
     EXPECT_EQ(back->getName(), QStringLiteral("Test Obzedat"));
-    EXPECT_TRUE(game->eotKeywordsOf(0, back->getId()).contains("Haste"));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, back->getId()).contains("Haste"));
 }
 
 TEST_F(DelayedReturnTest, TheRealScriptsAreSupported)

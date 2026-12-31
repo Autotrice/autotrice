@@ -1383,7 +1383,7 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
     // AG3: an Animate's `staticAbilities$` AdjustLandPlays line. The buff is the grant (it ends with its duration, the
     // permanent leaving or the resolve being undone); the line is the animating card's SVar, held by the permanent's
     // controller. A later lose-all-abilities on the permanent drops it.
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.sourceName.isEmpty() || buff.targetCardId < 0) {
             continue;
         }

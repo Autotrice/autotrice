@@ -225,13 +225,13 @@ TEST_F(TrainT5bKwDebuffTest, IndestructibleIsLostUntilEndOfTurnAndUndoRestoresIt
     EXPECT_FALSE(hasKeyword(golem, "Indestructible"));
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
     EXPECT_TRUE(hasKeyword(golem, "Indestructible"));
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     // Again: the loss ends with the turn.
     GameEventStorage again;
     castAndResolve(players[0], "Test Strip Guard", golem, again);
     EXPECT_FALSE(hasKeyword(golem, "Indestructible"));
     game->setActivePlayer(1);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(hasKeyword(golem, "Indestructible"));
 }
 
@@ -307,17 +307,17 @@ TEST_F(TrainT5bKwDebuffTest, PermanentDurationKeepsTheLossPastTheTurnAndUndoRest
     EXPECT_TRUE(hasKeyword(sentinel, "Defender"));
     GameEventStorage ges;
     castAndResolve(players[0], "Test Lasting Loss", sentinel, ges);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().duration.kind, serverrules::Duration::Kind::Permanent);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().duration.kind, serverrules::Duration::Kind::Permanent);
     EXPECT_FALSE(hasKeyword(sentinel, "Defender"));
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
     EXPECT_TRUE(hasKeyword(sentinel, "Defender"));
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     // Again, and keep it: the loss survives the turn's end.
     GameEventStorage again;
     castAndResolve(players[0], "Test Lasting Loss", sentinel, again);
     game->setActivePlayer(1);
-    EXPECT_EQ(game->getEotBuffs().size(), 1) << "kept past the turn's end";
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1) << "kept past the turn's end";
     EXPECT_FALSE(hasKeyword(sentinel, "Defender"));
 }
 
@@ -328,9 +328,9 @@ TEST_F(TrainT5bKwDebuffTest, PermanentDurationEndsWhenThePermanentLeavesTheBattl
     ASSERT_NE(sentinel, nullptr);
     GameEventStorage ges;
     castAndResolve(players[0], "Test Lasting Loss", sentinel, ges);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_EQ(moveCmd(players[0], sentinel, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(TrainT5bKwDebuffTest, RemovingAPreventionKeywordStopsPreventingAndUndoRestoresIt)
@@ -362,7 +362,7 @@ TEST_F(TrainT5bKwDebuffTest, AutomationOffLeavesTheDebuffToThePlayers)
     EXPECT_EQ(aim(players[0], spell, golem), Response::RespOk);
     GameEventStorage ges;
     resolve(players[0], spell, ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(hasKeyword(golem, "Indestructible"));
 }
 

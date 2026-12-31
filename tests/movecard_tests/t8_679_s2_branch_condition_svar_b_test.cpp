@@ -358,7 +358,7 @@ protected:
 
     bool pumped(const Server_Card *card) const
     {
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.targetPlayerId == 0 && buff.targetCardId == card->getId()) {
                 return true;
             }

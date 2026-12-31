@@ -940,7 +940,7 @@ TEST_F(BlitzTest, ABlitzGivenForGoodInHandIsLeftToThePlayer)
     buff.targetCardId = EndOfTurnBuff::kOffBattlefield;
     buff.duration = serverrules::Duration::perpetualOn(ogre);
     buff.addKeywords = {"Blitz:CardManaCost:Spell.Creature"};
-    game->addEotBuffs({buff});
+    game->buffs().addEotBuffs({buff});
     const Response_PayCost refused = pay(p, ogre, true, 4);
     EXPECT_FALSE(refused.paid());
     ASSERT_GT(refused.issues_size(), 0);

@@ -167,7 +167,7 @@ protected:
         shield.targetCardId = cardId;
         shield.preventAmount = amount;
         shield.sourceName = "Test Ward";
-        game->addEotBuffs({shield});
+        game->buffs().addEotBuffs({shield});
     }
     static int countOf(const Server_Card *card, const char *type)
     {
@@ -258,10 +258,10 @@ TEST_F(DamageOrderTest, ShieldComesOffBeforeTheDoublerOnAPlayer)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(life(players[1]), 40); // 3 prevented first, nothing left to double
-    EXPECT_EQ(game->preventShieldOf(1, -1), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 0);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 3);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 3);
 }
 
 TEST_F(DamageOrderTest, ABiggerShieldKeepsWhatTheDamageDoesNotUse)
@@ -274,7 +274,7 @@ TEST_F(DamageOrderTest, ABiggerShieldKeepsWhatTheDamageDoesNotUse)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(life(players[1]), 40);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 2); // only 3 used; doubling first would have used 5
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 2); // only 3 used; doubling first would have used 5
 }
 
 TEST_F(DamageOrderTest, ASmallShieldStillPreventsBeforeTheDoubling)
@@ -301,9 +301,9 @@ TEST_F(DamageOrderTest, ShieldOnACreatureComesOffBeforeTheDoubler)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(bear->getDamage(), 0);
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 0);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 3);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 3);
 }
 
 TEST_F(DamageOrderTest, ShieldIsOnlyForTheAffectedPlayer)
@@ -316,7 +316,7 @@ TEST_F(DamageOrderTest, ShieldIsOnlyForTheAffectedPlayer)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(life(players[2]), 34); // the third player has no shield: 3 doubled
-    EXPECT_EQ(game->preventShieldOf(1, -1), 3);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 3);
 }
 
 TEST_F(DamageOrderTest, CombatMatchesSpellDamage)
@@ -353,10 +353,10 @@ TEST_F(DamageOrderTest, CombatMatchesSpellDamage)
         ASSERT_EQ(players[0]->cmdDealCombatDamage(deal, rc, dealt), Response::RespOk);
     }
     EXPECT_EQ(life(players[1]), 40); // the 4 is prevented before it can be doubled
-    EXPECT_EQ(game->preventShieldOf(1, -1), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 0);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 4);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 4);
 }
 
 TEST_F(DamageOrderTest, MinusOneCountersUseTheSmallest)
@@ -475,7 +475,7 @@ TEST_F(DamageOrderTest, ShieldComesOffBeforeAMinusCounterLineForFewerCounters)
     ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(hydra->getDamage(), 0);
     EXPECT_EQ(countOf(hydra, "-1/-1"), 1); // 3 - 2 shield = 1 counter; counter line first would be 3
-    EXPECT_EQ(game->preventShieldOf(1, hydra->getId()), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, hydra->getId()), 0);
 }
 
 TEST_F(DamageOrderTest, APositiveCounterLineLeavesTheShieldUnusedForMoreCounters)
@@ -489,5 +489,5 @@ TEST_F(DamageOrderTest, APositiveCounterLineLeavesTheShieldUnusedForMoreCounters
     ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(venom->getDamage(), 0);
     EXPECT_EQ(countOf(venom, "+1/+1"), 3); // the counter line first gives all 3 counters and keeps the shield
-    EXPECT_EQ(game->preventShieldOf(1, venom->getId()), 2);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, venom->getId()), 2);
 }

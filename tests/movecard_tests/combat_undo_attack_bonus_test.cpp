@@ -426,7 +426,7 @@ protected:
         shrink.targetCardId = card->getId();
         shrink.addToughness = -3;
         shrink.duration = serverrules::Duration::untilTurnOf(players[1]->getPlayerId());
-        game->addEotBuffs({shrink});
+        game->buffs().addEotBuffs({shrink});
     }
 
     /// Player 0 makes a 2/2 Test Bear token.
@@ -469,7 +469,7 @@ protected:
         mustBlock.targetCardId = blocker->getId();
         mustBlock.mustBlockAttackerPlayerId = players[0]->getPlayerId();
         mustBlock.mustBlockAttackerCardId = attacker->getId();
-        game->addEotBuffs({mustBlock});
+        game->buffs().addEotBuffs({mustBlock});
     }
 
     /// Player 0 takes the bear of player 1 until end of turn; the bear.
@@ -506,7 +506,7 @@ protected:
         pump.duration.kind = serverrules::Duration::Kind::WhileSource;
         pump.duration.sourceKey = source->getSerial();
         pump.duration.sourceZoneChanges = source->getZoneChanges();
-        game->addEotBuffs({pump});
+        game->buffs().addEotBuffs({pump});
     }
 
     /// Two spells kill the pumped creature and the creature its pump comes from, in either order. Undoing both brings
@@ -528,7 +528,7 @@ protected:
         pumped = onTableCalled(players[0], "Test Squirrel");
         ASSERT_NE(pumped, nullptr);
         EXPECT_EQ(pumped->getPT(), "3/1");
-        EXPECT_EQ(game->getEotBuffs().size(), 1);
+        EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     }
 
     /// All damage @p source would deal to player 1 this turn is prevented.
@@ -540,16 +540,16 @@ protected:
         shield.preventSourcePlayerId = players[0]->getPlayerId();
         shield.preventSourceCardId = source->getId();
         shield.preventSourceZoneChanges = source->getZoneChanges();
-        game->addEotBuffs({shield});
+        game->buffs().addEotBuffs({shield});
     }
 
     /// Player 0 undoes until no temporary effect is left: the arrows of spells back on the stack, then the pump.
     void undoThePump()
     {
-        for (int i = 0; i < 4 && !game->getEotBuffs().isEmpty(); ++i) {
+        for (int i = 0; i < 4 && !game->buffs().getEotBuffs().isEmpty(); ++i) {
             ASSERT_EQ(undo(players[0]), Response::RespOk);
         }
-        EXPECT_TRUE(game->getEotBuffs().isEmpty());
+        EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     }
 
     static int life(Server_Player *player)
@@ -801,13 +801,13 @@ TEST_F(CombatUndoAttackBonusTest, PumpOfACreatureThatDiesAsTheBonusEndsComesBack
         ASSERT_EQ(dealDamage(), Response::RespOk);
         ASSERT_EQ(game->getActivePhase(), kMainTwo);
         ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
-        EXPECT_TRUE(game->getEotBuffs().isEmpty());
+        EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
         EXPECT_TRUE(game->getEndStepDuties().isEmpty());
         ASSERT_EQ(undo(players[0]), Response::RespOk);
         const Server_Card *bear = onTableCalled(players[0], "Test Bear");
         ASSERT_NE(bear, nullptr);
         EXPECT_ATTACKING_AGAIN(bear, "6/6");
-        EXPECT_EQ(game->getEotBuffs().size(), 1);
+        EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
         ASSERT_EQ(game->getEndStepDuties().size(), 1);
         EXPECT_EQ(game->getEndStepDuties().first().object.data(), bear);
         ASSERT_NE(onTableCalled(players[1], "Test Ogre"), nullptr);
@@ -894,9 +894,9 @@ TEST_F(CombatUndoAttackBonusTest, PumpsOfATokenThatDiesAsTheBonusEndsComeBack)
         const Server_Card *bear = onTableCalled(players[0], "Test Bear");
         ASSERT_NE(bear, nullptr);
         EXPECT_ATTACKING_AGAIN(bear, "9/6");
-        ASSERT_EQ(game->getEotBuffs().size(), 2);
-        EXPECT_EQ(game->getEotBuffs().at(0).sourceName, "Test Charge") << "in the order they were made";
-        EXPECT_EQ(game->getEotBuffs().at(1).sourceName, "Test Growth");
+        ASSERT_EQ(game->buffs().getEotBuffs().size(), 2);
+        EXPECT_EQ(game->buffs().getEotBuffs().at(0).sourceName, "Test Charge") << "in the order they were made";
+        EXPECT_EQ(game->buffs().getEotBuffs().at(1).sourceName, "Test Growth");
     }
 }
 
@@ -943,8 +943,8 @@ TEST_F(CombatUndoAttackBonusTest, MustBlockOfACreatureThatDiesAsTheBonusEndsCome
     const Server_Card *bear = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(bear, nullptr);
     EXPECT_ATTACKING_AGAIN(bear, "3/3");
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().mustBlockAttackerCardId, bear->getId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().mustBlockAttackerCardId, bear->getId());
 }
 
 // The pump ended with the creature, so undoing the damage that killed it has to put the pump back too.
@@ -967,7 +967,7 @@ TEST_F(CombatUndoAttackBonusTest, PumpOfACreatureTheDamageKilledComesBack)
     const Server_Card *bear = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(bear, nullptr);
     EXPECT_ATTACKING_AGAIN(bear, "5/5");
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
 }
 
 // The same for a token, which comes back as a new object, with both kinds of pump.
@@ -987,9 +987,9 @@ TEST_F(CombatUndoAttackBonusTest, PumpsOfATokenTheDamageKilledComeBack)
         const Server_Card *bear = onTableCalled(players[0], "Test Bear");
         ASSERT_NE(bear, nullptr);
         EXPECT_ATTACKING_AGAIN(bear, "8/5");
-        ASSERT_EQ(game->getEotBuffs().size(), 2);
-        EXPECT_EQ(game->getEotBuffs().at(0).sourceName, "Test Charge") << "in the order they were made";
-        EXPECT_EQ(game->getEotBuffs().at(1).sourceName, "Test Growth");
+        ASSERT_EQ(game->buffs().getEotBuffs().size(), 2);
+        EXPECT_EQ(game->buffs().getEotBuffs().at(0).sourceName, "Test Charge") << "in the order they were made";
+        EXPECT_EQ(game->buffs().getEotBuffs().at(1).sourceName, "Test Growth");
     }
 }
 
@@ -1037,9 +1037,9 @@ TEST_F(CombatUndoAttackBonusTest, MustBlockOfACreatureTheDamageKilledComesBack)
     const Server_Card *bear = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(bear, nullptr);
     EXPECT_ATTACKING_AGAIN(bear, "2/2");
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().mustBlockAttackerPlayerId, players[0]->getPlayerId());
-    EXPECT_EQ(game->getEotBuffs().first().mustBlockAttackerCardId, bear->getId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().mustBlockAttackerPlayerId, players[0]->getPlayerId());
+    EXPECT_EQ(game->buffs().getEotBuffs().first().mustBlockAttackerCardId, bear->getId());
 }
 
 // The same for a token, which comes back as a new object.
@@ -1056,8 +1056,8 @@ TEST_F(CombatUndoAttackBonusTest, MustBlockOfATokenTheDamageKilledComesBack)
     const Server_Card *bear = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(bear, nullptr);
     EXPECT_ATTACKING_AGAIN(bear, "2/2");
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().mustBlockAttackerCardId, bear->getId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().mustBlockAttackerCardId, bear->getId());
 }
 
 // A pump that lasts only while the creature that gave it stays runs again once that one is back.
@@ -1074,7 +1074,7 @@ TEST_F(CombatUndoAttackBonusTest, PumpFromACreatureTheDamageKilledComesBack)
     pump.duration.kind = serverrules::Duration::Kind::WhileSource;
     pump.duration.sourceKey = attacker->getSerial();
     pump.duration.sourceZoneChanges = attacker->getZoneChanges();
-    game->addEotBuffs({pump});
+    game->buffs().addEotBuffs({pump});
     attackAndBlock(attacker, put(players[1], "Test Ogre"));
     ASSERT_EQ(squirrel->getPT(), "3/3");
     ASSERT_EQ(dealDamage(), Response::RespOk);
@@ -1085,7 +1085,7 @@ TEST_F(CombatUndoAttackBonusTest, PumpFromACreatureTheDamageKilledComesBack)
     ASSERT_NE(bear, nullptr);
     EXPECT_ATTACKING_AGAIN(bear, "2/2");
     EXPECT_EQ(squirrel->getPT(), "3/3");
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
 }
 
 // The damage is replaced: the creature is shuffled away instead. Its pump comes back with it as well.
@@ -1098,12 +1098,12 @@ TEST_F(CombatUndoAttackBonusTest, PumpOfACreatureTheDamageMovedComesBack)
     ASSERT_EQ(attacker->getPT(), "5/5");
     ASSERT_EQ(dealDamage(), Response::RespOk);
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     const Server_Card *bear = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(bear, nullptr);
     EXPECT_ATTACKING_AGAIN(bear, "5/5");
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
 }
 
 // A shield against one source knows a token by its id and zone changes, which it has again once it is back.
@@ -1120,7 +1120,7 @@ TEST_F(CombatUndoAttackBonusTest, ShieldAgainstATokenTheDamageKilledHoldsAgain)
     const Server_Card *bear = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(bear, nullptr);
     EXPECT_ATTACKING_AGAIN(bear, "2/2");
-    EXPECT_GT(game->preventShieldOf(players[1]->getPlayerId(), -1, bear), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(players[1]->getPlayerId(), -1, bear), 0);
 }
 
 // The same for a card that comes back from the graveyard.
@@ -1129,7 +1129,7 @@ TEST_F(CombatUndoAttackBonusTest, ShieldAgainstACreatureTheDamageKilledHoldsAgai
     startGame();
     Server_Card *attacker = put(players[0], "Test Bear");
     shieldFrom(attacker);
-    ASSERT_GT(game->preventShieldOf(players[1]->getPlayerId(), -1, attacker), 0);
+    ASSERT_GT(game->buffs().preventShieldOf(players[1]->getPlayerId(), -1, attacker), 0);
     attackAndBlock(attacker, put(players[1], "Test Ogre"));
     ASSERT_EQ(dealDamage(), Response::RespOk);
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
@@ -1137,7 +1137,7 @@ TEST_F(CombatUndoAttackBonusTest, ShieldAgainstACreatureTheDamageKilledHoldsAgai
     const Server_Card *bear = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(bear, nullptr);
     EXPECT_ATTACKING_AGAIN(bear, "2/2");
-    EXPECT_GT(game->preventShieldOf(players[1]->getPlayerId(), -1, bear), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(players[1]->getPlayerId(), -1, bear), 0);
 }
 
 // And when a spell kills it.
@@ -1151,7 +1151,7 @@ TEST_F(CombatUndoAttackBonusTest, ShieldAgainstACreatureASpellKilledHoldsAgain)
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     const Server_Card *bear = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(bear, nullptr);
-    EXPECT_GT(game->preventShieldOf(players[1]->getPlayerId(), -1, bear), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(players[1]->getPlayerId(), -1, bear), 0);
 }
 
 // The pumped creature and the source of its pump leave one after the other.
@@ -1205,8 +1205,8 @@ TEST_F(CombatUndoAttackBonusTest, PumpDoesNotFollowAReturnNotedBeforeItWasKept)
     const Server_Card *back = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(back, nullptr);
     ASSERT_NE(onTableCalled(players[0], "Test Squirrel"), nullptr);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().duration.sourceKey, back->getSerial());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().duration.sourceKey, back->getSerial());
 }
 
 // The source is back itself, so the pump is tied to it, whatever else that came back meanwhile had its address before.
@@ -1225,13 +1225,13 @@ TEST_F(CombatUndoAttackBonusTest, TiedPumpStaysWithItsSourceWhenAnotherReturnHad
     other.nowKey = decoy->getSerial();
     other.nowCardId = decoy->getId();
     ASSERT_EQ(resolve(players[0], castOn(source, "Test Doom")), Response::RespOk);
-    ASSERT_TRUE(game->getEotBuffs().isEmpty());
+    ASSERT_TRUE(game->buffs().getEotBuffs().isEmpty());
     game->returnedAs.append(other);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     const Server_Card *back = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(back, nullptr);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().duration.sourceKey, back->getSerial());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().duration.sourceKey, back->getSerial());
 }
 
 // The same in one step change: the lord dies as the attack bonus ends, and the token its pump comes from only then,
@@ -1265,7 +1265,7 @@ TEST_F(CombatUndoAttackBonusTest, TiedPumpComesBackWhenItsSourceDiesRightAfterTh
         ASSERT_NE(back, nullptr);
         ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
         EXPECT_ATTACKING_AGAIN(back, "5/3");
-        EXPECT_EQ(game->getEotBuffs().size(), 1);
+        EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     }
 }
 
@@ -1294,13 +1294,13 @@ TEST_F(CombatUndoAttackBonusTest, PumpOfACreatureASpellKilledComesBack)
     for (const char *spell : {"Test Blast", "Test Doom"}) {
         ASSERT_EQ(resolve(players[0], castOn(creature, spell)), Response::RespOk) << spell;
         ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr) << spell;
-        EXPECT_TRUE(game->getEotBuffs().isEmpty()) << spell;
+        EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << spell;
         ASSERT_EQ(undo(players[0]), Response::RespOk) << spell;
         creature = onTableCalled(players[0], "Test Bear");
         ASSERT_NE(creature, nullptr) << spell;
         EXPECT_EQ(creature->getPT(), "5/5") << spell;
         EXPECT_EQ(creature->getDamage(), 0) << spell;
-        EXPECT_EQ(game->getEotBuffs().size(), 1) << spell;
+        EXPECT_EQ(game->buffs().getEotBuffs().size(), 1) << spell;
     }
     undoThePump();
     creature = onTableCalled(players[0], "Test Bear");
@@ -1324,7 +1324,7 @@ TEST_F(CombatUndoAttackBonusTest, PumpThatEndedSinceTheDeathStaysOver)
     ASSERT_NE(creature, nullptr);
     ASSERT_EQ(game->getActivePhase(), kMainTwo);
     EXPECT_EQ(creature->getPT(), "5/5");
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
 }
 
 // The same with a turn in between: what lasts until the player's next turn is still on, what ended with the turn isn't.
@@ -1338,7 +1338,7 @@ TEST_F(CombatUndoAttackBonusTest, PumpUntilYourNextTurnComesBackInTheTurnOfAnoth
     pump.targetCardId = creature->getId();
     pump.addPower = 1;
     pump.duration = serverrules::Duration::untilTurnOf(players[0]->getPlayerId());
-    game->addEotBuffs({pump});
+    game->buffs().addEotBuffs({pump});
     ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
     game->nextTurn();
     ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
@@ -1346,7 +1346,7 @@ TEST_F(CombatUndoAttackBonusTest, PumpUntilYourNextTurnComesBackInTheTurnOfAnoth
     creature = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(creature, nullptr);
     EXPECT_EQ(creature->getPT(), "3/2");
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
 }
 
 // What was to happen to a creature at the end step is due again only while that end step is still to come.
@@ -1470,7 +1470,7 @@ TEST_F(CombatUndoAttackBonusTest, WhatEndsRightAfterADeathAtTheTurnsEndStaysOver
     shrink.targetCardId = creature->getId();
     shrink.addToughness = -3;
     shrink.duration = serverrules::Duration::untilTurnOf(players[1]->getPlayerId());
-    game->addEotBuffs({shrink});
+    game->buffs().addEotBuffs({shrink});
     addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeUpkeep);
     Server_Card *source = put(players[0], "Test Banner");
     const int thisTurn = addWatchingEffect(source, creature);
@@ -1484,7 +1484,7 @@ TEST_F(CombatUndoAttackBonusTest, WhatEndsRightAfterADeathAtTheTurnsEndStaysOver
     creature = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(creature, nullptr);
     EXPECT_EQ(creature->getPT(), "2/2");
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
     EXPECT_FALSE(effectRuns(thisTurn)) << "it ended after the creature died, in the same change of turn";
     EXPECT_TRUE(effectRuns(lasting));
@@ -1516,7 +1516,7 @@ TEST_F(CombatUndoAttackBonusTest, ExiledCardStaysExiledWhenItsReturnAtTheTurnsEn
     shrink.targetCardId = host->getId();
     shrink.addToughness = -3;
     shrink.duration = serverrules::Duration::untilTurnOf(players[1]->getPlayerId());
-    game->addEotBuffs({shrink});
+    game->buffs().addEotBuffs({shrink});
     ASSERT_TRUE(effectRuns(linkId));
     game->nextTurn();
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
@@ -1589,7 +1589,7 @@ TEST_F(CombatUndoAttackBonusTest, ControlStaysOverWhenTheCreatureDiedAsTheTurnEn
     shrink.targetCardId = bear->getId();
     shrink.addToughness = -3;
     shrink.duration = serverrules::Duration::untilTurnOf(players[1]->getPlayerId());
-    game->addEotBuffs({shrink});
+    game->buffs().addEotBuffs({shrink});
     game->nextTurn();
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
     ASSERT_EQ(onTableCalled(players[1], "Test Bear"), nullptr);
@@ -1636,14 +1636,14 @@ TEST_F(CombatUndoAttackBonusTest, WhatEndedWithTheCombatStaysOverWhenTwoSacrific
     for (const Server_Card *creature : {first, second}) {
         ASSERT_EQ(sacrificeForMana(altar, creature), Response::RespOk);
     }
-    ASSERT_TRUE(game->getEotBuffs().isEmpty());
+    ASSERT_TRUE(game->buffs().getEotBuffs().isEmpty());
     for (const int phase : {kDeclareAttackers - 1, kDeclareAttackers, kMainTwo}) {
         game->setActivePhase(phase);
     }
     ASSERT_NO_FATAL_FAILURE(undoManaUntilTheBearIsBack());
     ASSERT_NE(onTableCalled(players[0], "Test Ogre"), nullptr);
     EXPECT_EQ(onTableCalled(players[0], "Test Bear")->getPT(), "2/2");
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
 
@@ -1661,7 +1661,7 @@ TEST_F(CombatUndoAttackBonusTest, WhatEndsAgainAfterAnUndoneStepStaysOverForAnOl
     pump.targetCardId = creature->getId();
     pump.addPower = 3;
     pump.duration = serverrules::Duration::endOfCombat();
-    game->addEotBuffs({pump});
+    game->buffs().addEotBuffs({pump});
     addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeCombat);
     ASSERT_EQ(sacrificeForMana(altar, creature), Response::RespOk);
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
@@ -1671,7 +1671,7 @@ TEST_F(CombatUndoAttackBonusTest, WhatEndsAgainAfterAnUndoneStepStaysOverForAnOl
     goTo(kMainTwo);
     ASSERT_NO_FATAL_FAILURE(undoManaUntilTheBearIsBack());
     EXPECT_EQ(onTableCalled(players[0], "Test Bear")->getPT(), "2/2");
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
 
@@ -1922,7 +1922,7 @@ TEST_F(CombatUndoAttackBonusTest, WhatEndedWithTheTurnIsThereAgainWhenAnEarlierP
     shrinkUntilTheNextTurn(shrunk);
     addDuty(stays, players[0], rules::TokenEffect::EndStep::Sacrifice);
     ASSERT_EQ(resolve(players[0], castOn(died, "Test Doom")), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 3);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 3);
     const int turn = game->getTurnNumber();
     goTo(kDeclareAttackers - 1);
     ASSERT_EQ(sendNextTurn(), Response::RespOk);
@@ -1938,12 +1938,12 @@ TEST_F(CombatUndoAttackBonusTest, WhatEndedWithTheTurnIsThereAgainWhenAnEarlierP
     ASSERT_NE(onTableCalled(players[0], "Test Squirrel"), nullptr);
     ASSERT_NE(onTableCalled(players[0], "Test Ogre"), nullptr);
     EXPECT_EQ(onTableCalled(players[0], "Test Ogre")->getPT(), "8/8");
-    EXPECT_EQ(game->getEotBuffs().size(), 3);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 3);
     EXPECT_EQ(game->getEndStepDuties().size(), 1);
     ASSERT_EQ(undo(players[0]), Response::RespOk) << "the spell that killed the Bear";
     ASSERT_NE(onTableCalled(players[0], "Test Bear"), nullptr);
     EXPECT_EQ(onTableCalled(players[0], "Test Bear")->getPT(), "5/5");
-    EXPECT_EQ(game->getEotBuffs().size(), 4);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 4);
 }
 
 // An end step the phase was set back from and to again is one more: a duty made in between is over after it.
@@ -1999,10 +1999,10 @@ TEST_F(CombatUndoAttackBonusTest, TiedPumpsOfTwoTokensThatLeaveTogetherEachKeepT
         }
     }
     ASSERT_EQ(keys.size(), 2);
-    ASSERT_EQ(game->getEotBuffs().size(), 2);
-    EXPECT_TRUE(keys.contains(game->getEotBuffs().at(0).duration.sourceKey));
-    EXPECT_TRUE(keys.contains(game->getEotBuffs().at(1).duration.sourceKey));
-    EXPECT_NE(game->getEotBuffs().at(0).duration.sourceKey, game->getEotBuffs().at(1).duration.sourceKey);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 2);
+    EXPECT_TRUE(keys.contains(game->buffs().getEotBuffs().at(0).duration.sourceKey));
+    EXPECT_TRUE(keys.contains(game->buffs().getEotBuffs().at(1).duration.sourceKey));
+    EXPECT_NE(game->buffs().getEotBuffs().at(0).duration.sourceKey, game->buffs().getEotBuffs().at(1).duration.sourceKey);
 }
 
 // The same for a sacrifice.
@@ -2013,12 +2013,12 @@ TEST_F(CombatUndoAttackBonusTest, PumpOfASacrificedCreatureComesBack)
     ASSERT_EQ(resolve(players[0], castOn(creature, "Test Growth")), Response::RespOk);
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Rite", ZoneNames::STACK)), Response::RespOk);
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     creature = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(creature, nullptr);
     EXPECT_EQ(creature->getPT(), "5/5");
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     undoThePump();
     creature = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(creature, nullptr);
@@ -2038,7 +2038,7 @@ TEST_F(CombatUndoAttackBonusTest, PumpOfATokenASpellKilledComesBack)
     const Server_Card *bear = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(bear, nullptr);
     EXPECT_EQ(bear->getPT(), "5/5");
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     undoThePump();
     bear = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(bear, nullptr);
@@ -2288,7 +2288,7 @@ TEST_F(CombatUndoAttackBonusTest, CreatureThatDiesWithAPumpOfTheTurnUndoesTogeth
     EXPECT_ATTACKING_AGAIN(bear, "6/6");
     ASSERT_EQ(undo(players[0]), Response::RespOk) << "the pump";
     EXPECT_ATTACKING_AGAIN(bear, "3/3");
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 // A 2/5 until end of combat with 4 damage dies as the pump ends. It is the same as when an attack bonus ends: one undo
@@ -2310,7 +2310,7 @@ TEST_F(CombatUndoAttackBonusTest, CreatureThatDiesAsItsToughnessPumpEndsUndoesTo
         const Server_Card *martyr = onTableCalled(players[0], "Test Martyr");
         ASSERT_NE(martyr, nullptr);
         EXPECT_ATTACKING_AGAIN(martyr, "2/5");
-        EXPECT_EQ(game->getEotBuffs().size(), 1);
+        EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     }
 }
 
@@ -2331,7 +2331,7 @@ TEST_F(CombatUndoAttackBonusTest, CreatureThatDiesAsItsToughnessPumpAndTheBonusE
         const Server_Card *bear = onTableCalled(players[0], "Test Bear");
         ASSERT_NE(bear, nullptr);
         EXPECT_ATTACKING_AGAIN(bear, "3/6");
-        EXPECT_EQ(game->getEotBuffs().size(), 1);
+        EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     }
 }
 

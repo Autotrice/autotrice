@@ -186,7 +186,7 @@ protected:
         buff.targetPlayerId = controllerId;
         buff.targetCardId = card->getId();
         buff.goadedBy = goaderId;
-        game->addEotBuffs({buff});
+        game->buffs().addEotBuffs({buff});
     }
 
     void mustAttackPlayer(Server_Card *card, int controllerId, int defenderId)
@@ -195,7 +195,7 @@ protected:
         buff.targetPlayerId = controllerId;
         buff.targetCardId = card->getId();
         buff.mustAttackPlayerId = defenderId;
-        game->addEotBuffs({buff});
+        game->buffs().addEotBuffs({buff});
     }
 
     Response::ResponseCode setPhase(Server_Player *player, int phase, bool force = false)

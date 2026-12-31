@@ -395,7 +395,7 @@ TEST_F(T8620Game, TheNotedPowerIsTheOneItDiedWith)
     ASSERT_EQ(bear->getName(), QStringLiteral("Test Bear"));
     int power = 0;
     int toughness = 0;
-    game->eotDeltaOf(players[0]->getPlayerId(), bear->getId(), power, toughness);
+    game->buffs().eotDeltaOf(players[0]->getPlayerId(), bear->getId(), power, toughness);
     EXPECT_EQ(power, 4) << "the boon's +4/+0 delta: the power the dragon died with";
     EXPECT_EQ(toughness, 0);
 }

@@ -199,7 +199,7 @@ protected:
 
     int shieldOn(const Server_Player *player) const
     {
-        return game->preventShieldOf(player->getPlayerId(), -1);
+        return game->buffs().preventShieldOf(player->getPlayerId(), -1);
     }
 
     static Response::ResponseCode tap(Server_Player *player, const Server_Card *card, int ability, const char *choice)

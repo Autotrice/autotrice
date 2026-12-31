@@ -247,7 +247,7 @@ ResolveUndoStep &addEotBuffsWithUndo(Server_Game *game,
                                      ResolveUndoStep::Kind kind,
                                      const QString &family)
 {
-    game->addEotBuffs(buffs);
+    game->buffs().addEotBuffs(buffs);
     ResolveUndoStep step = handlerStep(family, buffs.first().targetPlayerId, buffs.first().targetCardId);
     step.kind = kind;
     step.addedBuffs = buffs;

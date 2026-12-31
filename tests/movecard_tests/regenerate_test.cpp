@@ -196,7 +196,7 @@ TEST_F(RegenerateTest, ShieldSavesFromDestroyThenIsGone)
     ASSERT_EQ(arrow(players[0], shield, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], shield, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 1);
+    EXPECT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 1);
 
     Server_Card *doom = put(players[0], "Test Doom", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], doom, bear), Response::RespOk);
@@ -204,15 +204,15 @@ TEST_F(RegenerateTest, ShieldSavesFromDestroyThenIsGone)
     ASSERT_EQ(resolve(players[0], doom, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_TRUE(bear->getTapped());
-    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 0);
+    EXPECT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 0);
     EXPECT_TRUE(hasNotice(ges2, Event_GameLogNotice::REGENERATED));
 
     // Undoing the destroy gives the shield back and untaps; undoing the shield is then allowed, and once used it is not.
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 1);
+    EXPECT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 1);
     EXPECT_FALSE(bear->getTapped());
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 0);
+    EXPECT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 0);
 }
 
 TEST_F(RegenerateTest, UndoingTheShieldIsRefusedOnceUsed)
@@ -258,11 +258,11 @@ TEST_F(RegenerateTest, LethalDamageIsHealedAndTapsAndUndoRestoresIt)
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(bear->getDamage(), 0);
     EXPECT_TRUE(bear->getTapped());
-    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 0);
+    EXPECT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 0);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(bear->getDamage(), 0);
     EXPECT_FALSE(bear->getTapped());
-    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 1);
+    EXPECT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 1);
 }
 
 TEST_F(RegenerateTest, WithoutAShieldTheCreatureStillDies)
@@ -285,7 +285,7 @@ TEST_F(RegenerateTest, ShieldExpiresAtEndOfTurn)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], shield, ges), Response::RespOk);
     game->setActivePlayer(1);
-    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 0);
+    EXPECT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 0);
 }
 
 TEST_F(RegenerateTest, RegeneratedAttackerLeavesCombatAndUndoPutsItBack)
@@ -326,7 +326,7 @@ TEST_F(RegenerateTest, RegeneratedAttackerLeavesCombatAndUndoPutsItBack)
     EXPECT_NE(game->getCombat().findAttack(0, bear->getId()), nullptr);
     EXPECT_TRUE(bear->getAttacking());
     EXPECT_TRUE(bear->getTapped()); // attacking tapped it before the shield was used
-    EXPECT_EQ(game->regenShieldsOf(0, bear->getId()), 1);
+    EXPECT_EQ(game->buffs().regenShieldsOf(0, bear->getId()), 1);
 }
 
 } // namespace

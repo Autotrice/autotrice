@@ -693,7 +693,7 @@ public:
             if (spec.duration == rules::AnimateSpec::AsLongAsControl) {
                 buff.duration.sourceController = ctx.caster->getPlayerId();
             }
-            if (!ctx.game->buffSourceHolds(buff)) {
+            if (!ctx.game->buffs().buffSourceHolds(buff)) {
                 return {}; // already over: nothing is animated
             }
         }
@@ -740,7 +740,7 @@ public:
                     int basePower = 0;
                     int baseToughness = 0;
                     bool bothSides = false;
-                    const bool eotBase = ctx.game->eotSetPtOf(controller->getPlayerId(), card->getId(), basePower,
+                    const bool eotBase = ctx.game->buffs().eotSetPtOf(controller->getPlayerId(), card->getId(), basePower,
                                                               baseToughness, &bothSides) &&
                                          bothSides;
                     if (!card->getFaceDown() && !eotBase &&
@@ -892,7 +892,7 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
-        game->removeEotBuffs(step.addedBuffs);
+        game->buffs().removeEotBuffs(step.addedBuffs);
         for (const QVariant &entry : step.data.value(QStringLiteral("endStepDuties")).toList()) {
             const QVariantMap duty = entry.toMap();
             game->removeEndStepDuty(duty.value(QStringLiteral("player")).toInt(),

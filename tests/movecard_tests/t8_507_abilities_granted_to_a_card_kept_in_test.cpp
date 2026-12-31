@@ -212,15 +212,15 @@ TEST_F(T8_507Test, GrantedTriggerOnAnExiledCardIsOfferedToItsOwnerAndResolves)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(bear->getZone()->getName(), QString(ZoneNames::EXILE));
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     // The buff is held by the owner of the exiled card (the exile zone's player), not by the Animate's caster.
-    EXPECT_EQ(game->getEotBuffs().first().targetPlayerId, players[1]->getPlayerId());
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, bear->getId());
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetPlayerId, players[1]->getPlayerId());
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, bear->getId());
     // The buff records the exiled card's zone-change count: it is keyed to the card itself, not to a stale
     // battlefield object.
-    EXPECT_EQ(game->getEotBuffs().first().keptOnZoneChanges, bear->getZoneChanges());
+    EXPECT_EQ(game->buffs().getEotBuffs().first().keptOnZoneChanges, bear->getZoneChanges());
     game->recomputeStatics(ges);
-    ASSERT_EQ(game->getEotBuffs().size(), 1) << "a card kept in exile keeps the buff";
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1) << "a card kept in exile keeps the buff";
 
     // Only the owner's upkeep offers the granted trigger.
     game->setActivePlayer(players[1]->getPlayerId());
@@ -246,12 +246,12 @@ TEST_F(T8_507Test, GrantedTriggerEndsWhenTheCardLeavesExile)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(bear->getZone()->getName(), QString(ZoneNames::EXILE));
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
 
     // Cast it: the card leaves exile for the stack, and the buff goes with the zone change.
     ASSERT_EQ(moveCmd(players[0], bear, ZoneNames::EXILE, ZoneNames::STACK), Response::RespOk);
     game->recomputeStatics(ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "the buff ends when the card next changes zones";
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "the buff ends when the card next changes zones";
     game->setActivePhase(1); // upkeep
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
@@ -266,7 +266,7 @@ TEST_F(T8_507Test, GrantedActivatedAbilityOnAnExiledCardIsOfferedAndActivates)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(bear->getZone()->getName(), QString(ZoneNames::EXILE));
     game->recomputeStatics(ges);
-    ASSERT_EQ(game->getEotBuffs().size(), 1) << "a card kept in exile keeps the buff";
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1) << "a card kept in exile keeps the buff";
     const QList<GrantedActivatedAbility> granted = grantedAbilitiesOf(game, server.library, bear);
     ASSERT_EQ(granted.size(), 1);
     EXPECT_EQ(granted[0].svar, "ABGain");
@@ -304,7 +304,7 @@ TEST_F(T8_507Test, GrantedActivatedAbilityIsRefusedAfterTheCardLeavesExile)
 
     ASSERT_EQ(moveCmd(players[0], bear, ZoneNames::EXILE, ZoneNames::HAND), Response::RespOk);
     game->recomputeStatics(ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(grantedAbilitiesOf(game, server.library, bear).isEmpty());
 
     Command_ActivateAbility cmd;
@@ -326,7 +326,7 @@ TEST_F(T8_507Test, UndoRemovesTheGrant)
     ASSERT_EQ(grantedAbilitiesOf(game, server.library, bear).size(), 1);
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(grantedAbilitiesOf(game, server.library, bear).isEmpty());
 }
 

@@ -123,7 +123,7 @@ protected:
         shield.targetCardId = cardId;
         shield.preventAmount = amount;
         shield.sourceName = "Test Ward";
-        game->addEotBuffs({shield});
+        game->buffs().addEotBuffs({shield});
     }
     static int countOf(const Server_Card *card, const char *type)
     {
@@ -268,8 +268,8 @@ TEST_F(SokratesGrantTest, TheGrantEndsWithTheTurn)
     startGame();
     Server_Card *ogre = put(players[0], "Test Ogre", ZoneNames::TABLE);
     ASSERT_EQ(boltTo(players[0], "Test Dialogue", ogre), Response::RespOk);
-    const QList<EndOfTurnBuff> held = game->getEotBuffs();
-    game->removeEotBuffs(held);
+    const QList<EndOfTurnBuff> held = game->buffs().getEotBuffs();
+    game->buffs().removeEotBuffs(held);
     const int theirs = handSize(players[1]);
     combatHit(ogre, 1);
     EXPECT_EQ(life(players[1]), 35);

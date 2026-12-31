@@ -336,9 +336,9 @@ TEST_F(RememberOtherProducersBTest, GoadRemembersTheGoadedPermanent)
 
     // The next link put a counter on the goaded card, and the goad itself is on it.
     EXPECT_EQ(countersOf(bear, "P1P1"), 1);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, bear->getId());
-    EXPECT_EQ(game->getEotBuffs().first().goadedBy, players[0]->getPlayerId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, bear->getId());
+    EXPECT_EQ(game->buffs().getEotBuffs().first().goadedBy, players[0]->getPlayerId());
 }
 
 TEST_F(RememberOtherProducersBTest, PutCounterAllRemembersWhatItPutForTheNextLink)
@@ -358,9 +358,9 @@ TEST_F(RememberOtherProducersBTest, PutCounterAllRemembersWhatItPutForTheNextLin
 
     EXPECT_EQ(countersOf(first, "P1P1"), 1);
     EXPECT_EQ(countersOf(second, "P1P1"), 1);
-    ASSERT_EQ(game->getEotBuffs().size(), 2); // both were remembered and goaded
-    EXPECT_EQ(game->getEotBuffs()[0].goadedBy, players[0]->getPlayerId());
-    EXPECT_EQ(game->getEotBuffs()[1].goadedBy, players[0]->getPlayerId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 2); // both were remembered and goaded
+    EXPECT_EQ(game->buffs().getEotBuffs()[0].goadedBy, players[0]->getPlayerId());
+    EXPECT_EQ(game->buffs().getEotBuffs()[1].goadedBy, players[0]->getPlayerId());
 }
 
 TEST_F(RememberOtherProducersBTest, TriggerAmountIsNotARememberedNumber)

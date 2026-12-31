@@ -169,7 +169,7 @@ bool wouldRegenerate(Server_Game *game,
     if (!controller) {
         return false;
     }
-    const bool shield = game->regenShieldsOf(controller->getPlayerId(), card->getId()) > 0;
+    const bool shield = game->buffs().regenShieldsOf(controller->getPlayerId(), card->getId()) > 0;
     return (shield || hasSelfRegeneration(library, card)) && !cantBeRegenerated(game, library, controller, card);
 }
 
@@ -195,7 +195,7 @@ void regenerateCard(Server_Game *game,
     EndOfTurnBuff shield;
     bool found = false;
     if (!intrinsic) {
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.regenShield && buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
                 shield = buff;
                 found = true;
@@ -205,7 +205,7 @@ void regenerateCard(Server_Game *game,
         if (!found) {
             return;
         }
-        game->removeEotBuffs({shield});
+        game->buffs().removeEotBuffs({shield});
     }
     // REGEN-THIS-TURN: the shield was used (or the card regenerates itself), so this permanent regenerated once more
     // this turn. The resolve's history snapshot puts it back if the resolve is undone.

@@ -441,7 +441,7 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
     // (Earthbind). The buff is the grant, so the line is the holder's own static: source = the holder. Read from the
     // buff list each call (nothing stored, so nothing to undo).
     if (game && card) {
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.sourceName.isEmpty()) {
                 continue;
             }
@@ -642,7 +642,7 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
     });
     // CONT-GRANTS-5: an Animate's `Abilities$` mana lines. The buff is the grant (it ends with its duration, the
     // permanent leaving or the resolve being undone); the line and its SVars come from the animating card's face.
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.sourceName.isEmpty()) {
             continue;
         }
@@ -1064,7 +1064,7 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
     // The grantor face is the animating card's, found by the name the buff keeps.
     const Server_CardZone *zone = card->getZone();
     if (zone && zone->getPlayer()) {
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.sourceName.isEmpty()) {
                 continue;
             }
@@ -1118,7 +1118,7 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
     // activated as. The buff is the grant: it is game state, ends with its duration, and is undone with the resolve. A
     // removal of abilities that is newer than the grant takes the Equip with it (CR 613.1f).
     if (zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.addKeywords.isEmpty() || buff.targetCardId != card->getId() ||
                 buff.targetPlayerId != zone->getPlayer()->getPlayerId() ||
                 grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities) != GrantedSurvival::Survives) {

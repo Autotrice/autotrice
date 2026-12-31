@@ -515,7 +515,7 @@ protected:
     QStringList protections(const Server_Player *player, const Server_Card *card) const
     {
         QStringList found;
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.targetPlayerId == player->getPlayerId() && buff.targetCardId == (card ? card->getId() : -1)) {
                 found.append(buff.addKeywords);
             }

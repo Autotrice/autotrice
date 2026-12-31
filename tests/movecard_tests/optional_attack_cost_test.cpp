@@ -265,7 +265,7 @@ TEST_F(OptionalAttackCostTest, PayingExertsTheAttackerAndRunsTheEffect)
     EXPECT_TRUE(warrior->getExerted());
     EXPECT_TRUE(offers(players[0]).isEmpty());
     bool pumped = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         pumped = pumped || (buff.targetCardId == warrior->getId() && buff.addPower == 1);
     }
     EXPECT_TRUE(pumped) << "the +1/+0 of the when-you-do chain ran";

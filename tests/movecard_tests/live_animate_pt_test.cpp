@@ -183,7 +183,7 @@ TEST_F(LiveAnimatePtTest, TombFollowsTheGraveyardAndEndsWithTheTurn)
     put(players[0], "Test Bear", ZoneNames::GRAVE);
     GameEventStorage ges;
     ASSERT_EQ(activateAndResolve(players[0], tomb, 0, ges), Response::RespOk) << noticeText(ges).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     game->recomputeStatics(ges);
     EXPECT_EQ(tomb->getPT(), QString("1/1"));
     put(players[0], "Test Bear", ZoneNames::GRAVE);
@@ -196,7 +196,7 @@ TEST_F(LiveAnimatePtTest, TombFollowsTheGraveyardAndEndsWithTheTurn)
     EXPECT_EQ(tomb->getPT(), QString("4/4"));
     game->setActivePlayer(1); // the animation lapses at end of turn
     game->recomputeStatics(ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(tomb->getPT().isEmpty());
 }
 
@@ -212,7 +212,7 @@ TEST_F(LiveAnimatePtTest, UndoResolveRemovesTheLiveAnimation)
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     game->recomputeStatics(undoGes);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(tomb->getPT().isEmpty());
 }
 
@@ -251,7 +251,7 @@ TEST_F(LiveAnimatePtTest, AutomationOffLeavesTheLandAlone)
     put(players[0], "Test Bear", ZoneNames::GRAVE);
     GameEventStorage ges;
     activateAndResolve(players[0], tomb, 0, ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(tomb->getPT().isEmpty());
 }
 

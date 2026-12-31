@@ -2359,7 +2359,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 } else {
                     bool known = serverrules::basePtOf(library, exchanger, base.first, base.second);
                     bool bothSet = false;
-                    game->eotSetPtOf(caster->getPlayerId(), exchanger->getId(), base.first, base.second, &bothSet);
+                    game->buffs().eotSetPtOf(caster->getPlayerId(), exchanger->getId(), base.first, base.second, &bothSet);
                     if (!known && !bothSet) {
                         continue; // no base P/T to exchange yet (a `*/*` still entering)
                     }

@@ -356,7 +356,7 @@ TEST_F(ApiSmall1Test, DebuffRemovesAKeywordUntilEndOfTurnAndUndoRestoresIt)
     EXPECT_FALSE(combatKeywordsOf(library, bat).contains("Flying"));
     ASSERT_EQ(undo(), Response::RespOk);
     EXPECT_TRUE(combatKeywordsOf(library, bat).contains("Flying"));
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     // Again: the loss ends with the turn, and a card that leaves takes it with it.
     spell = place(players[0], "Test Clip", ZoneNames::STACK);
     ASSERT_EQ(aim(players[0], spell, bat), Response::RespOk);
@@ -365,7 +365,7 @@ TEST_F(ApiSmall1Test, DebuffRemovesAKeywordUntilEndOfTurnAndUndoRestoresIt)
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges2), Response::RespOk);
     EXPECT_FALSE(combatKeywordsOf(library, bat).contains("Flying"));
     game->setActivePlayer(1);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(combatKeywordsOf(library, bat).contains("Flying"));
 }
 
@@ -400,7 +400,7 @@ TEST_F(ApiSmall1Test, DebuffOfTheTargetedCreatureFollowsAnEarlierLinkAndUndoes)
     EXPECT_FALSE(combatKeywordsOf(server.library, bat).contains("Flying"));
     ASSERT_EQ(undo(), Response::RespOk);
     EXPECT_TRUE(combatKeywordsOf(server.library, bat).contains("Flying"));
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(ApiSmall1Test, FogPreventsCombatDamageThisTurnOnlyAndUndoes)
@@ -413,8 +413,8 @@ TEST_F(ApiSmall1Test, FogPreventsCombatDamageThisTurnOnlyAndUndoes)
     cmd.set_card_id(mist->getId());
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_TRUE(game->getEotBuffs().first().combatFog);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_TRUE(game->buffs().getEotBuffs().first().combatFog);
     toDamage();
     const int before = players[1]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
     ASSERT_EQ(deal(), Response::RespOk);
@@ -423,7 +423,7 @@ TEST_F(ApiSmall1Test, FogPreventsCombatDamageThisTurnOnlyAndUndoes)
     EXPECT_EQ(bear->getDamage(), 0);
     ASSERT_EQ(undo(), Response::RespOk); // the combat damage deal
     ASSERT_EQ(undo(), Response::RespOk); // the Fog
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(ApiSmall1Test, FogIsListedAmongTheEffectsASnapshotCarries)
@@ -488,9 +488,9 @@ TEST_F(ApiSmall1Test, FogEndsWithTheTurn)
     cmd.set_card_id(mist->getId());
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     game->setActivePlayer(1);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(ApiSmall1Test, GoadLastsUntilTheGoadersNextTurnAndFlagsAttacksOnTheGoader)
@@ -503,11 +503,11 @@ TEST_F(ApiSmall1Test, GoadLastsUntilTheGoadersNextTurnAndFlagsAttacksOnTheGoader
     cmd.set_card_id(spell->getId());
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().goadedBy, 0);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().goadedBy, 0);
 
     game->setActivePlayer(1); // the goaded creature's controller's turn: the goad survives the previous turn's end
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     auto reasons = [&](int defender) {
         CombatAttack attack;
         attack.attackerPlayerId = 1;
@@ -534,7 +534,7 @@ TEST_F(ApiSmall1Test, GoadLastsUntilTheGoadersNextTurnAndFlagsAttacksOnTheGoader
     EXPECT_TRUE(stayed.join("|").contains("must attack if able"));
 
     game->setActivePlayer(0);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "lapses when the goader's next turn begins";
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "lapses when the goader's next turn begins";
 }
 
 TEST_F(ApiSmall1Test, GoadUndoesAndALeavingCreatureDropsIt)
@@ -548,15 +548,15 @@ TEST_F(ApiSmall1Test, GoadUndoesAndALeavingCreatureDropsIt)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
     ASSERT_EQ(undo(), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     spell = place(players[0], "Test Goad", ZoneNames::STACK);
     ASSERT_EQ(aim(players[0], spell, bear), Response::RespOk);
     cmd.set_card_id(spell->getId());
     GameEventStorage ges2;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges2), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     ASSERT_EQ(moveCmd(players[1], bear, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 } // namespace

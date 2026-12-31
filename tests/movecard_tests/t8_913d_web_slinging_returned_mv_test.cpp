@@ -302,7 +302,7 @@ TEST_F(T8913dWebSlingingReturnedMvTest, UnrecordedReturnedManaValueRefusesTheCou
     // The refusal changes nothing on the card: no counter of any kind, untapped, no buff.
     EXPECT_TRUE(spider->getCounters().isEmpty());
     EXPECT_FALSE(spider->getTapped());
-    EXPECT_TRUE(game->eotKeywordsOf(p->getPlayerId(), spider->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(p->getPlayerId(), spider->getId()).isEmpty());
     bool refused = false;
     for (const GameEventStorageItem *item : ges.getGameEventList()) {
         const GameEvent &event = item->getGameEvent();
@@ -347,7 +347,7 @@ TEST_F(T8913dWebSlingingReturnedMvTest, ZeroReturnedManaValueStillAppliesTheLine
     Server_Card *spider = onTable(p, "Test Hasty Spider");
     ASSERT_NE(spider, nullptr);
     EXPECT_EQ(plusCounters(spider), 0);
-    EXPECT_TRUE(game->eotKeywordsOf(p->getPlayerId(), spider->getId()).contains(QStringLiteral("Haste")));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(p->getPlayerId(), spider->getId()).contains(QStringLiteral("Haste")));
 }
 
 TEST_F(T8913dWebSlingingReturnedMvTest, OtherCastSAReadsStillRefuse)

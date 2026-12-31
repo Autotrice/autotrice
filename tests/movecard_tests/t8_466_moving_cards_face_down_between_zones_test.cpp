@@ -219,7 +219,7 @@ TEST_F(FaceDownHandPickTest, PickedCardsEnterFaceDownAsFiveByFiveArtifactCreatur
         EXPECT_TRUE(entered->getPtOverride());
         EXPECT_EQ(entered->getPT(), QStringLiteral("5/5"));
         QStringList types{QStringLiteral("Creature")};
-        EXPECT_TRUE(game->eotApplyTypes(players[0]->getPlayerId(), entered->getId(), types));
+        EXPECT_TRUE(game->buffs().eotApplyTypes(players[0]->getPlayerId(), entered->getId(), types));
         EXPECT_TRUE(types.contains(QStringLiteral("Artifact")));
         EXPECT_EQ(types.count(QStringLiteral("Creature")), 1);
     }

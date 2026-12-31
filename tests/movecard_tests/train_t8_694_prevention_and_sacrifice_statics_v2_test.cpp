@@ -203,7 +203,7 @@ protected:
         buff.targetCardId = card ? card->getId() : -1;
         buff.preventAmount = amount;
         buff.sourceName = "Test Ward";
-        game->addEotBuffs({buff});
+        game->buffs().addEotBuffs({buff});
     }
 
     Server_Card *creature(int player, const QString &name, const QString &pt)
@@ -268,7 +268,7 @@ TEST_F(T8694PreventionStaticsTest, ACharmModeThatStopsPreventionCoversTheDamageI
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(life(players[1]), 37);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 2);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 2);
     EXPECT_FALSE(hasNotice(ges, Event_GameLogNotice::DAMAGE_PREVENTED));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
@@ -302,7 +302,7 @@ TEST_F(T8694PreventionStaticsTest, ARememberedCreatureTakesDamageThatCantBePreve
     EXPECT_FALSE(effectsupport::damageCantBePrevented(game, server.library, nullptr, -1, false, nullptr));
     ASSERT_EQ(cast("Test Bolt", marked), Response::RespOk);
     EXPECT_EQ(marked->getDamage(), 3);
-    EXPECT_EQ(game->preventShieldOf(1, marked->getId()), 2);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, marked->getId()), 2);
     ASSERT_EQ(cast("Test Bolt", other), Response::RespOk);
     EXPECT_EQ(other->getDamage(), 1); // its shield stopped 2 of the 3
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);

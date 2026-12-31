@@ -225,12 +225,12 @@ TEST_F(PumpDefinedTest, DawnsTruceGivesHexproofToPermanentsAndIndestructibleWhen
     spell->setGiftPromisedTo(players[1]->getPlayerId());
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    const QStringList kept = game->eotKeywordsOf(players[0]->getPlayerId(), mine->getId());
+    const QStringList kept = game->buffs().eotKeywordsOf(players[0]->getPlayerId(), mine->getId());
     EXPECT_TRUE(kept.contains("Hexproof"));
     EXPECT_TRUE(kept.contains("Indestructible"));
-    EXPECT_TRUE(game->eotKeywordsOf(players[1]->getPlayerId(), theirs->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[1]->getPlayerId(), theirs->getId()).isEmpty());
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), mine->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), mine->getId()).isEmpty());
 }
 
 TEST_F(PumpDefinedTest, DawnsTruceUnpromisedGivesOnlyHexproof)
@@ -242,7 +242,7 @@ TEST_F(PumpDefinedTest, DawnsTruceUnpromisedGivesOnlyHexproof)
     spell->setGiftPromisedTo(-1);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    const QStringList kept = game->eotKeywordsOf(players[0]->getPlayerId(), mine->getId());
+    const QStringList kept = game->buffs().eotKeywordsOf(players[0]->getPlayerId(), mine->getId());
     EXPECT_TRUE(kept.contains("Hexproof"));
     EXPECT_FALSE(kept.contains("Indestructible"));
 }
@@ -255,7 +255,7 @@ TEST_F(PumpDefinedTest, AutomationOffGrantsNothing)
     Server_Card *spell = put(players[0], "Dawn's Truce", ZoneNames::STACK);
     GameEventStorage ges;
     resolve(players[0], spell, ges);
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), mine->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), mine->getId()).isEmpty());
 }
 
 } // namespace

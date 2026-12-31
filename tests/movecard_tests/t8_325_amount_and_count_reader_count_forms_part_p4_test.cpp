@@ -252,13 +252,13 @@ TEST_F(FaridehTest, ATenDrawsACardAndUndoPutsItBack)
     Server_Card *farideh = place(players[0], "Farideh, Devil's Chosen", ZoneNames::TABLE);
     const int hand = handSize(players[0]);
     EXPECT_EQ(drawnByTrigger(*this, "Test Roll", {10}), 1);
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), farideh->getId()).contains("Flying"));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), farideh->getId()).contains("Flying"));
 
     GameCommand undo;
     undo.MutableExtension(Command_UndoResolve::ext);
     ASSERT_EQ(send(players[0], undo), Response::RespOk);
     EXPECT_EQ(handSize(players[0]), hand);
-    EXPECT_FALSE(game->eotKeywordsOf(players[0]->getPlayerId(), farideh->getId()).contains("Flying"));
+    EXPECT_FALSE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), farideh->getId()).contains("Flying"));
     ASSERT_EQ(offers(players[0]).size(), 1) << "the trigger is back on the stack";
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
     EXPECT_EQ(handSize(players[0]), hand + 1) << "the offer still remembers the roll";

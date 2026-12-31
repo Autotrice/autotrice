@@ -169,7 +169,7 @@ protected:
         GameEventStorage ges;
         ASSERT_EQ(resolve(players[0], shield, ges), Response::RespOk) << noticeText(ges).toStdString();
         const int owner = bear->getZone()->getPlayer()->getPlayerId();
-        ASSERT_EQ(game->regenShieldsOf(owner, bear->getId()), 1);
+        ASSERT_EQ(game->buffs().regenShieldsOf(owner, bear->getId()), 1);
         Server_Card *doom = put(players[0], "Test Doom", ZoneNames::STACK);
         ASSERT_EQ(arrow(players[0], doom, bear), Response::RespOk);
         GameEventStorage ges2;

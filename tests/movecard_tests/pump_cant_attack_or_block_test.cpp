@@ -277,15 +277,15 @@ TEST_F(PumpCantAttackOrBlockTest, KeywordsLapseAndUndoRemovesThem)
     GameEventStorage ges;
     ASSERT_EQ(cast(players[0], "Test Off Balance", bear, ges), Response::RespOk);
     ASSERT_TRUE(resolved(ges));
-    const QStringList kws = game->eotKeywordsOf(0, bear->getId());
+    const QStringList kws = game->buffs().eotKeywordsOf(0, bear->getId());
     EXPECT_TRUE(kws.contains(QString::fromLatin1(rules::kPumpCantBlock)));
     EXPECT_TRUE(kws.contains(QString::fromLatin1(rules::kPumpCantAttack)));
     GameEventStorage undoGes;
     ASSERT_EQ(undo(players[0], undoGes), Response::RespOk);
-    EXPECT_TRUE(game->eotKeywordsOf(0, bear->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, bear->getId()).isEmpty());
     castOk("Test Off Balance", bear);
     game->setActivePlayer(1);
-    EXPECT_TRUE(game->eotKeywordsOf(0, bear->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, bear->getId()).isEmpty());
 }
 
 TEST_F(PumpCantAttackOrBlockTest, AttackIsAdvisedAgainst)

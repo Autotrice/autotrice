@@ -378,7 +378,7 @@ TEST_F(PlayerHexproofTest, ProtectionFromEverythingUntilEndOfTurn)
     EndOfTurnBuff buff;
     buff.targetPlayerId = players[1]->getPlayerId();
     buff.addKeywords = {QString::fromLatin1(rules::kPlayerProtectionKeyword)};
-    game->addEotBuffs({buff});
+    game->buffs().addEotBuffs({buff});
     EXPECT_FALSE(serverrules::cantTargetPlayerRefusal(game, server.library, players[0], shock, players[1]).isEmpty());
     EXPECT_TRUE(serverrules::cantTargetPlayerRefusal(game, server.library, players[0], shock, players[2]).isEmpty());
 }

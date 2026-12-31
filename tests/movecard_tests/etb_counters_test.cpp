@@ -822,14 +822,14 @@ TEST_F(EtbCountersTest, BackupGivesTheTargetCountersAndGrantsTheAbilitiesUntilEn
     EXPECT_EQ(bear->getPT(), QString("3/3"));
     EXPECT_EQ(bird->getCounter(bird->counterIdForType("P1P1")), 0);
     EXPECT_TRUE(combatKeywordsOf(server.library, bear).contains("Flying"));
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     // One undo takes back the counter and the granted keyword.
     GameCommand undo;
     undo.MutableExtension(Command_UndoResolve::ext);
     ASSERT_EQ(send(players[0], undo), Response::RespOk);
     EXPECT_EQ(bear->getCounter(bear->counterIdForType("P1P1")), 0);
     EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Flying"));
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(EtbCountersTest, BackupOnTheOnlyCreatureTargetsItselfAndOnlyAddsCounters)
@@ -839,7 +839,7 @@ TEST_F(EtbCountersTest, BackupOnTheOnlyCreatureTargetsItselfAndOnlyAddsCounters)
     EXPECT_EQ(game->getPendingResolve(), nullptr); // no choice to make
     EXPECT_EQ(bird->getCounter(bird->counterIdForType("P1P1")), 1);
     EXPECT_FALSE(combatKeywordsOf(server.library, bird).contains("Flying"));
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(EtbCountersTest, BackupCanTargetAnOpponentsCreature)
@@ -892,8 +892,8 @@ TEST_F(EtbCountersTest, BackupGrantsTheSVarTrigger)
     ASSERT_NE(put(players[0], "Test Backup Trigger"), nullptr);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     ASSERT_EQ(answer(players[0], {1}), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().addTriggers, QStringList{"DmgGain"});
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().addTriggers, QStringList{"DmgGain"});
 }
 
 TEST_F(EtbCountersTest, BackupWithAnUngrantableSVarStaysManualWithAReason)
@@ -934,9 +934,9 @@ TEST_F(EtbCountersTest, RealBackupCardGrantsItsAbilities)
     ASSERT_NE(game->getPendingResolve(), nullptr);
     ASSERT_EQ(answer(players[0], {1}), Response::RespOk);
     EXPECT_EQ(bear->getCounter(bear->counterIdForType("P1P1")), 1);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_TRUE(game->getEotBuffs().first().addKeywords.contains("Deathtouch"));
-    EXPECT_EQ(game->getEotBuffs().first().addTriggers, QStringList{"DamageTrig"});
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_TRUE(game->buffs().getEotBuffs().first().addKeywords.contains("Deathtouch"));
+    EXPECT_EQ(game->buffs().getEotBuffs().first().addTriggers, QStringList{"DamageTrig"});
 }
 
 TEST_F(EtbCountersTest, CreateTokensMakesTokensAndRecordsOneUndoStep)

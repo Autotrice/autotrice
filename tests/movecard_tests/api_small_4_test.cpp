@@ -309,12 +309,12 @@ TEST_F(ApiSmall4Test, DetainBlocksAttackBlockAndActivationUntilTheDetainersNextT
     Server_Card *spell = place(players[0], "Test Detain", ZoneNames::STACK);
     ASSERT_EQ(aim(players[0], spell, dodger), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell, rc), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().detainedBy, 0);
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, dodger->getId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().detainedBy, 0);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, dodger->getId());
 
     game->setActivePlayer(1); // the detained creature's controller's turn: the detain survives the previous turn's end
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     CombatAttack attack;
     attack.attackerPlayerId = 1;
     attack.attackerCardId = dodger->getId();
@@ -352,12 +352,12 @@ TEST_F(ApiSmall4Test, DetainBlocksAttackBlockAndActivationUntilTheDetainersNextT
 
     ResponseContainer joined(1);
     game->createGameJoinedEvent(players[1], joined, true);
-    EXPECT_EQ(game->getEotBuffs().size(), 1) << "the detain is game state: a reconnect keeps it";
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1) << "the detain is game state: a reconnect keeps it";
     GameEventStorage stillRefused;
     EXPECT_NE(players[1]->cmdActivateAbility(activate, rc, stillRefused), Response::RespOk);
 
     game->setActivePlayer(0);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "lapses when the detainer's next turn begins";
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "lapses when the detainer's next turn begins";
     game->setActivePlayer(1);
     GameEventStorage allowed;
     EXPECT_EQ(players[1]->cmdActivateAbility(activate, rc, allowed), Response::RespOk);
@@ -370,15 +370,15 @@ TEST_F(ApiSmall4Test, DetainUndoesAndALeavingCreatureDropsIt)
     Server_Card *spell = place(players[0], "Test Detain", ZoneNames::STACK);
     ASSERT_EQ(aim(players[0], spell, dodger), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell, rc), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     ASSERT_EQ(undo(), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     spell = place(players[0], "Test Detain", ZoneNames::STACK);
     ASSERT_EQ(aim(players[0], spell, dodger), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell, rc), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     ASSERT_EQ(moveCmd(players[1], dodger, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(ApiSmall4Test, DetainDefinedValidDetainsEveryMatchingPermanentAndUndoes)
@@ -390,16 +390,16 @@ TEST_F(ApiSmall4Test, DetainDefinedValidDetainsEveryMatchingPermanentAndUndoes)
     Server_Card *spell = place(players[0], "Test Sweep", ZoneNames::STACK);
     ASSERT_EQ(resolve(players[0], spell, rc), Response::RespOk);
     QSet<int> detained;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         EXPECT_EQ(buff.detainedBy, 0);
         detained.insert(buff.targetCardId);
     }
-    EXPECT_EQ(game->getEotBuffs().size(), 2) << "both opponents' creatures";
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 2) << "both opponents' creatures";
     EXPECT_TRUE(detained.contains(dodger->getId()));
     EXPECT_TRUE(detained.contains(ogre->getId()));
     EXPECT_NE(mine->getId(), -1);
     ASSERT_EQ(undo(), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 } // namespace

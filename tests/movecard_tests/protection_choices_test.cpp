@@ -245,8 +245,8 @@ TEST_F(ProtectionChoicesTest, ChoosingArtifactStopsArtifactSourcesOnly)
     Server_Card *golem = put(players[0], "Test Golem", ZoneNames::TABLE);
     Server_Card *drone = put(players[0], "Test Drone", ZoneNames::TABLE);
     WARD("Test Mix Ward", bear, "Artifact");
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs()[0].addKeywords, QStringList{"Protection:Artifact"});
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs()[0].addKeywords, QStringList{"Protection:Artifact"});
     EXPECT_EQ(protectedFrom(server.library, bear, golem), rules::Match::Yes);
     EXPECT_EQ(protectedFrom(server.library, bear, drone), rules::Match::No);
     // Targeting: a non-artifact spell can target it and damages it; an artifact spell can't target it.
@@ -280,7 +280,7 @@ TEST_F(ProtectionChoicesTest, ChoosingColorlessStopsColorlessSourcesOnly)
     Server_Card *golem = put(players[0], "Test Golem", ZoneNames::TABLE);
     Server_Card *red = put(players[0], "Test Red Bolt", ZoneNames::STACK);
     WARD("Test Mix Ward", bear, "Colorless");
-    EXPECT_EQ(game->getEotBuffs()[0].addKeywords, QStringList{"Protection:Card.Colorless"});
+    EXPECT_EQ(game->buffs().getEotBuffs()[0].addKeywords, QStringList{"Protection:Card.Colorless"});
     EXPECT_EQ(protectedFrom(server.library, bear, drone), rules::Match::Yes);
     EXPECT_EQ(protectedFrom(server.library, bear, golem), rules::Match::Yes); // an artifact creature is colorless too
     EXPECT_EQ(protectedFrom(server.library, bear, red), rules::Match::No);
@@ -307,7 +307,7 @@ TEST_F(ProtectionChoicesTest, ChoosingACardTypeFromCardType)
     ASSERT_GE(pick, 0);
     GameEventStorage done;
     ASSERT_EQ(answer(players[1], req.prompt().prompt_id(), {unsigned(pick)}, done), Response::RespOk);
-    EXPECT_EQ(game->getEotBuffs()[0].addKeywords, QStringList{"Protection:Instant"});
+    EXPECT_EQ(game->buffs().getEotBuffs()[0].addKeywords, QStringList{"Protection:Instant"});
     EXPECT_EQ(protectedFrom(server.library, bear, instant), rules::Match::Yes);
     EXPECT_EQ(protectedFrom(server.library, bear, sorcery), rules::Match::No);
 }
@@ -325,7 +325,7 @@ TEST_F(ProtectionChoicesTest, AnyColorIsUnchanged)
     EXPECT_NE(QString::fromStdString(req.prompt().text()).indexOf("Choose a color for protection"), -1);
     GameEventStorage done;
     ASSERT_EQ(answer(players[1], req.prompt().prompt_id(), {3}, done), Response::RespOk);
-    EXPECT_EQ(game->getEotBuffs()[0].addKeywords, QStringList{"Protection:Card.Red"});
+    EXPECT_EQ(game->buffs().getEotBuffs()[0].addKeywords, QStringList{"Protection:Card.Red"});
     Server_Card *red = put(players[0], "Test Red Bolt", ZoneNames::STACK);
     EXPECT_EQ(protectedFrom(server.library, bear, red), rules::Match::Yes);
 }
@@ -338,7 +338,7 @@ TEST_F(ProtectionChoicesTest, AnUnreadableListIsLeftToThePlayer)
     ASSERT_EQ(arrowTo(players[1], spell, bear), Response::RespOk);
     GameEventStorage ges;
     resolve(players[1], spell, ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(ProtectionChoicesTest, TheGrantEndsAtCleanupAndUndoRemovesIt)
@@ -349,14 +349,14 @@ TEST_F(ProtectionChoicesTest, TheGrantEndsAtCleanupAndUndoRemovesIt)
     WARD("Test Mix Ward", bear, "Artifact");
     ASSERT_EQ(protectedFrom(server.library, bear, golem), rules::Match::Yes);
     ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(protectedFrom(server.library, bear, golem), rules::Match::No);
 
     Server_Card *bear2 = put(players[1], "Test Bear", ZoneNames::TABLE);
     WARD("Test Mix Ward", bear2, "Artifact");
     ASSERT_EQ(protectedFrom(server.library, bear2, golem), rules::Match::Yes);
     game->nextTurn();
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(protectedFrom(server.library, bear2, golem), rules::Match::No);
 }
 
@@ -369,7 +369,7 @@ TEST_F(ProtectionChoicesTest, NoTargetResolvesDoingNothing)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 } // namespace

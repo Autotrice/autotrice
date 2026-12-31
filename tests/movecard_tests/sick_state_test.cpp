@@ -288,7 +288,7 @@ TEST_F(SickStateTest, UntilEndOfTurnHasteIsReportedAndExpires)
     buff.targetPlayerId = players[0]->getPlayerId();
     buff.targetCardId = bear->getId();
     buff.addKeywords = {QStringLiteral("Haste")};
-    game->addEotBuffs({buff});
+    game->buffs().addEotBuffs({buff});
     GameEventStorage ges;
     game->recomputeStatics(ges);
     EXPECT_TRUE(bear->getHasteReported());

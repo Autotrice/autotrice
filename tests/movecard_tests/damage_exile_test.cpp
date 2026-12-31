@@ -360,7 +360,7 @@ TEST_F(ExileTest, TheCreatureSuffixMarksOnlyCreatures)
 {
     startGame();
     auto marked = [&] {
-        for (const auto &buff : game->getEotBuffs()) {
+        for (const auto &buff : game->buffs().getEotBuffs()) {
             if (buff.exileIfDies) {
                 return true;
             }
@@ -389,7 +389,7 @@ TEST_F(ExileTest, AgateAssaultExilesALethallyDamagedCreatureAndUndoReturnsIt)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Golem"), 0);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "undo removes the mark";
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "undo removes the mark";
 }
 
 TEST_F(ExileTest, AngerOfTheGodsExilesTheDeadAndMarksTheSurvivors)
@@ -408,7 +408,7 @@ TEST_F(ExileTest, AngerOfTheGodsExilesTheDeadAndMarksTheSurvivors)
     // The 4/4 lives with 3 damage and the mark; a later death this turn exiles it too.
     Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE); // a fresh one is not marked
     ASSERT_NE(golem, nullptr);
-    ASSERT_FALSE(game->getEotBuffs().isEmpty());
+    ASSERT_FALSE(game->buffs().getEotBuffs().isEmpty());
     Server_Card *marked = nullptr;
     for (Server_Card *c : players[1]->getZones().value(ZoneNames::TABLE)->getCards()) {
         if (c->getName() == "Test Golem" && c->getDamage() == 3) {
@@ -432,9 +432,9 @@ TEST_F(ExileTest, TheMarkLapsesAtTheEndOfTheTurn)
     startGame();
     Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
     cast(players[0], "Anger of the Gods", nullptr);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     game->setActivePlayer(1);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     cast(players[0], "Test Doom", golem);
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Golem"), 1) << "next turn it dies as usual";
 }
@@ -447,7 +447,7 @@ TEST_F(ExileTest, AnnihilatingFireOnAPlayerMarksNothingAndOnACreatureExiles)
     startGame();
     cast(players[0], "Annihilating Fire", players[1]);
     EXPECT_EQ(life(players[1]), 37);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     Server_Card *wolf = put(players[1], "Test Wolf", ZoneNames::TABLE);
     cast(players[0], "Annihilating Fire", wolf);
     EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Wolf"), 1);
@@ -462,13 +462,13 @@ TEST_F(ExileTest, TheMarkSurvivesAPlayerDisconnectAndRejoin)
     startGame();
     Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
     cast(players[0], "Anger of the Gods", nullptr);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     players[1]->disconnectClient(uis[1]);
     QuietUserInterface back(&server, users[1]);
     ResponseContainer rc(1);
     back.joinPersistentGames(rc);
     EXPECT_EQ(players[1]->getUserInterface(), &back);
-    ASSERT_EQ(game->getEotBuffs().size(), 1) << "the mark is server-only game state";
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1) << "the mark is server-only game state";
     cast(players[0], "Test Doom", golem);
     EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Golem"), 1);
     players[1]->disconnectClient(&back);
@@ -484,6 +484,6 @@ TEST_F(ExileTest, AutomationOffMarksNothing)
     Server_Card *spell = put(players[0], "Anger of the Gods", ZoneNames::STACK);
     GameEventStorage ges;
     resolve(players[0], spell, ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
 }

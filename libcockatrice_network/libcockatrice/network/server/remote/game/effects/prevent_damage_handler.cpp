@@ -374,7 +374,7 @@ public:
     {
         if (step.data.value(kMode).toString() == kGrant) {
             // The shield is gone once it was used up (or the turn ended, or its permanent left).
-            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
                 if (buff == step.addedBuffs.value(0)) {
                     return {};
                 }
@@ -390,7 +390,7 @@ public:
             return;
         }
         if (step.data.value(kMode).toString() == kGrant) {
-            game->removeEotBuffs(step.addedBuffs);
+            game->buffs().removeEotBuffs(step.addedBuffs);
             return;
         }
         // A use of the shield: what it had left (delta) is replaced by the shield as it was.
@@ -398,9 +398,9 @@ public:
             EndOfTurnBuff rest = step.addedBuffs.first();
             rest.preventAmount = step.delta;
             rest.preventSpent = rest.preventOnce && rest.preventAnyVictim;
-            game->removeEotBuffs({rest});
+            game->buffs().removeEotBuffs({rest});
         }
-        game->addEotBuffs(step.addedBuffs);
+        game->buffs().addEotBuffs(step.addedBuffs);
     }
 };
 

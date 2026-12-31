@@ -457,12 +457,12 @@ TEST_F(GainControlTest, ATempStealUntapsGrantsHasteAndGivesTheCardBackAtTurnEnd)
     ASSERT_EQ(castAt(players[0], "Test Threaten", bear), Response::RespOk);
     ASSERT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_FALSE(bear->getTapped());
-    EXPECT_TRUE(game->eotKeywordsOf(0, bear->getId()).contains("Haste"));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, bear->getId()).contains("Haste"));
     game->setActivePlayer(1);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
     ASSERT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().first(), bear);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     // The turn after, nothing moves again.
     game->setActivePlayer(2);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
@@ -536,7 +536,7 @@ TEST_F(GainControlTest, UndoOfATempStealRestoresTappedStateAndDropsTheReturn)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     ASSERT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_TRUE(bear->getTapped());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     // The undone return must not fire and move the card again.
     game->setActivePlayer(1);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);

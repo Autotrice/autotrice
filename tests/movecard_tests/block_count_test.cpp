@@ -389,7 +389,7 @@ TEST_F(BlockCountTest, PumpBuffAddsOneBlockedAttackerThisTurn)
     buff.targetPlayerId = 1;
     buff.targetCardId = plain->getId();
     buff.canBlockExtra = 1;
-    game->addEotBuffs({buff});
+    game->buffs().addEotBuffs({buff});
     attackAndAdvance({bear, ogre, other});
     GameEventStorage b;
     ASSERT_EQ(block(players[1], plain, 0, bear->getId(), b), Response::RespOk);

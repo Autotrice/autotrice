@@ -404,8 +404,8 @@ TEST_F(ActingPlayerDefinedTest, OnlyTheTargetPlayersCreaturesAreBuffed)
     }
     castAt("Test Rival Rally", 1);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2) << "the bear and the new token";
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().targetPlayerId, players[1]->getPlayerId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetPlayerId, players[1]->getPlayerId());
 }
 
 // The graveyard keyword pumps are run by another handler, which reads no player.

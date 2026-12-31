@@ -311,7 +311,7 @@ TEST_F(T8597Test, CultistDestroyIsRefusedWhileTheCreatureHasARegenerationShield)
     ASSERT_EQ(arrow(players[0], shield, cultist), Response::RespOk);
     GameEventStorage shieldEvents;
     ASSERT_EQ(resolve(players[0], shield, shieldEvents), Response::RespOk);
-    ASSERT_EQ(game->regenShieldsOf(players[0]->getPlayerId(), cultist->getId()), 1);
+    ASSERT_EQ(game->buffs().regenShieldsOf(players[0]->getPlayerId(), cultist->getId()), 1);
     GameEventStorage ges;
     bolt(players[1], cultist, ges);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(cultist)) << "not destroyed by the move";
@@ -349,7 +349,7 @@ TEST_F(T8597Test, CultistDestroyProceedsThroughAShieldWhenCreaturesCantBeRegener
     ASSERT_EQ(arrow(players[0], shield, cultist), Response::RespOk);
     GameEventStorage shieldEvents;
     ASSERT_EQ(resolve(players[0], shield, shieldEvents), Response::RespOk);
-    ASSERT_EQ(game->regenShieldsOf(players[0]->getPlayerId(), cultist->getId()), 1);
+    ASSERT_EQ(game->buffs().regenShieldsOf(players[0]->getPlayerId(), cultist->getId()), 1);
     GameEventStorage ges;
     bolt(players[1], cultist, ges);
     EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().contains(cultist)) << noticeText(ges).toStdString();

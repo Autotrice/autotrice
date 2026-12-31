@@ -294,7 +294,7 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
         };
         if (loss.kind == AbilityLossKind::None) {
             // Keywords granted until end of turn by Pump and PumpAll.
-            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
                 if ((buff.addKeywords.isEmpty() && buff.controllerTurnKeywords.isEmpty()) ||
                     buff.targetPlayerId != playerId || buff.targetCardId != card->getId()) {
                     continue;
@@ -307,7 +307,7 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
                 }
             }
         } else {
-            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
                 if ((buff.addKeywords.isEmpty() && buff.controllerTurnKeywords.isEmpty()) ||
                     buff.targetPlayerId != playerId || buff.targetCardId != card->getId()) {
                     continue;
@@ -365,7 +365,7 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
         }
         // API-SMALL-1: Debuff. Keywords lost until end of turn (or until a player's next turn) win over every grant
         // above.
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (!buff.removeKeywords.isEmpty() && buff.targetPlayerId == playerId &&
                 buff.targetCardId == card->getId()) {
                 for (const QString &lost : buff.removeKeywords) {
@@ -868,7 +868,7 @@ int blockCapacity(Server_Game *game, const rules::CardScriptLibrary &library, co
     // like the static's grant above.
     const int controllerId = controller ? controller->getPlayerId() : -1;
     int buffExtra = 0;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.targetPlayerId != controllerId || buff.targetCardId != card->getId()) {
             continue;
         }
@@ -2657,7 +2657,7 @@ QList<int> dealtAmounts(Server_Game *game, const rules::CardScriptLibrary &libra
             continue;
         }
         int &taken = shieldTaken[{a.target_player_id(), a.target_card_id()}];
-        const int shield = qMax(0, game->preventShieldOf(victim->getPlayerId(), a.target_card_id(), source) - taken);
+        const int shield = qMax(0, game->buffs().preventShieldOf(victim->getPlayerId(), a.target_card_id(), source) - taken);
         int used = 0;
         int counters = 0;
         out.last() =
@@ -3607,7 +3607,7 @@ bool stoppedOutright(Server_Game *game,
             .controller) {
         return true;
     }
-    const QList<EndOfTurnBuff> &buffs = game->getEotBuffs();
+    const QList<EndOfTurnBuff> &buffs = game->buffs().getEotBuffs();
     const bool fogged =
         std::any_of(buffs.begin(), buffs.end(), [](const EndOfTurnBuff &buff) { return buff.combatFog; });
     if (fogged && !effectsupport::damageCantBePrevented(game, library, source, sourceControllerId, true, victimCard)) {
@@ -3658,7 +3658,7 @@ QString planRemovals(Server_Game *game,
             // Each shield with the hits it can stop: one tied to a source stops only that source's damage.
             QList<damagecounters::Shield> spentShields;
             QList<damagecounters::Shield> shields;
-            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
                 if (buff.preventAmount <= 0 ||
                     (!buff.preventAnyVictim && (buff.targetPlayerId != key.first || buff.targetCardId != key.second))) {
                     continue;
@@ -3668,7 +3668,7 @@ QString planRemovals(Server_Game *game,
                 shield.wholeEvent = buff.preventOnce && buff.preventAnyVictim;
                 shield.once = buff.preventOnce;
                 for (int i = 0; i < dealtTo.size(); ++i) {
-                    if (Server_Game::preventShieldFrom(buff, dealtTo.at(i).source)) {
+                    if (BuffStore::preventShieldFrom(buff, dealtTo.at(i).source)) {
                         shield.covers.insert(i);
                     }
                 }
@@ -4401,7 +4401,7 @@ QString CombatResolver::deal(Server_Player *dealer,
         effecthandlers::ChainLibraryUse chainUse; // #4432: what the run-chain bodies planned so far draw and mill
         QSet<const Server_Card *> chainHolders;   // permanents with counters whose chain body is already planned
         bool fogged = false;
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             fogged = fogged || buff.combatFog;
         }
         const QList<Server_Player *> players = serverrules::livePlayers(game);

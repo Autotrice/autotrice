@@ -194,16 +194,16 @@ TEST_F(ContinuousAddabilityTest, AnimateStaticSetsPtAndKeywordAndUndoTakesThemBa
     ASSERT_EQ(arrow(players[0], spell, land), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     int power = 0, toughness = 0;
-    ASSERT_TRUE(game->eotSetPtOf(0, land->getId(), power, toughness));
+    ASSERT_TRUE(game->buffs().eotSetPtOf(0, land->getId(), power, toughness));
     EXPECT_EQ(power, 4);
     EXPECT_EQ(toughness, 5);
-    EXPECT_TRUE(game->eotKeywordsOf(0, land->getId()).contains("Haste"));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, land->getId()).contains("Haste"));
     GameEventStorage undo;
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
-    EXPECT_FALSE(game->eotSetPtOf(0, land->getId(), power, toughness));
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
+    EXPECT_FALSE(game->buffs().eotSetPtOf(0, land->getId(), power, toughness));
 }
 
 TEST_F(ContinuousAddabilityTest, ALiveCountStaticStaysManual)
@@ -214,7 +214,7 @@ TEST_F(ContinuousAddabilityTest, ALiveCountStaticStaysManual)
     arrow(players[0], spell, land);
     GameEventStorage ges;
     resolve(players[0], spell, ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(ContinuousAddabilityTest, AnimateStaticAddsABonusAndUndoTakesItBack)
@@ -225,17 +225,17 @@ TEST_F(ContinuousAddabilityTest, AnimateStaticAddsABonusAndUndoTakesItBack)
     ASSERT_EQ(arrow(players[0], spell, land), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     int power = 0, toughness = 0;
-    ASSERT_TRUE(game->eotSetPtOf(0, land->getId(), power, toughness));
+    ASSERT_TRUE(game->buffs().eotSetPtOf(0, land->getId(), power, toughness));
     EXPECT_EQ(power, 2);
     EXPECT_EQ(toughness, 2);
-    game->eotDeltaOf(0, land->getId(), power, toughness);
+    game->buffs().eotDeltaOf(0, land->getId(), power, toughness);
     EXPECT_EQ(power, 3);
     EXPECT_EQ(toughness, 1);
     GameEventStorage undo;
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 static std::string keyOf(const Server_Card *grantor)
@@ -307,7 +307,7 @@ TEST_F(ContinuousAddabilityTest, AutomationOffChangesNothing)
     arrow(players[0], spell, land);
     GameEventStorage ges;
     resolve(players[0], spell, ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 // R2c1: a loyalty ability handed to a planeswalker.

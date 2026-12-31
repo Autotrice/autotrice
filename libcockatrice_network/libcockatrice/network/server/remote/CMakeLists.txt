@@ -54,6 +54,7 @@ set(HEADERS
     game/server_mana.h
     game/server_cast_options.h
     game/server_cast_preview.h
+    game/server_buff_store.h
     game/server_granted_abilities.h
     game/server_keyword_statics.h
     game/server_lost_abilities.h
@@ -237,6 +238,7 @@ add_library(
   game/server_exiled_with.cpp
   game/server_combat_restrictions.cpp
   game/server_cast_preview.cpp
+  game/server_buff_store.cpp
   game/server_cast_restrictions.cpp
   game/server_cant_actions.cpp
   game/server_cant_target.cpp

@@ -548,7 +548,7 @@ TEST_F(ApiSmall3Test, ProtectionAllGivesOnlyMatchingCreaturesProtectionAndUndoes
     Server_Card *ogre = place(players[0], "Test Ogre", ZoneNames::TABLE);
     Server_Card *theirs = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *spell = place(players[0], "Test Shield", ZoneNames::STACK);
-    ASSERT_TRUE(game->getEotBuffs().isEmpty());
+    ASSERT_TRUE(game->buffs().getEotBuffs().isEmpty());
 
     Command_ResolveCard cmd;
     cmd.set_card_id(spell->getId());
@@ -557,7 +557,7 @@ TEST_F(ApiSmall3Test, ProtectionAllGivesOnlyMatchingCreaturesProtectionAndUndoes
     GameEventStorage second;
     ASSERT_TRUE(answerLabel(players[0], rc, ges, "Red", second));
     QSet<QPair<int, int>> protectedCards;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         EXPECT_TRUE(buff.addKeywords.contains("Protection:Card.Red"));
         protectedCards.insert({buff.targetPlayerId, buff.targetCardId});
     }
@@ -567,10 +567,10 @@ TEST_F(ApiSmall3Test, ProtectionAllGivesOnlyMatchingCreaturesProtectionAndUndoes
 
     ResponseContainer joined(1);
     game->createGameJoinedEvent(players[1], joined, true);
-    EXPECT_EQ(game->getEotBuffs().size(), 2) << "the buffs are game state: a reconnect keeps them";
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 2) << "the buffs are game state: a reconnect keeps them";
 
     ASSERT_EQ(undo(), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 } // namespace

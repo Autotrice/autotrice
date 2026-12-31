@@ -493,7 +493,7 @@ void syncEotBuffsOnControlChange(Server_Game *game, int fromPlayerId, int oldCar
     }
     QList<EndOfTurnBuff> toRemove;
     QList<EndOfTurnBuff> toAdd;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         const bool matchTarget = buff.targetPlayerId == fromPlayerId && buff.targetCardId == oldCardId;
         const bool matchAttacker =
             buff.mustBlockAttackerPlayerId == fromPlayerId && buff.mustBlockAttackerCardId == oldCardId;
@@ -521,8 +521,8 @@ void syncEotBuffsOnControlChange(Server_Game *game, int fromPlayerId, int oldCar
         toAdd.append(updated);
     }
     if (!toRemove.isEmpty()) {
-        game->removeEotBuffs(toRemove);
-        game->addEotBuffs(toAdd);
+        game->buffs().removeEotBuffs(toRemove);
+        game->buffs().addEotBuffs(toAdd);
     }
 }
 
@@ -1359,11 +1359,11 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
              (targetzone->getName() == ZoneNames::STACK || targetzone->getName() == ZoneNames::TABLE)) ||
             (startzone->getName() == ZoneNames::TABLE && targetzone->getName() == ZoneNames::STACK &&
              game->isUndoingResolve())) {
-            game->holdStackBuffs(startzone->getPlayer()->getPlayerId(), card->getId(), card);
+            game->buffs().holdStackBuffs(startzone->getPlayer()->getPlayerId(), card->getId(), card);
         }
         // Keep until-end-of-turn buffs attached to this object on a battlefield control change; prune otherwise.
         if (!tableControlChange && startzone->getName() == ZoneNames::TABLE && startzone->getPlayer()) {
-            game->pruneEotBuffsOf(startzone->getPlayer()->getPlayerId(), card->getId(), card);
+            game->buffs().pruneEotBuffsOf(startzone->getPlayer()->getPlayerId(), card->getId(), card);
         }
         if (keepsArrows) {
             preservedArrows = collectAndDeleteArrowsBeforeMove(game, card, ges);
@@ -1517,7 +1517,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             card->setExiledByPlayerId(game->getResolvingControllerId()); // EXILED-BY-YOU
         }
         if (startzone != targetzone) {
-            game->settleStackBuffs(card);
+            game->buffs().settleStackBuffs(card);
         }
         // FREEFORM: a battlefield move may carry where the card sits in freeform view; any other move clears it.
         if (targetzone->getName() == ZoneNames::TABLE && toMove && toMove->has_free_x() && toMove->has_free_y()) {
@@ -2719,13 +2719,13 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     const bool turnedUp = !faceDown && zone->getName() == ZoneNames::TABLE && game->getAutomateCardEffects();
     if (!faceDown && zone->getName() == ZoneNames::TABLE) {
         QList<EndOfTurnBuff> ended;
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.whileFaceDown && buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
                 ended.append(buff);
             }
         }
         if (!ended.isEmpty()) {
-            game->removeEotBuffs(ended);
+            game->buffs().removeEotBuffs(ended);
         }
     }
     Event_FlipCard event;

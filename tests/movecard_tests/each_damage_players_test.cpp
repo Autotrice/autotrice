@@ -193,7 +193,7 @@ protected:
         buff.targetCardId = card->getId();
         buff.preventAmount = amount;
         buff.sourceName = "Test Ward";
-        game->addEotBuffs({buff});
+        game->buffs().addEotBuffs({buff});
     }
 
     /// A prevention shield of @p amount on @p player.
@@ -505,15 +505,15 @@ TEST_F(EachDamagePlayersTest, AShieldOnAPlayerIsUsedUpAcrossTheSources)
     startGame();
     put(players[0], "Test Golem"); // 4
     put(players[0], "Test Bear");  // 2
-    game->addEotBuffs({playerShield(players[1], 5)});
+    game->buffs().addEotBuffs({playerShield(players[1], 5)});
     GameEventStorage ges;
     ASSERT_EQ(zap(players[1], ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(life(players[1]), 39) << "5 of the 6 damage is prevented, once";
-    EXPECT_EQ(game->preventShieldOf(players[1]->getPlayerId(), -1), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(players[1]->getPlayerId(), -1), 0);
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
-    EXPECT_EQ(game->preventShieldOf(players[1]->getPlayerId(), -1), 5);
+    EXPECT_EQ(game->buffs().preventShieldOf(players[1]->getPlayerId(), -1), 5);
 }
 
 TEST_F(EachDamagePlayersTest, AShieldThatGainsLifeGainsWhatItPrevents)
@@ -522,7 +522,7 @@ TEST_F(EachDamagePlayersTest, AShieldThatGainsLifeGainsWhatItPrevents)
     put(players[0], "Test Golem");
     EndOfTurnBuff buff = playerShield(players[1], 3);
     buff.preventGainLifePlayerId = players[1]->getPlayerId();
-    game->addEotBuffs({buff});
+    game->buffs().addEotBuffs({buff});
     GameEventStorage ges;
     ASSERT_EQ(zap(players[1], ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(life(players[1]), 40 + 3 - 1);
@@ -537,13 +537,13 @@ TEST_F(EachDamagePlayersTest, AShieldThatRunsOutBetweenDifferentSourcesIsLeftToT
     startGame();
     put(players[0], "Test Golem");
     put(players[0], "Test Leech");
-    game->addEotBuffs({playerShield(players[1], 3)});
+    game->buffs().addEotBuffs({playerShield(players[1], 3)});
     GameEventStorage ges;
     zap(players[1], ges);
     EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("prevention shield"))) << refusalOf(ges).toStdString();
     EXPECT_EQ(life(players[1]), 40);
     EXPECT_EQ(life(players[0]), 40);
-    EXPECT_EQ(game->preventShieldOf(players[1]->getPlayerId(), -1), 3);
+    EXPECT_EQ(game->buffs().preventShieldOf(players[1]->getPlayerId(), -1), 3);
 }
 
 TEST_F(EachDamagePlayersTest, ARedirectSendsThePlayersDamageToThePermanent)
@@ -599,7 +599,7 @@ TEST_F(EachDamagePlayersTest, AShieldThatRunsOutIsUsedBeforeTheDamageIsDoubled)
     put(players[0], "Test Golem");
     put(players[0], "Test Bear");
     put(players[2], "Test Doubler");
-    game->addEotBuffs({playerShield(players[1], 3)});
+    game->buffs().addEotBuffs({playerShield(players[1], 3)});
     GameEventStorage ges;
     ASSERT_EQ(zap(players[1], ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(life(players[1]), 34) << "(4 + 2 - 3) * 2";

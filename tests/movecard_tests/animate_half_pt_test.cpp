@@ -214,7 +214,7 @@ TEST_F(AnimateHalfPtTest, PowerAloneLeavesToughnessAndUndoTakesItBack)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QString("2/2"));
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 // The source's own +1/+1 counters an earlier link plans are in the power a later Animate reads (Sita Varma).
@@ -255,7 +255,7 @@ TEST_F(AnimateHalfPtTest, APermanentWithNoPrintedPtIsLeftToHand)
     ASSERT_EQ(arrow(players[0], spell, land), Response::RespOk);
     GameEventStorage ges;
     resolve(players[0], spell, ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(land->getPT().isEmpty());
 }
 
@@ -297,7 +297,7 @@ TEST_F(AnimateHalfPtTest, AStarPrintedSideIsLeftToHand)
     ASSERT_EQ(arrow(players[0], spell, star), Response::RespOk);
     GameEventStorage ges;
     resolve(players[0], spell, ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(AnimateHalfPtTest, SummaryNamesOnlyTheSideThatIsSet)
@@ -308,7 +308,7 @@ TEST_F(AnimateHalfPtTest, SummaryNamesOnlyTheSideThatIsSet)
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    const QString summary = game->eotSummaryOf(players[0]->getPlayerId(), bear->getId());
+    const QString summary = game->buffs().eotSummaryOf(players[0]->getPlayerId(), bear->getId());
     EXPECT_TRUE(summary.contains(QStringLiteral("power becomes 5"))) << summary.toStdString();
     EXPECT_FALSE(summary.contains(QStringLiteral("5/0"))) << summary.toStdString();
 }

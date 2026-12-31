@@ -494,7 +494,7 @@ TEST_F(GameStateSnapshotTest, ContinuousEffectAndUntilEndOfTurnBuffRoundTrip)
             b.addPower = 2;
             b.addToughness = 2;
             b.addKeywords << "Haste";
-            game->addEotBuffs({b});
+            game->buffs().addEotBuffs({b});
         },
         "until end of turn buff");
     ASSERT_TRUE(buff.rules && buff.rules->effects);
@@ -1299,7 +1299,7 @@ TEST_F(GameStateSnapshotTest, EveryEndOfTurnBuffFieldIsSeenAndRestored)
     base.targetPlayerId = 0;
     base.targetCardId = land->getId();
     base.addPower = 1;
-    game->addEotBuffs({base});
+    game->buffs().addEotBuffs({base});
     const std::vector<std::pair<const char *, std::function<void(EndOfTurnBuff &)>>> changes = {
         {"whileFaceDown", [](EndOfTurnBuff &b) { b.whileFaceDown = true; }},
         {"cantHaveKeywords", [](EndOfTurnBuff &b) { b.cantHaveKeywords << "Flying"; }},
@@ -1307,18 +1307,18 @@ TEST_F(GameStateSnapshotTest, EveryEndOfTurnBuffFieldIsSeenAndRestored)
         {"preventAnyVictim", [](EndOfTurnBuff &b) { b.preventAnyVictim = true; }},
     };
     for (const auto &[what, change] : changes) {
-        const EndOfTurnBuff before = game->getEotBuffs().first();
+        const EndOfTurnBuff before = game->buffs().getEotBuffs().first();
         GameStateDelta &delta = roundTrip(
             [&] {
-                EndOfTurnBuff changed = game->getEotBuffs().first();
+                EndOfTurnBuff changed = game->buffs().getEotBuffs().first();
                 change(changed);
-                game->removeEotBuffs({game->getEotBuffs().first()});
+                game->buffs().removeEotBuffs({game->buffs().getEotBuffs().first()});
                 game->putEotBuffBack(changed);
             },
             what);
         ASSERT_TRUE(delta.rules && delta.rules->effects) << what;
-        ASSERT_EQ(game->getEotBuffs().size(), 1) << what;
-        EXPECT_TRUE(gamestate::rsame(game->getEotBuffs().first(), before)) << what;
+        ASSERT_EQ(game->buffs().getEotBuffs().size(), 1) << what;
+        EXPECT_TRUE(gamestate::rsame(game->buffs().getEotBuffs().first(), before)) << what;
     }
 }
 

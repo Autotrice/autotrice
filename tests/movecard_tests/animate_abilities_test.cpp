@@ -323,7 +323,7 @@ TEST_F(AnimateAbilitiesTest, GrantedAbilityIsDerivedActivatesAndEndsWithTheTurn)
     }
     EXPECT_TRUE(marked);
     game->setActivePlayer(1);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(grantedAbilitiesOf(game, server.library, bear).isEmpty()) << "gone at end of turn";
 }
 
@@ -362,7 +362,7 @@ TEST_F(AnimateAbilitiesTest, UndoRemovesTheGrantAndTheCardLeavingDropsIt)
     GameEventStorage ges;
     ASSERT_EQ(moveCmd(players[0], bear, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
     game->recomputeStatics(ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 } // namespace

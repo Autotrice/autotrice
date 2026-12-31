@@ -1036,7 +1036,7 @@ TEST_F(AltCostTest, UndoingASacrificeForACostGivesThePumpBackOnce)
     pump.targetCardId = bear->getId();
     pump.addPower = 3;
     pump.addToughness = 3;
-    game->addEotBuffs({pump});
+    game->buffs().addEotBuffs({pump});
     GameEventStorage ges;
     game->recomputeStatics(ges);
     ASSERT_EQ(bear->getPT(), "5/5");
@@ -1046,11 +1046,11 @@ TEST_F(AltCostTest, UndoingASacrificeForACostGivesThePumpBackOnce)
     answer(p, 0);
     ASSERT_NE(zone(p, ZoneNames::GRAVE)->getCard(bear->getId()), nullptr);
     game->recomputeStatics(ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     ASSERT_EQ(undoMana(p, ges), Response::RespOk);
     game->recomputeStatics(ges);
     ASSERT_EQ(zone(p, ZoneNames::TABLE)->getCard(bear->getId()), bear);
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_EQ(bear->getPT(), "5/5");
 }
 

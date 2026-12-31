@@ -399,9 +399,9 @@ TEST_F(ActivateTest, TokenThenCountedPumpCountsTheNewToken)
     ASSERT_EQ(resolve(token, ges2), Response::RespOk);
     EXPECT_TRUE(noticesOf(ges2, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), tableBefore + 1);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().addPower, 1);
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, elder->getId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().addPower, 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, elder->getId());
 }
 
 TEST_F(ActivateTest, UndoingAResolveBringsTheAbilityTokenBackMarked)

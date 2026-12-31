@@ -316,7 +316,7 @@ TEST_F(T81036RuntimeTest, PermissionExistsOnlyWhileASpellWasCastThisTurn)
     Server_Card *bear = exileTopOf(players[0], exiler, put(players[0], "Test Bear", ZoneNames::HAND));
     ASSERT_NE(bear, nullptr);
     ASSERT_EQ(bear->getZone()->getName(), QString(ZoneNames::EXILE));
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_FALSE(exilePlayable(0, bear)) << "no other spell was cast this turn";
     castAnotherSpell();
     EXPECT_TRUE(exilePlayable(0, bear));
@@ -411,7 +411,7 @@ TEST_F(T81036RuntimeTest, PermissionEndsWhenTheCardLeavesExile)
     // keptOnZoneChanges check; refreshEnteredFacts recomputes on enter in a real game), so recompute by hand.
     GameEventStorage ges3;
     game->recomputeStatics(ges3);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(T81036RuntimeTest, UndoRemovesTheGrantAndReturnsTheCard)
@@ -425,7 +425,7 @@ TEST_F(T81036RuntimeTest, UndoRemovesTheGrantAndReturnsTheCard)
     GameEventStorage ges;
     // the spell cast above sits on the stack and was not a resolve: undo the exiler's resolve directly
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_NE(bear->getZone()->getName(), QString(ZoneNames::EXILE));
     EXPECT_FALSE(exilePlayable(0, bear));
 }

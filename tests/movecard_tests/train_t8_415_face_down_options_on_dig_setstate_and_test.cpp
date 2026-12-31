@@ -167,7 +167,7 @@ protected:
     bool hasBuffType(Server_Card *card, const QString &type)
     {
         QStringList types{QStringLiteral("Creature")};
-        game->eotApplyTypes(card->getZone()->getPlayer()->getPlayerId(), card->getId(), types);
+        game->buffs().eotApplyTypes(card->getZone()->getPlayer()->getPlayerId(), card->getId(), types);
         return types.contains(type);
     }
 };
@@ -183,7 +183,7 @@ TEST_F(FaceDownOptionsTest, SetTypesAndTheDefaultPTApplyWhileFaceDown)
     EXPECT_EQ(brute->getPT(), "2/2");
     EXPECT_FALSE(brute->getPtOverride()) << "2/2 is the face-down default, no override needed";
     QStringList types{QStringLiteral("Creature")};
-    EXPECT_TRUE(game->eotApplyTypes(p->getPlayerId(), brute->getId(), types));
+    EXPECT_TRUE(game->buffs().eotApplyTypes(p->getPlayerId(), brute->getId(), types));
     EXPECT_TRUE(types.contains(QStringLiteral("Artifact")));
     EXPECT_TRUE(types.contains(QStringLiteral("Cyberman")));
     EXPECT_EQ(types.count(QStringLiteral("Creature")), 1);
@@ -198,7 +198,7 @@ TEST_F(FaceDownOptionsTest, UndoDropsTheSetTypesAndShowsTheFace)
     ASSERT_EQ(undo(p), Response::RespOk);
     EXPECT_FALSE(brute->getFaceDown());
     EXPECT_EQ(brute->getPT(), "5/5");
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_FALSE(hasBuffType(brute, QStringLiteral("Artifact")));
 }
 
@@ -208,7 +208,7 @@ TEST_F(FaceDownOptionsTest, PlainTurnDownAddsNoTypeBuff)
     Server_Card *brute = put(p, "Test Brute");
     ASSERT_EQ(castAt(p, "Test Hide", brute), Response::RespOk);
     ASSERT_TRUE(brute->getFaceDown());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(FaceDownOptionsTest, APTOtherThanTwoTwoStaysManual)

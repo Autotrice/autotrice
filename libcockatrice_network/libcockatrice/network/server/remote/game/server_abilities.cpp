@@ -711,7 +711,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     {
         const Server_Player *holder =
             source->getZone() ? qobject_cast<Server_Player *>(source->getZone()->getPlayer()) : nullptr;
-        for (const EndOfTurnBuff &buff : player->getGame()->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : player->getGame()->buffs().getEotBuffs()) {
             if (buff.removedAbilityIndex == abilityIndex && holder && buff.targetPlayerId == holder->getPlayerId() &&
                 buff.targetCardId == source->getId()) {
                 return refused(result, QStringLiteral("%1 no longer has this ability").arg(source->getName()), false);

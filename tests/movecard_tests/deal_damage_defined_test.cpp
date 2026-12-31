@@ -370,7 +370,7 @@ TEST_F(DealDamageDefinedTest, WithNoTargetChosenTheSourceIsStillActedOn)
         GameEventStorage ges;
         ASSERT_EQ(resolveChoosingNone(players[0], activate(players[0], mole, 2), ges), Response::RespOk)
             << refusalOf(ges).toStdString();
-        const auto buffs = game->getEotBuffs();
+        const auto buffs = game->buffs().getEotBuffs();
         ASSERT_EQ(buffs.size(), 1);
         EXPECT_EQ(buffs.first().targetCardId, mole->getId());
         EXPECT_EQ(buffs.first().addPower, 1);

@@ -804,7 +804,7 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
         lines.append(QStringLiteral("%1: %2").arg(displayName, what));
     }
     // Fog and Goad live as end-of-turn buffs on the game: listed so a reconnecting client sees them still in force.
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         const QString source = buff.sourceName.isEmpty() ? QStringLiteral("(effect)") : buff.sourceName;
         if (buff.combatFog) {
             lines.append(QStringLiteral("%1: all combat damage this turn is prevented").arg(source));

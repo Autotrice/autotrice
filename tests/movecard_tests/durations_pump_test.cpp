@@ -226,11 +226,11 @@ TEST_F(PumpDurationTest, PermanentSurvivesTurnsUndoRemovesIt)
     EXPECT_EQ(bear->getPT(), QString("4/4"));
     game->setActivePlayer(1);
     game->setActivePlayer(0);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_EQ(bear->getPT(), QString("4/4"));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     game->recomputeStatics(ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(PumpDurationTest, UntilYourNextTurnLapsesAtYourUntap)
@@ -244,10 +244,10 @@ TEST_F(PumpDurationTest, UntilYourNextTurnLapsesAtYourUntap)
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QString("3/3"));
     game->setActivePlayer(1);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_EQ(bear->getPT(), QString("3/3"));
     game->setActivePlayer(0);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(bear->getPT(), QString("2/2"));
 }
 
@@ -260,12 +260,12 @@ TEST_F(PumpDurationTest, PumpAllUntilYourNextTurnAndUndo)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     game->recomputeStatics(ges);
-    EXPECT_EQ(game->getEotBuffs().size(), 2);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 2);
     EXPECT_EQ(a->getPT(), QString("3/3"));
     game->setActivePlayer(1);
-    EXPECT_EQ(game->getEotBuffs().size(), 2);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 2);
     game->setActivePlayer(0);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(PumpDurationTest, MoonAuraBecomesALandWithAManaAbility)

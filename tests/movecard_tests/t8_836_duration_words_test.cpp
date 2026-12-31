@@ -219,13 +219,13 @@ TEST_F(DurationWordsTest, AnimateLastsThroughTheNextUpkeepAndEndsWhenItIsOver)
     startGame();
     Server_Card *dusk = put(players[0], "Test Dusk");
     activate(dusk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     advance(3); // my next turn
     ASSERT_EQ(game->getActivePlayer(), 0);
     game->setActivePhase(1 /* upkeep */);
-    EXPECT_EQ(game->getEotBuffs().size(), 1) << "still there during the upkeep";
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1) << "still there during the upkeep";
     game->setActivePhase(2 /* draw */);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(DurationWordsTest, AnimateUpkeepIgnoresAnOpponentsUpkeepAndUndoesAsOneUnit)
@@ -236,9 +236,9 @@ TEST_F(DurationWordsTest, AnimateUpkeepIgnoresAnOpponentsUpkeepAndUndoesAsOneUni
     advance(1);
     game->setActivePhase(1);
     game->setActivePhase(2);
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     ASSERT_EQ(undoResolve(), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(DurationWordsTest, TwoTurnEffectEndsWithTheNextTurnAndUndoesAsOneUnit)
@@ -270,9 +270,9 @@ TEST_F(DurationWordsTest, AnimateLastsWhileFaceDownAndEndsWhenTurnedUp)
     Server_Card *down = put(players[0], "Test Bear", true);
     ASSERT_TRUE(down->getFaceDown());
     activate(mask, down);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     advance(1);
-    EXPECT_EQ(game->getEotBuffs().size(), 1) << "kept past the turn while it stays face down";
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1) << "kept past the turn while it stays face down";
     Command_FlipCard flip;
     flip.set_zone(ZoneNames::TABLE);
     flip.set_card_id(down->getId());
@@ -280,7 +280,7 @@ TEST_F(DurationWordsTest, AnimateLastsWhileFaceDownAndEndsWhenTurnedUp)
     ResponseContainer rc(0);
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdFlipCard(flip, rc, ges), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(DurationWordsTest, AnimateFaceDownBuffUndoesAsOneUnitAndSkipsAFaceUpPermanent)
@@ -289,13 +289,13 @@ TEST_F(DurationWordsTest, AnimateFaceDownBuffUndoesAsOneUnitAndSkipsAFaceUpPerma
     Server_Card *mask = put(players[0], "Test Mask");
     Server_Card *down = put(players[0], "Test Bear", true);
     activate(mask, down);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     ASSERT_EQ(undoResolve(), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 
     Server_Card *up = put(players[0], "Test Bear");
     activate(mask, up);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "already face up: nothing to last";
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "already face up: nothing to last";
 }
 
 TEST(DurationWordsRules, UntilTargetedUntapsNeedsRememberedCards)
@@ -345,10 +345,10 @@ TEST_F(DurationWordsTest, RememberedAnimateLastsWhileFaceDownAndEndsWhenTurnedUp
     Server_Card *cloak = put(players[0], "Test Cloak");
     Server_Card *down = put(players[0], "Test Bear", true);
     activate(cloak, down);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_TRUE(game->getEotBuffs().first().whileFaceDown);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_TRUE(game->buffs().getEotBuffs().first().whileFaceDown);
     advance(1);
-    EXPECT_EQ(game->getEotBuffs().size(), 1) << "kept past the turn while it stays face down";
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1) << "kept past the turn while it stays face down";
     Command_FlipCard flip;
     flip.set_zone(ZoneNames::TABLE);
     flip.set_card_id(down->getId());
@@ -356,7 +356,7 @@ TEST_F(DurationWordsTest, RememberedAnimateLastsWhileFaceDownAndEndsWhenTurnedUp
     ResponseContainer rc(0);
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdFlipCard(flip, rc, ges), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(DurationWordsTest, RememberedAnimateFaceDownUndoesAndSkipsAFaceUpPermanent)
@@ -365,13 +365,13 @@ TEST_F(DurationWordsTest, RememberedAnimateFaceDownUndoesAndSkipsAFaceUpPermanen
     Server_Card *cloak = put(players[0], "Test Cloak");
     Server_Card *down = put(players[0], "Test Bear", true);
     activate(cloak, down);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     ASSERT_EQ(undoResolve(), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 
     Server_Card *up = put(players[0], "Test Bear");
     activate(cloak, up);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "already face up: nothing to last";
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "already face up: nothing to last";
 }
 
 TEST_F(DurationWordsTest, TappedTargetEffectEndsWhenTheTargetLeavesTheBattlefield)
@@ -423,12 +423,12 @@ TEST_F(DurationWordsTest, AnimateUpkeepFollowsTheAbilitysControllerNotTheOwner)
     ASSERT_EQ(players[0]->moveCard(ges, from, {&move}, to, 0, 0), Response::RespOk);
     Server_Card *stolen = to->getCards().last();
     activate(stolen, nullptr, players[1]);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().duration.playerId, 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().duration.playerId, 1);
     advance(1); // the controller's turn
     ASSERT_EQ(game->getActivePlayer(), 1);
     game->setActivePhase(1);
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     game->setActivePhase(2);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }

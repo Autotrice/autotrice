@@ -288,15 +288,15 @@ TEST_F(EotBuffsTest, PumpBuffsItsTargetAndExpiresWhenTheTurnChanges)
     ASSERT_EQ(cast(players[0], "Test Giant", bear, ges), Response::RespOk);
     EXPECT_TRUE(resolved(ges));
     EXPECT_EQ(pt(bear), "5/5");
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->eotSummaryOf(players[0]->getPlayerId(), bear->getId()), "+3/+3");
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().eotSummaryOf(players[0]->getPlayerId(), bear->getId()), "+3/+3");
     ServerInfo_Card info;
     bear->getInfo(&info);
     EXPECT_EQ(info.eot_buffs(), "+3/+3");
 
     game->setActivePlayer(1);
     EXPECT_EQ(pt(bear), "2/2");
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     ServerInfo_Card after;
     bear->getInfo(&after);
     EXPECT_FALSE(after.has_eot_buffs());
@@ -311,8 +311,8 @@ TEST_F(EotBuffsTest, TwoPumpsStackAndNegativeAmountsLowerPT)
     GameEventStorage ges2;
     ASSERT_EQ(cast(players[1], "Test Shrivel", bear, ges2), Response::RespOk);
     EXPECT_EQ(pt(bear), "3/3");
-    EXPECT_EQ(game->getEotBuffs().size(), 2);
-    EXPECT_EQ(game->eotSummaryOf(players[0]->getPlayerId(), bear->getId()), "+1/+1");
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 2);
+    EXPECT_EQ(game->buffs().eotSummaryOf(players[0]->getPlayerId(), bear->getId()), "+1/+1");
 }
 
 TEST_F(EotBuffsTest, KeywordsAreRecordedWithoutChangingPT)
@@ -322,8 +322,8 @@ TEST_F(EotBuffsTest, KeywordsAreRecordedWithoutChangingPT)
     GameEventStorage ges;
     ASSERT_EQ(cast(players[0], "Test Gust", bear, ges), Response::RespOk);
     EXPECT_EQ(pt(bear), "2/2");
-    EXPECT_EQ(game->eotKeywordsOf(players[0]->getPlayerId(), bear->getId()), (QStringList{"Flying", "Trample"}));
-    EXPECT_EQ(game->eotSummaryOf(players[0]->getPlayerId(), bear->getId()), "Flying, Trample");
+    EXPECT_EQ(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), bear->getId()), (QStringList{"Flying", "Trample"}));
+    EXPECT_EQ(game->buffs().eotSummaryOf(players[0]->getPlayerId(), bear->getId()), "Flying, Trample");
 }
 
 TEST_F(EotBuffsTest, CombatKeywordsIncludeGrantedKeywordsUntilTheTurnChanges)
@@ -350,8 +350,8 @@ TEST_F(EotBuffsTest, PumpAllBuffsOnlyWhatItsSelectorMatches)
     EXPECT_EQ(pt(mine1), "4/4");
     EXPECT_EQ(pt(mine2), "4/4");
     EXPECT_EQ(pt(theirs), "2/2");
-    EXPECT_EQ(game->getEotBuffs().size(), 2);
-    EXPECT_EQ(game->eotKeywordsOf(players[0]->getPlayerId(), mine1->getId()), QStringList{"Trample"});
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 2);
+    EXPECT_EQ(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), mine1->getId()), QStringList{"Trample"});
     game->setActivePlayer(1);
     EXPECT_EQ(pt(mine1), "2/2");
     EXPECT_EQ(pt(mine2), "2/2");
@@ -380,7 +380,7 @@ TEST_F(EotBuffsTest, UndoRemovesTheBuffAndRestoresPT)
     GameEventStorage undoGes;
     ASSERT_EQ(undo(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(pt(bear), "2/2");
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(EotBuffsTest, UndoAfterTheTurnChangedStillSucceeds)
@@ -403,7 +403,7 @@ TEST_F(EotBuffsTest, ABuffedCardThatLeavesAndReturnsIsNotBuffedAgain)
     ASSERT_EQ(cast(players[0], "Test Giant", bear, ges), Response::RespOk);
     Server_Card *inHand = move(players[0], bear, ZoneNames::HAND);
     ASSERT_NE(inHand, nullptr);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     Server_Card *back = move(players[0], inHand, ZoneNames::TABLE);
     ASSERT_NE(back, nullptr);
     EXPECT_EQ(pt(back), "2/2");
@@ -416,7 +416,7 @@ TEST_F(EotBuffsTest, ResolvingForAPumpOfANonCardTargetOrWithoutAnArrowIsRefused)
     GameEventStorage ges;
     cast(players[0], "Test Giant", nullptr, ges);
     EXPECT_FALSE(resolved(ges));
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(EotBuffsTest, NothingChangesWhenAutomationIsOff)
@@ -426,10 +426,10 @@ TEST_F(EotBuffsTest, NothingChangesWhenAutomationIsOff)
     GameEventStorage ges;
     cast(players[0], "Test Giant", bear, ges);
     EXPECT_FALSE(resolved(ges));
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(pt(bear), "");
     game->setActivePlayer(1); // must not trip over anything
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(EotBuffsTest, ManualPlayStillWorksWithABuffActive)
@@ -479,7 +479,7 @@ TEST_F(EotBuffsTest, SpellsWithUnsupportedPumpAreRefused)
         cast(players[0], name, bear, ges);
         EXPECT_FALSE(resolved(ges)) << name;
     }
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(pt(bear), "2/2");
 }
 
@@ -494,11 +494,11 @@ TEST_F(EotBuffsTest, RealCantBlockPumpIsAnEotKeywordAndUndoRemovesIt)
     GameEventStorage ges;
     ASSERT_EQ(cast(players[0], "Demonic Dread", bear, ges), Response::RespOk);
     ASSERT_TRUE(resolved(ges));
-    EXPECT_TRUE(game->eotKeywordsOf(players[1]->getPlayerId(), bear->getId())
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[1]->getPlayerId(), bear->getId())
                     .contains(QString::fromLatin1(rules::kPumpCantBlock)));
     GameEventStorage undoGes;
     ASSERT_EQ(undo(players[0], undoGes), Response::RespOk);
-    EXPECT_TRUE(game->eotKeywordsOf(players[1]->getPlayerId(), bear->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[1]->getPlayerId(), bear->getId()).isEmpty());
     game->setActivePlayer(1);
 }
 
@@ -574,7 +574,7 @@ TEST_F(EotBuffsTest, RealHiddenKeywordsAreSupportedAndAutomationOffChangesNothin
     GameEventStorage ges;
     cast(players[0], "About Face", ogre, ges);
     EXPECT_FALSE(resolved(ges));
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_FALSE(ogre->getDoesntUntapOnce());
     EXPECT_TRUE(reasonsFor("Name:Test Spell\nManaCost:G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | KW$ HIDDEN "
                            "CARDNAME can't block.\n")

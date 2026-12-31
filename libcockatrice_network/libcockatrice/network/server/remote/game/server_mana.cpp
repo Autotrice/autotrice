@@ -131,7 +131,7 @@ bool faceDownBasicLand(Server_Game *game, const Server_Card *card)
         return false;
     }
     QStringList types{QStringLiteral("Creature")};
-    if (!game->eotApplyTypes(zone->getPlayer()->getPlayerId(), card->getId(), types)) {
+    if (!game->buffs().eotApplyTypes(zone->getPlayer()->getPlayerId(), card->getId(), types)) {
         return false;
     }
     return types.contains(QStringLiteral("Land"));
@@ -208,7 +208,7 @@ QList<rules::ManaAbility> everyManaAbilityOf(Server_Game *game,
         return result;
     }
     QStringList types = printed;
-    if (!game->eotApplyTypes(zone->getPlayer()->getPlayerId(), card->getId(), types)) {
+    if (!game->buffs().eotApplyTypes(zone->getPlayer()->getPlayerId(), card->getId(), types)) {
         return result;
     }
     QList<rules::ManaAbility> basics;
@@ -5050,7 +5050,7 @@ QString ManaTapper::undo(Server_Game *game,
     }
     if (!record.keywordBuffs.isEmpty()) {
         // MANA-ADDKEYWORDS: the keyword the spent mana gave the spell goes with the payment.
-        game->removeEotBuffs(record.keywordBuffs);
+        game->buffs().removeEotBuffs(record.keywordBuffs);
     }
     for (const ManaRecord::Payer &entry : record.payers) {
         Server_Player *payer = payerOf(entry);
@@ -5317,7 +5317,7 @@ QString ManaTapper::undo(Server_Game *game,
         // is not replaced by the unearthed "exile it instead" rule; the buff and the duty go before the card moves.
         if (Server_Card *permanent = table ? table->getCard(record.cardId) : nullptr) {
             permanent->setUnearthed(false);
-            game->removeEotBuffs({record.unearthHaste});
+            game->buffs().removeEotBuffs({record.unearthHaste});
             game->removeEndStepDuty(player->getPlayerId(), record.cardId,
                                     QString::fromLatin1(Server_Game::UNEARTH_DUTY));
             if (Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE, nullptr)) {
@@ -5376,7 +5376,7 @@ void grantSpentManaKeywords(Server_Game *game,
         if (lasts) {
             buff.duration = serverrules::Duration::permanent();
         }
-        game->addEotBuffs({buff});
+        game->buffs().addEotBuffs({buff});
         record.keywordBuffs.append(buff);
     };
     grant(endOfTurn, false);

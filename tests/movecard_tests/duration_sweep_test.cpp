@@ -254,7 +254,7 @@ protected:
         entry.addPower = power;
         entry.sourceName = QStringLiteral("test");
         entry.duration = duration;
-        game->addEotBuffs({entry});
+        game->buffs().addEotBuffs({entry});
     }
     void effect(const Server_Card *card, int controller, const Duration &duration)
     {
@@ -268,7 +268,7 @@ protected:
     QList<int> powers() const
     {
         QList<int> result;
-        for (const EndOfTurnBuff &entry : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &entry : game->buffs().getEotBuffs()) {
             result.append(entry.addPower);
         }
         std::sort(result.begin(), result.end());

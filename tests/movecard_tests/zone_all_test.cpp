@@ -435,7 +435,7 @@ TEST_F(ZoneAllTest, MassBounceExilesUnearthedAndExileIfLeavesCreaturesAndReturns
     buff.targetPlayerId = players[2]->getPlayerId();
     buff.targetCardId = marked->getId();
     buff.exileIfLeaves = true;
-    game->addEotBuffs({buff});
+    game->buffs().addEotBuffs({buff});
     put(players[0], "Test Bear", ZoneNames::TABLE);
     const int hand0 = countNamed(players[0], ZoneNames::HAND, "Test Bear");
     const int hand1 = countNamed(players[1], ZoneNames::HAND, "Test Bear");

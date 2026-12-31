@@ -264,7 +264,7 @@ TEST_F(PumpZeroAmountTest, ScriptedPumpWithComputedZeroResolvesAsNoOp)
     GameEventStorage ges;
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_TRUE(refusalOf(ges).isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
 }
@@ -280,7 +280,7 @@ TEST_F(PumpZeroAmountTest, ScriptedZeroPumpWithEndStepDutyRefusesWithReason)
     GameEventStorage ges;
     EXPECT_EQ(resolve(p, spell, ges), Response::RespContextError);
     EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("end-step action"))) << refusalOf(ges).toStdString();
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
@@ -297,7 +297,7 @@ TEST_F(PumpZeroAmountTest, ScriptedPumpWithNegativeZeroResolvesAsNoOp)
     GameEventStorage ges;
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_TRUE(refusalOf(ges).isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
 }
@@ -312,7 +312,7 @@ TEST_F(PumpZeroAmountTest, ScriptedPumpAllWithComputedZeroResolvesAsNoOp)
     GameEventStorage ges;
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_TRUE(refusalOf(ges).isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
 }
@@ -327,7 +327,7 @@ TEST_F(PumpZeroAmountTest, ScriptedPumpAllWithNegativeZeroResolvesAsNoOp)
     GameEventStorage ges;
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_TRUE(refusalOf(ges).isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
 }
@@ -365,7 +365,7 @@ TEST_F(PumpZeroAmountTest, JazalGoldmaneWithNoAttackersResolves)
     GameEventStorage ges;
     ASSERT_EQ(resolve(p, ability, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_TRUE(refusalOf(ges).isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     game->recomputeStatics(ges);
     EXPECT_EQ(jazal->getPT(), QStringLiteral("4/4"));
 }
@@ -393,7 +393,7 @@ TEST_F(PumpZeroAmountTest, CallForBloodWithZeroPowerSacrificedResolves)
     GameEventStorage ges;
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_TRUE(refusalOf(ges).isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     game->recomputeStatics(ges);
     EXPECT_EQ(victim->getPT(), QStringLiteral("2/2"));
 }
@@ -420,7 +420,7 @@ TEST_F(PumpZeroAmountTest, IchorExplosionWithZeroPowerSacrificedResolves)
     GameEventStorage ges;
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_TRUE(refusalOf(ges).isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
 }
@@ -441,7 +441,7 @@ TEST_F(PumpZeroAmountTest, OboroEnvoyWithEmptyHandResolves)
     GameEventStorage ges;
     ASSERT_EQ(resolve(p, ability, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_TRUE(refusalOf(ges).isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
 }
@@ -466,7 +466,7 @@ TEST_F(PumpZeroAmountTest, WanderingMinstrelWithNoTownsResolves)
     GameEventStorage ges;
     ASSERT_EQ(resolve(p, ability, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_TRUE(refusalOf(ges).isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
 }

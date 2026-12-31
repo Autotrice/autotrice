@@ -348,7 +348,7 @@ TEST_F(RadianceTest, PumpSpreadsToEveryCreatureSharingAColor)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
     QSet<int> hasted;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.addKeywords.contains("Haste")) {
             hasted.insert(buff.targetCardId);
         }
@@ -360,7 +360,7 @@ TEST_F(RadianceTest, PumpSpreadsToEveryCreatureSharingAColor)
     EXPECT_FALSE(hasted.contains(green->getId()));
     EXPECT_FALSE(hasted.contains(blue->getId()));
     EXPECT_EQ(undo(), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(RadianceTest, UntapAndPumpSubAbilityBothReachTheSpreadSet)
@@ -382,7 +382,7 @@ TEST_F(RadianceTest, UntapAndPumpSubAbilityBothReachTheSpreadSet)
     EXPECT_FALSE(redGreen->getTapped());
     EXPECT_TRUE(blue->getTapped());
     QSet<int> pumped;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.addPower == 2) {
             pumped.insert(buff.targetCardId);
         }
@@ -403,7 +403,7 @@ TEST_F(RadianceTest, PreventDamageShieldsEveryCreatureTheSpreadReaches)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
     QSet<int> shielded;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.preventAmount == 2) {
             shielded.insert(buff.targetCardId);
         }

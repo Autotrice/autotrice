@@ -171,12 +171,12 @@ TEST_F(AnimatePlayStaticsTest, AnimatedExtraLandPlaysEndWithTheBuff)
     Server_Card *bear = put(players[0], "Test Bear");
     EXPECT_EQ(serverrules::maxLandPlays(game, 0), 1);
     cast("Test Landgift", bear);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_EQ(serverrules::maxLandPlays(game, 0), 3) << "the static is the controller's own";
     EXPECT_EQ(serverrules::maxLandPlays(game, 1), 1);
     GameEventStorage ges;
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(serverrules::maxLandPlays(game, 0), 1);
 }
 
@@ -187,7 +187,7 @@ TEST_F(AnimatePlayStaticsTest, ExtraLandPlaysEndWithTheTurn)
     cast("Test Landgift", bear);
     EXPECT_EQ(serverrules::maxLandPlays(game, 0), 3);
     game->setActivePlayer(1);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(serverrules::maxLandPlays(game, 0), 1);
 }
 
@@ -209,7 +209,7 @@ TEST_F(AnimatePlayStaticsTest, AutomationOffGrantsNothing)
     ASSERT_EQ(arrow(players[0], card, bear), Response::RespOk);
     GameEventStorage ges;
     resolve(players[0], card, ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(serverrules::maxLandPlays(game, 0), 1);
 }
 

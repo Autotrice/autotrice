@@ -323,10 +323,10 @@ TEST_F(AnimateParentTargetTest, AnimatesThePumpedTargetAndUndoTakesItBack)
     cmd.set_card_id(spell->getId());
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
-    EXPECT_TRUE(game->eotKeywordsOf(0, bear->getId()).contains("Trample"));
-    EXPECT_EQ(game->getEotBuffs().size(), 2) << "the pump and the animation's grant";
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, bear->getId()).contains("Trample"));
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 2) << "the pump and the animation's grant";
     ASSERT_EQ(undo(), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(AnimateParentTargetTest, ATargetThatLeftGetsNoAnimation)
@@ -340,7 +340,7 @@ TEST_F(AnimateParentTargetTest, ATargetThatLeftGetsNoAnimation)
     cmd.set_card_id(spell->getId());
     GameEventStorage ges;
     players[0]->cmdResolveCard(cmd, rc, ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 } // namespace

@@ -252,7 +252,7 @@ protected:
 
     bool attackerPumped(const Server_Card *attacker, int power) const
     {
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.targetCardId == attacker->getId() && buff.addPower == power) {
                 return true;
             }

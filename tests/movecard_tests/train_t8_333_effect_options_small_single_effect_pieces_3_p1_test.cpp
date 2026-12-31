@@ -245,7 +245,7 @@ TEST_F(TrainT8333EffectOptionsSmallSingleEffectPieces3P1Test, PumpCanBlockAnyLet
     Server_Card *ogre = put(players[0], "Test Ogre");
     Server_Card *wall = put(players[1], "Test Wall");
     castStandFirm(wall);
-    ASSERT_FALSE(game->getEotBuffs().isEmpty());
+    ASSERT_FALSE(game->buffs().getEotBuffs().isEmpty());
     attackAndAdvance({bear, ogre});
     GameEventStorage ges;
     EXPECT_EQ(block(players[1], wall, 0, bear->getId(), ges), Response::RespOk);
@@ -261,7 +261,7 @@ TEST_F(TrainT8333EffectOptionsSmallSingleEffectPieces3P1Test, UndoingThePumpTake
     Server_Card *wall = put(players[1], "Test Wall");
     castStandFirm(wall);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     attackAndAdvance({bear, ogre});
     GameEventStorage ges;
     EXPECT_EQ(block(players[1], wall, 0, bear->getId(), ges), Response::RespOk);

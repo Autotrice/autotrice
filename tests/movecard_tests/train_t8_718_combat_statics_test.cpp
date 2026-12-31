@@ -327,7 +327,7 @@ TEST_F(CombatStaticsTest, PlayerMustAttackSkipsADetainedCreature)
     detain.targetPlayerId = 0;
     detain.targetCardId = bear->getId();
     detain.detainedBy = 1;
-    game->addEotBuffs({detain});
+    game->buffs().addEotBuffs({detain});
     EXPECT_TRUE(issues({}).isEmpty());
 }
 

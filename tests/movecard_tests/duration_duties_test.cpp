@@ -446,7 +446,7 @@ TEST_F(DurationDutiesTest, ChangeZoneStaticEffectAppliesRemoveAllAbilities)
     Server_Card *spell = put(players[0], "Test Skeletonize", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     // The animation's "loses all abilities" is part of the buff, not only its type change.
-    EXPECT_TRUE(game->getEotBuffs().first().removeAllAbilities);
+    EXPECT_TRUE(game->buffs().getEotBuffs().first().removeAllAbilities);
 }

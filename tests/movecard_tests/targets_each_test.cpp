@@ -304,7 +304,7 @@ protected:
     int goads() const
     {
         int n = 0;
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             n += buff.goadedBy == players[0]->getPlayerId() ? 1 : 0;
         }
         return n;
@@ -392,7 +392,7 @@ TEST_F(TargetsEachTest, FewerThanTheMaximumIsFineAndMoreIsRefused)
     ARROW(spell, third);
     GameEventStorage refused;
     EXPECT_EQ(resolve(players[0], spell, refused), Response::RespContextError);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     Server_Card *weaken = put(players[0], "Test Weaken", ZoneNames::STACK);
     ARROW(weaken, golem);
     RESOLVE_OK(weaken);
@@ -426,10 +426,10 @@ TEST_F(TargetsEachTest, AnIllegalTargetIsSkippedAndTheOtherGetsTheAbility)
     ARROW(spell, mine);
     ARROW(spell, theirs);
     RESOLVE_OK(spell);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, mine->getId());
-    EXPECT_EQ(game->getEotBuffs().first().targetPlayerId, players[0]->getPlayerId());
-    EXPECT_FALSE(game->getEotBuffs().first().addTriggers.isEmpty());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, mine->getId());
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetPlayerId, players[0]->getPlayerId());
+    EXPECT_FALSE(game->buffs().getEotBuffs().first().addTriggers.isEmpty());
 }
 
 TEST_F(TargetsEachTest, CyclopeanTitanTurnsExactlyTwoLandsIntoSwampsAndIsExiled)
@@ -495,7 +495,7 @@ TEST_F(TargetsEachTest, ATriggerAsksForUpToThreeAndTakesNoneOrTwo)
     EXPECT_EQ(request.prompt().max(), 3u);
     GameEventStorage none;
     ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {}, none), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(offerOn(players[0]), nullptr) << "resolved, with no targets";
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
@@ -655,7 +655,7 @@ TEST_F(TargetsEachTest, PrismaticBoonAsksOnceAndProtectsEveryTarget)
     EXPECT_TRUE(facts(bear).keywords.contains("Protection:Card.Red"));
     EXPECT_TRUE(facts(golem).keywords.contains("Protection:Card.Red"));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 } // namespace

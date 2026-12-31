@@ -528,28 +528,28 @@ TEST_F(CombatUndoSpells, UntilEndOfCombatPumpAndEffectAreBackAndExpireAgain)
     ASSERT_NE(bear, nullptr);
     cast("Test Charge", bear);
     cast("Test Rally", bear);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     EXPECT_TRUE(game->getEffectStatics().first().duration.kind == serverrules::Duration::Kind::EndOfCombat);
     const QStringList staticsBefore = game->getEffectStatics().first().statics;
-    const auto pumpBefore = game->getEotBuffs().first().duration;
+    const auto pumpBefore = game->buffs().getEotBuffs().first().duration;
     ASSERT_EQ(confirmCmd(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
     ASSERT_EQ(dealCmd(), Response::RespOk);
     ASSERT_EQ(phase(), kMain2);
     EXPECT_EQ(players[1]->getLifeTotal(), 35); // 2 + 3
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     EXPECT_TRUE(game->getEffectStatics().first().duration.kind == serverrules::Duration::Kind::EndOfCombat);
     EXPECT_EQ(game->getEffectStatics().first().statics, staticsBefore);
-    EXPECT_TRUE(game->getEotBuffs().first().duration == pumpBefore);
+    EXPECT_TRUE(game->buffs().getEotBuffs().first().duration == pumpBefore);
     ASSERT_EQ(dealCmd(), Response::RespOk);
     EXPECT_EQ(phase(), kMain2);
     EXPECT_EQ(players[1]->getLifeTotal(), 35);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 

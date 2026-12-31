@@ -459,7 +459,7 @@ QString validateTokenFight(const EffectPlanContext &ctx,
     if (fightDamagePrevented(ctx, targetCard, targetController, ctx.caster, nullptr, cardPower, fighterPrevention)) {
         return QStringLiteral("%1 stops the fighter's damage to the token; resolve it by hand").arg(fighterPrevention);
     }
-    if (ctx.game->preventShieldOf(targetController->getPlayerId(), targetCard->getId()) > 0 ||
+    if (ctx.game->buffs().preventShieldOf(targetController->getPlayerId(), targetCard->getId()) > 0 ||
         damagecounters::lineActive(*ctx.library, targetCard)) {
         return QStringLiteral("%1 has a damage prevention shield; resolve the fight by hand").arg(nameOf(targetCard));
     }
@@ -678,7 +678,7 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
-        game->removeEotBuffs(step.addedBuffs);
+        game->buffs().removeEotBuffs(step.addedBuffs);
     }
 };
 

@@ -256,7 +256,7 @@ TEST_F(AnimateAteotTest, UndoTakesTheDutyBackWithTheAnimation)
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     game->setActivePhase(10);
     EXPECT_EQ(ZONE(0, kTable)->getCards().size(), 1);
 }

@@ -544,7 +544,7 @@ TEST_F(PhasingTest, ExchangePowerDoesNothingWhenItsSourcePhasedOut)
     resolve(players[0], spell, ges); // with no effect left to apply the resolve is refused as not automated
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 } // namespace

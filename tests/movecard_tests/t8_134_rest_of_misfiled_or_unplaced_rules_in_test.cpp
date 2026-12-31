@@ -316,7 +316,7 @@ protected:
     int markers(const Server_Card *card) const
     {
         int n = 0;
-        for (const auto &buff : game->getEotBuffs()) {
+        for (const auto &buff : game->buffs().getEotBuffs()) {
             n += buff.targetCardId == card->getId() && buff.addKeywords.contains(QLatin1String(kMarker)) ? 1 : 0;
         }
         return n;

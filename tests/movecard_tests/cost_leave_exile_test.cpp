@@ -338,7 +338,7 @@ static void grantExileIfLeaves(Server_Game *game, const Server_Player *p, const 
     buff.targetPlayerId = p->getPlayerId();
     buff.targetCardId = card->getId();
     buff.exileIfLeaves = true;
-    game->addEotBuffs({buff});
+    game->buffs().addEotBuffs({buff});
 }
 
 static Response::ResponseCode activate(Server_Player *p, const Server_Card *card, const char *zoneName)

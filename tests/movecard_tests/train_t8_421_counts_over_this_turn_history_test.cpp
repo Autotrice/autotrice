@@ -200,7 +200,7 @@ TEST_F(CountsOverThisTurnHistoryTest, UsingARegenerationShieldIsTalliedForThatPe
     EXPECT_EQ(regenerated(bear), 0); // granting the shield is not regenerating
 
     castAt(players[0], "Test Doom", bear);
-    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 0);
+    EXPECT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 0);
     EXPECT_EQ(regenerated(bear), 1);
 }
 

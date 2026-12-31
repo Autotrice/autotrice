@@ -432,9 +432,9 @@ TEST_F(ManaCostLoyaltyMillTest, DomriPlusOneAddsRiotManaForCreatureSpellsAndUndo
     ResponseContainer rcBear(0);
     GameEventStorage paidBear;
     ASSERT_EQ(players[0]->cmdPayCost(payBear, rcBear, paidBear), Response::RespOk);
-    EXPECT_EQ(game->eotKeywordsOf(players[0]->getPlayerId(), bear->getId()), QStringList{"Riot"});
+    EXPECT_EQ(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), bear->getId()), QStringList{"Riot"});
     bool permanent = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.targetCardId == bear->getId() && buff.addKeywords.contains(QStringLiteral("Riot"))) {
             permanent = buff.duration.kind == serverrules::Duration::Kind::Permanent;
         }
@@ -460,7 +460,7 @@ TEST_F(ManaCostLoyaltyMillTest, DomriPlusOneAddsRiotManaForCreatureSpellsAndUndo
     ResponseContainer rcBolt(0);
     GameEventStorage paidBolt;
     ASSERT_EQ(players[0]->cmdPayCost(payBolt, rcBolt, paidBolt), Response::RespOk);
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), bolt->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), bolt->getId()).isEmpty());
 
     // Undo removes both the floating mana and its provenance lot, then gives back the loyalty.
     domri->undoLoyaltyAct(0);

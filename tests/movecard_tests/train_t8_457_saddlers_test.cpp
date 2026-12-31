@@ -194,7 +194,7 @@ protected:
 
     bool animated(const Server_Card *vehicle) const
     {
-        return game->eotTypesOf(vehicle->getZone()->getPlayer()->getPlayerId(), vehicle->getId())
+        return game->buffs().eotTypesOf(vehicle->getZone()->getPlayer()->getPlayerId(), vehicle->getId())
             .contains(QStringLiteral("Creature"));
     }
 

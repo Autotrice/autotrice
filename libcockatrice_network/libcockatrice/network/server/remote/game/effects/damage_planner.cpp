@@ -172,7 +172,7 @@ QString prepareDamageHits(Server_Game *game,
 
 bool hasCombatFog(Server_Game *game, QString *by = nullptr)
 {
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.combatFog) {
             if (by) {
                 *by = buff.sourceName;
@@ -197,7 +197,7 @@ int useShieldOf(const Server_Game *game, int before, int shieldUsed)
     if (shieldUsed <= 0) {
         return before;
     }
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.preventOnce && buff.preventAmount > 0) {
             return EndOfTurnBuff::kPreventAll;
         }
@@ -229,7 +229,7 @@ QString preflightDamageEvent(Server_Game *game,
                 .controller) {
             continue;
         }
-        const bool reflectFirst = game->preventShieldOf(victimId, cardId, hit.source, true) > 0;
+        const bool reflectFirst = game->buffs().preventShieldOf(victimId, cardId, hit.source, true) > 0;
         if (!hit.unpreventable && isCombat && !reflectFirst && hasCombatFog(game) &&
             !effectsupport::damageCantBePrevented(game, library, hit.source, controllerId, true, hit.victimCard)) {
             continue;
@@ -265,7 +265,7 @@ QString preflightDamageEvent(Server_Game *game,
         }
         const int shield = (applies && !useShield)
                                ? 0
-                               : qMax(0, game->preventShieldOf(victimId, cardId, hit.source) - (use ? use->shield : 0));
+                               : qMax(0, game->buffs().preventShieldOf(victimId, cardId, hit.source) - (use ? use->shield : 0));
         int stopped = 0;
         QString by;
         int counters = 0;
@@ -521,7 +521,7 @@ QString applyDamageEvent(Server_Game *game,
                 continue;
             }
         }
-        const bool reflectFirst = game->preventShieldOf(victimId, cardId, hit.source, true) > 0;
+        const bool reflectFirst = game->buffs().preventShieldOf(victimId, cardId, hit.source, true) > 0;
         if (!judged && !hit.unpreventable && isCombat && !reflectFirst) {
             QString fogBy;
             if (hasCombatFog(game, &fogBy) &&
@@ -583,7 +583,7 @@ QString applyDamageEvent(Server_Game *game,
         int countersOwed = 0;
         QString counterKind;
         const int shield =
-            (removalApplies && !removalUseShield) ? 0 : game->preventShieldOf(victimId, cardId, hit.source);
+            (removalApplies && !removalUseShield) ? 0 : game->buffs().preventShieldOf(victimId, cardId, hit.source);
         QList<int> amountEffectsUsed;
         int amount = judged ? kind.amount
                             : effectsupport::replacedDamageAmount(
@@ -872,7 +872,7 @@ DamageForecast forecastImmediateDamage(Server_Game *game,
         out.refusal = preflightDamageEvent(game, library, {hit}, {}, prepared, false, &used);
     }
     if (!out.refusal.isEmpty() || !hit.victim || hit.victimCard ||
-        game->preventShieldOf(hit.victim->getPlayerId(), -1, hit.source, true) > 0) {
+        game->buffs().preventShieldOf(hit.victim->getPlayerId(), -1, hit.source, true) > 0) {
         return out; // a reflecting shield deals the damage again, to a player this does not judge
     }
     out.known = true;
@@ -967,7 +967,7 @@ QString DamagePlanner::sharedShieldRefusal(const QList<DamageHit> &hits, int def
     int total = 0;
     for (const DamageHit &hit : hits) {
         enterHit(hit, defaultController);
-        const int stops = game->preventShieldOf(victimId, cardId, effectDamageSource);
+        const int stops = game->buffs().preventShieldOf(victimId, cardId, effectDamageSource);
         if (stops <= 0 || damageUnpreventable ||
             effectsupport::damageCantBePrevented(game, library, effectDamageSource, effectDamageSourceController, false,
                                                  victimCard)) {
@@ -983,7 +983,7 @@ QString DamagePlanner::sharedShieldRefusal(const QList<DamageHit> &hits, int def
     const QString refusal = QStringLiteral("%1 has a prevention shield and several sources damage it at once, so which "
                                            "damage it prevents is a choice; resolve it by hand")
                                 .arg(victimCard ? nameOf(victimCard) : victim->getPlayerName());
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.preventAmount <= 0 || buff.preventCombatOnly ||
             (!buff.preventAnyVictim && (buff.targetPlayerId != victimId || buff.targetCardId != cardId))) {
             continue;
@@ -1070,7 +1070,7 @@ QString DamagePlanner::dealBatch(const QList<DamageHit> &hits)
             enter(hit);
             // An EOT prevention shield next to a shield counter or a counter line is ordered by the player (CR 616.1)
             // for each source: not planned for an event of several.
-            if (game->preventShieldOf(battlefield->getPlayerId(), each->getId(), hit.source) > 0) {
+            if (game->buffs().preventShieldOf(battlefield->getPlayerId(), each->getId(), hit.source) > 0) {
                 result = QStringLiteral("%1 has a prevention shield and is damaged by several creatures at once; "
                                         "resolve it by hand")
                              .arg(nameOf(each));
@@ -1262,7 +1262,7 @@ bool DamagePlanner::preventedByEffect(Server_Player *victim, Server_Card *victim
     }
     // CR 616.1: the damaged player orders a redirection (Reflect Damage) and a prevention; the redirect is taken
     // first, so the shield's reflect is not swallowed by an Effect's prevention.
-    if (game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, effectDamageSource, true) >
+    if (game->buffs().preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, effectDamageSource, true) >
         0) {
         return false;
     }
@@ -1320,7 +1320,7 @@ int DamagePlanner::replacedByPermanents(Server_Player *victim,
     const int shield =
         keepShield
             ? 0
-            : game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, effectDamageSource) -
+            : game->buffs().preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, effectDamageSource) -
                   (victimCard ? plannedPrevented.value(victimCard) : plannedPlayerPrevented.value(victim));
     // Each victim of one damage step gets a fresh retire list seeded from what was already retired before the
     // step started (so once-only effects apply to all victims in this step without doubling again in later steps).
@@ -1536,7 +1536,7 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
             removal = damagecounters::decide(
                 game, library, battlefield, permanent,
                 {{effectDamageSource, effectDamageSourceController, amount, damageUnpreventable}}, false,
-                game->preventShieldOf(battlefield->getPlayerId(), permanent->getId(), effectDamageSource) -
+                game->buffs().preventShieldOf(battlefield->getPlayerId(), permanent->getId(), effectDamageSource) -
                     plannedPrevented.value(permanent),
                 plannedCounterLoss.value(permanent), ask);
             if (!removal.refusal.isEmpty()) {
@@ -1821,7 +1821,7 @@ QString DamagePlanner::dealRedirected(const effectsupport::DamageRedirect &redir
         batchTakers.insert(redirect.holder);
         if (takesAnother &&
             (EventShieldCounters::held(game, redirect.holder) || damagecounters::lineActive(library, redirect.holder) ||
-             game->preventShieldOf(redirect.holderController->getPlayerId(), redirect.holder->getId(),
+             game->buffs().preventShieldOf(redirect.holderController->getPlayerId(), redirect.holder->getId(),
                                    effectDamageSource) > 0)) {
             return QStringLiteral("%1 takes redirected damage and something prevents damage to it; resolve it by hand")
                 .arg(nameOf(redirect.holder));

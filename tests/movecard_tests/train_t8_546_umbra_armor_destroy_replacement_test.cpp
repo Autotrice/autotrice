@@ -288,12 +288,12 @@ TEST_F(UmbraArmorTest, NoRegenDestructionStillLetsTheAuraSave)
     GameEventStorage shieldGes;
     ASSERT_EQ(castAt(players[0], "Test Shield", bear, shieldGes), Response::RespOk)
         << refusalOf(shieldGes).toStdString();
-    ASSERT_EQ(game->regenShieldsOf(1, bear->getId()), 1);
+    ASSERT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 1);
     GameEventStorage ges;
     ASSERT_EQ(castAt(players[0], "Test Doom Plain", bear, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Umbra"), 1);
-    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 1) << "the shield was not spent";
+    EXPECT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 1) << "the shield was not spent";
 }
 
 TEST_F(UmbraArmorTest, TwoUmbrasAreTheControllersChoiceSoTheResolveIsRefused)
@@ -320,13 +320,13 @@ TEST_F(UmbraArmorTest, AnUmbraAndARegenerationShieldAreTheControllersChoiceSoThe
     GameEventStorage shieldGes;
     ASSERT_EQ(castAt(players[0], "Test Shield", bear, shieldGes), Response::RespOk)
         << refusalOf(shieldGes).toStdString();
-    ASSERT_EQ(game->regenShieldsOf(1, bear->getId()), 1);
+    ASSERT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 1);
     GameEventStorage ges;
     EXPECT_NE(castAt(players[0], "Test Bolt", bear, ges), Response::RespOk);
     EXPECT_FALSE(refusalOf(ges).isEmpty());
     EXPECT_EQ(bear->getDamage(), 0) << "a refusal changes nothing";
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Umbra"), 1);
-    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 1);
+    EXPECT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 1);
 }
 
 TEST_F(UmbraArmorTest, OnlyTheEnchantedPermanentIsSaved)

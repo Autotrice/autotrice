@@ -272,7 +272,7 @@ TEST_F(T5ReplEtbTappedCountersTest, EnterWithCountersKeepsTheAnimate)
     Server_Card *wurm = put(players[0], "Test Wurm");
     ASSERT_NE(wurm, nullptr);
     EXPECT_EQ(wurm->getCounter(wurm->counterIdForType(QStringLiteral("P1P1"))), 2);
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), wurm->getId()).contains(QStringLiteral("Haste")));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), wurm->getId()).contains(QStringLiteral("Haste")));
 }
 
 // A `Card.Self+kicked` body applies when it was kicked ...
@@ -284,7 +284,7 @@ TEST_F(T5ReplEtbTappedCountersTest, KickedBodyAppliesWhenKicked)
     Server_Card *wurm = move(players[0], hand, ZoneNames::TABLE);
     ASSERT_NE(wurm, nullptr);
     EXPECT_EQ(wurm->getCounter(wurm->counterIdForType(QStringLiteral("P1P1"))), 3);
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), wurm->getId()).contains(QStringLiteral("Haste")));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), wurm->getId()).contains(QStringLiteral("Haste")));
 }
 
 // ... and not when it was cast unkicked: no counters, no haste.
@@ -296,7 +296,7 @@ TEST_F(T5ReplEtbTappedCountersTest, KickedBodyDoesNotApplyWhenNotKicked)
     Server_Card *wurm = move(players[0], hand, ZoneNames::TABLE);
     ASSERT_NE(wurm, nullptr);
     EXPECT_EQ(wurm->getCounter(wurm->counterIdForType(QStringLiteral("P1P1"))), 0);
-    EXPECT_FALSE(game->eotKeywordsOf(players[0]->getPlayerId(), wurm->getId()).contains(QStringLiteral("Haste")));
+    EXPECT_FALSE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), wurm->getId()).contains(QStringLiteral("Haste")));
 }
 
 // A global line with an `Origin$` applies when the entering card came from that zone (the server reads the move's

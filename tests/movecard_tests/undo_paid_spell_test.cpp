@@ -505,7 +505,7 @@ TEST_F(UndoPaidSpellTest, TwoCapturesOfAnUnchangedGameAreTheSame)
     buff.targetPlayerId = p->getPlayerId();
     buff.targetCardId = den->getId();
     buff.addPower = 1;
-    game->addEotBuffs({buff});
+    game->buffs().addEotBuffs({buff});
 
     const GameStateSnapshot before = GameStateSnapshot::capture(game);
     EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));

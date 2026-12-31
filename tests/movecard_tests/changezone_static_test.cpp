@@ -438,7 +438,7 @@ TEST_F(ChangeZoneStaticTest, TargetedInstantEntersFaceDownWithItsTypesAndUndoTak
     EXPECT_TRUE(entered->getFaceDown());
     EXPECT_EQ(entered->getPT(), QStringLiteral("3/3"));
     QStringList types{QStringLiteral("Creature")};
-    EXPECT_TRUE(game->eotApplyTypes(players[0]->getPlayerId(), entered->getId(), types));
+    EXPECT_TRUE(game->buffs().eotApplyTypes(players[0]->getPlayerId(), entered->getId(), types));
     EXPECT_TRUE(types.contains(QStringLiteral("Artifact")));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(table->getCards().isEmpty());
@@ -455,7 +455,7 @@ TEST_F(ChangeZoneStaticTest, OnlyTheFaceDownTypesEndWhenItIsTurnedFaceUp)
     Server_Card *entered = table->getCards().first();
     ASSERT_TRUE(entered->getFaceDown());
     QStringList types{QStringLiteral("Creature")};
-    EXPECT_TRUE(game->eotApplyTypes(p->getPlayerId(), entered->getId(), types));
+    EXPECT_TRUE(game->buffs().eotApplyTypes(p->getPlayerId(), entered->getId(), types));
     EXPECT_TRUE(types.contains(QStringLiteral("Artifact")));
     EXPECT_TRUE(types.contains(QStringLiteral("Enchantment")));
 
@@ -467,7 +467,7 @@ TEST_F(ChangeZoneStaticTest, OnlyTheFaceDownTypesEndWhenItIsTurnedFaceUp)
     GameEventStorage ges;
     ASSERT_EQ(p->cmdFlipCard(flip, rc, ges), Response::RespOk);
     types = QStringList{QStringLiteral("Creature")};
-    EXPECT_TRUE(game->eotApplyTypes(p->getPlayerId(), entered->getId(), types));
+    EXPECT_TRUE(game->buffs().eotApplyTypes(p->getPlayerId(), entered->getId(), types));
     EXPECT_FALSE(types.contains(QStringLiteral("Artifact")));
     EXPECT_TRUE(types.contains(QStringLiteral("Enchantment")));
 }
@@ -481,15 +481,15 @@ TEST_F(ChangeZoneStaticTest, ReturnedCardBecomesAnEnchantmentAndUndoTakesItBack)
     ASSERT_EQ(castAt(p, QStringLiteral("Test Raise"), bear), Response::RespOk);
     Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
     ASSERT_EQ(table->getCard(bear->getId()), bear) << "the bear came back";
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    const EndOfTurnBuff &buff = game->getEotBuffs().first();
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    const EndOfTurnBuff &buff = game->buffs().getEotBuffs().first();
     EXPECT_EQ(buff.duration.kind, serverrules::Duration::Kind::Permanent);
     EXPECT_TRUE(buff.removeCardTypes);
     EXPECT_EQ(buff.addTypes, QStringList{QStringLiteral("Enchantment")});
     EXPECT_EQ(buff.targetCardId, bear->getId());
     EXPECT_EQ(buff.targetPlayerId, p->getPlayerId());
     ASSERT_EQ(undoResolve(p), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::GRAVE));
 }
 
@@ -503,10 +503,10 @@ TEST_F(ChangeZoneStaticTest, CheckSVarGatesTheStaticEffect)
     Server_Card *second = p->getZones().value(ZoneNames::GRAVE)->getCards().first();
     ASSERT_EQ(castAt(p, QStringLiteral("Test Small"), first), Response::RespOk);
     ASSERT_EQ(first->getZone()->getName(), QString(ZoneNames::TABLE));
-    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "5 is not 6 or more";
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "5 is not 6 or more";
     ASSERT_EQ(castAt(p, QStringLiteral("Test Big"), second), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().addTypes, QStringList{QStringLiteral("Artifact")});
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().addTypes, QStringList{QStringLiteral("Artifact")});
 }
 
 TEST_F(ChangeZoneStaticTest, CreatureIsRememberedAppliesToTheReturnedCreature)
@@ -515,8 +515,8 @@ TEST_F(ChangeZoneStaticTest, CreatureIsRememberedAppliesToTheReturnedCreature)
     Server_Player *p = players[0];
     Server_Card *bear = put(p, QStringLiteral("Test Bear"), ZoneNames::GRAVE);
     ASSERT_EQ(castAt(p, QStringLiteral("Test Lich"), bear), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().addTypes, QStringList{QStringLiteral("Zombie")});
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().addTypes, QStringList{QStringLiteral("Zombie")});
 }
 
 TEST_F(ChangeZoneStaticTest, GrantsAbilitiesAndTriggers)
@@ -525,11 +525,11 @@ TEST_F(ChangeZoneStaticTest, GrantsAbilitiesAndTriggers)
     Server_Player *p = players[0];
     Server_Card *bear = put(p, QStringLiteral("Test Bear"), ZoneNames::GRAVE);
     ASSERT_EQ(castAt(p, QStringLiteral("Test Supper"), bear), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().addAbilities, QStringList{QStringLiteral("FoodSac")});
-    EXPECT_EQ(game->getEotBuffs().first().addTriggers, QStringList{QStringLiteral("Hit")});
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().addAbilities, QStringList{QStringLiteral("FoodSac")});
+    EXPECT_EQ(game->buffs().getEotBuffs().first().addTriggers, QStringList{QStringLiteral("Hit")});
     ASSERT_EQ(undoResolve(p), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 /// #2268: the support check and the server agree on a StaticEffect$ for the chosen, imprinted or remembered card.
@@ -577,13 +577,13 @@ TEST_F(ChangeZoneStaticTest, ChosenCardReturnsWithItsTypeAndUndoTakesItBack)
     ASSERT_EQ(castPicking(p, QStringLiteral("Test Chosen Raise"), bear), Response::RespOk);
     ASSERT_EQ(game->getPendingResolve(), nullptr);
     ASSERT_EQ(bear->getZone()->getName(), QString(ZoneNames::TABLE)) << "the chosen bear came back";
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    const EndOfTurnBuff &buff = game->getEotBuffs().first();
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    const EndOfTurnBuff &buff = game->buffs().getEotBuffs().first();
     EXPECT_EQ(buff.duration.kind, serverrules::Duration::Kind::Permanent);
     EXPECT_EQ(buff.addTypes, QStringList{QStringLiteral("Vampire")});
     EXPECT_EQ(buff.targetCardId, bear->getId());
     ASSERT_EQ(undoResolve(p), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::GRAVE));
 }
 
@@ -598,14 +598,14 @@ TEST_F(ChangeZoneStaticTest, ImprintedCardReturnsUnderTheCastersControlAsABlackZ
     ASSERT_EQ(game->getPendingResolve(), nullptr);
     ASSERT_EQ(theirs->getZone()->getName(), QString(ZoneNames::TABLE));
     EXPECT_EQ(theirs->getZone()->getPlayer(), players[0]) << "GainControl$ True";
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    const EndOfTurnBuff &buff = game->getEotBuffs().first();
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    const EndOfTurnBuff &buff = game->buffs().getEotBuffs().first();
     EXPECT_EQ(buff.addTypes, QStringList{QStringLiteral("Zombie")});
     EXPECT_EQ(buff.colors, QStringList{QStringLiteral("Black")});
     EXPECT_EQ(buff.targetCardId, theirs->getId());
     EXPECT_EQ(buff.targetPlayerId, players[0]->getPlayerId());
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(theirs->getZone()->getName(), QString(ZoneNames::GRAVE));
     EXPECT_EQ(theirs->getZone()->getPlayer(), players[1]) << "back in its owner's graveyard";
 }
@@ -619,10 +619,10 @@ TEST_F(ChangeZoneStaticTest, RememberedCardReturnsWithItsType)
     ASSERT_EQ(castPicking(p, QStringLiteral("Test Remember Raise"), bear), Response::RespOk);
     ASSERT_EQ(game->getPendingResolve(), nullptr);
     ASSERT_EQ(bear->getZone()->getName(), QString(ZoneNames::TABLE));
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().addTypes, QStringList{QStringLiteral("Spirit")});
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, bear->getId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().addTypes, QStringList{QStringLiteral("Spirit")});
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, bear->getId());
     ASSERT_EQ(undoResolve(p), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::GRAVE));
 }

@@ -5043,7 +5043,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     haste.targetCardId = card->getId();
     haste.sourceName = cardName;
     haste.addKeywords = {QStringLiteral("Haste")};
-    game->addEotBuffs({haste});
+    game->buffs().addEotBuffs({haste});
     // UNEARTH-UNDO: the activation is one undoable unit. Its record is the payment's (or an empty one when the cost
     // was not paid here), completed with what the undo has to take back besides the mana.
     ManaRecord undo = paidNow ? manaHistory.last() : ManaRecord();
@@ -5052,7 +5052,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     undo.cardName = cardName;
     undo.unearthTurnEpoch = game->getTurnEpoch();
     undo.unearthZoneChanges = card->getZoneChanges();
-    undo.unearthHaste = game->getEotBuffs().last(); // the stamped buff, as the undo must remove it
+    undo.unearthHaste = game->buffs().getEotBuffs().last(); // the stamped buff, as the undo must remove it
     if (paidNow) {
         manaHistory.last() = undo;
     } else {

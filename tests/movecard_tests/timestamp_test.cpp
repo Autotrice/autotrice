@@ -444,7 +444,7 @@ TEST_F(TimestampTest, TiedSettersStayManual)
     // Undoing Animate removes its EndOfTurnBuff by value (operator== ignores timestamp) and restores manual tie.
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(recompute().contains(bear));
 }
 

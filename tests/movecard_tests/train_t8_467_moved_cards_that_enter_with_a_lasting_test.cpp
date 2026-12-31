@@ -293,7 +293,7 @@ void bearOnTop(Server_Player *player)
 bool isType(const Server_Game *game, const Server_Card *card, const QString &type, const QString &base)
 {
     QStringList types{base};
-    game->eotApplyTypes(card->getZone()->getPlayer()->getPlayerId(), card->getId(), types);
+    game->buffs().eotApplyTypes(card->getZone()->getPlayer()->getPlayerId(), card->getId(), types);
     return types.contains(type);
 }
 
@@ -363,8 +363,8 @@ TEST_F(EnterLastingTest, SupperReturnsThisTurnsDeadCreaturesAsFoodAndUndoesAsOne
     EXPECT_NE(players[1]->getZones().value(ZoneNames::GRAVE)->getCard(oldId), nullptr);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::GRAVE)->getCard(idA), nullptr);
     EXPECT_EQ(players[2]->getZones().value(ZoneNames::GRAVE)->getCard(idB), nullptr);
-    ASSERT_EQ(game->getEotBuffs().size(), 2);
-    for (const auto &buff : game->getEotBuffs()) {
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 2);
+    for (const auto &buff : game->buffs().getEotBuffs()) {
         EXPECT_NE(table->getCard(buff.targetCardId), nullptr) << "buff on card " << buff.targetCardId;
         EXPECT_EQ(buff.addAbilities, QStringList{QStringLiteral("FoodSac")});
     }

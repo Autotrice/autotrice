@@ -540,7 +540,7 @@ TEST_F(EtbModifiersTest, TargetedGraveyardReturnEntersFaceDownWithACustomPTAndTy
     EXPECT_TRUE(victim->getFaceDown());
     EXPECT_EQ(victim->getPT(), QStringLiteral("5/5"));
     QStringList types{QStringLiteral("Creature")};
-    EXPECT_TRUE(game->eotApplyTypes(players[0]->getPlayerId(), victim->getId(), types));
+    EXPECT_TRUE(game->buffs().eotApplyTypes(players[0]->getPlayerId(), victim->getId(), types));
     EXPECT_TRUE(types.contains(QStringLiteral("Artifact")));
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);

@@ -204,7 +204,7 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
                     auto *owner = source && source->getZone() ? source->getZone()->getPlayer() : nullptr;
                     QStringList scratch;
                     if (owner && owner->getGame() &&
-                        owner->getGame()->eotApplyTypes(owner->getPlayerId(), source->getId(), scratch)) {
+                        owner->getGame()->buffs().eotApplyTypes(owner->getPlayerId(), source->getId(), scratch)) {
                         return manual;
                     }
                 }
@@ -445,7 +445,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
                 auto *holder = each.card && each.card->getZone()
                                    ? qobject_cast<Server_Player *>(each.card->getZone()->getPlayer())
                                    : nullptr;
-                if (ctx.game && holder && ctx.game->regenShieldsOf(holder->getPlayerId(), each.card->getId()) > 0) {
+                if (ctx.game && holder && ctx.game->buffs().regenShieldsOf(holder->getPlayerId(), each.card->getId()) > 0) {
                     return manual;
                 }
             }

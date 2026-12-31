@@ -274,7 +274,7 @@ public:
             buff.targetCardId = card->getId();
             buff.addKeywords = keywords;
             buff.sourceName = sourceName;
-            game->addEotBuffs({buff});
+            game->buffs().addEotBuffs({buff});
             step.data.insert(QStringLiteral("keywords"), keywords);
             step.data.insert(QStringLiteral("source"), sourceName);
         }
@@ -1177,7 +1177,7 @@ public:
             buff.targetCardId = cardId;
             buff.addKeywords = keywords;
             buff.sourceName = step.data.value(QStringLiteral("source")).toString();
-            game->removeEotBuffs({buff});
+            game->buffs().removeEotBuffs({buff});
         }
         if (step.data.value(QStringLiteral("wasTapped")).toBool()) {
             mutators::setCardTapped(taker, ges, cardId, true, false);

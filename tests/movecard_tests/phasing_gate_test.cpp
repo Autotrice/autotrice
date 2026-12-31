@@ -402,7 +402,8 @@ const QMap<QString, int> &allowedFileSiteCounts()
         // Undo, protocol and manual play: the physical card is restored or shown to clients.
         {QStringLiteral("server_player.cpp"), 4},
         {QStringLiteral("server_abstract_participant.cpp"), 1},
-        {QStringLiteral("server_game.cpp"), 37},
+        {QStringLiteral("server_buff_store.cpp"), 4},
+        {QStringLiteral("server_game.cpp"), 34},
         {QStringLiteral("server_shortcut.cpp"), 1},
         // Layer 2 control and face-down state read permanents that may be phased out.
         {QStringLiteral("server_control_statics.cpp"), 1},

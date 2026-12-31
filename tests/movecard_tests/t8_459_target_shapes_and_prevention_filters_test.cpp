@@ -368,16 +368,16 @@ TEST_F(T8459Test, TheNextTimeShieldSitsOnTheTargetedCreatureAndIsUsedOnce)
     Server_Card *bear = creature(0, "Test Bear", "5/5");
     Server_Card *boltA = boltOnStack();
     castChoosing("Test Cause", golem, boltA);
-    EXPECT_GT(game->preventShieldOf(0, golem->getId(), boltA), 0);
-    EXPECT_EQ(game->preventShieldOf(0, bear->getId(), boltA), 0);
-    EXPECT_EQ(game->preventShieldOf(0, -1, boltA), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(0, golem->getId(), boltA), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, bear->getId(), boltA), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, -1, boltA), 0);
 
     zap(boltA, golem);
     EXPECT_EQ(golem->getDamage(), 0);
-    EXPECT_EQ(game->preventShieldOf(0, golem->getId(), boltA), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, golem->getId(), boltA), 0);
 
     ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
-    EXPECT_GT(game->preventShieldOf(0, golem->getId(), boltA), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(0, golem->getId(), boltA), 0);
 }
 
 TEST_F(T8459Test, TheNextTimeShieldSitsOnTheTargetedPlayer)
@@ -385,7 +385,7 @@ TEST_F(T8459Test, TheNextTimeShieldSitsOnTheTargetedPlayer)
     startGame();
     Server_Card *boltA = boltOnStack();
     castChoosing("Test Cause", players[2], boltA);
-    EXPECT_EQ(game->preventShieldOf(0, -1, boltA), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, -1, boltA), 0);
     zap(boltA, players[2]);
     EXPECT_EQ(life(players[2]), 40);
 }

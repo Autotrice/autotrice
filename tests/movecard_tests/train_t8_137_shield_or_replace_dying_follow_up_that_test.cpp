@@ -216,7 +216,7 @@ TEST_F(T8137FlowTest, SkippedGuardedFightMarksNothingForExile)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(bear->getDamage(), 0);
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         EXPECT_FALSE(buff.exileIfDies) << "a skipped Fight must not leave the exile-if-dies mark";
     }
 }

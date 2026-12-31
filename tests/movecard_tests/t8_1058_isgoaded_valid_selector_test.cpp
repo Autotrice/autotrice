@@ -161,7 +161,7 @@ protected:
             buff.targetCardId = bear->getId();
             buff.goadedBy = players[0]->getPlayerId();
             buff.sourceName = "Test";
-            game->addEotBuffs({buff});
+            game->buffs().addEotBuffs({buff});
         }
         return bear;
     }

@@ -159,7 +159,7 @@ protected:
 
     bool cantBlock(Server_Player *player, const Server_Card *card) const
     {
-        return game->eotKeywordsOf(player->getPlayerId(), card->getId())
+        return game->buffs().eotKeywordsOf(player->getPlayerId(), card->getId())
             .contains(QString::fromLatin1(rules::kPumpCantBlock));
     }
 

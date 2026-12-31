@@ -1051,7 +1051,7 @@ void offerTriggers(Server_Game *game,
         }
     }
     // Triggers an Animate granted to a permanent for as long as its buff lasts (ANIM-TRIG). One watcher per buff.
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.sourceName.isEmpty()) {
             continue;
         }
@@ -1231,7 +1231,7 @@ void offerTriggers(Server_Game *game,
                 }
                 // KEPT-IN-EXILE (t8-507): a trigger an Animate granted to the card while it is kept in a zone
                 // (exile) watches from there too, like a printed one, and is named after the granting card.
-                for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
                     if (buff.keptOnZoneChanges < 0 || buff.targetCardId != card->getId() ||
                         buff.targetPlayerId != player->getPlayerId()) {
                         continue;
@@ -1483,7 +1483,7 @@ void offerTriggers(Server_Game *game,
                 }
                 watchers.append(watcher);
             }
-            for (const auto &departed : game->getDepartedTriggerBuffs()) {
+            for (const auto &departed : game->buffs().getDepartedTriggerBuffs()) {
                 const EndOfTurnBuff &buff = departed.second;
                 if (departed.first != event.subjectKey || buff.targetPlayerId != event.controllerId) {
                     continue;

@@ -732,11 +732,11 @@ TEST_F(UndoSnapshotEntriesTest, UndoPastAnUntilEndOfTurnPumpRemovesTheEffect)
     GameEventStorage ges;
     ASSERT_EQ(p->cmdCreateArrow(arrowCmd, rc, ges), Response::RespOk);
     ASSERT_EQ(run(p, resolveCommand(rush)), Response::RespOk); // a record, with the pump's effect
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     ASSERT_EQ(run(p, tokenCommand("Soldier")), Response::RespOk); // Snapshot
 
     ASSERT_EQ(undo(p, firstId), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(entries(), entriesBefore);
 }
 

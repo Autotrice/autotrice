@@ -432,17 +432,17 @@ TEST_F(ChooseTypeSpellTest, AMassPumpReadsTheTypeBothWaysAndUndoes)
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *fear = put(players[0], "Test Fear", ZoneNames::STACK);
     ASSERT_NO_FATAL_FAILURE(resolveChoosing(fear, "Elf"));
-    ASSERT_EQ(game->getEotBuffs().size(), 1) << "only the Bear is not an Elf";
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, bear->getId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1) << "only the Bear is not an Elf";
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, bear->getId());
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 /// The (player, card) pairs the end-of-turn buffs sit on, sorted.
 static QList<QPair<int, int>> buffTargets(Server_Game *game)
 {
     QList<QPair<int, int>> out;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         out.append({buff.targetPlayerId, buff.targetCardId});
     }
     std::sort(out.begin(), out.end());
@@ -465,7 +465,7 @@ TEST_F(ChooseTypeSpellTest, APositiveMassPumpReachesEveryPlayersMatches)
     std::sort(want.begin(), want.end());
     EXPECT_EQ(buffTargets(game), want) << "every player's Elves, and no Bear";
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(ChooseTypeSpellTest, ANegativeMassPumpReachesEveryPlayersNonMatches)
@@ -482,7 +482,7 @@ TEST_F(ChooseTypeSpellTest, ANegativeMassPumpReachesEveryPlayersNonMatches)
     std::sort(want.begin(), want.end());
     EXPECT_EQ(buffTargets(game), want) << "both players' Bears, no Elf";
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(ChooseTypeSpellTest, TwoMassPumpsInOneGameEachReachEveryPlayer)
@@ -495,7 +495,7 @@ TEST_F(ChooseTypeSpellTest, TwoMassPumpsInOneGameEachReachEveryPlayer)
     ASSERT_NO_FATAL_FAILURE(resolveChoosing(fear, "Elf"));
     ASSERT_EQ(buffTargets(game).size(), 1) << "only the Bear is not an Elf";
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    ASSERT_TRUE(game->getEotBuffs().isEmpty());
+    ASSERT_TRUE(game->buffs().getEotBuffs().isEmpty());
     Server_Card *cheer = put(players[0], "Test Cheer", ZoneNames::STACK);
     ASSERT_NO_FATAL_FAILURE(resolveChoosing(cheer, "Elf"));
     QList<QPair<int, int>> want = {{players[0]->getPlayerId(), elf0->getId()},
@@ -503,7 +503,7 @@ TEST_F(ChooseTypeSpellTest, TwoMassPumpsInOneGameEachReachEveryPlayer)
     std::sort(want.begin(), want.end());
     EXPECT_EQ(buffTargets(game), want) << "both players' Elves, not the Bear " << bear->getId();
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(ChooseTypeSpellTest, AnAmountCountsThePermanentsOfTheChosenTypeAndUndoes)
@@ -630,11 +630,11 @@ TEST_F(ChooseTypeSpellTest, AnAnimationTakesTheChosenTypeAndUndoes)
     Server_Card *spell = put(players[0], "Test Morph", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     ASSERT_NO_FATAL_FAILURE(resolveChoosing(spell, "Elf"));
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_TRUE(game->getEotBuffs().first().addTypes.contains("Elf"));
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, bear->getId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_TRUE(game->buffs().getEotBuffs().first().addTypes.contains("Elf"));
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, bear->getId());
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(ChooseTypeSpellTest, TheRealScriptsOfTheShape)

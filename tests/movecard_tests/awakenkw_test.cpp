@@ -219,7 +219,7 @@ TEST_F(AwakenkwTest, AwakenedSpellPutsCountersOnTheLandAndAnimatesIt)
     const rules::CardFacts facts = serverrules::factsOf(server.library, land, true);
     EXPECT_TRUE(facts.types.contains("Creature"));
     EXPECT_TRUE(facts.types.contains("Land"));
-    EXPECT_TRUE(game->eotKeywordsOf(0, land->getId()).contains("Haste"));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, land->getId()).contains("Haste"));
     // permanent: still a creature after the turn passes
     game->setActivePlayer(1);
     EXPECT_TRUE(isCreature(land));

@@ -546,9 +546,9 @@ protected:
         ASSERT_EQ(offers(players[0]).size(), 1);
         EXPECT_EQ(offers(players[0]).first()->getOfferedEvent().attackerPtr(), samurai);
         ASSERT_EQ(resolveOffer(offers(players[0]).first()), Response::RespOk);
-        EXPECT_EQ(game->eotSummaryOf(players[0]->getPlayerId(), samurai->getId()), "+1/+1");
+        EXPECT_EQ(game->buffs().eotSummaryOf(players[0]->getPlayerId(), samurai->getId()), "+1/+1");
         ASSERT_EQ(undo(), Response::RespOk);
-        EXPECT_EQ(game->eotSummaryOf(players[0]->getPlayerId(), samurai->getId()), "") << "undo takes the pump back";
+        EXPECT_EQ(game->buffs().eotSummaryOf(players[0]->getPlayerId(), samurai->getId()), "") << "undo takes the pump back";
     }
 };
 
@@ -576,7 +576,7 @@ TEST_F(AttackerPumpTest, TriggeredAttackerThatLeftBeforeResolveIsNotPumped)
     ASSERT_EQ(moveCmd(players[0], samurai, ZoneNames::TABLE, ZoneNames::HAND), Response::RespOk);
     EXPECT_EQ(offer->getOfferedEvent().attackerPtr(), nullptr) << "rule 400.7: the card in hand is a new object";
     resolveOffer(offer);
-    EXPECT_EQ(game->eotSummaryOf(players[0]->getPlayerId(), samurai->getId()), "") << "nothing was pumped";
+    EXPECT_EQ(game->buffs().eotSummaryOf(players[0]->getPlayerId(), samurai->getId()), "") << "nothing was pumped";
 }
 
 // PLAYER-SUBJECTS S2 / MINIGAMES-2 (param:Clash.Defined): Clash's Defined$ TriggeredDefendingPlayer clashes with the

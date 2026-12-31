@@ -314,7 +314,7 @@ TEST_F(CombatBonusesTest, ExaltedPumpsTheLoneAttackerUntilEndOfTurn)
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(resolveOffer(players[0], offers(players[0]).first()), Response::RespOk);
     game->setActivePlayer(players[1]->getPlayerId());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "the pump is until end of turn";
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "the pump is until end of turn";
     EXPECT_EQ(ptOf(squire), "1/1");
 }
 

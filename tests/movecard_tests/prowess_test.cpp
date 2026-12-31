@@ -283,7 +283,7 @@ TEST_F(ProwessTest, AutomationOffOffersNothing)
     Server_Card *monk = onTable(players[0], "Test Double Prowess");
     ASSERT_EQ(cast(players[0], "Test Bolt"), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(ProwessTest, RealCardMonasterySwiftspear)

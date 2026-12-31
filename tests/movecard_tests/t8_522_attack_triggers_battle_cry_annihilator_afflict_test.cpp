@@ -148,7 +148,7 @@ protected:
         buff.targetCardId = card->getId();
         buff.addPower = amount;
         buff.addToughness = amount;
-        game->addEotBuffs({buff});
+        game->buffs().addEotBuffs({buff});
         recompute();
     }
 

@@ -494,7 +494,7 @@ TEST_F(InitiativeUndercityTest, FullUndercityPathForgeArenaCatacombsThroneAndCom
     GameEventStorage arenaRes;
     ASSERT_EQ(resolve(a, arenaOffer, arenaRes), Response::RespOk);
     bool sawGoad = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.targetCardId == oppBear->getId() && buff.goadedBy == 0) {
             sawGoad = true;
         }
@@ -535,7 +535,7 @@ TEST_F(InitiativeUndercityTest, FullUndercityPathForgeArenaCatacombsThroneAndCom
     ASSERT_NE(enteredBear, nullptr);
     EXPECT_EQ(enteredBear->getCounter(enteredBear->counterIdForType(QStringLiteral("P1P1"))), 3);
     bool sawHexproof = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.targetCardId == enteredBear->getId() && buff.addKeywords.contains(QStringLiteral("Hexproof"))) {
             sawHexproof = true;
         }

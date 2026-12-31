@@ -1337,7 +1337,7 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown, bool knows
 
     if (zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
         if (Server_Game *game = zone->getPlayer()->getGame()) {
-            const QString eot = game->eotSummaryOf(zone->getPlayer()->getPlayerId(), id);
+            const QString eot = game->buffs().eotSummaryOf(zone->getPlayer()->getPlayerId(), id);
             if (!eot.isEmpty()) {
                 info->set_eot_buffs(eot.toStdString());
             }

@@ -163,7 +163,7 @@ protected:
         shield.preventAmount = amount;
         shield.preventCombatOnly = combatOnly;
         shield.sourceName = "Test Ward";
-        game->addEotBuffs({shield});
+        game->buffs().addEotBuffs({shield});
     }
     static int countOf(const Server_Card *card, const char *type)
     {
@@ -665,7 +665,7 @@ TEST_F(DamageAmountFormsTest, TheCombatPreviewCountsAShieldThatStopsOnlyCombatDa
     ASSERT_NO_FATAL_FAILURE(attackUnblocked(attacker, 1));
     EXPECT_EQ(previewedLife(1), -3);
     EXPECT_FALSE(game->inCombatDamageStep()); // looking doesn't leave the game in the damage step
-    EXPECT_EQ(game->preventShieldOf(1, -1), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 0);
     // A spell isn't stopped by it, also after a preview.
     ASSERT_EQ(boltTo(players[0], "Test Bolt One", players[1]), Response::RespOk);
     EXPECT_EQ(life(players[1]), 39);
@@ -685,7 +685,7 @@ TEST_F(DamageAmountFormsTest, TheCombatPreviewShowsFog)
     fog.targetPlayerId = 1;
     fog.combatFog = true;
     fog.sourceName = "Test Fog";
-    game->addEotBuffs({fog});
+    game->buffs().addEotBuffs({fog});
     ASSERT_NO_FATAL_FAILURE(attackUnblocked(attacker, 1));
     EXPECT_EQ(previewedLife(1), 0);
     ResponseContainer rc(0);

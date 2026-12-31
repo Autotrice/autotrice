@@ -790,7 +790,7 @@ TEST_F(AutoTapServerTest, FaceDownBasicLandAppearsInAutoTapAndExecutes)
     landBuff.removeCardTypes = true;
     landBuff.addTypes = {QStringLiteral("Land"), QStringLiteral("Forest")};
     landBuff.duration = serverrules::Duration::permanent();
-    game->addEotBuffs({landBuff});
+    game->buffs().addEotBuffs({landBuff});
 
     ManaTapper tapper(game, p0, server.library);
     const QList<ManaSource> srcs = tapper.sources();

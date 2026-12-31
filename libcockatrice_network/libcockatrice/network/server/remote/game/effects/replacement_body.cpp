@@ -2560,7 +2560,7 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
                                                                    : std::nullopt;
     // t8-960: a line an Animate granted until end of turn lives on the animating card's face (its SVars are there).
     if (!spec && hit.effectId < 0) {
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.sourceName.isEmpty()) {
                 continue;
             }

@@ -241,7 +241,7 @@ QString nameInEffect(const rules::CardScriptLibrary &library, const Server_Card 
         const int playerId = player->getPlayerId();
         std::optional<QString> latest;
         quint64 latestTimestamp = 0;
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.targetPlayerId != playerId || buff.targetCardId != card->getId() || buff.newName.isEmpty()) {
                 continue;
             }
@@ -276,7 +276,7 @@ QStringList effectiveEnchantKeywords(const Server_Game *game,
     QStringList added;
     if (game && aura && aura->getZone() && aura->getZone()->getPlayer()) {
         const int holderId = aura->getZone()->getPlayer()->getPlayerId();
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.targetPlayerId == holderId && buff.targetCardId == aura->getId()) {
                 removed += buff.removeEnchantKeywords;
                 added += buff.enchantKeywords;
@@ -2208,7 +2208,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
     if (onTable || zone->getName() == ZoneNames::STACK) {
         // An until-end-of-turn colour change is a buff. A "target spell or permanent becomes red" lace changes a
         // spell's colour on the stack too; the buff is keyed by card, so it is read wherever the card is.
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.changesColors && buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
                 effects.append({buff.timestamp, buff.overwriteColors, buff.colors});
             }
@@ -2655,7 +2655,7 @@ void applyCurrentPtChanges(const Server_Card *card, int &power, int &toughness)
     }
     const Server_Game *game = zone->getPlayer()->getGame();
     const int playerId = zone->getPlayer()->getPlayerId();
-    game->eotSetPtOf(playerId, card->getId(), power, toughness);
+    game->buffs().eotSetPtOf(playerId, card->getId(), power, toughness);
     int delta = 0;
     for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
         const QString type = card->getCounterType(it.key());
@@ -2667,10 +2667,10 @@ void applyCurrentPtChanges(const Server_Card *card, int &power, int &toughness)
     }
     int eotPower = 0;
     int eotToughness = 0;
-    game->eotDeltaOf(playerId, card->getId(), eotPower, eotToughness);
+    game->buffs().eotDeltaOf(playerId, card->getId(), eotPower, eotToughness);
     power += delta + eotPower;
     toughness += delta + eotToughness;
-    if (game->eotPtSwitchesOf(playerId, card->getId()) % 2 == 1) {
+    if (game->buffs().eotPtSwitchesOf(playerId, card->getId()) % 2 == 1) {
         qSwap(power, toughness);
     }
 }
@@ -2776,7 +2776,7 @@ bool anyKeywordGrantOnBoard(Server_Game *game, const rules::CardScriptLibrary &l
         }
         return found;
     };
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (!buff.addKeywords.isEmpty() || !buff.controllerTurnKeywords.isEmpty() || !buff.removeKeywords.isEmpty()) {
             return finish(true);
         }
@@ -2978,7 +2978,7 @@ void judgeSources(Server_Game *game, const rules::CardScriptLibrary &library, QL
     const auto any = [&lines](bool rules::AbilityChangeSpec::*flag) {
         return std::any_of(lines.cbegin(), lines.cend(), [flag](const auto &line) { return (*line.spec).*flag; });
     };
-    const QList<EndOfTurnBuff> buffs = game->getEotBuffs();
+    const QList<EndOfTurnBuff> buffs = game->buffs().getEotBuffs();
     const bool drops = any(&rules::AbilityChangeSpec::dropsNonMana);
     if (!drops && !any(&rules::AbilityChangeSpec::landTypes) &&
         std::none_of(buffs.cbegin(), buffs.cend(), buffSetsBasicLandType)) {
@@ -3112,7 +3112,7 @@ rules::AbilityFacts currentAbilityFacts(Server_Game *game,
     bool uncertain = loss.kind == AbilityLossKind::Unknown;
     QList<const EndOfTurnBuff *> ownBuffs;
     bool nestedGrant = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         const QStringList statics = grantedLinesOf(buff, GrantedLineKind::Statics);
         if (!statics.isEmpty()) {
             const auto lookup = library.find(buff.sourceName);
@@ -3395,7 +3395,7 @@ void applyGrantsAndLosses(Server_Game *game,
         }
     }
     const AbilityChangesGuard guard;
-    if (cache && game->getEotBuffs().isEmpty() && abilityLossOf(game, library, card).kind == AbilityLossKind::None) {
+    if (cache && game->buffs().getEotBuffs().isEmpty() && abilityLossOf(game, library, card).kind == AbilityLossKind::None) {
         const std::shared_ptr<const AbilityChanges> changes = abilityChangesOn(game, library, card);
         if (std::none_of(changes->lines.cbegin(), changes->lines.cend(), [&](const AbilityChange &change) {
                 return change.spec->nested || mayReach(change, card, facts);
@@ -3548,7 +3548,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             Server_Game *game = card->getZone()->getPlayer()->getGame();
             const int controllerId = card->getZone()->getPlayer()->getPlayerId();
             bool goaded = false;
-            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
                 if (buff.goadedBy >= 0 && buff.targetPlayerId == controllerId && buff.targetCardId == card->getId()) {
                     goaded = true;
                     break;
@@ -4302,13 +4302,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
             if (const Server_Game *game = zone->getPlayer()->getGame()) {
                 const int playerId = zone->getPlayer()->getPlayerId();
-                if (game->eotApplyTypes(playerId, card->getId(), facts.types)) {
+                if (game->buffs().eotApplyTypes(playerId, card->getId(), facts.types)) {
                     facts.typesKnown = facts.typesKnown || !card->getFaceDown();
                 }
                 const bool creatureNow = facts.types.contains(QStringLiteral("Creature")) ||
                                          facts.types.contains(QStringLiteral("Kindred")) ||
                                          facts.types.contains(QStringLiteral("Tribal"));
-                if (!card->getFaceDown() && creatureNow && game->eotAllCreatureTypesOf(playerId, card->getId())) {
+                if (!card->getFaceDown() && creatureNow && game->buffs().eotAllCreatureTypesOf(playerId, card->getId())) {
                     facts.changeling = true; // CONT-GRANTS-4: AddAllCreatureTypes$ (is every creature type)
                 }
             }
@@ -7051,7 +7051,7 @@ bool otherTypeChangeMayReach(const Server_Card *god,
     }
     const int godPlayer =
         god->getZone() && god->getZone()->getPlayer() ? god->getZone()->getPlayer()->getPlayerId() : -1;
-    const QList<EndOfTurnBuff> &buffs = game->getEotBuffs();
+    const QList<EndOfTurnBuff> &buffs = game->buffs().getEotBuffs();
     return std::any_of(buffs.cbegin(), buffs.cend(), [&](const EndOfTurnBuff &buff) {
         return buff.targetPlayerId == godPlayer && buff.targetCardId == god->getId() &&
                (!buff.addTypes.isEmpty() || !buff.removeTypes.isEmpty() || buff.removeCardTypes ||

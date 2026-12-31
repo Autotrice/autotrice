@@ -421,9 +421,9 @@ QString playerKeywordRefusal(Server_Game *game,
         return QStringLiteral("that player has protection from %1 this turn").arg(effecthandlers::nameOf(source));
     }
     // A resolved Pump keeps its keyword on the player (card id -1) for its duration.
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.targetPlayerId != player->getPlayerId() || buff.targetCardId != -1 ||
-            (buff.duration.tiedToSource() && !game->buffSourceHolds(buff))) {
+            (buff.duration.tiedToSource() && !game->buffs().buffSourceHolds(buff))) {
             continue;
         }
         // "this turn" would be wrong for an until-your-next-turn buff, so the message follows the duration.
@@ -560,9 +560,9 @@ rules::Match playerProtectedFrom(Server_Game *game,
     if (playerKeywordHolder(game, library, player, protects)) {
         return rules::Match::Yes;
     }
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.targetPlayerId != player->getPlayerId() || buff.targetCardId != -1 ||
-            (buff.duration.tiedToSource() && !game->buffSourceHolds(buff))) {
+            (buff.duration.tiedToSource() && !game->buffs().buffSourceHolds(buff))) {
             continue;
         }
         for (const rules::ProtectionSpec &spec : rules::ProtectionSpec::allIn(buff.addKeywords)) {

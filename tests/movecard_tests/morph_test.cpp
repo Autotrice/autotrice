@@ -588,7 +588,7 @@ TEST_F(MorphTest, HandGrantedCostStaticDoesNotLeakFaceDownNameIntoDoubt)
     ASSERT_NE(rally, nullptr);
     GameEventStorage resolveGes;
     ASSERT_EQ(resolve(p, rally, resolveGes), Response::RespOk);
-    EXPECT_FALSE(game->getEotBuffs().isEmpty()) << "the hand cost static was granted";
+    EXPECT_FALSE(game->buffs().getEotBuffs().isEmpty()) << "the hand cost static was granted";
     ASSERT_EQ(moveByCommand(p, morph, ZoneNames::HAND, ZoneNames::STACK, true), Response::RespOk);
     ASSERT_TRUE(morph->getFaceDown());
     setPool(p, "x", 3);
@@ -613,7 +613,7 @@ TEST_F(MorphTest, HandGrantedFaceDownCostStaticKeepsOwnNameHiddenInDoubt)
     ASSERT_NE(rally, nullptr);
     GameEventStorage resolveGes;
     ASSERT_EQ(resolve(p, rally, resolveGes), Response::RespOk);
-    EXPECT_FALSE(game->getEotBuffs().isEmpty()) << "the hand cost static was granted";
+    EXPECT_FALSE(game->buffs().getEotBuffs().isEmpty()) << "the hand cost static was granted";
     ASSERT_EQ(moveByCommand(p, morph, ZoneNames::HAND, ZoneNames::STACK, true), Response::RespOk);
     ASSERT_TRUE(morph->getFaceDown());
     setPool(p, "x", 3);

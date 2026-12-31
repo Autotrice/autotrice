@@ -1215,7 +1215,7 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
         event.set_phase_stops(getPhaseStops(recipient->getPlayerId()));
     }
     if (automateCardEffects &&
-        (!rules->effectStatics.isEmpty() || !rules->endStepDuties.isEmpty() || !getEotBuffs().isEmpty())) {
+        (!rules->effectStatics.isEmpty() || !rules->endStepDuties.isEmpty() || !buffs().getEotBuffs().isEmpty())) {
         if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
             for (const QString &effectText :
                  serverrules::effectDescriptions(const_cast<Server_Game *>(this), *library)) {
@@ -3647,122 +3647,6 @@ QList<QPair<int, int>> Server_Game::offerCastTriggers(GameEventStorage &ges, int
     return made;
 }
 
-void Server_Game::removeEotBuffs(const QList<EndOfTurnBuff> &buffs)
-{
-    followBuffTargets(rules->eotBuffs);
-    for (const EndOfTurnBuff &buff : buffs) {
-        rules->eotBuffs.removeOne(buff);
-    }
-}
-
-void Server_Game::pruneEotBuffsOf(int playerId, int cardId, Server_Card *card)
-{
-    // S5-1: the card is between zones: still the old object, with its old id and zone-change count. Where it ends up
-    // (on another player's battlefield it is the same object, CR 400.7) is looked up by followBuffTargets.
-    const quintptr cardKey = card ? card->getSerial() : 0;
-    const auto moves = [&](int onPlayer, int withId, const QPointer<QObject> &object, int zoneChanges) {
-        return zoneChanges >= 0 // it already moved once in this command, so its place is out of date
-                   ? card && object == card && zoneChanges == card->getZoneChanges()
-                   : onPlayer == playerId && withId == cardId;
-    };
-    for (int i = rules->eotBuffs.size() - 1; i >= 0; --i) {
-        EndOfTurnBuff &buff = rules->eotBuffs[i];
-        if (card && buff.mustBlockAttackerCardId != -1 &&
-            moves(buff.mustBlockAttackerPlayerId, buff.mustBlockAttackerCardId, buff.mustBlockAttackerCard,
-                  buff.mustBlockAttackerZoneChanges)) {
-            if (buff.recordedAttackerCardId < 0) {
-                buff.recordedAttackerPlayerId = playerId;
-                buff.recordedAttackerCardId = cardId;
-            }
-            buff.mustBlockAttackerCard = card;
-            buff.mustBlockAttackerZoneChanges = card->getZoneChanges();
-            buff.mustBlockAttackerCardId = EndOfTurnBuff::kOffBattlefield;
-        }
-        if (!moves(buff.targetPlayerId, buff.targetCardId, buff.targetCard, buff.targetZoneChanges)) {
-            continue;
-        }
-        buff.targetPlayerId = playerId;
-        buff.targetCardId = cardId;
-        if (card && !grantedLinesOf(buff, GrantedLineKind::Triggers).isEmpty() &&
-            rules->departedTriggerBuffs.size() < 32) {
-            rules->departedTriggerBuffs.append({cardKey, buff});
-        }
-        if (!card && !buff.duration.card) {
-            rules->eotBuffs.removeAt(i);
-            continue;
-        }
-        if (!buff.duration.card) {
-            if (buff.recordedCardId < 0) {
-                buff.recordedPlayerId = playerId;
-                buff.recordedCardId = cardId;
-            }
-            buff.targetCard = card;
-            buff.targetZoneChanges = card->getZoneChanges();
-        }
-        buff.targetCardId = EndOfTurnBuff::kOffBattlefield;
-    }
-}
-
-void Server_Game::holdStackBuffs(int playerId, int cardId, Server_Card *card)
-{
-    followBuffTargets(rules->eotBuffs);
-    for (EndOfTurnBuff &buff : rules->eotBuffs) {
-        if (!buff.keptFromStack) {
-            continue;
-        }
-        const bool onSpell =
-            buff.keptOnZoneChanges >= 0 && buff.targetCard == card && buff.keptOnZoneChanges == card->getZoneChanges();
-        const bool onPermanent =
-            buff.keptOnZoneChanges < 0 && buff.targetPlayerId == playerId && buff.targetCardId == cardId;
-        if (!onSpell && !onPermanent) {
-            continue;
-        }
-        // The first place it had is how the undo step of the effect names it.
-        if (buff.recordedCardId < 0) {
-            buff.recordedPlayerId = playerId;
-            buff.recordedCardId = cardId;
-        }
-        // Between zones: on no card id, so the battlefield pruning leaves it alone.
-        buff.targetCard = card;
-        buff.keptOnZoneChanges = card->getZoneChanges();
-        buff.targetCardId = EndOfTurnBuff::kOffBattlefield;
-    }
-}
-
-void Server_Game::settleStackBuffs(Server_Card *card)
-{
-    const Server_CardZone *zone = card->getZone();
-    const bool onTable = zone->getName() == QLatin1String(ZoneNames::TABLE);
-    bool moved = false;
-    for (EndOfTurnBuff &buff : rules->eotBuffs) {
-        // targetZoneChanges >= 0: pruned by this move (it left the battlefield), not held.
-        if (!buff.keptFromStack || buff.targetCard != card || buff.targetCardId != EndOfTurnBuff::kOffBattlefield ||
-            buff.targetZoneChanges >= 0) {
-            continue;
-        }
-        buff.targetPlayerId = zone->getPlayer()->getPlayerId();
-        buff.targetCardId = card->getId();
-        buff.keptOnZoneChanges = onTable ? -1 : card->getZoneChanges();
-        if (onTable) {
-            buff.targetCard = nullptr;
-        }
-        moved = true;
-    }
-    if (moved) {
-        serverrules::invalidateActiveEvalCache(this);
-    }
-}
-
-void Server_Game::restampStackBuffs(const Server_Card *card)
-{
-    for (EndOfTurnBuff &buff : rules->eotBuffs) {
-        if (buff.keptFromStack && buff.keptOnZoneChanges >= 0 && buff.targetCard == card) {
-            buff.keptOnZoneChanges = card->getZoneChanges();
-        }
-    }
-    serverrules::invalidateActiveEvalCache(this);
-}
-
 bool Server_Game::delayedOfferPending(int effectId) const
 {
     for (Server_Player *player : serverrules::livePlayers(this)) {
@@ -4004,297 +3888,12 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
     }
 }
 
-void Server_Game::eotDeltaOf(int playerId, int cardId, int &power, int &toughness) const
-{
-    power = 0;
-    toughness = 0;
-    for (const EndOfTurnBuff &buff : getEotBuffs()) {
-        if (buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
-            power += buff.addPower;
-            toughness += buff.addToughness;
-        }
-    }
-}
-
-QStringList Server_Game::eotKeywordsOf(int playerId, int cardId) const
-{
-    QStringList keywords;
-    for (const EndOfTurnBuff &buff : getEotBuffs()) {
-        if (buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
-            for (const QString &keyword : buff.addKeywords) {
-                if (!keywords.contains(keyword)) {
-                    keywords.append(keyword);
-                }
-            }
-            if (activePlayer == playerId) {
-                for (const QString &keyword : buff.controllerTurnKeywords) {
-                    if (!keywords.contains(keyword)) {
-                        keywords.append(keyword);
-                    }
-                }
-            }
-        }
-    }
-    return keywords;
-}
-
-int Server_Game::eotPtSwitchesOf(int playerId, int cardId) const
-{
-    int count = 0;
-    for (const EndOfTurnBuff &buff : getEotBuffs()) {
-        if (buff.targetPlayerId == playerId && buff.targetCardId == cardId &&
-            buff.addKeywords.contains(QString::fromLatin1(rules::kPumpSwitchPT))) {
-            ++count;
-        }
-    }
-    return count;
-}
-
-bool Server_Game::eotSetPtOf(int playerId, int cardId, int &power, int &toughness, bool *bothSides) const
-{
-    bool found = false;
-    bool sawPower = false;
-    bool sawToughness = false;
-    quint64 powerTs = 0;
-    quint64 toughnessTs = 0;
-    for (const EndOfTurnBuff &buff : getEotBuffs()) {
-        if (buff.setsPT && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
-            // A6: a live count has no stored number; recomputePtStatics reads it off the board.
-            if (buff.setsPower && !buff.livePower &&
-                (!sawPower || (buff.timestamp == 0 ? powerTs == 0 : buff.timestamp >= powerTs))) {
-                power = buff.setPower;
-                sawPower = true;
-                powerTs = buff.timestamp;
-            }
-            if (buff.setsToughness && !buff.liveToughness &&
-                (!sawToughness || (buff.timestamp == 0 ? toughnessTs == 0 : buff.timestamp >= toughnessTs))) {
-                toughness = buff.setToughness;
-                sawToughness = true;
-                toughnessTs = buff.timestamp;
-            }
-            found = true;
-        }
-    }
-    if (bothSides) {
-        *bothSides = sawPower && sawToughness;
-    }
-    return found;
-}
-
-QStringList Server_Game::eotTypesOf(int playerId, int cardId) const
-{
-    QStringList types;
-    for (const EndOfTurnBuff &buff : getEotBuffs()) {
-        if (buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
-            for (const QString &type : buff.addTypes) {
-                if (!types.contains(type)) {
-                    types.append(type);
-                }
-            }
-        }
-    }
-    return types;
-}
-
-QString Server_Game::eotSummaryOf(int playerId, int cardId) const
-{
-    int power = 0;
-    int toughness = 0;
-    eotDeltaOf(playerId, cardId, power, toughness);
-    QStringList parts;
-    if (power != 0 || toughness != 0) {
-        parts.append(QStringLiteral("%1%2/%3%4")
-                         .arg(power >= 0 ? QStringLiteral("+") : QString())
-                         .arg(power)
-                         .arg(toughness >= 0 ? QStringLiteral("+") : QString())
-                         .arg(toughness));
-    }
-    int setPower = 0;
-    int setToughness = 0;
-    if (eotSetPtOf(playerId, cardId, setPower, setToughness)) {
-        bool setsPower = false;
-        bool setsToughness = false;
-        for (const EndOfTurnBuff &buff : getEotBuffs()) {
-            if (buff.setsPT && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
-                setsPower = setsPower || (buff.setsPower && !buff.livePower);
-                setsToughness = setsToughness || (buff.setsToughness && !buff.liveToughness);
-            }
-        }
-        if (setsPower && setsToughness) {
-            parts.append(QStringLiteral("becomes %1/%2").arg(setPower).arg(setToughness));
-        } else if (setsPower) {
-            parts.append(QStringLiteral("power becomes %1").arg(setPower));
-        } else if (setsToughness) {
-            parts.append(QStringLiteral("toughness becomes %1").arg(setToughness));
-        }
-    }
-    const QStringList types = eotTypesOf(playerId, cardId);
-    bool removesCardTypes = false;
-    bool removesSubTypes = false;
-    QStringList removedTypes;
-    for (const EndOfTurnBuff &buff : getEotBuffs()) {
-        if (buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
-            removesCardTypes = removesCardTypes || buff.removeCardTypes;
-            removesSubTypes =
-                removesSubTypes || buff.removeSubTypes || buff.removeCreatureTypes || buff.removeLandTypes;
-            for (const QString &type : buff.removeTypes) {
-                if (!removedTypes.contains(type)) {
-                    removedTypes.append(type);
-                }
-            }
-        }
-    }
-    if (eotAllCreatureTypesOf(playerId, cardId)) {
-        parts.append(QStringLiteral("is every creature type"));
-    }
-    if (removesCardTypes) {
-        parts.append(QStringLiteral("loses its card types"));
-    } else if (removesSubTypes) {
-        parts.append(QStringLiteral("loses its subtypes"));
-    }
-    if (!removedTypes.isEmpty()) {
-        parts.append(QStringLiteral("loses ") + removedTypes.join(QLatin1Char(' ')));
-    }
-    if (!types.isEmpty()) {
-        parts.append((removesCardTypes ? QStringLiteral("becomes ") : QStringLiteral("is also ")) +
-                     types.join(QLatin1Char(' ')));
-    }
-    for (const EndOfTurnBuff &buff : getEotBuffs()) {
-        if (buff.changesColors && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
-            const QString names =
-                buff.colors.isEmpty() ? QStringLiteral("colorless") : buff.colors.join(QLatin1Char(' '));
-            parts.append((buff.overwriteColors ? QStringLiteral("becomes ") : QStringLiteral("is also ")) + names);
-        }
-    }
-    parts.append(eotKeywordsOf(playerId, cardId));
-    if (regenShieldsOf(playerId, cardId) > 0) {
-        parts.append(QStringLiteral("regeneration shield"));
-    }
-    if (const int shield = preventShieldOf(playerId, cardId); shield > 0) {
-        parts.append(shield >= EndOfTurnBuff::kPreventAll ? QStringLiteral("prevents all damage")
-                                                          : QStringLiteral("prevents the next %1 damage").arg(shield));
-    }
-    if (!combatDamageStep) {
-        // A combat-only shield is not counted by preventShieldOf outside the combat damage step; show it anyway.
-        qint64 combatOnly = 0;
-        for (const EndOfTurnBuff &buff : getEotBuffs()) {
-            if (buff.preventAmount > 0 && buff.preventCombatOnly && !buff.preventAnyVictim &&
-                buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
-                combatOnly += buff.preventAmount;
-            }
-        }
-        if (combatOnly > 0) {
-            parts.append(combatOnly >= EndOfTurnBuff::kPreventAll
-                             ? QStringLiteral("prevents all combat damage")
-                             : QStringLiteral("prevents the next %1 combat damage").arg(combatOnly));
-        }
-    }
-    return parts.join(QStringLiteral(", "));
-}
-
-bool Server_Game::eotApplyTypes(int playerId, int cardId, QStringList &types) const
-{
-    bool changed = false;
-    for (const EndOfTurnBuff &buff : getEotBuffs()) {
-        if (buff.targetPlayerId != playerId || buff.targetCardId != cardId) {
-            continue;
-        }
-        if (!buff.removeCardTypes && !buff.removeSubTypes && !buff.removeCreatureTypes && !buff.removeLandTypes &&
-            buff.removeTypes.isEmpty() && buff.addTypes.isEmpty()) {
-            continue;
-        }
-        rules::applyTypeChange(types, buff.removeCardTypes, buff.removeSubTypes, buff.removeCreatureTypes,
-                               buff.addTypes, buff.removeLandTypes, buff.removeTypes);
-        changed = true;
-    }
-    return changed;
-}
-
-bool Server_Game::eotAllCreatureTypesOf(int playerId, int cardId) const
-{
-    // Timestamp order (CR 613.7): a later Animate that removes the creature types (or every subtype or card type)
-    // undoes an earlier "is every creature type"; within one buff the removals come first.
-    bool all = false;
-    for (const EndOfTurnBuff &buff : getEotBuffs()) {
-        if (buff.targetPlayerId != playerId || buff.targetCardId != cardId) {
-            continue;
-        }
-        if (buff.removeCreatureTypes || buff.removeSubTypes || buff.removeCardTypes) {
-            all = false;
-        }
-        if (buff.allCreatureTypes) {
-            all = true;
-        }
-    }
-    return all;
-}
-
-bool Server_Game::eotApplyColors(int playerId, int cardId, QStringList &colors, bool *overwrote) const
-{
-    bool changed = false;
-    for (const EndOfTurnBuff &buff : getEotBuffs()) {
-        if (!buff.changesColors || buff.targetPlayerId != playerId || buff.targetCardId != cardId) {
-            continue;
-        }
-        if (buff.overwriteColors) {
-            colors = buff.colors;
-            if (overwrote) {
-                *overwrote = true;
-            }
-        } else {
-            for (const QString &color : buff.colors) {
-                if (!colors.contains(color)) {
-                    colors.append(color);
-                }
-            }
-        }
-        changed = true;
-    }
-    return changed;
-}
-
-bool Server_Game::preventShieldFrom(const EndOfTurnBuff &buff, const Server_Card *source)
-{
-    if (!buff.preventsOnlyFromSource()) {
-        return true;
-    }
-    const Server_CardZone *zone = source ? source->getZone() : nullptr;
-    return source && zone && source->getId() == buff.preventSourceCardId &&
-           zone->getPlayer()->getPlayerId() == buff.preventSourcePlayerId &&
-           source->getZoneChanges() == buff.preventSourceZoneChanges;
-}
-
-int Server_Game::preventShieldOf(int playerId, int cardId, const Server_Card *source, bool reflectOnly) const
-{
-    qint64 total = 0;
-    for (const EndOfTurnBuff &buff : getEotBuffs()) {
-        if (buff.preventAmount > 0 && (!reflectOnly || buff.preventReflect) &&
-            (combatDamageStep || !buff.preventCombatOnly) &&
-            (buff.preventAnyVictim || (buff.targetPlayerId == playerId && buff.targetCardId == cardId)) &&
-            (source ? preventShieldFrom(buff, source) : !(buff.preventAnyVictim && buff.preventsOnlyFromSource()))) {
-            total += buff.preventAmount;
-        }
-    }
-    return int(qMin<qint64>(total, EndOfTurnBuff::kPreventAll));
-}
-
-int Server_Game::regenShieldsOf(int playerId, int cardId) const
-{
-    int count = 0;
-    for (const EndOfTurnBuff &buff : getEotBuffs()) {
-        if (buff.regenShield && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
-            ++count;
-        }
-    }
-    return count;
-}
-
 void Server_Game::recomputeStatics(GameEventStorage &ges)
 {
     if (!automateCardEffects || !gameStarted) {
         return;
     }
-    rebindEndOfTurnBuffs();
+    buffs().rebindEndOfTurnBuffs();
     followBuffTargets(rules->eotBuffs);
     serverrules::DurationMoment sourceCheck;
     sourceCheck.kind = serverrules::DurationMoment::SourceCheck;
@@ -4341,7 +3940,7 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
     // PUMP-DURATIONS: buffs that last only while their source stays (tapped, under the same controller).
     const int eotBefore2 = rules->eotBuffs.size();
     for (int i = rules->eotBuffs.size() - 1; i >= 0; --i) {
-        if (rules->eotBuffs[i].duration.tiedToSource() && !buffSourceHolds(rules->eotBuffs[i])) {
+        if (rules->eotBuffs[i].duration.tiedToSource() && !buffs().buffSourceHolds(rules->eotBuffs[i])) {
             rules->eotBuffs.removeAt(i);
         }
     }
@@ -4362,7 +3961,7 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
         exileby::sync(this, ges);
         // #1225: tell clients when the lasting effects in force (emblems, until-end-of-turn effects) change.
         const bool anyEffect =
-            !rules->effectStatics.isEmpty() || !rules->endStepDuties.isEmpty() || !getEotBuffs().isEmpty();
+            !rules->effectStatics.isEmpty() || !rules->endStepDuties.isEmpty() || !buffs().getEotBuffs().isEmpty();
         const QStringList lines = anyEffect ? serverrules::effectDescriptions(this, *library) : QStringList();
         if (lines != rules->sentEffectLines) {
             rules->sentEffectLines = lines;
@@ -4373,22 +3972,6 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
             ges.enqueueGameEvent(event, -1);
         }
     }
-}
-
-bool Server_Game::buffSourceHolds(const EndOfTurnBuff &buff) const
-{
-    for (Server_Player *player : serverrules::livePlayers(this)) {
-        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *source : table ? table->getCards() : QList<Server_Card *>()) {
-            if (source->getSerial() == buff.duration.sourceKey) {
-                return source->getZoneChanges() == buff.duration.sourceZoneChanges &&
-                       (buff.duration.sourceController < 0 ||
-                        player->getPlayerId() == buff.duration.sourceController) &&
-                       (!buff.duration.sourceTapped || source->getTapped());
-            }
-        }
-    }
-    return false;
 }
 
 void EndStepDuty::setCard(const Server_Card *card)
@@ -4832,7 +4415,7 @@ void Server_Game::nameTokensAgain(const ResolveUndoStep &step)
 std::shared_ptr<EffectsBeforeDeaths> Server_Game::effectsBeforeDeaths()
 {
     auto before = std::make_shared<EffectsBeforeDeaths>();
-    before->buffs = getEotBuffs();
+    before->buffs = buffs().getEotBuffs();
     before->effects = rules->effectStatics;
     before->effectsNextMoment = effectsNextMoment();
     return before;
@@ -4845,7 +4428,7 @@ std::shared_ptr<const LeftEffects> Server_Game::effectsLeavingWith(const Server_
     left.returnsBefore = int(returnedAs.size());
     const auto key = card->getSerial();
     const bool token = card->getDestroyOnZoneChange();
-    for (const EndOfTurnBuff &buff : getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : buffs().getEotBuffs()) {
         // A perpetual effect stays with its card, unless that is a token.
         if (buff.targetPlayerId == playerId && buff.targetCardId == card->getId() &&
             (token || buff.duration.kind != serverrules::Duration::Kind::Perpetual)) {
@@ -6074,7 +5657,7 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
             for (int id : ids) {
                 removeEffectStaticById(id);
             }
-            removeEotBuffs(buffs);
+            this->buffs().removeEotBuffs(buffs);
             announce(Event_GameLogNotice::EFFECT_STATICS_ENDED, int(ids.size() + buffs.size()));
             break;
         }
@@ -8411,7 +7994,7 @@ Server_Game::checkGameEndShield(const Server_Player *player, const QString &reas
             }
         }
     }
-    for (const EndOfTurnBuff &buff : getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : buffs().getEotBuffs()) {
         if (!buff.cantLoseShield || buff.targetCardId < 0 || buff.targetPlayerId < 0 || buff.keptOnZoneChanges >= 0 ||
             (buff.targetPlayerId == player->getPlayerId()) == win) {
             continue;
@@ -9194,7 +8777,7 @@ bool Server_Game::passTurn(bool force)
                     }
                 }
             }
-            if (!getEotBuffs().isEmpty()) {
+            if (!buffs().getEotBuffs().isEmpty()) {
                 phaseTriggerMask = ~0u; // an Animate may have granted one
             }
         }
@@ -10726,7 +10309,7 @@ void removeCardFromGameZone(Server_Game *game,
         if (game->getCombat().isActive()) {
             combat::cardLeft(game, ges, holder->getPlayerId(), card->getId());
         }
-        game->pruneEotBuffsOf(holder->getPlayerId(), card->getId(), card);
+        game->buffs().pruneEotBuffsOf(holder->getPlayerId(), card->getId(), card);
     }
     zone->removeCard(card);
     Event_DestroyCard event;
@@ -12034,12 +11617,6 @@ const QList<EndStepDuty> &Server_Game::getEndStepDuties() const
     return rules->endStepDuties;
 }
 
-const QList<EndOfTurnBuff> &Server_Game::getEotBuffs() const
-{
-    followBuffTargets(rules->eotBuffs); // S5-1: a card may have moved earlier in this command
-    return rules->eotBuffs;
-}
-
 quint64 Server_Game::nextTimestamp()
 {
     return ++rules->nextTimestamp;
@@ -12345,105 +11922,6 @@ bool Server_Game::evaluateLayer2(GameEventStorage &ges, const char *noticeReason
         }
     }
     return moved;
-}
-
-void Server_Game::addEotBuffs(const QList<EndOfTurnBuff> &buffs)
-{
-    quint64 stamp = 0;
-    for (EndOfTurnBuff buff : buffs) {
-        if (buff.timestamp == 0) {
-            if (stamp == 0) {
-                stamp = nextTimestamp();
-            }
-            buff.timestamp = stamp;
-        }
-        if (buff.targetSerial == 0) {
-            if (const auto *held = qobject_cast<const Server_Card *>(buff.targetCard.data())) {
-                buff.targetSerial = held->getSerial();
-            } else if (buff.targetCardId >= 0) {
-                auto *holder = qobject_cast<Server_Player *>(getPlayers().value(buff.targetPlayerId, nullptr));
-                Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
-                if (const Server_Card *card = table ? table->getCard(buff.targetCardId) : nullptr) {
-                    buff.targetSerial = card->getSerial();
-                }
-            }
-        }
-        if (buff.mustBlockAttackerSerial == 0) {
-            if (const auto *held = qobject_cast<const Server_Card *>(buff.mustBlockAttackerCard.data())) {
-                buff.mustBlockAttackerSerial = held->getSerial();
-            } else if (buff.mustBlockAttackerCardId >= 0) {
-                auto *holder =
-                    qobject_cast<Server_Player *>(getPlayers().value(buff.mustBlockAttackerPlayerId, nullptr));
-                Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
-                if (const Server_Card *card = table ? table->getCard(buff.mustBlockAttackerCardId) : nullptr) {
-                    buff.mustBlockAttackerSerial = card->getSerial();
-                }
-            }
-        }
-        rules->eotBuffs.append(buff);
-    }
-}
-
-void Server_Game::rebindEndOfTurnBuffs() const
-{
-    if (rules->eotBuffs.isEmpty()) {
-        return;
-    }
-    // One pass over the live zones per recompute, not one scan per buff.
-    QHash<quintptr, const Server_Card *> onTable;
-    for (Server_Player *player : serverrules::livePlayers(this)) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            onTable.insert(card->getSerial(), card);
-        }
-    }
-    const auto find = [&onTable](quintptr serial) -> const Server_Card * {
-        return serial == 0 ? nullptr : onTable.value(serial, nullptr);
-    };
-    for (EndOfTurnBuff &buff : rules->eotBuffs) {
-        if (buff.targetSerial != 0 && buff.targetCardId >= 0) {
-            const Server_Card *card = find(buff.targetSerial);
-            if (card) {
-                const Server_CardZone *zone = card->getZone();
-                const int newPlayer = zone->getPlayer()->getPlayerId();
-                const int newCard = card->getId();
-                if (buff.targetPlayerId != newPlayer || buff.targetCardId != newCard) {
-                    if (buff.recordedCardId < 0) {
-                        buff.recordedPlayerId = buff.targetPlayerId;
-                        buff.recordedCardId = buff.targetCardId;
-                    }
-                    buff.targetPlayerId = newPlayer;
-                    buff.targetCardId = newCard;
-                }
-            }
-        }
-        if (buff.mustBlockAttackerSerial != 0 && buff.mustBlockAttackerCardId >= 0) {
-            const Server_Card *card = find(buff.mustBlockAttackerSerial);
-            if (card) {
-                const Server_CardZone *zone = card->getZone();
-                const int newPlayer = zone->getPlayer()->getPlayerId();
-                const int newCard = card->getId();
-                if (buff.mustBlockAttackerPlayerId != newPlayer || buff.mustBlockAttackerCardId != newCard) {
-                    if (buff.recordedAttackerCardId < 0) {
-                        buff.recordedAttackerPlayerId = buff.mustBlockAttackerPlayerId;
-                        buff.recordedAttackerCardId = buff.mustBlockAttackerCardId;
-                    }
-                    buff.mustBlockAttackerPlayerId = newPlayer;
-                    buff.mustBlockAttackerCardId = newCard;
-                }
-            }
-        }
-    }
-}
-
-const QList<QPair<quintptr, EndOfTurnBuff>> &Server_Game::getDepartedTriggerBuffs() const
-{
-    return rules->departedTriggerBuffs;
-}
-
-void Server_Game::clearDepartedTriggerBuffs()
-{
-    rules->departedTriggerBuffs.clear();
 }
 
 const QList<EffectStatic> &Server_Game::getEffectStatics() const

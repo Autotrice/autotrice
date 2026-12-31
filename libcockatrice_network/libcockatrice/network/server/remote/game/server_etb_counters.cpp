@@ -155,7 +155,7 @@ void applyEtbRollPt(Server_Game *game,
     if (undoSteps) {
         effecthandlers::addEotBuffsWithUndo(game, {buff}, *undoSteps);
     } else {
-        game->addEotBuffs({buff});
+        game->buffs().addEotBuffs({buff});
     }
 }
 } // namespace

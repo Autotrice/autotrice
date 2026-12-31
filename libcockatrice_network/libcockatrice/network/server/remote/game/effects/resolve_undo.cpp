@@ -1087,7 +1087,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         Server_Card *takenBack = casterStack->getCard(record.spellCardId);
         restoreCardState(stackOwner, ZoneNames::STACK, takenBack, record.spellSnapshot, ges);
         if (takenBack) {
-            game->restampStackBuffs(takenBack);
+            game->buffs().restampStackBuffs(takenBack);
         }
         spellBack = takenBack; // its targets and arrows come back below, like any other spell's
     }

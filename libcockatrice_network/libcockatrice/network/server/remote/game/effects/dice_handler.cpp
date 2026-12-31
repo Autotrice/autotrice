@@ -365,7 +365,7 @@ public:
     }
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
-        game->removeEotBuffs(step.addedBuffs);
+        game->buffs().removeEotBuffs(step.addedBuffs);
         if (step.data.contains(QStringLiteral("adjustEpoch"))) {
             Server_AbstractPlayer *owner = game->getPlayer(step.playerId);
             Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;

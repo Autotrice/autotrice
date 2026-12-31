@@ -212,7 +212,7 @@ QString planPumpArm(PlanArmContext &arm,
             }
             proto.duration.sourceKey = sourcePermanent->getSerial();
             proto.duration.sourceZoneChanges = sourcePermanent->getZoneChanges();
-            durationOver = !handlerContext.game->buffSourceHolds(proto);
+            durationOver = !handlerContext.game->buffs().buffSourceHolds(proto);
         } else if (duration == QLatin1String("UntilYourNextTurn") || duration == QLatin1String("UntilYourNextUpkeep")) {
             // UntilYourNextUpkeep ends at the untap step, which only precedes the upkeep (no priority between).
             if (!caster) {
@@ -235,7 +235,7 @@ QString planPumpArm(PlanArmContext &arm,
             if (duration == QLatin1String("AsLongAsControl")) {
                 proto.duration.sourceController = caster->getPlayerId();
             }
-            durationOver = !handlerContext.game->buffSourceHolds(proto);
+            durationOver = !handlerContext.game->buffs().buffSourceHolds(proto);
             if (durationOver) {
                 // Said out loud: a tap cost paid late by hand would otherwise look like a lost pump.
                 arm.skippedWarnings.append(
@@ -787,7 +787,7 @@ void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep>
 
 void undoPumpStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges)
 {
-    game->removeEotBuffs(step.addedBuffs);
+    game->buffs().removeEotBuffs(step.addedBuffs);
     if (step.data.contains(QStringLiteral("endStepDuty"))) {
         game->removeEndStepDuty(step.playerId, step.cardId); // PUMP-TAIL
     }

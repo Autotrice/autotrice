@@ -156,7 +156,7 @@ QStringList gateKeywordsRead(const rules::StaticCondition &condition)
 /// until-end-of-turn grant or loss, a copy's exception, a counter, suspend's haste, suspect's menace.
 bool otherSourceOf(Server_Game *game, const QString &name)
 {
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (anyKeywordIs(buff.addKeywords, name) || anyKeywordIs(buff.controllerTurnKeywords, name) ||
             anyKeywordIs(buff.removeKeywords, name)) {
             return true;
@@ -214,7 +214,7 @@ QStringList keywordsSoFar(Server_Game *game,
     }
     const int playerId = card->getZone()->getPlayer()->getPlayerId();
     if (loss.kind == AbilityLossKind::None) {
-        for (const QStringList &more : {game->eotKeywordsOf(playerId, card->getId()), granted}) {
+        for (const QStringList &more : {game->buffs().eotKeywordsOf(playerId, card->getId()), granted}) {
             for (const QString &keyword : more) {
                 if (!list.contains(keyword)) {
                     list.append(keyword);
@@ -222,7 +222,7 @@ QStringList keywordsSoFar(Server_Game *game,
             }
         }
     } else {
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.targetPlayerId != playerId || buff.targetCardId != card->getId()) {
                 continue;
             }
@@ -246,7 +246,7 @@ QStringList keywordsSoFar(Server_Game *game,
             }
         }
     }
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
             for (const QString &lost : buff.removeKeywords) {
                 list.removeIf([&lost](const QString &keyword) { return rules::keywordRemovalMatches(lost, keyword); });
@@ -541,7 +541,7 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                 }
                 addCounterKeywords(card, keywords);
                 if (zone->getPlayer()) {
-                    for (const QString &have : game->eotKeywordsOf(zone->getPlayer()->getPlayerId(), card->getId())) {
+                    for (const QString &have : game->buffs().eotKeywordsOf(zone->getPlayer()->getPlayerId(), card->getId())) {
                         if (!keywords.contains(have)) {
                             keywords.append(have);
                         }
@@ -761,7 +761,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     }
     if (loss.kind != AbilityLossKind::None && card->getZone() && card->getZone()->getPlayer()) {
         const int playerId = card->getZone()->getPlayer()->getPlayerId();
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.targetPlayerId == playerId && buff.targetCardId == card->getId() &&
                 grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities) == GrantedSurvival::Unknown) {
                 const QStringList buffKeywords = turnGatedKeywords(game, buff);
@@ -1482,7 +1482,7 @@ bool hasGrantedBlitz(Server_Game *game, const rules::CardScriptLibrary &library,
 {
     QStringList keywords = grantedStackKeywordsOf(game, library, card).keywords;
     // A perpetual pump gave it to the card in hand (Riveteers Provocateur) and follows it here.
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.duration.card.data() == card) {
             keywords += buff.addKeywords;
         }
@@ -1514,7 +1514,7 @@ void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library,
     // Only a card a buff names has a summary, except while a prevention shield covers every victim.
     QSet<QPair<int, int>> buffed;
     bool shieldForAll = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         buffed.insert({buff.targetPlayerId, buff.targetCardId});
         shieldForAll = shieldForAll || (buff.preventAmount > 0 && buff.preventAnyVictim);
     }
@@ -1526,7 +1526,7 @@ void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library,
         const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
             const QString eotBuffs = shieldForAll || buffed.contains({playerId, card->getId()})
-                                         ? game->eotSummaryOf(playerId, card->getId())
+                                         ? game->buffs().eotSummaryOf(playerId, card->getId())
                                          : QString();
             const QStringList keywords = shownGrantedKeywords(game, library, card);
             const AttackRequirementMarker marker = markers.value(card);
@@ -1679,7 +1679,7 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
         if (game && game->getAutomateCardEffects() && zone->getName() == ZoneNames::TABLE) {
             uncertain = grantedKeywordsOf(game, library, card).uncertainKeywords;
             const int playerId = zone->getPlayer()->getPlayerId();
-            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
                 if (buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
                     for (const QString &lost : buff.removeKeywords) {
                         uncertain.removeIf(
