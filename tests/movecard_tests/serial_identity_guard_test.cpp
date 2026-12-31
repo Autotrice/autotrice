@@ -322,6 +322,8 @@ TEST(SerialIdentityGuard, NoCardIdSetSpansEveryPlayer)
         {QStringLiteral("server_mana.cpp|tapIds"), QStringLiteral("the player's own permanents")},
         {QStringLiteral("server_mana.cpp|beholdInHand"), QStringLiteral("the player's own hand and battlefield")},
         {QStringLiteral("effects/zone_handler.cpp|taken"), QStringLiteral("the caster's own zones (craft)")},
+        {QStringLiteral("effects/tap_untap_handler.cpp|powerOf"),
+         QStringLiteral("the caster's own battlefield (station); the file's other loops are separate functions")},
     };
     const QRegularExpression declaration(QStringLiteral(
         "\\b(QSet\\s*<\\s*int\\s*>|QHash\\s*<\\s*int\\s*,[^;]*>|QMap\\s*<\\s*int\\s*,[^;]*>)\\s+([A-Za-z_]"

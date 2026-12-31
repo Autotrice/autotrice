@@ -776,7 +776,13 @@ const Server_Card *unreadPreventionExtra(Server_Game *game,
         bool known = false;
         const int toughness =
             pt.contains(QLatin1Char('/')) ? pt.section(QLatin1Char('/'), 1).trimmed().toInt(&known) : 0;
-        if (!known || victimCard->getDamage() + amount >= toughness) {
+        // CR 120.6: lethal when the marked damage with this damage reaches the toughness.
+        const creaturedamage::LethalVerdict verdict =
+            known ? creaturedamage::lethalVerdict(library, victimCard, victimCard->getDamage() + amount, toughness,
+                                                  amount, false, victimCard->getDamage())
+                  : creaturedamage::LethalVerdict::Lethal;
+        if (verdict == creaturedamage::LethalVerdict::Lethal ||
+            verdict == creaturedamage::LethalVerdict::SourceUnknown) {
             return victimCard;
         }
     }

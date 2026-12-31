@@ -201,6 +201,22 @@ bool madeOwnRecord(Server_Game *game, const State &state)
     return game->getResolvesRecorded() != state.chainResolves || state.joinedRecord;
 }
 
+/// The work so far is owed to a resolve record: one the command made or joined, an open prompt that makes a record, or
+/// the paused resolve the command runs (its caster's command, or the answer): that record's delta covers it from the
+/// command's start, so no Snapshot entry takes it as well. Another player's command during the pause is not owed to it;
+/// processGameCommand moves the pause's baseline past that command's own entries.
+bool recordOwesWork(Server_Game *game, const State &state)
+{
+    if (madeOwnRecord(game, state)) {
+        return true;
+    }
+    const PendingResolve *open = game->getPendingResolve();
+    if (open && open->paused) {
+        return state.promptAnswerCmd || state.outerActor == open->casterId;
+    }
+    return promptMakesRecord(game);
+}
+
 /// The entry of the open command's own work: with the payment it takes back, when keepEntry named one.
 std::shared_ptr<const gamestate::GameStateDelta>
 commandDelta(const State &state, const gamestate::GameStateSnapshot &before, const gamestate::GameStateSnapshot &after)
@@ -251,7 +267,7 @@ void closeChainSegment(Server_Game *game,
 void flushCommandWork(Server_Game *game, State &state)
 {
     // While such a prompt is open the command's finish() pushes no entry either (see processGameCommand).
-    if (madeOwnRecord(game, state) || promptMakesRecord(game)) {
+    if (recordOwesWork(game, state)) {
         return;
     }
     if (state.forgetting) {
@@ -322,7 +338,7 @@ void Scope::finish(bool keep)
     open = false;
     State &state = game->undoState();
     if (child) {
-        if (keep && !state.forgetting && !madeOwnRecord(game, state)) {
+        if (keep && !state.forgetting && !recordOwesWork(game, state)) {
             closeChainSegment(game, state, label, actorId, false);
         }
         return;
@@ -356,7 +372,7 @@ void closeSegment(Server_Game *game)
 void closeStep(Server_Game *game, const QString &label)
 {
     State &state = game->undoState();
-    if (state.scopeDepth == 0 || !state.cursor || state.forgetting || madeOwnRecord(game, state)) {
+    if (state.scopeDepth == 0 || !state.cursor || state.forgetting || recordOwesWork(game, state)) {
         return;
     }
     flushCommandWork(game, state);
