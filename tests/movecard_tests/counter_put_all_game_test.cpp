@@ -453,7 +453,7 @@ TEST_F(CounterPutAllGameTest, ATargetedSetAimedAtTwoPlayersIsRefused)
     aimAt(players[0], spell, players[1]);
     aimAt(players[0], spell, players[0]);
     GameEventStorage ges;
-    resolve(players[0], spell, ges);
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError); // refused: a notice and the spell stays
     EXPECT_FALSE(noticesOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
     EXPECT_EQ(plusCounters(mine), 0);
     EXPECT_EQ(plusCounters(theirs), 0);
