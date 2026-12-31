@@ -608,9 +608,7 @@ public:
             QList<Server_Card *> chosen = hand->getCards();
             if (kind == DiscardRandom && chosen.size() > amount) {
                 // Partial Fisher-Yates on the server's RNG: the first `amount` of the shuffled hand.
-                for (int i = 0; i < amount; ++i) {
-                    chosen.swapItemsAt(i, int(rng->rand(i, chosen.size() - 1)));
-                }
+                randompick::partialShuffle(chosen, amount);
                 chosen = chosen.mid(0, amount);
             }
             for (Server_Card *c : chosen) {

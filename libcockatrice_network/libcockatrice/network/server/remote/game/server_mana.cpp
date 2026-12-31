@@ -7646,7 +7646,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                              GameEventStorage *ges) const
 {
     CostPayResult result;
-    result.cardName = spell->getFaceDown() ? QString() : spell->getName();
+    result.cardName = effecthandlers::sourceLabelOf(spell);
     bool escapeApplied = false; // priced with its Escape cost
     // KW-PROTOTYPE: the prototyped state is set as soon as the prototype cost is chosen, so the cost changes and the
     // spend restrictions that follow read the spell's prototyped colour, mana value and P/T (CR 601.2b, 718.3a). Any

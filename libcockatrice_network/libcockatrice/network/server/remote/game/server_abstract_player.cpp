@@ -3717,7 +3717,7 @@ Server_AbstractPlayer::cmdDumpZone(const Command_DumpZone &cmd, ResponseContaine
 
     for (qsizetype findId = cardRange.first; findId < cardRange.second; ++findId) {
         Server_Card *card = cards.at(findId);
-        QString displayedName = card->getFaceDown() ? QString() : card->getName();
+        QString displayedName = effecthandlers::sourceLabelOf(card);
         ServerInfo_Card *cardInfo = zoneInfo->add_card_list();
         if (!card->getFaceDown()) {
             cardInfo->set_provider_id(card->getProviderId().toStdString());
@@ -3822,12 +3822,8 @@ Response::ResponseCode Server_AbstractPlayer::cmdRevealRandomCards(const Command
 
     // Partial Fisher-Yates on a copy: each physical card can appear only once,
     // and the hand's order and contents stay unchanged.
-    QList<Server_Card *> cardsToReveal;
-    for (int i = 0; i < cmd.number_of_cards(); ++i) {
-        const int selected = rng->rand(i, candidates.size() - 1);
-        candidates.swapItemsAt(i, selected);
-        cardsToReveal.append(candidates.at(i));
-    }
+    randompick::partialShuffle(candidates, cmd.number_of_cards());
+    const QList<Server_Card *> cardsToReveal = candidates.mid(0, cmd.number_of_cards());
 
     // -2 in the public event tells other participants only how many cards were revealed.
     return revealCards(zone, cardsToReveal, {-2}, cmd.has_player_id(), cmd.player_id(), false, ges);
@@ -3864,7 +3860,7 @@ Server_AbstractPlayer::cmdRevealCards(const Command_RevealCards &cmd, ResponseCo
             return Response::RespContextError;
         }
 
-        cardsToReveal.append(zone->getCards().at(rng->rand(0, zone->getCards().size() - 1)));
+        cardsToReveal.append(zone->getCards().at(randompick::index(zone->getCards().size())));
     } else {
         for (auto cardId : cmd.card_id()) {
             Server_Card *card = zone->getCard(cardId);
