@@ -7,21 +7,20 @@
 #include "effect_support.h"
 #include "game_state_snapshot.h"
 #include "server_abstract_player.h"
+#include "server_card.h"
+#include "server_cardzone.h"
 #include "server_combat.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_player.h"
-#include "server_cardzone.h"
-#include "server_eval_cache.h"
 #include "server_rules_support.h"
-#include "server_card.h"
 #include "undo_entries.h"
-
-#include <libcockatrice/rules/card_script_library.h>
-#include <optional>
 
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <optional>
 
 using effecthandlers::findLivePlayer;
 

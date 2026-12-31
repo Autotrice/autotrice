@@ -130,8 +130,8 @@ static ServerInfo_Prompt promptOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Beast", "Test Soldier", "Test Engineer", "Test Engineer", "Test Engineer", "Test Mint",
-          "Test Tremors", "Test Blade"}) {
+    for (const char *name : {"Test Beast", "Test Soldier", "Test Engineer", "Test Engineer", "Test Engineer",
+                             "Test Mint", "Test Tremors", "Test Blade"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -514,7 +514,8 @@ TEST_F(TokenMemoryPauseTest, ACopyBecomesACopyAgainOnLaterResolves)
     Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
     for (int turn = 1; turn <= 3; ++turn) {
         GameEventStorage ges;
-        ASSERT_EQ(resolveByCommand(players[0], put(players[0], "Test Engineer", ZoneNames::STACK), ges), Response::RespOk);
+        ASSERT_EQ(resolveByCommand(players[0], put(players[0], "Test Engineer", ZoneNames::STACK), ges),
+                  Response::RespOk);
         ASSERT_NE(game->getPendingResolve(), nullptr) << turn;
         ASSERT_TRUE(answerWithCard(game, players[0], treasure)) << turn;
         EXPECT_EQ(game->getPendingResolve(), nullptr) << turn;
