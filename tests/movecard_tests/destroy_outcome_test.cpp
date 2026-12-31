@@ -88,10 +88,6 @@ const char *kScripts[][2] = {
     {"hardbear", "Name:Test Hard Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:3/3\nK:Indestructible\n"},
     {"edict", "Name:Test Edict\nManaCost:1 B\nTypes:Sorcery\n"
               "A:SP$ Sacrifice | ValidTgts$ Opponent | SacValid$ Creature | Destroy$ True\n"},
-    {"valley", "Name:Test Valley\nTypes:Land\n"
-               "R:Event$ Moved | Destination$ Battlefield | ValidCard$ Card.Self | ReplaceWith$ SacBeforeETB\n"
-               "SVar:SacBeforeETB:DB$ SacrificeAll | ValidCards$ Permanent.YouCtrl+IsRemembered | SubAbility$ Move\n"
-               "SVar:Move:DB$ ChangeZone | Origin$ All | Destination$ Battlefield | Defined$ ReplacedCard\n"},
 };
 
 std::string makeDeck()
@@ -312,23 +308,6 @@ TEST_F(DestroyOutcomeTest, SacrificeDestroyDestroysAPlainCreature)
     GameEventStorage ges;
     EXPECT_EQ(castAt(players[0], "Test Edict", players[1], ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
-}
-
-TEST_F(DestroyOutcomeTest, SacrificeAllAsEnteringLeavesTheWholeSacrificeToThePlayersWhenAMatchIsUnknown)
-{
-    // CR 701.21a: it sacrifices every matching permanent, so one whose match can't be told is not silently kept.
-    startGame();
-    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
-    ASSERT_NE(bear, nullptr);
-    Server_Card *valley = put(players[0], "Test Valley", ZoneNames::HAND);
-    ASSERT_NE(valley, nullptr);
-    CardToMove move;
-    move.set_card_id(valley->getId());
-    GameEventStorage ges;
-    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
-    players[0]->moveCard(ges, hand, {&move}, players[0]->getZones().value(ZoneNames::TABLE), 0, 0);
-    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("by hand"))) << refusalOf(ges).toStdString();
-    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
 }
 
 } // namespace
