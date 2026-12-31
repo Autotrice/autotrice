@@ -435,15 +435,20 @@ bool sameText(const QString &a, const QString &b)
 
 bool sameFaceContent(const CardFace &a, const CardFace &b)
 {
-    // A field added to CardFace must be added here too, or an edit to it leaves every per-face cache stale
-    // (SameFaceContentTest.EveryFieldCounts lists them). The lists and the map already skip shared data.
-    return sameText(a.name, b.name) && sameText(a.manaCost, b.manaCost) && sameText(a.types, b.types) &&
-           sameText(a.pt, b.pt) && sameText(a.loyalty, b.loyalty) && sameText(a.colors, b.colors) &&
-           sameText(a.oracle, b.oracle) && sameText(a.copyFaceFrom, b.copyFaceFrom) &&
-           a.prepareSpell == b.prepareSpell && sameText(a.specializeColor, b.specializeColor) &&
-           a.keywords == b.keywords && a.abilities == b.abilities && a.triggers == b.triggers &&
-           a.statics == b.statics && a.replacements == b.replacements && a.svars == b.svars &&
-           a.unknownKeys == b.unknownKeys;
+    // These bindings name every member of CardFace, so adding one stops the build here. Compare it below (or an edit
+    // to it leaves every per-face cache stale) and give it an edit in SameFaceContentTest.EveryFieldCounts.
+    // specCache holds the caches and is not contents. The lists and the map already skip shared data.
+    const auto &[name, manaCost, types, pt, loyalty, colors, oracle, copyFaceFrom, keywords, abilities, triggers,
+                 statics, replacements, svars, unknownKeys, prepareSpell, specializeColor, specCache] = a;
+    const auto &[name2, manaCost2, types2, pt2, loyalty2, colors2, oracle2, copyFaceFrom2, keywords2, abilities2,
+                 triggers2, statics2, replacements2, svars2, unknownKeys2, prepareSpell2, specializeColor2,
+                 specCache2] = b;
+    return sameText(name, name2) && sameText(manaCost, manaCost2) && sameText(types, types2) && sameText(pt, pt2) &&
+           sameText(loyalty, loyalty2) && sameText(colors, colors2) && sameText(oracle, oracle2) &&
+           sameText(copyFaceFrom, copyFaceFrom2) && prepareSpell == prepareSpell2 &&
+           sameText(specializeColor, specializeColor2) && keywords == keywords2 && abilities == abilities2 &&
+           triggers == triggers2 && statics == statics2 && replacements == replacements2 && svars == svars2 &&
+           unknownKeys == unknownKeys2;
 }
 
 bool CardFace::basePowerToughness(int &power, int &toughness) const

@@ -193,6 +193,7 @@ TEST(FaceCacheContentsTest, ACopySharesAnswersUntilItIsEdited)
 
 // sameFaceContent is what every per-face cache asks (and the server's caches of derived faces). Each field of CardFace
 // must count: one it forgot would leave an edit of that field unseen.
+// sameFaceContent and ScriptAbility's == stop compiling when a member is added; give the new member an edit here.
 TEST(SameFaceContentTest, EveryFieldCounts)
 {
     const CardFace base =
@@ -258,10 +259,9 @@ TEST(SameFaceContentTest, ServerFaceCachesAskSameFace)
             const auto m = match.next();
             // A function's own `cache` is used where it is declared; a store's member where the store is asked for it.
             const QString name = m.captured(1);
-            const QRegularExpression use(
-                name == QStringLiteral("cache")
-                    ? QRegularExpression::escape(m.captured(0))
-                    : QStringLiteral(R"(derivedFacesOf\(library\)\.%1\b)").arg(name));
+            const QRegularExpression use(name == QStringLiteral("cache")
+                                             ? QRegularExpression::escape(m.captured(0))
+                                             : QStringLiteral(R"(derivedFacesOf\(library\)\.%1\b)").arg(name));
             int uses = 0;
             for (auto at = use.globalMatch(text); at.hasNext();) {
                 const auto u = at.next();
