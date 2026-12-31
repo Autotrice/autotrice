@@ -351,6 +351,18 @@ struct EffectPlanContext
     std::function<void(const Server_Player *, effectsupport::DrawCheckContext &)> bodyDrawCheck;
     /// #3109: the cards earlier Discard links of this plan take from a hand (still there now, or drawn by the plan).
     const QSet<const Server_Card *> *plannedDiscarded = nullptr;
+    /// #2906: the player who will control a stack object once the earlier links of this plan have run (a ControlSpell
+    /// hands the spell over). A later link that judges the spell's new targets "for its controller" reads it through
+    /// spellControllerAfterPlan(), not the stack the spell still sits on while planning.
+    QHash<const Server_Card *, Server_Player *> *plannedSpellController = nullptr;
+    /// Who controls @p spell once the earlier links of this plan ran: the player a planned ControlSpell hands it to,
+    /// else @p holder (the stack it sits on now). The one place that reads the ledger. Its arrows stay with the
+    /// holder until the effect runs.
+    [[nodiscard]] Server_Player *spellControllerAfterPlan(const Server_Card *spell, Server_Player *holder) const
+    {
+        return plannedSpellController && plannedSpellController->contains(spell) ? plannedSpellController->value(spell)
+                                                                                 : holder;
+    }
     /// ask() for a question whose options include one of those cards, so its draw can no longer be taken back.
     std::function<bool(const PromptSpec &spec, QStringList &keys)> askRevealingDraw;
     /// One-shot Effect enter-as-a-copy lines an earlier enter batch of this resolve already used up (the Effect
