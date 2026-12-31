@@ -5,6 +5,7 @@
 #include "animate_spec.h"
 #include "cost.h"
 #include "defined_spec.h"
+#include "rules_primitives.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -3943,16 +3944,11 @@ bool parseCardProp(const QString &prop,
     }
     if (prop == QLatin1String("ChromaSource") || prop.startsWith(QLatin1String("ChromaSource."))) {
         // The coloured symbols of each card's mana cost, of the named colour or every colour.
-        static const QMap<QString, QString> letters = {{QStringLiteral("White"), QStringLiteral("W")},
-                                                       {QStringLiteral("Blue"), QStringLiteral("U")},
-                                                       {QStringLiteral("Black"), QStringLiteral("B")},
-                                                       {QStringLiteral("Red"), QStringLiteral("R")},
-                                                       {QStringLiteral("Green"), QStringLiteral("G")}};
         const QString color = prop.section(QLatin1Char('.'), 1, 1).trimmed();
         if (color.isEmpty()) {
             node.devotionColors = QStringLiteral("WUBRG");
-        } else if (letters.contains(color)) {
-            node.devotionColors = letters.value(color);
+        } else if (isWubrgName(color)) {
+            node.devotionColors = wubrgLetterText(color);
         } else {
             reasons.append(QStringLiteral("count:%1$ChromaSource").arg(node.listName));
             return false;
@@ -4516,8 +4512,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head.startsWith(QLatin1String("TriggeredManaCostDevotion."))) {
         // The coloured symbols of one colour in the triggering card's mana cost (Managorger Phoenix).
-        static const QStringList colorNames = {"White", "Blue", "Black", "Red", "Green"};
-        const int color = colorNames.indexOf(head.section(QLatin1Char('.'), 1));
+        const int color = wubrgIndex(head.section(QLatin1Char('.'), 1));
         if (color < 0) {
             reasons.append(QStringLiteral("count:TriggeredManaCostDevotion"));
             return nullptr;
@@ -5286,15 +5281,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     // `Count$ChromaInGrave.<Color>`: the coloured symbols in the mana costs of your graveyard's cards.
     if (keyword.startsWith(QLatin1String("ChromaInGrave.")) && arg.isEmpty()) {
-        static const QMap<QString, QChar> letters = {
-            {"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
         const QString color = keyword.section(QLatin1Char('.'), 1);
-        if (!letters.contains(color)) {
+        if (!isWubrgName(color)) {
             reasons.append(QStringLiteral("count:ChromaInGrave"));
             return nullptr;
         }
         node->kind = Node::ChromaInGrave;
-        node->devotionColors = QString(letters.value(color));
+        node->devotionColors = wubrgLetterText(color);
         return node;
     }
     // `Count$Presence_<Type>.A.B`: A when a matching permanent is on the battlefield or the optional cost was paid.
@@ -5330,13 +5323,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             return node;
         }
         for (int i = 1; i < words.size(); ++i) {
-            static const QMap<QString, QChar> letters = {
-                {"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
-            if (!letters.contains(words[i])) {
+            if (!isWubrgName(words[i])) {
                 reasons.append(QStringLiteral("count:") + keyword);
                 return nullptr;
             }
-            node->devotionColors.append(letters.value(words[i]));
+            node->devotionColors.append(wubrgLetter(words[i]));
         }
         node->kind = Node::Devotion;
         node->devotionBonus = words[0] != QLatin1String("Chroma");
@@ -5358,9 +5349,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         return node;
     }
     if (keyword.startsWith(QLatin1String("ChromaSource.")) && arg.isEmpty()) {
-        static const QMap<QString, QString> letters = {
-            {"White", "W"}, {"Blue", "U"}, {"Black", "B"}, {"Red", "R"}, {"Green", "G"}};
-        const QString letter = letters.value(keyword.mid(13));
+        const QString letter = wubrgLetterText(keyword.mid(13));
         if (letter.isEmpty()) {
             reasons.append(QStringLiteral("count:") + keyword);
             return nullptr;
@@ -5565,10 +5554,9 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword.startsWith(QLatin1String("Adamant.")) && arg.isEmpty()) {
         // Count$Adamant.<Color|Any>.<if adamant>.<if not>
-        static const QStringList colorOrder = {"White", "Blue", "Black", "Red", "Green", "Colorless"};
         const QStringList words = keyword.mid(8).split(QLatin1Char('.'));
         const bool anyColor = words[0] == QLatin1String("Any");
-        const int color = anyColor ? -1 : static_cast<int>(colorOrder.indexOf(words[0]));
+        const int color = anyColor ? -1 : static_cast<int>(wubrgAndColorlessNames().indexOf(words[0]));
         if ((!anyColor && color < 0) || !parseResults(words.mid(1), "Adamant", svars, depth, reasons, *node)) {
             if (!anyColor && color < 0) {
                 reasons.append(QStringLiteral("count:Adamant"));
@@ -5582,11 +5570,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword.startsWith(QLatin1String("Adamant_")) && arg.isEmpty()) {
         // Count$Adamant_<N>.<Color>.<if so>.<if not> (also under CastSA>): at least N mana of that colour was spent
-        static const QStringList colorOrder = {"White", "Blue", "Black", "Red", "Green", "Colorless"};
         const QStringList words = keyword.mid(8).split(QLatin1Char('.'));
         bool okMin = false;
         const int minimum = words.value(0).toInt(&okMin);
-        const int color = words.size() > 1 ? static_cast<int>(colorOrder.indexOf(words[1])) : -1;
+        const int color = words.size() > 1 ? static_cast<int>(wubrgAndColorlessNames().indexOf(words[1])) : -1;
         if (!okMin || minimum < 1 || color < 0 ||
             !parseResults(words.mid(2), "Adamant", svars, depth, reasons, *node)) {
             if (reasons.isEmpty()) {
@@ -6064,9 +6051,6 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         keyword.startsWith(QLatin1String("LastTurnEntered_"))) {
         // Count$ThisTurnEntered_<To>[_from_<From>]_<Valid>, and the same for the previous turn with LastTurnEntered_.
         const bool lastTurn = keyword.startsWith(QLatin1String("LastTurnEntered_"));
-        static const QHash<QString, QString> zones = {
-            {"Battlefield", "table"}, {"Graveyard", "grave"}, {"Hand", "hand"},      {"Library", "deck"},
-            {"Exile", "rfg"},         {"Stack", "stack"},     {"Command", "command"}};
         const QStringList parts = keyword.mid(16).split(QLatin1Char('_'));
         const bool hasFrom = parts.size() >= 4 && parts[1] == QLatin1String("from");
         QString validText = parts.mid(hasFrom ? 3 : 1).join(QLatin1Char('_'));
@@ -6079,8 +6063,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             static const QRegularExpression created{QStringLiteral("(?<=[.+])tokenCreated\\b")};
             validText.replace(created, QStringLiteral("token"));
         }
-        if (parts.size() < 2 || !zones.contains(parts[0]) || (hasFrom && !zones.contains(parts[2])) ||
-            validText.isEmpty()) {
+        if (parts.size() < 2 || forgeZoneToServerZone(parts[0]).isEmpty() ||
+            (hasFrom && forgeZoneToServerZone(parts[2]).isEmpty()) || validText.isEmpty()) {
             reasons.append(lastTurn ? QStringLiteral("count:LastTurnEntered")
                                     : QStringLiteral("count:ThisTurnEntered"));
             return nullptr;
@@ -6094,8 +6078,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         node->kind = Node::HistoryEntered;
         node->lastTurn = lastTurn;
-        node->toZone = zones.value(parts[0]);
-        node->fromZone = hasFrom ? zones.value(parts[2]) : QString();
+        node->toZone = forgeZoneToServerZone(parts[0]);
+        node->fromZone = hasFrom ? forgeZoneToServerZone(parts[2]) : QString();
         if (!parseCountSelector(validText, false, *node, reasons)) {
             return nullptr;
         }

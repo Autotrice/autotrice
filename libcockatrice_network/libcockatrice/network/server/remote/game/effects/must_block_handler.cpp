@@ -115,7 +115,7 @@ public:
             return reason;
         }
 
-        const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        const QString source = ctx.sourceLabel();
         for (const EffectTarget &blocker : blockers) {
             if (!blocker.card || !blocker.controller) {
                 return QStringLiteral("the creature that must block is not on the battlefield; do it by hand");
