@@ -96,4 +96,38 @@ TEST(DerivedFaceCacheTest, PrototypeAndGrantedFacesGoWithTheirLibrary)
     EXPECT_EQ(serverrules::derivedFaceCountForTest(), before) << "the library's faces outlived it";
 }
 
+/// #4651: two different faces read through one address (a freed face's address can be handed to another) each keep
+/// their own prototype face: reading one does not evict the other, and each pointer handed out stays correct.
+TEST(DerivedFaceCacheTest, AlternatingFacesKeepBothPrototypeFaces)
+{
+    rules::CardScriptLibrary library;
+    library.addScript("proxy", kProxy);
+    library.addScript("other",
+                      QString(kProxy)
+                          .replace(QStringLiteral("Test Proxy"), QStringLiteral("Test Other Proxy"))
+                          .replace(QStringLiteral("K:Prototype:1 U U:2:1"), QStringLiteral("K:Prototype:2 G:3:2")));
+    const auto proxy = library.find(QStringLiteral("Test Proxy"));
+    const auto other = library.find(QStringLiteral("Test Other Proxy"));
+    ASSERT_TRUE(proxy);
+    ASSERT_TRUE(other);
+    const std::size_t before = serverrules::derivedFaceCountForTest();
+
+    rules::CardFace face = proxy.script->faces[0];
+    const rules::CardFace *first = serverrules::prototypeFaceForTest(library, &face);
+    face = other.script->faces[0];
+    const rules::CardFace *second = serverrules::prototypeFaceForTest(library, &face);
+    ASSERT_NE(first, second);
+    for (int round = 0; round < 2; ++round) {
+        face = proxy.script->faces[0];
+        EXPECT_EQ(serverrules::prototypeFaceForTest(library, &face), first) << "built again";
+        EXPECT_EQ(first->pt, QStringLiteral("2/1"));
+        EXPECT_EQ(first->manaCost, QStringLiteral("1 U U"));
+        face = other.script->faces[0];
+        EXPECT_EQ(serverrules::prototypeFaceForTest(library, &face), second) << "built again";
+        EXPECT_EQ(second->pt, QStringLiteral("3/2"));
+        EXPECT_EQ(second->manaCost, QStringLiteral("2 G"));
+    }
+    EXPECT_EQ(serverrules::derivedFaceCountForTest(), before + 2);
+}
+
 } // namespace

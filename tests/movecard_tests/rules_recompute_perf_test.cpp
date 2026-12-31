@@ -670,6 +670,28 @@ protected:
         return send(players[0], cmd);
     }
 
+    /// #4651: a large board where every walk runs: type changers, an ability change and a RemoveAllAbilities aura.
+    void populateWalkBoard(QList<Server_Card *> &flyers, Server_Card *&bolt)
+    {
+        QList<Server_Card *> lands;
+        populateLargeBoard(lands, flyers, bolt);
+        ASSERT_FALSE(flyers.isEmpty());
+        ASSERT_NE(bolt, nullptr);
+        ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Swamp Maker")), nullptr);
+        ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Ooze Banner")), nullptr);
+        ASSERT_NE(putQuiet(players[0], QStringLiteral("Test Cost Reducer")), nullptr);
+        Server_Card *suppressor = putQuiet(players[1], QStringLiteral("Test Suppressor"));
+        ASSERT_NE(suppressor, nullptr);
+        GameCommand cmd;
+        auto *att = cmd.MutableExtension(Command_AttachCard::ext);
+        att->set_start_zone(ZoneNames::TABLE);
+        att->set_card_id(suppressor->getId());
+        att->set_target_player_id(players[0]->getPlayerId());
+        att->set_target_zone(ZoneNames::TABLE);
+        att->set_target_card_id(flyers[0]->getId());
+        ASSERT_EQ(send(players[1], cmd), Response::RespOk);
+    }
+
     quint64 factsBuiltByRecompute()
     {
         const quint64 before = serverrules::factsBuiltCount();
@@ -3320,4 +3342,114 @@ TEST_F(RulesRecomputePerfTest, ABoardKeptForARefCardsScopeFollowsItsRememberedCa
     const QStringList secondPass = rememberedNames();
     EXPECT_EQ(firstPass, QStringList{QStringLiteral("Test Gated Banner")}) << firstPass.join(',').toStdString();
     EXPECT_EQ(secondPass, QStringList{QStringLiteral("Test Bear")}) << secondPass.join(',').toStdString();
+}
+
+// #4651: keying every facts cache by the whole walk state made MassTokenCreationLatency build about twice the facts it
+// did before. An answer that never looked at the keyword walk or the ability-change judging is now shared with the
+// reads in them, which brings the count back. Keyed by the whole walk state this board builds about 2300 and 2100.
+TEST_F(RulesRecomputePerfTest, WalkKeyedFactsCachesBuildNoMoreThanBefore)
+{
+    QList<Server_Card *> flyers;
+    Server_Card *bolt = nullptr;
+    ASSERT_NO_FATAL_FAILURE(populateWalkBoard(flyers, bolt));
+    const quint64 recompute = factsBuiltByRecompute();
+    const quint64 before = serverrules::factsBuiltCount();
+    {
+        GameCommand cmd;
+        auto *q = cmd.MutableExtension(Command_QueryValidTargets::ext);
+        q->set_card_id(bolt->getId());
+        q->set_zone(ZoneNames::STACK);
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+    const quint64 targets = serverrules::factsBuiltCount() - before;
+    EXPECT_LE(recompute, 1000u);
+    EXPECT_LE(targets, 800u);
+}
+
+// #4651: an answer shared between walk states goes with the cache like any other. Read under one open scope, on a board
+// where every walk runs, then take away what the answers hang on: each read must follow the board.
+TEST_F(RulesRecomputePerfTest, SharedWalkAnswersAreDroppedWhenTheBoardChanges)
+{
+    QList<Server_Card *> flyers;
+    Server_Card *bolt = nullptr;
+    ASSERT_NO_FATAL_FAILURE(populateWalkBoard(flyers, bolt));
+    const auto tableCard = [this](int player, const QString &name) -> Server_Card * {
+        for (Server_Card *card : players[player]->getZones().value(ZoneNames::TABLE)->getCards()) {
+            if (card->getName() == name) {
+                return card;
+            }
+        }
+        return nullptr;
+    };
+    Server_Card *swampMaker = tableCard(0, QStringLiteral("Test Swamp Maker"));
+    Server_Card *banner = tableCard(0, QStringLiteral("Test Ooze Banner"));
+    Server_Card *suppressor = tableCard(1, QStringLiteral("Test Suppressor"));
+    Server_Card *land = nullptr;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
+        if (card != swampMaker && serverrules::factsOf(server.library, card, true).types.contains("Land")) {
+            land = card;
+            break;
+        }
+    }
+    ASSERT_TRUE(swampMaker && banner && suppressor && land);
+    Server_Card *flyer = flyers[0];
+    const auto toGraveyard = [this](int player, Server_Card *card) {
+        GameCommand cmd;
+        auto *mv = cmd.MutableExtension(Command_MoveCard::ext);
+        mv->set_start_player_id(players[player]->getPlayerId());
+        mv->set_start_zone(ZoneNames::TABLE);
+        mv->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        mv->set_target_player_id(players[player]->getPlayerId());
+        mv->set_target_zone(ZoneNames::GRAVE);
+        ASSERT_EQ(send(players[player], cmd), Response::RespOk);
+    };
+
+    const serverrules::BoardEvalScope scope(game, server.library);
+    const auto types = [this](Server_Card *card) { return serverrules::factsOf(server.library, card, true).types; };
+    const auto lost = [this](Server_Card *card) { return abilityLossOf(game, server.library, card).kind; };
+    EXPECT_TRUE(types(land).contains("Swamp"));
+    EXPECT_TRUE(types(flyer).contains("Ooze"));
+    EXPECT_EQ(lost(flyer), AbilityLossKind::Lost);
+    EXPECT_FALSE(combatKeywordsOf(server.library, flyer).contains("Flying"));
+    EXPECT_FALSE(grantedKeywordsOf(game, server.library, flyer).unknown);
+
+    ASSERT_NO_FATAL_FAILURE(toGraveyard(1, suppressor));
+    EXPECT_EQ(lost(flyer), AbilityLossKind::None);
+    EXPECT_TRUE(combatKeywordsOf(server.library, flyer).contains("Flying"));
+    ASSERT_NO_FATAL_FAILURE(toGraveyard(0, swampMaker));
+    EXPECT_FALSE(types(land).contains("Swamp"));
+    ASSERT_NO_FATAL_FAILURE(toGraveyard(0, banner));
+    EXPECT_FALSE(types(flyer).contains("Ooze"));
+}
+
+// #4651: the sharing itself. An answer that looked at neither bit is found with either set; one that looked is found
+// only in the walk state it was read in, and finding it counts as the same look.
+TEST(WalkCacheTest, AnAnswerIsSharedOnlyAcrossTheBitsItNeverRead)
+{
+    serverrules::WalkCache<int> cache;
+    cache.insert({nullptr, 0}, 7, 0);
+    for (const int walk : {0, 2, 8, 10}) {
+        ASSERT_TRUE(cache.find({nullptr, walk})) << walk;
+    }
+    EXPECT_FALSE(cache.find({nullptr, 4})) << "a type walk keeps its own answers";
+
+    cache.insert({nullptr, 6}, 9, serverrules::kKeywordWalkBit);
+    EXPECT_FALSE(cache.find({nullptr, 4}));
+    const serverrules::WalkReads reads;
+    const int *found = cache.find({nullptr, 14});
+    ASSERT_TRUE(found);
+    EXPECT_EQ(*found, 9);
+    EXPECT_EQ(reads.bits(), serverrules::kKeywordWalkBit);
+}
+
+// #4651: a read under the guard that sets a bit finds it set whatever the caller's walk, so the caller doesn't inherit
+// it.
+TEST(WalkCacheTest, AReadBelowTheGuardThatSetsABitIsForgotten)
+{
+    const serverrules::WalkReads reads;
+    {
+        const serverrules::SettledWalkBit settled(serverrules::kKeywordWalkBit);
+        serverrules::noteWalkRead(serverrules::kKeywordWalkBit | serverrules::kJudgingAbilityChangesBit);
+    }
+    EXPECT_EQ(reads.bits(), serverrules::kJudgingAbilityChangesBit);
 }

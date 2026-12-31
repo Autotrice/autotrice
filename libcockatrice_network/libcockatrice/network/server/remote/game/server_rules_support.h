@@ -145,6 +145,8 @@ std::shared_ptr<const rules::CardScript> fusedScriptOf(const std::shared_ptr<con
 /// #4651: how many faces built from other faces (prototype, granted ability, stripped, exchanged text box) this thread
 /// keeps for the libraries still alive. A library's go when it does. For tests.
 std::size_t derivedFaceCountForTest();
+/// The prototype face of @p printed as @p library keeps it (CR 718.3b), by the face's contents. For tests.
+const rules::CardFace *prototypeFaceForTest(const rules::CardScriptLibrary &library, const rules::CardFace *printed);
 
 /// Which face of the card's script it is: @p faceName if it names one of the script's faces, else the card's
 /// active face, else the face its own name is, else the front face of a card that is not split. A split card

@@ -187,6 +187,42 @@ void invalidateActiveEvalCache(Server_Game *game)
     }
 }
 
+namespace
+{
+thread_local quint64 keywordWalkReads = 0;
+thread_local quint64 judgingReads = 0;
+
+quint64 &readsOf(int bit)
+{
+    return bit == kKeywordWalkBit ? keywordWalkReads : judgingReads;
+}
+} // namespace
+
+void noteWalkRead(int bits)
+{
+    keywordWalkReads += (bits & kKeywordWalkBit) ? 1 : 0;
+    judgingReads += (bits & kJudgingAbilityChangesBit) ? 1 : 0;
+}
+
+WalkReads::WalkReads() : keyword(keywordWalkReads), judging(judgingReads)
+{
+}
+
+int WalkReads::bits() const
+{
+    return (keywordWalkReads != keyword ? kKeywordWalkBit : 0) |
+           (judgingReads != judging ? kJudgingAbilityChangesBit : 0);
+}
+
+SettledWalkBit::SettledWalkBit(int bit) : bit(bit), before(readsOf(bit))
+{
+}
+
+SettledWalkBit::~SettledWalkBit()
+{
+    readsOf(bit) = before;
+}
+
 void ensureStaticIndex(BoardEvalCache &cache)
 {
     if (cache.staticIndexBuilt) {

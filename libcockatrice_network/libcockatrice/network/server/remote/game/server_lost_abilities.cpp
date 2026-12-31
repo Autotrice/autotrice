@@ -230,14 +230,16 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
     const bool shareAnswers = cache && !serverrules::isGrantingTypes();
     // #4651: taken before the walk guard below is set, so the answer is kept under the key it is looked up by.
     const serverrules::FactsKey key = serverrules::factsKey(card);
+    const serverrules::WalkReads reads;
     if (cache) {
         serverrules::ensureStaticIndex(*cache);
         if (!cache->anyRemoveAllAbilities) {
             return result;
         }
-        if (const auto it = cache->abilityLosses.constFind(key);
-            shareAnswers && onTable && !asInGraveyard && it != cache->abilityLosses.cend()) {
-            return *it;
+        if (shareAnswers && onTable && !asInGraveyard) {
+            if (const AbilityLoss *kept = cache->abilityLosses.find(key)) {
+                return *kept;
+            }
         }
     }
 
@@ -412,7 +414,7 @@ AbilityLoss staticAbilityLossOf(Server_Game *game,
     }
     // #4651: not a loss judged halfway, or from greatestPower's board with a board comparison left out.
     if (shareAnswers && onTable && !asInGraveyard && keepable.keep()) {
-        cache->abilityLosses.insert(key, result);
+        cache->abilityLosses.insert(key, result, reads.bits());
     }
     return result;
 }

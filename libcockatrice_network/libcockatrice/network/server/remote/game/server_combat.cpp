@@ -108,7 +108,7 @@ removedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, co
 {
     QList<RemovedKeyword> removals;
     // factsOf may ask for this card's keywords while a selector is judged: a nested call answers nothing removed.
-    if (keywordRemovalWalk || keywordWalkActive()) {
+    if (keywordRemovalWalk || keywordWalkRead()) {
         return removals;
     }
     bool possible = hasAnyGrantedLines(game, GrantedLineKind::Statics); // 687b: an Animate buff's static can too
@@ -174,12 +174,13 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
                           !serverrules::isGrantingTypes();
     serverrules::BoardEvalCache *cache = (canCache && game) ? serverrules::activeEvalCache(game, library) : nullptr;
     const serverrules::FactsKey key = serverrules::factsKey(card);
+    const serverrules::WalkReads reads;
     if (cache) {
-        if (const auto it = cache->combatKeywords.constFind(key); it != cache->combatKeywords.cend()) {
+        if (const auto *kept = cache->combatKeywords.find(key)) {
             if (unknown) {
-                *unknown = it->unknown;
+                *unknown = kept->unknown;
             }
-            return it->keywords;
+            return kept->keywords;
         }
     }
     bool isUnknown = false;
@@ -187,7 +188,7 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
     auto storeAndReturn = [&](QStringList out) {
         // #4651: not keywords judged from greatestPower's board with a comparison left out
         if (cache && keepable.keep()) {
-            cache->combatKeywords.insert(key, {out, isUnknown});
+            cache->combatKeywords.insert(key, {out, isUnknown}, reads.bits());
         }
         if (unknown) {
             *unknown = isUnknown;

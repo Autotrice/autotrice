@@ -52,6 +52,80 @@ int factsCacheWalk();
 /// The key of @p card's answer read now. Every per-card facts cache reads and writes through it.
 FactsKey factsKey(const Server_Card *card);
 
+/// The two walk bits of FactsKey::walk that most answers never look at: a keyword walk and a walk judging the ability
+/// changes. An answer worked out without looking is the same with them set or not, and WalkCache shares it.
+inline constexpr int kKeywordWalkBit = 2;
+inline constexpr int kJudgingAbilityChangesBit = 8;
+
+/// Records that the walk state behind @p bits (of those two) shaped the answer being worked out. Every place that
+/// lets a keyword walk or judgingAbilityChanges change what it returns calls this first, whichever way the flag is set.
+void noteWalkRead(int bits);
+
+/// The two bits' reads since this was made.
+class WalkReads
+{
+public:
+    WalkReads();
+    [[nodiscard]] int bits() const;
+
+private:
+    quint64 keyword;
+    quint64 judging;
+};
+
+/// Held by the guard that sets @p bit: a read of it below the guard finds it set whatever the caller's walk, so it
+/// says nothing about the caller's answer and is forgotten.
+class SettledWalkBit
+{
+public:
+    explicit SettledWalkBit(int bit);
+    ~SettledWalkBit();
+    SettledWalkBit(const SettledWalkBit &) = delete;
+    SettledWalkBit &operator=(const SettledWalkBit &) = delete;
+
+private:
+    int bit;
+    quint64 before;
+};
+
+/// #4651: a per-card facts cache. An answer is filed under every walk state that differs from the one it was read in
+/// only by bits it never looked at. One that did look is found only by that exact walk state, and finding it counts as
+/// a look, so an answer built on top of it is filed the same way.
+template <typename V> class WalkCache
+{
+public:
+    [[nodiscard]] const V *find(const FactsKey &key) const
+    {
+        const auto it = entries.constFind(key);
+        if (it == entries.cend()) {
+            return nullptr;
+        }
+        noteWalkRead(it->read);
+        return &it->value;
+    }
+
+    /// @p read is the WalkReads::bits() of working @p value out.
+    void insert(const FactsKey &key, const V &value, int read)
+    {
+        const int unread = (kKeywordWalkBit | kJudgingAbilityChangesBit) & ~read;
+        // every subset of the unread bits, the empty one last
+        for (int set = unread;; set = (set - 1) & unread) {
+            entries.insert({key.card, (key.walk & ~unread) | set}, {value, read});
+            if (set == 0) {
+                break;
+            }
+        }
+    }
+
+private:
+    struct Entry
+    {
+        V value;
+        int read = 0;
+    };
+    QHash<FactsKey, Entry> entries;
+};
+
 /// #4651: which RefCardsScope a read was taken in, and the objects it lent then (refScopeKey()). The Remembered and
 /// Exiled cards are kept themselves: a RepeatEach pass swaps one Remembered card for another of the same count. The
 /// sacrificed and discarded facts are only appended to during a resolve, so their counts tell them apart.
@@ -181,9 +255,15 @@ struct BoardEvalCache
 
     // #4651: every per-card facts answer is keyed by factsKey(): the walk state (a keyword walk's printed keywords, a
     // type walk's printed types...) is part of the key, not a map of its own.
-    QHash<FactsKey, AbilityLoss> abilityLosses;
-    QHash<FactsKey, QList<TypeGrantStep>> typeGrants;
-    QHash<BoardViewKey, std::shared_ptr<const rules::BoardView>> boardViews;
+    WalkCache<AbilityLoss> abilityLosses;
+    WalkCache<QList<TypeGrantStep>> typeGrants;
+    /// A board and the WalkReads::bits() of building it, so that finding it counts as the same looks.
+    struct ReadBoard
+    {
+        std::shared_ptr<const rules::BoardView> board;
+        int walkRead = 0;
+    };
+    QHash<BoardViewKey, ReadBoard> boardViews;
     /// #4651: boards read under a RefCardsScope, where boardViews keeps none (factsWalkFlags() is -1): a static's gate
     /// read for every card a resolve judges would otherwise build the whole board each time. Keyed as boardViews, by
     /// the walk state beside the resolve's objects; each names the RefCardsScope it was read in and is served only
@@ -192,21 +272,22 @@ struct BoardEvalCache
     {
         RefScopeKey refKey{};
         std::shared_ptr<const rules::BoardView> board;
+        int walkRead = 0;
     };
     QHash<BoardViewKey, RefScopedBoard> refBoards;
-    QHash<FactsKey, GrantedKeywords> grantedKeywords;
-    QHash<FactsKey, CachedCombatKeywords> combatKeywords;
-    QHash<FactsKey, rules::CardFacts> sourceFactsNoHost;
+    WalkCache<GrantedKeywords> grantedKeywords;
+    WalkCache<CachedCombatKeywords> combatKeywords;
+    WalkCache<rules::CardFacts> sourceFactsNoHost;
     /// Base facts with every keyword, and with printed keywords only (a read that needs none, or a keyword walk).
-    QHash<FactsKey, rules::CardFacts> baseFactsFullKw;
-    QHash<FactsKey, rules::CardFacts> baseFactsPrintedKw;
+    WalkCache<rules::CardFacts> baseFactsFullKw;
+    WalkCache<rules::CardFacts> baseFactsPrintedKw;
     std::shared_ptr<const void> parsedRemovers;
     std::shared_ptr<const void> parsedKeywordGrants;
     std::shared_ptr<const void> parsedAbilityChanges;
     /// GRANT-STATIC: every static one permanent grants another, per factsWalkFlags() (the walk state the grantors'
     /// selectors were judged in). The list doesn't depend on the card a ContinuousWalk is about.
     QHash<int, std::shared_ptr<const void>> grantedStatics;
-    QHash<FactsKey, rules::AbilityFacts> abilityFacts;
+    WalkCache<rules::AbilityFacts> abilityFacts;
     QHash<QPair<const rules::CardFace *, bool>, QString> ptFaceUntrusted;
 
     /// ControllerControls: the permanents each player controls by printed type word, from one board pass. Built

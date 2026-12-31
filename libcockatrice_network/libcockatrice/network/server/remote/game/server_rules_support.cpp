@@ -430,7 +430,8 @@ struct DerivedFace
 struct DerivedFaceStore
 {
     std::map<std::pair<const rules::CardFace *, QString>, DerivedFace> granted;
-    std::unordered_map<const rules::CardFace *, DerivedFace> prototype;
+    /// Several per address: a face whose contents differ is another entry, not a replacement.
+    std::unordered_multimap<const rules::CardFace *, DerivedFace> prototype;
     std::unordered_map<const rules::CardFace *, rules::CardFace> stripped;
     std::map<std::pair<const rules::CardFace *, const rules::CardFace *>, rules::CardFace> exchanged;
 
@@ -1015,23 +1016,26 @@ const rules::CardFace *prototypeFaceFor(const rules::CardScriptLibrary &library,
     if (fields.size() != 4) {
         return printed;
     }
-    using Entry = DerivedFace;
     auto &cache = derivedFacesOf(library).prototype;
-    auto it = cache.find(printed);
-    if (it != cache.end()) {
+    const auto [first, last] = cache.equal_range(printed);
+    for (auto it = first; it != last; ++it) {
         if (sameFace(it->second.source, *printed)) {
             return &it->second.out;
         }
-        cache.erase(it);
     }
-    Entry entry{*printed, *printed};
+    DerivedFace entry{*printed, *printed};
     entry.out.manaCost = fields.at(1).trimmed();
     entry.out.pt = QStringLiteral("%1/%2").arg(fields.at(2).trimmed(), fields.at(3).trimmed());
     entry.out.colors.clear();
-    return &cache.emplace(printed, std::move(entry)).first->second.out;
+    return &cache.emplace(printed, std::move(entry))->second.out;
 }
 
 } // namespace
+
+const rules::CardFace *prototypeFaceForTest(const rules::CardScriptLibrary &library, const rules::CardFace *printed)
+{
+    return prototypeFaceFor(library, printed);
+}
 
 void applyTokenChosenFacts(const QString &tokenTypes, const QString &color, rules::CardFacts &facts)
 {
@@ -1645,13 +1649,14 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
     // An off-battlefield card's result depends on its zone, which the per-card cache key does not carry: only the
     // battlefield result is cached (the base facts of the card are cached by buildFacts anyway).
     const bool canCacheResult = cache && onTable && !abilityLossWalkActive();
-    QHash<FactsKey, QList<TypeGrantStep>> *typeCache = canCacheResult ? &cache->typeGrants : nullptr;
+    WalkCache<QList<TypeGrantStep>> *typeCache = canCacheResult ? &cache->typeGrants : nullptr;
     const FactsKey key = factsKey(card);
+    const WalkReads reads;
     // #4651: a kept answer is read before the effect and command-zone sources are collected, so a hit costs neither.
     if (typeCache) {
         ensureStaticIndex(*cache);
-        if (const auto it = typeCache->constFind(key); it != typeCache->cend()) {
-            return withRing(*it);
+        if (const QList<TypeGrantStep> *kept = typeCache->find(key)) {
+            return withRing(*kept);
         }
     }
     // EFFECT-TYPES: the active effects whose static line changes types (an Effect's `AddType$`).
@@ -1844,7 +1849,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
     granting.reset();
     // #4651: a grant judged halfway, or from greatestPower's board with a board comparison left out, is not kept.
     if (typeCache && keepable.keep()) {
-        typeCache->insert(key, granted);
+        typeCache->insert(key, granted, reads.bits());
     }
     return withRing(granted);
 }
@@ -2617,7 +2622,7 @@ namespace
 void applyCurrentPtChanges(const Server_Card *card, int &power, int &toughness)
 {
     const Server_CardZone *zone = card->getZone();
-    if (grantingTypes || keywordWalkActive() || card->getFaceDown() || !zone || zone->getName() != ZoneNames::TABLE ||
+    if (grantingTypes || keywordWalkRead() || card->getFaceDown() || !zone || zone->getName() != ZoneNames::TABLE ||
         !zone->getPlayer() || !zone->getPlayer()->getGame()) {
         return;
     }
@@ -2892,6 +2897,7 @@ thread_local bool judgingAbilityChanges = false;
 
 struct AbilityChangesGuard
 {
+    SettledWalkBit settled{kJudgingAbilityChangesBit};
     rules::ScopedValue<bool> judging{judgingAbilityChanges, true};
 };
 
@@ -3326,7 +3332,11 @@ thread_local bool checkingPair = false;
 /// A walk that decides what the board grants or takes is running: judging the same lines again could loop.
 bool insideAbilityWalk()
 {
-    return grantingTypes || judgingAbilityChanges || keywordWalkActive() || abilityLossWalkActive();
+    if (grantingTypes || abilityLossWalkActive()) {
+        return true;
+    }
+    noteWalkRead(kKeywordWalkBit | kJudgingAbilityChangesBit);
+    return judgingAbilityChanges || keywordWalkActive();
 }
 
 void applyGrantsAndLosses(Server_Game *game,
@@ -3346,9 +3356,10 @@ void applyGrantsAndLosses(Server_Game *game,
     }
     // #4651: taken before the guard below is set, so the answer is kept under the key it is looked up by.
     const FactsKey key = factsKey(card);
+    const WalkReads reads;
     if (cache) {
-        if (const auto it = cache->abilityFacts.constFind(key); it != cache->abilityFacts.cend()) {
-            setAbilityFacts(facts, *it);
+        if (const rules::AbilityFacts *kept = cache->abilityFacts.find(key)) {
+            setAbilityFacts(facts, *kept);
             return;
         }
         // Only a RemoveAllAbilities$ is around, and it doesn't reach this card.
@@ -3368,7 +3379,7 @@ void applyGrantsAndLosses(Server_Game *game,
     const KeepableRead keepable;
     const rules::AbilityFacts current = currentAbilityFacts(game, library, card, facts);
     if (cache && keepable.keep()) {
-        cache->abilityFacts.insert(key, current);
+        cache->abilityFacts.insert(key, current, reads.bits());
     }
     setAbilityFacts(facts, current);
 }
@@ -3433,7 +3444,7 @@ void applyAbilityChanges(const rules::CardScriptLibrary &library, const Server_C
     if (!game || !game->getAutomateCardEffects() || card->isOfferedTrigger() || card->getFaceDown()) {
         return;
     }
-    if (insideAbilityWalk() && !evalScopeOpen(game, library)) {
+    if (!evalScopeOpen(game, library) && insideAbilityWalk()) {
         // Whether anything changes abilities would take a board index per card here, and these walks read many.
         setAbilityFacts(facts, {});
         return;
@@ -3463,6 +3474,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     rules::CardFacts facts;
     const KeepableRead keepable;
     const FactsKey key = factsKey(card);
+    const WalkReads reads;
     BoardEvalCache *noHostCache =
         (!readHost && !source && !youControl && !sourceAttachedTo && !grantingTypes && !judgingAbilityChanges &&
          !goadFillActive && !keywordWalkActive() && !abilityLossWalkActive() && !RefCardsScope::current() &&
@@ -3470,9 +3482,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             ? activeEvalCache(library, card)
             : nullptr;
     if (noHostCache) {
-        if (const auto it = noHostCache->sourceFactsNoHost.constFind(key);
-            it != noHostCache->sourceFactsNoHost.cend()) {
-            rules::CardFacts copy = *it;
+        if (const rules::CardFacts *kept = noHostCache->sourceFactsNoHost.find(key)) {
+            rules::CardFacts copy = *kept;
             copy.isSource = isSource;
             return copy;
         }
@@ -3485,12 +3496,12 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                                     ? activeEvalCache(library, card)
                                     : nullptr;
     // A type walk's facts (printed types) are kept apart by the walk state in factsKey().
-    QHash<FactsKey, rules::CardFacts> *baseMap =
+    WalkCache<rules::CardFacts> *baseMap =
         baseCache ? (usePrintedKw ? &baseCache->baseFactsPrintedKw : &baseCache->baseFactsFullKw) : nullptr;
     bool baseHit = false;
     if (baseMap) {
-        if (const auto it = baseMap->constFind(key); it != baseMap->cend()) {
-            facts = *it;
+        if (const rules::CardFacts *kept = baseMap->find(key)) {
+            facts = *kept;
             baseHit = true;
         }
     }
@@ -4155,13 +4166,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             // KEYWORD-FACTS: a face-up permanent has its current keywords: grants, losses, counters, statics. Not while
             // a keyword or type walk is judging a selector (that would loop): those see the printed ones.
             if (const Server_CardZone *zone = card->getZone();
-                readHost && needKeywords && !card->getFaceDown() && !grantingTypes && !keywordWalkActive() &&
-                !abilityLossWalkActive() && zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE &&
-                zone->getPlayer()->getGame()) {
+                readHost && needKeywords && !card->getFaceDown() && !grantingTypes && !abilityLossWalkActive() &&
+                zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE && zone->getPlayer()->getGame()) {
                 const bool anyOwnPotential = !facts.keywords.isEmpty() || card->isSuspected() ||
                                              card->getSuspendCastBy() >= 0 || card->hasEnterHaste() ||
                                              cardMayHaveCounterKeywords(card);
-                if (anyOwnPotential || anyKeywordGrantOnBoard(zone->getPlayer()->getGame(), library)) {
+                if ((anyOwnPotential || anyKeywordGrantOnBoard(zone->getPlayer()->getGame(), library)) &&
+                    !keywordWalkRead()) {
                     bool unknown = false;
                     facts.keywords = combatKeywordsOf(library, card, &unknown);
                     facts.keywordsIncomplete = unknown;
@@ -4573,7 +4584,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             cachedBase.isChosenCard = false;
             cachedBase.imprintedKnown = false;
             cachedBase.isImprinted = false;
-            baseMap->insert(key, std::move(cachedBase));
+            baseMap->insert(key, cachedBase, reads.bits());
         }
         // `Above`: the card is above the source in the same graveyard. The server keeps the top card first, so a
         // lower index is above. Read after the base-facts caches: it is relative to the source of this read.
@@ -4998,7 +5009,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     facts.suspectedKnown = !card->getFaceDown() || youControl;
     facts.isSuspected = card->isSuspected();
     if (noHostCache && keepable.keep()) {
-        noHostCache->sourceFactsNoHost.insert(key, facts);
+        noHostCache->sourceFactsNoHost.insert(key, facts, reads.bits());
     }
     overlayTriggeredObjects(facts, card);
     return facts;
@@ -5221,6 +5232,7 @@ void attachPowerExtremes(const rules::CardScriptLibrary &library, rules::CardFac
         refKey = refScopeKey(*refs);
         refSlot = refScopedExtremes(game, library, refFlags);
         if (refSlot && refSlot->filled && refSlot->refKey == refKey) {
+            noteWalkRead(kKeywordWalkBit | kJudgingAbilityChangesBit);
             facts.powerExtremes = refSlot->powerExtremes;
             facts.boardSummary = refSlot->boardSummary;
             return;
@@ -5233,7 +5245,9 @@ void attachPowerExtremes(const rules::CardScriptLibrary &library, rules::CardFac
     std::shared_ptr<const rules::BoardView> *slot =
         outerFlags >= 0 ? uncachedExtremesBoard(game, library, outerFlags) : nullptr;
     std::shared_ptr<const rules::BoardView> board = slot ? *slot : nullptr;
-    if (!board) {
+    if (board) {
+        noteWalkRead(kKeywordWalkBit | kJudgingAbilityChangesBit);
+    } else {
         const QList<Server_Player *> players = livePlayers(game);
         board = buildBoardShared(players, library, nullptr, nullptr, anyTypeChangingStatic(players, library), false);
         // Looked up again: the build may have dropped the scope's boards.
@@ -5293,7 +5307,7 @@ void attachNestedFacts(const rules::CardScriptLibrary &library,
                        const Server_Card *source,
                        bool youControl)
 {
-    if (grantingTypes || fillingPowerExtremes || keywordWalkActive() || abilityLossWalkActive()) {
+    if (grantingTypes || fillingPowerExtremes || abilityLossWalkActive() || keywordWalkRead()) {
         return; // a grant's, the board's or a keyword walk's own selector read: keep it shallow
     }
     const int youId = youPlayerIdOf(facts, youControl);
@@ -5425,7 +5439,7 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     const Server_CardZone *zone = card ? card->getZone() : nullptr;
     Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
     std::optional<UnscopedReadScope> readScope;
-    if (game && game->getAutomateCardEffects() && !insideAbilityWalk() && !evalScopeOpen(game, library)) {
+    if (game && game->getAutomateCardEffects() && !evalScopeOpen(game, library) && !insideAbilityWalk()) {
         readScope.emplace(game, library);
     }
     // buildFacts overlays the resolving trigger's objects (TriggeredCard and kin) on every facts it returns.
@@ -6306,16 +6320,19 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     }
     if (canCache) {
         if (const auto it = cache->boardViews.constFind(cacheKey); it != cache->boardViews.cend()) {
-            return *it;
+            noteWalkRead(it->walkRead);
+            return it->board;
         }
     } else if (refs) {
         refKey = refScopeKey(*refs);
         if (const auto it = cache->refBoards.constFind(cacheKey);
             it != cache->refBoards.cend() && it->refKey == refKey) {
+            noteWalkRead(it->walkRead);
             return it->board;
         }
     }
     ++boardsBuilt;
+    const WalkReads reads;
     auto boardPtr = std::make_shared<rules::BoardView>();
     rules::BoardView &board = *boardPtr;
     if (source) {
@@ -6460,9 +6477,9 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
     fillPlayerNumbers(board, players, controller);
     fillBoardPowerExtremes(board);
     if (canCache) {
-        cache->boardViews.insert(cacheKey, boardPtr);
+        cache->boardViews.insert(cacheKey, {boardPtr, reads.bits()});
     } else if (refs) {
-        cache->refBoards.insert(cacheKey, {refKey, boardPtr});
+        cache->refBoards.insert(cacheKey, {refKey, boardPtr, reads.bits()});
     }
     return boardPtr;
 }

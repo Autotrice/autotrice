@@ -81,7 +81,8 @@ TEST(EvalCacheKeyGuard, PerCardFactsAreKeyedByFactsKey)
         if (line.file != QLatin1String("server_eval_cache.h")) {
             continue;
         }
-        if (line.code.startsWith(QStringLiteral("QHash<FactsKey,"))) {
+        if (line.code.startsWith(QStringLiteral("QHash<FactsKey,")) ||
+            line.code.startsWith(QStringLiteral("WalkCache<"))) {
             ++factsKeyed;
         }
         if (line.code.contains(cardKeyed) && !allowed.contains(line.code)) {
