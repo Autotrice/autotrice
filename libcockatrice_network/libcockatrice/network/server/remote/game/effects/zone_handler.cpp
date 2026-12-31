@@ -7236,7 +7236,7 @@ QString effecthandlers::planRecordingExile(const rules::ScriptAbility &link,
         const bool offered = ctx.spell->isOfferedTrigger() || ctx.spell->isOfferedAbility();
         host = offered ? ctx.spell->getOfferedTriggerSource() : ctx.spell;
     }
-    if (!host || !readsExiledWith(serverrules::printedFaceOf(*ctx.library, host))) {
+    if (!hostReadsExiledWith(*ctx.library, host)) {
         return planMove();
     }
     const auto before = std::make_shared<QList<Server_Card *>>();
@@ -7250,7 +7250,21 @@ QString effecthandlers::planRecordingExile(const rules::ScriptAbility &link,
 
 bool effecthandlers::hostReadsExiledWith(const rules::CardScriptLibrary &library, const Server_Card *host)
 {
-    return host && readsExiledWith(serverrules::printedFaceOf(library, host));
+    if (!host) {
+        return false;
+    }
+    if (readsExiledWith(serverrules::printedFaceOf(library, host))) {
+        return true;
+    }
+    // CR 607.2a, 711.4: a double-faced card is one object, so what one face exiled is linked to the other face's
+    // reader (Ludevic's transform cost and Olag). A copy or token never turns into the other face.
+    if (!host->getCopyOf().isEmpty() || !host->getTokenScript().isEmpty()) {
+        return false;
+    }
+    const auto lookup = library.find(host->getName());
+    return lookup && lookup.script->alternateMode == QLatin1String("DoubleFaced") &&
+           std::any_of(lookup.script->faces.cbegin(), lookup.script->faces.cend(),
+                       [](const rules::CardFace &face) { return readsExiledWith(&face); });
 }
 
 int effecthandlers::addExiledWithRecord(Server_Game *game,

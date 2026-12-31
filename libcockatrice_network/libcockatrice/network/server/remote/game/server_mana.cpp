@@ -8081,7 +8081,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
                 if (haveOffered) {
                     spellAbility = offered;
-                    cost = rules::Cost::parse(offered.param(QStringLiteral("Cost")));
+                    // The payer enforces `XMin<N>` (X must reach it, below), so that token is read.
+                    cost = rules::Cost::parse(offered.param(QStringLiteral("Cost"))).withXMinRead();
                     // COST-S1: ReduceCost / RaiseCost statics that name abilities price it too.
                     // An Equip keyword ability (not Fortify) is told apart for `ValidSpell$ Activated.Equip`.
                     rules::ScriptAbility keywordAbility;
