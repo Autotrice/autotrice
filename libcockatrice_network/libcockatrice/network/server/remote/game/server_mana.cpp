@@ -2,6 +2,7 @@
 
 #include "effect_handler.h"
 #include "effect_support.h"
+#include "effects/exiled_with.h"
 #include "server_abilities.h"
 #include "server_arrow.h"
 #include "server_cant_actions.h"
@@ -4908,6 +4909,9 @@ QString ManaTapper::undo(Server_Game *game,
         Server_CardZone *exileZone = player->getZones().value(ZoneNames::EXILE, nullptr);
         Server_CardZone *graveZoneBack = player->getZones().value(ZoneNames::GRAVE, nullptr);
         Server_CardZone *handZone = player->getZones().value(ZoneNames::HAND, nullptr);
+        for (const int id : record.exiledWithIds) {
+            game->removeEffectStaticById(id);
+        }
         for (auto it = record.altExiled.crbegin(); it != record.altExiled.crend(); ++it) {
             Server_CardZone *fromZone = it->discarded && !it->redirected ? graveZoneBack : exileZone;
             if (it->discarded && it->redirected && exileZone) {
@@ -6630,6 +6634,7 @@ struct AltPayKeywords
     bool convoke = false;
     bool improvise = false;
     bool delve = false;
+    bool delvePrinted = false; ///< the Delve is the spell's own line, not one a static grants (CR 607.2a)
     bool handExile = false;
     bool any() const
     {
@@ -6657,18 +6662,19 @@ AltPayKeywords altPayKeywordsOf(Server_Game *game,
         result.handExile = handCost.parts.size() == 1 &&
                            rules::AltCostPick::fromAbilityCostPart(handCost.parts.first(), handExilePick, why);
     }
-    const auto noteKeyword = [&](const QString &line) {
+    const auto noteKeyword = [&](const QString &line, bool printed) {
         const QString word = line.trimmed().section(QLatin1Char(':'), 0, 0);
+        result.delvePrinted = result.delvePrinted || (printed && word == QLatin1String("Delve"));
         result.convoke = result.convoke || word == QLatin1String("Convoke");
         result.improvise = result.improvise || word == QLatin1String("Improvise");
         result.delve = result.delve || word == QLatin1String("Delve");
     };
     for (const QString &line : face.keywords) {
-        noteKeyword(line);
+        noteKeyword(line, true);
     }
     if (library && !spell->getFaceDown()) {
         for (const QString &granted : grantedStackKeywordsOf(game, *library, spell).keywords) {
-            noteKeyword(granted);
+            noteKeyword(granted, false);
         }
     }
     return result;
@@ -7933,6 +7939,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     std::optional<rules::SpendSourceRule> altSourceRule; ///< the chosen alternative cost's `ManaRestriction$`
     std::optional<rules::AltCostPick> graveyardPick; ///< Cast from the graveyard with Escape / Retrace / Jump-start:
                                                      ///< the cards the payer exiles or discards with it
+    bool altPickIsOwn = true; ///< EXILED-WITH: the pick belongs to the host's own cost, not one another source grants
     int harmonizeTapId = -1;     ///< KW-HARMONIZE: the creature tapped to reduce the cost (its power is in the plan)
     bool emergeAsked = false;    ///< KW-EMERGE: the cast is paid with an emerge cost, whose sacrifice sets the price
     bool harmonizeAsked = false; ///< KW-HARMONIZE: the tap-a-creature question was set up for the cost prompt
@@ -8808,6 +8815,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             // yet.
             const rules::AltCostPick &pick = chosen->picks.first();
             altPickSpec = pick;
+            altPickIsOwn = !selectedOption || selectedOption->kind != serverrules::CastOptionKind::GrantedAlternative;
             if (pick.kind == rules::AltCostPick::OpponentGainsLife) {
                 QList<Server_Player *> opponents;
                 for (Server_Player *other : serverrules::livePlayers(game)) {
@@ -9033,6 +9041,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 << QStringLiteral("Escape: %1 isn't there to exile; exile the cards by hand").arg(graveyardPick->raw);
         } else {
             altPickSpec = graveyardPick;
+            altPickIsOwn = !selectedOption || !selectedOption->grantedKeyword;
             const QString pickProblem =
                 resolveCardPick(player, *graveyardPick, candidates, request, result.cardName, altChosen, altNeeded);
             if (!pickProblem.isEmpty()) {
@@ -9260,25 +9269,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // COST-PAID-LKI: an activated ability whose cost sacrifices or discards cards, or a spell whose own cost has
     // exactly one sacrifice. The part is taken out of the cost the pool pays, the payer picks the cards (or it is the
     // source itself), and the cards' last-known facts go on the token.
-    const auto pickPartsOf = [](const rules::Cost &paid) {
-        int count = 0;
-        for (const rules::CostPart &part : paid.parts) {
-            if (part.kind == QLatin1String("Reveal") || part.kind == QLatin1String("Behold")) {
-                // Only one the server can ask for; another (`Reveal<X/Card.White>`) is left to the player.
-                rules::AltCostPick readable;
-                QStringList unread;
-                count += rules::AltCostPick::fromAbilityCostPart(part, readable, unread) ? 1 : 0;
-                continue;
-            }
-            count += (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard") ||
-                      part.kind == QLatin1String("Return") || part.kind == QLatin1String("Exile") ||
-                      part.kind == QLatin1String("ExileFromGrave") || part.kind == QLatin1String("ExileFromHand") ||
-                      part.kind == QLatin1String("tapXType") || part.kind == QLatin1String("Unattach"))
-                         ? 1
-                         : 0;
-        }
-        return count;
-    };
+    const auto pickPartsOf = [](const rules::Cost &paid) { return effecthandlers::costPickParts(paid); };
     bool spellSacPicked = false;
     if (!spell->isOfferedAbility() && !request.hasCost && !altSelected && costProblems.isEmpty() && library) {
         spellSacPicked = pickPartsOf(cost) == 1;
@@ -11263,7 +11254,17 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // COST-PAID-LKI: every card moved, tapped or exiled to pay this cost, whichever route paid it, is recorded in one
     // place and put on the stack item once, with the paid X, below.
     CostPaidCards paidCards;
+    // EXILED-WITH (CR 607.2a): the one place that decides which exiles link to the host's exiled-with reader: a cost
+    // the host's own script wrote (its printed cost, an alternative cost or Escape / Delve it prints) links; a cost
+    // another source grants (Underworld Breach's escape, a granted alternative cost or Delve) does not.
+    QList<RememberedObject> ownCostExiled;
+    const auto noteOwnCostExiles = [&](size_t from, bool own) {
+        if (own) {
+            ownCostExiled.append(paidCards.exiledObjects.mid(from));
+        }
+    };
     if (altPickSpec && !altChosen.isEmpty()) {
+        const size_t exiledBeforeAltPick = paidCards.exiledObjects.size();
         // WEB-SLINGING: the creature returned as the alternative cost is recorded as it was (`Returned$CardManaCost`).
         applyAltPicks(game, player, *library, *altPickSpec, altChosen, *ges, record, result.issues, &paidCards,
                       (abilityPicked || sneakChosen) ? spell->getId() : -1, false);
@@ -11276,6 +11277,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
             record.optionalCostRecorded = true;
         }
+        noteOwnCostExiles(exiledBeforeAltPick, altPickIsOwn);
         if (abilityPicked && altPickSpec->kind == rules::AltCostPick::Tap) {
             // The cards the cost tapped are chosen now: a static AbilityCast line that remembers them runs on this
             // second note of the activation (its first was made before they were known).
@@ -11286,6 +11288,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
+    const size_t exiledBeforeOwnCost = paidCards.exiledObjects.size();
     if (!exileCostIds.isEmpty()) {
         rules::AltCostPick fromTable;
         fromTable.kind = rules::AltCostPick::ReturnToHand; // the permanent path, sent to exile instead
@@ -11305,6 +11308,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         applyAltPicks(game, player, *library, fromHand, handIds, *ges, record, result.issues, &paidCards);
         applyAltPicks(game, player, *library, fromTable, tableIds, *ges, record, result.issues, &paidCards, -1, true);
     }
+    noteOwnCostExiles(exiledBeforeOwnCost, true);
     if (harmonizeTapId >= 0 && table) {
         // KW-HARMONIZE: the creature tapped for the reduction is part of this payment; undo untaps it with the rest.
         if (Server_Card *creature = table->getCard(harmonizeTapId)) {
@@ -11329,13 +11333,17 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         rules::AltCostPick fromGrave;
         fromGrave.kind = rules::AltCostPick::ExileFromGrave;
         fromGrave.count = delvePickIds.size();
+        const size_t exiledBeforeDelve = paidCards.exiledObjects.size();
         applyAltPicks(game, player, *library, fromGrave, delvePickIds, *ges, record, result.issues, &paidCards);
+        noteOwnCostExiles(exiledBeforeDelve, alt.delvePrinted);
     }
     if (!handExileIds.isEmpty()) {
         // HAND-EXILE-DISCOUNT: the picked hand cards are exiled with the payment; its record returns them on undo.
         rules::AltCostPick fromHand = handExilePick;
         fromHand.count = handExileIds.size();
+        const size_t exiledBeforeHandExile = paidCards.exiledObjects.size();
         applyAltPicks(game, player, *library, fromHand, handExileIds, *ges, record, result.issues, &paidCards);
+        noteOwnCostExiles(exiledBeforeHandExile, true);
     }
     // A source the same cost sacrificed, exiled or returned has left the battlefield (and may be deleted): no tap.
     if (ownTapSource && table && table->getCard(ownTapSourceId) == ownTapSource &&
@@ -11364,6 +11372,20 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             spell->setPaidReturned(std::optional<QList<rules::CardFacts>>(paidCards.returned));
         }
         record.paidRecorded = true;
+    }
+    if (!ownCostExiled.isEmpty()) {
+        // EXILED-WITH (CR 607.2a): a card exiled to pay the host's own cost is exiled with the spell (or the source of
+        // the ability), so `Defined$ ExiledWith` finds it. The record follows the spell onto the battlefield.
+        const bool offered = spell->isOfferedTrigger() || spell->isOfferedAbility();
+        Server_Card *host = offered ? spell->getOfferedTriggerSource() : spell;
+        if (host && effecthandlers::hostReadsExiledWith(*library, host)) {
+            for (const RememberedObject &object : ownCostExiled) {
+                if (Server_Card *exiled = serverrules::sameObject(game, object)) {
+                    record.exiledWithIds.append(effecthandlers::addExiledWithRecord(
+                        game, host, effectsupport::zoneChangesAsSource(spell, host), player, exiled, true));
+                }
+            }
+        }
     }
     if (!paidCards.revealed.isEmpty()) {
         // PAID-REVEALED: a reveal moves nothing, so there is nothing to undo, but what was shown is remembered for
