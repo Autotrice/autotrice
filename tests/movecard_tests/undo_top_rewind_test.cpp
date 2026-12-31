@@ -28,6 +28,7 @@
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
+#include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -678,6 +679,10 @@ protected:
         tale = put(p, "Test Tale", ZoneNames::TABLE);
         ASSERT_TRUE(keeper && tale);
         keeper->setSummoningSick(false);
+        // The first command writes the P/T text of a card put here outside any command; chat makes no undo entry.
+        GameCommand say;
+        say.MutableExtension(Command_GameSay::ext)->set_message("ready");
+        ASSERT_EQ(run(p, say), Response::RespOk);
     }
 
     /// Activates as the client does for a cost of only {T}: without pay_cost.
