@@ -31,6 +31,7 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "exiled_with.h"
 #include "resolve_arms.h"
 #include "token_replace.h"
 
@@ -2086,6 +2087,46 @@ planNothingToCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, con
     return QStringLiteral("there is nothing the server can copy for %1; copy by hand").arg(nameOf(becomer));
 }
 
+/// `ChoiceZone$ Exile` (Clone): the cards in exile that `Choices$` names and the server can copy, for the source's own
+/// pick. `ExiledWithSource` reads the source's exiled-with records (the shared reader), so a source that exiles by a
+/// route the server doesn't record is refused rather than guessed. @p blocked: a card the selector could not judge.
+QString exileCloneCandidates(const rules::CopySpec &spec,
+                             const EffectPlanContext &ctx,
+                             Server_Card *source,
+                             QList<Server_Card *> &candidates,
+                             bool &blocked)
+{
+    const bool readsExiledWithSource = spec.choices.contains(QLatin1String("ExiledWithSource"));
+    QSet<const Server_Card *> exiledWithSource;
+    if (readsExiledWithSource) {
+        if (const QString reason = effecthandlers::exiledWithSourceCards(ctx, exiledWithSource, true);
+            !reason.isEmpty()) {
+            return reason;
+        }
+    }
+    for (Server_Player *player : ctx.players) {
+        Server_CardZone *exile = player->getZones().value(ZoneNames::EXILE);
+        for (Server_Card *card : exile ? exile->getCards() : QList<Server_Card *>()) {
+            if (!serverrules::exists(card)) {
+                continue;
+            }
+            rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, source);
+            facts.offBattlefield = true; // `Permanent` must not match an exiled card
+            facts.ownerKnown = true;     // an exile zone holds its owner's cards
+            facts.exiledWithSourceKnown = readsExiledWithSource;
+            facts.exiledWithSource = exiledWithSource.contains(card);
+            const rules::Match match = spec.choicesSelector.matches(facts);
+            CopyOrigin origin;
+            if (match == rules::Match::Yes && publicZoneCopyOrigin(*ctx.library, card, origin).isEmpty()) {
+                candidates.append(card);
+            } else if (match != rules::Match::No) {
+                blocked = true;
+            }
+        }
+    }
+    return {};
+}
+
 /// `CloneTarget$ Targeted` (Clone): who becomes a copy of what, on top of the `Duration$` forms the
 /// CloneEffect already applies. Every permanent is checked before any changes, so a refusal changes nothing.
 QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
@@ -2621,7 +2662,8 @@ public:
                 spec.duration == rules::CopySpec::Duration::UntilUnattached ||
                 spec.duration == rules::CopySpec::Duration::UntilHostLeavesPlay))) ||
             (spec.numCopiesIsExpr && !spec.numCopiesComputable()) || !cloneTargetIsSupported(spec) ||
-            (spec.api == rules::CopySpec::Api::Clone && (spec.intoPlayTapped || !spec.choiceZone.isEmpty())) ||
+            (spec.api == rules::CopySpec::Api::Clone &&
+             (spec.intoPlayTapped || (!spec.choiceZone.isEmpty() && !spec.picksCopiedCardFromExile()))) ||
             (!spec.pumpKeywords.isEmpty() && !pumpIsKeywords(spec)) ||
             (spec.mustAttackPlayer &&
              (spec.api != rules::CopySpec::Api::CopyPermanent || spec.populate ||
@@ -3024,14 +3066,22 @@ public:
         if (picked) {
             QList<Server_Card *> candidates;
             bool blocked = false;
-            for (Server_Player *player : ctx.players) {
-                for (Server_Card *card : serverrules::permanentsOf(player)) {
-                    const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, source);
-                    const rules::Match match = spec.choicesSelector.matches(facts);
-                    if (match == rules::Match::Yes && canCopyOrigin(*ctx.library, card)) {
-                        candidates.append(card);
-                    } else if (match != rules::Match::No) {
-                        blocked = true;
+            const bool fromExile = spec.choiceZone == QLatin1String("Exile");
+            if (fromExile) {
+                if (const QString reason = exileCloneCandidates(spec, ctx, source, candidates, blocked);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+            } else {
+                for (Server_Player *player : ctx.players) {
+                    for (Server_Card *card : serverrules::permanentsOf(player)) {
+                        const rules::CardFacts facts = copyFactsOf(ctx, card, player == ctx.caster, source);
+                        const rules::Match match = spec.choicesSelector.matches(facts);
+                        if (match == rules::Match::Yes && canCopyOrigin(*ctx.library, card)) {
+                            candidates.append(card);
+                        } else if (match != rules::Match::No) {
+                            blocked = true;
+                        }
                     }
                 }
             }
@@ -3042,13 +3092,14 @@ public:
             prompt.kind = PromptSpec::PickCards;
             prompt.min = spec.optional ? 0 : 1;
             prompt.max = 1;
-            prompt.text = QStringLiteral("Choose a permanent for %1 to copy").arg(nameOf(source));
+            prompt.text = fromExile ? QStringLiteral("Choose a card in exile for %1 to copy").arg(nameOf(source))
+                                    : QStringLiteral("Choose a permanent for %1 to copy").arg(nameOf(source));
             for (const Server_Card *card : candidates) {
                 PromptOption o;
                 o.key = effectsupport::cardOptionKey(card);
                 o.label = card->getName();
                 o.playerId = card->getZone()->getPlayer()->getPlayerId();
-                o.zoneName = ZoneNames::TABLE;
+                o.zoneName = fromExile ? QString(ZoneNames::EXILE) : QString(ZoneNames::TABLE);
                 o.cardId = card->getId();
                 prompt.options.append(o);
             }
