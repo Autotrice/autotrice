@@ -216,6 +216,8 @@ struct EffectPlanContext
     /// Mutable so a `RollDice | ResultSVar$` link can point it at rolledSvars for the links planned after it.
     mutable const QMap<QString, QString> *svars = nullptr;
     Server_Card *sourcePermanent = nullptr; ///< an offered trigger's source, if it is still on the battlefield
+    /// #4783: set while the source permanent's own "as this transforms" line is planned: the face it turns to.
+    const rules::CardFace *turningTo = nullptr;
     /// The permanent whose entering set an offered trigger off (Defined$ TriggeredCard / TriggeredCardLKICopy), or null
     /// when the resolve isn't such a trigger. A view of the offer's TriggerEventRecord::card
     /// (spell->getOfferedEvent()).

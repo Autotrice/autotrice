@@ -3566,7 +3566,7 @@ Server_AbstractPlayer::cmdSetCardAttr(const Command_SetCardAttr &cmd, ResponseCo
     if (response == Response::RespOk && cmd.attribute() == AttrActiveFace && zoneName == ZoneNames::TABLE) {
         if (Server_CardZone *table = zones.value(zoneName)) {
             unlockDoorAndNoteFully(game, table->getCard(cmd.card_id()));
-            game->noteTransformed(table->getCard(cmd.card_id()), faceBefore, true);
+            game->noteTransformed(table->getCard(cmd.card_id()), faceBefore, Server_Game::TransformBy::Hand);
         }
     }
     return response;

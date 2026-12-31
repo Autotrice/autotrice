@@ -1047,7 +1047,10 @@ public:
         if (attacher->getFaceDown() || attacher->isOfferedTrigger()) {
             return QStringLiteral("a face-down permanent is attached by hand");
         }
-        const rules::CardFace *face = serverrules::faceOf(*ctx.library, attacher);
+        // As it transforms, it is judged by the face it turns to: the turn itself has not run yet.
+        const rules::CardFace *face = ctx.turningTo && attacher == ctx.sourcePermanent
+                                          ? ctx.turningTo
+                                          : serverrules::faceOf(*ctx.library, attacher);
         const rules::AttachSpec spec = face ? rules::AttachSpec::parse(*face) : rules::AttachSpec();
         if (spec.enchants.size() != 1 || !spec.enchants.first().playerTarget) {
             return QStringLiteral("%1 can't be attached to a player; attach it by hand").arg(nameOf(attacher));
