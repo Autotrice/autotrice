@@ -482,7 +482,8 @@ QString activationRefusal(Server_Game *game,
             return false; // W23-1: `Phases$ BeginCombat->EndCombat`
         }
         if (!p.spec.affectedZones.contains(zone) ||
-            !p.spec.affectsCaster(activatorId == p.controller->getPlayerId(), activatorId == game->turn().getActivePlayer()) ||
+            !p.spec.affectsCaster(activatorId == p.controller->getPlayerId(),
+                                  activatorId == game->turn().getActivePlayer()) ||
             !cardMatches(game, library, p, source, sourceControllerId) || !conditionHolds(game, library, p)) {
             return false;
         }
@@ -565,7 +566,8 @@ QString castRestriction(Server_Game *game,
             (!p.effect || !p.effect->remembersPlayer || !p.effect->rememberedPlayers.contains(casterId))) {
             return false; // only the players the hosting Effect remembered
         }
-        if (!p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->turn().getActivePlayer()) ||
+        if (!p.spec.affectsCaster(casterId == p.controller->getPlayerId(),
+                                  casterId == game->turn().getActivePlayer()) ||
             (!p.spec.origins.isEmpty() && !p.spec.origins.contains(zoneWord(originZone))) ||
             (p.spec.notFromCasterHand && zoneWord(originZone) == QLatin1String("hand")) ||
             !cardMatches(game, library, p, spell, casterId) || !conditionHolds(game, library, p)) {
@@ -662,7 +664,8 @@ bool castNeedsFlash(Server_Game *game, int casterId, const Server_Card *spell)
         otherOnStack |= !(owner && ref.playerId == owner->getPlayerId() && ref.cardId == spell->getId()) &&
                         !isOwnCastTrigger(game, ref, spell);
     }
-    return !(game->turn().getActivePlayer() == casterId && (phase == mainPhase1 || phase == mainPhase2) && !otherOnStack);
+    return !(game->turn().getActivePlayer() == casterId && (phase == mainPhase1 || phase == mainPhase2) &&
+             !otherOnStack);
 }
 
 namespace
@@ -704,7 +707,8 @@ bool flashPermission(Server_Game *game,
         eachProvider(game, library, rules::CastRestrictionStatic::CastWithFlash, spell, [&](const Provider &p) {
             return (p.spec.sa == rules::CastRestrictionStatic::SaKind::Spell ||
                     p.spec.sa == rules::CastRestrictionStatic::SaKind::Any) &&
-                   p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->turn().getActivePlayer()) &&
+                   p.spec.affectsCaster(casterId == p.controller->getPlayerId(),
+                                        casterId == game->turn().getActivePlayer()) &&
                    cardMatches(game, library, p, spell, casterId) && conditionHolds(game, library, p) &&
                    (p.spec.flashPhase < 0 || game->turn().getActivePhase() == p.spec.flashPhase) &&
                    (p.spec.turnOwner == rules::CastRestrictionStatic::TurnOwner::Any ||

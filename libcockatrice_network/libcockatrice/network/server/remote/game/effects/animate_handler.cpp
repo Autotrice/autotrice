@@ -667,8 +667,8 @@ public:
             const int yourId = own ? own->getPlayerId() : ctx.caster->getPlayerId();
             if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextUpkeep) {
                 // "Your" is whoever controls the ability that makes this (t8-836), not the card's owner.
-                buff.duration =
-                    serverrules::Duration::untilUpkeepEndOf(ctx.caster->getPlayerId(), ctx.game->turn().getTurnNumber());
+                buff.duration = serverrules::Duration::untilUpkeepEndOf(ctx.caster->getPlayerId(),
+                                                                        ctx.game->turn().getTurnNumber());
             } else if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextTurn) {
                 buff.duration = serverrules::Duration::untilEndOfTurnOf(yourId, ctx.game->turn().getTurnNumber());
             } else {
@@ -740,8 +740,8 @@ public:
                     int basePower = 0;
                     int baseToughness = 0;
                     bool bothSides = false;
-                    const bool eotBase = ctx.game->buffs().eotSetPtOf(controller->getPlayerId(), card->getId(), basePower,
-                                                              baseToughness, &bothSides) &&
+                    const bool eotBase = ctx.game->buffs().eotSetPtOf(controller->getPlayerId(), card->getId(),
+                                                                      basePower, baseToughness, &bothSides) &&
                                          bothSides;
                     if (!card->getFaceDown() && !eotBase &&
                         !serverrules::basePtOf(*ctx.library, card, basePower, baseToughness)) {

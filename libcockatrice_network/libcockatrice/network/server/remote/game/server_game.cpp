@@ -5187,7 +5187,6 @@ int loseManaConvertFor(Server_Game *game,
     return type;
 }
 
-
 } // namespace
 
 void emptyManaPools(Server_Game *game)
@@ -5245,7 +5244,8 @@ void emptyManaPools(Server_Game *game)
 }
 
 namespace
-{} // namespace
+{
+} // namespace
 
 void Server_Game::registerTurnHooks()
 {
@@ -6542,7 +6542,6 @@ QString Server_Game::stepBookkeepingDigest() const
     return parts.join(QLatin1Char('|'));
 }
 
-
 /// BEGINPHASE-SKIP: the gate for steps and phases that begin by themselves. Like effectsupport::eventGate for
 /// BeginPhaseEvent, except a permanent's "skip your draw step" line (rules::BeginPhaseSkip) is applied by
 /// TurnService::takePhaseSkip and so never blocks. Any other BeginPhase line still refuses and records a gap.
@@ -6588,7 +6587,8 @@ bool beginPhaseAllowed(Server_Game *game, const rules::CardScriptLibrary &librar
 }
 
 namespace
-{} // namespace
+{
+} // namespace
 
 void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool combatConfirmed, bool turnStart)
 {
@@ -8338,7 +8338,6 @@ bool Server_Game::releaseCleanupTriggerHoldIfMet(GameEventStorage &ges)
     return true;
 }
 
-
 /// BEGIN-TURN-SKIP: whether a permanent on the board skips @p turnPlayerId's extra turn
 /// (rules::ReplacementSpec::ExtraTurnSkip: "if a player would begin an extra turn, that player skips that turn
 /// instead"). The line's controller may be that player, an opponent, or (unnamed) every player.
@@ -8374,7 +8373,8 @@ bool standingSkipsExtraTurn(const Server_Game &game, const rules::CardScriptLibr
 }
 
 namespace
-{} // namespace
+{
+} // namespace
 
 namespace
 {
@@ -8644,12 +8644,12 @@ int Server_Game::getPhaseSkipCount(int playerId) const
     return count;
 }
 
-
 /// BEGINPHASE-SKIP: whether a permanent on the board skips @p phase of the active player's turn
 /// (rules::BeginPhaseSkip): the line's controller may be that player, an opponent, or (unnamed) every player.
 bool standingSkipsPhase(const Server_Game &game, const rules::CardScriptLibrary *library, int phase)
 {
-    const auto *active = qobject_cast<const Server_Player *>(game.getPlayers().value(game.turn().getActivePlayer(), nullptr));
+    const auto *active =
+        qobject_cast<const Server_Player *>(game.getPlayers().value(game.turn().getActivePlayer(), nullptr));
     if (!library || !active) {
         return false;
     }
@@ -8683,7 +8683,8 @@ bool standingSkipsPhase(const Server_Game &game, const rules::CardScriptLibrary 
 }
 
 namespace
-{} // namespace
+{
+} // namespace
 
 bool Server_Game::takeUntapStepSkip()
 {
@@ -8997,7 +8998,7 @@ bool Server_Game::canSeePrivateEventsFor(const Server_AbstractParticipant *parti
     return participant->getPlayerId() == privatePlayerId              // same player
            || participant->isJudge()                                  // judges see everything
            || (participant->isSpectator() && spectatorsSeeEverything) // spectators see everything
-           || turn().controlsTurnOf(participant, privatePlayerId)            // CR 722
+           || turn().controlsTurnOf(participant, privatePlayerId)     // CR 722
            || controlsSearchOf(participant, privatePlayerId)          // CR 722.2: controller of a search
            || controlsTestPlayer(participant, privatePlayerId);       // #2325: the admin controlling a test player
 }

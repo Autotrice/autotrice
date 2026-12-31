@@ -2657,7 +2657,8 @@ QList<int> dealtAmounts(Server_Game *game, const rules::CardScriptLibrary &libra
             continue;
         }
         int &taken = shieldTaken[{a.target_player_id(), a.target_card_id()}];
-        const int shield = qMax(0, game->buffs().preventShieldOf(victim->getPlayerId(), a.target_card_id(), source) - taken);
+        const int shield =
+            qMax(0, game->buffs().preventShieldOf(victim->getPlayerId(), a.target_card_id(), source) - taken);
         int used = 0;
         int counters = 0;
         out.last() =
@@ -3648,8 +3649,8 @@ QString planRemovals(Server_Game *game,
         }
         hits[key].append({source, controller->getPlayerId(), static_cast<int>(a.amount())});
     }
-    for (Server_Player *victim : effectsupport::inTurnOrderFrom(game, serverrules::livePlayers(game),
-                                                                findLivePlayer(game, game->turn().getActivePlayer()), false)) {
+    for (Server_Player *victim : effectsupport::inTurnOrderFrom(
+             game, serverrules::livePlayers(game), findLivePlayer(game, game->turn().getActivePlayer()), false)) {
         for (const auto &key : order) {
             if (key.first != victim->getPlayerId()) {
                 continue;

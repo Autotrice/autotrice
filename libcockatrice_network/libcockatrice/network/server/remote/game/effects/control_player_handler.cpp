@@ -31,7 +31,8 @@ public:
         step.data.insert(QStringLiteral("previousController"), game->turn().pendingTurnController(playerId));
         step.data.insert(QStringLiteral("previousSerial"), game->turn().pendingTurnControlSerial(playerId));
         step.data.insert(QStringLiteral("previousCombatOnly"), game->turn().pendingTurnControlCombatOnly(playerId));
-        step.data.insert(QStringLiteral("serial"), game->turn().setPendingTurnControl(playerId, controllerId, combatOnly));
+        step.data.insert(QStringLiteral("serial"),
+                         game->turn().setPendingTurnControl(playerId, controllerId, combatOnly));
         undoSteps.append(step);
     }
 
@@ -122,9 +123,10 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
-        game->turn().restorePendingTurnControl(step.playerId, step.data.value(QStringLiteral("previousController")).toInt(),
-                                        step.data.value(QStringLiteral("previousSerial")).toInt(),
-                                        step.data.value(QStringLiteral("previousCombatOnly")).toBool());
+        game->turn().restorePendingTurnControl(step.playerId,
+                                               step.data.value(QStringLiteral("previousController")).toInt(),
+                                               step.data.value(QStringLiteral("previousSerial")).toInt(),
+                                               step.data.value(QStringLiteral("previousCombatOnly")).toBool());
     }
 };
 

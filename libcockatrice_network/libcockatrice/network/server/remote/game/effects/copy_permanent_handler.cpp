@@ -1228,7 +1228,8 @@ QString chooseTokenDefender(const EffectPlanContext &ctx,
     cardId = -1;
     pending = false;
     // As Token: only the active player's tokens made in the combat phases join it (508.4); anyone else's just enter.
-    if (ctx.game->turn().getActivePlayer() != controller->getPlayerId() || ctx.game->turn().getActivePhase() < combat::FIRST_PHASE ||
+    if (ctx.game->turn().getActivePlayer() != controller->getPlayerId() ||
+        ctx.game->turn().getActivePhase() < combat::FIRST_PHASE ||
         ctx.game->turn().getActivePhase() > combat::LAST_PHASE || !ctx.game->getCombat().isActive()) {
         return {};
     }

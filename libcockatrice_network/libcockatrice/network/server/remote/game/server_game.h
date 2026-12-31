@@ -23,11 +23,11 @@
 #include "../server_response_containers.h"
 #include "copy_origin_ptr.h"
 #include "effect_duration.h"
-#include "server_stack_service.h"
-#include "server_turn_service.h"
-#include "server_buff_store.h"
 #include "libcockatrice/protocol/pb/game_event_context.pb.h"
 #include "libcockatrice/rules/trigger_spec.h"
+#include "server_buff_store.h"
+#include "server_stack_service.h"
+#include "server_turn_service.h"
 
 #include <QDateTime>
 #include <QHash>

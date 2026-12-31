@@ -52,10 +52,9 @@ struct CastChoice
 /// The alternative-cost keyword of @p mode; empty for Normal.
 inline QString castModeName(CastMode mode)
 {
-    static constexpr const char *kNames[] = {"",          "Alternative", "Mutate", "Overload", "Evoke",
-                                             "Surge",     "Impending",   "Bestow", "WebSlinging", "Warp",
-                                             "Prototype", "Dash",        "Blitz",  "Escape",   "BackFace",
-                                             "FaceDown",  "Cleave"};
+    static constexpr const char *kNames[] = {
+        "",     "Alternative", "Mutate", "Overload", "Evoke",  "Surge",    "Impending", "Bestow", "WebSlinging",
+        "Warp", "Prototype",   "Dash",   "Blitz",    "Escape", "BackFace", "FaceDown",  "Cleave"};
     return QString::fromLatin1(kNames[static_cast<int>(mode)]);
 }
 

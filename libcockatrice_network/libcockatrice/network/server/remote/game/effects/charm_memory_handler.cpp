@@ -38,7 +38,8 @@ using CombatId = QPair<int, int>;
 /// combat. After combat (the second main phase) there is none; the combat that just ended is then their last one.
 bool inOwnCombat(const Server_Game *game, int casterId)
 {
-    return game && casterId == game->turn().getActivePlayer() && game->turn().getActivePhase() >= combat::FIRST_PHASE - 1 &&
+    return game && casterId == game->turn().getActivePlayer() &&
+           game->turn().getActivePhase() >= combat::FIRST_PHASE - 1 &&
            game->turn().getActivePhase() <= combat::LAST_PHASE;
 }
 

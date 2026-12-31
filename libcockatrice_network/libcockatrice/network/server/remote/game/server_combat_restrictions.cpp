@@ -141,7 +141,8 @@ int declarerOf(Server_Game *game,
         }
     }
     const rules::DeclaresCombat::Declarer declarer = attackers ? declares.attackerDeclarer : declares.blockerDeclarer;
-    return declarer == rules::DeclaresCombat::AttackingPlayer ? game->turn().getActivePlayer() : controller->getPlayerId();
+    return declarer == rules::DeclaresCombat::AttackingPlayer ? game->turn().getActivePlayer()
+                                                              : controller->getPlayerId();
 }
 
 } // namespace

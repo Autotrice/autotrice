@@ -178,7 +178,8 @@ definedChoosers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, 
         return reason;
     }
     // ctx.players is player-id order; walk seat order from the active player instead (the caster if that one is gone).
-    Server_Player *first = ctx.game ? effecthandlers::findLivePlayer(ctx.game, ctx.game->turn().getActivePlayer()) : nullptr;
+    Server_Player *first =
+        ctx.game ? effecthandlers::findLivePlayer(ctx.game, ctx.game->turn().getActivePlayer()) : nullptr;
     if (!first || !ctx.players.contains(first)) {
         first = ctx.caster;
     }

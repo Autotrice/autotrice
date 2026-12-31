@@ -82,7 +82,8 @@ public:
             mutators::moveCard(mover, ges, table, {&back}, stack, stackPos, 0, false);
         }
         const int restoredId = card ? card->getId() : step.cardId;
-        game->stack().setStackSlot(mover->getPlayerId(), restoredId, step.data.value(QStringLiteral("globalIndex")).toInt());
+        game->stack().setStackSlot(mover->getPlayerId(), restoredId,
+                                   step.data.value(QStringLiteral("globalIndex")).toInt());
     }
 };
 
@@ -143,7 +144,8 @@ public:
         event.set_x(0);
         event.set_y(0);
         ges.enqueueGameEvent(event, mover->getPlayerId());
-        game->stack().setStackSlot(mover->getPlayerId(), card->getId(), step.data.value(QStringLiteral("globalIndex")).toInt());
+        game->stack().setStackSlot(mover->getPlayerId(), card->getId(),
+                                   step.data.value(QStringLiteral("globalIndex")).toInt());
         // The merge deleted the spell's arrows (it left the stack): draw them again, as the move back would.
         for (const ResolveArrowSnapshot &snap : step.counteredArrows) {
             Server_Player *drawer = findLivePlayer(game, snap.startPlayerId);

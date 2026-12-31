@@ -590,7 +590,8 @@ void resolvearms::runLeaveStep(Server_Game *game,
                     const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
                     if (!leavingSet.contains({attOwner, attached->getId()})) {
                         undoStep.detachedAttachments.append({attOwner, attached->getId(), battlefield->getPlayerId(),
-                                                             permanent->getId(), attached->castAs().mode == CastMode::Bestow});
+                                                             permanent->getId(),
+                                                             attached->castAs().mode == CastMode::Bestow});
                     }
                 }
             }

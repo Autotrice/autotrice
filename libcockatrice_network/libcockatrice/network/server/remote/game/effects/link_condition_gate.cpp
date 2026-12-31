@@ -445,7 +445,8 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
                 auto *holder = each.card && each.card->getZone()
                                    ? qobject_cast<Server_Player *>(each.card->getZone()->getPlayer())
                                    : nullptr;
-                if (ctx.game && holder && ctx.game->buffs().regenShieldsOf(holder->getPlayerId(), each.card->getId()) > 0) {
+                if (ctx.game && holder &&
+                    ctx.game->buffs().regenShieldsOf(holder->getPlayerId(), each.card->getId()) > 0) {
                     return manual;
                 }
             }
@@ -456,7 +457,8 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         if (!ctx.game) {
             return manual;
         }
-        if (rules::LinkGate::sameTeam(ctx.game->turn().getActivePlayer(), ctx.caster->getPlayerId()) != gate.turnWanted) {
+        if (rules::LinkGate::sameTeam(ctx.game->turn().getActivePlayer(), ctx.caster->getPlayerId()) !=
+            gate.turnWanted) {
             return skip();
         }
     }

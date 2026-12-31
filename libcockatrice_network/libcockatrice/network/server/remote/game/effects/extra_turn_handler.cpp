@@ -203,7 +203,8 @@ public:
                 }
                 for (const Server_Player *p : affected) {
                     // CR 614.1: "if you do" must not run its body when the step is not skipped.
-                    if (ctx.game->turn().getActivePlayer() != p->getPlayerId() || ctx.game->turn().getActivePhase() != 2) {
+                    if (ctx.game->turn().getActivePlayer() != p->getPlayerId() ||
+                        ctx.game->turn().getActivePhase() != 2) {
                         return QStringLiteral(
                                    "%1 can only skip the draw step while it is under way; resolve it by hand")
                             .arg(link.api);

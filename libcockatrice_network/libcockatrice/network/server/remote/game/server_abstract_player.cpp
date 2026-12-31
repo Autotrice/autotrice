@@ -940,7 +940,8 @@ static void noteUnknownPrototype(Server_Game *game, const Server_Card *spell, in
 {
     // A copy token carries the copied spell's prototyped state, so it is never in question.
     noteUnknownCastRider(
-        game, spell, playerId, ges, QStringLiteral("Prototype"), spell->castAs().mode == CastMode::Prototype, spell->getDestroyOnZoneChange(),
+        game, spell, playerId, ges, QStringLiteral("Prototype"), spell->castAs().mode == CastMode::Prototype,
+        spell->getDestroyOnZoneChange(),
         QStringLiteral("if it was cast for its prototype cost, by hand: give it the prototype power and toughness and "
                        "treat it as the prototype colour and mana value"),
         [](Server_Game *, const rules::CardScriptLibrary &, const Server_Card *) { return false; });

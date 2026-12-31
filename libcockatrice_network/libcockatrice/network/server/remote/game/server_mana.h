@@ -2,6 +2,7 @@
 #define SERVER_MANA_H
 
 #include "server_card_effects.h"
+#include "server_cast_choice.h"
 
 #include <QList>
 #include <QMap>
@@ -700,7 +701,6 @@ struct CostPayResult
     bool optionalCostGone = false; ///< Refused: nothing is left to pay that optional cost with
     bool giftCharged = false;      ///< the payer answered the gift question: `giftValue` is the opponent (or -1, none)
     int giftValue = -1;
-    bool kickCharged = false; ///< the request's kicks (or Buyback) are in the plan
     int kicksValue = 0;
     bool replicateCharged =
         false; ///< the request's count is a Replicate count (REPLICATE): `replicatesValue` is in the plan
@@ -708,24 +708,12 @@ struct CostPayResult
     bool repeatedCostCharged =
         false; ///< the request's count is a RepeatedCost count (PSEUDO-KICKER): `repeatedCostValue` is in the plan
     int repeatedCostValue = 0;
-    bool buybackCharged = false;
-    bool mutateCharged = false;    ///< altCharged, and the alternative cost is a Mutate cost
-    bool overloadCharged = false;  ///< altCharged, and the alternative cost is an Overload cost
-    bool evokeCharged = false;     ///< altCharged, and the alternative cost is an Evoke cost
-    bool surgeCharged = false;     ///< altCharged, and the alternative cost is a Surge cost
-    bool impendCharged = false;    ///< altCharged, and the alternative cost is an Impending cost
-    bool bestowCharged = false;    ///< altCharged, and the alternative cost is a Bestow cost
-    bool webSlingCharged = false;  ///< altCharged, and the alternative cost is a Web-slinging cost
-    bool warpCharged = false;      ///< altCharged, and the alternative cost is a Warp cost
-    bool prototypeCharged = false; ///< altCharged, and the alternative cost is a Prototype cost
-    bool dashCharged = false;      ///< altCharged, and the alternative cost is a Dash cost
-    bool blitzCharged = false;     ///< altCharged, and the alternative cost is a Blitz cost
-    QString backFaceCharged; ///< altCharged, and the alternative cost casts the card as this back face (CastFace$ Back)
-    bool faceDownCharged = false; ///< KW-MORPH: the spell is face down and was priced {3} (Morph or Disguise)
-    bool altCharged = false;      ///< the plan's cost is the spell's alternative cost
-    bool cleaveCharged = false;   ///< altCharged, and the alternative cost is the spell's Cleave line
-    QString altCostText; ///< altCharged: the alternative cost as written (`0`, `PayLife<1> ExileFromHand<1/..>`)
-    QString altCostKind; ///< altCharged: the alternative-cost kind (`Prowl`, `Sneak`, `Spectacle`, `Mayhem`, ...)
+    /// What the plan charges for: the mode of the alternative cost (with the back face it casts), and Kicked (the
+    /// request's kicks are in the plan) and Buyback.
+    CastChoice charged;
+    bool altCharged = false; ///< the plan's cost is the spell's alternative cost
+    QString altCostText;     ///< altCharged: the alternative cost as written (`0`, `PayLife<1> ExileFromHand<1/..>`)
+    QString altCostKind;     ///< altCharged: the alternative-cost kind (`Prowl`, `Sneak`, `Spectacle`, `Mayhem`, ...)
     /// ALT-COST-PICK: the payment is ready but the alternative cost needs the payer's pick first (nothing was paid).
     struct AltPickOption
     {

@@ -541,7 +541,8 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                 }
                 addCounterKeywords(card, keywords);
                 if (zone->getPlayer()) {
-                    for (const QString &have : game->buffs().eotKeywordsOf(zone->getPlayer()->getPlayerId(), card->getId())) {
+                    for (const QString &have :
+                         game->buffs().eotKeywordsOf(zone->getPlayer()->getPlayerId(), card->getId())) {
                         if (!keywords.contains(have)) {
                             keywords.append(have);
                         }

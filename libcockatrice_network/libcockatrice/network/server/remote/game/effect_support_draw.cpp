@@ -861,7 +861,8 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
             out.draws = 0;
             return out;
         }
-        const bool inDrawStep = game->turn().getActivePlayer() == drawer->getPlayerId() && game->turn().getActivePhase() == 2;
+        const bool inDrawStep =
+            game->turn().getActivePlayer() == drawer->getPlayerId() && game->turn().getActivePhase() == 2;
         const auto history = game->getTurnHistory();
         const int initialTurnDrawn =
             (history ? history->drawn.value(drawer->getPlayerId(), 0) : 0) + ctx.drawnThisTurnDelta;

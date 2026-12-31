@@ -1039,7 +1039,8 @@ public:
             if (spec.startsOnTurnOf >= 0) {
                 // "During that player's next turn": waits for the turn, ends with it (RepeatEach
                 // NextTurnForEachPlayer).
-                e.duration = serverrules::Duration::duringNextTurnOf(spec.startsOnTurnOf, ctx.game->turn().getTurnNumber());
+                e.duration =
+                    serverrules::Duration::duringNextTurnOf(spec.startsOnTurnOf, ctx.game->turn().getTurnNumber());
             } else if (spec.permanent && !permissionsOnly) {
                 e.duration = serverrules::Duration::permanent();
             } else if (spec.untilTargetedUntaps) {

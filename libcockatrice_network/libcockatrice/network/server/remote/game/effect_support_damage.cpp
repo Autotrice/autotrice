@@ -612,8 +612,9 @@ bool effectPreventsDamage(Server_Game *game,
     if (retiringHits > 0) {
         by->effectId = retiringId;
         by->gainLifePlayerId = retiringGainer;
-        by->contested = retiringHits > 1 ||
-                        game->buffs().preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source) > 0;
+        by->contested =
+            retiringHits > 1 ||
+            game->buffs().preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source) > 0;
         if (effectName) {
             *effectName = retiringName;
         }
@@ -789,8 +790,8 @@ int replacedDamageAmount(Server_Game *game,
         forceUnpreventable || damageCantBePrevented(game, library, source, sourceControllerId, combat, victimCard);
     if (unpreventable) {
         // A redirecting shield (Reflect Damage, CR 614.9) is not prevention: it still applies (CR 615.12).
-        shield = qMin(
-            shield, game->buffs().preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source, true));
+        shield = qMin(shield, game->buffs().preventShieldOf(victim->getPlayerId(),
+                                                            victimCard ? victimCard->getId() : -1, source, true));
     }
     // CR 122.1c: a shield counter prevents the damage and comes off (usePreventShields). It is prevention, so
     // damage that can't be prevented goes through it.
@@ -964,8 +965,8 @@ int replacedDamageAmount(Server_Game *game,
                     if (spec.kind != rules::ReplacementSpec::DamageAmountLine ||
                         spec.damageAmount.filter.retiresEffect ||
                         !damageLineHits(library, spec.damageAmount.filter, holder, holderPlayer->getPlayerId(), source,
-                                        sourceControllerId, victim, victimCard, combat, amount, game->turn().getActivePlayer(),
-                                        game->getCombat())) {
+                                        sourceControllerId, victim, victimCard, combat, amount,
+                                        game->turn().getActivePlayer(), game->getCombat())) {
                         continue;
                     }
                     applyLine(*face, holder, holderPlayer, line, spec);
@@ -1354,8 +1355,8 @@ DamageRedirect damageRedirect(Server_Game *game,
                 }
                 if (spec.kind != rules::ReplacementSpec::DamageRedirectLine ||
                     !damageLineHits(library, spec.damageRedirect.filter, holder, holderPlayer->getPlayerId(), source,
-                                    sourceControllerId, victim, victimCard, combat, amount, game->turn().getActivePlayer(),
-                                    game->getCombat())) {
+                                    sourceControllerId, victim, victimCard, combat, amount,
+                                    game->turn().getActivePlayer(), game->getCombat())) {
                     continue;
                 }
                 ++hits;
@@ -1394,7 +1395,8 @@ DamageRedirect damageRedirect(Server_Game *game,
     // damaged player (CR 616.1), so the server only redirects damage nothing else would change.
     int stopped = 0;
     int shieldUsed = 0;
-    const int shield = game->buffs().preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source);
+    const int shield =
+        game->buffs().preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source);
     if (effectPreventsDamage(game, library, source, sourceControllerId, victim, victimCard, amount, combat, nullptr) ||
         replacedDamageAmount(game, library, source, sourceControllerId, victim, victimCard, amount, combat, &stopped,
                              nullptr, nullptr, nullptr, shield, &shieldUsed) != amount ||
@@ -1475,8 +1477,8 @@ DamageBodyHit damageBody(Server_Game *game,
                 }
                 if (spec.kind != rules::ReplacementSpec::DamageBodyLine ||
                     !damageLineHits(library, spec.damageBody.filter, holder, holderPlayer->getPlayerId(), source,
-                                    sourceControllerId, victim, victimCard, combat, amount, game->turn().getActivePlayer(),
-                                    game->getCombat())) {
+                                    sourceControllerId, victim, victimCard, combat, amount,
+                                    game->turn().getActivePlayer(), game->getCombat())) {
                     continue;
                 }
                 ++hits;
@@ -1519,8 +1521,8 @@ DamageBodyHit damageBody(Server_Game *game,
                     rules::cachedReplacementSpec(grantor, rules::ScriptAbility::parse(grantor.svars.value(name)));
                 if (spec.kind != rules::ReplacementSpec::DamageBodyLine ||
                     !damageLineHits(library, spec.damageBody.filter, holder, holderPlayer->getPlayerId(), source,
-                                    sourceControllerId, victim, victimCard, combat, amount, game->turn().getActivePlayer(),
-                                    game->getCombat())) {
+                                    sourceControllerId, victim, victimCard, combat, amount,
+                                    game->turn().getActivePlayer(), game->getCombat())) {
                     continue;
                 }
                 if (!granted.certain) {
@@ -1615,7 +1617,8 @@ DamageBodyHit damageBody(Server_Game *game,
     // would change gets the body, and then the body takes all of it.
     int stopped = 0;
     int shieldUsed = 0;
-    const int shield = game->buffs().preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source);
+    const int shield =
+        game->buffs().preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source);
     if (effectPreventsDamage(game, library, source, sourceControllerId, victim, victimCard, amount, combat, nullptr) ||
         replacedDamageAmount(game, library, source, sourceControllerId, victim, victimCard, amount, combat, &stopped,
                              nullptr, nullptr, nullptr, shield, &shieldUsed) != amount ||

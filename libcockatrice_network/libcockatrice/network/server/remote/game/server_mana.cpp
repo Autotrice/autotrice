@@ -2098,7 +2098,8 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
         for (Server_Card *attached : sacCard->getAttachedCards()) {
             if (attached->getZone() && attached->getZone()->getPlayer()) {
                 step.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
-                                                 player->getPlayerId(), sacCard->getId(), attached->castAs().mode == CastMode::Bestow});
+                                                 player->getPlayerId(), sacCard->getId(),
+                                                 attached->castAs().mode == CastMode::Bestow});
             }
         }
     }
@@ -2735,8 +2736,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         // MANA-ACTIVATION-GATES: `SorcerySpeed$ True` is the casting timing (own main phase, empty stack). The
         // stack path can only advise, because its ability is already there; the mana path refuses instead.
         // Play by hand still works.
-        if (game->turn().getActivePlayer() != player->getPlayerId() || !TurnService::isMainPhase(game->turn().getActivePhase()) ||
-            !game->stack().getStackOrder().isEmpty()) {
+        if (game->turn().getActivePlayer() != player->getPlayerId() ||
+            !TurnService::isMainPhase(game->turn().getActivePhase()) || !game->stack().getStackOrder().isEmpty()) {
             return refused(
                 QStringLiteral("%1 can only tap for mana in your main phase with an empty stack").arg(card->getName()));
         }
@@ -4287,7 +4288,8 @@ QList<rules::AutoTapPermanent> ManaTapper::autoTapSources(const rules::SpendPurp
                 }
                 sorceryOnly = true;
             }
-            if (!ability.activationPhases.isEmpty() && !ability.activationPhases.contains(game->turn().getActivePhase())) {
+            if (!ability.activationPhases.isEmpty() &&
+                !ability.activationPhases.contains(game->turn().getActivePhase())) {
                 continue;
             }
             if (conditionHolds(ability, face, card, player, game, library) != rules::Match::Yes) {
@@ -5548,8 +5550,8 @@ rules::BoardView costBoard(Server_Game *game,
         board.startingPlayer = starting == controller->getPlayerId();
     }
     board.yourTurns = game->turn().getTurnsTaken(controller->getPlayerId());
-    board.inOwnMainPhase =
-        game->turn().getActivePlayer() == controller->getPlayerId() && TurnService::isMainPhase(game->turn().getActivePhase());
+    board.inOwnMainPhase = game->turn().getActivePlayer() == controller->getPlayerId() &&
+                           TurnService::isMainPhase(game->turn().getActivePhase());
     board.isNight = game->getDayTime() == Server_Game::DayTime::Night;
     // A hand is hidden from everyone but its owner: the caster's own cards are listed so a typed condition such as
     // `IsPresent$ Land.YouOwn | PresentZone$ Hand` can be matched (the selector itself keeps to your own hand).
@@ -7062,7 +7064,8 @@ void applyAltPicks(Server_Game *game,
         for (Server_Card *attached : card->getAttachedCards()) {
             if (attached->getZone() && attached->getZone()->getPlayer()) {
                 step.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
-                                                 player->getPlayerId(), card->getId(), attached->castAs().mode == CastMode::Bestow});
+                                                 player->getPlayerId(), card->getId(),
+                                                 attached->castAs().mode == CastMode::Bestow});
             }
         }
         const rules::CardFacts sacFacts = serverrules::sacrificedFactsOf(library, card);
@@ -8059,7 +8062,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 return kind == rules::AltCastSpec::Morph || kind == rules::AltCastSpec::Disguise;
             })) {
             cost = rules::Cost::parse(QStringLiteral("3"));
-            result.faceDownCharged = true;
+            result.charged.mode = CastMode::FaceDown;
             // Only a static that names the face-down cast (`ValidSpell$ Spell.isCastFaceDown`, Dream Chisel) is applied
             // to the flat {3}; every other change would read the hidden face, so it is still left unapplied.
             static const rules::CardFace noFace;
@@ -8773,7 +8776,6 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                   QStringLiteral("the alternative cost has X: send x to choose it, or pay by hand"));
         }
         result.altCharged = true;
-        result.cleaveCharged = cleaveAlt;
         result.altCostKind = chosen->prowl                 ? QStringLiteral("Prowl")
                              : chosen->sneak               ? QStringLiteral("Sneak")
                              : chosen->mayhem              ? QStringLiteral("Mayhem")
@@ -8786,15 +8788,21 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         emergeAsked = chosen->emerge;
         sneakChosen = chosen->sneak;
-        result.evokeCharged = chosen->evoke;
-        result.surgeCharged = chosen->surge;
-        result.blitzCharged = chosen->blitz;
-        result.dashCharged = chosen->dash;
-        result.impendCharged = chosen->impending;
-        result.bestowCharged = chosen->bestow;
-        result.warpCharged = chosen->warp;
-        result.webSlingCharged = chosen->castMode == QLatin1String("Web-slinging");
-        result.prototypeCharged = chosen->prototype;
+        // One alternative cost, one mode (CR 118.9a).
+        result.charged.mode = cleaveAlt                                           ? CastMode::Cleave
+                              : chosen->evoke                                     ? CastMode::Evoke
+                              : chosen->surge                                     ? CastMode::Surge
+                              : chosen->blitz                                     ? CastMode::Blitz
+                              : chosen->dash                                      ? CastMode::Dash
+                              : chosen->impending                                 ? CastMode::Impend
+                              : chosen->bestow                                    ? CastMode::Bestow
+                              : chosen->warp                                      ? CastMode::Warp
+                              : chosen->castMode == QLatin1String("Web-slinging") ? CastMode::WebSling
+                              : chosen->prototype                                 ? CastMode::Prototype
+                              : chosen->overload                                  ? CastMode::Overload
+                              : chosen->mutate                                    ? CastMode::Mutate
+                              : chosen->castBack                                  ? CastMode::BackFace
+                                                                                  : CastMode::Alternative;
         if (chosen->bestow) {
             spell->setCastMode(CastMode::Bestow);
             serverrules::invalidateActiveEvalCache(game); // the printed face is cached per card
@@ -8835,10 +8843,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 return refusedPayment(result, QStringLiteral("alt-cost: this card has no back face to cast: pay by "
                                                              "hand"));
             }
-            result.backFaceCharged = backFaceName;
+            result.charged.backFace = backFaceName;
         }
-        result.overloadCharged = chosen->overload;
-        result.mutateCharged = chosen->mutate;
         awakenChosen = chosen->awaken;
 
         if (chosen->surge) {
@@ -9786,13 +9792,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 } else if (addedX && !request.hasPayment && costProblems.isEmpty()) {
                     result.issues << QStringLiteral("the cost has X: send x to choose it, or pay by hand");
                 }
-                result.kickCharged = request.hasKicks && replicates < 0;
+                result.charged.options.setFlag(CastOption::Kicked, request.hasKicks && replicates < 0);
                 result.kicksValue = kicks;
                 result.replicateCharged = replicates >= 0;
                 result.replicatesValue = qMax(0, replicates);
                 result.repeatedCostCharged = repeats >= 0;
                 result.repeatedCostValue = qMax(0, repeats);
-                result.buybackCharged = request.buyback;
+                result.charged.options.setFlag(CastOption::Buyback, request.buyback);
             } else {
                 costProblems << QStringLiteral("cost:kicker");
             }
@@ -9815,13 +9821,14 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             costProblems << QStringLiteral("cost:announce");
         }
     }
-    if (spellFace && !spell->isOfferedAbility() && costProblems.isEmpty() && !request.hasCost && !result.kickCharged) {
+    if (spellFace && !spell->isOfferedAbility() && costProblems.isEmpty() && !request.hasCost &&
+        !result.charged.options.testFlag(CastOption::Kicked)) {
         // KW-AWAKEN: the Awaken cost is an alternative cost; the spell's awakened rider reads it as `Condition$
         // Kicked`, so a cast of such a spell records 1 when it was paid and 0 when it was not.
         const QList<rules::AlternativeCostStatic> alts = rules::AlternativeCostStatic::forSpell(*spellFace);
         if (std::any_of(alts.cbegin(), alts.cend(),
                         [](const rules::AlternativeCostStatic &alt) { return alt.awaken; })) {
-            result.kickCharged = true;
+            result.charged.options.setFlag(CastOption::Kicked);
             result.kicksValue = awakenChosen ? 1 : 0;
         }
     }
@@ -9945,7 +9952,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                             }
                         }
                     }
-                    if (request.hasKicks && costProblems.isEmpty() && result.kickCharged) {
+                    if (request.hasKicks && costProblems.isEmpty() &&
+                        result.charged.options.testFlag(CastOption::Kicked)) {
                         purpose.facts.kickedKnown = true;
                         purpose.facts.kicked = result.kicksValue > 0;
                     } else if (!request.hasKicks) {
@@ -10947,7 +10955,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     result.spendMatchesPrintedCost = costProblems.isEmpty() && !result.costMayChange && conversion.isIdentity() &&
                                      unreadConversions.isEmpty() && changes.modifiers.isEmpty() &&
                                      result.commanderTax == 0 && convokeCount == 0 && countPicks == 0 &&
-                                     !result.altCharged && !result.kickCharged;
+                                     !result.altCharged && !result.charged.options.testFlag(CastOption::Kicked);
     if (payNow && altNeeded.needed) {
         // ALT-COST-PICK: everything else is ready; the payer chooses first, and the payment is made with the answer.
         result.altPick = altNeeded;
@@ -11096,7 +11104,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         spell->setSpentFrom(spentFrom);
         record.manaSpentRecorded = true;
         spell->setAltCostPaid(result.altCharged ? 1 : 0); // CS3: Count$AltCost.A.B
-        spell->setCleaveCast(result.cleaveCharged);
+        spell->setCleaveCast(result.charged.mode == CastMode::Cleave);
         spell->setAltCostKind(result.altCostKind);
         spell->setSpendMatchesPrintedCost(result.spendMatchesPrintedCost);
         record.altCostRecorded = true;
@@ -11129,64 +11137,66 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         spell->setGiftPromisedTo(result.giftValue);
         record.giftRecorded = true;
     }
-    if (result.evokeCharged) {
+    if (result.charged.mode == CastMode::Evoke) {
         spell->setCastMode(CastMode::Evoke);
         record.evokeRecorded = true;
     }
-    if (result.surgeCharged) {
+    if (result.charged.mode == CastMode::Surge) {
         spell->setCastMode(CastMode::Surge);
         record.surgeRecorded = true;
     }
-    if (result.blitzCharged) {
+    if (result.charged.mode == CastMode::Blitz) {
         spell->setCastMode(CastMode::Blitz);
         record.blitzRecorded = true;
     }
-    if (result.bestowCharged) {
+    if (result.charged.mode == CastMode::Bestow) {
         overlay.keepBestowed();
         record.bestowRecorded = true;
         rejudgeArrows(game, player, spell);
     }
-    if (result.prototypeCharged) {
+    if (result.charged.mode == CastMode::Prototype) {
         spell->setCastMode(CastMode::Prototype);
         overlay.keepPrototyped();
         record.prototypeRecorded = true;
     }
-    if (result.dashCharged) {
+    if (result.charged.mode == CastMode::Dash) {
         spell->setCastMode(CastMode::Dash);
         record.dashRecorded = true;
     }
-    if (result.impendCharged) {
+    if (result.charged.mode == CastMode::Impend) {
         spell->setCastMode(CastMode::Impend);
         record.impendRecorded = true;
     }
-    if (result.mutateCharged) {
+    if (result.charged.mode == CastMode::Mutate) {
         spell->setCastMode(CastMode::Mutate);
         record.mutateRecorded = true;
     }
-    if (result.warpCharged) {
+    if (result.charged.mode == CastMode::Warp) {
         spell->setCastMode(CastMode::Warp);
         record.warpRecorded = true;
     }
-    if (result.webSlingCharged) {
+    if (result.charged.mode == CastMode::WebSling) {
         spell->setCastMode(CastMode::WebSling);
         record.webSlingRecorded = true;
     }
-    if (!result.backFaceCharged.isEmpty()) {
+    if (!result.charged.backFace.isEmpty()) {
         // Disturb / More Than Meets the Eye: the spell is the back face from now on (CR 712.11); undo puts the face
         // it was cast as back.
         record.faceRecorded = true;
         record.faceBefore = overlay.faceBeforePreview();
         overlay.keepFace(); // committed: the face stays
-        spell->setActiveFace(result.backFaceCharged);
+        spell->setActiveFace(result.charged.backFace);
         player->setCardAttrHelper(*ges, player->getPlayerId(), ZoneNames::STACK, spell->getId(), AttrActiveFace,
-                                  result.backFaceCharged);
+                                  result.charged.backFace);
     }
-    if (result.overloadCharged) {
+    if (result.charged.mode == CastMode::Overload) {
         spell->setCastMode(CastMode::Overload);
         record.overloadRecorded = true;
     }
-    if (result.kickCharged || result.buybackCharged) {
-        spell->setKickerPaid(result.kickCharged ? result.kicksValue : spell->getTimesKicked(), result.buybackCharged);
+    if (result.charged.options.testFlag(CastOption::Kicked) || result.charged.options.testFlag(CastOption::Buyback)) {
+        spell->setKickerPaid(result.charged.options.testFlag(CastOption::Kicked) ? result.kicksValue
+                                                                                 : spell->getTimesKicked(),
+                             result.charged.options.testFlag(CastOption::Buyback));
         record.kickRecorded = true;
     }
     if (result.replicateCharged) {

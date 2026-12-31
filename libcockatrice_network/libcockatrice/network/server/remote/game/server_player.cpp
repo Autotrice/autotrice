@@ -1790,7 +1790,8 @@ QString Server_Player::moveCardIntentRefusal(const Command_MoveCard &cmd,
                                       : QStringLiteral("plot: this card has no plot cost");
             }
             const int phase = game->turn().getActivePhase();
-            if (game->turn().getActivePlayer() != playerId || (phase != 3 && phase != 9) || !game->stack().getStackOrder().isEmpty()) {
+            if (game->turn().getActivePlayer() != playerId || (phase != 3 && phase != 9) ||
+                !game->stack().getStackOrder().isEmpty()) {
                 return QStringLiteral("plot: only in your main phase with an empty stack");
             }
         } else if (intent == Command_MoveCard::INTENT_COMPANION) {
@@ -1818,7 +1819,8 @@ QString Server_Player::moveCardIntentRefusal(const Command_MoveCard &cmd,
                 return QStringLiteral("companion: the companion action was already used this game");
             }
             const int phase = game->turn().getActivePhase();
-            if (game->turn().getActivePlayer() != playerId || (phase != 3 && phase != 9) || !game->stack().getStackOrder().isEmpty()) {
+            if (game->turn().getActivePlayer() != playerId || (phase != 3 && phase != 9) ||
+                !game->stack().getStackOrder().isEmpty()) {
                 return QStringLiteral("companion: only in your main phase with an empty stack");
             }
         }
@@ -2458,7 +2460,8 @@ void Server_Player::noteDrawEvents(int drawn, GameEventStorage *miracleGes)
     const auto history = game->getTurnHistory();
     const int drawnThisTurn = history ? history->drawn.value(playerId, 0) : 0;
     // FirstCardInDrawStep$: the ordinal within the draw step, from the count snapshotted as it began.
-    const bool inDrawStep = history && game->turn().getActivePhase() == 2 && history->drawnAtDrawStepStart.contains(playerId);
+    const bool inDrawStep =
+        history && game->turn().getActivePhase() == 2 && history->drawnAtDrawStepStart.contains(playerId);
     const int stepStart = inDrawStep ? history->drawnAtDrawStepStart.value(playerId) : 0;
     for (int i = 0; i < drawn && i < 25; ++i) {
         const int ordinal = drawnThisTurn - drawn + i + 1;
@@ -2929,12 +2932,15 @@ Server_Player::cmdNextTurn(const Command_NextTurn &cmd, ResponseContainer & /*rc
                                                   ? game->getRoom()->getServer()->getCardScriptLibrary()
                                                   : nullptr;
     if (!isJudge() && !cmd.force() && library) {
-        const QString reason = combat::attackRequirementWarning(game, *library, game->turn().getActivePhase(), -1, true);
+        const QString reason =
+            combat::attackRequirementWarning(game, *library, game->turn().getActivePhase(), -1, true);
         if (!reason.isEmpty()) {
             // Clients that don't know the force flag still get through: warn once, let the same command through
             // the second time.
-            const QString token =
-                QStringLiteral("%1:%2:turn:%3").arg(game->turn().getTurnNumber()).arg(game->turn().getActivePhase()).arg(reason);
+            const QString token = QStringLiteral("%1:%2:turn:%3")
+                                      .arg(game->turn().getTurnNumber())
+                                      .arg(game->turn().getActivePhase())
+                                      .arg(reason);
             const QByteArray prop = QStringLiteral("attackRequirementBlocked_%1").arg(playerId).toUtf8();
             if (game->property(prop.constData()).toString() == token) {
                 game->setProperty(prop.constData(), QString());
@@ -3219,7 +3225,8 @@ void Server_Player::noteLifeLost(int amount, GameEventStorage &ges)
     }
     auto *turnPlayer = qobject_cast<Server_Player *>(game->getPlayers().value(game->turn().getActivePlayer(), nullptr));
     if (!turnPlayer || turnPlayer == this || turnPlayer->getConceded() ||
-        (turnPlayer->speedRaisedTurn == game->turn().getTurnNumber() && turnPlayer->getSpeed() >= turnPlayer->speedRaisedTo)) {
+        (turnPlayer->speedRaisedTurn == game->turn().getTurnNumber() &&
+         turnPlayer->getSpeed() >= turnPlayer->speedRaisedTo)) {
         return;
     }
     const int speed = turnPlayer->getSpeed();
@@ -5307,7 +5314,8 @@ Response::ResponseCode Server_Player::unlockRoomDoor(const Command_ActivateAbili
     }
     if (cmd.pay_cost()) {
         const int phase = game->turn().getActivePhase(); // the two main phases are 3 and 9
-        if (game->turn().getActivePlayer() != playerId || (phase != 3 && phase != 9) || !game->stack().getStackOrder().isEmpty()) {
+        if (game->turn().getActivePlayer() != playerId || (phase != 3 && phase != 9) ||
+            !game->stack().getStackOrder().isEmpty()) {
             return refuse(QStringLiteral("unlocking a door is a special action: only in your main phase with an empty "
                                          "stack"),
                           Response::RespContextError);
@@ -5931,10 +5939,10 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     if (result.xCharged) {
         re->set_x_paid(result.xValue);
     }
-    if (result.kickCharged) {
+    if (result.charged.options.testFlag(CastOption::Kicked)) {
         re->set_kicks_paid(result.repeatedCostCharged ? result.repeatedCostValue : result.kicksValue);
     }
-    if (result.buybackCharged) {
+    if (result.charged.options.testFlag(CastOption::Buyback)) {
         re->set_buyback_paid(true);
     }
     if (result.altCharged) {

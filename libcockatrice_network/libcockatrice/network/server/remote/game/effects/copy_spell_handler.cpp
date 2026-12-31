@@ -280,8 +280,8 @@ public:
                 if (targetCard == original || (targetCard && !targetCard->getZone())) {
                     continue;
                 }
-                auto *made = new Server_Arrow(game->generateArrowId(), copy, target, drawColor, game->turn().getActivePhase(),
-                                              game->turn().getActivePhase());
+                auto *made = new Server_Arrow(game->generateArrowId(), copy, target, drawColor,
+                                              game->turn().getActivePhase(), game->turn().getActivePhase());
                 if (fixedTarget) {
                     // COPY-FOR-EACH: this copy gets a new target chosen now, so judge it as of now.
                     quint64 legalLinks = 0;

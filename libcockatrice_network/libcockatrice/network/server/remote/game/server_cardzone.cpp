@@ -440,7 +440,8 @@ bool Server_CardZone::mayKnowCard(const Server_Card *card, const Server_Abstract
         return false; // face down in exile: only with permission to look
     }
     return viewer == holder || game->controlsTestPlayer(viewer, holder->getPlayerId()) ||
-           game->turn().controlsTurnOf(viewer, holder->getPlayerId()) || game->controlsSearchOf(viewer, holder->getPlayerId());
+           game->turn().controlsTurnOf(viewer, holder->getPlayerId()) ||
+           game->controlsSearchOf(viewer, holder->getPlayerId());
 }
 
 void Server_CardZone::getInfo(ServerInfo_Zone *info, Server_AbstractParticipant *recipient, bool omniscient)

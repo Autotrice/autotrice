@@ -3395,7 +3395,8 @@ void applyGrantsAndLosses(Server_Game *game,
         }
     }
     const AbilityChangesGuard guard;
-    if (cache && game->buffs().getEotBuffs().isEmpty() && abilityLossOf(game, library, card).kind == AbilityLossKind::None) {
+    if (cache && game->buffs().getEotBuffs().isEmpty() &&
+        abilityLossOf(game, library, card).kind == AbilityLossKind::None) {
         const std::shared_ptr<const AbilityChanges> changes = abilityChangesOn(game, library, card);
         if (std::none_of(changes->lines.cbegin(), changes->lines.cend(), [&](const AbilityChange &change) {
                 return change.spec->nested || mayReach(change, card, facts);
@@ -4308,7 +4309,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 const bool creatureNow = facts.types.contains(QStringLiteral("Creature")) ||
                                          facts.types.contains(QStringLiteral("Kindred")) ||
                                          facts.types.contains(QStringLiteral("Tribal"));
-                if (!card->getFaceDown() && creatureNow && game->buffs().eotAllCreatureTypesOf(playerId, card->getId())) {
+                if (!card->getFaceDown() && creatureNow &&
+                    game->buffs().eotAllCreatureTypesOf(playerId, card->getId())) {
                     facts.changeling = true; // CONT-GRANTS-4: AddAllCreatureTypes$ (is every creature type)
                 }
             }

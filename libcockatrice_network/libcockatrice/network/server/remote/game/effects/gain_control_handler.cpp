@@ -1162,7 +1162,7 @@ public:
                 mutators::moveCard(from, ges, toStack, {&back}, fromStack, stackIndex, 0, false);
             }
             game->stack().setStackSlot(from->getPlayerId(), card->getId(),
-                               step.data.value(QStringLiteral("globalIndex")).toInt());
+                                       step.data.value(QStringLiteral("globalIndex")).toInt());
             handOverArrows(step.data.value(QStringLiteral("targetArrows")).toList(), card, to, from, ges);
             handOverArrows(step.data.value(QStringLiteral("pointerArrows")).toList(), card, from, to, ges);
             return;

@@ -1,7 +1,5 @@
 #include "server_turn_service.h"
 
-#include "server_game.h"
-#include "server_game_rules_state.h"
 #include "../server.h"
 #include "../server_database_interface.h"
 #include "../server_protocolhandler.h"
@@ -67,6 +65,8 @@
 #include "server_draft_event.h"
 #include "server_enter_copy.h"
 #include "server_etb_counters.h"
+#include "server_game.h"
+#include "server_game_rules_state.h"
 #include "server_gap_recorder.h"
 #include "server_life_statics.h"
 #include "server_mana.h"
@@ -83,6 +83,7 @@
 #include "server_spectator.h"
 #include "server_turn_hooks.h"
 #include "undo_entries.h"
+
 #include <QDebug>
 #include <QElapsedTimer>
 #include <QMetaObject>
@@ -275,7 +276,8 @@ void TurnService::setActivePlayer(int _activePlayer)
         control = game.rules->pendingTurnControls.take(_activePlayer);
     }
     game.rules->turnControlCombatOnly = false;
-    game.rules->turnControlledId = control.controllerId >= 0 && control.controllerId != _activePlayer ? _activePlayer : -1;
+    game.rules->turnControlledId =
+        control.controllerId >= 0 && control.controllerId != _activePlayer ? _activePlayer : -1;
     game.rules->turnControllerId = game.rules->turnControlledId >= 0 ? control.controllerId : -1;
     if (wasControlled || game.rules->turnControlledId >= 0) {
         game.rewindResyncPending = true; // what each seat may see changed: send everyone their state again
@@ -308,8 +310,8 @@ void TurnService::setActivePlayer(int _activePlayer)
             GameEventStorage sickGes;
             for (Server_Card *c : table->getCards()) {
                 if (c->getSummoningSick()) {
-                    active->setCardAttrHelper(sickGes, game.activePlayer, ZoneNames::TABLE, c->getId(), AttrSummoningSick,
-                                              QStringLiteral("0"));
+                    active->setCardAttrHelper(sickGes, game.activePlayer, ZoneNames::TABLE, c->getId(),
+                                              AttrSummoningSick, QStringLiteral("0"));
                 }
             }
             sickGes.sendToGame(&game);
@@ -345,9 +347,12 @@ void TurnService::setActivePlayer(int _activePlayer)
                 casts += cast.casterId == outgoing ? 1 : 0;
             }
         }
-        if ((game.dayTime == Server_Game::DayTime::Day && casts == 0) || (game.dayTime == Server_Game::DayTime::Night && casts >= 2)) {
+        if ((game.dayTime == Server_Game::DayTime::Day && casts == 0) ||
+            (game.dayTime == Server_Game::DayTime::Night && casts >= 2)) {
             GameEventStorage dayGes;
-            game.setDayTimeAndTransform(game.dayTime == Server_Game::DayTime::Day ? Server_Game::DayTime::Night : Server_Game::DayTime::Day, outgoing, dayGes);
+            game.setDayTimeAndTransform(game.dayTime == Server_Game::DayTime::Day ? Server_Game::DayTime::Night
+                                                                                  : Server_Game::DayTime::Day,
+                                        outgoing, dayGes);
             dayGes.sendToGame(&game);
         }
     }
@@ -475,7 +480,8 @@ void TurnService::setActivePlayer(int _activePlayer)
     // (phased-out permanents do not exist; types come from the current facts so type changes count). Nobody else
     // has an entry (they read 0).
     game.rules->turnHistory->untappedLandsAtTurnStart.clear();
-    if (const rules::CardScriptLibrary *library = game.room ? game.room->getServer()->getCardScriptLibrary() : nullptr) {
+    if (const rules::CardScriptLibrary *library =
+            game.room ? game.room->getServer()->getCardScriptLibrary() : nullptr) {
         auto *active = qobject_cast<Server_Player *>(game.getPlayers().value(game.activePlayer, nullptr));
         const Server_CardZone *table = active ? active->getZones().value(ZoneNames::TABLE) : nullptr;
         if (table) {
@@ -572,7 +578,8 @@ void TurnService::untapActivePlayer()
         // #3911: everything has untapped by now and noting an event changes nothing on the board, so the facts of all
         // of them are read from one view of it.
         std::optional<serverrules::BoardEvalScope> evalScope;
-        if (const rules::CardScriptLibrary *library = game.room ? game.room->getServer()->getCardScriptLibrary() : nullptr) {
+        if (const rules::CardScriptLibrary *library =
+                game.room ? game.room->getServer()->getCardScriptLibrary() : nullptr) {
             evalScope.emplace(&game, *library);
         }
         for (Server_Card *card : candidates) {
@@ -626,7 +633,8 @@ void TurnService::setActivePhase(int newPhase, bool turnChange)
         game.runDuties(DutyMoment::EndOfCombat);
     }
     if ((game.rules->combatState.isActive() ||
-         (game.getAutomateCardEffects() && game.activePhase >= combat::FIRST_PHASE && game.activePhase <= combat::LAST_PHASE)) &&
+         (game.getAutomateCardEffects() && game.activePhase >= combat::FIRST_PHASE &&
+          game.activePhase <= combat::LAST_PHASE)) &&
         (newPhase < combat::FIRST_PHASE || newPhase > combat::LAST_PHASE)) {
         // Combat lives from declare attackers to end of combat; leaving that window forgets it. With automation an
         // attacking flag set by hand goes too when the turn leaves the combat steps (not on the way in, where a flag
@@ -674,7 +682,8 @@ void TurnService::setActivePhase(int newPhase, bool turnChange)
                 game.rules->turnControlCombatOnly = false;
             }
             if (combatControlStarts) {
-                const Server_Game::RulesState::TurnControl control = game.rules->pendingTurnControls.take(game.activePlayer);
+                const Server_Game::RulesState::TurnControl control =
+                    game.rules->pendingTurnControls.take(game.activePlayer);
                 if (control.controllerId >= 0 && control.controllerId != game.activePlayer) {
                     game.rules->turnControlledId = game.activePlayer;
                     game.rules->turnControllerId = control.controllerId;
@@ -747,15 +756,18 @@ void TurnService::setActivePhase(int newPhase, bool turnChange)
         onStart && game.automateCardEffects && game.gameStarted) {
         onStart();
     }
-    if (game.commanderRules && game.gameStarted && game.activePhase == Server_Game::END_PHASE && !game.rules->endStepHandled) {
+    if (game.commanderRules && game.gameStarted && game.activePhase == Server_Game::END_PHASE &&
+        !game.rules->endStepHandled) {
         game.runEndStepHooks();
     }
     if (game.activePhase == combat::LAST_PHASE && previousPhase != combat::LAST_PHASE) {
-        game.runDuties(DutyMoment::EndOfCombat); // the beginning of the end of combat step; its effects end with the phase
+        game.runDuties(
+            DutyMoment::EndOfCombat); // the beginning of the end of combat step; its effects end with the phase
     }
     if (game.gameStarted && previousPhase < Server_Game::UPKEEP_PHASE && newPhase >= Server_Game::UPKEEP_PHASE) {
         GameEventStorage upkeepGes;
-        game.sweepDurations({serverrules::DurationMoment::UpkeepStart, game.activePlayer, game.turnNumber}, upkeepGes); // R1
+        game.sweepDurations({serverrules::DurationMoment::UpkeepStart, game.activePlayer, game.turnNumber},
+                            upkeepGes); // R1
         upkeepGes.sendToGame(&game);
     }
     if (game.gameStarted && previousPhase == Server_Game::UPKEEP_PHASE && newPhase > Server_Game::UPKEEP_PHASE) {
@@ -836,8 +848,8 @@ void TurnService::offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerI
         event.turnPlayerId = turnPlayerId;
         event.controllerId = turnPlayerId;
         // FirstCombat$: the combat window (beginning of combat through end of combat) of the turn's first combat.
-        event.firstCombat = phase >= combat::FIRST_PHASE - 1 && phase <= combat::LAST_PHASE && game.rules->turnHistory &&
-                            game.rules->turnHistory->combatsBegun <= 1;
+        event.firstCombat = phase >= combat::FIRST_PHASE - 1 && phase <= combat::LAST_PHASE &&
+                            game.rules->turnHistory && game.rules->turnHistory->combatsBegun <= 1;
         events.append(event);
     }
     if (events.isEmpty()) {
@@ -902,7 +914,8 @@ void TurnService::nextTurn(bool force)
         const int heldId = resumingHandHold ? game.rules->handSizeHold : game.rules->cleanupTriggerHold;
         Server_AbstractPlayer *held = players.value(heldId);
         if (!game.gameStarted || heldId != game.activePlayer || !held || held->getConceded()) {
-            game.rules->handSizeHold = -1; // the held player conceded or left, or the game moved on: nothing to wait for
+            game.rules->handSizeHold =
+                -1; // the held player conceded or left, or the game moved on: nothing to wait for
             game.rules->handSizeHoldLimit = -1;
             game.rules->cleanupTriggerHold = -1;
         }
@@ -1029,14 +1042,16 @@ void TurnService::nextTurn(bool force)
     int listPos = -1;
     if (game.activePlayer != -1) {
         // The seat order resumes after the last regular turn, not after an extra turn.
-        const int fromSeat = game.rules->lastRegularTurnPlayer != -1 ? game.rules->lastRegularTurnPlayer : game.activePlayer;
+        const int fromSeat =
+            game.rules->lastRegularTurnPlayer != -1 ? game.rules->lastRegularTurnPlayer : game.activePlayer;
         listPos = keys.indexOf(fromSeat);
         if (listPos < 0) {
             // The seat left the game: continue from the next remaining seat after it, in the turn direction.
             const int leftAt = game.seatHistory.indexOf(fromSeat);
             for (int step = 1; leftAt >= 0 && step < game.seatHistory.size(); ++step) {
-                const int at = game.turnOrderReversed ? (leftAt + game.seatHistory.size() - step) % game.seatHistory.size()
-                                                 : (leftAt + step) % game.seatHistory.size();
+                const int at = game.turnOrderReversed
+                                   ? (leftAt + game.seatHistory.size() - step) % game.seatHistory.size()
+                                   : (leftAt + step) % game.seatHistory.size();
                 const int target = keys.indexOf(game.seatHistory.at(at));
                 if (target >= 0) {
                     // Step from the seat before it so the loop below lands on it.
@@ -1062,8 +1077,9 @@ void TurnService::nextTurn(bool force)
                 listPos = 0;
             }
         }
-    } while (players.value(keys[listPos])->getConceded() ||
-             (game.getTurnsToSkip(keys[listPos]) > 0 && turnAllowed(keys[listPos]) && game.takeSkippedTurn(keys[listPos])));
+    } while (
+        players.value(keys[listPos])->getConceded() ||
+        (game.getTurnsToSkip(keys[listPos]) > 0 && turnAllowed(keys[listPos]) && game.takeSkippedTurn(keys[listPos])));
 
     // CR 800.4m: the seats of players who left (or conceded) between the last turn and this one are passed over, but
     // their turns would have begun: effects waiting for them end there, in turn order.
@@ -1100,8 +1116,9 @@ void TurnService::forgetPhasesReached(int firstPhase, int lastPhase)
 
 void TurnService::turnOverPhaseSkips()
 {
-    game.rules->phaseSkips.removeIf(
-        [](const Server_Game::RulesState::PhaseSkipEntry &entry) { return entry.live && entry.span != PhaseSkipSpan::NextOne; });
+    game.rules->phaseSkips.removeIf([](const Server_Game::RulesState::PhaseSkipEntry &entry) {
+        return entry.live && entry.span != PhaseSkipSpan::NextOne;
+    });
     for (Server_Game::RulesState::PhaseSkipEntry &entry : game.rules->phaseSkips) {
         entry.live = entry.live || entry.playerId == game.activePlayer;
     }

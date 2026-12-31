@@ -1262,8 +1262,8 @@ bool DamagePlanner::preventedByEffect(Server_Player *victim, Server_Card *victim
     }
     // CR 616.1: the damaged player orders a redirection (Reflect Damage) and a prevention; the redirect is taken
     // first, so the shield's reflect is not swallowed by an Effect's prevention.
-    if (game->buffs().preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, effectDamageSource, true) >
-        0) {
+    if (game->buffs().preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, effectDamageSource,
+                                      true) > 0) {
         return false;
     }
     QString by;
@@ -1318,10 +1318,10 @@ int DamagePlanner::replacedByPermanents(Server_Player *victim,
     const QList<int> retiredBefore = retiredEffects;
     QString counterType;
     const int shield =
-        keepShield
-            ? 0
-            : game->buffs().preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, effectDamageSource) -
-                  (victimCard ? plannedPrevented.value(victimCard) : plannedPlayerPrevented.value(victim));
+        keepShield ? 0
+                   : game->buffs().preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1,
+                                                   effectDamageSource) -
+                         (victimCard ? plannedPrevented.value(victimCard) : plannedPlayerPrevented.value(victim));
     // Each victim of one damage step gets a fresh retire list seeded from what was already retired before the
     // step started (so once-only effects apply to all victims in this step without doubling again in later steps).
     const QList<int> usedBefore = stepRetired ? *stepRetired : (damageLinkRetired ? *damageLinkRetired : retiredBefore);

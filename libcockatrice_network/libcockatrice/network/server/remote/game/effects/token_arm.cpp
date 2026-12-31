@@ -305,8 +305,8 @@ QString planTokenArm(PlanArmContext &arm,
         }
         if (perOwnerPlan.attacking != rules::TokenEffect::Attacking::None && anyCreatureToken &&
             perOwnerPlan.total > 0 && game->turn().getActivePlayer() == tokenOwner->getPlayerId() &&
-            game->turn().getActivePhase() >= combat::FIRST_PHASE && game->turn().getActivePhase() <= combat::LAST_PHASE &&
-            game->getCombat().isActive()) {
+            game->turn().getActivePhase() >= combat::FIRST_PHASE &&
+            game->turn().getActivePhase() <= combat::LAST_PHASE && game->getCombat().isActive()) {
             // TOKEN-ATTACKING (rule 508.4): made during combat, the tokens join it attacking, never declared.
             using Attacking = rules::TokenEffect::Attacking;
             const CombatState &combatNow = game->getCombat();

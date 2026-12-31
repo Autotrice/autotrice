@@ -1,7 +1,5 @@
 #include "server_buff_store.h"
 
-#include "server_game.h"
-#include "server_game_rules_state.h"
 #include "../server.h"
 #include "../server_database_interface.h"
 #include "../server_protocolhandler.h"
@@ -67,6 +65,8 @@
 #include "server_draft_event.h"
 #include "server_enter_copy.h"
 #include "server_etb_counters.h"
+#include "server_game.h"
+#include "server_game_rules_state.h"
 #include "server_gap_recorder.h"
 #include "server_life_statics.h"
 #include "server_mana.h"
@@ -83,6 +83,7 @@
 #include "server_spectator.h"
 #include "server_turn_hooks.h"
 #include "undo_entries.h"
+
 #include <QDebug>
 #include <QElapsedTimer>
 #include <QMetaObject>

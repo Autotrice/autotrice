@@ -21,7 +21,8 @@ enum class PhaseSkipSpan
     WholeNextTurn    ///< every one of the player's next turn, not of the current one
 };
 
-/// #4657 slice 3: turn, phase and turn-control methods (the data stays in Server_Game and RulesState; Server_Game emits the signals).
+/// #4657 slice 3: turn, phase and turn-control methods (the data stays in Server_Game and RulesState; Server_Game emits
+/// the signals).
 class TurnService
 {
 public:
