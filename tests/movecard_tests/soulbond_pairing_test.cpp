@@ -381,17 +381,20 @@ TEST_F(SoulbondPairingTest, AnAlreadyPairedCreatureIsNotPairedAgain)
     Server_Card *wolf = enter(players[0], "Test Wolf");
     Server_Card *bear = enter(players[0], "Test Bear");
     ASSERT_TRUE(wolf && bear);
-    for (Server_Card *offer : offers(players[0])) {
+    // CR 405.5: the later trigger is on top, so take them from the top down.
+    const QList<Server_Card *> first = offers(players[0]);
+    for (auto it = first.crbegin(); it != first.crend(); ++it) {
         GameEventStorage ges;
-        resolve(players[0], offer, ges); // the wolf's own trigger may still be asking; the bear's pairs below
+        resolve(players[0], *it, ges); // the wolf's own trigger may still be asking; the bear's pairs below
     }
     wolf->setPairedWith(bear);
     bear->setPairedWith(wolf);
     Server_Card *cub = enter(players[0], "Test Cub");
     ASSERT_NE(cub, nullptr);
-    for (Server_Card *offer : offers(players[0])) {
+    const QList<Server_Card *> later = offers(players[0]);
+    for (auto it = later.crbegin(); it != later.crend(); ++it) {
         GameEventStorage ges;
-        ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+        ASSERT_EQ(resolve(players[0], *it, ges), Response::RespOk);
     }
     EXPECT_EQ(wolf->getPairedWith(), bear) << "the wolf is paired, so the cub stays unpaired";
     EXPECT_EQ(cub->getPairedWith(), nullptr);

@@ -441,8 +441,9 @@ TEST_F(TriggerZonesTest, NoResolvingCheckSkipsTheResolveTimeRecheck)
     Server_Card *pacifism = place(players[0], "Pacifism", ZoneNames::TABLE);
     Server_Card *plain = place(players[0], "Test With Recheck", ZoneNames::HAND);
     Server_Card *loose = place(players[0], "Test No Recheck", ZoneNames::HAND);
-    ASSERT_EQ(moveCmd(players[0], {plain}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    // CR 405.5: the rechecking creature enters second, so its trigger is on top and resolves first.
     ASSERT_EQ(moveCmd(players[0], {loose}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {plain}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 2);
     ASSERT_EQ(moveCmd(players[0], {pacifism}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
     const int before = life(players[0]);

@@ -343,7 +343,8 @@ TEST_F(ResolvedLimitTest, OnlyTheFirstResolutionEachTurnDoesAnything)
     ASSERT_EQ(offers(players[0]).size(), 2) << "offers made before any resolved are both put on the stack";
     EXPECT_EQ(used(pant), 0) << "an offer is not a resolution";
     const int before = life(players[0]);
-    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    // CR 405.5: the second bear's trigger is on top.
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).last()), Response::RespOk);
     EXPECT_EQ(life(players[0]), before + 1);
     EXPECT_EQ(used(pant), 1);
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
