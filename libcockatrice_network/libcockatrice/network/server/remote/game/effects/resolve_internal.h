@@ -162,8 +162,10 @@ struct DestructionSave
         None,
         Regenerate,
         Umbra,
-        Shield,   ///< a shield counter comes off instead (CR 122.1c)
-        Ambiguous ///< two replacements would save it: the controller chooses (CR 616.1), so it is kept by hand
+        Shield,    ///< a shield counter comes off instead (CR 122.1c)
+        Ambiguous, ///< two replacements would save it: the controller chooses (CR 616.1), so it is kept by hand
+        Survives,  ///< destroyOutcome only: indestructible, the destroy does nothing to it (CR 702.12b)
+        Unknown    ///< destroyOutcome only: its keywords can't be told, so whether it is indestructible is unknown
     } kind = None;
     Server_Card *umbra = nullptr; ///< the Aura Umbra armor destroys, when kind is Umbra
     bool sacrifice = false;       ///< Umbra: the Aura is sacrificed instead and the card gains indestructible
@@ -263,6 +265,27 @@ DestructionSave destructionSave(Server_Game *game,
                                 bool allowRegenerate,
                                 bool byEffect = true);
 
+/// Whether a destroy leaves @p card alone: Indestructible (printed, granted or from a counter; CR 702.12b), or Unknown
+/// when the server can't tell its current keywords.
+enum class DestroyKeywords
+{
+    Destructible,
+    Indestructible,
+    Unknown
+};
+DestroyKeywords destroyKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// THE answer to "what happens if @p card is destroyed": kind None means it is destroyed; Survives (indestructible);
+/// Regenerate, Umbra or Shield (a replacement saves it, CR 701.19, 702.89a, 122.1c); Ambiguous (two would, the
+/// controller chooses, CR 616.1) or Unknown (keywords not known: kept by hand). @p allowRegenerate is false for a
+/// destroy that says it can't be regenerated. The leaves-the-battlefield replacements (CR 614) of a card that is
+/// destroyed are the leave planner's, as for any move.
+DestructionSave destroyOutcome(Server_Game *game,
+                               const rules::CardScriptLibrary &library,
+                               const Server_Player *controller,
+                               const Server_Card *card,
+                               bool allowRegenerate);
+
 Step shieldStep(Server_Card *card, Server_Player *controller);
 
 Step umbraStep(Server_Card *card, Server_Player *controller, Server_Card *aura, bool sacrifice = false);
@@ -349,15 +372,38 @@ bool allTargetsVanished(const Server_Card *spell, qsizetype arrowCount);
 
 bool vanishedCoversShortfall(const Server_Card *spell, int min, qsizetype arrowCount);
 
-QList<int> vanishedFittingLink(Server_Player *caster,
-                               const Server_Card *spell,
-                               const Server_Card *source,
-                               const rules::ScriptAbility &link,
-                               const QStringList &otherZones,
-                               bool allowX,
-                               Server_Player *parentTargetController);
+bool vanishedFitsLink(const VanishedTarget &target,
+                      const rules::ScriptAbility &link,
+                      const QStringList &otherZones,
+                      bool allowX);
 
-bool vanishedCoversLinkShortfalls(const QList<int> &shortfalls, const QList<QList<int>> &fits);
+bool vanishedControllerFits(const VanishedTarget &target,
+                            Server_Player *caster,
+                            const Server_Card *spell,
+                            const Server_Card *source,
+                            const rules::ScriptAbility &link,
+                            Server_Player *parentTargetController);
+
+/// One target a multi-link stack object was given: a drawn arrow, or a target that left and took its arrow with it.
+struct ChosenTarget
+{
+    qint64 order = 0;       ///< the arrow's id: targets are chosen in this order
+    int arrow = -1;         ///< index into the arrows still drawn, -1 for a target that left
+    int vanished = -1;      ///< index into getVanishedFacts, -1 for a drawn arrow
+    quint64 links = 0;      ///< bit i: the i-th targeted link could have been given this target
+    quint64 otherLinks = 0; ///< links that would take it only now, tried when none of `links` has room
+};
+
+/// How many targets one link takes.
+struct LinkCount
+{
+    int min = 1;
+    int max = 1;
+};
+
+QList<int> splitTargets(const QList<ChosenTarget> &chosen, const QList<LinkCount> &counts, bool fillMinimums);
+
+bool placeRedrawnTargets(QList<ChosenTarget> &chosen, const QList<LinkCount> &counts);
 
 QString arrowCountReason(const Server_Card *spell, const rules::ScriptAbility &link, int min, int max, int count);
 
@@ -562,9 +608,7 @@ public:
             QList<Server_Card *> chosen = hand->getCards();
             if (kind == DiscardRandom && chosen.size() > amount) {
                 // Partial Fisher-Yates on the server's RNG: the first `amount` of the shuffled hand.
-                for (int i = 0; i < amount; ++i) {
-                    chosen.swapItemsAt(i, int(rng->rand(i, chosen.size() - 1)));
-                }
+                randompick::partialShuffle(chosen, amount);
                 chosen = chosen.mid(0, amount);
             }
             for (Server_Card *c : chosen) {

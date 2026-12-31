@@ -8,8 +8,10 @@
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -20,6 +22,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -37,59 +40,18 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <tuple>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {
 
-class QuietRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::QuietRng;
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &) override
-    {
-    }
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using movecard_test::QuietUserInterface;
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -128,6 +90,44 @@ const char *kScripts[][2] = {
      "Name:Same Side Tapper\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"
      "A:AB$ Tap | Cost$ T | ValidTgts$ Artifact | TargetMin$ 1 | TargetMax$ 1 | SubAbility$ DBTapSide\n"
      "SVar:DBTapSide:DB$ Tap | ValidTgts$ Artifact | TargetsWithDefinedController$ ParentTargetedController\n"},
+    // Links that accept the same objects and do different things: the counters on a creature name the link that had it.
+    {"triple_boon", "Name:Triple Boon\nManaCost:3 G\nTypes:Sorcery\n"
+                    "A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ DBTwo\n"
+                    "SVar:DBTwo:DB$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 2 | "
+                    "SubAbility$ DBFour\n"
+                    "SVar:DBFour:DB$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 4\n"},
+    {"triple_adept",
+     "Name:Triple Adept\nManaCost:3 G\nTypes:Artifact\n"
+     "A:AB$ PutCounter | Cost$ T | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ DBTwo\n"
+     "SVar:DBTwo:DB$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 2 | SubAbility$ DBFour\n"
+     "SVar:DBFour:DB$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 4\n"},
+    {"twin_herald", "Name:Twin Herald\nManaCost:2 G\nTypes:Creature Herald\nPT:2/2\n"
+                    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                    "Execute$ TrigOne | TriggerDescription$ When CARDNAME enters, two counters.\n"
+                    "SVar:TrigOne:DB$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1 | "
+                    "SubAbility$ DBTwo\n"
+                    "SVar:DBTwo:DB$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 2\n"},
+    {"split_bolt", "Name:Split Bolt\nManaCost:R\nTypes:Sorcery\n"
+                   "A:SP$ DealDamage | ValidTgts$ Player | NumDmg$ 1 | SubAbility$ DBThree\n"
+                   "SVar:DBThree:DB$ DealDamage | ValidTgts$ Player | NumDmg$ 3\n"},
+    // Burning Sun's Avatar: a trigger with one required target and one "up to one", of different kinds.
+    {"sun_avatar", "Name:Sun Avatar\nManaCost:3 R\nTypes:Creature Avatar\nPT:6/6\n"
+                   "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                   "Execute$ TrigHit | TriggerDescription$ When CARDNAME enters, damage and a counter.\n"
+                   "SVar:TrigHit:DB$ DealDamage | ValidTgts$ Opponent,Planeswalker | NumDmg$ 3 | SubAbility$ DBMore\n"
+                   "SVar:DBMore:DB$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1 | "
+                   "TargetMin$ 0 | TargetMax$ 1\n"},
+    // Decimate: one target of each of four kinds, destroyed together.
+    {"four_ruin", "Name:Four Ruin\nManaCost:2 R G\nTypes:Sorcery\n"
+                  "A:SP$ TargetOnly | ValidTgts$ Artifact | SubAbility$ DBCreature\n"
+                  "SVar:DBCreature:DB$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBEnch\n"
+                  "SVar:DBEnch:DB$ TargetOnly | ValidTgts$ Enchantment | SubAbility$ DBLand\n"
+                  "SVar:DBLand:DB$ TargetOnly | ValidTgts$ Land | SubAbility$ DBDestroy\n"
+                  "SVar:DBDestroy:DB$ Destroy | Defined$ Targeted\n"},
+    {"golem", "Name:Test Golem\nManaCost:3\nTypes:Artifact Creature Golem\nPT:2/2\n"},
+    {"shrine", "Name:Test Shrine\nManaCost:1 W\nTypes:Enchantment\n"},
+    {"field", "Name:Test Field\nTypes:Land\n"},
+    {"veil", "Name:Test Veil\nManaCost:1 G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | KW$ Hexproof\n"},
 };
 
 std::string makeDeck()
@@ -141,6 +141,16 @@ std::string makeDeck()
         deck.addCard("Rev Tapper Exact", "main");
         deck.addCard("Link Pair Tapper", "main");
         deck.addCard("Same Side Tapper", "main");
+        deck.addCard("Triple Boon", "main");
+        deck.addCard("Triple Adept", "main");
+        deck.addCard("Twin Herald", "main");
+        deck.addCard("Split Bolt", "main");
+        deck.addCard("Test Veil", "main");
+        deck.addCard("Sun Avatar", "main");
+        deck.addCard("Four Ruin", "main");
+        deck.addCard("Test Golem", "main");
+        deck.addCard("Test Shrine", "main");
+        deck.addCard("Test Field", "main");
         deck.addCard("Test Relic", "main");
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Bear", "main");
@@ -298,14 +308,70 @@ protected:
         return token;
     }
 
-    void toGraveyard(Server_Card *card)
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, const Server_Player *target)
     {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getPlayerId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static int life(Server_Player *player)
+    {
+        return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    }
+
+    static int plusCounters(const Server_Card *card)
+    {
+        return card->getCounters().value(card->counterIdForType(QStringLiteral("P1P1")), 0);
+    }
+
+    /// Moves @p card from its own controller's battlefield. Card ids are per player: moving it by id from another
+    /// player's battlefield would take whichever card has that id there.
+    static void toGraveyard(Server_Card *card)
+    {
+        auto *holder = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
         CardToMove move;
         move.set_card_id(card->getId());
         GameEventStorage ges;
-        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move},
-                                       zone(players[0], ZoneNames::GRAVE), 0, 0),
+        ASSERT_EQ(holder->moveCard(ges, zone(holder, ZoneNames::TABLE), {&move}, zone(holder, ZoneNames::GRAVE), 0, 0),
                   Response::RespOk);
+    }
+
+    /// The first player plays @p name from their hand; returns the enters trigger it put on the stack.
+    Server_Card *triggerOfEntering(const QString &name)
+    {
+        Server_Card *entering = put(players[0], name, ZoneNames::HAND);
+        if (!entering) {
+            return nullptr;
+        }
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(players[0]->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(entering->getId());
+        cmd->set_target_player_id(players[0]->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+        return zone(players[0], ZoneNames::STACK)->getCards().value(0);
+    }
+
+    static void gainsHexproof(Server_Card *card)
+    {
+        auto *holder = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+        Server_Card *veil = put(holder, "Test Veil", ZoneNames::STACK);
+        ASSERT_NE(veil, nullptr);
+        ASSERT_EQ(arrow(holder, veil, card), Response::RespOk);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(holder, veil, ges), Response::RespOk) << refusalOf(ges).toStdString();
     }
 
     /// The reason of the RESOLVE_REFUSED notice the command raised, empty when it raised none.
@@ -668,6 +734,293 @@ TEST_F(VanishedShortfallTest, PickModePromptOffersOnlyArrowsThatFitTheLink)
     EXPECT_FALSE(relic->getTapped());
     EXPECT_FALSE(a->getTapped());
     EXPECT_FALSE(b->getTapped());
+}
+
+// #4692, CR 608.2b: whichever target is lost, and however, each of the others gets the effect it was chosen for.
+class LostTargetLinkTest : public VanishedShortfallTest,
+                           public ::testing::WithParamInterface<std::tuple<int, bool, bool>>
+{
+};
+
+TEST_P(LostTargetLinkTest, TheOtherLinksKeepTheirTargets)
+{
+    const auto [lost, leaves, ability] = GetParam();
+    startGame();
+    QList<Server_Card *> bears;
+    for (int i = 0; i < 3; ++i) {
+        bears.append(put(players[1], "Test Bear"));
+        ASSERT_NE(bears.last(), nullptr);
+    }
+    Server_Card *object = nullptr;
+    if (ability) {
+        object = activate(put(players[0], "Triple Adept"), bears);
+    } else {
+        object = put(players[0], "Triple Boon", ZoneNames::STACK);
+        for (const Server_Card *bear : bears) {
+            ASSERT_EQ(arrow(players[0], object, bear), Response::RespOk);
+        }
+    }
+    ASSERT_NE(object, nullptr);
+    if (leaves) {
+        toGraveyard(bears[lost]);
+    } else {
+        gainsHexproof(bears[lost]);
+    }
+    // Resolve, undo, resolve again: the undo gives the lost target back to the object with its place.
+    for (int round = 0; round < 2; ++round) {
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], object, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        for (int i = 0; i < 3; ++i) {
+            EXPECT_EQ(plusCounters(bears[i]), i == lost ? 0 : 1 << i) << "target " << i << ", round " << round;
+        }
+        GameEventStorage undo;
+        ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+        for (int i = 0; i < 3; ++i) {
+            EXPECT_EQ(plusCounters(bears[i]), 0) << "target " << i << ", round " << round;
+        }
+        object = zone(players[0], ZoneNames::STACK)->getCards().value(0);
+        ASSERT_NE(object, nullptr);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(EveryLink,
+                         LostTargetLinkTest,
+                         ::testing::Combine(::testing::Range(0, 3), ::testing::Bool(), ::testing::Bool()));
+
+TEST_F(VanishedShortfallTest, TwoLostTargetsLeaveTheThirdItsOwnEffect)
+{
+    startGame();
+    Server_Card *a = put(players[1], "Test Bear");
+    Server_Card *b = put(players[1], "Test Bear");
+    Server_Card *c = put(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Triple Boon", ZoneNames::STACK);
+    for (const Server_Card *each : {a, b, c}) {
+        ASSERT_EQ(arrow(players[0], spell, each), Response::RespOk);
+    }
+    toGraveyard(a); // one left, one illegal
+    gainsHexproof(b);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(plusCounters(b), 0);
+    EXPECT_EQ(plusCounters(c), 4);
+}
+
+// A trigger's arrows are not judged as they are drawn: what the target was says which links it fits.
+TEST_F(VanishedShortfallTest, ATriggersLostFirstTargetLeavesTheSecondItsOwnEffect)
+{
+    for (const bool leaves : {true, false}) {
+        delete game;
+        game = nullptr;
+        startGame();
+        Server_Card *a = put(players[1], "Test Bear");
+        Server_Card *b = put(players[1], "Test Bear");
+        ASSERT_TRUE(a && b);
+        Server_Card *trigger = triggerOfEntering("Twin Herald");
+        ASSERT_NE(trigger, nullptr);
+        ASSERT_EQ(arrow(players[0], trigger, a), Response::RespOk);
+        ASSERT_EQ(arrow(players[0], trigger, b), Response::RespOk);
+        if (leaves) {
+            toGraveyard(a);
+        } else {
+            gainsHexproof(a);
+        }
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        EXPECT_EQ(plusCounters(a), 0);
+        EXPECT_EQ(plusCounters(b), 2);
+    }
+}
+
+TEST_F(VanishedShortfallTest, APlayerWhoLeavesTheGameLeavesTheOtherPlayerTheirOwnDamage)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Split Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, players[2]), Response::RespOk);
+    GameCommand leave;
+    leave.MutableExtension(Command_Concede::ext);
+    ResponseContainer rc(0);
+    GameEventStorage leaveGes;
+    ASSERT_EQ(players[1]->processGameCommand(leave, rc, leaveGes), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[2]), 37);
+}
+
+// A new arrow drawn for a target that left takes that target's place, not the last one.
+TEST_F(VanishedShortfallTest, ARedrawnTargetTakesTheLostOnesPlace)
+{
+    startGame();
+    Server_Card *a = put(players[1], "Test Bear");
+    Server_Card *b = put(players[1], "Test Bear");
+    Server_Card *c = put(players[1], "Test Bear");
+    Server_Card *d = put(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Triple Boon", ZoneNames::STACK);
+    for (const Server_Card *each : {a, b, c}) {
+        ASSERT_EQ(arrow(players[0], spell, each), Response::RespOk);
+    }
+    toGraveyard(a);
+    ASSERT_EQ(arrow(players[0], spell, d), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(plusCounters(d), 1);
+    EXPECT_EQ(plusCounters(b), 2);
+    EXPECT_EQ(plusCounters(c), 4);
+}
+
+// Two targets lost and two drawn for them: they take the lost ones' places in the order drawn.
+TEST_F(VanishedShortfallTest, TwoRedrawnTargetsTakeTheLostOnesPlacesInOrder)
+{
+    startGame();
+    Server_Card *a = put(players[1], "Test Bear");
+    Server_Card *b = put(players[1], "Test Bear");
+    Server_Card *c = put(players[1], "Test Bear");
+    Server_Card *d = put(players[1], "Test Bear");
+    Server_Card *e = put(players[1], "Test Bear");
+    ASSERT_TRUE(a && b && c && d && e);
+    Server_Card *spell = put(players[0], "Triple Boon", ZoneNames::STACK);
+    for (const Server_Card *each : {a, b, c}) {
+        ASSERT_EQ(arrow(players[0], spell, each), Response::RespOk);
+    }
+    toGraveyard(a);
+    toGraveyard(b);
+    ASSERT_EQ(arrow(players[0], spell, d), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, e), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(plusCounters(d), 1);
+    EXPECT_EQ(plusCounters(e), 2);
+    EXPECT_EQ(plusCounters(c), 4);
+}
+
+// Two targets lost and one drawn: nothing says whose place it takes, so the spell waits.
+TEST_F(VanishedShortfallTest, OneRedrawnTargetForTwoLostOnesIsNotGuessed)
+{
+    startGame();
+    Server_Card *a = put(players[1], "Test Bear");
+    Server_Card *b = put(players[1], "Test Bear");
+    Server_Card *c = put(players[1], "Test Bear");
+    Server_Card *d = put(players[1], "Test Bear");
+    ASSERT_TRUE(a && b && c && d);
+    Server_Card *spell = put(players[0], "Triple Boon", ZoneNames::STACK);
+    for (const Server_Card *each : {a, b, c}) {
+        ASSERT_EQ(arrow(players[0], spell, each), Response::RespOk);
+    }
+    toGraveyard(a);
+    toGraveyard(b);
+    ASSERT_EQ(arrow(players[0], spell, d), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_NE(refusalOf(ges).indexOf(QStringLiteral("which lost target")), -1) << refusalOf(ges).toStdString();
+    EXPECT_EQ(plusCounters(c), 0);
+    EXPECT_EQ(plusCounters(d), 0);
+    EXPECT_TRUE(contains(players[0], ZoneNames::STACK, spell));
+}
+
+// Burning Sun's Avatar with both targets still legal: the required one can't be left out.
+TEST_F(VanishedShortfallTest, ATriggersRequiredTargetStaysRequiredWhenNothingIsLost)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *trigger = triggerOfEntering("Sun Avatar");
+    ASSERT_TRUE(bear && trigger);
+    ASSERT_EQ(arrow(players[0], trigger, players[1]), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], trigger, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    EXPECT_EQ(pending->spec.min, 1);
+    EXPECT_EQ(pending->spec.max, 1);
+    EXPECT_EQ(pending->spec.options.size(), 1);
+    EXPECT_FALSE(pending->spec.text.contains(QStringLiteral("leave out"))) << pending->spec.text.toStdString();
+    Command_PromptResponse reply;
+    reply.set_prompt_id(pending->promptId);
+    reply.add_option(0);
+    ResponseContainer rc(0);
+    GameEventStorage answerGes;
+    ASSERT_EQ(players[0]->cmdPromptResponse(reply, rc, answerGes), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 37);
+    EXPECT_EQ(plusCounters(bear), 1);
+}
+
+// The same trigger after its optional target was lost: the required one still gets its effect, with nothing to ask.
+TEST_F(VanishedShortfallTest, ATriggersLostOptionalTargetLeavesTheRequiredOne)
+{
+    for (const bool leaves : {true, false}) {
+        delete game;
+        game = nullptr;
+        startGame();
+        Server_Card *bear = put(players[1], "Test Bear");
+        Server_Card *trigger = triggerOfEntering("Sun Avatar");
+        ASSERT_TRUE(bear && trigger);
+        ASSERT_EQ(arrow(players[0], trigger, players[1]), Response::RespOk);
+        ASSERT_EQ(arrow(players[0], trigger, bear), Response::RespOk);
+        if (leaves) {
+            toGraveyard(bear);
+        } else {
+            gainsHexproof(bear);
+        }
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        EXPECT_EQ(game->getPendingResolve(), nullptr);
+        EXPECT_EQ(life(players[1]), 37);
+        EXPECT_EQ(plusCounters(bear), 0);
+    }
+}
+
+// Decimate loses its artifact and its creature; an artifact creature and a plain creature are drawn for them. Only one
+// way fits, whichever is drawn first.
+TEST_F(VanishedShortfallTest, RedrawnTargetsOfDifferentKindsTakeThePlacesTheyFit)
+{
+    for (const bool golemFirst : {true, false}) {
+        delete game;
+        game = nullptr;
+        startGame();
+        Server_Card *relic = put(players[1], "Test Relic");
+        Server_Card *bear = put(players[1], "Test Bear");
+        Server_Card *shrine = put(players[1], "Test Shrine");
+        Server_Card *field = put(players[1], "Test Field");
+        Server_Card *golem = put(players[1], "Test Golem");
+        Server_Card *other = put(players[1], "Test Bear");
+        Server_Card *spell = put(players[0], "Four Ruin", ZoneNames::STACK);
+        ASSERT_TRUE(relic && bear && shrine && field && golem && other && spell);
+        for (const Server_Card *each : {relic, bear, shrine, field}) {
+            ASSERT_EQ(arrow(players[0], spell, each), Response::RespOk);
+        }
+        toGraveyard(relic);
+        toGraveyard(bear);
+        ASSERT_EQ(arrow(players[0], spell, golemFirst ? golem : other), Response::RespOk);
+        ASSERT_EQ(arrow(players[0], spell, golemFirst ? other : golem), Response::RespOk);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        for (Server_Card *each : {shrine, field, golem, other}) {
+            EXPECT_TRUE(contains(players[1], ZoneNames::GRAVE, each)) << each->getName().toStdString();
+        }
+    }
+}
+
+// One object chosen for two links can't be drawn (a second arrow to it is refused), so the server never guesses: with
+// one arrow too few the spell waits, and losing that target doesn't hand its links to anyone else.
+TEST_F(VanishedShortfallTest, OneTargetChosenForTwoLinksStaysManual)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Split Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    EXPECT_NE(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+
+    Server_Card *a = put(players[1], "Test Bear");
+    Server_Card *b = put(players[1], "Test Bear");
+    Server_Card *boon = put(players[0], "Triple Boon", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], boon, a), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], boon, b), Response::RespOk); // b for two links, drawn once
+    toGraveyard(b);
+    GameEventStorage boonGes;
+    EXPECT_NE(resolve(players[0], boon, boonGes), Response::RespOk);
+    EXPECT_EQ(plusCounters(a), 0);
 }
 
 } // namespace

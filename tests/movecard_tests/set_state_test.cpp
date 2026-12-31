@@ -743,6 +743,24 @@ TEST_F(MeldPairTest, BothCardsGoWhereBriselaGoes)
     EXPECT_EQ(bruna->getZone()->getName(), ZoneNames::EXILE);
 }
 
+// #4660: the melded permanent is followed by serial. Its record's address hint is stale (another permanent sits there),
+// yet when the melded card goes the other half still follows it.
+TEST_F(MeldPairTest, TheOtherHalfFollowsAMeldedPermanentWhoseAddressHintIsStale)
+{
+    meld();
+    Server_Card *bystander = enter(players[0], "Test Bear");
+    ASSERT_NE(bystander, nullptr);
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.melded) {
+            auto &mutableEntry = const_cast<EffectStatic &>(entry);
+            mutableEntry.sourceCard = bystander;
+            mutableEntry.remembered.first().card = bystander; // the other half's record: stale too
+        }
+    }
+    moveFromTable(gisela, ZoneNames::GRAVE);
+    EXPECT_EQ(bruna->getZone()->getName(), ZoneNames::GRAVE);
+}
+
 TEST_F(MeldPairTest, ACardLeftInExileWhenBriselaIsExiled)
 {
     meld();

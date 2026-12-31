@@ -423,13 +423,15 @@ QString forEachTargets(const rules::CopySpec &spec,
     if (!restriction.isSupported() || !restriction.hasCards || restriction.cards.usesX()) {
         return QStringLiteral("can't tell what %1 could target; copy by hand").arg(nameOf(spell));
     }
-    Server_Player *spellController =
+    Server_Player *holder =
         spell->getZone() ? qobject_cast<Server_Player *>(spell->getZone()->getPlayer()) : ctx.caster;
-    if (!spellController) {
-        spellController = ctx.caster;
+    if (!holder) {
+        holder = ctx.caster;
     }
+    // CR 707.10, 115.1: the copy's new targets are chosen for the spell's controller once earlier links ran.
+    Server_Player *spellController = ctx.spellControllerAfterPlan(spell, holder);
     QList<const Server_Card *> already;
-    for (const Server_Arrow *arrow : spellController->getArrows()) {
+    for (const Server_Arrow *arrow : holder->getArrows()) {
         if (arrow->getStartCard() == spell) {
             already.append(qobject_cast<const Server_Card *>(arrow->getTargetItem()));
         }
@@ -540,7 +542,8 @@ public:
                     ++targetCount;
                 }
             }
-            if (!targetTypeAllows(spec.targetTypeSpec, ctx.targetCard, ctx.targetController, ctx.caster, ctx.library,
+            if (!targetTypeAllows(spec.targetTypeSpec, ctx.targetCard,
+                                  ctx.spellControllerAfterPlan(ctx.targetCard, targetOwner), ctx.caster, ctx.library,
                                   targetCount)) {
                 return QStringLiteral("%1 is not a legal target (%2)")
                     .arg(nameOf(ctx.targetCard), spec.targetType.isEmpty() ? QStringLiteral("Spell") : spec.targetType);
@@ -624,7 +627,8 @@ public:
                 Server_CardZone *stack = stackOwner->getZones().value(ZoneNames::STACK);
                 for (Server_Card *object : stack ? stack->getCards() : QList<Server_Card *>()) {
                     rules::CardFacts facts =
-                        serverrules::factsOf(*ctx.library, object, stackOwner == ctx.caster, object == ctx.spell);
+                        serverrules::factsOf(*ctx.library, object, ctx.spellControllerAfterPlan(object, stackOwner) == ctx.caster,
+                                             object == ctx.spell);
                     if (defined.form.contains(QLatin1String("IsRemembered"))) {
                         facts.rememberedKnown = rememberedForSelector.has_value();
                         facts.isRemembered = rememberedForSelector && rememberedForSelector->contains(object);

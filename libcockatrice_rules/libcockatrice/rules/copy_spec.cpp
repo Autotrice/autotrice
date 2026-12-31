@@ -8,6 +8,7 @@
 #include "effect_registry.h"
 #include "keyword_grant.h"
 #include "replacement_spec.h"
+#include "rules_primitives.h"
 #include "script_support.h"
 #include "target_spec.h"
 
@@ -960,10 +961,9 @@ struct Parser
             }
         } else if (key == QLatin1String("SetColor")) {
             // Literal colour names only; a chosen or computed colour (`ChosenColor`, `Count$...`) is left manual.
-            static const QSet<QString> names = {"White", "Blue", "Black", "Red", "Green", "Colorless"};
             spec.setsColor = true;
             for (const QString &name : splitList(value)) { // `Blue & Black` and `Black,Green`
-                if (!names.contains(name)) {
+                if (!isWubrgOrColorlessName(name)) {
                     refuse(QStringLiteral("value:%1.SetColor").arg(api));
                     break;
                 }
@@ -983,9 +983,8 @@ struct Parser
             }
         } else if (key == QLatin1String("AddColors")) {
             // "in addition to its other colors": literal colour names only, like SetColor$.
-            static const QSet<QString> names = {"White", "Blue", "Black", "Red", "Green"};
             for (const QString &name : splitList(value)) { // `Black & Red` and `Black,Red`
-                if (!names.contains(name)) {
+                if (!isWubrgName(name)) {
                     refuse(QStringLiteral("value:%1.AddColors").arg(api));
                     break;
                 }

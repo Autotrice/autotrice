@@ -21,7 +21,6 @@
 
 #include <QMap>
 #include <QPointer>
-#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -181,7 +180,7 @@ private:
             EndStepDuty duty;
             duty.playerId = controller->getPlayerId();
             duty.cardId = m.card->getId();
-            duty.card = m.card;
+            duty.setCard(m.card);
             duty.action = static_cast<int>(atEot);
             duty.source = spellName;
             game->addEndStepDuty(duty);
@@ -1266,7 +1265,7 @@ public:
             }
         }
         if (bottomRandom) {
-            effectsupport::shuffleInPlace(moves, *QRandomGenerator::global());
+            randompick::shuffle(moves);
         } else if (orderedLibrary) {
             QList<Server_Player *> orderOwners;
             QHash<Server_Player *, QList<int>> byOwner;

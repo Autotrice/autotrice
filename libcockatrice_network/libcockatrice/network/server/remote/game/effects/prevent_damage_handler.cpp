@@ -180,7 +180,7 @@ public:
                     QStringLiteral("the division of the prevented damage is not readable; prevent it by hand"));
             }
         }
-        const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        const QString source = ctx.sourceLabel();
         for (int i = 0; i < hit.size(); ++i) {
             if (split[i] < 1) {
                 return refuse(QStringLiteral("each target needs at least 1 damage prevented; prevent it by hand"));
@@ -222,7 +222,7 @@ public:
             if (candidates.isEmpty()) {
                 return {};
             }
-            shields.append(candidates.at(static_cast<int>(rng->rand(0, static_cast<int>(candidates.size()) - 1))));
+            shields.append(candidates.at(randompick::index(static_cast<int>(candidates.size()))));
         } else if (link.has(QStringLiteral("ValidTgts"))) {
             if (ctx.targeted && ctx.targets.size() > 1) {
                 // Several targets (a Radiance$ spread, or TargetMax$ above 1): each gets its own shield.
@@ -356,7 +356,7 @@ public:
             }
         }
         const bool combatOnly = link.param(QStringLiteral("CombatDamage")).trimmed() == QLatin1String("True");
-        const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        const QString source = ctx.sourceLabel();
         for (const EffectTarget &each : shields) {
             out.effects.append(std::make_shared<GrantPreventionEffect>(ctx.game, each.card, each.controller,
                                                                        qMin(amount, EndOfTurnBuff::kPreventAll), source,

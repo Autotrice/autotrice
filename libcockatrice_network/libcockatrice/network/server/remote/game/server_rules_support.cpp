@@ -5570,7 +5570,7 @@ void lastExilingObject(const QList<EffectStatic> &entries, const Server_Card *ho
 {
     bool found = false;
     for (const EffectStatic &entry : entries) {
-        if (entry.exiledWith && entry.sourceCard == host && (!found || entry.sourceZoneChanges >= hostChanges)) {
+        if (entry.exiledWith && isEffectSource(entry, host) && (!found || entry.sourceZoneChanges >= hostChanges)) {
             found = true;
             hostId = entry.sourceCardId;
             hostChanges = entry.sourceZoneChanges;
@@ -5593,7 +5593,7 @@ QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *h
         lastExilingObject(entries, host, hostId, hostChanges);
     }
     for (const EffectStatic &entry : entries) {
-        if (!entry.exiledWith || entry.remembered.isEmpty() || entry.sourceCard != host) {
+        if (!entry.exiledWith || entry.remembered.isEmpty() || !isEffectSource(entry, host)) {
             continue;
         }
         const bool sameObject = hostChanges >= 0 && entry.sourceZoneChanges >= 0
@@ -5602,7 +5602,7 @@ QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *h
         if (!sameObject || !rememberedObjectPresent(game, entry.remembered.first())) {
             continue;
         }
-        if (const Server_Card *card = findCardByObject(game, entry.remembered.first().card)) {
+        if (const Server_Card *card = rememberedCard(game, entry.remembered.first())) {
             out.insert(card);
         }
     }
@@ -6145,6 +6145,23 @@ void fillBoardPowerExtremes(rules::BoardView &board)
 }
 
 /// What counts can see from @p source's side of the table. Face-down permanents carry no types.
+std::shared_ptr<const rules::BoardView> buildBoardSharedForGame(Server_Game *game,
+                                                                const QList<Server_Player *> &players,
+                                                                const rules::CardScriptLibrary &library,
+                                                                Server_Player *controller,
+                                                                const Server_Card *source,
+                                                                bool typesMutable)
+{
+    std::shared_ptr<const rules::BoardView> shared =
+        buildBoardShared(players, library, controller, source, typesMutable);
+    if (!game || !controller || controller->getGame() == game) {
+        return shared;
+    }
+    auto copy = std::make_shared<rules::BoardView>(*shared);
+    copy->yourTurn = game->getActivePlayer() == controller->getPlayerId();
+    return copy;
+}
+
 std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Player *> &players,
                                                          const rules::CardScriptLibrary &library,
                                                          const Server_Player *controller,
@@ -7163,12 +7180,9 @@ void checkPermanentAscend(Server_Game *game, const rules::CardScriptLibrary &lib
     }
 }
 
-void noteTargetVanished(Server_Game *game,
-                        Server_Card *spell,
-                        Server_ArrowTarget *target,
-                        const Server_CardZone *leftZone)
+VanishedTarget
+targetFacts(Server_Game *game, const Server_Card *spell, Server_ArrowTarget *target, const Server_CardZone *leftZone)
 {
-    spell->setVanishedTargets(spell->getVanishedTargets() + 1);
     VanishedTarget gone;
     if (qobject_cast<Server_Player *>(target)) {
         gone.player = true;
@@ -7191,6 +7205,17 @@ void noteTargetVanished(Server_Game *game,
             gone.known = true;
         }
     }
+    return gone;
+}
+
+void noteTargetVanished(Server_Game *game, const Server_Arrow *arrow, const Server_CardZone *leftZone)
+{
+    Server_Card *spell = arrow->getStartCard();
+    spell->setVanishedTargets(spell->getVanishedTargets() + 1);
+    VanishedTarget gone = targetFacts(game, spell, arrow->getTargetItem(), leftZone);
+    gone.arrowId = arrow->getId();
+    gone.linksKnown = arrow->getDrawnLegality() == Server_Arrow::DrawnLegality::Legal;
+    gone.legalLinks = arrow->getDrawnLegalLinks();
     QList<VanishedTarget> all = spell->getVanishedFacts();
     all.append(gone);
     spell->setVanishedFacts(all);
@@ -7210,15 +7235,9 @@ rules::Match staticConditionMatch(Server_Game *game,
     if (!game || !controller || !condition.measurable(face.svars)) {
         return rules::Match::Unknown;
     }
-    const std::shared_ptr<const rules::BoardView> shared =
-        buildBoardShared(players, library, controller, source, anyTypeChangingStatic(players, library));
-    // buildBoard already reads yourTurn from the controller's own game; only copy when @p game is a different one.
-    if (controller->getGame() == game) {
-        return condition.evaluate(condition.measure(*shared, face.svars));
-    }
-    rules::BoardView board = *shared;
-    board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
-    return condition.evaluate(condition.measure(board, face.svars));
+    const std::shared_ptr<const rules::BoardView> board =
+        buildBoardSharedForGame(game, players, library, controller, source, anyTypeChangingStatic(players, library));
+    return condition.evaluate(condition.measure(*board, face.svars));
 }
 
 } // namespace serverrules

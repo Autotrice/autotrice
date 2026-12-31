@@ -2639,10 +2639,13 @@ Server_Player::answerMiracle(const PendingResolve &pending, const QStringList &k
     }
     // Forget casts whose spell has since left the stack, then note this one.
     miracleCasts.removeIf([stack](const MiracleCast &cast) {
-        return cast.spell->getZone() != stack || cast.spell->getZoneChanges() != cast.zoneChanges;
+        const auto &onStack = stack->getCards();
+        return std::none_of(onStack.cbegin(), onStack.cend(), [&cast](const Server_Card *card) {
+            return card->getSerial() == cast.spellSerial && card->getZoneChanges() == cast.zoneChanges;
+        });
     });
     if (spell) {
-        miracleCasts.append({spell, spell->getZoneChanges(), pending.miracleKeyword});
+        miracleCasts.append({spell->getSerial(), spell->getZoneChanges(), pending.miracleKeyword});
     }
     return Response::RespOk;
 }
@@ -2654,7 +2657,7 @@ QString Server_Player::miracleKeywordOf(const Server_Card *spell) const
         return {};
     }
     for (const MiracleCast &cast : miracleCasts) {
-        if (cast.spell == spell && cast.zoneChanges == spell->getZoneChanges()) {
+        if (cast.spellSerial == spell->getSerial() && cast.zoneChanges == spell->getZoneChanges()) {
             return cast.keyword;
         }
     }
@@ -2862,6 +2865,20 @@ Server_Player::cmdNextTurn(const Command_NextTurn &cmd, ResponseContainer & /*rc
 
     if (conceded && !isJudge()) {
         return Response::RespContextError;
+    }
+
+    // CR 102.1, CR 500.2: only the active player moves their turn on; a judge may pass it for anyone (#4662).
+    // A player who drops keeps their seat with no client, so another seated player may pass a turn nobody is
+    // connected to play. A test player's turn is played by its controller's client.
+    if (!isJudge() && ges.getForcedByJudge() == -1 && game->getActivePlayer() != playerId) {
+        const auto &participants = game->getParticipants();
+        const Server_AbstractParticipant *activeSeat = participants.value(game->getActivePlayer());
+        if (activeSeat != nullptr && activeSeat->isTestPlayer()) {
+            activeSeat = participants.value(activeSeat->getTestPlayerControllerId());
+        }
+        if (activeSeat != nullptr && activeSeat->getUserInterface() != nullptr) {
+            return Response::RespContextError;
+        }
     }
 
     if (game->refusePass(this, ges)) {
@@ -4113,7 +4130,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     if (!library) {
         return Response::RespFunctionNotAllowed;
     }
-    const QString cardName = card->getFaceDown() ? QString() : card->getName();
+    const QString cardName = effecthandlers::sourceLabelOf(card);
     const ChainManaPersistence persistence = resolveManaPersistence(*library, card, faceName);
     ResolveRecord record;
     const auto beforeCapture = undoentries::recordBeforeForCapture(game);
@@ -4634,7 +4651,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
     if (!card) {
         return Response::RespNameNotFound;
     }
-    const QString cardName = card->getFaceDown() ? QString() : card->getName();
+    const QString cardName = effecthandlers::sourceLabelOf(card);
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     event.set_card_id(card->getId());
@@ -4825,7 +4842,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     if (!card) {
         return Response::RespNameNotFound;
     }
-    const QString cardName = card->getFaceDown() ? QString() : card->getName();
+    const QString cardName = effecthandlers::sourceLabelOf(card);
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     event.set_card_id(card->getId());
@@ -4929,7 +4946,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     EndStepDuty exileDuty; // CR 702.84a: "exile it at the beginning of the next end step"
     exileDuty.playerId = playerId;
     exileDuty.cardId = card->getId();
-    exileDuty.card = card;
+    exileDuty.setCard(card);
     exileDuty.action = static_cast<int>(rules::TokenEffect::EndStep::Exile);
     exileDuty.source = QString::fromLatin1(Server_Game::UNEARTH_DUTY);
     game->addEndStepDuty(exileDuty);
@@ -4996,7 +5013,7 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
     if (!card) {
         return Response::RespNameNotFound;
     }
-    const QString cardName = card->getFaceDown() ? QString() : card->getName();
+    const QString cardName = effecthandlers::sourceLabelOf(card);
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     event.set_card_id(card->getId());
@@ -5450,7 +5467,7 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
     for (const std::string &pick : cmd.choice()) {
         choice << QString::fromStdString(pick);
     }
-    const QString cardName = card->getFaceDown() ? QString() : card->getName();
+    const QString cardName = effecthandlers::sourceLabelOf(card);
     ManaTapper tapper(game, this, *library);
     tapper.setSacrificeChoice(cmd.sacrifice_card_id()); // MANA-SAC
     if (cmd.has_spend()) {                              // cockatrice-commander#1164
@@ -5499,6 +5516,9 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
         }
         if (!opt.sacrificeCost.isEmpty()) {
             pb->set_sacrifice_cost(opt.sacrificeCost.toStdString());
+        }
+        if (!opt.manaCost.isEmpty()) {
+            pb->set_mana_cost(opt.manaCost.toStdString());
         }
         if (opt.sacrificesSelf) {
             pb->set_sacrifices_self(true);

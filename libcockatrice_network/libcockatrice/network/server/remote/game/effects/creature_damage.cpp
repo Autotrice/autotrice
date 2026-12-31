@@ -444,6 +444,39 @@ DestructionSave destructionSave(Server_Game *game,
     return save;
 }
 
+DestroyKeywords destroyKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    bool unknown = false;
+    const QStringList keywords = combatKeywordsOf(library, card, &unknown);
+    if (unknown) {
+        return DestroyKeywords::Unknown;
+    }
+    return keywords.contains(QStringLiteral("Indestructible")) ? DestroyKeywords::Indestructible
+                                                               : DestroyKeywords::Destructible;
+}
+
+DestructionSave destroyOutcome(Server_Game *game,
+                               const rules::CardScriptLibrary &library,
+                               const Server_Player *controller,
+                               const Server_Card *card,
+                               bool allowRegenerate)
+{
+    DestructionSave outcome;
+    switch (destroyKeywordsOf(library, card)) {
+        case DestroyKeywords::Indestructible:
+            outcome.kind = DestructionSave::Survives;
+            return outcome;
+        case DestroyKeywords::Unknown:
+            outcome.kind = DestructionSave::Unknown;
+            outcome.reason =
+                QStringLiteral("can't tell whether %1 is indestructible; resolve it by hand").arg(nameOf(card));
+            return outcome;
+        case DestroyKeywords::Destructible:
+            break;
+    }
+    return destructionSave(game, library, controller, card, allowRegenerate);
+}
+
 /// The step that takes the shield counter off @p card in place of its destruction.
 Step shieldStep(Server_Card *card, Server_Player *controller)
 {
@@ -831,6 +864,9 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
         bool sacrifice;
     };
     QList<UmbraSaved> umbraSaved; // saved by an Aura with Umbra armor
+    // #4724: who dies is decided before anything moves, so all of them are judged from one reading of the board.
+    std::optional<serverrules::BoardEvalScope> judging;
+    judging.emplace(game, library);
     for (const Damaged &m : merged) {
         int toughness = 0;
         const bool known = ::toughnessOf(library, m.card, toughness);
@@ -880,6 +916,7 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
         killed.insert(m.card);
         died.append({m.controller->getPlayerId(), m.card->getId()});
     }
+    judging.reset();
 
     QMap<const Server_Card *, int> dealt;
     for (const Damaged &m : merged) {
@@ -1238,7 +1275,7 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
         EndStepDuty duty;
         duty.playerId = controllerId;
         duty.cardId = card->getId();
-        duty.card = card;
+        duty.setCard(card);
         duty.action = data.value(QStringLiteral("action")).toInt();
         duty.condition = data.value(QStringLiteral("condition")).toInt();
         duty.conditionSourcePlayerId = data.value(QStringLiteral("conditionPlayer"), -1).toInt();
@@ -1247,8 +1284,6 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
         duty.source = data.value(QStringLiteral("source")).toString();
         duty.creatorId = data.value(QStringLiteral("creator")).toInt();
         duty.madeInEndStep = data.value(QStringLiteral("made")).toBool();
-        duty.zoneChanges = card->getZoneChanges();
-        duty.object = card;
         game->reinstateEndStepDuty(duty);
     }
     return restoredIds;

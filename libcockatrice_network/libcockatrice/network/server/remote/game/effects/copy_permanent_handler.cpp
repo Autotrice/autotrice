@@ -816,7 +816,7 @@ public:
                 EndStepDuty duty;
                 duty.playerId = caster->getPlayerId();
                 duty.cardId = token->getId();
-                duty.card = token;
+                duty.setCard(token);
                 duty.action = static_cast<int>(endStep);
                 duty.source = endStepSource;
                 duty.condition = static_cast<int>(endStepCondition);
@@ -2755,12 +2755,7 @@ public:
             const QString shape = QStringLiteral("pool|") + spec.validSupportedCopy + QLatin1Char('#') +
                                   QString::number(ctx.plannedLinkIndex);
             const int key = -(9000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
-            std::optional<int> rank = ctx.spell->getRolledResult(key);
-            if (!rank) {
-                rank = static_cast<int>(rng->rand(0, 1000000));
-                ctx.spell->setRolledResult(key, *rank);
-            }
-            spec.definedName = pool.at(*rank % int(pool.size()));
+            spec.definedName = pool.at(effectsupport::keptRandomPick(ctx.spell, key, int(pool.size())));
             return planNamedCopy(spec, ctx, out);
         }
         if (spec.api == rules::CopySpec::Api::CopyPermanent && !spec.definedName.isEmpty()) {

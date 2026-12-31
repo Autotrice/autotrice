@@ -2,10 +2,10 @@
 """Move movecard tests onto the shared test doubles in tests/movecard_tests/movecard_test_fixture.h (#4655).
 
 Most tests in tests/movecard_tests/ paste the same LowestRng, QuietRng, QuietUserInterface and ScriptedServer into
-their own unnamed namespace. For each such class whose text is the same, byte for byte, as CANONICAL below, this
-replaces the class with `using movecard_test::<Name>;` at the same place and includes the shared header. A class
-that differs in any way (an extra member, a client that keeps what it is sent) is left alone, so a test that needs
-something else keeps it.
+their own unnamed namespace, and so do the fixture headers some of them share (*_fixture.h). For each such class
+whose text is the same, byte for byte, as CANONICAL below, this replaces the class with `using movecard_test::<Name>;`
+at the same place and includes the shared header. A class that differs in any way (an extra member, a client that
+keeps what it is sent) is left alone, so a test that needs something else keeps it.
 
 Running it again changes nothing. A new test written with the old copy still builds; running this moves it too.
 
@@ -149,11 +149,13 @@ def main():
     parser.add_argument("--check", action="store_true", help="change nothing; exit 1 if a file would change")
     parser.add_argument("--report", action="store_true", help="count the copies left alone")
     parser.add_argument("--skip", nargs="*", default=[], help="file names to leave alone (e.g. ones open PRs change)")
-    parser.add_argument("files", nargs="*", help="only these files (default: every *_test.cpp in movecard_tests)")
+    parser.add_argument("files", nargs="*", help="only these files (default: every *_test.cpp and *_fixture.h in movecard_tests)")
     args = parser.parse_args()
 
     skip = set(args.skip) | {f"{name}.cpp" for name in nonstandard_tests()}
-    files = [pathlib.Path(f) for f in args.files] or sorted(TEST_DIR.glob("*_test.cpp"))
+    files = [pathlib.Path(f) for f in args.files] or sorted(
+        [*TEST_DIR.glob("*_test.cpp"), *(h for h in TEST_DIR.glob("*_fixture.h") if h.name != HEADER)]
+    )
     crlf_files = stored_with_crlf()
     changed = 0
     moved_count = collections.Counter()

@@ -61,6 +61,7 @@ struct EffectTarget
     Server_Player *player = nullptr;
     Server_Card *card = nullptr;
     Server_Player *controller = nullptr; ///< whose zone the card is in
+    QString zone;                        ///< the card's zone (ZoneNames); empty reads as the battlefield
 };
 
 class PlannedEffect;
@@ -332,6 +333,12 @@ struct EffectPlanContext
     /// resolver then reports the question, or the refusal for a stale answer, and nothing has changed. Questions
     /// are asked in plan order, so a handler must ask the same ones in the same order every time.
     std::function<bool(const PromptSpec &spec, QStringList &keys)> ask;
+    /// The steps the resolve has planned before this link (the link's own are not in it yet); null in a context built
+    /// for a valid-target query.
+    const QList<resolvearms::Step> *plannedSteps = nullptr;
+    /// Splits @p total among @p hit one at least each, through the DIVIDE prompt (the one divided damage uses): true
+    /// with @p split filled when answered, false when the question is pending (return an empty string then).
+    std::function<bool(const QList<EffectTarget> &hit, int total, const QString &what, QList<int> &split)> divideAmong;
     /// PROMPT-AFTER: the cards earlier Draw links of this plan will put into each hand (still in the library now).
     const QHash<const Server_Player *, QList<Server_Card *>> *plannedDrawn = nullptr;
     /// How many cards earlier Mill and Draw links of this plan take off the top of each library.
@@ -351,6 +358,18 @@ struct EffectPlanContext
     std::function<void(const Server_Player *, effectsupport::DrawCheckContext &)> bodyDrawCheck;
     /// #3109: the cards earlier Discard links of this plan take from a hand (still there now, or drawn by the plan).
     const QSet<const Server_Card *> *plannedDiscarded = nullptr;
+    /// #2906: the player who will control a stack object once the earlier links of this plan have run (a ControlSpell
+    /// hands the spell over). A later link that judges the spell's new targets "for its controller" reads it through
+    /// spellControllerAfterPlan(), not the stack the spell still sits on while planning.
+    QHash<const Server_Card *, Server_Player *> *plannedSpellController = nullptr;
+    /// Who controls @p spell once the earlier links of this plan ran: the player a planned ControlSpell hands it to,
+    /// else @p holder (the stack it sits on now). The one place that reads the ledger. Its arrows stay with the
+    /// holder until the effect runs.
+    [[nodiscard]] Server_Player *spellControllerAfterPlan(const Server_Card *spell, Server_Player *holder) const
+    {
+        return plannedSpellController && plannedSpellController->contains(spell) ? plannedSpellController->value(spell)
+                                                                                 : holder;
+    }
     /// ask() for a question whose options include one of those cards, so its draw can no longer be taken back.
     std::function<bool(const PromptSpec &spec, QStringList &keys)> askRevealingDraw;
     /// One-shot Effect enter-as-a-copy lines an earlier enter batch of this resolve already used up (the Effect
@@ -395,6 +414,8 @@ struct EffectPlanContext
     /// The name a buff, effect or notice shows as its source: the resolving spell's name, or empty when there is
     /// no spell or it is face down (its real name must not reach other players).
     QString sourceLabel() const;
+    /// sourceLabel(), or @p fallback when that is empty (for text that must read as a sentence).
+    QString sourceLabelOr(const QString &fallback) const;
 };
 
 /// One board change a handler planned. Runs after every link of the chain has been planned.
@@ -518,25 +539,28 @@ public:
 };
 
 /**
- * Effect handlers by API and by family. Built-in families register in the constructor (effect_handler.cpp),
- * one line each; tests may add and remove their own.
+ * Effect handlers by API and by family. Every family registers in the constructor (effect_handler.cpp), one line
+ * each, and nothing changes the registry afterwards: games on several threads read it without a lock. A handler is
+ * shared by all those games too, so it keeps nothing of its own. Only tests add and remove handlers, through
+ * EffectHandlerTestAccess.
  */
 class EffectHandlerRegistry
 {
 public:
-    static EffectHandlerRegistry &instance();
+    static const EffectHandlerRegistry &instance();
 
-    /// Registers @p handler for each of its APIs and its family, replacing earlier registrations.
-    void add(const std::shared_ptr<const EffectHandler> &handler);
-    /// Drops the handler of @p family and its APIs.
-    void remove(const QString &family);
     [[nodiscard]] const EffectHandler *find(const QString &api) const;
     [[nodiscard]] const EffectHandler *findFamily(const QString &family) const;
     /// Every API a handler is registered for (what a guard test must cover).
     [[nodiscard]] QStringList apis() const;
 
 private:
+    friend struct EffectHandlerTestAccess; // tests/movecard_tests/effect_handler_test_access.h
     EffectHandlerRegistry();
+    /// Registers @p handler for each of its APIs and its family, replacing earlier registrations.
+    void add(const std::shared_ptr<const EffectHandler> &handler);
+    /// Drops the handler of @p family and its APIs.
+    void remove(const QString &family);
     QHash<QString, std::shared_ptr<const EffectHandler>> byApi;
     QHash<QString, std::shared_ptr<const EffectHandler>> byFamily;
 };
@@ -548,6 +572,9 @@ namespace effecthandlers
 Server_Player *findLivePlayer(Server_Game *game, int playerId);
 /// A card's name for a notice everyone sees; a face-down card's name is hidden.
 QString nameOf(const Server_Card *card);
+/// The name a buff or effect shows for @p source as its source: the card's name, empty when there is none or it is
+/// face down (CR 708.2). EffectPlanContext::sourceLabel() is this applied to the resolving spell.
+QString sourceLabelOf(const Server_Card *source);
 /// Leaves a notice's card_id unwritten (the protobuf default), as opposed to writing -1.
 constexpr int kNoticeCardIdUnset = std::numeric_limits<int>::min();
 /// Builds an Event_GameLogNotice: type, card name and reason are always written; card_id only when @p cardId is not

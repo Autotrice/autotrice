@@ -15,6 +15,8 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "effect_handler_test_access.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -35,58 +37,17 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <type_traits>
 
 
 namespace
 {
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &) override
-    {
-    }
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using movecard_test::QuietUserInterface;
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kFizz = "Name:Test Fizz\nManaCost:W\nTypes:Sorcery\nA:SP$ TestFizz | Amount$ 5\n";
 const char *kFizzSac = "Name:Test Fizz Sac\nManaCost:W\nTypes:Sorcery\nA:SP$ TestFizz | Amount$ 1 | SubAbility$ DBSac\n"
@@ -305,15 +266,15 @@ protected:
         };
         check.changesBoard = changesBoard;
         rules::EffectRegistry::instance().add(QStringLiteral("TestFizz"), check);
-        EffectHandlerRegistry::instance().add(std::make_shared<FizzHandler>());
+        EffectHandlerTestAccess::add(std::make_shared<FizzHandler>());
     }
 
     static void unregister()
     {
         rules::EffectRegistry::instance().remove(QStringLiteral("TestFizz"));
-        EffectHandlerRegistry::instance().remove(QStringLiteral("TestFizzFamily"));
+        EffectHandlerTestAccess::remove(QStringLiteral("TestFizzFamily"));
         rules::EffectRegistry::instance().remove(QStringLiteral("TestProbe"));
-        EffectHandlerRegistry::instance().remove(QStringLiteral("TestProbeFamily"));
+        EffectHandlerTestAccess::remove(QStringLiteral("TestProbeFamily"));
     }
 
     static void registerProbe()
@@ -321,7 +282,7 @@ protected:
         rules::EffectCheck check;
         check.check = [](const rules::ScriptAbility &, bool) { return QStringList{}; };
         rules::EffectRegistry::instance().add(QStringLiteral("TestProbe"), check);
-        EffectHandlerRegistry::instance().add(std::make_shared<ProbeHandler>());
+        EffectHandlerTestAccess::add(std::make_shared<ProbeHandler>());
     }
 
     /// Moves the first card called @p name from @p player's library to their @p zone.
@@ -444,6 +405,18 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 };
+
+// #4677: these three used to be added by the first game that resolved one, while other games read the registry. They
+// are there before any game now. instance() is const, so the server can't add one later.
+TEST(EffectHandlerRegistryTest, EveryHandlerIsRegisteredBeforeAGameStarts)
+{
+    static_assert(std::is_const_v<std::remove_reference_t<decltype(EffectHandlerRegistry::instance())>>);
+    for (const char *api : {"BidLife", "Clash", "TwoPiles"}) {
+        const EffectHandler *handler = EffectHandlerRegistry::instance().find(QString::fromLatin1(api));
+        ASSERT_NE(handler, nullptr) << api;
+        EXPECT_EQ(EffectHandlerRegistry::instance().findFamily(handler->family()), handler) << api;
+    }
+}
 
 TEST_F(EffectHandlerTest, UnregisteredApiIsUnsupported)
 {

@@ -410,6 +410,7 @@ public:
         entry.sourcePlayerId = hostController->getPlayerId();
         entry.sourceCardId = host->getId();
         entry.sourceCard = host;
+        entry.sourceSerial = host->getSerial();
         entry.sourceZoneChanges = host->getZoneChanges();
         entry.duration = serverrules::Duration::permanent();
         entry.remembered.append(exiled);
@@ -586,6 +587,7 @@ public:
             entry.sourcePlayerId = controller->getPlayerId();
             entry.sourceCardId = host->getId();
             entry.sourceCard = host;
+            entry.sourceSerial = host->getSerial();
             entry.exiledWith = true;
             // The object whose ability this is, not what the host is now (CR 400.7, 607.2a). addEffectStatic adds the
             // host's serial.
@@ -1606,7 +1608,7 @@ private:
                     EndStepDuty duty;
                     duty.playerId = controller->getPlayerId();
                     duty.cardId = card->getId();
-                    duty.card = card;
+                    duty.setCard(card);
                     duty.action = static_cast<int>(atEot);
                     duty.source = dutySource;
                     game->addEndStepDuty(duty);
@@ -5474,22 +5476,11 @@ private:
         } else if (spec.atRandom) {
             // Every card gets a random rank kept on the spell, so planning again after a prompt answer picks the same
             // cards instead of drawing anew (the keys are negative: dice rolls count from 0).
-            QList<QPair<int, Server_Card *>> ranked;
-            for (Server_Card *card : candidates) {
-                // Card ids are only unique per player: the key names the player holding the card.
-                const int key = -(5000000 + holderOf(card)->getPlayerId() * 100000 + card->getId() + 1);
-                std::optional<int> rank = ctx.spell->getRolledResult(key);
-                if (!rank) {
-                    rank = static_cast<int>(rng->rand(0, 1000000));
-                    ctx.spell->setRolledResult(key, *rank);
-                }
-                ranked.append({*rank, card});
-            }
-            std::stable_sort(ranked.begin(), ranked.end(),
-                             [](const auto &a, const auto &b) { return a.first < b.first; });
-            for (const auto &entry : ranked.mid(0, most)) {
-                chosen.append(entry.second);
-            }
+            // Card ids are only unique per player: the key names the player holding the card.
+            chosen.append(
+                effectsupport::randomSubset(ctx.spell, candidates, most, 1000000, [&](const Server_Card *c) {
+                    return -(5000000 + holderOf(c)->getPlayerId() * 100000 + c->getId() + 1);
+                }));
         } else {
             for (int type = 0; type < matching.size(); ++type) {
                 QList<Server_Card *> offered;
@@ -7028,14 +7019,11 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeZoneHandler()
 
 bool exilelinks::hostStays(const Server_Game *game, const EffectStatic &link)
 {
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        const Server_CardZone *table = each->getZones().value(ZoneNames::TABLE);
-        if (table && table->getCards().contains(const_cast<Server_Card *>(link.sourceCard))) {
-            // one that left and came back is a new object (CR 400.7): the one that exiled the card is gone
-            return link.sourceZoneChanges < 0 || link.sourceCard->getZoneChanges() == link.sourceZoneChanges;
-        }
-    }
-    return false;
+    const Server_Card *host = serverrules::findEffectSource(const_cast<Server_Game *>(game), link);
+    const Server_CardZone *table = host ? host->getZone() : nullptr;
+    // one that left and came back is a new object (CR 400.7): the one that exiled the card is gone
+    return table && table->getName() == QLatin1String(ZoneNames::TABLE) &&
+           (link.sourceZoneChanges < 0 || host->getZoneChanges() == link.sourceZoneChanges);
 }
 
 /// t8-777: the `ReturnAbility$` trigger for @p card, just returned: offered to the player who exiled it when the card
@@ -7130,7 +7118,7 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
                 continue;
             }
             for (Server_Card *candidate : exile->getCards()) {
-                if (candidate == entry.remembered.first().card &&
+                if (serverrules::isRememberedCard(entry.remembered.first(), candidate) &&
                     candidate->getId() == entry.remembered.first().cardId) {
                     card = candidate;
                     owner = qobject_cast<Server_Player *>(each);

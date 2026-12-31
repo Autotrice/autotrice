@@ -230,7 +230,7 @@ void applyEtbCounters(Server_Game *game,
             EndStepDuty duty;
             duty.playerId = controller->getPlayerId();
             duty.cardId = card->getId();
-            duty.card = card;
+            duty.setCard(card);
             duty.action = static_cast<int>(rules::TokenEffect::EndStep::SacrificeCleanup);
             duty.source = card->getName();
             game->addEndStepDuty(duty);

@@ -8,7 +8,9 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_effect_statics.h"
 #include "game/server_player.h"
+#include "game/server_sba.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -656,4 +658,27 @@ TEST_F(ChangezoneAttachControlTest, ReanimateAuraLeavingMakesTheCreaturesControl
     }
     EXPECT_EQ(findIn(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear")), nullptr);
     EXPECT_NE(findIn(players[1], ZoneNames::GRAVE, QStringLiteral("Test Bear")), nullptr);
+}
+
+// #4660: the state-based check of a reanimating Aura finds its remembered creature by serial: a stale address hint on
+// the delayed trigger's record does not bin an Aura that still enchants it.
+TEST_F(ChangezoneAttachControlTest, TheStateBasedActionKeepsAReanimateAuraWhenItsRecordsAddressHintIsStale)
+{
+    REANIMATE_SETUP(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+    Server_Card *bear = findIn(players[0], ZoneNames::TABLE, QStringLiteral("Test Bear"));
+    ASSERT_NE(bear, nullptr);
+    Server_Card *stranger = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    int stale = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.remembers && !entry.remembered.isEmpty()) {
+            const_cast<EffectStatic &>(entry).remembered.first().card = stranger;
+            ++stale;
+        }
+    }
+    ASSERT_GE(stale, 1);
+    for (const SbaFinding &finding : computeAdvisorySbas(game, server.library)) {
+        EXPECT_FALSE(finding.kind == SbaFinding::UnattachedAura && finding.cardIds.contains(auraId));
+    }
 }

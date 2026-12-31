@@ -938,3 +938,32 @@ TEST(ValidSelectorH9a, AttackedAndBlockedThisCombat)
     f.blocking = true;
     EXPECT_EQ(ValidSelector::parse("Creature.blockedThisCombat").matches(f), Match::Yes);
 }
+
+// #4595: what a selector rules out before any facts of the card are known.
+TEST(ValidSelectorSourceOnly, OnlySelectorsThatAlwaysAskForTheSourceNameItAlone)
+{
+    for (const char *text : {"Card.Self", "Card.ChosenModeTemur+Self", "Creature.StrictlySelf", "Card.EffectSource",
+                             "Creature.Self+attacking,Artifact.Self"}) {
+        const ValidSelector selector = ValidSelector::parse(text);
+        EXPECT_TRUE(selector.namesOnlySource()) << text;
+        EXPECT_EQ(selector.matches(CardFacts{}), Match::No) << text; // facts of a card that is not the source
+    }
+    for (const char *text :
+         {"", "Card", "Creature.YouCtrl", "Card.Other", "Card.!Self", "Card.Self,Creature.YouCtrl"}) {
+        EXPECT_FALSE(ValidSelector::parse(text).namesOnlySource()) << text;
+    }
+}
+
+TEST(ValidSelectorSourceOnly, AnotherChosenModeRulesEveryCardOut)
+{
+    const ValidSelector temur = ValidSelector::parse("Card.ChosenModeTemur+Self");
+    EXPECT_TRUE(temur.ruledOutByChosenMode(QString()));
+    EXPECT_TRUE(temur.ruledOutByChosenMode("Jeskai"));
+    EXPECT_FALSE(temur.ruledOutByChosenMode("Temur"));
+    const ValidSelector either = ValidSelector::parse("Card.ChosenModeTemur,Card.ChosenModeJeskai");
+    EXPECT_TRUE(either.ruledOutByChosenMode(QString()));
+    EXPECT_FALSE(either.ruledOutByChosenMode("Jeskai"));
+    for (const char *text : {"", "Card.Self", "Card.!ChosenModeTemur", "Card.ChosenModeTemur,Creature.YouCtrl"}) {
+        EXPECT_FALSE(ValidSelector::parse(text).ruledOutByChosenMode(QString())) << text;
+    }
+}

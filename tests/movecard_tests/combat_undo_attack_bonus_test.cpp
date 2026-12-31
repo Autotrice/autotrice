@@ -543,7 +543,7 @@ protected:
         EndStepDuty duty;
         duty.playerId = players[0]->getPlayerId();
         duty.cardId = card->getId();
-        duty.card = card;
+        duty.setCard(card);
         duty.action = int(action);
         duty.creatorId = creator->getPlayerId();
         duty.source = source;
@@ -845,7 +845,7 @@ TEST_F(CombatUndoAttackBonusTest, PumpOfACreatureThatDiesAsTheBonusEndsComesBack
     EndStepDuty duty;
     duty.playerId = players[0]->getPlayerId();
     duty.cardId = attacker->getId();
-    duty.card = attacker;
+    duty.setCard(attacker);
     duty.source = "Test Growth";
     game->addEndStepDuty(duty);
     goTo(kDeclareBlockers);
@@ -863,7 +863,7 @@ TEST_F(CombatUndoAttackBonusTest, PumpOfACreatureThatDiesAsTheBonusEndsComesBack
         EXPECT_ATTACKING_AGAIN(bear, "6/6");
         EXPECT_EQ(game->getEotBuffs().size(), 1);
         ASSERT_EQ(game->getEndStepDuties().size(), 1);
-        EXPECT_EQ(game->getEndStepDuties().first().card, bear);
+        EXPECT_EQ(game->getEndStepDuties().first().object.data(), bear);
         ASSERT_NE(onTableCalled(players[1], "Test Ogre"), nullptr);
     }
 }
@@ -1057,7 +1057,7 @@ TEST_F(CombatUndoAttackBonusTest, EffectAndDutyOfACreatureTheDamageKilledComeBac
     EndStepDuty duty;
     duty.playerId = players[0]->getPlayerId();
     duty.cardId = attacker->getId();
-    duty.card = attacker;
+    duty.setCard(attacker);
     duty.source = "Test Growth";
     game->addEndStepDuty(duty);
     attackAndBlock(attacker, put(players[1], "Test Ogre"));
@@ -1072,7 +1072,7 @@ TEST_F(CombatUndoAttackBonusTest, EffectAndDutyOfACreatureTheDamageKilledComeBac
     EXPECT_ATTACKING_AGAIN(bear, "2/2");
     EXPECT_TRUE(effectRuns(effectId));
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
-    EXPECT_EQ(game->getEndStepDuties().first().card, bear);
+    EXPECT_EQ(game->getEndStepDuties().first().object.data(), bear);
     // It still watches the same creature.
     ASSERT_EQ(dealDamage(), Response::RespOk);
     EXPECT_FALSE(effectRuns(effectId));
@@ -1415,7 +1415,7 @@ TEST_F(CombatUndoAttackBonusTest, EndStepDutyIsDueAgainOnlyBeforeItsEndStep)
     creature = onTableCalled(players[0], "Test Bear");
     ASSERT_NE(creature, nullptr);
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
-    EXPECT_EQ(game->getEndStepDuties().first().card, creature);
+    EXPECT_EQ(game->getEndStepDuties().first().object.data(), creature);
 
     ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
     game->setActivePhase(Server_Game::END_PHASE);
