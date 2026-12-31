@@ -4335,8 +4335,8 @@ QString CombatResolver::deal(Server_Player *dealer,
                     }
                     continue;
                 }
-                if (const Server_Card *replacer = libraryLedger.millBlocker(library, players, p, body.amount)) {
-                    return refuse(QStringLiteral("%1 changes where milled cards go; send the damage by hand")
+                if (const Server_Card *replacer = libraryLedger.millBlocker(library, players, p, body.amount, true)) {
+                    return refuse(QStringLiteral("%1 stops milled cards from moving; send the damage by hand")
                                       .arg(nameOf(replacer)));
                 }
             }

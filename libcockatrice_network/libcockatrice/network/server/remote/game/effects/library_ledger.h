@@ -70,10 +70,13 @@ public:
 
     /// "Can these @p count cards be milled from @p player's library": the first card a replacement moves elsewhere (or
     /// a blocker stops) is returned and nothing is noted. Otherwise the cards are noted as milled and null is returned.
+    /// @p redirectsOk: a redirect is not a blocker (the mill runs each card through the move verdicts, as the Mill
+    /// body of a run chain does); only a blocker is returned.
     const Server_Card *millBlocker(const rules::CardScriptLibrary &library,
                                    const QList<Server_Player *> &players,
                                    Server_Player *player,
-                                   int count)
+                                   int count,
+                                   bool redirectsOk = false)
     {
         Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
         const int size = deck ? int(deck->getCards().size()) : 0;
@@ -83,7 +86,8 @@ public:
             const effectsupport::AutomatedMoveResult move =
                 effectsupport::automatedMove(library, players, deck->getCards().at(already + i), player, player,
                                              QStringLiteral("Library"), QStringLiteral("Graveyard"));
-            if (const Server_Card *replacer = move.verdict.blocker ? move.verdict.blocker : move.verdict.redirector) {
+            if (const Server_Card *replacer = move.verdict.blocker ? move.verdict.blocker
+                                              : redirectsOk ? nullptr : move.verdict.redirector) {
                 return replacer;
             }
         }

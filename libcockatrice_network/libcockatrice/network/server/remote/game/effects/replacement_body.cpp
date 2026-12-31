@@ -2718,29 +2718,15 @@ QStringList runDamageReplacementBody(Server_Game *game,
             told.append(QStringLiteral("%1 gains %2 life").arg(p->getPlayerName()).arg(amount));
             continue;
         }
-        Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
-        Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
-        if (!deck || !grave) {
-            continue;
+        // The same Mill body as a run chain's: each card goes through the graveyard replacements (CR 614), a
+        // redirect recorded as MillExile so undo finds it.
+        const int stepsBefore = int(steps.size());
+        MillBodyEffect(QList<Server_Player *>{p}, amount, &library, serverrules::livePlayers(game)).execute(ges, steps);
+        int milled = 0;
+        for (int i = stepsBefore; i < int(steps.size()); ++i) {
+            milled += int(steps.at(i).milledCardIds.size());
         }
-        const int n = qMin(amount, int(deck->getCards().size()));
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Mill;
-        undoStep.playerId = p->getPlayerId();
-        for (int c = 0; c < n; ++c) {
-            Server_Card *milled = deck->getCards().at(0);
-            CardToMove top;
-            top.set_card_id(0); // the library is addressed by position, not card id
-            const int milledId = milled->getId();
-            if (mutators::moveCard(p, ges, deck, {&top}, grave, 0, 0) != Response::RespOk) {
-                break;
-            }
-            undoStep.milledCardIds.append(milledId);
-        }
-        if (!undoStep.milledCardIds.isEmpty()) {
-            steps.append(undoStep);
-        }
-        told.append(QStringLiteral("%1 mills %2 card(s)").arg(p->getPlayerName()).arg(undoStep.milledCardIds.size()));
+        told.append(QStringLiteral("%1 mills %2 card(s)").arg(p->getPlayerName()).arg(milled));
     }
     return told;
 }
