@@ -5791,7 +5791,7 @@ void Server_Game::runDuties(DutyMoment moment, bool begins, bool again)
         Server_Card *card = duty.source == QLatin1String(UNEARTH_DUTY) ? endStepDutyCard(duty, &controller) : nullptr;
         if (card) {
             unearthed.append(
-                {card, controller->getPlayerId(), card->getId(), card->getFaceDown() ? QString() : card->getName()});
+                {card, controller->getPlayerId(), card->getId(), effecthandlers::sourceLabelOf(card)});
         }
     }
     GameEventStorage ges;
