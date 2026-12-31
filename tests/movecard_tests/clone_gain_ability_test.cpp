@@ -264,9 +264,9 @@ TEST_F(CloneGainAbilityTest, ASecondCopyWithAnotherDurationIsRefusedWithTheTempo
     EffectPlan other;
     EXPECT_TRUE(planClone(*this, QString(line).replace("UntilYourNextTurn", "UntilEndOfTurn"), stage, plains, other)
                     .contains(wording));
-    EXPECT_TRUE(planClone(*this, QString(line).remove(QStringLiteral("Duration$ UntilYourNextTurn | ")), stage, plains,
-                          other)
-                    .contains(wording));
+    EXPECT_TRUE(
+        planClone(*this, QString(line).remove(QStringLiteral("Duration$ UntilYourNextTurn | ")), stage, plains, other)
+            .contains(wording));
     EXPECT_TRUE(other.effects.isEmpty());
     EXPECT_EQ(stage->getCopyOf(), QString("Test Forest"));
     EXPECT_TRUE(stage->isTempCopy());
