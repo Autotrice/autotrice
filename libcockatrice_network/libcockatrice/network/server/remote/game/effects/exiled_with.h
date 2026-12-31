@@ -20,7 +20,8 @@ QString planRecordingExile(const rules::ScriptAbility &link,
 /// EXILED-WITH: whether @p host's script reads `Defined$ ExiledWith` (only such hosts keep a record).
 bool hostReadsExiledWith(const rules::CardScriptLibrary &library, const Server_Card *host);
 
-/// EXILED-WITH: the one writer of an exiled-with record: @p card (null: a token that ceased to exist, CR 111.7) was
+/// EXILED-WITH: the writer for a card exiled with a host by a cost or a zone-change plan (other effect handlers add
+/// their own records where they exile): @p card (null: a token that ceased to exist, CR 111.7) was
 /// exiled with @p host (CR 607.2a), keyed by host serial and @p hostZoneChanges (CR 400.7). Returns the record's id;
 /// the caller owns its undo (removeEffectStaticById).
 int addExiledWithRecord(Server_Game *game,

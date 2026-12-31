@@ -7157,7 +7157,7 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
 }
 
 /// EXILED-WITH: only ChangeZone and ChangeZoneAll record what they exile. True when @p face has another way to exile
-/// (a Dig, a mill, an exile cost), so the record may be missing cards.
+/// (a Dig, a mill, an exile cost CostPayer does not pick), so the record may be missing cards.
 static bool exilesUnrecorded(const rules::CardFace *face)
 {
     if (!face) {
@@ -7167,6 +7167,9 @@ static bool exilesUnrecorded(const rules::CardFace *face)
         // `ExiledMoveToGrave<...>` moves a card out of exile; it is not an exile.
         QString cost = line.param(QStringLiteral("Cost"));
         cost.remove(QRegularExpression(QStringLiteral("ExiledMoveToGrave<[^>]*>")));
+        // A pick part of the host's own cost (`Exile<1/Creature>`, `ExileFromGrave<..>`, `ExileFromHand<..>`) is exiled by
+        // CostPayer, which records it with the host (CR 607.2a).
+        cost.remove(QRegularExpression(QStringLiteral("\\bExile(?:FromGrave|FromHand)?<[^>]*>")));
         if (cost.contains(QLatin1String("Exile"))) {
             return true;
         }
