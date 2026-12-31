@@ -23,6 +23,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/zone_move_spec.h>
 #include <memory>
+#include <optional>
 #include <utility>
 
 namespace resolvesegment
@@ -125,6 +126,7 @@ struct SegmentContext
     QList<QPair<QPointer<Server_Card>, int>> priorDealt;
     QList<QPointer<Server_Card>> priorDeathtouch;
     bool chapterResolvedNoted = false;
+    std::optional<int> resolutionNumber; ///< EffectPlanContext::resolutionNumber, kept over a pause
 
     bool hasCursor = false;
     QString definedRefusal;

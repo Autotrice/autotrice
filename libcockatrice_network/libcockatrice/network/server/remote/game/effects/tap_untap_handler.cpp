@@ -56,46 +56,33 @@ bool untapEffectBlocked(Server_Game *game,
     if (card && card->getCounter(Server_Card::canonicalCounterId(QStringLiteral("stun"))) > 0) {
         return true;
     }
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        auto *holderPlayer = qobject_cast<Server_Player *>(each);
-        Server_CardZone *table =
-            (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
-        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
-            if (!serverrules::exists(holder)) {
-                continue; // PHASING: a phased-out holder's lines do nothing
+    // PHASING: a phased-out holder's lines do nothing; a conceded player's permanents are gone (CR 800.4a).
+    for (const auto &[holderPlayer, holder] : serverrules::permanentsInPlay(game)) {
+        const rules::CardFace *face =
+            (holder->getFaceDown() || holder->isOfferedTrigger()) ? nullptr : serverrules::faceOf(library, holder);
+        for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+            if (spec.kind != rules::ReplacementSpec::UntapPrevention || spec.untapBlock.stepOnly) {
+                continue;
             }
-            const rules::CardFace *face =
-                (holder->getFaceDown() || holder->isOfferedTrigger()) ? nullptr : serverrules::faceOf(library, holder);
-            for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
-                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
-                if (spec.kind != rules::ReplacementSpec::UntapPrevention || spec.untapBlock.stepOnly) {
-                    continue;
-                }
-                if (spec.untapBlock.hasPresent) {
-                    int present = 0;
-                    for (Server_AbstractPlayer *other : game->getPlayers()) {
-                        auto *player = qobject_cast<Server_Player *>(other);
-                        Server_CardZone *zone =
-                            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-                        for (const Server_Card *c : zone ? zone->getCards() : QList<Server_Card *>()) {
-                            if (c->getFaceDown() || c->isOfferedTrigger() || !serverrules::exists(c)) {
-                                continue;
-                            }
-                            const rules::CardFacts facts = serverrules::factsOf(
-                                library, c, player == holderPlayer, c == holder, holder->getParentCard() == c, holder);
-                            present += spec.untapBlock.present.matches(facts) == rules::Match::Yes ? 1 : 0;
-                        }
-                    }
-                    if (!valueInBound(spec.untapBlock.presentOp, present, spec.untapBlock.presentN)) {
+            if (spec.untapBlock.hasPresent) {
+                int present = 0;
+                for (const auto &[player, c] : serverrules::permanentsInPlay(game)) {
+                    if (c->getFaceDown() || c->isOfferedTrigger()) {
                         continue;
                     }
+                    const rules::CardFacts facts = serverrules::factsOf(library, c, player == holderPlayer, c == holder,
+                                                                        holder->getParentCard() == c, holder);
+                    present += spec.untapBlock.present.matches(facts) == rules::Match::Yes ? 1 : 0;
                 }
-                const rules::CardFacts facts =
-                    serverrules::factsOf(library, card, holderPlayer == cardController, card == holder,
-                                         holder->getParentCard() == card, holder);
-                if (spec.untapBlock.validCard.matches(facts) == rules::Match::Yes) {
-                    return true;
+                if (!valueInBound(spec.untapBlock.presentOp, present, spec.untapBlock.presentN)) {
+                    continue;
                 }
+            }
+            const rules::CardFacts facts = serverrules::factsOf(
+                library, card, holderPlayer == cardController, card == holder, holder->getParentCard() == card, holder);
+            if (spec.untapBlock.validCard.matches(facts) == rules::Match::Yes) {
+                return true;
             }
         }
     }
@@ -141,35 +128,29 @@ bool turnFaceUpBlocked(Server_Game *game,
         return false;
     }
     serverrules::BoardEvalScope evalScope(game, library);
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        auto *holderPlayer = qobject_cast<Server_Player *>(each);
-        Server_CardZone *table =
-            (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
-        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
-            if (holder->getFaceDown() || holder->isOfferedTrigger() || !serverrules::exists(holder)) {
+    for (const auto &[holderPlayer, holder] : serverrules::permanentsInPlay(game)) {
+        if (holder->getFaceDown() || holder->isOfferedTrigger()) {
+            continue;
+        }
+        const rules::CardFace *printed = serverrules::printedFaceOf(library, holder);
+        if (!printed || printed->replacements.isEmpty()) {
+            continue;
+        }
+        const rules::CardFace *face = serverrules::faceOf(library, holder);
+        for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+            if (spec.kind != rules::ReplacementSpec::TurnFaceUpPrevention) {
                 continue;
             }
-            const rules::CardFace *printed = serverrules::printedFaceOf(library, holder);
-            if (!printed || printed->replacements.isEmpty()) {
+            if (spec.turnFaceUpBlock.condition.conditional &&
+                serverrules::gateConditionHolds(game, library, spec.turnFaceUpBlock.condition, *face, holderPlayer,
+                                                holder) != rules::Match::Yes) {
                 continue;
             }
-            const rules::CardFace *face = serverrules::faceOf(library, holder);
-            for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
-                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
-                if (spec.kind != rules::ReplacementSpec::TurnFaceUpPrevention) {
-                    continue;
-                }
-                if (spec.turnFaceUpBlock.condition.conditional &&
-                    serverrules::gateConditionHolds(game, library, spec.turnFaceUpBlock.condition, *face, holderPlayer,
-                                                    holder) != rules::Match::Yes) {
-                    continue;
-                }
-                const rules::CardFacts facts =
-                    serverrules::factsOf(library, card, holderPlayer == cardController, card == holder,
-                                         holder->getParentCard() == card, holder);
-                if (spec.turnFaceUpBlock.validCard.matches(facts) == rules::Match::Yes) {
-                    return true;
-                }
+            const rules::CardFacts facts = serverrules::factsOf(
+                library, card, holderPlayer == cardController, card == holder, holder->getParentCard() == card, holder);
+            if (spec.turnFaceUpBlock.validCard.matches(facts) == rules::Match::Yes) {
+                return true;
             }
         }
     }
@@ -626,31 +607,24 @@ public:
         const bool exactly = link.param(QStringLiteral("UntapExactly")).trimmed() == QLatin1String("True");
         for (Server_Player *chooser : choosers) {
             QList<EffectTarget> candidates;
-            for (Server_AbstractParticipant *participant : ctx.caster->getGame()->getPlayers().values()) {
-                Server_Player *owner = qobject_cast<Server_Player *>(participant);
-                Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-                if (!table) {
+            for (const auto &[owner, c] : serverrules::permanentsInPlay(ctx.caster->getGame())) {
+                if (!c->getTapped() || ctx.leaving(c) ||
+                    untapEffectBlocked(ctx.caster->getGame(), *ctx.library, c, owner)) {
                     continue;
                 }
-                for (Server_Card *c : table->getCards()) {
-                    if (!c->getTapped() || (ctx.isLeaving && ctx.isLeaving(c)) || !serverrules::exists(c) ||
-                        untapEffectBlocked(ctx.caster->getGame(), *ctx.library, c, owner)) {
-                        continue;
-                    }
-                    rules::CardFacts facts =
-                        serverrules::factsOf(*ctx.library, c, owner == ctx.caster, c == ctx.sourcePermanent);
-                    effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, owner->getPlayerId());
-                    const rules::Match m = selector.matches(facts);
-                    if (m == rules::Match::Unknown) {
-                        return QStringLiteral("can't tell whether %1 can be untapped by this; untap by hand")
-                            .arg(nameOf(c));
-                    }
-                    if (m == rules::Match::Yes) {
-                        EffectTarget candidate;
-                        candidate.card = c;
-                        candidate.controller = owner;
-                        candidates.append(candidate);
-                    }
+                rules::CardFacts facts =
+                    serverrules::factsOf(*ctx.library, c, owner == ctx.caster, c == ctx.sourcePermanent);
+                effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, owner->getPlayerId());
+                const rules::Match m = selector.matches(facts);
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 can be untapped by this; untap by hand")
+                        .arg(nameOf(c));
+                }
+                if (m == rules::Match::Yes) {
+                    EffectTarget candidate;
+                    candidate.card = c;
+                    candidate.controller = owner;
+                    candidates.append(candidate);
                 }
             }
             const int most = qMin(amount, static_cast<int>(candidates.size()));
@@ -731,33 +705,26 @@ public:
             return QStringLiteral("this tap's permanent type isn't one the server reads; tap by hand");
         }
         QList<EffectTarget> candidates;
-        for (Server_AbstractParticipant *participant : ctx.caster->getGame()->getPlayers().values()) {
-            Server_Player *owner = qobject_cast<Server_Player *>(participant);
-            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            if (!table) {
+        for (const auto &[owner, c] : serverrules::permanentsInPlay(ctx.caster->getGame())) {
+            if (c->getTapped() || ctx.leaving(c)) {
                 continue;
             }
-            for (Server_Card *c : table->getCards()) {
-                if (c->getTapped() || (ctx.isLeaving && ctx.isLeaving(c)) || !serverrules::exists(c)) {
-                    continue;
-                }
-                rules::CardFacts facts =
-                    serverrules::factsOf(*ctx.library, c, owner == picker, c == ctx.sourcePermanent,
-                                         ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == c);
-                effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, owner->getPlayerId());
-                // A RepeatEach pass frames its player as the remembered one: `CardChoices$ ...RememberedPlayerCtrl`
-                // is that player's cards.
-                effectsupport::applyRememberedPlayers(facts, ctx.remembered, owner);
-                const rules::Match m = selector.matches(facts);
-                if (m == rules::Match::Unknown) {
-                    return QStringLiteral("can't tell whether %1 can be tapped by this; tap by hand").arg(nameOf(c));
-                }
-                if (m == rules::Match::Yes) {
-                    EffectTarget candidate;
-                    candidate.card = c;
-                    candidate.controller = owner;
-                    candidates.append(candidate);
-                }
+            rules::CardFacts facts =
+                serverrules::factsOf(*ctx.library, c, owner == picker, c == ctx.sourcePermanent,
+                                     ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == c);
+            effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, owner->getPlayerId());
+            // A RepeatEach pass frames its player as the remembered one: `CardChoices$ ...RememberedPlayerCtrl`
+            // is that player's cards.
+            effectsupport::applyRememberedPlayers(facts, ctx.remembered, owner);
+            const rules::Match m = selector.matches(facts);
+            if (m == rules::Match::Unknown) {
+                return QStringLiteral("can't tell whether %1 can be tapped by this; tap by hand").arg(nameOf(c));
+            }
+            if (m == rules::Match::Yes) {
+                EffectTarget candidate;
+                candidate.card = c;
+                candidate.controller = owner;
+                candidates.append(candidate);
             }
         }
         if (rememberTapped) {

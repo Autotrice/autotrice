@@ -676,13 +676,16 @@ public:
                         playerIds.append(ctx.spell->getOfferedEvent().player);
                     }
                 } else {
-                    for (const EffectTarget &target : effectsupport::parentLinkTargets(ctx)) {
+                    // The parent link's player targets, refused when it targeted only a card (the resolver's rule,
+                    // defined_resolver.cpp Kind::TargetedPlayer).
+                    const QList<EffectTarget> named = effectsupport::parentLinkTargets(ctx);
+                    if (const QString why = effectsupport::targetedPlayerRefusal(named, form); !why.isEmpty()) {
+                        return refuse(why + QStringLiteral("; resolve it by hand"));
+                    }
+                    for (const EffectTarget &target : named) {
                         if (target.player) {
                             playerIds.append(target.player->getPlayerId());
                         }
-                    }
-                    if (playerIds.isEmpty() && ctx.targetPlayer) {
-                        playerIds.append(ctx.targetPlayer->getPlayerId());
                     }
                 }
                 if (playerIds.isEmpty()) {

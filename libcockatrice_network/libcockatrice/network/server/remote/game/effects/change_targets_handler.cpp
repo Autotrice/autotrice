@@ -460,7 +460,7 @@ public:
             if (!spec.validTgts.isEmpty()) {
                 rules::StackTargetFacts facts;
                 facts.kind = stackKindOf(spell);
-                facts.youControl = holder == ctx.caster;
+                facts.youControl = controller == ctx.caster;
                 if (facts.kind == QLatin1String("Spell") && ctx.library) {
                     facts.card = serverrules::factsOf(*ctx.library, spell, facts.youControl);
                 }

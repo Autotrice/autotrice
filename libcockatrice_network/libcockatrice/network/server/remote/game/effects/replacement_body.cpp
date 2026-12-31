@@ -1446,6 +1446,7 @@ QSet<const Server_Player *> librariesUsedBy(const rules::ScriptAbility &link, co
 QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::shared_ptr<PlannedEffect>> &out)
 {
     const EffectPlanContext &outer = request.outer;
+    Server_Game::ReplacementScope replacementScope(outer.game); // CR 614.1: not a triggered ability's own effect
     if (!request.spec.runChain || !request.source || !request.controller) {
         return refuse(request, {}, QStringLiteral("this replacement has no body the server can plan"));
     }

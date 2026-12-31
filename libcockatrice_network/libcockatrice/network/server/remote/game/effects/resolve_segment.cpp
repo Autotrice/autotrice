@@ -266,6 +266,10 @@ QString runResolveSegment(SegmentContext &seg,
     handlerContext.caster = caster;
     handlerContext.library = &library;
     handlerContext.spell = card;
+    if (!seg.isResume) {
+        seg.resolutionNumber = effectsupport::resolutionNumberOf(handlerContext);
+    }
+    handlerContext.resolutionNumber = seg.resolutionNumber;
     handlerContext.svars = &face.svars;
     handlerContext.readLibraryCards = &prompts.readLibraryCards;
     handlerContext.sourcePermanent = sourcePermanent;
@@ -1587,6 +1591,14 @@ QString runResolveSegment(SegmentContext &seg,
                     shouldPause =
                         shouldPause || (before != QLatin1String("ChooseCard") && before != QLatin1String("Cleanup"));
                 }
+            }
+            if (!shouldPause && !seg.repeatPass.contains(linkIndex) && api == QLatin1String("RingTemptsYou") &&
+                caster->getZones().contains(ZoneNames::COMMAND)) {
+                // #4733: the Ring-bearer is chosen among the creatures the player has once the earlier links have run:
+                // a creature they make counts, one they take off the battlefield doesn't (CR 608.2c, 701.54a). Without
+                // a command zone the link is refused, and planned here that refuses the whole resolve before anything
+                // ran.
+                shouldPause = true;
             }
             if (shouldPause && !seg.isResume && !targetedLink) {
                 const rules::LinkGate pauseGate = rules::LinkGate::parse(linkGates.at(linkIndex));
@@ -3278,36 +3290,29 @@ QString runResolveSegment(SegmentContext &seg,
             int toughness = 0;
             const int total = creature->getDamage() + plannedDamage.value(creature);
             const bool toughnessKnown = toughnessOf(library, creature, toughness);
-            if (toughnessKnown && handlerContext.plannedPtDelta) {
-                // A +1/+1 counter or a pump an earlier link of this resolve planned counts (their steps have run by
-                // the time the damage is checked). The counters a link takes off are already in plannedCounterLoss.
-                int power = 0;
-                int planned = 0;
-                handlerContext.plannedPtDelta(creature, power, planned, true);
-                toughness += planned;
-            }
-            const int effectiveToughness = toughness - plannedCounterLoss.value(creature);
             const bool deathtouch = damage.deathtouchDamaged.contains(creature);
             // A damage replacement that put -1/-1 counters on the creature leaves it with no marked damage but can
             // still bring its toughness to 0; plannedPtDelta has already counted those counters.
+            int effectiveToughness = toughness;
+            const creaturedamage::PlannedToughness plannedToughness{handlerContext.plannedPtDelta,
+                                                                    plannedCounterLoss.value(creature)};
             const creaturedamage::LethalVerdict verdict =
                 toughnessKnown && (total > 0 || deathtouch || damageCounterCards.contains(creature))
-                    ? creaturedamage::lethalVerdict(library, creature, total, effectiveToughness,
-                                                    plannedMaxSingle.value(creature), deathtouch)
+                    ? creaturedamage::lethalVerdict(library, creature, total, toughness,
+                                                    plannedMaxSingle.value(creature), deathtouch, creature->getDamage(),
+                                                    &plannedToughness, &effectiveToughness)
                     : creaturedamage::LethalVerdict::Survives;
             if (!toughnessKnown) {
                 flags.append({creature, QStringLiteral("its toughness is not known")});
-            } else if (verdict == creaturedamage::LethalVerdict::SingleSourceShort) {
-                // Ogre Enforcer: only one source's damage counts. Damage marked before this plan has no recorded
-                // source, so that case is left to the players with a notice.
-                if (creature->getDamage() > 0) {
-                    flags.append({creature, QStringLiteral("the source of the damage already on it is not known")});
-                }
+            } else if (verdict == creaturedamage::LethalVerdict::SourceUnknown) {
+                // Ogre Enforcer: only one source's damage counts, and damage marked before this plan reached the
+                // toughness with no recorded source, so that case is left to the players with a notice.
+                flags.append({creature, QStringLiteral("the source of the damage already on it is not known")});
             } else if (verdict == creaturedamage::LethalVerdict::Lethal) {
                 // F2-7: the toughness shown still counts the +1/+1 counters this plan takes off.
                 // For Deathtouch lethal damage any damage dealt is enough; keep the threshold at the damage this
                 // plan added so an unexecuted guarded step still leaves the creature alive.
-                lethalAt.insert(creature, deathtouch ? qMax(1, total) : toughness - plannedCounterLoss.value(creature));
+                lethalAt.insert(creature, deathtouch ? qMax(1, total) : effectiveToughness);
                 if (isIndestructible(library, creature)) {
                     flags.append({creature, QStringLiteral("it is indestructible")});
                 } else if (const DestructionSave save =
@@ -4386,8 +4391,10 @@ QString runResolveSegment(SegmentContext &seg,
         }
         seg.paused->discard = (pauseApiName == QLatin1String("Discard"));
         seg.paused->pauseApi = pauseApiName;
-        seg.paused->pauseNoun =
-            pauseApiName == QLatin1String("Repeat") ? QStringLiteral("repeat choice") : pauseApiName.toLower();
+        seg.paused->pauseNoun = pauseApiName == QLatin1String("Repeat") ? QStringLiteral("repeat choice")
+                                : pauseApiName == QLatin1String("RingTemptsYou")
+                                    ? QStringLiteral("choice of a Ring-bearer")
+                                    : pauseApiName.toLower();
         seg.paused->source = sourcePermanent;
         seg.paused->damageEvents.append(damageEvents);
         seg.paused->dealt.clear();
@@ -4458,6 +4465,7 @@ QString runResolveSegment(SegmentContext &seg,
         resume->spellAscends = spellAscends;
         resume->readAheadChapter = readAheadChapter;
         resume->chapterResolvedNoted = seg.chapterResolvedNoted;
+        resume->resolutionNumber = seg.resolutionNumber;
         resume->resolvedLimitPlayerId = resolvedLimitPlayerId;
         resume->resolvedLimitZone = resolvedLimitZone;
         resume->resolvedLimitCardId = resolvedLimitCardId;

@@ -287,6 +287,12 @@ QStringList activationKindsOfCost(const rules::Cost &cost)
     return kinds;
 }
 
+/// Whether the cost is the source's own {T} and nothing else.
+static bool isTapOnly(const rules::Cost &cost)
+{
+    return cost.tap && !cost.untap && cost.mana.isEmpty() && cost.parts.isEmpty() && cost.unknownTokens.isEmpty();
+}
+
 /// COMBAT-SAC-SOURCE: whether the cost may move the source off the battlefield (a Sac part), so its block relations
 /// have to be copied onto the ability before the payment.
 bool costSacrifices(const rules::Cost &cost)
@@ -938,6 +944,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     }
     result.token = token;
     result.loyaltyOnlyCost = loyaltyOnly;
+    result.tapOnlyCost = isTapOnly(rules::Cost::parse(ability.param(QStringLiteral("Cost"))));
     if (restriction.limit > 0 || !restriction.limitText.isEmpty() || restriction.boast ||
         rules::chainReadsActivationCount(ability, face.svars)) {
         source->addActivation(abilityIndex, epoch);
@@ -1127,6 +1134,7 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     const rules::Cost selfRest = selfCost.withoutGrantPaid();
     result.loyaltyOnlyCost = loyaltyOnly || (selfRest.parts.isEmpty() && !selfRest.tap && selfRest.mana.isEmpty() &&
                                              (selfCost.untap || !selfCost.parts.isEmpty()));
+    result.tapOnlyCost = isTapOnly(selfCost);
     if (limit > 0) {
         source->addActivation(limitKey, epoch);
         token->setActivationCounted(true,

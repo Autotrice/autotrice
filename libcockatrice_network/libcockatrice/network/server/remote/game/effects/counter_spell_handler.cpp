@@ -157,9 +157,9 @@ QString planCounterSpellArm(PlanArmContext &arm,
                     if (!serverrules::exists(object)) {
                         continue;
                     }
-                    rules::CardFacts facts =
-                        serverrules::factsOf(library, object, handlerContext.spellControllerAfterPlan(object, stackOwner) == caster,
-                                             object == card, false);
+                    rules::CardFacts facts = serverrules::factsOf(
+                        library, object, handlerContext.spellControllerAfterPlan(object, stackOwner) == caster,
+                        object == card, false);
                     if (definedSpec.form.contains(QLatin1String("IsRemembered"))) {
                         facts.rememberedKnown = rememberedForSelector.has_value();
                         facts.isRemembered = rememberedForSelector && rememberedForSelector->contains(object);
@@ -343,7 +343,12 @@ QString planCounterSpellArm(PlanArmContext &arm,
             step.x = destinationX;
             // CAST-OTHERS: a spell cast from another player's zone goes to its owner's zone.
             Server_Player *owner = nullptr;
-            const QString reason = findOwner(game, ctr.card, ctr.controller, owner);
+            // ctr.controller is the taker of an earlier steal in this plan; the card still sits on, and is owned
+            // through, the stack it is on now (CR 108.3, 400.3).
+            Server_CardZone *sitsIn = ctr.card->getZone();
+            auto *stackHolder = sitsIn ? qobject_cast<Server_Player *>(sitsIn->getPlayer()) : nullptr;
+            Server_Player *holderNow = stackHolder ? stackHolder : ctr.controller;
+            const QString reason = findOwner(game, ctr.card, holderNow, owner);
             if (!reason.isEmpty()) {
                 return reason;
             }

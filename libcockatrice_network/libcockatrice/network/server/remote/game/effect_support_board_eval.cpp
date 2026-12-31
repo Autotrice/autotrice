@@ -506,6 +506,33 @@ bool isPrintedTriggerOffer(int trigger)
            !rules::isEffectTriggerOffer(trigger);
 }
 
+// Only the permanent's own activated abilities and `T:` triggers are counted (resolveSpell);
+// granted/effect/Saga/Ward/etc. offers stay unset so `Count$ResolvedThisTurn` stays manual instead of reading a wrong
+// or colliding count.
+std::optional<int> resolutionNumberOf(const EffectPlanContext &ctx)
+{
+    const Server_Card *source = ctx.spell && ctx.game ? ctx.spell->getOfferedTriggerSource() : nullptr;
+    if (!source) {
+        return std::nullopt;
+    }
+    const int ability = ctx.spell->getOfferedAbility();
+    const int trigger = ctx.spell->getOfferedTrigger();
+    int key = -1;
+    if (ability >= 0) {
+        if (ability != rules::kGrantedAbilityOffer) {
+            key = rules::TriggerSpec::resolvedAbilityKey(ability);
+        }
+    } else if (isPrintedTriggerOffer(trigger)) {
+        const rules::CardFace *sourceFace = ctx.library ? serverrules::faceOf(*ctx.library, source) : nullptr;
+        key = rules::TriggerSpec::resolvedKey(
+            sourceFace ? rules::TriggerSpec::resolvedCountIndex(sourceFace->triggers, trigger) : trigger);
+    }
+    if (key < 0) {
+        return std::nullopt;
+    }
+    return source->getActivationCount(key, ctx.game->getTurnEpoch()) + 1;
+}
+
 /// The cards recorded as exiled with @p host (EXILED-WITH EffectStatic entries), as facts, for `ExiledWith$...`
 /// counts. Unset when nothing is recorded: "none" and "not recorded" can't be told apart, so the count stays manual.
 static std::optional<QList<rules::CardFacts>> exiledWithFacts(const EffectPlanContext &ctx, const Server_Card *host)
@@ -1416,28 +1443,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
     if (ctx.spell && ctx.spell->getOfferedEventOpponentsAttacked() >= 0) {
         board.triggerOpponentsAttackedCount = ctx.spell->getOfferedEventOpponentsAttacked();
     }
-    // Count$ResolvedThisTurn: the resolutions already counted on the source (resolveSpell), plus this one. Only the
-    // permanent's own activated abilities and `T:` triggers are counted; granted/effect/Saga/Ward/etc. offers stay
-    // unset so `Count$ResolvedThisTurn` stays manual instead of reading a wrong or colliding count.
-    if (ctx.spell && ctx.game && ctx.spell->getOfferedTriggerSource()) {
-        const int ability = ctx.spell->getOfferedAbility();
-        const int trigger = ctx.spell->getOfferedTrigger();
-        int key = -1;
-        if (ability >= 0) {
-            if (ability != rules::kGrantedAbilityOffer) {
-                key = rules::TriggerSpec::resolvedAbilityKey(ability);
-            }
-        } else if (isPrintedTriggerOffer(trigger)) {
-            const rules::CardFace *sourceFace =
-                ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell->getOfferedTriggerSource()) : nullptr;
-            key = rules::TriggerSpec::resolvedKey(
-                sourceFace ? rules::TriggerSpec::resolvedCountIndex(sourceFace->triggers, trigger) : trigger);
-        }
-        if (key >= 0) {
-            board.resolvedThisTurn =
-                ctx.spell->getOfferedTriggerSource()->getActivationCount(key, ctx.game->getTurnEpoch()) + 1;
-        }
-    }
+    board.resolvedThisTurn = ctx.resolutionNumber ? ctx.resolutionNumber : resolutionNumberOf(ctx);
     // TRIG-CTX-b: the permanent that set an Entered trigger off, read live while it is still face-up on a battlefield.
     if (ctx.spell) {
         const Server_Card *entered = ctx.spell->getOfferedEvent().cardPtr();

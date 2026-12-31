@@ -388,15 +388,13 @@ public:
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_Player *hostController = nullptr;
-        for (Server_AbstractPlayer *each : game->getPlayers()) {
-            auto *player = qobject_cast<Server_Player *>(each);
-            const Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-            if (table && table->getCards().contains(host)) {
-                hostController = player;
+        for (const auto &[controller, onTable] : serverrules::permanentsInPlay(game, serverrules::Scan::Physical)) {
+            if (onTable == host) {
+                hostController = controller;
             }
         }
         RememberedObject exiled;
-        for (Server_AbstractPlayer *each : game->getPlayers()) {
+        for (const Server_Player *each : serverrules::livePlayers(game)) {
             const Server_CardZone *exile = each->getZones().value(ZoneNames::EXILE);
             if (exile && exile->getCards().contains(card)) {
                 exiled = {card, card->getId(), ZoneNames::EXILE};
@@ -518,7 +516,7 @@ bool readsExiledWith(const rules::CardFace *face)
 QList<Server_Card *> cardsInExile(Server_Game *game)
 {
     QList<Server_Card *> cards;
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
+    for (Server_Player *each : serverrules::livePlayers(game)) {
         if (const Server_CardZone *exile = each->getZones().value(ZoneNames::EXILE)) {
             cards.append(exile->getCards());
         }
@@ -545,12 +543,9 @@ public:
             return;
         }
         tokensBefore->clear();
-        for (Server_AbstractPlayer *each : game->getPlayers()) {
-            const Server_CardZone *table = each->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-                if (card->getDestroyOnZoneChange()) {
-                    tokensBefore->append(card);
-                }
+        for (const auto &[controller, card] : serverrules::permanentsInPlay(game, serverrules::Scan::Physical)) {
+            if (card->getDestroyOnZoneChange()) {
+                tokensBefore->append(card);
             }
         }
     }
@@ -7037,17 +7032,14 @@ static void offerReturnTrigger(Server_Game *game,
 {
     Server_Player *player = nullptr;
     Server_Player *controller = nullptr;
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        auto *seat = qobject_cast<Server_Player *>(each);
-        if (!seat) {
-            continue;
-        }
-        if (seat->getPlayerId() == entry.returnPlayerId && !seat->getConceded()) {
+    for (Server_Player *seat : serverrules::livePlayers(game)) {
+        if (seat->getPlayerId() == entry.returnPlayerId) {
             player = seat;
         }
-        const Server_CardZone *table = seat->getZones().value(ZoneNames::TABLE);
-        if (table && table->getCards().contains(card)) {
-            controller = seat;
+    }
+    for (const auto &[holder, permanent] : serverrules::permanentsInPlay(game, serverrules::Scan::Physical)) {
+        if (permanent == card) {
+            controller = holder;
         }
     }
     Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK) : nullptr;
@@ -7112,7 +7104,7 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
         }
         Server_Card *card = nullptr;
         Server_Player *owner = nullptr;
-        for (Server_AbstractPlayer *each : game->getPlayers()) {
+        for (Server_Player *each : serverrules::livePlayers(game)) {
             const Server_CardZone *exile = each->getZones().value(ZoneNames::EXILE);
             if (!exile) {
                 continue;
@@ -7121,7 +7113,7 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
                 if (serverrules::isRememberedCard(entry.remembered.first(), candidate) &&
                     candidate->getId() == entry.remembered.first().cardId) {
                     card = candidate;
-                    owner = qobject_cast<Server_Player *>(each);
+                    owner = each;
                 }
             }
         }

@@ -31,6 +31,10 @@ class CardScriptLibrary;
 namespace effectsupport
 {
 
+/// Count$ResolvedThisTurn as the resolve of @p ctx begins: the resolutions already counted on the source, plus this
+/// one. Unset for an offer that isn't counted (granted, effect, Saga, Ward, ...).
+std::optional<int> resolutionNumberOf(const EffectPlanContext &ctx);
+
 /// CHOOSE-TYPE-SPELLS: lets `ChosenType` / `IsNotChosenType` read the type an earlier ChooseType link of this resolve
 /// chose for an instant or sorcery. Without such a choice the facts are left alone, so the selector stays unanswerable.
 inline void applySpellChosenType(rules::CardFacts &facts, const RememberedCards *remembered)

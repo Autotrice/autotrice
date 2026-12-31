@@ -871,7 +871,7 @@ TEST_F(CloneTargetTest, ValidRefusesWholeWhenOneMatchCannotBecomeACopy)
     Server_Card *king = put(players[0], "Test King", ZoneNames::TABLE);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *shell = put(players[0], "Test Shell", ZoneNames::TABLE);
-    shell->setCopyOf("Test Bear"); // already a copy: the server can't copy it again
+    shell->setFaceDown(true); // face down: the server can't make it a copy
     begin(bear, king);
     EffectPlan plan;
     EXPECT_FALSE(planOf("SP$ Clone | Defined$ Targeted | CloneTarget$ Valid Creature.YouCtrl+NotDefinedTargeted | "

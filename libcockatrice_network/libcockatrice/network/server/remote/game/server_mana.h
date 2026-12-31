@@ -128,6 +128,10 @@ struct ManaRecord
     /// permanent a `tapXType<1/Valid>` cost tapped (`cardId` itself is listed only when its cost has no `T`).
     QList<int> tappedIds;
     QStringList tappedNames;
+    /// PayCost: the ability's own source, tapped for the {T} in its cost (-1: none). It is no mana source, so unlike
+    /// `tappedIds` it never stands in the way of an undo: a source that has left or was untapped since is left alone.
+    int ownTapId = -1;
+    QString ownTapName;
     /// TapForMana (MANA-UNTAP-PICK): the permanents an `untapYType<N/Valid>` cost untapped, which may be another
     /// player's; undo taps them again.
     struct UntappedPick
@@ -725,6 +729,10 @@ public:
                       const QList<ManaRecord> &history,
                       GameEventStorage *ges) const;
 
+    /// Whether the cost of @p ability, an activated ability on the player's stack, is its source's {T} and nothing else
+    /// after every cost change the board makes.
+    [[nodiscard]] bool costsOnlyOwnTap(Server_Card *ability, const QList<ManaRecord> &history) const;
+
     /// The ways @p payer may spend mana "as though it were" another kind on a cost that is no spell or ability (an
     /// UnlessCost$, ward): the board's and the Effects' ManaConvert statics that cover every cost.
     static rules::ManaConversion
@@ -752,5 +760,14 @@ QString landTapManaSignature(Server_Game *game,
                              Server_Player *player,
                              const rules::CardScriptLibrary &library,
                              const Server_Card *card);
+
+namespace serverrules
+{
+
+/// Whether @p player can pay the {T} in the cost of an activated ability of @p source now: an untapped permanent on
+/// their own battlefield that summoning sickness doesn't stop (CR 302.6; one that can't be read counts as stopped).
+bool canPayOwnTap(Server_Player *player, const rules::CardScriptLibrary &library, const Server_Card *source);
+
+} // namespace serverrules
 
 #endif
