@@ -305,8 +305,9 @@ TEST(SerialIdentityGuard, SbaStateKeysItsCardMemoryBySerial)
 TEST(SerialIdentityGuard, ServerPlayerKeysItsCommandersBySerial)
 {
     const QStringList lines = codeLines(readFile(QDir(gameDir()).filePath(QStringLiteral("server_player.h"))));
-    const QRegularExpression member(QStringLiteral("^\\s*(QList|QMap|QSet|QHash)<[^;]*>\\s+(commanders|commanderTaxCounters|"
-                                                   "commanderDamageCounters)\\s*;"));
+    const QRegularExpression member(
+        QStringLiteral("^\\s*(QList|QMap|QSet|QHash)<[^;]*>\\s+(commanders|commanderTaxCounters|"
+                       "commanderDamageCounters)\\s*;"));
     int found = 0;
     QStringList bad;
     for (const QString &line : lines) {
@@ -317,7 +318,8 @@ TEST(SerialIdentityGuard, ServerPlayerKeysItsCommandersBySerial)
             }
         }
     }
-    EXPECT_EQ(found, 3) << "commanders, commanderTaxCounters and commanderDamageCounters are declared in server_player.h";
+    EXPECT_EQ(found, 3)
+        << "commanders, commanderTaxCounters and commanderDamageCounters are declared in server_player.h";
     EXPECT_TRUE(bad.isEmpty()) << "commander records keyed by address (use Server_Card::getSerial()):\n"
                                << bad.join(QLatin1Char('\n')).toStdString();
 }
@@ -585,7 +587,8 @@ TEST_F(DeletedTokenSourceTest, EffectStaticSourceIsNotFoundOnceItsTokenIsDeleted
     EXPECT_EQ(serverrules::effectSourceCard(game, entry), nullptr);
 }
 
-// Server_Player commander records: a commander that is deleted leaves nothing for a card made at its address to pick up.
+// Server_Player commander records: a commander that is deleted leaves nothing for a card made at its address to pick
+// up.
 TEST_F(DeletedTokenSourceTest, ACardAtADeletedCommandersAddressIsNotACommander)
 {
     Server_Card *token = makeToken();
